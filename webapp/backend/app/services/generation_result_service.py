@@ -5,8 +5,8 @@ The persistence + async-status layer the whole Workbench polls. Workbench tools
 then transition it to ``ready`` (with output) or ``failed`` (with an error) —
 the same shape the lore draft pipeline uses. A run is kept by being in a prep
 sheet (lane 6, D39); everything else clears after 30 days. GMs can delete
-(softly, with an undo) and list/filter history; the old keep-pin still works
-until the old History panel goes.
+(softly, with an undo) and list/filter history. History's old keep-pin is
+gone (P12).
 
 Router endpoints (``routers/campaigns.py``) and the daily retention beat task
 (``tasks/reminder_tasks.py``) call these; keep DB access here, out of routers.
@@ -151,15 +151,14 @@ async def list_results(
     campaign_id: uuid.UUID,
     *,
     tool_id: str | list[str] | None = None,
-    pinned: bool | None = None,
     session_id: uuid.UUID | None = None,
     limit: int = 50,
 ) -> list[GenerationResult]:
     """List a campaign's results, newest first, optionally filtered.
 
     ``tool_id`` narrows to one tool, or to any of a list (History's groups,
-    PR-149); ``pinned`` (when not None) narrows to pinned or unpinned rows;
-    ``session_id`` to the runs made for one session. A deleted run is left out.
+    PR-149); ``session_id`` to the runs made for one session. A deleted run
+    is left out.
     """
     stmt = select(GenerationResult).where(
         GenerationResult.campaign_id == campaign_id,
@@ -169,8 +168,6 @@ async def list_results(
         stmt = stmt.where(GenerationResult.tool_id == tool_id)
     elif tool_id:
         stmt = stmt.where(GenerationResult.tool_id.in_(tool_id))
-    if pinned is not None:
-        stmt = stmt.where(GenerationResult.pinned.is_(pinned))
     if session_id is not None:
         stmt = stmt.where(GenerationResult.session_id == session_id)
     stmt = stmt.order_by(
@@ -178,19 +175,6 @@ async def list_results(
     ).limit(limit)
     rows = await db.scalars(stmt)
     return list(rows)
-
-
-async def set_pinned(
-    db: AsyncSession, result_id: uuid.UUID, pinned: bool
-) -> GenerationResult | None:
-    """Set or clear the pinned flag. Returns None if the row is missing."""
-    result = await db.get(GenerationResult, result_id)
-    if result is None:
-        return None
-    result.pinned = pinned
-    await db.commit()
-    await db.refresh(result)
-    return result
 
 
 async def delete_result(db: AsyncSession, result_id: uuid.UUID) -> bool:
@@ -227,7 +211,9 @@ def kept_clause(cutoff: datetime):
 
     Kept is: in a sheet or For later (a live item holds it), or taken out of
     one after *cutoff* (it clears 30 days after its removal, not its making),
-    or the plan a sheet names, or still carrying History's retired keep-pin.
+    or the plan a sheet names. Nothing else keeps a run: History's old
+    keep-pin is gone (P12), so a run it held that never finished is an
+    ordinary one.
     """
     from sqlalchemy import exists, or_
 
@@ -235,7 +221,6 @@ def kept_clause(cutoff: datetime):
     from app.models.prep_sheet import PrepSheet
 
     return or_(
-        GenerationResult.pinned.is_(True),
         exists().where(
             PrepItem.generation_result_id == GenerationResult.id,
             or_(PrepItem.removed_at.is_(None), PrepItem.removed_at >= cutoff),
@@ -250,8 +235,8 @@ async def delete_expired(
     """The daily sweep: delete what nothing keeps, once it has had its time.
 
     * A run older than the cutoff that nothing keeps (:func:`kept_clause`): a
-      live prep item, a removal within the window, a sheet's plan, or the
-      retired pin. NEVER a pinned row, and never a run in a sheet.
+      live prep item, a removal within the window, or a sheet's plan. Never
+      a run in a sheet.
     * A run deleted from History more than a day ago, kept or not: its undo
       has lapsed.
 

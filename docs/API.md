@@ -3918,11 +3918,12 @@ Every Workbench run is a row of History (PREP-3), under
 `/api/campaigns/{campaign_id}/workbench/history`, GM only. **A run is kept by
 being in a sheet** (an item, For later, or the plan a sheet names; D39), and
 anything else clears 30 days after it was made, or after it was taken out of a
-sheet. History's old keep-pin (`…/pin`, `…/unpin`, `pinned`) still works until
-the old History panel goes, and still keeps a run; nothing new sets it.
+sheet. History's old keep-pin is gone (P12): `…/pin`, `…/unpin` and the
+`pinned` field and filter were removed with the column, and a run it held that
+never finished clears like any other.
 
 A row (`GenerationResult`) is the run (`id`, `tool_id`, `params`, `output`,
-`status`, `error`, `pinned`, `session_id`, `created_at`, `token_usage`) plus
+`status`, `error`, `session_id`, `created_at`, `token_usage`) plus
 where it lives and when it clears (PR-150):
 
 ```json
@@ -3944,8 +3945,8 @@ where it lives and when it clears (PR-150):
   "4 rumours", "Session 14", the proposed beat.
 - `kept_by` is `null` for a run nothing keeps. `session` is `null` for For
   later; `pin` is the item's pin span ("pinned, Sessions 8–11").
-- `clears_at` is when the sweep takes it: `null` while it is kept (or pinned the
-  old way); a day after its deletion for a deleted run.
+- `clears_at` is when the sweep takes it: `null` while it is kept; a day after
+  its deletion for a deleted run.
 - `replaced` is a plan draft its sheet has since replaced ("Replaced · clears
   in 30 days").
 
@@ -3956,7 +3957,7 @@ at their defaults; read History for them.
 
 Newest first, deleted runs left out. `tool_id` may repeat, for History's groups
 (`?tool_id=names&tool_id=rumor`, PR-149); `session_id` narrows to one session's
-runs; `pinned` still filters the old flag.
+runs.
 
 #### `GET /api/campaigns/{campaign_id}/workbench/history/{result_id}`
 
@@ -3971,8 +3972,8 @@ Delete is soft (IS-344): the run leaves every read, and `POST …/restore` (a
 #### The sweep
 
 Daily, it deletes a run older than 30 days that nothing keeps (no live item, no
-removal from a sheet within 30 days, not a sheet's plan, not pinned the old
-way), and any run deleted from History more than a day ago.
+removal from a sheet within 30 days, not a sheet's plan), and any run deleted
+from History more than a day ago.
 
 ### The tools
 

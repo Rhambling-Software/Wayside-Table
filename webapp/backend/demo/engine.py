@@ -1893,10 +1893,9 @@ class Builder:
                     params=params,
                     output=output,
                     status="ready",
-                    # History's keep-pin is retired (D39): a kept run is kept
-                    # by its item (``prep_and_planning``), as P4(a)'s
+                    # History's keep-pin is gone (D39, P12): a kept run is
+                    # kept by its item (``prep_and_planning``), as P4(a)'s
                     # migration leaves it.
-                    pinned=False,
                     session_id=self.sid(session) if session else None,
                     created_by=self.dana,
                     created_at=self.now - timedelta(days=2, hours=len(key)),
@@ -2258,7 +2257,6 @@ class Builder:
                     output=output,
                     status=status,
                     error=error,
-                    pinned=False,
                     session_id=self.sid(session) if session else None,
                     created_by=self.dana,
                     created_at=self.now - timedelta(days=days),

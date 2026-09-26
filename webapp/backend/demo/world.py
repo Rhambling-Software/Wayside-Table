@@ -2578,8 +2578,8 @@ SHELF_REVEALS: tuple[tuple[str, int, str, str, tuple[str, ...]], ...] = (
 #: Workbench results: (key, tool id, params, output, kept, session or None).
 #: ``kept`` is what was History's keep-pin before lane 6: D39 retired it, and
 #: P4(a)'s migration moved each pinned run into its session's sheet (or For
-#: later, for a run made for no session). The seed writes them as that
-#: migration leaves them — ``pinned`` false, an item keeping each (see
+#: later, for a run made for no session), and P12 then dropped the pin. The
+#: seed writes them as those migrations leave them: an item keeping each (see
 #: ``PREP_ITEMS``).
 GENERATIONS: tuple[tuple[str, str, dict, dict, bool, int | None], ...] = (
     (

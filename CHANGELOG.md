@@ -47,6 +47,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   migration makes them; the arcs in the GM's order with one soft-deleted; and the empty
   scene made for Session 24. The README's coverage table moves Planning to Seeded, and
   says that the GM pages don't show to the owner's account, which plays.
+- **[webapp] History's old keep-pin is gone** (lane 6, #732, D39, P12). Migration
+  `d6f8b0c2e4a7` drops `generation_results.pinned`, and with it the daily sweep's
+  exemption, `POST …/workbench/history/{id}/pin` and `…/unpin`, and the `pinned` field
+  and filter on History's rows. P4's migration had already moved every pinned run that
+  finished into a sheet; the ones it left pinned are runs that failed or never finished,
+  and they are now ordinary runs that clear 30 days after they were made, like any other
+  (one already older goes at the next sweep). Its downgrade puts the column back as
+  `NOT NULL DEFAULT false`.
 - **[webapp] Generation history keeps what a sheet keeps; the tools answer to a schema; Suggest
   the next beat; the plan is editable** (lane 6 PR 2, #732, D38, D39, P4, P5).
   Server only; the pages follow.
@@ -58,7 +66,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - **Migration `f6a8b0c2d4e5`** adds the soft delete and moves each pinned run into the
     prep sheet of the session it was made for, under Generated (For later with no
     session): kept, not carried forward, no pin (P4). A pinned run that never finished
-    keeps its pin. Nothing is deleted.
+    has nothing to keep, and clears like any other once the pin is dropped (P12, below).
+    Nothing is deleted.
   - **Every Workbench tool sends its output JSON schema**, a decoding grammar on llama.cpp
     and Ollama.
   - **Suggest the next beat** (`next_beat`, P5) proposes one beat from what the GM wants,

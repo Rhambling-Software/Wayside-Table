@@ -200,7 +200,9 @@ def test_this_migration_is_still_in_the_chain():
     ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6, re-chained
     onto ``e5f7a9b1c3d4`` and then onto ``c4e6a8b0d2f1`` at merges), and on to
     ``test_generation_history_migration`` with ``f6a8b0c2d4e5`` (lane 6 PR 2),
-    and on to ``test_planning_migration`` with ``a7b9c1d3e5f6`` (lane 6 PR 3).
+    and on to ``test_planning_migration`` with ``a7b9c1d3e5f6`` (lane 6 PR 3),
+    and on to ``test_drop_generation_pinned_migration`` with ``d6f8b0c2e4a7``
+    (lane 6, P12).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

@@ -393,7 +393,6 @@ async def _prep_is_seeded(db, counts: dict[str, int]) -> None:
     assert len(world.PREP_RUNS) >= 6
     assert len(runs) == len(world.GENERATIONS) + len(world.PREP_RUNS)
     assert not any(r.status == "pending" for r in runs)
-    assert not any(r.pinned for r in runs)
     views = {
         v["id"]: v
         for v in await history_service.run_views(

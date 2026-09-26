@@ -100,7 +100,6 @@ class GenerationResultResponse(BaseModel):
     output: dict | None
     status: str
     error: str | None
-    pinned: bool
     session_id: uuid.UUID | None
     created_at: datetime
     token_usage: dict | None

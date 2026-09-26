@@ -30,7 +30,6 @@ const run = (over) => ({
   output: {},
   status: "ready",
   error: null,
-  pinned: false,
   session_id: "s-14",
   created_at: "2026-09-23T02:09:00Z",
   label: "",

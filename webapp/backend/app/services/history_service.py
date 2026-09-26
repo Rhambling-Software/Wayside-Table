@@ -177,7 +177,7 @@ async def run_views(db: AsyncSession, runs: list[GenerationResult]) -> list[dict
         )
         if run.deleted_at is not None:
             clears_at = _aware(run.deleted_at) + DELETED_GRACE
-        elif kept_by is not None or run.pinned:
+        elif kept_by is not None:
             clears_at = None
         else:
             start = max(
@@ -193,7 +193,6 @@ async def run_views(db: AsyncSession, runs: list[GenerationResult]) -> list[dict
                 "output": run.output,
                 "status": run.status,
                 "error": run.error,
-                "pinned": run.pinned,
                 "session_id": run.session_id,
                 "created_at": run.created_at,
                 "token_usage": run.token_usage,

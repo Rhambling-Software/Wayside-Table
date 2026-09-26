@@ -11,8 +11,8 @@
   in a sheet gets no second item. Each moved run's ``pinned`` is cleared,
   because the sheet keeps it now: Remove it from the sheet and it clears like
   any other. A pinned run that never finished has nothing to keep and keeps
-  its pin, which the sweep still honours until the old History panel (the
-  only thing that sets it) is deleted. Nothing is deleted.
+  its pin here; ``d6f8b0c2e4a7`` (P12) then drops the column, and it clears
+  like any other run. Nothing is deleted.
 
 The item's snapshot is ``shelf_service._generation_snapshot_fields`` in SQL:
 ``{kind, tool_id, title, output}``, the title being the output's ``title`` or

@@ -23,16 +23,16 @@ export const generateWorkbenchTool = (campaignId, toolId, params = {}, sessionId
 // ── Prep generation history (#138) ─────────────────────────────────────
 //
 // The persistence + async-status surface Prep polls. Tools (#136)
-// write generation runs here; this client reads the history and pins/unpins/
-// deletes rows. Campaign-scoped and GM-only on the server.
+// write generation runs here; this client reads the history and deletes rows
+// (with an undo). History's old keep-pin is gone (P12): a prep sheet keeps a
+// run now. Campaign-scoped and GM-only on the server.
 
 // `tool_id` may be a list: History's groups ask for several tools at once
 // (PR-149). Never cached: History reads again after every delete and undo.
-export const fetchWorkbenchHistory = (campaignId, { tool_id, pinned, session_id } = {}) => {
+export const fetchWorkbenchHistory = (campaignId, { tool_id, session_id } = {}) => {
   const params = new URLSearchParams();
   for (const t of Array.isArray(tool_id) ? tool_id : tool_id ? [tool_id] : []) params.append("tool_id", t);
   if (session_id) params.set("session_id", session_id);
-  if (pinned != null) params.set("pinned", String(pinned));
   const qs = params.toString();
   return request(
     `/api/campaigns/${campaignId}/workbench/history${qs ? `?${qs}` : ""}`,
@@ -43,16 +43,6 @@ export const fetchWorkbenchHistory = (campaignId, { tool_id, pinned, session_id 
 /** Delete's undo (IS-344): until the daily sweep purges it, a day later. */
 export const restoreResult = (campaignId, resultId) =>
   request(`/api/campaigns/${campaignId}/workbench/history/${resultId}/restore`, {
-    method: "POST",
-  });
-
-export const pinResult = (campaignId, resultId) =>
-  request(`/api/campaigns/${campaignId}/workbench/history/${resultId}/pin`, {
-    method: "POST",
-  });
-
-export const unpinResult = (campaignId, resultId) =>
-  request(`/api/campaigns/${campaignId}/workbench/history/${resultId}/unpin`, {
     method: "POST",
   });
 

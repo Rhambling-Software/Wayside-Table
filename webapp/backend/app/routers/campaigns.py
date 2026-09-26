@@ -6967,9 +6967,10 @@ async def get_ledger_totals(
 #
 # The persistence + async-status layer the GM Workbench polls. Workbench tools
 # (#136) write generation runs here (pending → ready/failed); this router exposes
-# the history surface: list/filter, pin/unpin (pinned rows survive the daily
-# retention sweep), and delete. All GM-only and campaign-scoped; a result that
-# belongs to another campaign 404s rather than leaking across campaigns.
+# the history surface: list/filter, and delete with an undo. What keeps a run
+# from the daily sweep is a prep sheet (D39); History's old pin/unpin is gone
+# (P12). All GM-only and campaign-scoped; a result that belongs to another
+# campaign 404s rather than leaking across campaigns.
 
 
 # ``GenerationResultResponse`` lives in ``app.schemas.prep`` since lane 6, which
@@ -7014,7 +7015,6 @@ async def _history_row(db: AsyncSession, result) -> GenerationResultResponse:
 async def list_workbench_history(
     campaign_id: uuid.UUID,
     tool_id: list[str] | None = Query(default=None),
-    pinned: bool | None = Query(default=None),
     session_id: uuid.UUID | None = Query(default=None),
     _user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
@@ -7025,7 +7025,7 @@ async def list_workbench_history(
     from app.services import generation_result_service, history_service
 
     rows = await generation_result_service.list_results(
-        db, campaign_id, tool_id=tool_id, pinned=pinned, session_id=session_id
+        db, campaign_id, tool_id=tool_id, session_id=session_id
     )
     return [
         GenerationResultResponse(**view)
@@ -7050,40 +7050,6 @@ async def get_workbench_result(
     """
     result = await _get_owned_generation_result(db, campaign_id, result_id)
     return await _history_row(db, result)
-
-
-@router.post(
-    "/{campaign_id}/workbench/history/{result_id}/pin",
-    response_model=GenerationResultResponse,
-)
-async def pin_workbench_result(
-    campaign_id: uuid.UUID,
-    result_id: uuid.UUID,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
-) -> GenerationResultResponse:
-    from app.services import generation_result_service
-
-    await _get_owned_generation_result(db, campaign_id, result_id)
-    result = await generation_result_service.set_pinned(db, result_id, True)
-    return GenerationResultResponse.model_validate(result)
-
-
-@router.post(
-    "/{campaign_id}/workbench/history/{result_id}/unpin",
-    response_model=GenerationResultResponse,
-)
-async def unpin_workbench_result(
-    campaign_id: uuid.UUID,
-    result_id: uuid.UUID,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
-) -> GenerationResultResponse:
-    from app.services import generation_result_service
-
-    await _get_owned_generation_result(db, campaign_id, result_id)
-    result = await generation_result_service.set_pinned(db, result_id, False)
-    return GenerationResultResponse.model_validate(result)
 
 
 @router.delete(

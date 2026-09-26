@@ -55,7 +55,6 @@ async def _run(
     session: Session | None = None,
     days_ago: float = 0,
     status: str = "ready",
-    pinned: bool = False,
 ) -> GenerationResult:
     run = GenerationResult(
         campaign_id=campaign.id,
@@ -63,7 +62,6 @@ async def _run(
         params=params if params is not None else {"subject": "the assay yard at dusk"},
         output=output if output is not None else {"one_liner": "Lamps sway."},
         status=status,
-        pinned=pinned,
         session_id=session.id if session else None,
         created_at=NOW - timedelta(days=days_ago),
     )
@@ -216,11 +214,17 @@ async def test_the_sheets_plan_is_kept_and_a_replaced_one_says_so(
     assert rows[str(replaced.id)]["clears_at"] is not None
 
 
-async def test_an_old_pin_still_keeps_a_run_until_the_old_panel_goes(
+async def test_a_failed_run_clears_like_any_other(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
-    run = await _run(db, campaign, status="failed", pinned=True)
-    assert (await _rows(gm_client, campaign))[str(run.id)]["clears_at"] is None
+    """P12: nothing keeps a run that never finished. The old keep-pin that
+    held the failed ones is gone, so they clear 30 days after they were made."""
+    run = await _run(db, campaign, status="failed", days_ago=10)
+    row = (await _rows(gm_client, campaign))[str(run.id)]
+    assert row["kept_by"] is None
+    assert "pinned" not in row
+    expected = run.created_at + timedelta(days=30)
+    assert abs((_at(row["clears_at"]) - expected).total_seconds()) < 1
 
 
 # ── What it was ──────────────────────────────────────────────────────────────
@@ -347,7 +351,7 @@ async def test_the_sweep_spares_what_is_kept(
     plan = await _run(
         db, campaign, tool_id="session_prep", session=session, days_ago=40
     )
-    legacy_pin = await _run(db, campaign, days_ago=40, pinned=True)
+    failed = await _run(db, campaign, days_ago=40, status="failed")
     recent = await _run(db, campaign, days_ago=2)
     deleted_lately = await _run(db, campaign, days_ago=2)
     deleted_just_now = await _run(db, campaign, days_ago=2)
@@ -385,12 +389,12 @@ async def test_the_sweep_spares_what_is_kept(
         for_later.id,
         removed_lately.id,
         plan.id,
-        legacy_pin.id,
         recent.id,
         deleted_just_now.id,
     }
     assert loose.id not in left
     assert removed_long_ago.id not in left
+    assert failed.id not in left  # P12: no old pin keeps it
     assert deleted_lately.id not in left
 
 
