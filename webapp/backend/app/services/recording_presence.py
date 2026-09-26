@@ -18,6 +18,10 @@ facts the backend already has, so the bot is not touched (no contract change):
   nothing more than its number, title, campaign name and owner is given, and
   never its id, which this GM may have no right to open.
 
+**A test of the bot is never this session** (D124). Its status carries
+``test_id`` and no ``session_id``; ``other`` then says who is testing and for
+which campaign (``other.test``), and nobody is counted "here".
+
 **Who counts as in the channel.** The payload has two lists: ``speakers``,
 everyone the bot has captured audio from during this recording, and
 ``uncaptured_members``, everyone in the channel it has not heard yet. A speaker
@@ -124,8 +128,38 @@ def is_other_session(payload: dict, session_id: uuid.UUID) -> bool:
     )
 
 
+def is_test(payload: dict) -> bool:
+    """Whether the bot is running Test the bot (D124) rather than a session.
+
+    A test's status carries ``test_id`` and no ``session_id``, so it is never
+    *this* session and never counts anyone "here"; it is always ``other``.
+    """
+    return bool(payload.get("active")) and bool(payload.get("test_id"))
+
+
+def test_other(payload: dict) -> dict:
+    """``other`` for a test: "Dana is testing the bot for The Amberwake Accord".
+
+    The name and campaign are the ones the backend gave the bot when it asked
+    for the test, so nothing is looked up. ``title`` and ``number`` stay empty
+    — a test is not a session.
+    """
+    return {
+        "number": None,
+        "title": None,
+        "campaign_name": payload.get("campaign_name"),
+        "owner_name": None,
+        "test": {
+            "started_by": payload.get("started_by"),
+            "campaign_name": payload.get("campaign_name"),
+        },
+    }
+
+
 def bare_other(payload: dict) -> dict:
     """``other`` from the bot's payload alone: only the title it announced."""
+    if is_test(payload):
+        return test_other(payload)
     return {
         "number": None,
         "title": payload.get("session_title"),
@@ -139,6 +173,8 @@ async def describe_other(db: AsyncSession, payload: dict) -> dict:
     name and owner's name. Falls back to :func:`bare_other` when the session
     cannot be found (an id the bot was given that is not ours)."""
     other = bare_other(payload)
+    if is_test(payload):
+        return other
     try:
         other_id = uuid.UUID(str(payload.get("session_id")))
     except (TypeError, ValueError):

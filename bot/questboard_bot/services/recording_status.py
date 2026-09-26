@@ -94,6 +94,23 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
             or unknown_speaker_label(member_id),
         })
 
+    test_id = getattr(rec, "test_id", None)
+    if test_id is not None:
+        # Test the bot (D124): ``test_id`` and **no** ``session_id``, so no
+        # reader keyed on the session — the recording panel, the live bar,
+        # the quick note's stamp — can take a test for the table being played.
+        return {
+            "active": True,
+            "test_id": str(test_id),
+            "started_by": getattr(rec, "started_by", None),
+            "campaign_name": getattr(rec, "campaign_name", None),
+            "seconds": getattr(rec, "test_seconds", None),
+            "elapsed_seconds": elapsed,
+            "speakers": speakers,
+            "uncaptured_members": uncaptured_members,
+            "announced_in": getattr(rec, "announced_in", None),
+        }
+
     return {
         "active": True,
         "session_id": str(rec.session_id),

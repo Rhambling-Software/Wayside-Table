@@ -2738,7 +2738,9 @@ async def _live_recording(guild_id: str) -> CampaignLiveRecording:
         return CampaignLiveRecording(state="none")
 
     if cached is not None:
-        if not cached.get("active"):
+        # A test of the bot (D124) is not the table being recorded for play:
+        # it never reads as live, and a crashed one never reads as stale.
+        if not cached.get("active") or cached.get("test_id"):
             return CampaignLiveRecording(state="none")
         last_heard = now - timedelta(seconds=age or 0.0)
         return CampaignLiveRecording(
@@ -2752,6 +2754,8 @@ async def _live_recording(guild_id: str) -> CampaignLiveRecording:
     except Exception:
         return CampaignLiveRecording(state="none")
     if payload is None or seen_at is None:
+        return CampaignLiveRecording(state="none")
+    if isinstance(payload, dict) and payload.get("test_id"):
         return CampaignLiveRecording(state="none")
     if (now - seen_at).total_seconds() > RECORDING_LAST_ACTIVE_TTL_SECONDS:
         # Belt and braces: the key expires on its own, so this only catches a

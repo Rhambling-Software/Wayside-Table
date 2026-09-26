@@ -30,6 +30,7 @@ session_id, duration in seconds, file sizes, speaker count.
 import asyncio
 import json
 import logging
+import shutil
 import struct
 import time
 import uuid
@@ -83,6 +84,21 @@ HANDOFF_MARKER = ".handed-off"
 # then returns without marking anything. The sweep deleted all four an hour
 # later.
 RECORDING_MANIFEST = ".recording.json"
+
+# Test the bot (D124, #824): a short recording attached to no session. Its
+# audio lives in {audio_temp}/tests/{test_id}/ — raw tracks and WAVs alike —
+# and never in the root, because the root is what crash recovery reads: a raw
+# track there is taken for an interrupted *session* and posted to a session
+# route that would 404 for ever. Recovery never looks in here, and a test cut
+# short by a crash is marked failed by the backend's sweep instead. A test's
+# audio is never kept (D150), so the startup sweep deletes any it finds that
+# the backend has not taken (``clear_abandoned_tests``).
+TESTS_DIRNAME = "tests"
+# D150's thirty seconds is the backend's to choose; these only bound what the
+# bot will agree to, so a bad request cannot turn a test into a session.
+TEST_MIN_SECONDS = 5
+TEST_MAX_SECONDS = 120
+NO_ONE_TO_TEST = "Nobody is in a voice channel. Join one, then test."
 
 
 def write_recording_manifest(
@@ -1241,7 +1257,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             raise RuntimeError("Bot is not in this server.")
 
         if guild.id in self._active or guild.id in self._starting:
-            raise RuntimeError("A recording is already in progress for this server.")
+            raise RuntimeError(self._busy_sentence(guild.id))
 
         self._starting.add(guild.id)
         try:
@@ -1351,6 +1367,242 @@ class RecordingCog(commands.Cog, name="Recording"):
         finally:
             self._starting.discard(guild.id)
 
+    # ── Test the bot (D124, #824) ─────────────────────────────────────────────
+
+    async def start_test_from_api(
+        self,
+        test_id: uuid.UUID,
+        guild_id: int,
+        text_channel_id: int | None,
+        *,
+        seconds: int,
+        campaign_name: str,
+        started_by: str,
+    ) -> dict:
+        """Record a short test, attached to no session, for the backend.
+
+        The same capture path as a session, and the same invariants: the sink
+        streams each speaker straight to disk with absolute placement against
+        one t0, nothing is buffered in memory, and the stop wraps each track in
+        a WAV header and writes ``speakers.json`` exactly as for a session.
+        Only *where* differs — ``{audio_temp}/tests/{test_id}/`` — so crash
+        recovery never mistakes it for a session.
+
+        Announced the same way too (D171): the campaign's channel, then the
+        voice channel's own chat, and if neither takes it the test records
+        anyway and ``announced_in`` is None for the page to warn about. The
+        words say it is a test and that nothing from it reaches the table.
+
+        Stops by itself after *seconds*, or earlier on ``/record stop`` or the
+        backend's stop. Raises RuntimeError, in words the page shows, for no
+        server, a recording already running, or nobody in voice.
+        """
+        guild = self.bot.get_guild(guild_id)
+        if guild is None:
+            raise RuntimeError("The bot is not in this campaign's Discord server.")
+        if guild.id in self._active or guild.id in self._starting:
+            raise RuntimeError(self._busy_sentence(guild.id))
+        seconds = max(TEST_MIN_SECONDS, min(int(seconds), TEST_MAX_SECONDS))
+
+        self._starting.add(guild.id)
+        try:
+            text_channel = guild.get_channel(text_channel_id) if text_channel_id else None
+            afk_id = guild.afk_channel.id if guild.afk_channel else None
+            candidates = [
+                ch for ch in guild.voice_channels
+                if ch.id != afk_id and len(ch.members) > 0
+            ]
+            if not candidates:
+                raise RuntimeError(NO_ONE_TO_TEST)
+            voice_channel = max(candidates, key=lambda ch: len(ch.members))
+
+            try:
+                vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
+            except discord.ClientException as exc:
+                raise RuntimeError(f"Could not join voice channel: {exc}") from exc
+
+            try:
+                announced = await self._announce(
+                    test_id,
+                    [("channel", text_channel), ("voice_chat", voice_channel)],
+                    _test_started_embed(
+                        started_by, campaign_name, voice_channel.name, seconds
+                    ),
+                )
+                if announced is None:
+                    log.warning(
+                        "Test %s starting with no announcement posted anywhere.", test_id
+                    )
+                    announced_in = None
+                    text_channel = text_channel or voice_channel
+                else:
+                    announced_in, text_channel = announced
+
+                test_dir = Path(self.bot.settings.audio_temp_dir) / TESTS_DIRNAME / str(test_id)
+                test_dir.mkdir(parents=True, exist_ok=True)
+                for folder in (test_dir.parent, test_dir):
+                    try:
+                        folder.chmod(0o700)
+                    except OSError:
+                        pass
+
+                # One monotonic sample is the test's t0, as for a session.
+                started_at = time.monotonic()
+                sink = PerUserPCMSink(test_dir, test_id, started_at=started_at)
+                vc.listen(sink)
+            except Exception:
+                # Nothing is capturing; do not leave the bot sitting in voice.
+                try:
+                    await vc.disconnect(force=True)
+                except Exception:
+                    pass
+                raise
+
+            rec = _RecordingSession(
+                session_id=None,
+                session_title="a test of the bot",
+                campaign_name=campaign_name,
+                game_system=None,
+                guild_id=str(guild.id),
+                channel_id=str(text_channel.id),
+                voice_client=vc,
+                sink=sink,
+                text_channel=text_channel,
+                audio_dir=test_dir,
+                started_at=started_at,
+                announced_in=announced_in,
+                test_id=test_id,
+                started_by=started_by,
+                test_seconds=seconds,
+            )
+            self._active[guild.id] = rec
+            # Not persisted for a restart's explanation (#393): a test cut short
+            # is the backend sweep's to mark failed, and its audio is not kept.
+            self._start_status_publisher(guild.id)
+
+            rec.auto_stop_handle = asyncio.get_event_loop().call_later(
+                seconds,
+                lambda: asyncio.create_task(
+                    self._end_test(guild.id, test_id),
+                    name=f"end-test-{test_id}",
+                ),
+            )
+            log.info(
+                "Test started via API: test=%s guild=%s voice_channel=%s seconds=%d "
+                "announced_in=%s",
+                test_id, guild_id, voice_channel.name, seconds, announced_in,
+            )
+            return {"voice_channel": voice_channel.name, "announced_in": announced_in}
+        finally:
+            self._starting.discard(guild.id)
+
+    def _busy_sentence(self, guild_id: int) -> str:
+        rec = self._active.get(guild_id)
+        if rec is not None and rec.test_id is not None:
+            who = rec.started_by or "Someone"
+            return f"{who} is already testing the bot in this server."
+        return "A recording is already in progress for this server."
+
+    async def _end_test(self, guild_id: int, test_id: uuid.UUID) -> None:
+        """The test's thirty seconds are up: stop it, if it is still this one."""
+        rec = self._active.get(guild_id)
+        if rec is None or rec.test_id != test_id:
+            return
+        await self._stop_recording(guild_id, rec.text_channel)
+
+    async def _process_test(
+        self,
+        rec: "_RecordingSession",
+        channel: discord.abc.Messageable,
+        duration_s: int,
+        uncaptured_member_ids: list[str] | None = None,
+    ) -> None:
+        """Wrap the test's tracks as WAVs, hand them over, and say it is done.
+
+        Mirrors ``_process`` for everything the backend reads — silent tracks
+        dropped (#348), each audible one wrapped in a WAV header without a
+        re-encode, names resolved nickname-first (#344), ``speakers.json``
+        beside them — and differs in what happens to the audio if the handoff
+        does not land: a session's is kept and retried, a test's is deleted
+        (D150). A test is cheap to run again; somebody's voice kept for no
+        reason is not.
+        """
+        test_dir: Path = rec.audio_dir
+        handed_off = False
+        try:
+            rec.sink.close(pad_to=float(duration_s))
+            speech = rec.sink.speech_bytes_written()
+            silent_ids = {str(uid) for uid in (uncaptured_member_ids or [])}
+            names: dict[str, str] = {}
+            speakers: list[dict] = []
+            for user_id, raw_track in rec.sink.audio_files.items():
+                user_id_str = str(user_id)
+                if not raw_track.exists():
+                    continue
+                captured = speech.get(user_id, 0)
+                if captured < self.MIN_SPEECH_BYTES:
+                    silent_ids.add(user_id_str)
+                    raw_track.unlink(missing_ok=True)
+                    continue
+                await finalise_raw_track(raw_track, test_dir / f"{user_id_str}.wav")
+                raw_track.unlink(missing_ok=True)
+                name = _resolve_speaker_name(self.bot, rec.guild_id, user_id_str)
+                names[user_id_str] = name
+                speakers.append({
+                    "discord_user_id": user_id_str,
+                    "name": name,
+                    "seconds": round(captured / PerUserPCMSink.BYTES_PER_SECOND, 1),
+                })
+            (test_dir / "speakers.json").write_text(json.dumps(names, ensure_ascii=False))
+            silent = [
+                {
+                    "discord_user_id": uid,
+                    "name": _resolve_speaker_name(self.bot, rec.guild_id, uid),
+                }
+                for uid in sorted(silent_ids - set(names))
+            ]
+            log.info(
+                "Test audio prepared: test=%s speakers=%d silent=%d duration=%ds",
+                rec.test_id, len(speakers), len(silent), duration_s,
+            )
+            try:
+                await self.bot.api.post_recording_test_audio(
+                    test_id=rec.test_id,
+                    path=str(test_dir),
+                    guild_id=rec.guild_id,
+                    duration_seconds=duration_s,
+                    speakers=speakers,
+                    silent=silent,
+                    stopped_early=duration_s < (rec.test_seconds or 0) - 1,
+                )
+                handed_off = True
+                (test_dir / HANDOFF_MARKER).write_text(str(rec.test_id))
+            except QuestBoardApiError as exc:
+                # 409: the backend already has it, so it is the backend's to
+                # delete. Anything else (404: the GM closed the test) is not.
+                handed_off = exc.status_code == 409
+                log.warning("Test %s was not handed over: %s", rec.test_id, exc)
+            except Exception as exc:
+                log.warning("Could not hand test %s over: %s", rec.test_id, exc)
+        except Exception as exc:
+            log.exception(
+                "Could not prepare the audio of test %s: %s", rec.test_id, type(exc).__name__
+            )
+        finally:
+            if handed_off:
+                for leftover in test_dir.glob("*_raw*"):
+                    leftover.unlink(missing_ok=True)
+            else:
+                shutil.rmtree(test_dir, ignore_errors=True)
+
+        who = rec.started_by or "the GM"
+        try:
+            await channel.send(
+                f"⏹️ Test finished. The results are with {who} in Quest Board."
+            )
+        except Exception as exc:
+            log.warning("Could not post the end of test %s: %s", rec.test_id, exc)
+
     # ── The announcement comes first (#839) ───────────────────────────────────
 
     async def _announce(self, session_id, places, embed: discord.Embed):
@@ -1390,11 +1642,17 @@ class RecordingCog(commands.Cog, name="Recording"):
         except Exception as exc:
             log.warning("Could not answer /record start: %s", exc)
 
-    async def stop_from_api(self, guild_id: int) -> None:
-        """Stop an active recording triggered by the webapp."""
+    async def stop_from_api(self, guild_id: int, test_id: uuid.UUID | None = None) -> None:
+        """Stop an active recording triggered by the webapp.
+
+        With *test_id* (Test the bot, D124), only that test: a GM stopping a
+        test early must never stop somebody's session in the same server.
+        """
         if guild_id not in self._active:
             raise RuntimeError("No recording is currently active in this server.")
         rec = self._active[guild_id]
+        if test_id is not None and rec.test_id != test_id:
+            raise RuntimeError("That test is not running.")
         text_channel = rec.text_channel
         await self._stop_recording(guild_id, text_channel)
 
@@ -1429,7 +1687,18 @@ class RecordingCog(commands.Cog, name="Recording"):
         # _stop_recording posts, and the GM's acknowledgement does not need to
         # be a second copy of it.
         await interaction.response.defer(ephemeral=True)
-        title = self._active[guild.id].session_title
+        rec = self._active[guild.id]
+        if rec.test_id is not None:
+            # A test (D124): its closing line goes where it was announced, and
+            # what was captured so far is still transcribed.
+            who = rec.started_by or "the GM"
+            await self._stop_recording(guild.id, rec.text_channel)
+            await interaction.followup.send(
+                f"⏹️ Stopped the test early. The results are with {who} in Quest Board.",
+                ephemeral=True,
+            )
+            return
+        title = rec.session_title
         await self._stop_recording(guild.id, interaction.channel)
         # A deferred interaction has to be answered or Discord leaves "Quest
         # Board is thinking…" on screen for ever. This one only ever posted to
@@ -1463,8 +1732,9 @@ class RecordingCog(commands.Cog, name="Recording"):
             return
 
         # This recording now has an ending, so it is no longer something a
-        # restart has to explain (#393).
-        await clear_active_recording(self._redis_url(), guild_id)
+        # restart has to explain (#393). A test never wrote that state.
+        if rec.test_id is None:
+            await clear_active_recording(self._redis_url(), guild_id)
 
         self._stop_status_publisher(guild_id)
         await self._publish_status(guild_id, inactive_recording_status())
@@ -1496,6 +1766,15 @@ class RecordingCog(commands.Cog, name="Recording"):
             await rec.voice_client.disconnect(force=True)
         except Exception as exc:
             log.warning("Error disconnecting from voice: %s", exc)
+
+        if rec.test_id is not None:
+            # A test says one thing when it ends — that it has, and where the
+            # results are — once the handoff has been tried.
+            asyncio.create_task(
+                self._process_test(rec, channel, duration_s, uncaptured_member_ids),
+                name=f"process-test-{rec.test_id}",
+            )
+            return
 
         await channel.send(
             "⏹️ Recording stopped. Processing transcript — this may take a few minutes…"
@@ -1903,11 +2182,12 @@ class _RecordingSession:
         "guild_id", "channel_id",
         "voice_client", "sink", "text_channel", "audio_dir",
         "started_at", "auto_stop_handle", "announced_in",
+        "test_id", "started_by", "test_seconds",
     )
 
     def __init__(
         self,
-        session_id: uuid.UUID,
+        session_id: uuid.UUID | None,
         session_title: str,
         campaign_name: str,
         game_system: str | None,
@@ -1919,6 +2199,9 @@ class _RecordingSession:
         audio_dir: Path,
         started_at: float,
         announced_in: str | None = None,
+        test_id: uuid.UUID | None = None,
+        started_by: str | None = None,
+        test_seconds: int | None = None,
     ) -> None:
         self.session_id = session_id
         self.session_title = session_title
@@ -1937,6 +2220,12 @@ class _RecordingSession:
         # into every live-status read so the warning survives a page reload,
         # not just the moment Start was clicked.
         self.announced_in = announced_in
+        # Test the bot (D124): set for a test, which has no session. Its
+        # audio_dir is {audio_temp}/tests/{test_id}, and started_by is the
+        # GM's name the backend gave, for the announcement and closing line.
+        self.test_id = test_id
+        self.started_by = started_by
+        self.test_seconds = test_seconds
 
 
 # ── Embed helpers ─────────────────────────────────────────────────────────────
@@ -1956,6 +2245,26 @@ def _recording_started_embed(
     embed.set_footer(
         text=f"{campaign_name} • Run /record stop when the session ends"
     )
+    return embed
+
+
+def _test_started_embed(
+    started_by: str, campaign_name: str, voice_channel_name: str, seconds: int
+) -> discord.Embed:
+    """The test's announcement (D124, D171): the same embed as a session's
+    start, saying plainly that it is a test and that nothing from it reaches
+    the table."""
+    who = started_by or "The GM"
+    embed = discord.Embed(
+        title=f"🔴 Recording a test · {campaign_name}",
+        description=(
+            f"{who} is testing the bot in {voice_channel_name} for {seconds} "
+            "seconds. Nothing from a test reaches the table."
+        ),
+        color=_COLOR_RECORDING,
+    )
+    embed.add_field(name="Voice channel", value=voice_channel_name, inline=True)
+    embed.set_footer(text=f"{campaign_name} • Test the bot")
     return embed
 
 
@@ -2297,6 +2606,37 @@ async def _announce_one_interruption(
         channel_id,
     )
     return True
+
+
+def clear_abandoned_tests(audio_temp_dir: str) -> int:
+    """Delete Test the bot audio that no backend has taken (D124, D150).
+
+    Runs once at startup, from the audio sweep, before this process can have
+    started a test of its own. A test directory without the handoff marker is
+    therefore from a process that died mid-test, and a test's audio is never
+    kept: unlike a session's, it is not recovered, retried or held for anyone.
+    The backend's sweep marks that test failed. A marked directory is the
+    backend's, which deletes it the moment it is transcribed.
+
+    Returns the number of directories removed. Never raises.
+    """
+    base = Path(audio_temp_dir) / TESTS_DIRNAME
+    if not base.is_dir():
+        return 0
+    removed = 0
+    for d in sorted(base.iterdir()):
+        try:
+            if not d.is_dir():
+                continue
+            if (d / HANDOFF_MARKER).exists():
+                continue
+            shutil.rmtree(d, ignore_errors=True)
+            removed += 1
+        except OSError as exc:
+            log.warning("Could not clear abandoned test audio %s: %s", d.name, exc)
+    if removed:
+        log.info("Deleted the audio of %d test(s) a previous run never handed over.", removed)
+    return removed
 
 
 def handed_off_dirs(base: Path, session_id: str) -> list[Path]:

@@ -1,6 +1,6 @@
 """A fake Quest Board bot for the journeys harness (#726).
 
-It stands in for ``bot/questboard_bot/main.py``: the same six HTTP routes with
+It stands in for ``bot/questboard_bot/main.py``: the same HTTP routes with
 the same ``X-Bot-Key`` check and response shapes, **and** the same Redis stream
 consumer. The real bot is not started by the e2e stack because it would need a
 Discord gateway connection and a real guild, which no CI runner has and no test
@@ -45,6 +45,13 @@ channel is fine and a recording always starts, because their failure modes
 belong to Discord and a journey that needs one should ask for it explicitly —
 see ``POST /__e2e/next-response`` for how. And no audio: a stop hands nothing
 to the backend. The audio handoff is J5's, and the seed plays it.
+
+**Test the bot (D124).** ``/record/test`` records a test the same way: its
+status carries ``test_id`` and no ``session_id``, as the real bot's does, and it
+stops by itself after its ``seconds`` or on ``/record/stop`` with its
+``test_id``. It hands nothing over either, so a test started here stays at
+"Handing over" until the backend's sweep calls it lost — a journey that wants
+results posts the handoff itself.
 
 ``POST /__e2e/reset`` stops every recording. The three Playwright projects share
 one stack, so a project that died mid-recording would otherwise leave the next
@@ -150,6 +157,12 @@ class _Recording:
     started_at: float = field(default_factory=time.monotonic)
     voices: list[dict[str, str]] = field(default_factory=list)
     publisher: asyncio.Task | None = None
+    # Test the bot (D124): set for a test, which has no session.
+    test_id: str | None = None
+    started_by: str | None = None
+    campaign_name: str | None = None
+    seconds: int | None = None
+    ender: asyncio.Task | None = None
 
     def __post_init__(self) -> None:
         if not self.voices:
@@ -159,6 +172,19 @@ class _Recording:
         """``build_recording_status``'s shape. Everyone in the channel has been
         heard from the first second: the fake has no audio to be quiet in."""
         elapsed = int(time.monotonic() - self.started_at)
+        if self.test_id is not None:
+            # A test's shape: ``test_id`` and no ``session_id``.
+            return {
+                "active": True,
+                "test_id": self.test_id,
+                "started_by": self.started_by,
+                "campaign_name": self.campaign_name,
+                "seconds": self.seconds,
+                "elapsed_seconds": elapsed,
+                "speakers": self._speakers(elapsed),
+                "uncaptured_members": [],
+                "announced_in": "channel" if self.channel_id else "voice_chat",
+            }
         return {
             "active": True,
             "session_id": self.session_id,
@@ -167,17 +193,20 @@ class _Recording:
             # journey reads needs it — the page names the session itself.
             "session_title": None,
             "elapsed_seconds": elapsed,
-            "speakers": [
-                {
-                    **voice,
-                    "seconds_captured": elapsed,
-                    "track_seconds": elapsed,
-                    "in_channel": True,
-                }
-                for voice in self.voices
-            ],
+            "speakers": self._speakers(elapsed),
             "uncaptured_members": [],
         }
+
+    def _speakers(self, elapsed: int) -> list[dict[str, Any]]:
+        return [
+            {
+                **voice,
+                "seconds_captured": elapsed,
+                "track_seconds": elapsed,
+                "in_channel": True,
+            }
+            for voice in self.voices
+        ]
 
 
 #: The recordings in progress, by Discord server — one each, as the real bot.
@@ -217,10 +246,45 @@ async def _start(session_id: str, guild_id: str, channel_id: str) -> _Recording:
     return rec
 
 
+async def _start_test(
+    test_id: str,
+    guild_id: str,
+    channel_id: str,
+    *,
+    seconds: int,
+    campaign_name: str | None,
+    started_by: str | None,
+) -> _Recording:
+    rec = _Recording(
+        session_id="",
+        guild_id=guild_id,
+        channel_id=channel_id,
+        test_id=test_id,
+        started_by=started_by,
+        campaign_name=campaign_name,
+        seconds=seconds,
+    )
+    _recordings[guild_id] = rec
+    await _publish(guild_id, rec.status())
+    rec.publisher = asyncio.create_task(_keep_publishing(rec))
+    rec.ender = asyncio.create_task(_end_test_after(rec))
+    return rec
+
+
+async def _end_test_after(rec: _Recording) -> None:
+    """The real bot's ``_end_test``: stop after its seconds, if still running."""
+    await asyncio.sleep(rec.seconds or 30)
+    if _recordings.get(rec.guild_id) is rec:
+        rec.ender = None  # this task is the one finishing; do not cancel it
+        await _stop(rec.guild_id)
+
+
 async def _stop(guild_id: str) -> _Recording | None:
     rec = _recordings.pop(guild_id, None)
     if rec is None:
         return None
+    if rec.ender is not None:
+        rec.ender.cancel()
     if rec.publisher is not None:
         rec.publisher.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -430,9 +494,15 @@ async def record_stop(request: Request) -> Any:
     override = _override("/record/stop")
     if override:
         return JSONResponse(override["body"], status_code=override["status"])
-    guild_id = str((entry["body"] or {}).get("guild_id") or "")
+    body = entry["body"] or {}
+    guild_id = str(body.get("guild_id") or "")
     if not guild_id:
         return JSONResponse({"detail": "Invalid guild_id"}, status_code=400)
+    test_id = str(body.get("test_id") or "")
+    rec = _recordings.get(guild_id)
+    if test_id and rec is not None and rec.test_id != test_id:
+        # `stop_from_api(guild_id, test_id)`: a test's stop never stops a session.
+        return JSONResponse({"detail": "That test is not running."}, status_code=409)
     if await _stop(guild_id) is None:
         # `stop_from_api`'s RuntimeError.
         return JSONResponse(
@@ -440,6 +510,51 @@ async def record_stop(request: Request) -> Any:
             status_code=409,
         )
     return {"stopped": True}
+
+
+@app.post("/record/test")
+async def record_test(request: Request) -> Any:
+    """Test the bot (D124): ``start_test_from_api``'s answers, with no audio."""
+    entry = await _record(request)
+    if not entry["authorised"]:
+        return _unauthorised()
+    override = _override("/record/test")
+    if override:
+        return JSONResponse(override["body"], status_code=override["status"])
+    body = entry["body"] or {}
+    test_id = str(body.get("test_id") or "")
+    guild_id = str(body.get("guild_id") or "")
+    channel_id = str(body.get("channel_id") or "")
+    try:
+        seconds = max(5, min(int(body.get("seconds") or 30), 120))
+    except (TypeError, ValueError):
+        seconds = 0
+    if not (test_id and guild_id and seconds):
+        return JSONResponse(
+            {"detail": "Invalid test_id, guild_id, channel_id or seconds"},
+            status_code=400,
+        )
+    running = _recordings.get(guild_id)
+    if running is not None:
+        detail = (
+            f"{running.started_by or 'Someone'} is already testing the bot in this server."
+            if running.test_id
+            else "A recording is already in progress for this server."
+        )
+        return JSONResponse({"detail": detail}, status_code=409)
+    await _start_test(
+        test_id,
+        guild_id,
+        channel_id,
+        seconds=seconds,
+        campaign_name=body.get("campaign_name"),
+        started_by=body.get("started_by"),
+    )
+    return {
+        "started": True,
+        "voice_channel": "The Lantern Room",
+        "announced_in": "channel" if channel_id else "voice_chat",
+    }
 
 
 # ── The harness's own surface ─────────────────────────────────────────────────
