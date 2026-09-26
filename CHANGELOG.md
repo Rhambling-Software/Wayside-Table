@@ -1502,6 +1502,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A pending wiki proposal is no longer readable before a GM has seen it**
+  (#836). `GET /api/campaigns/{id}/lore/{entry_id}` and its `/versions` history only
+  excluded trashed entries, not unaccepted bot proposals, so any campaign member who
+  knew or guessed a proposal's id could read its full body — and confirm it
+  exists — before a GM ever reviewed it. Both endpoints, and the approved-relationships
+  list filtered by an entry id, now treat a pending proposal as not found for anyone
+  but a GM, with the same 404 body as a missing id.
+- **[webapp] The last administrator can no longer be demoted or deleted** (#835).
+  `PATCH /admin/users/{id}/admin` refused a revoke, and both account-deletion paths
+  (self-service and admin-initiated) refused a delete, if it would leave the site
+  with zero administrators — whether the target was the caller or someone else. Both
+  now return 409 with a plain explanation instead of leaving a server nobody can
+  administer.
 - **[webapp] Two quick votes on the same slot no longer race into a 500** (#844).
   `PUT …/timeslots/{id}/vote` read the existing vote and then inserted or updated,
   so two requests for the same slot and user could both see no row and both try to
@@ -1509,12 +1522,6 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `vote_service.upsert_vote` now does one `INSERT … ON CONFLICT DO UPDATE` on that
   constraint, so the second writer updates the row the first just created instead
   of colliding with it.
-- **[webapp] The last administrator can no longer be demoted or deleted** (#835).
-  `PATCH /admin/users/{id}/admin` refused a revoke, and both account-deletion paths
-  (self-service and admin-initiated) refused a delete, if it would leave the site
-  with zero administrators — whether the target was the caller or someone else. Both
-  now return 409 with a plain explanation instead of leaving a server nobody can
-  administer.
 - **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
   pinned card off a later session's shelf deleted it, and the next read of the shelf —
   the page polls every 20 seconds — found the pin with no card and made the card again;
