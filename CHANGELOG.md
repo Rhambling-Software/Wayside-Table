@@ -12,6 +12,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[docs] Lane 10's drawings, for review** (#736, #824): the prototype's lane 8 page draws Test the
+  bot (D124, D149, D150), the two pages an email opens (D154, D155), Discord DMs on the notification
+  grid (D151, D161), the voice channel and "Where" (D159), and a recording announcement nobody could
+  post (D171), and brings its older stills into line with D96, D97, D123 and D151–D163. Catalogue
+  rows IS-443 to IS-456; `coverage/lane8.py` and the CAMP-12, CAMP-13, SESS-2, TABLE-4 and HOME-6
+  scripts classify them.
 - **[docs] Owner decisions D131–D178 recorded.**
 - **[docs] Owner decisions D179–D217 recorded**, plus catalogue reclassifications from lanes 6, 8
   and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and

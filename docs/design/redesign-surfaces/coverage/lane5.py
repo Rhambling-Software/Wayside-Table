@@ -268,3 +268,4 @@ print(dict(n), 'classified', sum(n.values()),
 assert not unc, unc
 assert not extra, extra
 assert not MISSING, MISSING
+print('unclassified: none')

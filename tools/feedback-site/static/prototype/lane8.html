@@ -192,6 +192,56 @@
 .chrome__bar { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); font-size: var(--step--1); }
 .chrome__bar--light { background: #eef1f7; color: #1a2233; }
 .chrome__bar--dark { background: #101625; color: #dfe6f5; }
+
+/* Lane 10's build (26 September): Test the bot, the pages an email opens,
+   the grid's DM column, the voice channel. */
+.tabnum { font-variant-numeric: tabular-nums; }
+.recp .btn--stop { border-color: var(--live); color: var(--live); }
+.tbed { display: grid; gap: var(--sp-4); max-width: 46rem; }
+.tbx { display: grid; gap: var(--sp-3); padding: var(--sp-4); background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); margin-top: var(--sp-4); }
+.tbed > .tbx { margin-top: 0; }
+.tbx h3 { margin: 0; font-size: var(--step-1); display: flex; gap: var(--sp-2); align-items: center; }
+.tbx__head { flex-wrap: wrap; }
+.tbx__lead { margin: 0; max-width: 64ch; font-size: var(--step--1); color: var(--ink-soft); }
+.tbx__by { margin: calc(-1 * var(--sp-2)) 0 0; font-size: var(--step--1); color: var(--ink-soft); }
+.tbx__why { margin: 0; flex: 1 1 18rem; }
+.tbx__keep .choice { padding-block: var(--sp-2); }
+.tbx__part { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--rule); }
+.tbx__sum { margin: 0; max-width: 64ch; }
+.tbx__foot { padding-top: var(--sp-3); border-top: 1px solid var(--rule); }
+.tbx__foot .form__hint { margin: 0; }
+.tbx__runs { display: grid; gap: var(--sp-2); margin-top: var(--sp-5); }
+.tbed > .tbx__runs { margin-top: 0; }
+.tbx__runs h3 { margin: 0; font-size: var(--step-1); }
+.tbx__runs .list > li { flex-wrap: wrap; }
+.stg { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.stg__row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: var(--sp-3); align-items: start; }
+.stg__mk { width: 1.5rem; height: 1.5rem; display: grid; place-items: center; }
+.stg__mk--ok { color: var(--good); }
+.stg__mk--bad { color: var(--warn); }
+.stg__mk--wait::before { content: ""; width: .8rem; height: .8rem; border-radius: 50%; border: 2px solid var(--rule-strong); }
+.stg__body { display: grid; gap: .15rem; min-width: 0; }
+.stg__n { font-weight: 600; }
+.stg__d { font-size: var(--step--1); color: var(--ink-soft); }
+.stg__t { font-size: var(--step--1); color: var(--ink-soft); font-variant-numeric: tabular-nums; display: flex; gap: var(--sp-2); align-items: center; }
+.is-wait .stg__n, .is-skip .stg__n { color: var(--ink-faint); font-weight: 500; }
+.is-fail .stg__d { color: var(--ink); }
+.tln { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.tln li { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--sp-3); }
+.tln b { font-weight: 600; }
+/* The lane 1c public frame, for the two pages an email opens. */
+.pub { border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper); padding: var(--sp-5); display: grid; gap: var(--sp-3); max-width: 34rem; margin: 0 auto; }
+.pub h1 { margin: 0; font-size: var(--step-2); }
+.pub p { margin: 0; }
+.pub__body { display: grid; gap: var(--sp-3); }
+.pub__lead { color: var(--ink-soft); }
+.pub__small { font-size: var(--step--1); color: var(--ink-faint); }
+.pbrand { font: 700 var(--step-1)/1 var(--serif); letter-spacing: .01em; }
+.pbrand b { font-weight: 400; }
+.pubphone .pub { border: 0; border-radius: 0; padding: var(--sp-4); }
+.mail__un { margin-left: var(--sp-2); font-size: var(--step--1); }
+.ngrid__sub th { padding-left: var(--sp-6); }
+.ngrid__sub th, .ngrid__sub td { border-top: 0; }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -212,11 +262,23 @@
 
   <p class="intro">Everything Quest Board says where it does not own the screen: the campaign&rsquo;s <b>Discord
     channel</b>, its <b>slash commands</b>, <b>reactions</b> and <b>direct messages</b>; <b>email</b>; <b>calendars</b>;
-    and <b>the installed app</b>. Seventy-one placements across eight surfaces, none of them drawn before.</p>
+    and <b>the installed app</b>. Seventy-one placements across eight surfaces, none of them drawn before; reviewed 20
+    September.</p>
+  <p class="intro"><b>New on 26 September, and waiting for review:</b> what the build of this lane added (#736) &mdash;
+    <b>Test the bot</b>, <b>the two pages an email opens</b>, <b>Discord DMs on the notification grid</b>, <b>the voice
+    channel</b>, and <b>a recording announcement nobody could post</b> &mdash; drawn first, below. The older stills are
+    brought into line with the decisions since (D96, D97, D123, D151&ndash;D163); the questions the drawing raised are at the
+    foot.</p>
   <p class="intro">The chat, mail and calendar frames here are plain stand-ins for somebody else&rsquo;s client. What is
     Quest Board&rsquo;s to choose is what the message says and how it is laid out, and that is what these draw.</p>
 
   <nav class="jump" aria-label="Sections">
+    <a href="#testbot">New: Test the bot</a>
+    <a href="#testelse">From the session page</a>
+    <a href="#unannounced">Announcement not posted</a>
+    <a href="#emaillinks">Pages an email opens</a>
+    <a href="#dmgrid">DMs on the grid</a>
+    <a href="#voice">The voice channel</a>
     <a href="#ext1">EXT-1 Slash commands</a>
     <a href="#ext3">EXT-3 Reactions</a>
     <a href="#ext4">EXT-4 Direct messages</a>
@@ -225,7 +287,7 @@
     <a href="#ext6">EXT-6 Calendars</a>
     <a href="#ext7">EXT-7 The installed app</a>
     <a href="#ext8">EXT-8 Foundry</a>
-    <a href="#open">Reviewed, and settled</a>
+    <a href="#open">Reviewed, settled, and still open</a>
   </nav>
 
   <div class="bar">
@@ -243,7 +305,7 @@
   <main data-lane></main>
 
   <section class="screen" id="open">
-    <div class="screen__head"><h2>Reviewed, and settled</h2></div>
+    <div class="screen__head"><h2>Reviewed, settled, and still open</h2></div>
 
     <h3>Settled before drawing</h3>
     <ul class="prose">
@@ -269,9 +331,53 @@
       <li><b>A link the server cannot make is left out</b>, not drawn broken &mdash; already true of the code, and kept.</li>
     </ul>
 
-    <p class="prose"><b>The coverage check: 71 placements, none missing.</b> 55 drawn, 3 replaced by a proposal here,
+    <h3 style="margin-top: var(--sp-5)">Decided since, from the build (24&ndash;26 September)</h3>
+    <ul class="prose">
+      <li><b>D96</b>: a summary reaches Discord only once the GM approves it, so &ldquo;The summary is ready&rdquo; and
+        its accuracy reactions are retired, and the approved post carries the summary. <b>D97</b>: a player&rsquo;s note is
+        for them and the GM. <b>D123</b>: the <code>/record start</code> picker lists only what can record. <b>D67</b>:
+        Admin&rsquo;s Discord check posts nowhere.</li>
+      <li><b>D124, D146, D149, D150</b>: Test the bot, in Settings &rarr; Recording, retention &amp; AI and on the session
+        page while the window is shut; 30 seconds; the audio always deleted once transcribed; the results kept or
+        deleted; not in Admin.</li>
+      <li><b>D151</b>: the GM&rsquo;s warnings go to her bell, and by DM on her settings. <b>D152</b>: a DM says the
+        bell&rsquo;s line, the time and a link. <b>D153</b>: a campaign with no Discord emails its sessions.
+        <b>D154</b>, <b>D155</b>: the two pages an email opens. <b>D156</b>: a command means the campaign whose channel
+        it&rsquo;s typed in. <b>D157</b>: Take it back deletes the post. <b>D158</b>: &ldquo;Recording &middot;
+        /help&rdquo;. <b>D159</b>: a voice channel setting, and Where. <b>D160</b>: <code>/concern</code> is anonymous.
+        <b>D161</b>: the star and wish is the player&rsquo;s choice. <b>D162</b>: the recap email waits for approval.
+        <b>D163</b>: <code>/ask</code> lists the sessions it drew on. <b>D171</b>: a recording starts even when its
+        announcement can&rsquo;t be posted, and the GM is told.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Still open: questions the new drawings raised</h3>
+    <p class="prose">Each is drawn the first way; say if you want the other.</p>
+    <ul class="prose">
+      <li><b>O18 &middot; Stop early.</b> Drawn: it ends the recording, and what was heard is still transcribed and
+        summarised. The other way: it abandons the test and nothing is processed. <i>Recommend as drawn</i> &mdash; the
+        point of the test is the whole pipeline, and the audio goes either way.</li>
+      <li><b>O19 &middot; Test the bot on the session page.</b> Drawn: the button opens the section in Settings. The
+        other way: it runs right there on the session page. <i>Recommend as drawn</i> &mdash; the result and the kept runs
+        live in one place.</li>
+      <li><b>O20 &middot; A GM who runs the server.</b> D146 has a failure name the server&rsquo;s administrators, which
+        for Dana names herself. <i>Recommend</i>: an administrator reads &ldquo;you run this server&rdquo; with a link to
+        the right part of Admin; everyone else reads the names, as drawn.</li>
+      <li><b>O21 &middot; What &ldquo;Stop these emails&rdquo; stops.</b> D154&rsquo;s example said &ldquo;emails about
+        sessions in The Amberwake Accord&rdquo;, but the Notifications grid has one Email switch per kind, for every
+        campaign. Drawn: it stops that kind everywhere, and says so. <i>Recommend as drawn</i>; muting one campaign
+        stays the grid&rsquo;s per-campaign Mute.</li>
+      <li><b>O22 &middot; The star and wish in the grid.</b> Its In Quest Board cell reads &ldquo;On Home&rdquo;, not
+        &ldquo;Always&rdquo;, because Home asks and the bell leaves it out. <i>Recommend as drawn</i>.</li>
+      <li><b>O23 &middot; Choosing the voice channel.</b> Drawn: a channel ID, like the server and the channel beside it,
+        which the bot confirms by name. The other way: a list of the server&rsquo;s voice channels to pick from.
+        <i>Recommend as drawn</i> for now, and a picker for all three later.</li>
+    </ul>
+
+    <p class="prose"><b>The coverage check: none missing.</b> Of 71 placements at the first review: 55 drawn, 3 replaced by a proposal here,
       7 belonging to another surface, 1 behaviour with nothing to see, and 5 deferred: the speculative Matrix and
-      Element ideas, said so rather than drawn. EXT-8 has no rows. The check is <code>coverage/lane8.py</code>
+      Element ideas, said so rather than drawn. EXT-8 has no rows. Since lane 10&rsquo;s drawings: 80 on these surfaces
+      (61 drawn, 6 replaced, 7 elsewhere, 1 behaviour, 5 deferred), and 11 more drawn here but placed on Settings, the
+      session page, the recording panel and Notifications (IS-443 to IS-456). The check is <code>coverage/lane8.py</code>
       beside the catalogue.</p>
   </section>
 
@@ -1263,19 +1369,19 @@ function emb(o) {
     ${o.link === false ? '' : `<a class="emb__link" href="#">${o.linkText || 'Open in Quest Board'}</a>`}
     ${o.foot ? `<div class="emb__foot">${o.foot}</div>` : ''}</div>`;
 }
-const chat = (inner, o) => `<div class="chat"><div class="chat__h">${o && o.dm ? `${ic('discussions')} Quest Board &middot; direct message` : `# ${(o && o.ch) || 'the-accord'}`}</div><div class="chat__msgs">${inner}</div>${o && o.input ? `<div class="chat__in">${o.input}</div>` : ''}</div>`;
+const chat = (inner, o) => `<div class="chat"><div class="chat__h">${o && o.head ? o.head : o && o.dm ? `${ic('discussions')} Quest Board &middot; direct message` : `# ${(o && o.ch) || 'the-accord'}`}</div><div class="chat__msgs">${inner}</div>${o && o.input ? `<div class="chat__in">${o.input}</div>` : ''}</div>`;
 
 /* ══ EXT-1 · Slash commands and their replies ════════════════════════════ */
 const recap13 = emb({ t: 'Session 13 &middot; The Drowned Halls', d: 'The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board. Ossian roped himself to Wren and fell in anyway.',
   f: [['Played', 'Monday 8 September'], ['Notes for the table', 'Bring the ledger to Kettlebridge. Nix owes Tamsin a favour.', true]] });
-const picker = `<div class="ac"><div class="ac__h">session_id</div>${[['Session 14 &middot; tonight, 8:00 PM', 'confirmed', true], ['Session 13 &middot; The Drowned Halls', 'played 8 September'], ['Session 12 &middot; Low Tide at Sallow Reach', 'played 25 August']].map(([t, d, on]) => `<div class="ac__row${on ? ' is-on' : ''}"><b>${t}</b><span>${d}</span></div>`).join('')}</div>`;
+const picker = `<div class="ac"><div class="ac__h">session_id</div>${[['Session 14 &middot; tonight, 8:00 PM', 'confirmed', true]].map(([t, d, on]) => `<div class="ac__row${on ? ' is-on' : ''}"><b>${t}</b><span>${d}</span></div>`).join('')}</div>`;
 SECTIONS.push(`<section class="screen" id="ext1">
   <div class="screen__head"><span class="sid">EXT-1</span><h2>Slash commands, and what they say back</h2></div>
   <p class="screen__cap">Twelve commands. Replies only the asker needs are private (&ldquo;only you can see this&rdquo;);
     anything the table should see is posted. Times are Discord timestamps, so each reader sees their own zone (D17).
     Every failure says what to do next, in words.</p>
   <div class="grid grid--pair">
-    ${shot('/help', 'EX-001: one line each, private.', chat(bot({ cmd: '/help', eph: true, embed: emb({ t: 'Quest Board &middot; commands', link: false, d: ['<code>/next</code> the next session, and how long until it', '<code>/quests</code> what the party is working on', '<code>/recap</code> a session&rsquo;s summary', '<code>/history</code> the last ten sessions', '<code>/note</code> a note on a session, just for you', '<code>/ask</code> a question about what happened', '<code>/link</code> &middot; <code>/unlink</code> your Quest Board account', '<code>/record start</code> &middot; <code>/record stop</code> for the GM'].join('<br>') }) })))}
+    ${shot('/help', 'EX-001: one line each, private.', chat(bot({ cmd: '/help', eph: true, embed: emb({ t: 'Quest Board &middot; commands', link: false, d: ['<code>/next</code> the next session, and how long until it', '<code>/quests</code> what the party is working on', '<code>/recap</code> a session&rsquo;s summary', '<code>/history</code> the last ten sessions', '<code>/note</code> a note on a session, for you and the GM', '<code>/ask</code> a question about what happened', '<code>/link</code> &middot; <code>/unlink</code> your Quest Board account', '<code>/record start</code> &middot; <code>/record stop</code> for the GM'].join('<br>') }) })))}
     ${shot('/next', 'EX-002: in each reader&rsquo;s own time, with how long until it.', chat(bot({ cmd: '/next', embed: emb({ t: 'Next: Session 14 &middot; The Amberwake Accord', f: [['When', `${WHEN} &middot; <b>in 3 days</b>`], ['Who&rsquo;s in', '3 yes &middot; 1 maybe &middot; 1 no']] }) })))}
   </div>
   <div class="grid grid--pair">
@@ -1284,10 +1390,10 @@ SECTIONS.push(`<section class="screen" id="ext1">
   </div>
   <div class="grid grid--pair">
     ${shot('/history', 'EX-005: the last ten, with their numbers for /recap.', chat(bot({ cmd: '/history', eph: true, embed: emb({ t: 'The last ten sessions', link: false, d: ['13 &middot; The Drowned Halls &middot; 8 Sep', '12 &middot; Low Tide at Sallow Reach &middot; 25 Aug', '11 &middot; The Assayer&rsquo;s Thumb &middot; 11 Aug', '10 &middot; Nobody&rsquo;s Bridge &middot; 28 Jul', '&hellip; and six more'].join('<br>') }) })))}
-    ${shot('/ask', 'EX-007: answered from the sessions, each claim with where it came from.', chat(bot({ cmd: '/ask who has the split-key?', eph: true, embed: emb({ t: 'Who has the split-key?', d: 'Nix Tallow has had it since Session 13, when Bastian handed it over at the abandoned camp. <span class="faint">(Session 13, 1:42:10)</span>', link: false, foot: 'From the sessions&rsquo; summaries and transcripts. It can be wrong: check the session if it matters.' }) })))}
+    ${shot('/ask', 'EX-007: answered from the sessions, with the sessions it drew on, worked out by Quest Board rather than the AI (D163).', chat(bot({ cmd: '/ask who has the split-key?', eph: true, embed: emb({ t: 'Who has the split-key?', d: 'Nix Tallow has had it since Session 13, when Bastian handed it over at the abandoned camp.', link: false, foot: 'From Sessions 12 and 13. It can be wrong: check the session if it matters.' }) })))}
   </div>
   <div class="grid">
-    ${shot('/note', 'EX-006: private, on the session.', chat(bot({ cmd: '/note Ask Odile about the second signature', eph: true, text: `${ic('good')} Saved on Session 13, just for you. It is in your notes there.` })))}
+    ${shot('/note', 'EX-006: private, on the session: a player&rsquo;s note is for them and the GM (D97).', chat(bot({ cmd: '/note Ask Odile about the second signature', eph: true, text: `${ic('good')} Saved on Session 13, for you and Dana. It is in your notes there, under Just me and the GM.` })))}
     ${shot('/note, not linked', '', chat(bot({ cmd: '/note Ask Odile about the second signature', eph: true, text: 'Your Discord account is not linked to Quest Board yet, so there is nowhere to save it. Run <code>/link</code> first; it takes a minute.' })))}
     ${shot('/unlink', 'EX-009', chat(bot({ cmd: '/unlink', eph: true, text: 'Unlinked. Your reactions no longer count as votes or answers until you <code>/link</code> again. Nothing in Quest Board was deleted.' })))}
   </div>
@@ -1303,8 +1409,8 @@ SECTIONS.push(`<section class="screen" id="ext1">
   </div>
   <h3 style="margin-top: var(--sp-6)">Recording</h3>
   <div class="grid grid--pair">
-    ${shot('/record start, choosing the session', 'EX-011: the only way a GM gets a session into the command, so it lists today&rsquo;s first (#393).', chat(bot({ cmdBy: 'Dana', cmd: '/record start', text: '' }).replace('<div class="cm__text"></div>', ''), { input: `<code>/record start session_id:</code>${picker}` }))}
-    ${shot('/record start', 'EX-010: the channel is told, which is the one requirement of the group&rsquo;s standing consent.', chat(bot({ cmdBy: 'Dana', cmd: '/record start session:14', embed: emb({ tone: 'live', t: '&#9679; Recording &middot; Session 14', d: 'Dana has started recording in <b>The Accord (voice)</b>. Each voice is kept as its own track, and the audio is binned once the summary is approved.', link: false }) })))}
+    ${shot('/record start, choosing the session', 'EX-011: the only way a GM gets a session into the command. Only what can record is listed: a confirmed session or one being played, never a played one (D10, D123).', chat(bot({ cmdBy: 'Dana', cmd: '/record start', text: '' }).replace('<div class="cm__text"></div>', ''), { input: `<code>/record start session_id:</code>${picker}` }))}
+    ${shot('/record start', 'EX-010: the channel is told. If it can&rsquo;t be, it records anyway and Dana is told privately (D171, drawn at the top).', chat(bot({ cmdBy: 'Dana', cmd: '/record start session:14', embed: emb({ tone: 'live', t: '&#9679; Recording &middot; Session 14', d: 'Dana has started recording in <span class="mention">&#128266; The Accord (voice)</span>. Each voice is kept as its own track, and the audio is binned once the summary is approved.', link: false }) })))}
   </div>
   <div class="grid">
     ${shot('Not the GM', '', chat(bot({ cmdBy: 'Marcus', cmd: '/record start session:14', eph: true, text: 'Only the campaign&rsquo;s GM, or someone who can manage this server, can start a recording.' })))}
@@ -1312,7 +1418,7 @@ SECTIONS.push(`<section class="screen" id="ext1">
     ${shot('/record stop', 'EX-012: the private reply is only Discord&rsquo;s receipt; the table hears it in the post that follows (EXT-2).', chat(bot({ cmdBy: 'Dana', cmd: '/record stop', eph: true, text: 'Stopping. I will post in the channel once the audio is safely handed over.' })))}
   </div>
   <div class="grid grid--pair">
-    ${shot('The bot&rsquo;s status', 'EX-018: what the member list shows.', `<div class="chat"><div class="prof"><span class="cm__av cm__av--bot" aria-hidden="true">QB</span><div><b>Quest Board</b> <span class="cm__tag">APP</span><div class="faint">Recording Session 14 &middot; 1 h 12 min</div><div class="faint" style="margin-top: var(--sp-1)">Otherwise: <i>Type /help</i></div></div></div></div>`)}
+    ${shot('The bot&rsquo;s status', 'EX-018: what the member list shows. One status for every server the bot is in, so no session and no time (D158).', `<div class="chat"><div class="prof"><span class="cm__av cm__av--bot" aria-hidden="true">QB</span><div><b>Quest Board</b> <span class="cm__tag">APP</span><div class="faint">Recording &middot; /help</div><div class="faint" style="margin-top: var(--sp-1)">Otherwise: <i>Quest Board &middot; /help</i></div></div></div></div>`)}
     ${shot('Matrix and Element', 'IS-289, IS-290: speculative, and not drawn.', docBed('<p class="muted" style="margin: 0">A Matrix bot mirroring these flows, and recording through Element Call, are recorded as ideas to investigate. Nothing is drawn until one is scoped.</p>'))}
   </div>
 </section>`);
@@ -1320,8 +1426,8 @@ SECTIONS.push(`<section class="screen" id="ext1">
 /* ══ EXT-3 · Voting with reactions ═══════════════════════════════════════ */
 SECTIONS.push(`<section class="screen" id="ext3">
   <div class="screen__head"><span class="sid">EXT-3</span><h2>Voting and answering with reactions</h2></div>
-  <p class="screen__cap">Three places a reaction counts: a time on a poll, in or out on a confirmed session, and how good
-    a summary was. The acknowledgements are real channel messages that delete themselves, not private replies. Each
+  <p class="screen__cap">Two places a reaction counts: a time on a poll, and in or out on a confirmed session. How good a
+    summary was moved into Quest Board (D96). The acknowledgements are real channel messages that delete themselves, not private replies. Each
     post&rsquo;s own footer says what a reaction means, because <b>taking a reaction off a time means no</b>, not
     &ldquo;undo&rdquo;.</p>
   <div class="grid grid--pair">
@@ -1330,7 +1436,7 @@ SECTIONS.push(`<section class="screen" id="ext3">
   </div>
   <div class="grid grid--pair">
     ${shot('In, and maybe', 'EX-023: ✅ in, ❌ out, and — proposed — ❔ for maybe, which Discord cannot say today.', chat(bot({ text: '<span class="mention">@Ines</span> Marked you as a maybe for Session 14. Dana will see it.', fade: '10 seconds' })))}
-    ${shot('How good was the summary', 'EX-025', chat(bot({ text: '<span class="mention">@Marcus</span> Thanks: marked as <b>mostly right</b>. Dana sees it when she reviews.', fade: '10 seconds' })))}
+    ${shot('How good was the summary', 'EX-025: retired by D96.', docBed('<p class="muted" style="margin: 0">Retired. A summary reaches Discord only once the GM has approved it, so there is nothing left for the channel to judge; players answer &ldquo;Does this look right?&rdquo; under the summary in Quest Board instead (D96).</p>'))}
   </div>
   <div class="grid">
     ${shot('The poll is closed', 'The reaction is taken back off, and it says why.', chat(bot({ text: '<span class="mention">@Ade</span> Voting on Session 14 closed on Thursday: it is Monday at 8:00 PM. Your reaction has been taken off. Are you in? React ✅ or ❌ on the confirmation post.', fade: '20 seconds' })))}
@@ -1358,9 +1464,9 @@ SECTIONS.push(`<section class="screen" id="ext4">
     ${shot('Too late', 'EX-047', chat(bot({ text: 'That link has run out. Run <code>/link</code> again in the campaign&rsquo;s server for a new one.' }), { dm: true }))}
   </div>
   <div class="grid">
-    ${shot('A notification, by DM', 'IS-167: planned. The same words as the channel post, sent only to you.', chat(bot({ embed: emb({ tone: 'good', t: 'Session 14 is on', f: [['When', WHEN], ['Where', 'The Accord (voice)']], foot: 'You get these here because you chose Discord in Quest Board &rarr; Profile &rarr; Notifications.' }) }), { dm: true }))}
-    ${shot('Raising a concern', 'IS-211: planned. Reaches the GM alone, as the flag button does (D2).', chat(cm({ who: 'Priya', cmd: '/concern', cmdBy: 'Priya', text: '' }).replace('<div class="cm__text"></div>', '') + bot({ text: 'This goes to Dana, and nobody else. Say as much or as little as you like; you can also just say &ldquo;can we talk&rdquo;.' }), { dm: true }))}
-    ${shot('After a session', 'IS-213: planned, and only if the campaign asks for it by DM.', chat(bot({ embed: emb({ t: 'Session 13, in a star and a wish', d: 'One thing you loved, one thing you would like more of. Only Dana sees them.', linkText: 'Answer in Quest Board' }) }), { dm: true }))}
+    ${shot('A notification, by DM', 'IS-167: the bell&rsquo;s line, the time, Where and a link, and never a summary or anything else of the campaign&rsquo;s (D152, D159).', chat(bot({ embed: emb({ tone: 'good', t: 'Session 14 is on &middot; The Amberwake Accord', f: [['When', WHEN], ['Where', '<span class="mention">&#128266; The Accord (voice)</span>']], foot: 'You get these here because you chose Discord DM in Quest Board &rarr; Notifications.' }) }), { dm: true }))}
+    ${shot('Raising a concern', 'IS-211: the same anonymous queue as the flag, reaching every GM, as a private Discord form (D160).', chat(cm({ who: 'Priya', cmd: '/concern', cmdBy: 'Priya', text: '' }).replace('<div class="cm__text"></div>', '') + bot({ text: 'This reaches the GMs without your name. Say as much or as little as you like.' }), { dm: true }))}
+    ${shot('After a session', 'IS-213: the player&rsquo;s own choice, a line under Sessions in their Notifications (D161).', chat(bot({ embed: emb({ t: 'Session 13, in a star and a wish', d: 'One thing you loved, one thing you would like more of. Only Dana sees them.', linkText: 'Answer in Quest Board' }) }), { dm: true }))}
   </div>
 </section>`);
 
@@ -1385,21 +1491,21 @@ SECTIONS.push(`<section class="screen" id="ext2">
   </div>
   <div class="grid grid--pair">
     ${shot('The poll, once it is decided', 'EX-021: relabelled, and its reactions stop counting.', chat(proposed(true)))}
-    ${shot('Confirmed', 'EX-022: ✅ in, ❌ out, ❔ maybe (proposed; see EXT-3).', chat(bot({ time: 'Thursday at 9:00 AM', embed: emb({ tone: 'good', t: 'On: Session 14 &middot; The Amberwake Accord', f: [['When', `${WHEN}`], ['Where', 'The Accord (voice)'], ['Bring', 'The ledger, and Ossian&rsquo;s rope', true]], foot: 'React ✅ if you are in, ❌ if you are not, ❔ if you are not sure yet.' }), rx: [['✅', 3], ['❌', 1], ['❔', 1]] })))}
+    ${shot('Confirmed', 'EX-022: ✅ in, ❌ out, ❔ maybe (proposed; see EXT-3).', chat(bot({ time: 'Thursday at 9:00 AM', embed: emb({ tone: 'good', t: 'On: Session 14 &middot; The Amberwake Accord', f: [['When', `${WHEN}`], ['Where', '<span class="mention">&#128266; The Accord (voice)</span>'], ['Bring', 'The ledger, and Ossian&rsquo;s rope', true]], foot: 'React ✅ if you are in, ❌ if you are not, ❔ if you are not sure yet.' }), rx: [['✅', 3], ['❌', 1], ['❔', 1]] })))}
   </div>
   <div class="grid grid--pair">
-    ${shot('A reminder', 'EX-026', chat(bot({ time: 'Today at 7:00 PM', embed: emb({ t: 'In an hour: Session 14', f: [['When', `${WHEN} &middot; <b>in 1 hour</b>`], ['Who&rsquo;s in', 'Priya, Marcus, Tomás &middot; Ines maybe']] }) })))}
+    ${shot('A reminder', 'EX-026', chat(bot({ time: 'Today at 7:00 PM', embed: emb({ t: 'In an hour: Session 14', f: [['When', `${WHEN} &middot; <b>in 1 hour</b>`], ['Where', '<span class="mention">&#128266; The Accord (voice)</span>'], ['Who&rsquo;s in', 'Priya, Marcus, Tomás &middot; Ines maybe']] }) })))}
     ${shot('Nudging who has not voted', 'EX-027: names them, once.', chat(bot({ time: 'Wednesday at 6:00 PM', text: '<span class="mention">@Ines</span> <span class="mention">@Ade</span> Voting on Session 14 closes tomorrow. Which times work? <a href="#">The poll</a>' })))}
   </div>
   <div class="grid">
     ${shot('Cancelled', 'EX-028', chat(bot({ embed: emb({ tone: 'muted', t: 'Cancelled: Session 14', d: 'Dana cancelled Monday&rsquo;s session: &ldquo;Half of us are ill. Next week instead.&rdquo;' }) })))}
-    ${shot('Played', 'EX-029', chat(bot({ time: 'Monday at 11:40 PM', embed: emb({ t: 'Played: Session 14', d: '3 hours 40 minutes. The summary follows once it is written.' }) })))}
-    ${shot('Not enough people', 'EX-030: for the GM, so it goes to her. Posted in the channel only if she has not linked Discord.', chat(bot({ embed: emb({ tone: 'warn', t: 'Short-handed: Session 14', d: 'Two of five are in, and the campaign needs three. Dana decides whether it goes ahead.' }) }), { dm: true }))}
+    ${shot('Played', 'EX-029: the summary reaches Discord only once approved (D96).', chat(bot({ time: 'Monday at 11:40 PM', embed: emb({ t: 'Played: Session 14', d: '3 hours 40 minutes. The summary follows once Dana has approved it.' }) })))}
+    ${shot('Not enough people', 'EX-030: for the GM: her bell, and a DM where her settings say so. The channel gets it only when no GM of the campaign can (D151).', chat(bot({ embed: emb({ tone: 'warn', t: 'Short-handed: Session 14', d: 'Two of five are in, and the campaign needs three. Dana decides whether it goes ahead.' }) }), { dm: true }))}
   </div>
 
   <h3 style="margin-top: var(--sp-6)">Recording</h3>
   <div class="grid grid--pair">
-    ${shot('Handed over', 'EX-014: the one that matters, said plainly.', chat(bot({ time: 'Today at 11:41 PM', embed: emb({ tone: 'good', t: 'Recording saved &middot; Session 14', d: 'Five voices, 3 hours 40 minutes. Quest Board has it and is writing the summary; it takes about 40 minutes.' }) })))}
+    ${shot('Handed over', 'EX-014: the one that matters, said plainly. No time estimate: nothing makes one yet (D96 for the rest).', chat(bot({ time: 'Today at 11:41 PM', embed: emb({ tone: 'good', t: 'Recording saved &middot; Session 14', d: 'Five voices, 3 hours 40 minutes. Quest Board has it, and the summary is posted here once Dana has approved it.' }) })))}
     ${shot('Stopped at the limit', 'EX-013', chat(bot({ embed: emb({ tone: 'warn', t: 'Recording stopped &middot; Session 14', d: 'It reached six hours, the longest this campaign records. What was captured is saved. Dana can start another with <code>/record start</code>.' }) })))}
   </div>
   <div class="grid">
@@ -1414,23 +1520,23 @@ SECTIONS.push(`<section class="screen" id="ext2">
   </div>
   <div class="grid grid--pair">
     ${shot('Something went wrong', 'The one without a known cause.', chat(bot({ embed: emb({ tone: 'live', t: 'Recording problem &middot; Session 14', d: 'Something went wrong handing the audio over. It is kept on the server; Dana can send it again from the session&rsquo;s Review tab.' }) })))}
-    ${shot('About to go', 'EX-031: for the GM, so it goes to Tomás by DM where it can.', chat(bot({ embed: emb({ tone: 'warn', t: 'Audio goes on Sunday &middot; Hollow &amp; Ash, Session 6', d: 'Its audio has been in the bin since you approved the summary, and goes for good on Sunday. Put it back from the session if you still need it.' }) }), { dm: true }))}
+    ${shot('About to go', 'EX-031: for the GM: Tomás&rsquo;s bell, and a DM where his settings say so (D151).', chat(bot({ embed: emb({ tone: 'warn', t: 'Audio goes on Sunday &middot; Hollow &amp; Ash, Session 6', d: 'Its audio has been in the bin since you approved the summary, and goes for good on Sunday. Put it back from the session if you still need it.' }) }), { dm: true }))}
   </div>
 
   <h3 style="margin-top: var(--sp-6)">At the table and after it</h3>
   <div class="grid grid--pair">
-    ${shot('A card revealed', 'EX-032, TB-048: only the words the players may see.', chat(bot({ embed: emb({ tone: 'reveal', t: 'Revealed: Odile Marsh', d: 'A Tidewatch surveyor on the coast road, carrying a warrant dated three weeks from now.', linkText: 'Her page' }) })))}
+    ${shot('A card revealed', 'EX-032, TB-048: only the words the players may see. Take it back deletes this post (D157).', chat(bot({ embed: emb({ tone: 'reveal', t: 'Revealed: Odile Marsh', d: 'A Tidewatch surveyor on the coast road, carrying a warrant dated three weeks from now.', linkText: 'Her page' }) })))}
     ${shot('A handout shown', 'D61 (lane 6d): switchable per handout.', chat(bot({ embed: emb({ tone: 'reveal', t: 'Handout: Surveyor&rsquo;s warrant', d: 'Signed, sealed, and dated three weeks from now.', linkText: 'See it' }) })))}
   </div>
   <div class="grid">
-    ${shot('The summary is ready', 'EX-033: with a quick way to say how good it is.', chat(bot({ time: 'Tuesday at 12:21 AM', embed: emb({ t: 'Summary ready &middot; Session 14', d: 'The party reached Kettlebridge, had the split-key mark read, and learned the twelve landings are old Company moorings. Odile Marsh followed them in.', foot: 'Was it right? 👍 yes &middot; ⚠️ mostly &middot; ❌ no' }), rx: [['👍', 2], ['⚠️', 1]] })))}
-    ${shot('It could not be written', 'EX-034: for the GM.', chat(bot({ embed: emb({ tone: 'live', t: 'No summary yet &middot; Session 14', d: 'The summariser stopped answering. The transcript is kept; Dana can try again from the session.' }) }), { dm: true }))}
-    ${shot('Approved', 'EX-035', chat(bot({ embed: emb({ tone: 'good', t: 'The summary, approved &middot; Session 14', d: 'Dana has checked it. This is the version in the campaign&rsquo;s record.' }) })))}
+    ${shot('The summary is ready', 'EX-033: retired by D96.', docBed('<p class="muted" style="margin: 0">Retired. Nothing reaches Discord before the GM has looked: the summary is posted once, approved (below), and the table&rsquo;s accuracy check is in Quest Board (D96).</p>'))}
+    ${shot('It could not be written', 'EX-034: for the GM: her bell (D96), and a DM where her settings say so (D151).', chat(bot({ embed: emb({ tone: 'live', t: 'No summary yet &middot; Session 14', d: 'The summariser stopped answering. The transcript is kept; Dana can try again from the session.' }) }), { dm: true }))}
+    ${shot('Approved', 'EX-035: the only summary post since D96, so it carries the summary.', chat(bot({ embed: emb({ tone: 'good', t: 'The summary &middot; Session 14', d: 'The party reached Kettlebridge, had the split-key mark read, and learned the twelve landings are old Company moorings. Odile Marsh followed them in.', foot: 'Approved by Dana.' }) })))}
   </div>
   <div class="grid">
     ${shot('The count so far', 'EX-037', chat(bot({ embed: emb({ t: 'Votes so far &middot; Session 14', f: slots.map(([e, t], i) => [e, `${t} &middot; <b>${[4, 2, 3][i]}</b>`]), link: false }) })))}
     ${shot('Without the bot', 'EX-037: the webhook&rsquo;s plain text, for a campaign with no bot.', chat(cm({ who: 'Quest Board (webhook)', text: 'Votes so far for Session 14: A 4 · B 2 · C 3. <a href="#">Vote in Quest Board</a>' })))}
-    ${shot('Checking the connection', 'EX-036: from Admin &rarr; Discord or the campaign&rsquo;s settings.', chat(bot({ embed: emb({ tone: 'good', t: 'Quest Board is connected', d: 'Dana sent this test. Posts for The Amberwake Accord will arrive in this channel.', link: false }) })))}
+    ${shot('Checking the connection', 'EX-036: from the campaign&rsquo;s settings. Admin&rsquo;s Discord check posts nowhere (D67).', chat(bot({ embed: emb({ tone: 'good', t: 'Quest Board is connected', d: 'Dana sent this test. Posts for The Amberwake Accord will arrive in this channel.', link: false }) })))}
   </div>
   <div class="grid grid--pair">
     ${shot('Joining a server', 'EX-017: once, for whoever added it.', chat(bot({ embed: emb({ t: 'Quest Board is here', d: 'To post a campaign&rsquo;s sessions here, a GM connects this server in the campaign&rsquo;s Settings &rarr; Discord. Type <code>/help</code> for what I can do.', link: false }) })))}
@@ -1445,32 +1551,32 @@ SECTIONS.push(`<section class="screen" id="ext2">
 function mail(o) {
   return `<div class="mail"><div class="mail__h">
       <div class="mail__s">${o.subject}</div>
-      <div><b>Quest Board</b> <span class="faint">&lt;quests@amberwake.example&gt;</span></div>
+      <div><b>Quest Board</b> <span class="faint">&lt;quests@amberwake.example&gt;</span>${o.unsub ? '<a class="mail__un" href="#">Unsubscribe</a>' : ''}</div>
       <div class="faint">To ${o.to || 'priya@example.org'} &middot; ${o.when || 'Thursday, 9:00 AM'}</div>
       ${o.attach ? `<div class="mail__att">${ic('lore')} ${o.attach}</div>` : ''}</div>
     ${o.invite || ''}
     <div class="mail__b"><div class="mail__brand">Quest Board</div>${o.body}</div>
-    <div class="mail__foot">${o.foot === false ? '' : o.foot || 'You get these because you asked for them in Quest Board &rarr; Profile &rarr; Notifications. <a href="#">Stop these emails</a> &middot; <a href="#">Change what you get</a>'}</div></div>`;
+    <div class="mail__foot">${o.foot === false ? '' : o.foot || 'You get these because you asked for them in Quest Board &rarr; Notifications. <a href="#">Stop these emails</a> &middot; <a href="#">Change what you get</a>'}</div></div>`;
 }
 const mbtn = (t, o) => `<a class="mail__btn${o && o.ghost ? ' mail__btn--ghost' : ''}" href="#">${t}</a>`;
 const invite = (cancel) => `<div class="inv${cancel ? ' inv--x' : ''}"><div class="inv__cal"><span>SEP</span><b>22</b></div><div class="inv__main"><b>${cancel ? 'Cancelled: ' : ''}Session 14 &middot; The Amberwake Accord</b><span>Monday 22 September, 8:00 &ndash; 11:30 PM (Central)</span><span class="faint">The Accord (voice), on Discord</span></div>
-  ${cancel ? `<div class="inv__acts"><span class="faint">Removed from your calendar</span></div>` : `<div class="inv__acts"><button type="button" class="btn btn--sm">Yes</button><button type="button" class="btn btn--sm">Maybe</button><button type="button" class="btn btn--sm">No</button></div>`}</div>`;
+  ${cancel ? `<div class="inv__acts"><span class="faint">Removed from your calendar</span></div>` : `<div class="inv__acts"><a href="#">Answer in Quest Board</a></div>`}</div>`;
 SECTIONS.push(`<section class="screen" id="ext5">
   <div class="screen__head"><span class="sid">EXT-5</span><h2>Email</h2></div>
   <p class="screen__cap">Mostly a fallback: a campaign with a bot hears about sessions in Discord, and email is for the
     recap, calendar invites, and campaigns with no bot. Times are in the reader&rsquo;s own zone, from their profile
-    (D17). <b>Proposed: every email ends with a one-click way to stop it</b>, where today there is only a sentence saying
-    where the setting is.</p>
+    (D17). <b>Every email ends with why you got it and a way to stop it</b> (D154; the page it opens is drawn at the
+    top), and a campaign with no Discord emails its sessions to everyone who hasn&rsquo;t turned that off (D153).</p>
   <div class="grid grid--pair">
-    ${shot('The recap', 'EX-039: for those who asked for it, on a campaign that sends them.', mail({ subject: 'Session 13: The Drowned Halls', when: 'Tuesday 9 September, 10:00 AM', body: `<p>The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board.</p><blockquote>&ldquo;I roped myself to you so this would not happen.&rdquo; &mdash; Ossian</blockquote><p>${mbtn('Read it in Quest Board')}</p>` }))}
-    ${shot('On: a campaign with no bot', 'EX-040: in, out or maybe, straight from the email.', mail({ subject: 'Session 14 is on: Monday at 8:00 PM', body: `<p><b>Session 14 of The Amberwake Accord</b> is on <b>Monday 22 September, 8:00 PM</b> (your time, Central).</p><p>Are you in?</p><p>${mbtn('I&rsquo;m in')} ${mbtn('Maybe', { ghost: true })} ${mbtn('I can&rsquo;t', { ghost: true })}</p>` }))}
+    ${shot('The recap', 'EX-039: for those who asked for it, on a campaign that sends them, once Dana has approved the summary (D162).', mail({ subject: 'Session 13: The Drowned Halls', when: 'Tuesday 9 September, 10:00 AM', body: `<p>The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board.</p><blockquote>&ldquo;I roped myself to you so this would not happen.&rdquo; &mdash; Ossian</blockquote><p>${mbtn('Read it in Quest Board')}</p>` }))}
+    ${shot('On: a campaign with no bot', 'EX-040: to every member with an address unless they have turned Sessions email off (D153). Each button opens the answer page (D155, above).', mail({ subject: 'Session 14 is on: Monday at 8:00 PM', body: `<p><b>Session 14 of The Amberwake Accord</b> is on <b>Monday 22 September, 8:00 PM</b> (your time, Central).</p><p>Are you in?</p><p>${mbtn('I&rsquo;m in')} ${mbtn('Maybe', { ghost: true })} ${mbtn('I can&rsquo;t', { ghost: true })}</p>` }))}
   </div>
   <div class="grid grid--pair">
     ${shot('A reminder: a campaign with no bot', 'EX-041', mail({ subject: 'Tomorrow: Session 14 at 8:00 PM', when: 'Sunday, 8:00 PM', body: `<p>Session 14 is <b>tomorrow at 8:00 PM</b> (your time, Central). You said you&rsquo;re in.</p><p>${mbtn('Open it')}</p>` }))}
     ${shot('The test', 'EX-043: from Admin &rarr; Email.', mail({ subject: 'A test from Quest Board', to: 'dana@amberwake.example', when: 'just now', body: '<p>This came from Quest Board at amberwake.example, sent as a test by Dana. If you are reading it, email works.</p>', foot: false }))}
   </div>
   <div class="grid grid--pair">
-    ${shot('A calendar invite', 'EX-042: the mail client draws the invite and its buttons; Quest Board sends the event. It updates itself if the time moves.', mail({ subject: 'Invitation: Session 14 · The Amberwake Accord', attach: 'session-14.ics', invite: invite(false), body: '<p>Added by Quest Board, because you asked for calendar invites. If the time changes, this changes with it.</p>' }))}
+    ${shot('A calendar invite', 'EX-042: the mail client draws the invite; Quest Board sends the event. It no longer asks for replies, which went nowhere, and says Answer in Quest Board instead (D155). It updates itself if the time moves.', mail({ subject: 'Invitation: Session 14 · The Amberwake Accord', attach: 'session-14.ics', invite: invite(false), body: '<p>Added by Quest Board, because you asked for calendar invites. If the time changes, this changes with it.</p>' }))}
     ${shot('Cancelled', 'The same invite, taken back out of the calendar.', mail({ subject: 'Cancelled: Session 14 · The Amberwake Accord', attach: 'session-14.ics', invite: invite(true), body: '<p>Dana cancelled Monday&rsquo;s session: &ldquo;Half of us are ill. Next week instead.&rdquo;</p>' }))}
   </div>
   <div class="grid grid--pair">
@@ -1485,7 +1591,7 @@ function calEvent(o) {
   return `<div class="calev${o.x ? ' calev--x' : ''}"><div class="calev__bar"></div><div><b>${o.x ? 'Cancelled: ' : ''}${o.t || 'Session 14 &middot; The Amberwake Accord'}</b>
     <div class="faint">${o.when || 'Monday 22 September &middot; 8:00 &ndash; 11:30 PM'}</div>
     <div class="faint">${o.where || 'The Accord (voice), on Discord'}</div>
-    ${o.d === false ? '' : `<p style="margin: var(--sp-2) 0 0; font-size: var(--step--1)">${o.d || 'Voting closed Thursday. 3 in, 1 maybe. <a href="#">Open in Quest Board</a>'}</p>`}</div></div>`;
+    ${o.d === false ? '' : `<p style="margin: var(--sp-2) 0 0; font-size: var(--step--1)">${o.d || 'Answer in Quest Board. <a href="#">Open Session 14</a>'}</p>`}</div></div>`;
 }
 const feed = () => `<div class="calapp"><div class="calapp__side"><b>Calendars</b><label><input type="checkbox" checked> Work</label><label class="calapp__qb"><input type="checkbox" checked> Quest Board (Priya)</label></div>
   <div class="calapp__week">${[['Mon 22', 'Session 14 · The Amberwake Accord', '8 PM'], ['Sat 27', 'Session 9 · Hollow & Ash', '2 PM']].map(([d, t, h]) => `<div class="calapp__day"><span class="faint">${d}</span><div class="calapp__ev"><b>${h}</b> ${t}</div></div>`).join('')}</div></div>`;
@@ -1539,6 +1645,462 @@ SECTIONS.push(`<section class="screen" id="ext8">
     When it comes, #656 already gives Foundry&rsquo;s later phase a place on Table mode&rsquo;s GM bar rather than a screen
     of its own, so it is not drawn twice.</p>
 </section>`);
+
+/* ══ Lane 10's build: what the owner's 26 September decisions added ═════
+   D124 and D149/D150 (Test the bot), D154 and D155 (the two pages an email
+   opens), D151 and D161 (Discord DMs on the grid), D159 (the voice channel,
+   and Where) and D171 (an announcement nobody could post). Drawn before any
+   of it is built, and put first on the page because it is what is waiting
+   for review. */
+const NEW10 = [];
+const dot = window.QBS.dot;
+const VOICE = 'The Accord (voice)';
+const vmention = `<span class="mention">&#128266; ${VOICE}</span>`;
+
+/* ── CAMP-13 · Test the bot ─────────────────────────────────────────────── */
+/* D123's window, as built (IS-440), and D149 puts the test beside it: the
+   window is what made an early "does it work?" recording impossible, so the
+   answer to that sits one field below it. */
+function windowRow() {
+  return `<div class="form__row"><label class="form__lab" for="sw">How early recording can start</label>
+      <div class="row-wrap"><input class="field" id="sw" value="30" style="max-width: 6rem" inputmode="numeric"><span class="faint">minutes</span></div>
+      <div class="form__hint">Minutes before a session&rsquo;s start time, here and from Discord. Up to 1440, a whole day; 0 means not before the start. A session being played can always record.</div></div>`;
+}
+/* The keep-or-delete choice, D150's default first. */
+function keepChoice(keep, id) {
+  const n = `keep-${id || 'a'}`;
+  return `<fieldset class="choices tbx__keep"><legend class="form__lab">Afterwards</legend>
+      <label class="choice${keep ? '' : ' choice--on'}"><input type="radio" name="${n}"${keep ? '' : ' checked'}><span class="choice__body"><span class="choice__t">Delete the results when I close them</span></span></label>
+      <label class="choice${keep ? ' choice--on' : ''}"><input type="radio" name="${n}"${keep ? ' checked' : ''}><span class="choice__body"><span class="choice__t">Keep them as a test run</span><span class="choice__d">The transcript and summary stay under Test runs until you delete them. They belong to no session.</span></span></label>
+    </fieldset>`;
+}
+const testBtn = o => `<button type="button" class="btn"${o && o.disabled ? ' disabled' : ''}>${o && o.busy ? '<span class="spin" aria-hidden="true"></span> Asking the bot&hellip;' : `${ic('record')} Test the bot`}</button>`;
+/* The launch. `o.refuse` is what stops it: the first three are known before
+   anything is pressed, so the button is off with the reason beside it; the
+   last three are the bot's own answer, after Test the bot. */
+function testLaunch(o) {
+  o = o || {};
+  const known = { nodiscord: `No Discord server is set up for this campaign, so there is nowhere to record. Add one in <a href="#">Discord</a>, then test.`,
+    nobot: `The recording bot isn&rsquo;t set up on this server yet. Dana and Tom&aacute;s run it, and can set it up.`,
+    old: `The bot on this server is too old to run a test. Dana and Tom&aacute;s run the server, and can update it.` };
+  const said = {
+    empty: warn(`Nobody is in ${VOICE}`, 'Join it, then test. The bot records whoever is in the channel, the same as on the night.'),
+    busy: warn('The bot is recording Session 6 for Tom&aacute;s&rsquo;s campaign', 'It can only record one thing at a time in this Discord server. Try again once it stops.'),
+    down: warn('The bot didn&rsquo;t answer', 'Nothing was recorded. Try again in a minute.'),
+  };
+  /* A refusal changes only the foot of the box, so its still is the foot. */
+  const row = `<div class="row-wrap">${testBtn({ disabled: !!known[o.refuse], busy: o.busy })}${known[o.refuse]
+        ? `<span class="form__hint tbx__why">${ic('warning')} ${known[o.refuse]}</span>`
+        : o.busy || said[o.refuse] ? '' : `<span class="form__hint tbx__why">Join ${VOICE} first, with someone else if you can.</span>`}</div>`;
+  if (o.foot) return `<div class="tbx"><h3>${ic('record')} Test the bot</h3>${said[o.refuse] || ''}${row}</div>`;
+  return `<div class="tbx">
+      <h3>${ic('record')} Test the bot</h3>
+      <p class="tbx__lead">Records 30 seconds in ${VOICE}, then transcribes and summarises it the way a session would be,
+        so you know it all works before the evening. The channel is told it&rsquo;s a test, and nothing from it reaches the
+        table. <b>The audio is deleted as soon as it&rsquo;s transcribed.</b></p>
+      ${keepChoice(o.keep, o.id)}
+      ${said[o.refuse] || ''}
+      ${row}
+    </div>`;
+}
+/* One stage of the four. `st`: wait, now, done, fail, skip. */
+function stage(st, name, detail, time, act) {
+  const mk = st === 'done' ? `<span class="stg__mk stg__mk--ok">${ic('yes')}</span>`
+    : st === 'fail' ? `<span class="stg__mk stg__mk--bad">${ic('warning')}</span>`
+    : st === 'now' ? '<span class="stg__mk"><span class="spin" aria-hidden="true"></span></span>'
+    : '<span class="stg__mk stg__mk--wait" aria-hidden="true"></span>';
+  const word = { done: 'Done', fail: 'Stopped here', now: 'Now', wait: 'Not yet', skip: 'Not reached' }[st];
+  return `<li class="stg__row is-${st}">${mk}<span class="stg__body"><span class="stg__n">${name}<span class="vh"> &middot; ${word}</span></span>${detail ? `<span class="stg__d">${detail}</span>` : ''}</span>
+      <span class="stg__t">${time || ''}${act || ''}</span></li>`;
+}
+const HEARD = `Heard Dana, Priya and Wes, who isn&rsquo;t linked to Quest Board. Marcus was in the channel and said nothing.`;
+const LINES = [['Dana', 'Can everyone hear me? This is the bot test before tonight.'], ['Priya', 'Loud and clear. Ossian&rsquo;s ready, rope and all.'],
+  ['Wes <span class="faint">(not linked)</span>', 'Testing, one, two. Is it the red light?'], ['Dana', 'That&rsquo;s the one. Thirty seconds, then it writes it up.']];
+const tlines = (n) => `<div class="tbx__part"><span class="label">What it heard</span><ul class="tln">${LINES.slice(0, n || 4).map(([w, t]) => `<li><b>${w}</b><span>${t}</span></li>`).join('')}</ul></div>`;
+const tsum = `<div class="tbx__part"><span class="label">The summary</span><p class="tbx__sum">Dana checked the table could be heard before Session 14.
+  Priya answered for Ossian, rope and all, and Wes found the red light.</p></div>`;
+/* The running test and its result are the same box: the stages fill in, and
+   the result is the last of them plus what came out. `o.at` is how far it got. */
+function testRun(o) {
+  o = o || {};
+  const at = o.at || 'recording';
+  const order = ['recording', 'handing', 'transcribing', 'summarising', 'done'];
+  const i = order.indexOf(at);
+  const s = k => (o.fail === k ? 'fail' : o.fail && order.indexOf(k) > order.indexOf(o.fail) ? 'skip' : order.indexOf(k) < i ? 'done' : order.indexOf(k) === i ? 'now' : 'wait');
+  const rec = at === 'recording' && !o.fail
+    ? stage('now', 'Recording &middot; <span class="tabnum">0:18</span> of 0:30', `Hears Dana, Priya &middot; Marcus is in the channel, nothing heard yet &middot; someone not linked to Quest Board`, '', b('Stop early'))
+    : stage(s('recording'), 'Recording', o.fail === 'recording' ? `Nobody spoke while I was in ${VOICE}. Marcus was in the channel, but nothing was heard from him.`
+      : o.early ? 'Stopped early by Dana. Heard Dana and Priya.' : HEARD, o.early ? '0:12' : '0:30');
+  const hand = stage(s('handing'), 'Handing over', '', i > 1 ? '2 s' : '');
+  const tr = stage(s('transcribing'), at === 'transcribing' && !o.fail ? 'Transcribing &middot; 2 of 3 voices' : 'Transcribing',
+    o.fail === 'transcribing' ? 'This server&rsquo;s transcriber didn&rsquo;t answer within 60 seconds.' : '', o.fail === 'transcribing' ? '1 min' : i > 2 ? '14 s' : '');
+  const su = stage(s('summarising'), 'Summarising', o.fail === 'summarising' ? 'The summariser answered with an error: that model isn&rsquo;t loaded.' : '', o.fail === 'summarising' ? '3 s' : i > 3 ? '9 s' : '');
+  const over = at === 'done' || !!o.fail;
+  const head = `<div class="spread tbx__head"><h3>${ic('record')} ${over ? (o.fail ? 'The test stopped' : 'The test worked') : 'Testing the bot'}</h3>
+      <span class="chip">${o.keep ? 'Kept' : 'Deleted when closed'}</span></div>
+    <p class="tbx__by">Started by Dana at 7:12 PM${over ? '' : ` &middot; <span class="faint">You can leave this page; it carries on.</span>`}</p>`;
+  const why = o.fail === 'transcribing'
+    ? warn('Stopped at transcription', 'It&rsquo;s this server&rsquo;s transcriber, not one of this campaign&rsquo;s own, so the people who run the server can fix it: Dana and Tom&aacute;s. The audio was deleted.')
+    : o.fail === 'summarising'
+    ? warn('Stopped at the summary', 'The summariser is this campaign&rsquo;s own, set below in The models that do the work. Test it there, then run this again.')
+    : o.fail === 'recording' ? warn('Nothing to transcribe', 'Check that people are unmuted in Discord, then run it again.') : '';
+  const unposted = o.unposted ? warn('Testing &mdash; but I couldn&rsquo;t post the announcement.', `Tell the people in ${VOICE} it&rsquo;s being recorded.`) : '';
+  const out = !over ? '' : `${o.fail === 'recording' || o.fail === 'transcribing' ? '' : tlines(o.early ? 2 : 4)}${o.fail ? '' : tsum}`;
+  const foot = !over ? '' : `<div class="row-wrap tbx__foot">${o.keep ? `<span class="form__hint">${ic('good')} Kept in Test runs below.</span><span class="grow"></span>${b('Delete it', { ghost: true })}${b('Close')}`
+    : `<span class="form__hint">Deleted when you close this.</span><span class="grow"></span>${b('Close')}`}</div>`;
+  return `<div class="tbx">${head}${unposted}<ol class="stg" aria-label="Stages">${rec}${hand}${tr}${su}</ol>${why}${out}${foot}</div>`;
+}
+/* D150's "Keep". A run is a row, not a session: no number, and it opens back
+   into the result above. Delete is final, so it asks (D12). */
+function testRuns(o) {
+  o = o || {};
+  const rows = [['Today, 7:12 PM', 'Dana &middot; 3 voices', 'Worked', 'chip--on'], ['Friday 12 September', 'Dana &middot; stopped at transcription', 'Stopped', 'chip--warn'],
+    ['Friday 5 September', 'Dana &middot; 4 voices', 'Worked', 'chip--on']];
+  return `<div class="tbx__runs"><h3>Test runs</h3>
+    ${o.empty ? '<p class="muted" style="margin: 0">None kept. A test you choose to keep turns up here.</p>'
+      : `<ul class="list">${rows.map(([t, s, w, c]) => `<li><div class="list__main"><div class="list__title">${t}</div><div class="list__sub">${s}</div></div><span class="chip ${c}">${w}</span>${b('Open', { ghost: true })}${b('Delete', { ghost: true })}</li>`).join('')}</ul>`}
+  </div>`;
+}
+const deleteRun = modal('Delete this test run?', `<p style="margin: 0">Its transcript and summary go for good. The audio went when it was transcribed.</p>`,
+  b('Cancel') + '<button type="button" class="btn btn--sm btn--danger">Delete it</button>');
+/* The section as the Settings page carries it: the window, then the test,
+   then any kept runs. */
+function startSec(o) {
+  o = o || {};
+  return `<section class="sec sec--first">
+      <h2>${ic('record')} Starting a recording</h2>
+      <form class="form" onsubmit="return false">${windowRow()}</form>
+      ${o.run ? testRun(o.run) : testLaunch(o)}
+      ${o.runs === false ? '' : testRuns(o)}
+    </section>`;
+}
+/* The whole Settings page: the start section first (it is about the evening
+   itself, as the built page already has it), then the rest unchanged. */
+const recTestPage = (o) => recordingDoc(o).replace('<section class="sec sec--first">', `${startSec(o)}<section class="sec">`);
+const testBed = inner => `<div class="doc" style="padding: var(--sp-5)"><div class="tbed">${inner}</div></div>`;
+
+NEW10.push(`<section class="screen" id="testbot">
+  <div class="screen__head"><span class="sid">CAMP-13</span><h2>Test the bot, in Settings (D124, D149, D150)</h2></div>
+  <p class="screen__cap">A full check of the recording pipeline &mdash; capture, transcription and the summary &mdash; that
+    belongs to no session. It sits in Settings &rarr; Recording, retention &amp; AI, under the start window (D123) that
+    made an early practice recording impossible. <b>Thirty seconds</b>, stoppable early; <b>the audio is always deleted once
+    it&rsquo;s transcribed</b>; the results are deleted when the GM closes them, or kept as a test run (D150). Not in Table
+    mode, and not in Admin (D146). This is a settings form, so it explains itself (D20).</p>
+  <div class="grid grid--wide">
+    ${shot('The section, in its page', 'IS-443: under the start window, with the kept runs beneath.',
+      appPage({ viewer: 'gm', set: 'recording', setName: 'Recording, retention & AI' }, recTestPage({})), 'shot--page')}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Starting one</h3>
+  <div class="grid">
+    ${shot('Ready', 'IS-443: Delete when done is the default (D150).', testBed(testLaunch({})))}
+    ${shot('Keeping the results', '', testBed(testLaunch({ keep: true, id: 'k' })))}
+    ${shot('Asking the bot', 'Pressed; nothing is recorded until the bot says it has joined. Drawn as the foot: the rest is as Ready.', testBed(testLaunch({ busy: true, foot: true })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">When it can&rsquo;t start</h3>
+  <p class="screen__cap">IS-444. Each changes only the foot of the box, so each is drawn as the foot. The first three are
+    known before anything is pressed, so the button is off and says why; the last three are the bot&rsquo;s answer to Test
+    the bot. Drawn as a GM who doesn&rsquo;t run the server reads them: D146 names the administrators rather than linking
+    into Admin.</p>
+  <div class="grid">
+    ${shot('No Discord server', '', testBed(testLaunch({ refuse: 'nodiscord', foot: true })))}
+    ${shot('The bot isn&rsquo;t set up here', '', testBed(testLaunch({ refuse: 'nobot', foot: true })))}
+    ${shot('The bot needs updating', 'An older bot that can&rsquo;t run a test.', testBed(testLaunch({ refuse: 'old', foot: true })))}
+  </div>
+  <div class="grid">
+    ${shot('Nobody in the voice channel', 'The channel set in Settings &rarr; Discord (D159).', testBed(testLaunch({ refuse: 'empty', foot: true })))}
+    ${shot('The bot is busy', 'One recording at a time per Discord server, a session or a test.', testBed(testLaunch({ refuse: 'busy', foot: true })))}
+    ${shot('The bot didn&rsquo;t answer', '', testBed(testLaunch({ refuse: 'down', foot: true })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">While it runs</h3>
+  <p class="screen__cap">IS-445. The launch becomes the four stages, filling in as they finish, every two seconds.</p>
+  <div class="grid">
+    ${shot('Recording', 'Who it hears, as it hears them, and Stop early.', testBed(testRun({ at: 'recording' })))}
+    ${shot('Transcribing', 'Each voice is its own track, so it counts them.', testBed(testRun({ at: 'transcribing' })))}
+    ${shot('Summarising', '', testBed(testRun({ at: 'summarising' })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The announcement couldn&rsquo;t be posted', 'D171 holds for a test: it records anyway, and says so.', testBed(testRun({ at: 'recording', unposted: true })))}
+    <div></div>
+  </div>
+  <h3 style="margin-top: var(--sp-6)">The result</h3>
+  <p class="screen__cap">IS-446. Every stage with its time, what it heard, voice by voice, and the summary. A failure says
+    which stage and who can fix it: the GM for the campaign&rsquo;s own models, the server&rsquo;s administrators for the
+    server&rsquo;s (D146).</p>
+  <div class="grid grid--pair">
+    ${shot('It worked', 'Deleted when you close this, the default.', testBed(testRun({ at: 'done' })))}
+    ${shot('It worked, and is kept', '', testBed(testRun({ at: 'done', keep: true })))}
+  </div>
+  <div class="grid">
+    ${shot('Stopped at transcription', 'The server&rsquo;s transcriber: its administrators fix it.', testBed(testRun({ at: 'transcribing', fail: 'transcribing' })))}
+    ${shot('Stopped at the summary', 'The campaign&rsquo;s own summariser: the GM fixes it.', testBed(testRun({ at: 'summarising', fail: 'summarising' })))}
+    ${shot('Nothing heard', '', testBed(testRun({ at: 'recording', fail: 'recording' })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Stopped early', 'Stop early ends the recording; what was heard is still transcribed and summarised.', testBed(testRun({ at: 'done', early: true })))}
+    <div></div>
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Test runs</h3>
+  <div class="grid">
+    ${shot('The kept runs', 'IS-447: Open shows the result again.', testBed(testRuns({})))}
+    ${shot('None kept', 'The heading stays, so the place is known.', testBed(testRuns({ empty: true })))}
+    ${shot('Deleting one', 'IS-447, D12: it is final, so it says what goes.', deleteRun)}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">On a phone</h3>
+  <div class="grid">
+    ${shot('Ready', '', appPage({ viewer: 'gm', phone: true, where: 'Settings' }, setDoc('recording', '', startSec({ runs: false, id: 'p1' }))), 'shot--phone shot--page')}
+    ${shot('Recording', '', appPage({ viewer: 'gm', phone: true, where: 'Settings' }, setDoc('recording', '', startSec({ runs: false, run: { at: 'recording' } }))), 'shot--phone shot--page')}
+    ${shot('It worked', '', appPage({ viewer: 'gm', phone: true, where: 'Settings' }, setDoc('recording', '', startSec({ runs: false, run: { at: 'done' } }))), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+/* ── SESS-2 and EXT-2 · Test the bot, from the session page and in Discord ─ */
+/* D149: offered on the recording panel only while Start is refused for being
+   early. It is an action, not an explanation, so D20 lets it stay. */
+function sessPage(o, doc) {
+  const crumb = `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Sessions</span><span>&rsaquo;</span><span>Session ${QB.next.n}</span>`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? `Session ${QB.next.n}` : crumb);
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+  return `<div class="app">${bar}<div class="book book--rail">${rail('session13', Object.assign({}, o, { parent: 'sessions', subHead: `Session ${QB.next.n}` }))}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+/* The panel before the evening. `st`: early (the window is shut), open (it
+   has opened), testing (a test holds the bot), live, unposted. */
+function recPanel10(st) {
+  const live = st === 'live' || st === 'unposted';
+  const head = live ? `<span class="rec"><span class="recdot recdot--live" aria-hidden="true"></span>Recording</span><span class="clock" style="font-size: var(--step-1)">0:04:12</span>`
+    : `<span class="rec rec--idle"><span class="recdot" aria-hidden="true"></span>Not recording</span>`;
+  const btn = live ? `<button type="button" class="btn btn--sm btn--stop">${ic('record')} Stop</button>`
+    : `<button type="button" class="btn btn--sm btn--primary"${st === 'open' ? '' : ' disabled'}>${ic('record')} Start recording</button>`;
+  const who = [['Dana', '2m of speech'], ['Priya', '1m of speech'], ['Tom&aacute;s', '48s of speech'], ['Ines', '31s of speech']];
+  return `<div class="recp">
+      <div class="recp__head">${head}<span class="grow"></span>${btn}</div>
+      ${st === 'early' ? `<div class="row-wrap"><span class="form__hint" style="margin: 0">Recording opens at 7:30 PM.</span>${b('Test the bot &rsaquo;', { ghost: true })}</div>` : ''}
+      ${st === 'open' ? `<p class="form__hint" style="margin: 0">${ic('warning')} Join a voice channel in Discord first; the bot follows you in.</p>` : ''}
+      ${st === 'testing' ? warn('The bot is running a test', 'Dana started it at 7:31 PM. It ends in 12 seconds; then you can start.') : ''}
+      ${st === 'unposted' ? warn('Recording &mdash; but I couldn&rsquo;t post the announcement.', 'Tell the table it&rsquo;s being recorded.') : ''}
+      ${live ? `<ul class="recp__who">${who.map(([n, t]) => `<li>${disc(n[0], '', { name: n, player: n })}<span class="recp__n">${n}</span><span class="list__end">${dot('yes')}${t}</span></li>`).join('')}</ul>` : ''}
+      <label class="tog" style="border-top: 1px solid var(--rule)"><span class="tog__body"><b>End the session when I stop</b>
+        <span class="form__hint">Marks it played and starts the transcript.</span></span>
+        <button type="button" class="tog__sw" aria-pressed="true" aria-label="End the session when I stop"></button></label>
+    </div>`;
+}
+const recDoc10 = (st) => `<div class="doc"><span class="label">Session ${QB.next.n}</span>
+    <div class="spread" style="align-items: flex-start"><h1>Session ${QB.next.n}</h1><span class="chip ${st === 'live' || st === 'unposted' ? 'chip--live' : 'chip--on'}">${st === 'live' || st === 'unposted' ? 'Being played now' : 'Confirmed'}</span></div>
+    <p class="muted" style="margin: 0 0 var(--sp-3)">Tonight, 8:00 PM</p>
+    <section class="sec sec--first" id="recording"><h2>${ic('record')} Recording</h2>${recPanel10(st)}</section></div>`;
+const recBed10 = st => `<div class="panelbed panelbed--pad">${recPanel10(st)}</div>`;
+const testAnnounce = emb({ tone: 'live', t: '&#9679; Recording a test &middot; The Amberwake Accord', d: `Dana is testing the bot in ${vmention} for 30 seconds. Nothing from a test reaches the table.`, link: false });
+NEW10.push(`<section class="screen" id="testelse">
+  <div class="screen__head"><span class="sid">SESS-2 &middot; EXT-2</span><h2>Test the bot, from the session page and in Discord</h2></div>
+  <p class="screen__cap">The session page offers the test only while Start is refused for being early (D149): at 7:12 PM
+    for an 8:00 PM session, with the window at 30 minutes. It opens the section in Settings, where the result and the kept
+    runs live. Once the window opens, Start takes its place. In Discord the test announces itself like a recording, and says
+    it&rsquo;s a test (D124, D171).</p>
+  <div class="grid grid--wide">
+    ${shot('Before the window opens', 'IS-449: the one place outside Settings that offers it.', sessPage({ viewer: 'gm' }, recDoc10('early')), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Before the window opens', 'IS-449', recBed10('early'))}
+    ${shot('Once it has opened', 'Start is on, and the test is no longer offered here.', recBed10('open'))}
+    ${shot('While a test runs', 'IS-449: after 7:30, a test started from Settings holds the bot, and the panel says for how long.', recBed10('testing'))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">In Discord</h3>
+  <div class="grid grid--pair">
+    ${shot('The announcement', 'IS-448: the same rules as a recording&rsquo;s (D171): the campaign&rsquo;s channel first, then the voice channel&rsquo;s own chat.', chat(bot({ time: 'Today at 7:12 PM', embed: testAnnounce })))}
+    ${shot('Afterwards', 'IS-448: one line, and nothing of what was said.', chat(bot({ time: 'Today at 7:13 PM', embed: emb({ tone: 'muted', t: 'Test finished &middot; The Amberwake Accord', d: 'The results are with Dana in Quest Board.', link: false }) })))}
+  </div>
+</section>`);
+
+/* ── TABLE-4, EXT-1 and EXT-2 · an announcement nobody could post (D171) ── */
+NEW10.push(`<section class="screen" id="unannounced">
+  <div class="screen__head"><span class="sid">TABLE-4 &middot; EXT-1</span><h2>When the announcement can&rsquo;t be posted (D171)</h2></div>
+  <p class="screen__cap">The bot always tries to announce a recording: the campaign&rsquo;s channel first, then the voice
+    channel&rsquo;s own chat, where the people being recorded are. If neither post goes through it records anyway, and tells
+    the GM plainly &mdash; on the recording panel, and privately in Discord when the start came from there &mdash; so she can
+    tell the table. Built in #853; drawn here after the fact.</p>
+  <div class="grid grid--wide">
+    ${shot('On the session page', 'IS-450: the warning stays while it records.', sessPage({ viewer: 'gm' }, recDoc10('unposted')), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('The panel', 'IS-450', recBed10('unposted'))}
+    ${shot('In the voice channel&rsquo;s chat', 'IS-450: #the-accord refused the post, so it went where the voices are.', chat(bot({ time: 'Today at 8:02 PM', embed: emb({ tone: 'live', t: '&#9679; Recording &middot; Session 14', d: `Dana has started recording in ${vmention}. Each voice is kept as its own track.`, link: false }) }), { head: `&#128266; ${VOICE} &middot; its chat` }))}
+    ${shot('Dana, told privately', 'IS-450: the private reply to /record start.', chat(bot({ cmdBy: 'Dana', cmd: '/record start session:14', eph: true, text: `${dot('no')} Recording <b>Session 14</b> &mdash; but I couldn&rsquo;t post the announcement. Tell the table it&rsquo;s being recorded.` })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Posted in the voice chat instead', 'IS-450: the private reply when the fallback worked.', chat(bot({ cmdBy: 'Dana', cmd: '/record start session:14', eph: true, text: `Recording <b>Session 14</b>. I couldn&rsquo;t post in #the-accord, so I announced it in ${VOICE}&rsquo;s chat.` })))}
+    <div></div>
+  </div>
+</section>`);
+
+/* ── EXT-5 · the two pages an email opens (D154, D155) ──────────────────── */
+/* Outside sign-in, like an invitation (PUB-3): the lane 1c public frame, a
+   wordmark and the page, and no footer -- they are opened from an email and
+   closed again. A GET never acts, because mail scanners open links. */
+const pbrand = `<div class="pbrand">Quest <b>Board</b></div>`;
+const pub = (inner) => `<div class="pub">${pbrand}<div class="pub__body">${inner}</div></div>`;
+const pbtn = (t, o) => `<button type="button" class="btn${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.disabled ? ' disabled' : ''}>${t}</button>`;
+function stopPage(st) {
+  const what = `<span class="label">Emails from Quest Board</span><h1>Stop emails about sessions?</h1>
+    <p class="pub__lead">Times, votes, reminders and changes, from every campaign you&rsquo;re in, to <b>priya@example.org</b>.</p>`;
+  const rest = `<p class="pub__small">Recaps and calendar invites keep coming. So do the bell in Quest Board and anything you get on Discord.</p>`;
+  if (st === 'gone') return pub(`<span class="label">Emails from Quest Board</span><h1>This link has run out</h1>
+    <p>Change what you get in Quest Board &rarr; Notifications.</p><div class="row-wrap">${pbtn('Sign in', { primary: true })}</div>`);
+  if (st === 'busy') return pub(`${what}${rest}<div class="row-wrap">${pbtn('<span class="spin" aria-hidden="true"></span> Stopping&hellip;', { primary: true, disabled: true })}</div>`);
+  if (st === 'done') return pub(`<span class="label">Emails from Quest Board</span>${quiet('Stopped', 'You won&rsquo;t get emails about sessions any more.', pbtn('Undo'))}${rest}
+    <p class="pub__small"><a href="#">Change what you get</a> in Quest Board.</p>`);
+  if (st === 'undone') return pub(`<span class="label">Emails from Quest Board</span>${quiet('Back on', 'Emails about sessions will reach you again.', pbtn('Stop them'))}
+    <p class="pub__small"><a href="#">Change what you get</a> in Quest Board.</p>`);
+  if (st === 'recaps') return pub(`<span class="label">Emails from Quest Board</span><h1>Stop recap emails?</h1>
+    <p class="pub__lead">The recap after each session, from every campaign you&rsquo;re in, to <b>priya@example.org</b>.</p>
+    <p class="pub__small">Session emails and calendar invites keep coming.</p><div class="row-wrap">${pbtn('Stop recap emails', { primary: true })}</div>`);
+  return pub(`${what}${rest}<div class="row-wrap">${pbtn('Stop these emails', { primary: true })}</div>`);
+}
+/* D155. The email's button carries the answer, so the page opens with it
+   chosen; Confirm is what records it. */
+function answerPage(st) {
+  const head = `<span class="label">Session 14 &middot; The Amberwake Accord</span><h1>Are you in for Session 14?</h1>
+    <p class="pub__lead">Monday 22 September, 8:00 PM, your time (Central) &middot; ${VOICE}</p>`;
+  const pick = (on) => `<div class="row-wrap pick" role="group" aria-label="Your answer">${[['yes', 'I&rsquo;m in'], ['maybe', 'Maybe'], ['no', 'I can&rsquo;t']].map(([k, t]) => `<button type="button" class="btn" aria-pressed="${k === on}">${t}</button>`).join('')}</div>`;
+  const small = `<p class="pub__small">For priya@example.org. This link works until Session 14 starts.</p>`;
+  if (st === 'done') return pub(`${head}${quiet('You&rsquo;re in for Session 14', 'Dana can see it. Change your answer here until the session starts.')}${pick('yes')}
+    <div class="row-wrap">${pbtn('Confirm', { disabled: true })}<a href="#">Open Session 14 in Quest Board</a></div>`);
+  if (st === 'had') return pub(`${head}<p class="tbx__lead" style="margin: 0">You said <b>Maybe</b> on Thursday.</p>${pick('no')}<div class="row-wrap">${pbtn('Confirm', { primary: true })}</div>${small}`);
+  if (st === 'err') return pub(`${head}${pick('yes')}<div class="row-wrap">${pbtn('Confirm', { primary: true })}</div>
+    <p class="form__err" style="margin: 0">${ic('warning')} <span>That didn&rsquo;t go through: Quest Board didn&rsquo;t answer. Nothing has changed; try again.</span></p>`);
+  if (st === 'started') return pub(`<span class="label">Session 14 &middot; The Amberwake Accord</span><h1>Session 14 has started</h1>
+    <p>So this link doesn&rsquo;t work any more. What happened is in Quest Board.</p><div class="row-wrap">${pbtn('Open Session 14', { primary: true })}</div>`);
+  if (st === 'cancelled') return pub(`<span class="label">Session 14 &middot; The Amberwake Accord</span><h1>Session 14 was cancelled</h1>
+    <p>Dana cancelled it: &ldquo;Half of us are ill. Next week instead.&rdquo; There&rsquo;s nothing to answer.</p>`);
+  if (st === 'gone') return pub(`<span class="label">Quest Board</span><h1>This link has run out</h1><p>Answer in Quest Board instead.</p><div class="row-wrap">${pbtn('Sign in', { primary: true })}</div>`);
+  return pub(`${head}${pick('yes')}<div class="row-wrap">${pbtn('Confirm', { primary: true })}</div>${small}`);
+}
+const unsubMail = mail({ subject: 'Session 14 is on: Monday at 8:00 PM', unsub: true, body: `<p><b>Session 14 of The Amberwake Accord</b> is on <b>Monday 22 September, 8:00 PM</b>, your time (Central).</p><p>Are you in?</p><p>${mbtn('I&rsquo;m in')} ${mbtn('Maybe', { ghost: true })} ${mbtn('I can&rsquo;t', { ghost: true })}</p>`,
+  foot: 'You get these because The Amberwake Accord has no Discord channel, so its sessions come by email. <a href="#">Stop these emails</a> &middot; <a href="#">Change what you get</a>' });
+const voteMail = mail({ subject: 'When should Session 15 be? The Amberwake Accord', body: `<p>Dana has offered three times for <b>Session 15</b>. Pick every one that works for you; voting closes Thursday.</p><p>${mbtn('Pick your times')}</p>`,
+  foot: 'You get these because The Amberwake Accord has no Discord channel, so its sessions come by email. <a href="#">Stop these emails</a> &middot; <a href="#">Change what you get</a>' });
+NEW10.push(`<section class="screen" id="emaillinks">
+  <div class="screen__head"><span class="sid">EXT-5</span><h2>The two pages an email opens (D154, D155)</h2></div>
+  <p class="screen__cap">Both need no sign-in, and neither acts on being opened &mdash; mail apps and scanners open links
+    by themselves &mdash; so each has one button that does the thing. The mail app&rsquo;s own <b>Unsubscribe</b>, from the
+    standard one-click header, stops the kind at once without a page (D154). Answering covers <b>I&rsquo;m in, Maybe
+    and I can&rsquo;t</b>; a time vote is several answers, so its email opens the session instead (D155).</p>
+  <div class="grid grid--pair">
+    ${shot('The email, and its two ways out', 'D154: the mail app&rsquo;s Unsubscribe beside the sender, and the footer&rsquo;s link to the page below. The footer says why this person got it.', unsubMail)}
+    ${shot('A time vote by email', 'D155: its button opens the session, after signing in.', voteMail)}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Stop these emails &middot; <code>/email/stop</code></h3>
+  <p class="screen__cap">IS-451. It stops the one kind the email was &mdash; sessions, recaps or calendar invites &mdash;
+    which is one Email cell of the Notifications grid, and it never touches Discord or the bell. Undo puts it back.</p>
+  <div class="grid">
+    ${shot('Stop these emails', 'From a session email.', stopPage())}
+    ${shot('Stopping', '', stopPage('busy'))}
+    ${shot('Stopped, with Undo', '', stopPage('done'))}
+  </div>
+  <div class="grid">
+    ${shot('Undone', '', stopPage('undone'))}
+    ${shot('From a recap', 'The same page, naming the kind it came from.', stopPage('recaps'))}
+    ${shot('A link that has run out', 'Or was never a real one: the same words either way.', stopPage('gone'))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Are you in? &middot; <code>/email/answer</code></h3>
+  <p class="screen__cap">IS-452. Opened with the answer the email&rsquo;s button carried; Confirm records it through the same
+    path as the session page, so the session page agrees at once. It works until the session starts.</p>
+  <div class="grid">
+    ${shot('From &ldquo;I&rsquo;m in&rdquo;', '', answerPage())}
+    ${shot('Confirmed', 'The answer can still be changed here until the start.', answerPage('done'))}
+    ${shot('Already answered', 'From &ldquo;I can&rsquo;t&rdquo;, by someone who had said Maybe.', answerPage('had'))}
+  </div>
+  <div class="grid">
+    ${shot('It didn&rsquo;t go through', '', answerPage('err'))}
+    ${shot('The session has started', 'The link&rsquo;s end, D155.', answerPage('started'))}
+    ${shot('The session was cancelled', '', answerPage('cancelled'))}
+  </div>
+  <div class="grid">
+    ${shot('A link that has run out', '', answerPage('gone'))}
+    ${shot('On a phone', '', `<div class="pubphone">${answerPage()}</div>`, 'shot--phone')}
+    ${shot('Stopped, on a phone', '', `<div class="pubphone">${stopPage('done')}</div>`, 'shot--phone')}
+  </div>
+</section>`);
+
+/* ── HOME-6 · Discord DMs on the grid (D151, D161) ───────────────────────── */
+/* Lane 1b's grid, with the DM column switched on now that the bot can send
+   them, the star and wish as a line under Sessions (D161), and what the page
+   says when Discord refuses. */
+function grid10(o) {
+  o = o || {};
+  const sw = (on) => `<span class="ngrid__l" aria-hidden="true">Discord DM</span><button type="button" class="tog__sw" aria-pressed="${on}" aria-label="Discord DM"></button>`;
+  const email = v => `<span class="ngrid__l" aria-hidden="true">Email</span><select class="field" aria-label="Email"><option>${v}</option></select>`;
+  const always = `<span class="always">${ic('good')} Always</span>`;
+  const rows = [['Sessions', 'times, votes, reminders, changes', always, 'Each one', true],
+    ['One star, one wish', 'after a session you played', '<span class="faint">On Home</span>', 'Off', true, true],
+    ['Session recaps', 'after each session is approved', always, 'Each one', false],
+    ['Discussions', 'replies to you, and questions for you', always, 'Weekly digest', true], ['Wiki', 'suggestions, and pages you follow', always, 'Off', false],
+    ['GM tasks', 'transcripts to review, joins to approve, a session short-handed, audio about to go', always, 'Each one', true],
+    ['Calendar invites', 'a calendar file that updates itself when a session moves', '<span class="faint">&mdash;</span>', 'Each one', null]];
+  const bad = o.fail === 'closed'
+    ? warn('Discord can&rsquo;t reach you', 'It refused the last direct message Quest Board sent you, on Tuesday: your DMs are closed to this server&rsquo;s members. Allow direct messages from Amberwake &amp; Friends in Discord&rsquo;s Privacy Settings, and the next one gets through.')
+    : o.fail === 'noserver' ? warn('Discord can&rsquo;t reach you', 'You&rsquo;re no longer in a Discord server with Quest Board&rsquo;s bot, so it can&rsquo;t message you. Rejoin Amberwake &amp; Friends, and the next one gets through.') : '';
+  return `${bad ? `<div style="margin-bottom: var(--sp-3)">${bad}</div>` : ''}<div class="nbox"><p class="ngrid__note">${ic('bell')} Everything also comes to the bell in Quest Board, except the star and wish, which Home asks for.</p>
+    <table class="ngrid"><thead><tr><th><span class="vh">What happened</span></th><th>In Quest Board</th><th>Email</th><th>${bad ? `${ic('warning')} ` : ''}Discord DM</th></tr></thead>
+    <tbody>${rows.map(([t, d, app, e, x, sub]) => `<tr${sub ? ' class="ngrid__sub"' : ''}><th>${t}<span class="sub">${d}</span></th><td class="ngrid__app">${app}</td><td>${email(e)}</td><td>${x === null ? '<span class="faint">&mdash;</span>' : sw(x)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+const youPage = (o, doc) => `<div class="app">${appbar2(Object.assign({ pane: 'home' }, o), o.phone ? 'Notifications' : '<b>You</b><span>&rsaquo;</span><span>Notifications</span>')}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+NEW10.push(`<section class="screen" id="dmgrid">
+  <div class="screen__head"><span class="sid">HOME-6</span><h2>Notifications, with Discord DMs (D151, D161)</h2></div>
+  <p class="screen__cap">The DM column appears once the bot can send direct messages and your Discord is linked (D36,
+    D48). <b>GM tasks &times; Discord DM starts on</b> for a GM who links Discord, since at risk, audio about to go and a
+    summary that couldn&rsquo;t be written now come to the GM rather than the channel (D151). <b>The star and wish is the
+    player&rsquo;s own line under Sessions</b> (D161): Home asks as it does today, so the bell leaves it out. When Discord
+    refuses a message the switches stay as they are and the page says why, until the next one gets through.</p>
+  <div class="grid grid--pair">
+    ${shot('The DM column', 'IS-453: Dana&rsquo;s, linked. She runs The Amberwake Accord and plays in Hollow &amp; Ash, so GM tasks by DM started on, and the star and wish is hers to choose.', docBed(grid10({})))}
+    ${shot('Discord can&rsquo;t reach you: DMs closed', 'IS-454', docBed(grid10({ fail: 'closed' })))}
+  </div>
+  <div class="grid">
+    ${shot('Discord can&rsquo;t reach you: no shared server', 'IS-454', docBed(grid10({ fail: 'noserver' })))}
+    ${shot('On a phone', '', youPage({ viewer: 'gm', phone: true }, `<div class="doc"><h1>Notifications</h1>${grid10({ fail: 'closed' })}</div>`), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+/* ── CAMP-12 · the voice channel, and "Where" (D159) ─────────────────────── */
+/* An ID like the server and the channel above it: the backend never calls
+   Discord, so the bot is what turns it into a name. In Discord, Where is a
+   channel mention, which each reader's client draws and joins on a click. */
+function voiceRow(st) {
+  const verdict = st === 'blank' ? ''
+    : st === 'wrong' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} The bot can&rsquo;t see a voice channel with that ID in Amberwake &amp; Friends. Check it&rsquo;s a voice channel, and the Quest Board role can see it.</span>`
+    : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} The bot sees &#128266; ${VOICE}.</span>`;
+  return `<div class="form__row"><label class="form__lab" for="dv-${st || 'set'}">Voice channel</label>
+        <input class="field" id="dv-${st || 'set'}" value="${st === 'blank' ? '' : '812774039285462417'}" placeholder="None"${st === 'wrong' ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
+        <div class="form__hint">${st === 'blank' ? 'Blank: a recording started from Quest Board joins whichever voice channel has the most people in it, and posts and calendar events leave out Where.'
+          : 'Where you play. Posts, direct messages and calendar events name it, and a recording started from Quest Board joins it. Copy Channel ID, the same as above.'}</div>
+        ${verdict ? `<div class="row-wrap">${verdict}</div>` : ''}</div>`;
+}
+const discordDoc10 = (st) => discordDoc({}).replace(/(<div class="form__row"><label class="form__lab" for="dw)/, `${voiceRow(st)}$1`);
+NEW10.push(`<section class="screen" id="voice">
+  <div class="screen__head"><span class="sid">CAMP-12 &middot; EXT-2 &middot; EXT-6</span><h2>The voice channel, and &ldquo;Where&rdquo; (D159)</h2></div>
+  <p class="screen__cap">A <b>Voice channel</b> setting in Settings &rarr; Discord, beside the server and the channel. It
+    gives posts, direct messages and calendar events their &ldquo;Where&rdquo;, and it is the channel a recording started
+    from Quest Board joins. Left blank, Where is left out rather than guessed, and the bot joins the busiest channel as it
+    does today.</p>
+  <div class="grid grid--wide">
+    ${shot('Settings &rarr; Discord', 'IS-455: under the channel posts go to.', appPage({ viewer: 'gm', set: 'discord', setName: 'Discord' }, discordDoc10()), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Set, and seen by the bot', 'IS-455', formBed(voiceRow()))}
+    ${shot('Left blank', 'IS-455', formBed(voiceRow('blank')))}
+    ${shot('Not a voice channel it can see', 'IS-455', formBed(voiceRow('wrong')))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Where it shows</h3>
+  <div class="grid grid--pair">
+    ${shot('On a post', 'IS-456: the confirmation (EX-022) and the reminder (EX-026) carry it.', chat(bot({ time: 'Today at 7:00 PM', embed: emb({ t: 'In an hour: Session 14', f: [['When', `${WHEN} &middot; <b>in 1 hour</b>`], ['Where', vmention], ['Who&rsquo;s in', 'Priya, Marcus, Tom&aacute;s &middot; Ines maybe']] }) })))}
+    ${shot('In a direct message', 'IS-456: the bell&rsquo;s line, the time and Where (D152).', chat(bot({ embed: emb({ tone: 'good', t: 'Session 14 is on &middot; The Amberwake Accord', f: [['When', WHEN], ['Where', vmention]], foot: 'You get these here because you chose Discord DM in Quest Board &rarr; Notifications.' }) }), { dm: true }))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('In a calendar', 'IS-456: the event&rsquo;s location.', calEvent({ d: 'Answer in Quest Board. <a href="#">Open Session 14</a>' }))}
+    ${shot('No voice channel set', 'IS-456: no Where line, rather than a wrong one.', chat(bot({ time: 'Thursday at 9:00 AM', embed: emb({ tone: 'good', t: 'On: Session 14 &middot; The Amberwake Accord', f: [['When', WHEN]], foot: 'React ✅ if you are in, ❌ if you are not, ❔ if you are not sure yet.' }), rx: [['✅', 3], ['❌', 1], ['❔', 1]] })))}
+  </div>
+</section>`);
+
+SECTIONS.splice(0, 0, ...NEW10);
 
 document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
 
