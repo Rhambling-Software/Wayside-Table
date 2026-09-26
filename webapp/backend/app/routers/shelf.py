@@ -75,8 +75,14 @@ async def update_shelf_card(
     payload: ShelfCardUpdate,
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    card = await shelf_service.update_card(db, session.id, card_id, payload)
+    try:
+        card = await shelf_service.update_card(db, session, card_id, payload, user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
     if card is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
@@ -251,7 +257,30 @@ async def delete_shelf_card(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
 ):
+    """Take a card off the shelf (D12); ``…/restore`` is the undo.
+
+    The card is kept, and a carried card stays off this shelf: its pin no
+    longer puts it back on the next read. Removing it again is a no-op.
+    """
     if not await shelf_service.delete_card(db, session.id, card_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
         )
+
+
+@router.post(
+    "/sessions/{session_id}/shelf/{card_id}/restore", response_model=ShelfCardOut
+)
+async def restore_shelf_card(
+    card_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo taking a card off the shelf: it is back as it was, with its place,
+    notes, scene, player text and pin. A card on the shelf is returned as is."""
+    card = await shelf_service.restore_card(db, session.id, card_id)
+    if card is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
+        )
+    return await shelf_service.card_view(db, card)

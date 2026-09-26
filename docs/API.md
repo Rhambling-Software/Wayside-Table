@@ -21,6 +21,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Recurring Series](#recurring-series)
 - [Session Notes](#session-notes)
 - [Session Shelf](#session-shelf)
+- [Scenes](#scenes)
 - [Attendance](#attendance)
 - [RSVP](#rsvp)
 - [Time Slots](#time-slots)
@@ -3060,14 +3061,21 @@ GM keeps open during play. **Every endpoint here is GM-only** except
 `GET /api/sessions/{session_id}/revealed`, which is the players' surface and is
 open to any campaign member.
 
-A card references a GM Workbench `GenerationResult`, a wiki `LoreEntry`, or a
-free note, and always carries a self-sufficient `snapshot` captured at add time,
-so it stays renderable if the source is later pruned or deleted.
+A card references a GM Workbench `GenerationResult`, a wiki `LoreEntry`, a
+content pack's record (a `rule` card, from Find's rules lookup), or is a note
+the GM writes, and always carries a self-sufficient `snapshot` captured at add
+time, so it stays renderable if the source is later pruned, deleted or
+re-imported.
+
+Taking a card off the shelf keeps it (D12): it leaves every read of the shelf,
+and `POST …/restore` is the undo. A carried card taken off stays off, however
+often the shelf is read.
 
 ### `GET /api/sessions/{session_id}/shelf`
 
-Returns the session's cards, oldest first. Reading the shelf also materialises
-any active carry-forward pins onto it (idempotent).
+Returns the session's cards, oldest first, leaving out any taken off. Reading
+the shelf also materialises any active carry-forward pins onto it (idempotent);
+a pin never puts back a card the GM took off this shelf.
 
 **Response `200`:**
 ```json
@@ -3075,12 +3083,14 @@ any active carry-forward pins onto it (idempotent).
   {
     "id": "uuid",
     "session_id": "uuid",
-    "card_kind": "generation | lore | note",
+    "card_kind": "generation | lore | note | rule",
     "generation_result_id": "uuid | null",
     "lore_entry_id": "uuid | null",
+    "reference_entry_id": "uuid | null",
     "snapshot": {},
     "position": { "x": 0, "y": 0, "w": 240, "h": 220 },
     "tonight_notes": "string | null",
+    "scene_id": "uuid | null",
     "scene": "string | null",
     "player_text": "string | null",
     "revealed": false,
@@ -3093,10 +3103,28 @@ any active carry-forward pins onto it (idempotent).
 ```
 
 For `lore` cards `snapshot` is rendered **live** from the current wiki entry;
-`generation` cards stay frozen to the snapshot captured when they were added.
+`generation` and `rule` cards stay frozen to the snapshot captured when they
+were added. By kind, `snapshot` is:
+
+| `card_kind` | `snapshot` |
+|---|---|
+| `lore` | `{kind, entry_type, title, summary, pronouns, stats}` — `pronouns` is the entry's (`null` when unset); `stats` its whole stat envelope `{system, schema_version, values, visibility}` or `null` |
+| `rule` | `{kind, title, summary, entry_kind, level, traits, stats, system, source, pack_id, slug}` — `entry_kind` is the record's kind (`rule`, `condition`, `spell`, `creature`…), `system` the game system's short name, `source` the pack's name; `pack_id` + `slug` find the record again after a re-import |
+| `note` | `{kind, title?, summary?}` — the note's title and text; its text is `summary`, the key a wiki card's text has |
+| `generation` | `{kind, tool_id, title, output}` |
+
+`summary` is at most 500 characters: a wiki entry's or a record's summary,
+falling back to the start of its body. The shelf is the GM's alone, so `stats`
+is never filtered; a reveal shows only the card's player-safe text.
+
 `pinned` is true while an open-ended carry-forward pin is riding the card
 forward, and `pin_origin_session_id` differs from `session_id` when the card was
 carried in from an earlier session.
+
+`scene_id` is the [scene](#scenes) the card is filed in, and `scene` that
+scene's name; both are `null` for an Unfiled card, including one whose scene has
+been deleted (the scene's undo files it back). A carried card arrives in the
+scene its pin carries.
 
 ---
 
@@ -3107,11 +3135,15 @@ Adds a card. The server captures the snapshot; clients never supply one.
 **Request body:**
 ```json
 {
-  "card_kind": "generation | lore | note",
+  "card_kind": "generation | lore | note | rule",
   "generation_result_id": "uuid | null",
   "lore_entry_id": "uuid | null",
+  "reference_entry_id": "uuid | null",
   "generation_tool_id": "string | null",
   "generation_output": {},
+  "title": "string | null",
+  "text": "string | null",
+  "scene_id": "uuid | null",
   "position": { "x": 0, "y": 0 }
 }
 ```
@@ -3120,43 +3152,105 @@ Adds a card. The server captures the snapshot; clients never supply one.
 `generation_tool_id` + `generation_output` for draw-pool items that have no
 persisted result. `lore` cards need a `lore_entry_id`.
 
-Adding a wiki entry already on this session's shelf is idempotent — the existing
-card is returned, since a session may hold at most one card per wiki entry.
+`rule` cards need a `reference_entry_id`: a record the caller could read with
+`GET /api/reference/{id}?campaign_id=`, from an active pack that is the
+instance's or this campaign's own (what Find offers). A GM-only record is fine,
+since the shelf is the GM's. The players see a rule card only as its name and
+what the GM writes: it has no server-derived player-safe text, so its first
+reveal needs `player_text`.
+
+`note` cards are written by the GM (D119): `title` (up to 200 characters) and
+`text` (up to 10,000), both optional and trimmed, a blank one left out. `title`
+and `text` are refused for any other kind.
+
+`scene_id` files the new card in a live [scene](#scenes) of this campaign —
+"Add a card to it" in a scene, or Find's "Add to the shelf" while a scene is
+showing. Leave it out for Unfiled.
+
+Adding a wiki entry or a rule already on this session's shelf is idempotent —
+the existing card is returned, since a session holds at most one card per wiki
+entry and one per record. If the GM had taken that card off the shelf, adding
+it again puts it back as it was (filed in `scene_id` when one is sent); a card
+already on the shelf keeps its filing.
 
 **Response `201`:** `ShelfCard`.
 
 **Error responses:**
-- `422` — Missing source id, or the source belongs to a different campaign
+- `422` — Missing source id; a source of a different campaign; a rule the caller
+  can't read, from a disabled pack or from another campaign's pack
+  (`"Rule not found for this campaign."`); `title`/`text` on a card that isn't a
+  note; a scene of another campaign or a deleted one
 
 ---
 
 ### `PATCH /api/sessions/{session_id}/shelf/{card_id}`
 
-Repositions a card, edits its tonight-notes, sets its scene, or edits its
+Repositions a card, edits its tonight-notes, files it in a scene, or edits its
 player-safe layer. Every field is optional; **`null` means "leave unchanged"**,
-so `scene` and `player_text` are cleared by sending an empty string.
+so `player_text` is cleared by sending an empty string — except `scene_id`, where
+an explicit `null` unfiles the card and leaving the key out leaves it alone.
 
 **Request body:**
 ```json
 {
   "position": { "x": 0, "y": 0, "w": 240, "h": 220 },
   "tonight_notes": "string",
-  "scene": "string",
-  "player_text": "string"
+  "scene_id": "uuid | null",
+  "player_text": "string",
+  "title": "string",
+  "text": "string"
 }
 ```
 
-Scene names are stored stripped, so `" Docks"` and `"Docks"` are one scene.
+`scene_id` must be a live scene of this campaign. **`scene`** (a name) is the
+older way, kept while the current shelf page uses it: it files the card in the
+campaign's scene of that name, ignoring case and spacing, making the scene if
+there is none; an empty string unfiles. Send one or the other, not both.
+
+`title` and `text` rewrite a **note** card (D119); an empty string clears
+either. Any other kind of card refuses them.
+
+A card taken off the shelf is a `404` until it is restored, here and on `pin`,
+`unpin`, `reveal` and `promote`.
 
 **Response `200`:** Updated `ShelfCard`.
+
+**Error responses:**
+- `404` — Not on this shelf, or taken off it
+- `422` — A scene of another campaign or a deleted one, both `scene_id` and
+  `scene`, or `title`/`text` on a card that isn't a note
+  (`"Only a note card's title and text can be edited here."`)
 
 ---
 
 ### `DELETE /api/sessions/{session_id}/shelf/{card_id}`
 
-Removes a card from the shelf. Any reveals of it survive (see below).
+Takes a card off the shelf (D12, TB-033); the sweep's "Let it go" is this too.
+The card is kept, with its place, notes, scene, player-safe text and pin, so
+`POST …/restore` can put it back. A carried card taken off stays off: its pin
+counts it as this session's card and never makes another. The pin still
+carries the card to later sessions (unpin to stop that). Taking off a card
+already taken off changes nothing.
+
+Reveals of the card are untouched: they stay on the players' surface, still
+naming the card (see below).
 
 **Response `204`.**
+
+**Error responses:**
+- `404` — The card was never on this session's shelf
+
+---
+
+### `POST /api/sessions/{session_id}/shelf/{card_id}/restore`
+
+The undo of taking a card off (D12): the card is back as it was, including
+whether it is revealed. Restoring a card that is on the shelf changes nothing.
+
+**Response `200`:** `ShelfCard`.
+
+**Error responses:**
+- `404` — The card was never on this session's shelf
 
 ---
 
@@ -3182,8 +3276,10 @@ on those dropped cards are appended to the wiki entry's GM notes rather than los
 ### `POST /api/sessions/{session_id}/shelf/copy-from/{source_id}`
 
 Copies another session's cards onto this shelf as one-off cards. Same campaign
-only. Respects one-wiki-card-per-session and skips generations already present.
-Copies carry their notes but not their pin — a copy is a fresh card.
+only. Respects one card per wiki entry and per rule, and skips generations
+already present. Copies carry their notes but not their pin — a copy is a fresh
+card. Cards taken off the source shelf aren't copied, and a source the GM took
+off *this* shelf stays off: a bulk copy doesn't undo a removal.
 
 **Response `200`:** This session's full merged shelf (`ShelfCard[]`).
 
@@ -3262,7 +3358,8 @@ GM-only.
 
 Omit `player_text` (or send `null`) to use the card's saved player-safe layer,
 falling back to a conservative server-derived default: a wiki entry's public
-`summary` (never `gm_notes`), or a generation card's read-aloud fields only. That
+`summary` (never `gm_notes`), or a generation card's read-aloud fields only;
+a note or rule card has none. That
 derivation is a strict allowlist — when it yields nothing, the reveal is
 **refused** rather than guessed at. Whatever is shown is saved back onto the card
 as its `player_text`.
@@ -3305,8 +3402,10 @@ explicitly revealed, un-revoked content appears; the shelf itself stays GM-only.
 
 The shown `title` and `player_text` are frozen at reveal time, so later edits to
 the card never rewrite what the table has already read. A reveal also outlives
-its card — discarding the card in the sweep sets `shelf_card_id` to `null` and
-leaves the record standing.
+its card being taken off the shelf: it stays standing, and `shelf_card_id`
+still names the card, which the undo can bring back. `shelf_card_id` becomes
+`null` only if the card row itself is deleted: an unpin dropping a later
+session's carried card, or a cancellation pruning an untouched carried one.
 
 ---
 
@@ -3316,6 +3415,80 @@ Takes a reveal back down. The row stays as history of it having been shown.
 Idempotent — revoking again keeps the original timestamp. Requires GM role.
 
 **Response `200`:** Updated `ShelfReveal` with `revoked_at` set.
+
+---
+
+## Scenes
+
+A campaign's scenes file the cards on its sessions' shelves (#689, D33). A scene
+belongs to the campaign, so one scene files cards on every session, and it can
+exist with no cards in it. **Every endpoint here is the campaign GM's.** Cards
+are filed through `PATCH /api/sessions/{session_id}/shelf/{card_id}`
+(`scene_id`).
+
+Names are stored cleaned (trimmed, inner whitespace collapsed) and are unique
+among a campaign's live scenes **ignoring case and spacing**. A taken name is a
+`409` whose body carries the scene that has it, so a page can offer to use it:
+
+```json
+{ "detail": "There is already a scene called “The docks”.", "scene": { "...": "Scene" } }
+```
+
+**`Scene`:**
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "name": "The coast road",
+  "sort": 0,
+  "card_count": "integer | null",
+  "deleted_at": "datetime | null",
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+### `GET /api/campaigns/{campaign_id}/scenes`
+
+The live scenes, in the scene bar's order (`sort`, then when made).
+
+**Query:** `session_id` (optional) — each scene's `card_count` is then how many
+of that session's cards are filed in it; without it `card_count` is `null`. The
+count is of cards on the shelf now: carried cards are materialised by
+`GET /api/sessions/{session_id}/shelf`, not here.
+
+**Response `200`:** `Scene[]`. **`404`** if `session_id` is not this campaign's.
+
+### `POST /api/campaigns/{campaign_id}/scenes`
+
+**Request body:** `{ "name": "string", "sort": "integer | null" }` — without
+`sort` the scene goes at the end of the bar.
+
+**Response `201`:** `Scene`. **`409`** name taken; **`422`** blank, or longer
+than 120 characters.
+
+### `PATCH /api/campaigns/{campaign_id}/scenes/{scene_id}`
+
+Renames a scene or moves it in the bar. **Request body:**
+`{ "name": "string | null", "sort": "integer | null" }`; `null` leaves a field
+alone. The scene's own name in another case is a rename, not a clash.
+
+**Response `200`:** `Scene`. **`404`** another campaign's or a deleted scene;
+**`409`** name taken.
+
+### `DELETE /api/campaigns/{campaign_id}/scenes/{scene_id}`
+
+Deletes a scene and keeps its cards: they read as Unfiled until it is restored.
+A deleted scene gives up its name. Deleting again changes nothing.
+
+**Response `200`:** the deleted `Scene` (`deleted_at` set), for the undo.
+
+### `POST /api/campaigns/{campaign_id}/scenes/{scene_id}/restore`
+
+Undoes a delete: the scene comes back where it was in the bar, and every card
+still pointing at it is filed there again. Restoring a live scene is a no-op.
+
+**Response `200`:** `Scene`. **`409`** if a live scene has taken its name since.
 
 ---
 
