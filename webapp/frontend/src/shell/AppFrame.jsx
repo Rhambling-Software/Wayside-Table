@@ -112,6 +112,10 @@ export const NOTE_KIND = {
   member_joined: "members",
   ownership_offer: "owner",
   ownership_answered: "owner",
+  // The server's own owner (D68, D141), and a campaign an administrator
+  // handed on (API-015): both are news about who owns something.
+  server_ownership_offer: "owner",
+  campaign_handed_on: "owner",
   // Discussions (lane 7, #733). A new thread and a question put to you are
   // both "somebody wants a word"; a reply, and a thread widened to let you in,
   // are the conversation going on; a verdict is news about the story.
