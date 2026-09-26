@@ -734,6 +734,10 @@ async def test_complete_session_harvests_wiki_notes(
     assert entry_row.gm_notes is not None
     assert note in entry_row.gm_notes
     assert "[Shelf notes" in entry_row.gm_notes
+    # The block names the session by its number (D86), not its title.
+    session_row = await db.get(Session, confirmed_session.id)
+    assert f"[Shelf notes — Session {session_row.number}]" in entry_row.gm_notes
+    assert "Confirmed Session" not in entry_row.gm_notes
 
     card = await db.get(ShelfCard, uuid.UUID(card_id))
     assert card.notes_harvested_at is not None
@@ -1110,3 +1114,20 @@ async def test_add_generation_card_inline_draw_item(
     assert card["generation_result_id"] is None
     assert card["snapshot"]["title"] == "Sella"
     assert card["snapshot"]["tool_id"] == "instant_npc"
+
+
+# ── How the shelf names a session (D86, lane 5) ──────────────────────────────
+
+
+def test_session_label_says_session_n():
+    """The harvest and unpin blocks name a session by its number (D86), with
+    the title and then the date as fallbacks for one that has none."""
+    when = datetime(2026, 9, 26, 19, 0, tzinfo=timezone.utc)
+    label = shelf_service._session_label
+    assert (
+        label(Session(number=14, title="The coast road", confirmed_time=when))
+        == "Session 14"
+    )
+    assert label(Session(number=None, title="The coast road")) == "The coast road"
+    assert label(Session(number=None, title=None, confirmed_time=when)) == "2026-09-26"
+    assert label(None) == "a later session"

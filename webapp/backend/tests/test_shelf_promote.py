@@ -26,7 +26,7 @@ from app.models.lore_entry_draft import (
 from app.models.session import Session
 from app.models.shelf_card import SHELF_CARD_KIND_LORE, ShelfCard
 from app.models.user import User
-from app.services import draft_service
+from app.services import draft_service, shelf_service
 from app.services import generation_result_service as results_svc
 from app.tasks.reminder_tasks import run_lore_entry_draft_generation
 from app.providers.llm import LLMConfig
@@ -340,6 +340,41 @@ async def test_promote_entry_with_open_draft_is_422(
         )
     assert resp.status_code == 422
     assert "open draft" in resp.json()["detail"]
+    # The entry whose draft is in the way rides along, so the sweep can offer
+    # to open it (lane 5, #731).
+    assert resp.json()["entry_id"] == str(entry.id)
+
+
+async def test_promote_lore_card_whose_entry_has_gone_points_at_nothing(
+    confirmed_session: Session,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """A wiki card whose entry has gone is refused, with no entry to open.
+
+    Reached only in a race (the FK nulls the link when an entry is deleted),
+    so the card here is a transient one pointing at an id that was never an
+    entry, handed to the service as if it were on the shelf.
+    """
+    card = ShelfCard(
+        id=uuid.uuid4(),
+        session_id=confirmed_session.id,
+        card_kind=SHELF_CARD_KIND_LORE,
+        lore_entry_id=uuid.uuid4(),
+        snapshot={"kind": "lore", "title": "Gone", "entry_type": "npc"},
+        created_by=gm_user.id,
+    )
+    with patch(
+        "app.services.shelf_service._card_on_shelf",
+        AsyncMock(return_value=card),
+    ):
+        try:
+            await shelf_service.promote_card(db, confirmed_session, card.id, gm_user.id)
+        except shelf_service.PromoteBlocked as exc:
+            assert str(exc) == "This wiki card's entry no longer exists."
+            assert exc.entry_id is None
+        else:
+            raise AssertionError("expected PromoteBlocked")
 
 
 async def test_promote_folds_tonight_notes_into_entry(
