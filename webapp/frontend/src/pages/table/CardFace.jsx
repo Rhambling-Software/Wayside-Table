@@ -24,6 +24,8 @@ import { statsOf, textOf } from "./cardKinds.js";
 const LONG = 160;
 /** How many stat lines the glance keeps before Show more. */
 const GLANCE_STATS = 3;
+/** A read-aloud paragraph longer than this is three lines on the glance. */
+const READ_GLANCE = 120;
 
 const str = (v) => (typeof v === "string" ? v.trim() : v == null ? "" : String(v));
 
@@ -84,6 +86,8 @@ export function hasMore(card) {
     }
     case "prep":
       return prepParts(o).length > 2;
+    case "read":
+      return str(o.paragraph).length > READ_GLANCE;
     case "lore":
     case "rule":
       return (s.summary || "").length > LONG || statsOf(card).length > GLANCE_STATS || Boolean(s.traits?.length);
@@ -132,12 +136,16 @@ function Line({ text, open }) {
 /**
  * @param card       the shelf card
  * @param open       Show more is on
+ * @param stage      drawn on the stage: everything, except that an NPC keeps
+ *                   the glance face — the stage is the screen the table can
+ *                   see over the GM's shoulder, and its secret is Show more's
  * @param statLabel  (entryType, key) → the game system's label for a stat, or null
  */
-export function CardFace({ card, open = false, statLabel }) {
+export function CardFace({ card, open: asked = false, stage = false, statLabel }) {
   const s = card?.snapshot ?? {};
   const o = s.output && typeof s.output === "object" ? s.output : {};
   const shape = shapeOf(card);
+  const open = asked || (stage && shape !== "npc");
 
   switch (shape) {
     case "npc": {
@@ -260,7 +268,11 @@ export function CardFace({ card, open = false, statLabel }) {
       return (
         <>
           {o.one_liner && <p className="fc__flavour">{o.one_liner}</p>}
-          {o.paragraph && <p className="fc__read">{o.paragraph}</p>}
+          {o.paragraph && (
+            <p className={!open && str(o.paragraph).length > READ_GLANCE ? "fc__read fc__read--clamp" : "fc__read"}>
+              {o.paragraph}
+            </p>
+          )}
         </>
       );
     case "flavour":

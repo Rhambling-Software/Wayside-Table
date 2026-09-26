@@ -3304,7 +3304,10 @@ draft.
 Link the GM to `/campaigns/{campaign_id}/wiki/{entry_id}/draft` to review.
 
 **Error responses:**
-- `422` — That wiki entry already has an open draft
+- `422` — That wiki entry already has an open draft, or a wiki card's entry has
+  gone. The body carries the entry it is about, so a page can offer to open it:
+  `{ "detail": "…", "entry_id": "uuid" }` (`entry_id` is `null` when there is no
+  entry to point at).
 
 ---
 

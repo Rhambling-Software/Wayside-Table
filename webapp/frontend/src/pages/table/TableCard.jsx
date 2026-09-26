@@ -198,7 +198,7 @@ export const TableCard = forwardRef(function TableCard(
             title={card.pinned ? "Pinned: it comes with you to later sessions" : "Pin: carry it to later sessions"}
             onClick={() => !pinBusy && onTogglePin(card)}
           >
-            {card.pinned ? "Pinned" : "Pin"}
+            {pinBusy && <span className="spin" aria-hidden="true" />} {card.pinned ? "Pinned" : "Pin"}
           </button>
           <Menu
             open={menuOpen}
@@ -292,11 +292,6 @@ export const TableCard = forwardRef(function TableCard(
 
       <div className="tc__body">
         <CardFace card={card} open={open} statLabel={statLabel} />
-        {more && (
-          <button type="button" className="linkish fc__more" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? "Show less" : "Show more"}
-          </button>
-        )}
         {open && (
           <label className="spot__notes" htmlFor={`${titleId}-notes`}>
             <span className="label">
@@ -306,6 +301,13 @@ export const TableCard = forwardRef(function TableCard(
           </label>
         )}
       </div>
+
+      {/* Outside the body, which scrolls, so it is never the part cut off. */}
+      {more && (
+        <button type="button" className="linkish fc__more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
 
       <div className="tc__foot">
         <span className={cx("tag", card.revealed && "tag--on")}>

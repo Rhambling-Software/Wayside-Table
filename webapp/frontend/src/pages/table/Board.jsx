@@ -212,7 +212,12 @@ export function Board({
         return;
       }
       const dir = ARROWS[e.key];
-      if (!dir) return;
+      if (!dir) {
+        // The single keys are the board's (put a card on stage), and while a
+        // card is in hand they would move the stage under it.
+        if (e.key.length === 1) e.stopPropagation();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       const step = e.shiftKey ? BIG_STEP : STEP;

@@ -6,7 +6,6 @@ import {
   Route,
   Navigate,
   Outlet,
-  useLocation,
   useParams,
   useRouteError,
 } from "react-router";
@@ -33,6 +32,8 @@ import {
 // add a round trip before anything at all can be drawn.
 import AppFrame from "./shell/AppFrame.jsx";
 import { LeavePrompt } from "./ui/LeavePrompt/index.jsx";
+// The GM's board's old address (D111): a redirect, so eager and tiny.
+import ShelfRedirect from "./pages/table/ShelfRedirect.jsx";
 
 // Login stays eager (#105). It is small, and it is the landing point for every
 // logged-out visitor: AuthGuard bounces them here right after the /api/me probe
@@ -151,18 +152,6 @@ function LegacyRecordingRedirect() {
 }
 
 /**
- * The GM's board used to be a page of its own, at `…/shelf`; it is Table mode's
- * GM face now, at `…/table` (D111). The address stays — it is linked from
- * Prep, the planner and people's history — and lands on the board, with any
- * query it carried (`?sweep=1`).
- */
-function LegacyShelfRedirect() {
-  const { id } = useParams();
-  const { search } = useLocation();
-  return <Navigate to={`/sessions/${id}/table${search}`} replace />;
-}
-
-/**
  * Everything that has to sit above the route table but below the router.
  *
  * Under `<BrowserRouter>` these were plain wrappers around `<Routes>`. A data
@@ -278,7 +267,7 @@ export const routes = createRoutesFromElements(
     <Route path="/campaigns/:id/lore" element={<LegacyWikiRedirect />} />
     <Route path="/campaigns/:id/wiki/entries" element={<LegacyWikiRedirect />} />
     <Route path="/sessions/:id/recording" element={<LegacyRecordingRedirect />} />
-    <Route path="/sessions/:id/shelf" element={<LegacyShelfRedirect />} />
+    <Route path="/sessions/:id/shelf" element={<ShelfRedirect />} />
 
     {/* Table mode (D111, lane 5): signed in, but outside the shell. It
         replaces the Book — no Contents, no footer, no live bar (IS-309) — and

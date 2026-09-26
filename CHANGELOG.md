@@ -12,6 +12,48 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] Table mode, and the GM's board in it** (lane 5, #731, TABLE-1).
+  - **One address for the table (D111).** `/sessions/:id/table` is Table mode for
+    everyone: a GM of the campaign gets the board, anyone else the players' face (today's
+    page until its redraw). The GM's **Players' view ↗** opens `?view=players` in a new
+    tab, which shows the players' face even to a GM. `/sessions/:id/shelf` redirects there,
+    keeping its query, and "Sweep the shelf" opens the sweep with `?sweep=1`. Every "Open
+    the table" and "Back to the table" built in lanes 1–4 now lands a GM on the board
+    rather than on the players' read-only list.
+  - **Table mode replaces the Book.** No Contents, footer or live bar; its own bar says
+    whether the bot is recording (in a word beside the dot), names the session, and has
+    Find (Ctrl K), Players' view, the recording panel, End of session…, the keys (?) and
+    Leave. It keeps the skip link, and coming here from another page puts focus on the
+    bar's heading (#780) — as does coming back out.
+  - **The board, as drawn.** Previously on; the stage with ‹ › ×, Show the table and Next
+    card and the card's notes; the shelf's head with Add a card and Copy from another
+    session…; the scene bar (every scene of the campaign, an empty one dashed, Unfiled
+    when needed); and cards that each carry their number, an always-visible row of
+    controls (spotlight, show the table, Pin as a word, a menu), pronouns, a face shaped
+    by what made it (an NPC's glance with its secret held for Show more, rumours with
+    their truth in a word, a random table as rows, loot with quantity and value,
+    read-aloud with its one-liner, a prep sheet, today's stat block on a wiki card) and a
+    foot saying what it is, whether it is on the table, whether it was carried and where
+    it came from.
+  - **A card's menu** files it in a scene, makes a new one typed in place (a taken name
+    files into the scene that has it), and **takes it off the shelf at once, with Undo**
+    (D12, the server's restore).
+  - **Add a card (D119):** Find something… (today's Find until its redraw) or Write a
+    note, a card with a title and text, filed into the scene on show.
+  - **Showing a card offers only the targets that work (D36):** the players' screens, and
+    Discord when the campaign has a server and a channel.
+  - **Without a mouse (D117, WCAG 2.5.7 and 2.1.4).** A card's menu has Move and Resize:
+    the arrow keys nudge it 8 px (40 with Shift), Enter drops and saves, Escape puts it
+    back, and each step is announced; with a pointer, Move and then a click on the board
+    places it. The keys 1–9, `[`, `]`, the arrows and Escape work only while focus is on
+    the board or the stage — never while typing — and Ctrl K works anywhere. The keys
+    sheet says both.
+  - **The board scales with the type (D118).** Card positions and sizes are stored in
+    pixels as before and drawn in rems, so a board prepped at 1440 reads the same at 2560
+    with nothing moved.
+- **[webapp] Promote's 422 says which entry is in the way** (`{detail, entry_id}`), and
+  the sweep's row offers to open it. The shelf's notes harvested into the wiki name their
+  session "Session 14" (D86).
 - **[webapp] Rules cards, written notes, and pronouns and stat blocks on the shelf's
   cards** (lane 5, #731). Server only; the Table mode pages that use them follow.
   - A **rule card** (`card_kind: "rule"`, IS-177) holds a content pack's record (a rule,

@@ -73,7 +73,7 @@ export function Stage({ card, position, total, sceneName, statLabel, onPrev, onN
         {kindOf(card)} · {card.revealed ? "Shown to the players" : "Hidden from players"}
       </span>
       <div className="spot__body tc__body">
-        <CardFace card={card} open statLabel={statLabel} />
+        <CardFace card={card} stage statLabel={statLabel} />
       </div>
       <div className="spot__actions">
         <Button variant="primary" size="lg" onClick={() => onReveal(card)}>
