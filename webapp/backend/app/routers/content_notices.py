@@ -201,7 +201,7 @@ async def _notice_or_404(db: AsyncSession, notice_id: uuid.UUID) -> ContentNotic
 )
 async def get_notice_contact(
     _: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NoticeContactResponse:
     """Where to send a notice about content on this instance.
 
@@ -219,7 +219,7 @@ async def get_notice_contact(
 async def set_notice_contact(
     body: NoticeContactRequest,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NoticeContactResponse:
     """Publish the rightsholder-notice contact. An all-empty body withdraws it."""
     contact = settings_service.ContentNoticeContact(
@@ -245,7 +245,7 @@ async def set_notice_contact(
 async def create_notice(
     body: NoticeCreateRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentNoticeResponse:
     """File a notice. Recording it commits the operator to nothing."""
     notice = await notice_service.create_notice(
@@ -272,7 +272,7 @@ async def list_notices(
     status_filter: str | None = Query(default=None, alias="status"),
     limit: int = Query(default=200, ge=1, le=500),
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ContentNoticeResponse]:
     """Notices, most recently received first. **Admin only.**"""
     if status_filter is not None and status_filter not in NOTICE_STATUSES:
@@ -292,7 +292,7 @@ async def list_notices(
 async def get_notice(
     notice_id: uuid.UUID,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentNoticeResponse:
     """One notice, with everything done about it so far. **Admin only.**"""
     return _notice_response(await _notice_or_404(db, notice_id))
@@ -307,7 +307,7 @@ async def update_notice(
     notice_id: uuid.UUID,
     body: NoticeUpdateRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentNoticeResponse:
     """Move a notice along: its status, notes, reviewer or counter-notice.
 
@@ -362,7 +362,7 @@ async def apply_notice_actions(
     notice_id: uuid.UUID,
     body: NoticeActionsRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NoticeActionsResponse:
     """Act on a notice, across every scope on the instance. **Admin only.**
 

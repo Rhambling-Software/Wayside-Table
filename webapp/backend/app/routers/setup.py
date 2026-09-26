@@ -49,7 +49,7 @@ def _to_response(state: settings_service.SetupState) -> SetupStateResponse:
 @router.get("/setup/state", response_model=SetupStateResponse)
 async def get_setup_state(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SetupStateResponse:
     """Which setup steps are done, which were skipped, and whether it's finished.
 
@@ -89,7 +89,7 @@ async def record_setup_step(
     step: str,
     data: SetupStepRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SetupStateResponse:
     """Record one step's outcome. Re-recording replaces its earlier outcome.
 
@@ -123,7 +123,7 @@ async def record_setup_step(
 @router.post("/setup/finish", response_model=SetupStateResponse)
 async def finish_setup(
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SetupStateResponse:
     """Mark setup finished. Never refuses because a step was skipped (D70),
     and refuses a second time (D108): finishing again would move the date."""

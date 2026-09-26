@@ -86,7 +86,7 @@ A = {
   'PUB-8': {
     'IS-251': (D, 'Who you are'), 'IS-252': (D, 'Backups, with a restore checked'), 'IS-253': (D, 'The key'),
     'IS-254': (D, 'What is kept'), 'IS-255': (D, 'The models, tested here'), 'IS-256': (D, 'Discord'),
-    'IS-257': (D, 'Ready, with what was skipped'), 'IS-258': (D, 'and afterwards, in Admin'),
+    'IS-257': (D, 'Ready, with what was skipped'),
     'IS-397': (E, 'ADMIN-1, lane 7: the first administrator becomes the owner (proposed)'),
   },
   'PUB-9': {'EX-047': (D, 'The link ran out'), 'EX-048': (D, 'Already linked to another account')},

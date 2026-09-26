@@ -65,7 +65,7 @@ class RecordingListItem(BaseModel):
 @router.get("/admin/recordings", response_model=list[RecordingListItem])
 async def list_recordings(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[RecordingListItem]:
     """List all sessions that have audio on disk (status: processing/ready/failed/trashed).
 
@@ -134,7 +134,7 @@ async def list_recordings(
 async def restore_audio(
     session_id: uuid.UUID,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Restore a trashed audio file — moves it back to 'ready' state.
 
@@ -182,7 +182,7 @@ async def restore_audio(
 async def admin_retry_audio(
     session_id: uuid.UUID,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Re-queue audio processing for a failed session (admin version).
 
@@ -326,7 +326,7 @@ class RetentionDaysRequest(BaseModel):
 @router.get("/admin/settings/secrets-health", status_code=status.HTTP_200_OK)
 async def get_secrets_health(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Report which encrypted settings are readable at rest (#428, #430).
 
@@ -352,7 +352,7 @@ async def get_secrets_health(
 @router.get("/admin/settings/audio-retention", status_code=status.HTTP_200_OK)
 async def get_audio_retention(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Return the current audio trash retention period in days."""
     from app.services.settings_service import get_audio_trash_retention_days
@@ -365,7 +365,7 @@ async def get_audio_retention(
 async def set_audio_retention(
     data: RetentionDaysRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Update the audio trash retention period (minimum 1 day)."""
     from app.services import audit_service
@@ -424,7 +424,7 @@ def _retention_payload(policy) -> dict:
 @router.get("/admin/settings/retention", status_code=status.HTTP_200_OK)
 async def get_retention_policy(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Return the instance-default audio & transcript retention policy, and the cap."""
     from app.services.settings_service import get_retention_defaults
@@ -436,7 +436,7 @@ async def get_retention_policy(
 async def set_retention_policy(
     data: RetentionPolicyRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Update the instance-default retention policy, and the cap above it (D24).
 
@@ -525,7 +525,7 @@ class BackupLogItem(BaseModel):
 @router.get("/admin/backup/config", status_code=status.HTTP_200_OK)
 async def get_backup_config_endpoint(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Return the current database backup configuration.
 
@@ -561,7 +561,7 @@ async def get_backup_config_endpoint(
 async def set_backup_config_endpoint(
     data: BackupConfigRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Update the database backup configuration.
 
@@ -658,7 +658,7 @@ async def set_backup_config_endpoint(
 @router.get("/admin/backup/logs", response_model=list[BackupLogItem])
 async def list_backup_logs(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[BackupLogItem]:
     """Return the 20 most recent backup log entries, newest first."""
     from sqlalchemy import desc
@@ -687,7 +687,7 @@ async def list_backup_logs(
 @router.post("/admin/backup/run", status_code=status.HTTP_202_ACCEPTED)
 async def trigger_backup(
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Immediately queue a backup run, bypassing the schedule check."""
     from app.services import audit_service
@@ -827,7 +827,7 @@ def _pg_restore_unavailable_response(
 async def verify_backup(
     data: BackupVerifyRequest | None = None,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BackupVerifyResponse:
     """Read back the newest successful backup (or one by id) with `pg_restore --list`.
 
@@ -1023,7 +1023,7 @@ class LorePipelineModeRequest(BaseModel):
 @router.get("/admin/settings/lore-pipeline", status_code=status.HTTP_200_OK)
 async def get_lore_pipeline_mode_endpoint(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Return the current lore generation pipeline mode."""
     from app.services.settings_service import get_lore_pipeline_mode
@@ -1036,7 +1036,7 @@ async def get_lore_pipeline_mode_endpoint(
 async def set_lore_pipeline_mode_endpoint(
     data: LorePipelineModeRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Set the lore generation pipeline mode ('multi_pass' or 'single_pass')."""
     from app.services import audit_service
@@ -1074,7 +1074,7 @@ class SummarisationModeRequest(BaseModel):
 @router.get("/admin/settings/summarisation", status_code=status.HTTP_200_OK)
 async def get_summarisation_mode_endpoint(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Return the current summarisation mode, and what choosing it costs."""
     from app.services.settings_service import get_summarisation_mode
@@ -1097,7 +1097,7 @@ async def get_summarisation_mode_endpoint(
 async def set_summarisation_mode_endpoint(
     data: SummarisationModeRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Set the summarisation mode ('beats' or 'prose').
 
@@ -1149,7 +1149,7 @@ async def set_summarisation_mode_endpoint(
 @router.get("/admin/ai/capabilities", response_model=dict)
 async def get_ai_capabilities(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Describe the configured ASR and LLM providers, and the gaps they leave.
 
@@ -1175,7 +1175,7 @@ async def get_ai_capabilities(
 @router.post("/admin/ai/preflight", response_model=dict)
 async def run_ai_preflight(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Measure the configured providers and classify the deployment.
 
@@ -1202,7 +1202,7 @@ async def run_ai_preflight(
 @router.get("/admin/ai/preflight", response_model=dict)
 async def get_ai_preflight(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """The last preflight result, or ``{"ran_at": null}`` if none has run.
 
@@ -1235,7 +1235,7 @@ _MAX_USAGE_DAYS = 730
 async def get_ai_usage(
     days: int = Query(30, ge=1, le=_MAX_USAGE_DAYS),
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """What the AI pipeline consumed, per session, per campaign and per month.
 
@@ -1265,7 +1265,7 @@ async def get_campaign_ai_usage(
     campaign_id: uuid.UUID,
     days: int = Query(30, ge=1, le=_MAX_USAGE_DAYS),
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """One campaign's runs and rollup, in the shape of the wider report.
 
@@ -1379,7 +1379,7 @@ def _delivery_failing_since(status_blob: dict | None) -> datetime | None:
 async def list_all_campaigns(
     include_deleted: bool = Query(False),
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[AdminCampaignListItem]:
     """Every campaign on the instance, regardless of the caller's membership.
 
@@ -1524,7 +1524,7 @@ class AdminCampaignMember(BaseModel):
 async def list_campaign_members_for_admin(
     campaign_id: uuid.UUID,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[AdminCampaignMember]:
     """A campaign's members, metadata only, for the "hand it on" picker.
 
@@ -1564,7 +1564,7 @@ async def reassign_campaign_owner(
     campaign_id: uuid.UUID,
     body: AdminOwnerUpdate,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AdminOwnerResponse:
     """Hand a campaign to another of its members, without an offer (#644).
 
@@ -1643,7 +1643,7 @@ class AdminOverviewResponse(BaseModel):
 @router.get("/admin/overview", response_model=AdminOverviewResponse)
 async def get_admin_overview(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AdminOverviewResponse:
     """The index's status lines, in one request (§2.1) rather than fourteen."""
     from app.services import admin_overview_service

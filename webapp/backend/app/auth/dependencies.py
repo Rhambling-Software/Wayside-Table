@@ -25,7 +25,7 @@ _COOKIE_NAME = "qb_session"
 
 async def get_current_user(
     cookie_token: str | None = Cookie(default=None, alias=_COOKIE_NAME),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Return the authenticated User, or raise 401.
 
@@ -99,7 +99,7 @@ async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
 async def require_campaign_member(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Require the current user to be a member (any role) of the campaign."""
     await _reject_if_trashed(db, campaign_id)
@@ -120,7 +120,7 @@ async def require_campaign_member(
 async def require_gm(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Require the current user to be the GM of the campaign."""
     await _reject_if_trashed(db, campaign_id)
@@ -147,7 +147,7 @@ def is_campaign_owner(campaign: Campaign | None, user: User) -> bool:
 async def require_owner(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Require the current user to own the campaign (#644).
 
@@ -174,7 +174,7 @@ async def require_owner(
 async def require_owner_or_admin(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """`require_owner`, but an instance admin also passes (#644).
 
@@ -195,7 +195,7 @@ async def require_owner_or_admin(
 async def require_membership_manager(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Campaign:
     """Require someone who may decide who joins the campaign (#643).
 
@@ -242,7 +242,7 @@ async def require_admin(
 async def get_session_for_member(
     session_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Session:
     """Return the Session if the current user is a member of its campaign."""
     session = await session_service.get_session(db, session_id)
@@ -267,7 +267,7 @@ async def get_session_for_member(
 
 async def require_bot_auth(
     x_bot_key: str = Header(..., alias="X-Bot-Key"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Verify the X-Bot-Key header against the stored bot API key."""
     from app.services.settings_service import get_bot_api_key
@@ -284,7 +284,7 @@ async def require_bot_auth(
 async def get_session_for_gm(
     session_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Session:
     """Return the Session if the current user is the GM of its campaign."""
     session = await session_service.get_session(db, session_id)
