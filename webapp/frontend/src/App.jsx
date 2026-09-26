@@ -109,6 +109,9 @@ const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 // Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
 // only the GM could reach it; it is a page every member opens.
 const Members = lazy(() => import("./pages/Members.jsx"));
+// Table rules & safety (CAMP-18, #121, lane 7): lines, veils, and the GMs'
+// anonymous queue.
+const TableRules = lazy(() => import("./pages/safety/TableRules.jsx"));
 const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
 const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
@@ -347,6 +350,7 @@ export const routes = createRoutesFromElements(
       {/* Every member reads it; the GM's and the owner's controls are inline
           on the rows they affect (CAMP-8, #656). */}
       <Route path="/campaigns/:id/members" element={<Members />} />
+      <Route path="/campaigns/:id/safety" element={<TableRules />} />
       <Route path="/campaigns/:id/settings" element={<CampaignSettings />} />
       <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
       <Route path="/campaigns/:id/settings/invites" element={<CampaignSettingsInvites />} />

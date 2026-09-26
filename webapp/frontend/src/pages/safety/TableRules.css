@@ -1,0 +1,112 @@
+/*
+ * Table rules & safety (CAMP-18), ported from the drawing's stylesheet —
+ * `shared/shell.css`'s `.rules` (lines 1559-1562) and `.pick` — with its class
+ * names, under `.qb-safety` so nothing here reaches another page.
+ */
+
+/* The paper reaches the foot of the Book, as on every rebuilt page (Home.css). */
+.qb-safety {
+  flex: 1;
+}
+
+/* A list of phrases, each a row on one card, with its controls on the right
+   and under the text when there is no room beside it. */
+.qb-safety .rules {
+  list-style: none;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+}
+.qb-safety .rules > li {
+  background: var(--paper-raised);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+  padding: var(--sp-3) var(--sp-4);
+}
+.qb-safety .rules__t {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qb-safety .rules__t .chip {
+  margin-right: var(--sp-1);
+}
+.qb-safety .rules__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* Editing a row, or adding one: the field takes the row, the buttons stay. */
+.qb-safety .rules > li.rules__editing {
+  display: grid;
+}
+.qb-safety .rules__form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+}
+.qb-safety .rules__field {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.qb-safety .rules__err {
+  flex-basis: 100%;
+}
+
+.qb-safety__add {
+  margin-top: var(--sp-2);
+  max-width: var(--form);
+}
+.qb-safety__gloss {
+  font-weight: 400;
+  font-size: var(--step-0);
+}
+.qb-safety__small {
+  font-size: var(--step--1);
+  margin: 0;
+}
+.qb-safety__nobody {
+  margin: 0 0 var(--sp-3);
+}
+.qb-safety__notice {
+  margin: var(--sp-3) 0;
+}
+
+/* The suggest card, and the Sent card that replaces it (IS-208, IS-017). */
+.qb-safety__card {
+  display: grid;
+  gap: var(--sp-3);
+  max-width: var(--form);
+}
+.qb-safety__card p {
+  margin: 0;
+}
+.qb-safety__cardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.qb-safety__foot {
+  margin-top: var(--sp-5);
+  font-size: var(--step--1);
+  max-width: 62ch;
+}
+
+/* A concern, quoted above the veil the GM writes for it. */
+.qb-safety__quote {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--rule-strong);
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}

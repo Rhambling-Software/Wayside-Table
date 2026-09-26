@@ -35,6 +35,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - The Contents' **Discussions** entry with its unread count, Home's **Needs you** rows
     for questions and rumours, and the bell's four discussion kinds and
     `safety_waiting` — with a test that every kind the server sends has an entry.
+- **[frontend] Table rules & safety, and the flag's four doors** (lane 7, #733, #121,
+  CAMP-18).
+  - **The page** at `/campaigns/:id/safety`, with its Contents entry (IS-204): the
+    lines and the veils for everyone. A player gets "Suggest something, anonymously"
+    — a line, a veil or not sure — with the drawn promise, "Not even Dana can see who
+    sent it" (T3(a)), and a Sent card that says a spoken word counts as much (IS-017).
+  - **The GM's page** adds Edit, Remove (at once, with Undo) and "+ Add" on both
+    lists, and "Waiting for you": the one queue of suggestions and concerns, each with
+    what it is, which session and only the day it came. Adding one opens its wording
+    for the GM to adjust; a concern is quoted and the GM writes the veil. Dismissing
+    deletes it. The GM's Contents entry counts what waits (IS-212), from the same
+    `…/talk-counts` read as Discussions' count; a player is never shown, or sent, a
+    number.
+  - **"Flag something to Dana"**, one dialog behind the doors: This week's Table rules
+    & safety card (IS-205, about no session), a quiet "Flag a concern" at the foot of
+    a live or played session's page (T2(a), IS-210, "About Session 13"), and "Flag
+    something quietly" at the foot of Table mode's players' face (lane 5's redraw).
+    These are a player's; the flag goes to the GMs.
+  - **Table mode's GM face** shows a quiet "2 waiting in Table rules & safety ↗" where
+    the drawing had a flag button (T4(a)), polled while the tab is visible and opening
+    the page in a new tab. Nothing when none wait.
+  - Every GM is named where one is (T10(a)): "Dana and Tomás", or "the GMs" beyond two.
 - **[webapp] Discussions tell people, reach Needs you, and become canon** (lane 7,
   #733, #654). Server only.
   - **The bell:** `thread_started` to everyone who can see a new thread (T5(a)),

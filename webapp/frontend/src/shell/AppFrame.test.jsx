@@ -137,6 +137,7 @@ vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
 vi.mock("../pages/Members.jsx", () => page("Members page"));
+vi.mock("../pages/safety/TableRules.jsx", () => page("Table rules page"));
 vi.mock("../pages/CampaignSettings.jsx", () => page("Settings page"));
 vi.mock("../pages/CampaignSettingsInvites.jsx", () => page("Invites page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
@@ -360,6 +361,11 @@ describe("inside a campaign", () => {
       "href",
       "/campaigns/c1/discussions",
     );
+    // CAMP-18, built (lane 7): every member has the door.
+    expect(within(toc).getByRole("link", { name: "Table rules & safety" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/safety",
+    );
   });
 
   it("counts the threads with something new beside Discussions (IS-157)", async () => {
@@ -374,6 +380,40 @@ describe("inside a campaign", () => {
     // A thread is inside the board, so the board is where you are.
     expect(entry).toHaveAttribute("aria-current", "page");
     expect(api.fetchTalkCounts).toHaveBeenCalledWith("c1", {}, expect.anything());
+  });
+
+  // IS-212: the GM's count is how many wait, and a player is never shown one —
+  // they see neither the queue nor its size (#121). One read for both counts:
+  // `…/talk-counts` carries it for a GM.
+  it("counts what waits in Table rules & safety for the GM, from the Talk counts", async () => {
+    api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: null, safety_waiting: 2 });
+    renderAt("/campaigns/c1/safety");
+
+    expect(await screen.findByText("Table rules page")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(rail()).getByRole("link", { name: /Table rules & safety/ })).toHaveTextContent(
+        "Table rules & safety2",
+      ),
+    );
+    expect(within(rail()).getByRole("link", { name: /Table rules & safety/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(api.fetchTalkCounts).toHaveBeenCalledWith("c1", {}, expect.anything());
+  });
+
+  it("draws no safety count for a player, even if a number came back", async () => {
+    // The server sends a player null; the Contents holds the line itself too.
+    api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: null, safety_waiting: 3 });
+    renderAt("/campaigns/c2/safety");
+
+    expect(await screen.findByText("Table rules page")).toBeInTheDocument();
+    const link = await waitFor(() => {
+      within(rail()).getByText("Hollow & Ash");
+      return within(rail()).getByRole("link", { name: /Table rules & safety/ });
+    });
+    await waitFor(() => expect(api.fetchTalkCounts).toHaveBeenCalledWith("c2", {}, expect.anything()));
+    expect(link).toHaveTextContent(/^Table rules & safety$/);
   });
 
   // The whole cupboard, not a greyed row: D45 moved what a member reads of a

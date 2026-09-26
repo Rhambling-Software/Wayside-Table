@@ -79,6 +79,8 @@ import { reviewSections } from "./review.js";
 import { CancelSession, EditDetails, MarkPlayed, PutBack } from "./forms.jsx";
 import { weekdayOf } from "./sessionText.js";
 import { useRouted } from "./useRouted.js";
+import { FlagConcern } from "../safety/FlagConcern.jsx";
+import { gmNamesOf } from "../safety/words.js";
 import "../../components/session/session.css";
 import "./SessionPage.css";
 
@@ -614,6 +616,21 @@ export default function SessionPage({ tab = "read" }) {
         <CancelledView {...shared} notes={cancelledNotes} onPutBack={ask("putback")} />
       )}
       {view === "read" && <ReadView {...shared} data={readData} tabs={tabsFor("read")} />}
+
+      {/* T2(a), IS-210 (lane 7): a quiet door at the foot of a session being
+          played or played, and the flag says which session it is about. A
+          player's: the flag goes to the GMs (T4(a)). */}
+      {!isGm && (view === "live" || view === "read") && (
+        <div className="qb-flag-foot">
+          <FlagConcern
+            campaignId={session.campaign_id}
+            session={{ id: session.id, label }}
+            gmNames={gmNamesOf(members)}
+            variant="ghost"
+            size="sm"
+          />
+        </div>
+      )}
 
       {asking === "edit" && (
         <EditDetails

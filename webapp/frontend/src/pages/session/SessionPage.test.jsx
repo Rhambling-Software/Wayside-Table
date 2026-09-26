@@ -35,6 +35,7 @@ import {
 import * as highlightsApi from "../../api/highlights.js";
 import * as lootApi from "../../api/loot.js";
 import * as discussionsApi from "../../api/discussions.js";
+import * as safetyApi from "../../api/safety.js";
 
 process.env.TZ = "America/Chicago";
 
@@ -86,6 +87,7 @@ vi.mock("../../api/series.js", () => ({
   detachSeriesFromSession: vi.fn(),
 }));
 vi.mock("../../api/highlights.js", () => ({ fetchSessionHighlights: vi.fn() }));
+vi.mock("../../api/safety.js", () => ({ sendToTheGms: vi.fn(async () => ({ sent: true })) }));
 vi.mock("../../api/loot.js", () => ({
   fetchSessionLoot: vi.fn(),
   fetchSessionXp: vi.fn(),
@@ -232,6 +234,49 @@ describe("the dispatcher", () => {
     expect(viewOf({ status: "cancelled" })).toBe("cancelled");
     expect(viewOf({ status: "completed" })).toBe("read");
     expect(viewOf({ status: "archived" })).toBeNull();
+  });
+});
+
+/* ── Flag a concern (T2(a), IS-210; lane 7) ───────────────────────────────── */
+
+describe("flagging a concern about the session", () => {
+  it("is a quiet door at the foot of a played session, and the flag names the session", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(playedSession());
+    renderPage("/sessions/s-13");
+    await chipSays("Played");
+    await userEvent.click(screen.getByRole("button", { name: "Flag a concern" }));
+    const dialog = screen.getByRole("dialog", { name: "Flag something to Dana" });
+    expect(dialog).toHaveTextContent("About Session 13. No name is stored with it.");
+    await userEvent.type(within(dialog).getByRole("textbox"), "The drowning scene went on.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send it" }));
+    await waitFor(() =>
+      expect(safetyApi.sendToTheGms).toHaveBeenCalledWith("c-1", {
+        kind: "concern",
+        text: "The drowning scene went on.",
+        sessionId: "s-13",
+      }),
+    );
+  });
+
+  it("is there while the session is being played", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(liveSession());
+    renderPage();
+    await chipSays("Being played now");
+    expect(screen.getByRole("button", { name: "Flag a concern" })).toBeInTheDocument();
+  });
+
+  it("is not on a session still to come, nor on the GM's page", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(confirmedSession());
+    const { unmount } = renderPage();
+    await chipSays("Confirmed");
+    expect(screen.queryByRole("button", { name: "Flag a concern" })).not.toBeInTheDocument();
+    unmount();
+
+    asGm();
+    sessionsApi.fetchSession.mockResolvedValue(playedSession({ my_role: "gm" }));
+    renderPage("/sessions/s-13");
+    await chipSays("Played");
+    expect(screen.queryByRole("button", { name: "Flag a concern" })).not.toBeInTheDocument();
   });
 });
 

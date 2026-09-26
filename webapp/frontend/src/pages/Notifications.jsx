@@ -63,7 +63,7 @@ export const CATEGORIES = [
     sub: "new threads, replies to you, and questions for you",
   },
   { id: "wiki", title: "Wiki", sub: "suggestions, and pages you follow" },
-  { id: "gm_tasks", title: "GM tasks", sub: "transcripts to review, joins to approve" },
+  { id: "gm_tasks", title: "GM tasks", sub: "transcripts to review, joins to approve, and Table rules & safety" },
 ];
 
 /** Email's alone, and no bell row behind it (SH-133). */

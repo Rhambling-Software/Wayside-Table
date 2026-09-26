@@ -33,7 +33,7 @@ const ROWS = [
   {
     id: "gm_tasks",
     title: "GM tasks",
-    sub: "transcripts to review, joins to approve",
+    sub: "transcripts to review, joins to approve, and Table rules & safety",
     email: "each",
     dm: true,
   },

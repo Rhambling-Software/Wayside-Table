@@ -70,6 +70,7 @@ import { RecordButton } from "./RecordButton.jsx";
 import { usePhone } from "./usePhone.js";
 import { hereLine, useRecording, useRecordingActions } from "../session/recording.js";
 import { RecWord } from "../session/RecWord.jsx";
+import { WaitingCount, useWaitingCount } from "../safety/WaitingCount.jsx";
 
 const REFRESH_MS = 20_000;
 const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
@@ -106,6 +107,8 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const [schema, setSchema] = useState(null);
   const [reveals, setReveals] = useState([]);
   const [revealsFailed, setRevealsFailed] = useState(false);
+  // How many wait in Table rules & safety (T4(a), lane 7): a number, polled.
+  const waiting = useWaitingCount(campaignId);
 
   /* ── What is on screen ───────────────────────────────────────────────── */
 
@@ -914,6 +917,9 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           <SectionBoundary name="The quick note">
             <QuickNote session={session} recording={recording} refreshKey={refreshes} />
           </SectionBoundary>
+          {/* T4(a), lane 7: where the drawing had "Flag something quietly",
+              at the aside's foot. Nothing at all when none wait. */}
+          <WaitingCount campaignId={campaignId} count={waiting} />
         </aside>
       </div>
 

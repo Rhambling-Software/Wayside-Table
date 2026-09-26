@@ -37,6 +37,7 @@ import {
   STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
+  TABLE_RULES,
   TALK,
   THE_SHELF,
   THIS_WEEK,
@@ -246,6 +247,11 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * six type groups and Wiki health (lane 8) are drawn and have no page yet.
  * Discussions is lane 7's, with its count from the frame's `talk` counts.
  *
+ * `talk` is the frame's one read of `…/talk-counts`: Discussions' unread
+ * count, and — for a GM only — how many wait in Table rules & safety
+ * (IS-212). The server sends a player null there, and a player is never
+ * shown a number on it.
+ *
  * **Settings is the GM's and the owner's** and is absent for anybody else —
  * the whole cupboard, not a greyed row (D45 moved what a member reads of it to
  * This week). The owner may hold the Player role (#644) and Ownership and
@@ -319,7 +325,6 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
           prefix: true,
           count: talk?.discussions_unread || undefined,
         },
-        // lane 7 adds Table rules & safety here too (its own page's PR).
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
@@ -328,6 +333,16 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
         // uses — so the entry names its own, as the kit's own list does.
         { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
+        // Lines, veils and the anonymous queue (CAMP-18, IS-204). Every member
+        // reads it; the count is the GM's alone — how many wait (IS-212) — and
+        // a player sees no number at all, not even a zero (#121).
+        {
+          id: "safety",
+          label: TABLE_RULES,
+          icon: "safety",
+          href: at("/safety"),
+          count: (gm && talk?.safety_waiting) || undefined,
+        },
         // What is still only on the old campaign page: the quest log and the
         // loot ledger, both read by players. It was a row inside Settings,
         // which is the GM's — so from #769 until this, a player had no door

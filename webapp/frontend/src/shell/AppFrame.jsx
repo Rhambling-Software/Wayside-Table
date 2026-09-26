@@ -55,6 +55,7 @@ import { changesAttention, fetchAttention } from "../api/users.js";
 import { fetchMeta } from "../api/meta.js";
 import { fetchMyPlan } from "../api/plan.js";
 import { changesTalk, fetchTalkCounts, onTalkRead } from "../api/discussions.js";
+import { changesSafetyWaiting } from "../api/safety.js";
 import { searchCampaign } from "../api/search.js";
 import {
   fetchNotifications,
@@ -223,7 +224,7 @@ function useTalkCounts(campaignId, pathname) {
   useEffect(() => {
     const bump = () => setBumps((n) => n + 1);
     const offWrite = onApiWrite(({ path }) => {
-      if (changesTalk(path) || /\/safety(?:\/|$|\?)/.test(path)) bump();
+      if (changesTalk(path) || changesSafetyWaiting(path)) bump();
     });
     const offRead = onTalkRead(bump);
     const onShow = () => {
