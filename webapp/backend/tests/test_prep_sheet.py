@@ -330,14 +330,16 @@ async def test_changing_the_beats_after_a_draft_marks_the_plan_stale(
     sheet = await db.scalar(
         select(PrepSheet).where(PrepSheet.session_id == confirmed_session.id)
     )
-    assert sheet.inputs_changed_at is None  # nothing drafted to go stale
+    # Stamped on every change to what a plan is drafted from (1b: a change
+    # made while the plan is drafting makes it stale when it lands).
+    assert sheet.inputs_changed_at is not None
     sheet.plan = {"strong_start": "The bridge is already burning."}
-    sheet.plan_drafted_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+    sheet.plan_drafted_at = datetime.now(timezone.utc)
     await db.flush()
 
     fresh = (await gm_client.get(_prep(confirmed_session))).json()
     assert fresh["plan_stale"] is False
-    assert fresh["plan"] == {"strong_start": "The bridge is already burning."}
+    assert fresh["plan"]["strong_start"] == "The bridge is already burning."
 
     changed = await gm_client.patch(
         _prep(confirmed_session),
