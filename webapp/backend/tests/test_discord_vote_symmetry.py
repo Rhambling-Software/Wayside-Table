@@ -92,6 +92,132 @@ async def test_a_web_vote_still_fires_the_same_one(
     assert mock_task.delay.call_args.kwargs["mode"] == "each_vote"
 
 
+# ── The notification is best-effort; the vote is not (#851) ───────────────────
+#
+# The broker fails fast by design (two-second socket timeouts), on the promise
+# that a request-path enqueue is non-fatal. This one raised, so a broker slow
+# for a few seconds made a player's vote a 500 and rolled it back — and the
+# vote grid put their earlier answer back (lane 6's J2, #732).
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_web_vote_stands_when_its_notification_cannot_be_queued(
+    mock_task,
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+    caplog,
+):
+    from app.models.vote import Vote
+
+    mock_task.delay.side_effect = TimeoutError("Timeout reading from socket")
+    slot = await _first_slot(db, vote_session.id)
+
+    resp = await gm_client.put(
+        f"/api/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"availability": "maybe"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["availability"] == "maybe"
+    mock_task.delay.assert_called_once()
+    saved = await db.scalar(select(Vote).where(Vote.time_slot_id == slot.id))
+    assert saved is not None
+    assert getattr(saved.availability, "value", saved.availability) == "maybe"
+    assert "Vote notification not queued" in caplog.text
+
+
+def _record_commit_and_queue(db: AsyncSession, mock_task) -> list[str]:
+    """Log, in order, the session's commits and the notification's enqueue."""
+    order: list[str] = []
+    flush = db.commit  # the harness's commit, which is a flush
+
+    async def commit():
+        order.append("commit")
+        await flush()
+
+    db.commit = commit  # type: ignore[method-assign]
+    mock_task.delay.side_effect = lambda **_: order.append("queued")
+    return order
+
+
+# The bot answers a vote_update by reading the tally back from the API, so a
+# notification queued ahead of the commit could be answered with a tally that
+# does not have this vote in it yet (#851).
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_web_vote_is_committed_before_its_notification_is_queued(
+    mock_task,
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    order = _record_commit_and_queue(db, mock_task)
+    slot = await _first_slot(db, vote_session.id)
+
+    resp = await gm_client.put(
+        f"/api/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"availability": "yes"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert order[:2] == ["commit", "queued"], order
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_discord_vote_is_committed_before_its_notification_is_queued(
+    mock_task,
+    bot_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    order = _record_commit_and_queue(db, mock_task)
+    slot = await _first_slot(db, vote_session.id)
+
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "yes"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert order[:2] == ["commit", "queued"], order
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_discord_vote_stands_when_its_notification_cannot_be_queued(
+    mock_task,
+    bot_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    from app.models.vote import Vote
+
+    mock_task.delay.side_effect = ConnectionError("Error 111 connecting to redis")
+    slot = await _first_slot(db, vote_session.id)
+
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "no"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    mock_task.delay.assert_called_once()
+    saved = await db.scalar(
+        select(Vote).where(
+            Vote.time_slot_id == slot.id, Vote.user_id == discord_link.user_id
+        )
+    )
+    assert saved is not None
+    assert getattr(saved.availability, "value", saved.availability) == "no"
+
+
 @patch("app.tasks.reminder_tasks.send_vote_notification")
 async def test_a_campaign_with_notifications_off_stays_quiet_either_way(
     mock_task,

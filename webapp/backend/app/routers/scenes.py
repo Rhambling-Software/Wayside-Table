@@ -64,7 +64,7 @@ async def list_scenes(
     campaign_id: uuid.UUID,
     session_id: uuid.UUID | None = Query(default=None),
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """The campaign's scenes in bar order. With ``session_id``, each says how
     many of that session's cards are filed in it ("3 cards tonight", or
@@ -88,7 +88,7 @@ async def create_scene(
     campaign_id: uuid.UUID,
     payload: SceneCreate,
     user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Make a scene, at the end of the bar unless ``sort`` says otherwise."""
     try:
@@ -110,7 +110,7 @@ async def update_scene(
     scene_id: uuid.UUID,
     payload: SceneUpdate,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Rename a scene, or move it in the bar. A deleted scene is a 404."""
     scene = await _scene_or_404(db, campaign_id, scene_id)
@@ -128,7 +128,7 @@ async def delete_scene(
     campaign_id: uuid.UUID,
     scene_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Delete a scene, keeping its cards: they read as Unfiled until the
     scene is restored. Returns the deleted scene, for the undo."""
@@ -145,7 +145,7 @@ async def restore_scene(
     campaign_id: uuid.UUID,
     scene_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Undo a delete: the scene comes back where it was in the bar, with every
     card that was filed in it. A 409 if a live scene has taken its name."""

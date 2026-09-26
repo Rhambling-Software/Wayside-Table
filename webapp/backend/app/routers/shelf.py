@@ -45,7 +45,7 @@ router = APIRouter(tags=["shelf"])
 @router.get("/sessions/{session_id}/shelf", response_model=list[ShelfCardOut])
 async def list_shelf(
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     # Materializes any active carry-forward pins onto this session (#254).
     return await shelf_service.list_shelf(db, session)
@@ -59,7 +59,7 @@ async def list_shelf(
 async def add_shelf_card(
     payload: ShelfCardCreate,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     try:
@@ -76,7 +76,7 @@ async def update_shelf_card(
     card_id: uuid.UUID,
     payload: ShelfCardUpdate,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     try:
@@ -96,7 +96,7 @@ async def update_shelf_card(
 async def pin_shelf_card(
     card_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Carry this card forward from this session onto every later session."""
@@ -114,7 +114,7 @@ async def pin_shelf_card(
 async def unpin_shelf_card(
     card_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """End carry-forward at this session; later sessions lose the card."""
     card = await shelf_service.unpin_card(db, session, card_id)
@@ -132,7 +132,7 @@ async def unpin_shelf_card(
 async def copy_shelf_from(
     source_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Copy another session's cards onto this shelf (same campaign, one-off)."""
@@ -154,7 +154,7 @@ async def copy_shelf_from(
 async def promote_shelf_card(
     card_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Promote a card to a wiki entry via an AI-cleaned draft (#247)."""
@@ -184,7 +184,7 @@ async def promote_shelf_card(
 async def shelf_cold_open(
     session: Session = Depends(get_session_for_member),
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Recap, open loops, and carried-card count for starting this session warm.
 
@@ -218,7 +218,7 @@ async def reveal_shelf_card(
     card_id: uuid.UUID,
     payload: ShelfRevealCreate,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Show a card's player-safe layer to the table on the given surfaces."""
@@ -238,7 +238,7 @@ async def reveal_shelf_card(
 @router.get("/sessions/{session_id}/revealed", response_model=list[ShelfRevealOut])
 async def list_session_reveals(
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """What the GM has shown the table this session, newest first. Members only."""
     return await shelf_service.list_reveals(db, session.id)
@@ -251,7 +251,7 @@ async def list_session_reveals(
 async def revoke_session_reveal(
     reveal_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Take a reveal back down; the row stays as history of it having been shown."""
     reveal = await shelf_service.revoke_reveal(db, session.id, reveal_id)
@@ -269,7 +269,7 @@ async def revoke_session_reveal(
 async def delete_shelf_card(
     card_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Take a card off the shelf (D12); ``…/restore`` is the undo.
 
@@ -288,7 +288,7 @@ async def delete_shelf_card(
 async def restore_shelf_card(
     card_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Undo taking a card off the shelf: it is back as it was, with its place,
     notes, scene, player text and pin. A card on the shelf is returned as is."""
