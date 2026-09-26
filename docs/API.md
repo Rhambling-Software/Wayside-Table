@@ -5624,6 +5624,12 @@ Additive — an
 older backend answers FastAPI's bare `404 {"detail": "Not Found"}`, which the
 bot reads as "record as before".
 
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `dry_run` | boolean | No | `true` runs the same D10/D123 checks and 409 without flipping the session (#843). The bot calls this before joining voice, then calls again without `dry_run` once it has actually joined and started capture, so a voice join that then fails never leaves a session `in_progress` with nothing being recorded. A dry run's `200` reports the session's current, unchanged `status` and `started_at`. Defaults to `false` (today's check-then-flip behaviour); additive, no contract bump. |
+
 **Request body:** `{ "guild_id": "string" }`
 
 **Response `200`:**

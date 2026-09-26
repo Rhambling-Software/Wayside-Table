@@ -929,14 +929,16 @@ class RecordingCog(commands.Cog, name="Recording"):
         self._starting: set[int] = set()
         self._publish_tasks: dict[int, asyncio.Task] = {}
 
-    # ── Telling the backend a recording is starting (D10, D116, #731) ────────
+    # ── Telling the backend a recording is starting (D10, D116, #731, #843) ──
 
     # Whether this process has already said the backend predates
     # recording-started. Said once, not on every /record start.
     _told_old_backend = False
 
-    async def _refusal_from_backend(self, session_id: uuid.UUID, guild_id: int) -> str | None:
-        """Ask the backend whether this session may be recorded, and start it.
+    async def _refusal_from_backend(
+        self, session_id: uuid.UUID, guild_id: int, *, dry_run: bool = False
+    ) -> str | None:
+        """Ask the backend whether this session may be recorded.
 
         The web page's Start goes through the backend, which refuses a session
         that is not confirmed or being played (D10) and makes a confirmed one
@@ -945,9 +947,17 @@ class RecordingCog(commands.Cog, name="Recording"):
         refuses, else None — including when it cannot be asked: an older
         backend without the endpoint, or one that is down. Capture is the part
         that cannot be redone later, so only a definite "no" stops it.
+
+        *dry_run* (#843) checks without flipping the session live. The caller
+        checks before joining voice and flips (``dry_run=False``) only after
+        it has actually joined and started capture — checking and flipping in
+        one call, before the join, left a session live with nothing being
+        recorded whenever the join then failed (D116).
         """
         try:
-            started = await self.bot.api.post_recording_started(session_id, str(guild_id))
+            started = await self.bot.api.post_recording_started(
+                session_id, str(guild_id), dry_run=dry_run
+            )
         except QuestBoardApiError as exc:
             if exc.status_code == 404:
                 # Not this server's session (the backend says so the same way
@@ -1064,7 +1074,16 @@ class RecordingCog(commands.Cog, name="Recording"):
             # interaction three seconds to be acknowledged and the call below
             # has a thirty-second timeout, so a slow backend used to eat the
             # interaction outright.
-            await interaction.response.defer()
+            #
+            # Deferred ephemerally (#843): a public defer makes the *first*
+            # followup after it public regardless of its own ephemeral flag,
+            # which made every refusal below — SESSION_NOT_FOUND, the backend's
+            # 409s, a failed voice join, D171's "couldn't announce" warning —
+            # visible to the whole channel whenever it happened to land first.
+            # The one followup that must stay public either way is the
+            # announcement itself, which is why it is posted through
+            # ``interaction.channel`` below rather than ``interaction.followup``.
+            await interaction.response.defer(ephemeral=True, thinking=True)
 
             session_title = "Unknown Session"
             campaign_name = "Quest Board"
@@ -1102,11 +1121,16 @@ class RecordingCog(commands.Cog, name="Recording"):
                 campaign_name = timeslots.campaign_name or campaign_name
                 game_system = timeslots.game_system
 
-            # Through the backend before capture starts, as the web page's
-            # Start does: a session that is not confirmed or being played is
-            # refused in the backend's words (D10), and a confirmed one becomes
-            # live (D116).
-            refusal = await self._refusal_from_backend(session_uuid, guild.id)
+            # Checked through the backend before the voice join, as the web
+            # page's Start does: a session that is not confirmed or being
+            # played is refused in the backend's words (D10). Check-only
+            # (#843): the session is not flipped live yet. It used to flip
+            # here, before the join, so a join that then failed left the
+            # session ``in_progress`` with nothing being recorded (D116). The
+            # real flip happens below, once capture has actually started.
+            refusal = await self._refusal_from_backend(
+                session_uuid, guild.id, dry_run=True
+            )
             if refusal is not None:
                 await interaction.followup.send(refusal, ephemeral=True)
                 return
@@ -1132,9 +1156,15 @@ class RecordingCog(commands.Cog, name="Recording"):
             # channel's own chat. D171: if neither takes it, record anyway —
             # the group's standing consent does not depend on the post — and
             # tell the GM privately that nobody at the table has been told.
+            #
+            # Posted through ``interaction.channel`` rather than
+            # ``interaction.followup`` (#843): the interaction is now deferred
+            # ephemerally, and a followup message's visibility is tied to the
+            # defer, not to any flag passed to ``send``. A plain channel object
+            # has no such coupling, so the announcement stays public.
             announced = await self._announce(
                 session_uuid,
-                [("command", interaction.followup), ("voice_chat", voice_channel)],
+                [("command", interaction.channel), ("voice_chat", voice_channel)],
                 _recording_started_embed(session_title, campaign_name, voice_channel.name),
             )
             if announced is None:
@@ -1166,6 +1196,20 @@ class RecordingCog(commands.Cog, name="Recording"):
             started_at = time.monotonic()
             sink = PerUserPCMSink(audio_dir, session_uuid, started_at=started_at)
             vc.listen(sink)
+
+            # The real flip (#843), now that voice is joined and capture has
+            # actually started: nothing left after this can leave the session
+            # live with no recording, because there is a recording. A refusal
+            # here (a race since the dry run — the session cancelled from
+            # under it, say) only warns: capture is the part that cannot be
+            # redone, so it is not undone for a status field.
+            flip_refusal = await self._refusal_from_backend(session_uuid, guild.id)
+            if flip_refusal is not None:
+                log.warning(
+                    "Recording %s capturing, but the backend would not mark it "
+                    "in_progress: %s",
+                    session_uuid, flip_refusal,
+                )
 
             rec = _RecordingSession(
                 session_id=session_uuid,
@@ -1205,6 +1249,15 @@ class RecordingCog(commands.Cog, name="Recording"):
                     interaction,
                     f"🔴 Recording **{session_title}**. I couldn't post here, so "
                     f"I announced it in {voice_channel.name}'s chat.",
+                )
+            else:
+                # #843: the announcement itself now goes through
+                # ``interaction.channel`` rather than ``interaction.followup``,
+                # so this ephemeral defer would otherwise never be answered and
+                # Discord would leave "Quest Board is thinking…" on the GM's
+                # screen indefinitely (the same fix as record_stop, #393).
+                await self._tell_privately(
+                    interaction, f"🔴 Recording **{session_title}** has started."
                 )
             log.info(
                 "Recording started: session=%s guild=%s voice_channel=%s announced_in=%s",
