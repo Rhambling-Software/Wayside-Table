@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +30,7 @@ from app.services import (
     attendance_service,
     discord_delivery_service,
     game_system_service,
+    session_service,
 )
 from app.services.discord_summary import (
     summary_cleared_for_discord,
@@ -1219,6 +1221,63 @@ async def bot_create_note(
             db, session, audience, data.note, actor_id=link.user_id
         )
     return {"detail": "Note saved"}
+
+
+# ── Recording started (D10, D116, #731) ────────────────────────────────────────
+
+
+class RecordingStartedRequest(BaseModel):
+    guild_id: str = Field(max_length=30)
+
+
+class RecordingStartedResponse(BaseModel):
+    session_id: uuid.UUID
+    status: SessionStatus
+    started_at: datetime | None
+
+
+@router.post(
+    "/bot/sessions/{session_id}/recording-started",
+    response_model=RecordingStartedResponse,
+)
+@limiter.limit("30/minute")
+async def bot_recording_started(
+    request: Request,
+    session_id: uuid.UUID,
+    data: RecordingStartedRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> RecordingStartedResponse:
+    """Discord's ``/record start`` is about to capture this session.
+
+    The same rules as the web page's Start (``POST /sessions/{id}/record/
+    start``): a session that is not confirmed or being played (D10), or a
+    confirmed one earlier than the campaign's recording window (D123, "Session
+    14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."), is a 409
+    whose ``detail`` the bot shows as it is; otherwise a confirmed one becomes
+    ``in_progress``, stamped ``started_at`` (D116). A session not bound to
+    *guild_id* is the same 404 as one that does not exist.
+
+    Additive (no contract bump). A bot that meets an older backend gets
+    FastAPI's bare 404 "Not Found" and records as it did before.
+    """
+    session = await _get_guild_owned_session(db, session_id, data.guild_id)
+    campaign = await db.get(Campaign, session.campaign_id)
+    refusal = session_service.recording_refusal(
+        session, campaign, datetime.now(timezone.utc)
+    )
+    if refusal is not None:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT, content=refusal.body()
+        )
+    state = await session_service.start_by_recording(db, session_id)
+    if state is None:  # pragma: no cover — deleted between the two reads
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+    return RecordingStartedResponse(
+        session_id=session_id, status=state[0], started_at=state[1]
+    )
 
 
 # ── Audio upload ───────────────────────────────────────────────────────────────

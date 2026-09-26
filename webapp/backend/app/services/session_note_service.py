@@ -8,6 +8,8 @@ it and the reads the endpoints share:
   "Move these notes". A shared note (``table``, ``gm``) records a version in
   the same transaction, with who saved it.
 * :func:`append` adds a line — the bot's ``/note``.
+* :func:`append_quick` adds Table mode's quick note (IS-381), stamped with the
+  recording's time by the endpoint, versioned as ``quick_note``.
 * :func:`put_back` shows an earlier version of a shared note again, through
   #808's generic :mod:`app.services.text_versions`.
 
@@ -26,7 +28,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -41,6 +43,7 @@ from app.models.session_note import (
     NOTE_TABLE,
     SHARED_AUDIENCES,
     SOURCE_EDIT,
+    SOURCE_QUICK_NOTE,
     SessionNote,
     SessionNoteVersion,
 )
@@ -222,6 +225,133 @@ async def append(
         return await save(db, session, audience, line, actor_id=actor_id)
     content = f"{note.content}\n{line}" if note.content else line
     return await save(db, session, audience, content, actor_id=actor_id)
+
+
+# ── The quick note (IS-381, D54 as amended by D97 — D112, lane 5, #731) ──────
+
+#: A run of quick notes by one person shares one version while each follows the
+#: last within this long. An evening of a line every few minutes is then one or
+#: two versions of the GMs' note rather than forty.
+QUICK_NOTE_COALESCE = timedelta(minutes=30)
+
+
+def quick_note_audience(*, gm: bool) -> str:
+    """Where a quick note goes (D112): a GM's into the GMs' note — a GM has no
+    "just me" since D97, and the bot's ``/note`` already sends a GM there — and
+    a player's, should one ever be given it, into their own."""
+    return NOTE_GM if gm else NOTE_MINE
+
+
+def format_stamp(seconds: int) -> str:
+    """``h:mm:ss`` into the recording, hours always shown: ``0:12:40``."""
+    seconds = max(0, int(seconds))
+    return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+
+
+async def recording_stamp(session: Session, guild_id: str | None) -> int | None:
+    """Seconds into the recording of *session*, from the bot's status, or None.
+
+    None unless the bot's cached status for the campaign's guild says it is
+    recording this very session. The status is up to two seconds old, so its
+    age is added. A Redis failure is None too: a note is never refused for want
+    of a stamp.
+    """
+    if not guild_id:
+        return None
+    from app.services.bot_pubsub import get_cached_recording_status_with_age
+
+    try:
+        payload, age = await get_cached_recording_status_with_age(guild_id)
+    except Exception:
+        return None
+    if not isinstance(payload, dict) or not payload.get("active"):
+        return None
+    if str(payload.get("session_id")) != str(session.id):
+        return None
+    elapsed = payload.get("elapsed_seconds")
+    if not isinstance(elapsed, (int, float)) or isinstance(elapsed, bool):
+        return None
+    return max(0, int(elapsed + (age or 0.0)))
+
+
+def _joined(content: str, line: str) -> str:
+    return f"{content}\n{line}" if content else line
+
+
+async def _locked_note(
+    db: AsyncSession, session_id: uuid.UUID, audience: str, user_id: uuid.UUID
+) -> SessionNote | None:
+    """:func:`get_note`, holding the row until the transaction ends."""
+    query = select(SessionNote).where(
+        SessionNote.session_id == session_id, SessionNote.visibility == audience
+    )
+    if audience == NOTE_MINE:
+        query = query.where(SessionNote.user_id == user_id)
+    # populate_existing: a row already in this unit of work is re-read under
+    # the lock, not served from the identity map as it was before someone else
+    # appended.
+    return await db.scalar(
+        query.with_for_update().execution_options(populate_existing=True)
+    )
+
+
+async def append_quick(
+    db: AsyncSession,
+    session: Session,
+    audience: str,
+    line: str,
+    *,
+    actor_id: uuid.UUID,
+) -> SessionNote:
+    """Add a quick note's *line* to the end of a note, and commit.
+
+    Unlike :func:`append`, the note row is locked while it is read and written,
+    so two GMs noting at the same moment both keep their line. A shared note
+    records a ``quick_note`` version — or, when its newest version is this
+    person's quick note from under :data:`QUICK_NOTE_COALESCE` ago, brings that
+    one up to date instead. Any other save in between (an edit, a put-back,
+    another GM's line) ends the run, so nothing is ever folded over someone
+    else's text.
+    """
+    now = datetime.now(timezone.utc)
+    note = await _locked_note(db, session.id, audience, actor_id)
+    if note is None:
+        try:
+            note = await _new_note(
+                db, session.id, audience, user_id=actor_id, content=line, now=now
+            )
+        except NoteConflict:
+            # Another writer created it a moment ago: add to theirs.
+            note = await _locked_note(db, session.id, audience, actor_id)
+            if note is None:  # pragma: no cover — created, then deleted, at once
+                raise
+            note.content = _joined(note.content, line)
+    else:
+        note.content = _joined(note.content, line)
+    note.updated_at = now
+    note.updated_by_id = actor_id
+
+    if note.visibility in SHARED_AUDIENCES:
+        newest = await db.scalar(
+            select(SessionNoteVersion)
+            .where(SessionNoteVersion.note_id == note.id)
+            .order_by(
+                SessionNoteVersion.created_at.desc(), SessionNoteVersion.id.desc()
+            )
+            .limit(1)
+        )
+        if (
+            newest is not None
+            and newest.source == SOURCE_QUICK_NOTE
+            and newest.created_by == actor_id
+            and now - _utc(newest.created_at) <= QUICK_NOTE_COALESCE
+        ):
+            newest.text = note.content
+            newest.created_at = now
+        else:
+            _record(db, note, source=SOURCE_QUICK_NOTE, actor_id=actor_id)
+    await db.commit()
+    return note
 
 
 async def put_back(

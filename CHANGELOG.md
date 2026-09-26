@@ -12,6 +12,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Table mode's quick note, on the server (IS-381, D112, lane 5, #731).**
+  `POST /api/sessions/{id}/notes/quick {text}` adds one line to the end of a note: a GM's
+  to the GMs' note (D54 as amended by D97 — a GM has no "just me" note, and the bot's
+  `/note` already sends a GM there), a player's to their own. **The server stamps it**:
+  while the bot is recording this session, the line starts `[1:12:40] `, the time into
+  the recording read from the bot's status; otherwise it has no stamp. It returns the
+  line, the seconds (or null), where it went and the whole note. A run of quick notes by
+  one person within half an hour of each other is one version of the note (source
+  `quick_note`) rather than one per line; any other save in between ends the run.
+- **[webapp] "4 of 5 here" and "Already recording …" on the recording status (D120,
+  SE-033, #731).** `GET /api/sessions/{id}/record/live` and the `/record/stream` SSE add
+  `here: {players_present, players_total}` — the campaign's players in the voice channel,
+  matched through verified Discord links, only while this session is being recorded and
+  only when a player is linked — and, when the bot is recording a different session in
+  the same Discord server, `other: {number, title, campaign_name, owner_name}`. That
+  names another campaign's session to this GM, because the two share the server's one
+  bot. No contract bump.
+- **[bot] The recording status says which speakers are still in the voice channel**
+  (D120, #731). Each entry in `speakers` — everyone heard this recording — now carries
+  `in_channel`, read from the channel's members on every two-second rebuild, so "here"
+  stops counting someone who spoke and went home. Left off while the voice client has no
+  channel (mid-reconnect), which the backend reads as still here. Additive, in the Redis
+  status payload rather than `/api/bot/*`.
+- **[webapp] `sessions.started_at` (D116, #731, migration `d4e6f8a0b2c3`).** When a
+  session began to be played, on `GET /api/sessions/{id}` and as the live bar's
+  `started_at`. The migration gives sessions in progress their confirmed time and
+  leaves everything else empty.
 - **[webapp] Rules cards, written notes, and pronouns and stat blocks on the shelf's
   cards** (lane 5, #731). Server only; the Table mode pages that use them follow.
   - A **rule card** (`card_kind: "rule"`, IS-177) holds a content pack's record (a rule,
@@ -1086,6 +1113,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Starting the recording starts the session, and only a confirmed or live
+  session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
+  is a 409 ("Recording is only for a session that is confirmed or being played.") for a
+  proposed, completed or cancelled session, before the bot is asked — the old test
+  recording on a proposed session is gone. A successful start makes a confirmed session
+  **in progress**, stamped `started_at`, so a GM who starts at 7:50 for an 8:00 session has
+  the live bar at once; the response adds `session: {status, started_at}`. A start the
+  bot refuses changes nothing. The lifecycle poller stamps `started_at` with the confirmed
+  time when it flips a session, and its eight-hour safety net now counts from
+  `started_at`. Putting a session back to a vote clears it.
+- **[webapp] A recording opens 30 minutes before the session, not any time (D123,
+  #731).** Both ways to start one — the web page's Start and Discord's `/record start`
+  (through `recording-started`) — refuse a confirmed session earlier than its campaign's
+  new `recording_start_window_minutes` (default 30, 0–1440, GM-editable on
+  `PATCH /api/campaigns/{id}` and returned on the campaign; migration `d4e6f8a0b2c3`).
+  The 409 says when it opens in the campaign's zone — "Session 14 starts at 7:00 PM CDT.
+  Recording opens at 6:30 PM CDT." — with `starts_at` and `opens_at` as ISO times beside
+  it. A session being played can always record; a confirmed one with no time is refused
+  with its own sentence. The setting copies with "from one of yours". No page yet.
+- **[bot] Discord's `/record start` follows the same rules (D10, D116, #731).** Before it
+  joins the voice channel, the bot calls the new, additive
+  `POST /api/bot/sessions/{id}/recording-started {guild_id}`, which refuses a session that
+  is not confirmed or being played (409, shown to the GM in the backend's words) and makes
+  a confirmed one live. A session not bound to the server is refused as not found. A
+  backend without the endpoint (FastAPI's bare 404 "Not Found") is logged once at info
+  and the recording goes ahead as before; so does one that cannot be reached, because
+  capture cannot be redone later. No contract bump.
 - **[webapp] Every public page's wordmark is a way home** (R1-4, D109, #728).
   Accessibility, Privacy, Licences & notices, the invitation and the stops had no way
   back into Quest Board but the browser's own button. The wordmark is a link on all of

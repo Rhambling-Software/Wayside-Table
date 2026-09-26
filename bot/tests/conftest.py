@@ -115,6 +115,9 @@ def mock_api():
     # of a working server. Tests for the "nobody finished the setup" path
     # (#373) override this with an empty list.
     api.get_recordable_sessions = AsyncMock(return_value=[])
+    # Default: the backend lets the recording start (#731). Refusals and an
+    # older backend (None) are set up by the tests that are about them.
+    api.post_recording_started = AsyncMock(return_value=MagicMock(status="in_progress"))
     api.get_guild_campaigns = AsyncMock(
         return_value=[
             GuildCampaignItem(
