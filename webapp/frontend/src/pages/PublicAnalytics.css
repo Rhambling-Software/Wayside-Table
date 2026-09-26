@@ -11,13 +11,6 @@
  * one PR ago. One class deep, this page's rules win wherever the chunks land.
  */
 
-/* The head's wordmark is a link here (SH-122), and a wordmark is not a link in
-   a sentence: the frame's underline rule for prose links is not for it. */
-.pubshare a.pbrand {
-  text-decoration: none;
-  color: inherit;
-}
-
 /* The four tiles. An `auto-fit` grid with a minimum, so they are four across
    on a laptop and two on a phone with no second markup and no `phone` prop. */
 .pubshare .stats {

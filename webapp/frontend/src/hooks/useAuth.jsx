@@ -1,10 +1,9 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { fetchMe } from "../api/auth.js";
 import { clearApiCache, setUnauthorizedHandler } from "../api/client.js";
 import { EXPIRED } from "../signInReason.js";
-
-const AuthContext = createContext(null);
+import { AuthContext } from "./authContext.js";
 
 /**
  * Provides authentication state to the entire application.

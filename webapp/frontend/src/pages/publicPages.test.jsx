@@ -26,9 +26,12 @@ import Licences from "./Licences.jsx";
 import Accessibility from "./Accessibility.jsx";
 import JoinCampaign from "./JoinCampaign.jsx";
 import PublicAnalytics from "./PublicAnalytics.jsx";
+import { AuthContext } from "../hooks/authContext.js";
 
-const auth = vi.hoisted(() => ({ value: { user: null, loading: false } }));
-vi.mock("../hooks/useAuth.jsx", () => ({ useAuth: () => auth.value }));
+/* Who is signed in is the real context, provided around each page, rather
+   than a mocked `useAuth`: the frame reads the context itself (D109), so a
+   stubbed hook would tell the page one thing and the wordmark another. */
+const auth = { value: { user: null, loading: false } };
 
 const api = vi.hoisted(() => ({
   fetchMeta: vi.fn(),
@@ -156,11 +159,13 @@ const PAGES = [
 
 function renderAt(path, pattern, element) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path={pattern} element={element} />
-      </Routes>
-    </MemoryRouter>,
+    <AuthContext.Provider value={{ ...auth.value, setUser: () => {}, refreshUser: () => {} }}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path={pattern} element={element} />
+        </Routes>
+      </MemoryRouter>
+    </AuthContext.Provider>,
   );
 }
 
@@ -174,5 +179,32 @@ describe("no public page says an issue number or a decision id (R1-3)", () => {
     // Once the version has landed too: the footer is part of the page.
     await screen.findByText(/4\.5\.0/);
     expect(container.textContent).not.toMatch(WORKING_NOTE);
+  });
+});
+
+/* ── The wordmark leads home (R1-4, D109) ─────────────────────────────────── */
+
+describe("on every public page the wordmark is a way home (R1-4, D109)", () => {
+  // The owner: "There's no way back to the rest of Quest Board from the
+  // accessibility, privacy, or licenses & notices pages." The wordmark was a
+  // link only on shared analytics and in the crumb heads.
+  it.each(PAGES)("%s, signed out: to the front door", async (_name, path, pattern, element, ready) => {
+    const { container } = renderAt(path, pattern, element);
+    await waitFor(() => expect(container).toHaveTextContent(ready));
+    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
+  });
+
+  // Front and Sign in send somebody signed in straight on to Home, so they are
+  // not pages a signed-in reader stands on.
+  const STAYS = PAGES.filter(([, path]) => path !== "/" && path !== "/login");
+
+  it.each(STAYS)("%s, signed in: to Home", async (_name, path, pattern, element, ready) => {
+    auth.value = { user: { id: "u1", display_name: "Dana" }, loading: false };
+    const { container } = renderAt(path, pattern, element);
+    await waitFor(() => expect(container).toHaveTextContent(ready));
+    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
   });
 });
