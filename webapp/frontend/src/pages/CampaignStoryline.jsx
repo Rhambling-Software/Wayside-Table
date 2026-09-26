@@ -340,11 +340,12 @@ export function StoryNav({ body }) {
           <ol>
             {heads.map((h) => (
               <li key={h.id}>
-                <a href={`#${h.id}`}>
+                {/* Named in words, which the disc only draws: "Chapter 2:
+                    The Accord", the same in every browser and in jsdom. */}
+                <a href={`#${h.id}`} aria-label={`Chapter ${h.n}: ${h.title}`}>
                   <span className="qb-story__num" aria-hidden="true">
                     {h.n}
                   </span>
-                  <span className="sr-only">Chapter {h.n}: </span>
                   {h.title}
                 </a>
               </li>

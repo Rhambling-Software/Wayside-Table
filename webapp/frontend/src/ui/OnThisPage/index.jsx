@@ -31,7 +31,7 @@
  * own scroll to the fragment, in whichever element scrolls.
  */
 
-import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { cx } from "../cx.js";
 import "./OnThisPage.css";
 
@@ -79,6 +79,26 @@ function anchor(root, selector) {
   });
 }
 
+/**
+ * A `useSyncExternalStore` subscription to the headings under `target`: it
+ * anchors them as it starts and again on every change, then says so. The ref
+ * is read when React subscribes — after the page has rendered — never while
+ * rendering.
+ */
+function watcher(target, selector) {
+  return (notify) => {
+    const root = target?.current;
+    if (!root || typeof MutationObserver === "undefined") return () => {};
+    anchor(root, selector);
+    const watch = new MutationObserver(() => {
+      anchor(root, selector);
+      notify();
+    });
+    watch.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  };
+}
+
 /** How far down the window a heading has to come to make its section current. */
 const LINE = 0.3;
 
@@ -86,20 +106,7 @@ export function OnThisPage({ of: target, selector = "h2", label = "On this page"
   // The headings, watched. Anchoring happens where a side effect belongs — in
   // the subscription, as the page arrives and whenever it changes — and the
   // snapshot is only ever read.
-  const subscribe = useCallback(
-    (notify) => {
-      const root = target?.current;
-      if (!root || typeof MutationObserver === "undefined") return () => {};
-      anchor(root, selector);
-      const watch = new MutationObserver(() => {
-        anchor(root, selector);
-        notify();
-      });
-      watch.observe(root, { childList: true, subtree: true, characterData: true });
-      return () => watch.disconnect();
-    },
-    [target, selector],
-  );
+  const subscribe = useMemo(() => watcher(target, selector), [target, selector]);
   const snapshot = useSyncExternalStore(
     subscribe,
     () => JSON.stringify(readHeadings(target?.current, selector)),
