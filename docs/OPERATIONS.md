@@ -1313,9 +1313,12 @@ Three behaviours worth knowing before you rely on it:
 
 Avoid pasting an rclone *inline connection string*
 (`:s3,access_key_id=…,secret_access_key=…:bucket`) into the remote field if you
-can use a named remote instead. It works, and the credentials are redacted from
-the audit log and backup history — but a named remote keeps them out of the
-application database entirely.
+can use a named remote instead. It works, and the credentials are **write-only**
+(#795): `GET /api/admin/backup/config` and the audit log only ever return the
+parameter block redacted, and saving the form again without touching the field
+keeps what is stored rather than overwriting it with the redacted placeholder.
+Even so, a named remote keeps the credentials out of the application database
+entirely, which a write-only field cannot do.
 
 #### Including the audio volume
 
@@ -1330,6 +1333,13 @@ that volume is not the scratch space it looks like. One caveat: a recording
 being written while the snapshot runs is captured mid-write. Nothing is locked,
 because the alternative is stalling a live session to take a backup; every
 completed recording in the same archive is intact.
+
+The archive's own path is recorded on the backup row (`audio_archive_path`,
+#795) the moment it is written, alongside the dump's `destination`. A row from
+before that column existed has no value there; `GET /api/admin/backup/verify`
+falls back to deriving the same `questboard_audio_<timestamp>.tar.gz` name from
+the dump's own, so older history still reads back without hunting for the file
+by hand.
 
 #### Manual alternative
 

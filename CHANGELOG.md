@@ -1283,6 +1283,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about how sessions are summarised changes — this is the harness that checks
   the summariser, not the summariser.
 
+**Security**
+
+- **[webapp] The backup off-site remote's credentials are write-only (#795).**
+  `GET /api/admin/backup/config` used to return the configured rclone remote
+  verbatim, so an inline connection string
+  (`:s3,access_key_id=…,secret_access_key=…:bucket`) reached the admin's
+  browser on every page load. It now comes back with its parameter block
+  redacted, the same pattern the per-campaign AI keys already use, plus a
+  `credentials_set` flag. Saving the form again without touching the field
+  keeps the stored value — including its credentials — rather than
+  overwriting it with the redacted placeholder; `remote: ""` still clears it.
+  The audit log for this endpoint no longer carries the remote's value at all,
+  redacted or not — only whether it changed or was cleared.
+- **[webapp] rclone output is scrubbed by value, not just by shape (#795).**
+  The existing redaction only caught rclone echoing the configured remote back
+  verbatim. rclone can print a credential quoted on its own, with parameters
+  re-ordered or re-quoted — none of which matched the old shape check. Each
+  parameter's value is now pulled out and scrubbed independently, on top of
+  the shape match, before it can reach a log row, an error message, or the
+  logger.
+
 **Changed**
 
 - **[webapp] Starting the recording starts the session, and only a confirmed or live
@@ -1500,6 +1521,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now tells "never set up here" apart from "set up, then switched off" and
   names what is kept (the address and model of each side, never a key's
   value) instead of showing one panel worded to cover both (`IS-314`).
+- **[webapp] A backup run now records where its audio archive went (#795,
+  IS-396).** The dump's row already carried its own local path and, since
+  #753, its shipped remote — the audio snapshot alongside it (`include_audio`)
+  could only be found by deriving its name from the dump's timestamp.
+  `backup_logs.audio_archive_path` (migration `a2c4e6f8b0d1`) records it the
+  moment it is written, and `POST /api/admin/backup/verify` reads it back the
+  same way it reads the dump, falling back to the derived name for a row from
+  before this column existed.
+- **[webapp] Four admin actions that changed the server now say so in the
+  audit log (#795).** The audio trash retention and instance retention policy
+  PUTs, restoring or retrying a session's audio from the admin console, the
+  wiki suggestion pipeline and summarisation mode PUTs, "Back up now", and the
+  test email were previously silent — the audit log's own description promises
+  every change to the server "is recorded here and nowhere else", which these
+  were the exceptions to.
 
 **Fixed**
 - **[webapp] A pending wiki proposal is no longer readable before a GM has seen it**
