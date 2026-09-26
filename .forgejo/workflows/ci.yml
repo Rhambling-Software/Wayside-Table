@@ -319,6 +319,13 @@ jobs:
       - name: Check version constants agree
         run: python scripts/check_version_sync.py
 
+      # changelog.d/ fragments (#851) replace direct edits to CHANGELOG.md's
+      # [Unreleased] section, which used to clash between PRs merged close
+      # together. Also stdlib-only; piggybacks on this job for the same
+      # reason as above rather than earning its own.
+      - name: Check changelog fragments
+        run: python scripts/changelog.py check
+
   docker:
     name: Docker image build
     runs-on: ubuntu-latest
