@@ -1,0 +1,24 @@
+[
+  {
+    "kind": "creature",
+    "name": "Gull-harpy",
+    "level": 2,
+    "summary": "This record is fine."
+  },
+  {
+    "kind": "creature",
+    "name": "Sluice eel",
+    "level": 3,
+    "summary": "So is this one."
+  },
+  {
+    "kind": "item",
+    "name": "Tidewatch boarding axe",
+    "summary": "And this one."
+  },
+  {
+    "kind": "creature",
+    "level": 4,
+    "summary": "This record has no name, so the importer refuses the whole file: \"Record 4 has no name.\""
+  }
+]

@@ -200,20 +200,23 @@ def test_the_bible_is_up_to_date_with_the_world():
         assert f"`{article.slug}`" in bible.current_block(), article.slug
 
 
-def test_the_sample_packs_read_as_the_readme_says():
+async def test_the_sample_packs_read_as_the_readme_says(db, game_systems):
     from app.reference.adapters.base import AdapterError
-    from app.reference.import_service import read_pack
+    from app.reference.import_service import normalise, read_pack
 
+    pf2e = game_systems["pf2e"]
     _, meta, records = read_pack(
         PACKS / "amberwake-bestiary.json", filename="amberwake-bestiary.json", format_hint=None, system_hint="pf2e"
     )
-    good = list(records)
-    assert meta.key == "amberwake-bestiary" and len(good) >= 8
+    good = await normalise(db, meta, records, system=pf2e, default_visibility="members")
+    assert meta.key == "amberwake-bestiary"
+    assert len(good.rows) >= 8 and good.warning_count == 0
 
-    _, _, records = read_pack(
+    _, meta, records = read_pack(
         PACKS / "amberwake-oddities.csv", filename="amberwake-oddities.csv", format_hint=None, system_hint="pf2e"
     )
-    assert len(list(records)) >= 4
+    odd = await normalise(db, meta, records, system=pf2e, default_visibility="members")
+    assert len(odd.rows) == 5 and odd.warning_count == 2
 
     _, _, records = read_pack(PACKS / "broken-pack.json", filename="broken-pack.json", format_hint=None, system_hint="pf2e")
     with pytest.raises(AdapterError, match="has no name"):
