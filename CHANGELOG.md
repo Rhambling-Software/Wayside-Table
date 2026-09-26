@@ -12,6 +12,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Generation history keeps what a sheet keeps; the tools answer to a schema; Suggest
+  the next beat; the plan is editable** (lane 6 PR 2, #732, D38, D39, P4, P5).
+  Server only; the pages follow.
+  - **A run is kept by being in a sheet.** History's rows say where each run lives and when
+    it clears (`label`, `kept_by`, `clears_at`, `replaced`), take several tools at once and
+    a session, and Delete is soft with `…/restore` (a run a sheet keeps is removed from the
+    sheet instead). The daily sweep spares anything a sheet, For later or a plan keeps, and
+    counts 30 days from a removal. The sheet reads its own History section.
+  - **Migration `f6a8b0c2d4e5`** adds the soft delete and moves each pinned run into the
+    prep sheet of the session it was made for, under Generated (For later with no
+    session): kept, not carried forward, no pin (P4). A pinned run that never finished
+    keeps its pin. Nothing is deleted.
+  - **Every Workbench tool sends its output JSON schema**, a decoding grammar on llama.cpp
+    and Ollama.
+  - **Suggest the next beat** (`next_beat`, P5) proposes one beat from what the GM wants,
+    the beats, the last recap and the open arcs and quests.
+  - **Names and Instant NPC draws leave runs** (`result_id`), even from the cache or the
+    warm pool, so they can be inserted, pinned and found in History (#693).
+  - **The plan is editable** through `PATCH /api/sessions/{id}/prep {plan, plan_drafted_at}`
+    under the sheet's version; a draft that lands mid-edit is a 409, never overwritten.
 - **[webapp] What goes into a prep sheet, its pins, and its plan** (lane 6 PR 1b, #732,
   D38, D39). Server only; the page follows. No migration.
   - **Insert into sheet** (`POST /api/sessions/{id}/prep/items`) keeps a finished run, a

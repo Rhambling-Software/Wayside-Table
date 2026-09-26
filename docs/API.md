@@ -3524,8 +3524,7 @@ so each editor meets the other's save as a conflict.
 the server writes (the plan) and what is put into the sheet (items, pins,
 cards) never move it, so none of it can set off a conflict in another window;
 a sheet the server makes first (by drafting its plan) is made at version 0.
-
-Lane 6 PR 2 adds the sheet's history.
+A GM's edit of the plan is their typing, and does move it.
 
 ### `GET /api/sessions/{session_id}/prep`
 
@@ -3587,11 +3586,16 @@ Lane 6 PR 2 adds the sheet's history.
       "pinned": true,
       "on_shelf": false
     }
-  ]
+  ],
+  "history": ["GenerationResult"]
 }
 ```
 
 - `want` is "What I want from this session", at most 2,000 characters.
+- `history` is the sheet's History section, "Made for this sheet and not kept":
+  runs made for this session that no item keeps and that aren't its current
+  plan, newest first, as [History](#generation-history) reads them (a replaced
+  plan says `replaced`).
 - `plan` is the drafted plan (D38), `null` until one lands; the worker writes
   it (see [`POST …/prep/plan`](#post-apisessionssession_idprepplan)). An NPC's
   `lore_entry_id` is the wiki article with that name (ignoring case), if there
@@ -3633,6 +3637,8 @@ alone.
 {
   "want": "string | null",
   "beat_notes": "string | null",
+  "plan": "PrepPlan | null",
+  "plan_drafted_at": "datetime | null",
   "expected_version": 3
 }
 ```
@@ -3641,6 +3647,18 @@ alone.
 nobody has saved). `want` is trimmed, and blank clears it. A save that changes
 nothing keeps the version, so autosaving what is already there cannot set off a
 conflict in another window.
+
+**Editing the plan** (D38). `plan` is the plan as the GM edited it: the five
+parts, as `GET` returns them (`on_shelf` is ignored; `shelf_card_id` and an
+NPC's `lore_entry_id` are kept as sent). A plan edit is the GM's typing, so it
+saves under `version`; it is not a change to what the plan was drafted from, so
+it never makes it stale. It must also send **`plan_drafted_at`**, the draft it
+was made on, as the page read it (`null` for a plan written by hand): a draft
+that lands while the GM edits doesn't move the version (it isn't their typing),
+so without it the edit would silently write over the new draft. Instead that is
+a `409`, "A new draft of the plan arrived while you were editing it. Nothing was
+saved over it.", carrying the new draft; "Keep mine" saves the edit again on
+`current.version` and `current.plan_drafted_at`.
 
 **Response `200`:** the sheet, as `GET` returns it, with the new `version`.
 
@@ -3655,8 +3673,8 @@ and the body carries the sheet as it now is, so the page can offer "Keep mine"
 }
 ```
 
-**Response `422`** for a `want` over 2,000 characters or a missing
-`expected_version`.
+**Response `422`** for a `want` over 2,000 characters, a missing
+`expected_version`, or a `plan` without `plan_drafted_at`.
 
 ### Prep sheet items
 
@@ -3812,6 +3830,90 @@ words, with its opening as the title; an NPC's name and note). The card's id is
 kept in the plan, so pressing it again is the same card, put back if it was
 taken off. **`422`** when nothing is drafted or the part isn't there.
 **Response `200`:** the sheet.
+
+### Generation history
+
+Every Workbench run is a row of History (PREP-3), under
+`/api/campaigns/{campaign_id}/workbench/history`, GM only. **A run is kept by
+being in a sheet** (an item, For later, or the plan a sheet names; D39), and
+anything else clears 30 days after it was made, or after it was taken out of a
+sheet. History's old keep-pin (`…/pin`, `…/unpin`, `pinned`) still works until
+the old History panel goes, and still keeps a run; nothing new sets it.
+
+A row (`GenerationResult`) is the run (`id`, `tool_id`, `params`, `output`,
+`status`, `error`, `pinned`, `session_id`, `created_at`, `token_usage`) plus
+where it lives and when it clears (PR-150):
+
+```json
+{
+  "label": "The assay yard at dusk",
+  "kept_by": {
+    "as": "item | plan",
+    "item_id": "uuid | null",
+    "session": { "session_id": "uuid", "number": 14, "title": "string | null" },
+    "pin": "PinSpan | null"
+  },
+  "clears_at": "datetime | null",
+  "replaced": false,
+  "deleted_at": "datetime | null"
+}
+```
+
+- `label` is what it was: the subject, "Settlement names", the NPC's name,
+  "4 rumours", "Session 14", the proposed beat.
+- `kept_by` is `null` for a run nothing keeps. `session` is `null` for For
+  later; `pin` is the item's pin span ("pinned, Sessions 8–11").
+- `clears_at` is when the sweep takes it: `null` while it is kept (or pinned the
+  old way); a day after its deletion for a deleted run.
+- `replaced` is a plan draft its sheet has since replaced ("Replaced · clears
+  in 30 days").
+
+A tool's own response (`…/{tool_id}/generate`) is the same shape with these left
+at their defaults; read History for them.
+
+#### `GET /api/campaigns/{campaign_id}/workbench/history`
+
+Newest first, deleted runs left out. `tool_id` may repeat, for History's groups
+(`?tool_id=names&tool_id=rumor`, PR-149); `session_id` narrows to one session's
+runs; `pinned` still filters the old flag.
+
+#### `GET /api/campaigns/{campaign_id}/workbench/history/{result_id}`
+
+One row, the polling read for async tools. `404` once deleted.
+
+#### `DELETE /api/campaigns/{campaign_id}/workbench/history/{result_id}` and `POST …/restore`
+
+Delete is soft (IS-344): the run leaves every read, and `POST …/restore` (a
+`200` with the row) is the undo until the daily sweep purges it, a day later.
+**`409`** for a run a sheet keeps: remove it from the sheet instead.
+
+#### The sweep
+
+Daily, it deletes a run older than 30 days that nothing keeps (no live item, no
+removal from a sheet within 30 days, not a sheet's plan, not pinned the old
+way), and any run deleted from History more than a day ago.
+
+### The tools
+
+Every Workbench tool declares the JSON it answers with and sends it as the
+request's JSON schema: on llama.cpp and Ollama that is a decoding grammar, so a
+small local model can't answer with prose, and the e2e fake AI answers from it.
+The parsers stay tolerant, so a provider that ignores a schema still works.
+
+- **`next_beat`**, "Suggest the next beat" (P5): `POST
+  /api/campaigns/{campaign_id}/workbench/next_beat/generate?session_id={id}`
+  with `{"session_id": "uuid"}`, inline. It reads what the GM wants from that
+  session, the beats so far, the end of the last recap, and the open arcs and
+  quests, and answers **one** beat: `{"beat": "string", "why": "string"}`.
+  Nothing is written into the beats; the page adds it on Add, as a sheet save.
+- **Names** (`GET /api/campaigns/{campaign_id}/planning/names/{category}`) now
+  takes an optional `session_id` and answers `result_id`: a set served from the
+  cache is recorded as a `names` run too, with no tokens spent (#693).
+  `POST /api/sessions/{session_id}/name-options/generate` answers `result_id`.
+- **Instant NPC draws** (`POST
+  /api/campaigns/{campaign_id}/workbench/instant_npc/draw`) take an optional
+  `session_id` and answer `result_id`: every draw, warm or cold, is a one-NPC
+  run. A cold draw's batch is still recorded as the run that spent the tokens.
 
 ---
 
