@@ -49,6 +49,20 @@ export const planPartToShelf = (sessionId, { part, index, sceneId = null }) =>
 export const insertPrepItem = (sessionId, body) =>
   post(`/api/sessions/${sessionId}/prep/items`, body);
 
+/** For later (IS-352, P11): the same bodies, with no session. */
+export const keepForLater = (campaignId, body) =>
+  post(`/api/campaigns/${campaignId}/prep/later`, body);
+
+export const fetchLater = (campaignId) =>
+  request(`/api/campaigns/${campaignId}/prep/later`, { cache: false });
+
+/** "Move to Session 14's sheet": only something kept For later moves. */
+export const moveToSheet = (itemId, sessionId) =>
+  request(`/api/prep-items/${itemId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+
 /** Remove, with an undo. Both answer the item. */
 export const removePrepItem = (itemId) =>
   request(`/api/prep-items/${itemId}`, { method: "DELETE" });

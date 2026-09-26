@@ -58,11 +58,12 @@ describe("the leave guard's callers", () => {
     ]);
   });
 
-  it("leave the two unload-only editors as they were", () => {
+  it("leave the unload-only editor as it was", () => {
     expect(calls(/useUnsavedChangesWarning\(([^;{]*?)\);/g)).toEqual([
       // The prompt hook's own `beforeunload` half.
       "./useUnsavedChangesWarning.jsx: isDirty",
-      "components/BeatNotesEditor.jsx: isDirty",
+      // The old prep notes editor went with the old Prep page (lane 6, 4c):
+      // the prep sheet saves itself and guards through useLeaveGuard.
       // The shelf's notes, which moved into Table mode with the board (lane 5).
       "pages/table/TonightNotes.jsx: value !== stored",
     ]);

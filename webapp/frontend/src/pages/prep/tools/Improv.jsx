@@ -18,7 +18,7 @@ import { createThread } from "../../../api/planning.js";
 import { ArticlePicker } from "./ArticlePicker.jsx";
 import { RunState, SelectField, TextField, ToolChips } from "./bits.jsx";
 import { CopyButton, Done, KeepIt, ResultActions } from "./ResultActions.jsx";
-import { usePrepTools } from "./PrepTools.jsx";
+import { keepWords, usePrepTools } from "./PrepTools.jsx";
 import { useToolRun } from "./useToolRun.js";
 
 export const IMPROV_TOOLS = [
@@ -291,7 +291,9 @@ function Loot({ initialRun }) {
 const TRUTH = { true: "True", distorted: "Distorted", false: "False" };
 
 function Rumour({ rumour }) {
-  const { campaignId, insert } = usePrepTools();
+  const ctx = usePrepTools();
+  const { campaignId, insert } = ctx;
+  const words = keepWords(ctx);
   const [state, setState] = useState({});
   const act = async (what, fn) => {
     setState((s) => ({ ...s, [what]: "busy" }));
@@ -310,7 +312,7 @@ function Rumour({ rumour }) {
       </span>
       <span className="drawer__acts">
         {state.insert === "done" ? (
-          <Done>In the sheet</Done>
+          <Done>{words.done}</Done>
         ) : (
           <button
             type="button"
@@ -320,7 +322,7 @@ function Rumour({ rumour }) {
               act("insert", () => insert({ kind: "note", title: `Rumour (${TRUTH[truth].toLowerCase()})`, text: rumour.text }))
             }
           >
-            {state.insert === "failed" ? "Not inserted. Try again" : "Insert"}
+            {state.insert === "failed" ? "Not kept. Try again" : words.short}
           </button>
         )}
         {state.thread === "done" ? (
@@ -375,12 +377,7 @@ function Rumours({ initialRun }) {
             ))}
           </ul>
           <div className="drawer__acts">
-            <KeepIt
-              runId={run.runId}
-              what={`${rumours.length} rumours`}
-              insertLabel="Insert all into sheet"
-              shelfLabel="Add all to shelf"
-            />
+            <KeepIt runId={run.runId} what={`${rumours.length} rumours`} all shelfLabel="Add all to shelf" />
           </div>
         </>
       )}

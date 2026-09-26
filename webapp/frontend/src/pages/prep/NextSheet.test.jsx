@@ -53,6 +53,11 @@ it("says there is no session to prep, and offers to propose one (PR-026)", async
     "href",
     "/campaigns/c-1/sessions/new",
   );
+  // IS-354: Planning's For later, where the tools keep what they make.
+  expect(screen.getByRole("link", { name: "Plan without a date" })).toHaveAttribute(
+    "href",
+    "/campaigns/c-1/planning#later",
+  );
 });
 
 it("stops a player who followed a link (D65)", async () => {

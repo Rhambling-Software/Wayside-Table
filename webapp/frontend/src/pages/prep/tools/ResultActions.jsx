@@ -19,7 +19,7 @@ import { Button, Icon, Select } from "../../../ui/index.js";
 import { createLoreEntry, startAppendDraft } from "../../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../../entryTypes.js";
 import { AddToShelf } from "../AddToShelf.jsx";
-import { usePrepTools } from "./PrepTools.jsx";
+import { keepWords, usePrepTools } from "./PrepTools.jsx";
 
 const KINDS = Object.entries(ENTRY_TYPE_LABELS).map(([value, label]) => ({ value, label }));
 
@@ -175,8 +175,11 @@ function AppendTo({ target, text }) {
  * Insert into sheet and Add to shelf for one run: what every tool's row
  * starts with, and what Names and Rumours use for the whole set.
  */
-export function KeepIt({ runId, what, insertLabel = "Insert into sheet", shelfLabel = "Add to shelf" }) {
-  const { insert, addToShelf, scenes, newScene } = usePrepTools();
+export function KeepIt({ runId, what, all = false, shelfLabel = "Add to shelf" }) {
+  const ctx = usePrepTools();
+  const { insert, addToShelf, scenes, newScene } = ctx;
+  const words = keepWords(ctx);
+  const insertLabel = all ? words.all : words.button;
   const [kept, setKept] = useState("idle");
   const [shelved, setShelved] = useState("idle");
   const [scene, setScene] = useState(null);
@@ -205,15 +208,15 @@ export function KeepIt({ runId, what, insertLabel = "Insert into sheet", shelfLa
   return (
     <>
       {kept === "done" ? (
-        <Done>In the sheet</Done>
+        <Done>{words.done}</Done>
       ) : kept === "failed" ? (
-        <Failed onRetry={doInsert}>Not put into the sheet.</Failed>
+        <Failed onRetry={doInsert}>Not kept.</Failed>
       ) : (
         <Button size="sm" variant="primary" busy={kept === "busy"} onClick={doInsert}>
           {insertLabel}
         </Button>
       )}
-      {shelved === "done" ? (
+      {!addToShelf ? null : shelved === "done" ? (
         <Done>On the shelf</Done>
       ) : shelved === "failed" ? (
         <Failed onRetry={() => doShelve()}>Not added to the shelf.</Failed>

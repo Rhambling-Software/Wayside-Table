@@ -129,7 +129,8 @@ vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
 vi.mock("../pages/Members.jsx", () => page("Members page"));
 vi.mock("../pages/CampaignSettings.jsx", () => page("Settings page"));
 vi.mock("../pages/CampaignSettingsInvites.jsx", () => page("Invites page"));
-vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
+vi.mock("../pages/prep/Planning.jsx", () => page("Planning page"));
+vi.mock("../pages/prep/History.jsx", () => page("History page"));
 vi.mock("../pages/prep/NextSheet.jsx", () => page("Next sheet page"));
 /* A session's prep sheet (lane 6) declares its place as the session page
    does: the campaign, the session's number, and the sheet's headings. */
@@ -1538,9 +1539,20 @@ describe("Prep in the frame", () => {
     expect(router.state.location.hash).toBe("#p-plan");
   });
 
-  it("keeps a link to an editor that has not moved yet on the old page", async () => {
+  it("opens Planning for a bare bookmark and the old Arc Board (the flip, P1)", async () => {
     const router = renderAt("/campaigns/c1/planning?tool=arcs&session=s-14");
-    expect(await screen.findByText("Prep page")).toBeInTheDocument();
+    expect(await screen.findByText("Planning page")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/campaigns/c1/planning");
+  });
+
+  it("puts Planning above Prep in Running it, current for its History too (IS-346)", async () => {
+    renderAt("/campaigns/c1/planning/history");
+    expect(await screen.findByText("History page")).toBeInTheDocument();
+    const link = await waitFor(() => within(rail()).getByRole("link", { name: "Planning" }));
+    expect(link).toHaveAttribute("href", "/campaigns/c1/planning");
+    expect(link).toHaveAttribute("aria-current", "page");
+    const crumb = await crumbToCampaign();
+    expect(within(crumb).getByRole("link", { name: "Planning" })).toHaveAttribute("href", "/campaigns/c1/planning");
+    expect(within(crumb).getByText("History")).toHaveAttribute("aria-current", "page");
   });
 });

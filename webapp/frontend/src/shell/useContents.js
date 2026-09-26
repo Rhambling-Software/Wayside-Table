@@ -27,6 +27,7 @@ import {
   NEW_CAMPAIGN,
   NOTIFICATIONS,
   PLAN_AND_BILLING,
+  PLANNING,
   PREP,
   PROFILE,
   QUESTS_AND_LOOT,
@@ -365,6 +366,9 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       // the server too, so a player who followed one would only be bounced.
       items: gm
         ? [
+            // D41: the campaign's own planning, above the next sheet (IS-346).
+            // Current for its Generation history too.
+            { id: "planning", label: PLANNING, icon: "map", href: at("/planning"), prefix: true },
             {
               id: "prep",
               label: prepSession ? `${PREP} · ${sessionLabel(prepSession)}` : PREP,
@@ -472,6 +476,12 @@ function settingsTrail(pathname, campaignId) {
   return section ? [here, { label: section.label }] : [{ label: SETTINGS }];
 }
 
+/** Planning's Generation history (PREP-3): "Planning › History". */
+function planningTrail(pathname, campaignId) {
+  if (!/^\/campaigns\/[^/]+\/planning\/history$/.test(pathname)) return null;
+  return [{ label: PLANNING, href: `/campaigns/${campaignId}/planning` }, { label: "History" }];
+}
+
 /** The label for the page you are on, taken from the entry that is current. */
 function pageLabel(defs, pathname) {
   if (!defs) return null;
@@ -528,7 +538,8 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null })
   // this week's campaign rather than nowhere.
   const trail =
     sessionTrail(pathname, session, campaignId) ??
-    settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
+    settingsTrail(pathname, campaignId) ??
+    planningTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
     title: trail[trail.length - 1].label,

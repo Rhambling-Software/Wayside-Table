@@ -38,7 +38,7 @@ export function useOpen(campaignId, what) {
   return { rows, reload: () => setTick((n) => n + 1) };
 }
 
-function Suggestion({ arc }) {
+function Suggestion({ arc, onAccepted }) {
   const { campaignId } = usePrepTools();
   const [state, setState] = useState("idle");
   const accept = async () => {
@@ -50,6 +50,7 @@ function Suggestion({ arc }) {
         notes: [arc.premise, (arc.hooks || []).map((h) => `- ${h}`).join("\n")].filter(Boolean).join("\n\n"),
       });
       setState("done");
+      onAccepted?.();
     } catch {
       setState("failed");
     }
@@ -72,7 +73,7 @@ function Suggestion({ arc }) {
   );
 }
 
-function ArcSuggester({ initialRun }) {
+export function ArcSuggester({ initialRun, onAccepted, heading = null }) {
   const { campaignId, sessionId } = usePrepTools();
   const [count, setCount] = useState(String(initialRun?.params?.count ?? 3));
   const run = useToolRun({ campaignId, sessionId, toolId: "arc_suggester", initialRun });
@@ -89,9 +90,10 @@ function ArcSuggester({ initialRun }) {
       <RunState run={run} onRetry={go} usually="usually under a minute" busyWords="Suggesting…" />
       {run.status === "done" && (
         <>
+          {heading && <span className="drawer__sub drawer__lab">{heading}</span>}
           <ul className="drawer__rows">
             {arcs.map((a, i) => (
-              <Suggestion key={`${a.title}-${i}`} arc={a} />
+              <Suggestion key={`${a.title}-${i}`} arc={a} onAccepted={onAccepted} />
             ))}
           </ul>
           <div className="drawer__acts">
@@ -104,7 +106,7 @@ function ArcSuggester({ initialRun }) {
 }
 
 export function ArcsDrawer({ open, reopen, onBeat }) {
-  const { campaignId, routed } = usePrepTools();
+  const { campaignId, sessionId, routed } = usePrepTools();
   const run = reopen?.tool_id === "arc_suggester" ? reopen : null;
   return (
     <>
@@ -122,9 +124,11 @@ export function ArcsDrawer({ open, reopen, onBeat }) {
       ) : (
         <p className="muted">No arcs are open.</p>
       )}
-      <NextBeat compact onAdd={onBeat} />
+      {/* A next beat is a sheet's: Planning has no beats to add it to. */}
+      {sessionId && onBeat && <NextBeat compact onAdd={onBeat} />}
       <ArcSuggester key={run?.id ?? "new"} initialRun={run} />
-      <a className="linkish drawer__foot" {...routed(`/campaigns/${campaignId}/planning?tool=arcs`)}>
+      {/* The arcs are edited on Planning (PREP-4, IS-351). */}
+      <a className="linkish drawer__foot" {...routed(`/campaigns/${campaignId}/planning#arcs`)}>
         Edit the arcs
       </a>
     </>
@@ -185,6 +189,8 @@ export function QuestsDrawer({ open }) {
           {state.error}
         </p>
       )}
+      {/* The quest log is lane 8's (WIKI-13); until it is built, quests are
+          managed on the campaign's Quests & loot page. */}
       <a className="linkish drawer__foot" {...routed(`/campaigns/${campaignId}/manage`)}>
         The quest log
       </a>

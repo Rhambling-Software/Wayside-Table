@@ -54,6 +54,7 @@ import {
   unpinPrepItem,
 } from "../../api/prep.js";
 import { usePoll, useSeconds } from "../../shell/usePoll.js";
+import { fetchWorkbenchResult } from "../../api/workbench.js";
 import { SECTION_ALIASES } from "../../shell/useContents.js";
 import { useMinute } from "../../utils/when.js";
 import { BEATS, RULES_AND_BESTIARY, SESSIONS, THE_PLAN, WIKI, YOUR_CAMPAIGNS } from "../../vocabulary.js";
@@ -370,10 +371,22 @@ function ItemsSection({ id, title, items, head, empty, where, notice, onDismiss,
   );
 }
 
-function HistorySection({ rows, planResultId, busy, onInsert, onAdopt, onReopen }) {
+function HistorySection({ rows, planResultId, busy, onInsert, onAdopt, onReopen, allHref, routed }) {
   const now = useMinute();
   return (
-    <Section id="p-history" title="History" head={<span className="faint">Made for this sheet and not kept</span>}>
+    <Section
+      id="p-history"
+      title="History"
+      head={
+        <>
+          <span className="faint">Made for this sheet and not kept</span>
+          <span className="grow" />
+          <a className="linkish" {...routed(allHref)}>
+            All history
+          </a>
+        </>
+      }
+    >
       {rows.length ? (
         <ul className="list prep__hist">
           {rows.map((r) => {
@@ -494,6 +507,23 @@ function Sheet({ sessionId }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [titling, setTitling] = useState(() => params.get("tool") === "series_titles");
   const marginRef = useRef(null);
+
+  /* History's Re-open (PREP-3) arrives as ?reopen=<run>: its drawer opens
+     with the run in it, once the sheet is here to open it beside. */
+  const reopenId = params.get("reopen");
+  const campaignOf = state.server?.session?.campaign_id ?? null;
+  useEffect(() => {
+    if (!reopenId || !campaignOf) return;
+    fetchWorkbenchResult(campaignOf, reopenId)
+      .then((run) => {
+        const home = TOOL_HOME[run?.tool_id];
+        if (!home) return;
+        setTools((t) => ({ ...t, drawer: home.drawer, improv: home.improv ?? t.improv, npc: home.npc ?? t.npc, reopen: run }));
+        const margin = marginRef.current;
+        if (!margin || margin.offsetParent === null) setSheetOpen(true);
+      })
+      .catch(() => {});
+  }, [reopenId, campaignOf]);
 
   /* Table mode may have moved cards between scenes: read the shelf again on
      coming back, as the sheet itself is (PR-068). */
@@ -892,6 +922,8 @@ function Sheet({ sessionId }) {
             }
             onAdopt={(r) => act(`adopt:${r.id}`, "plan", () => adoptPlanDraft(session.id, r.id))}
             onReopen={reopen}
+            allHref={`/campaigns/${campaignId}/planning/history`}
+            routed={routed}
           />
         </div>
         <div className="prep__margin" ref={marginRef}>

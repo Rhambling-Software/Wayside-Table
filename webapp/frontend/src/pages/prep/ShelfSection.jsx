@@ -18,7 +18,7 @@ import { Banner, Busy, Button, Icon, Menu, MenuGroup, MenuItem, Section } from "
 import { displayTitle, kindOf } from "../table/cardKinds.js";
 import { cards as cardsWord, numbered } from "./prepText.js";
 
-function NameForm({ label, initial = "", action, onSave, onCancel }) {
+export function NameForm({ label, initial = "", action, onSave, onCancel }) {
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);

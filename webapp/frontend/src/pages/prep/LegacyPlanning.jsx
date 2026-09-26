@@ -1,5 +1,6 @@
 /**
- * `/campaigns/:id/planning`, while it is still the old Prep page (P1).
+ * `/campaigns/:id/planning`, which is Planning now (PREP-4, P1), and the old
+ * Prep page's links that still point at it.
  *
  * Every link the app made to it named a session and the plan
  * (`?tool=session_prep&session=…`, from the session page, Sessions and This
@@ -9,10 +10,9 @@
  * Suggest a title. A tool link that names no session goes to the next
  * session's sheet (`/campaigns/:id/prep`), with the same drawer open.
  *
- * Anything else stays here, on the page it always opened: a bare bookmark,
- * and the Arc Board and the quest tracker, whose editors have not moved yet
- * (the margin's arcs and quests drawers are windows onto them, IS-345). When
- * PR 4c makes this address Planning, a bare bookmark opens that instead.
+ * Anything else is Planning itself: a bare bookmark, and the old Arc Board
+ * and quest tracker (`?tool=arcs`, `?tool=threads`), which open Planning's
+ * arcs and its Quests drawer.
  */
 
 import { Navigate, useParams, useSearchParams } from "react-router";

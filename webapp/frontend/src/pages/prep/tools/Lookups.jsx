@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import { Busy, Button } from "../../../ui/index.js";
 import { searchCampaign } from "../../../api/search.js";
 import { Done } from "./ResultActions.jsx";
-import { usePrepTools } from "./PrepTools.jsx";
+import { keepWords, usePrepTools } from "./PrepTools.jsx";
 
 const DEBOUNCE = 250;
 
@@ -47,7 +47,9 @@ function useSearch(campaignId, kind, q) {
 }
 
 function Hit({ item, body }) {
-  const { insert } = usePrepTools();
+  const ctx = usePrepTools();
+  const { insert } = ctx;
+  const words = keepWords(ctx);
   const [state, setState] = useState("idle");
   const go = async () => {
     setState("busy");
@@ -67,10 +69,10 @@ function Hit({ item, body }) {
         {restOf(item.line) && <div className="lk__line">{restOf(item.line)}</div>}
       </div>
       {state === "done" ? (
-        <Done>In the sheet</Done>
+        <Done>{words.done}</Done>
       ) : (
-        <Button size="sm" busy={state === "busy"} aria-label={`Insert ${item.title}`} onClick={go}>
-          {state === "failed" ? "Try again" : "Insert"}
+        <Button size="sm" busy={state === "busy"} aria-label={`${words.short} ${item.title}`} onClick={go}>
+          {state === "failed" ? "Try again" : words.short}
         </Button>
       )}
     </li>

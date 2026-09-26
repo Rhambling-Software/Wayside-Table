@@ -130,7 +130,9 @@ const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 // Setting up a new server (PUB-8, lane 2). Read once, on a server's first day,
 // by one person — so it is a chunk of its own and not in anybody else's.
 const Setup = lazy(() => import("./pages/Setup.jsx"));
-const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
+// Planning and its Generation history (PREP-4, PREP-3, lane 6).
+const Planning = lazy(() => import("./pages/prep/Planning.jsx"));
+const PlanningHistory = lazy(() => import("./pages/prep/History.jsx"));
 // A session's prep sheet (PREP-1, lane 6, #732), and the next one's.
 const PrepSheet = lazy(() => import("./pages/prep/PrepSheet.jsx"));
 const NextSheet = lazy(() => import("./pages/prep/NextSheet.jsx"));
@@ -340,16 +342,17 @@ export const routes = createRoutesFromElements(
       <Route path="/profile" element={<Profile />} />
       <Route path="/profile/notifications" element={<Notifications />} />
       <Route path="/profile/plan" element={<Plan />} />
-      {/* The old Prep page until lane 6's PR 4c makes this Planning; a link
-          that named a session goes to its sheet (P1). */}
+      {/* Planning (PREP-4, P1); a link from the old Prep page that named a
+          session or a sheet's tool goes to that sheet. */}
       <Route
         path="/campaigns/:id/planning"
         element={
           <LegacyPlanning>
-            <CampaignPlanning />
+            <Planning />
           </LegacyPlanning>
         }
       />
+      <Route path="/campaigns/:id/planning/history" element={<PlanningHistory />} />
       {/* "Prep the next session": its sheet, or "No session to prep". */}
       <Route path="/campaigns/:id/prep" element={<NextSheet />} />
       <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />

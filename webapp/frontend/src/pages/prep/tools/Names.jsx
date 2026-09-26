@@ -14,6 +14,8 @@ import { useEffect, useRef, useState } from "react";
 import { Banner, Busy, Button } from "../../../ui/index.js";
 import { getCachedNameOptions, saveCanonicalName, triggerNamePrefetch } from "../../../api/planning.js";
 import { generateNameOptions } from "../../../api/sessions.js";
+import { createLoreEntry } from "../../../api/campaigns.js";
+import { generateWorkbenchTool } from "../../../api/workbench.js";
 import { ENTRY_TYPE_LABELS } from "../../../entryTypes.js";
 import { SelectField, TextField } from "./bits.jsx";
 import { CopyButton, Done, KeepIt } from "./ResultActions.jsx";
@@ -22,12 +24,29 @@ import { failure, usePrepTools } from "./PrepTools.jsx";
 const KINDS = Object.entries(ENTRY_TYPE_LABELS).map(([value, label]) => ({ value, label }));
 export const NAME_KINDS = KINDS.length;
 
-function Name({ opt, kind, feel, sessionId, onDescription, onReroll }) {
+/**
+ * A set of names with a feel. On a sheet it is the session's name tool; on
+ * Planning there is no session, so it is the same tool run for the campaign.
+ */
+async function makeNames(campaignId, sessionId, body) {
+  if (sessionId) return generateNameOptions(sessionId, body);
+  const run = await generateWorkbenchTool(campaignId, "names", body);
+  return { options: run.output?.options ?? [], result_id: run.id };
+}
+
+function Name({ opt, kind, feel, campaignId, sessionId, onDescription, onReroll }) {
   const [state, setState] = useState({});
   const set = (k, v) => setState((s) => ({ ...s, [k]: v }));
   const save = async () => {
     set("wiki", "busy");
     try {
+      // With no session (Planning) it is a plain new article; a session's
+      // canonical names are only written from its sheet (survey §3.2).
+      if (!sessionId) {
+        await createLoreEntry(campaignId, { entry_type: kind, title: opt.name, body: opt.description ?? "" });
+        set("wiki", "done");
+        return;
+      }
       await saveCanonicalName(sessionId, {
         category: kind,
         prompt: feel || null,
@@ -98,7 +117,7 @@ export function NamesDrawer({ reopen }) {
     setState({ status: "busy", since: Date.now(), error: null, notReady: false });
     try {
       const r = custom
-        ? await generateNameOptions(sessionId, { category: kind, prompt: custom, count: 4 })
+        ? await makeNames(campaignId, sessionId, { category: kind, prompt: custom, count: 4 })
         : await getCachedNameOptions(campaignId, kind, sessionId);
       setSet({ options: r.options ?? [], runId: r.result_id ?? null, cached: Boolean(r.cached) });
       setState({ status: "done", since: null, error: null, notReady: false });
@@ -112,7 +131,7 @@ export function NamesDrawer({ reopen }) {
   const describe = (name, description) =>
     setSet((s) => ({ ...s, options: s.options.map((o) => (o.name === name ? { ...o, description } : o)) }));
   const reroll = async (opt) => {
-    const r = await generateNameOptions(sessionId, {
+    const r = await makeNames(campaignId, sessionId, {
       category: kind,
       prompt: `Generate a description for: ${opt.name}.`,
       count: 3,
@@ -168,6 +187,7 @@ export function NamesDrawer({ reopen }) {
                 opt={o}
                 kind={kind}
                 feel={feel.trim()}
+                campaignId={campaignId}
                 sessionId={sessionId}
                 onDescription={describe}
                 onReroll={reroll}

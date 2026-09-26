@@ -8,10 +8,9 @@
  * `prep_session` (being played, else the soonest coming), the server's one
  * answer, so the rail and this page cannot disagree.
  *
- * With nothing coming it is PR-026's "No session to prep", and Propose the
- * next session. (The drawing's "Plan without a date" lands in Planning's For
- * later, which is lane 6's PR 4c; until that page exists there is nowhere for
- * it to go, so it is not offered — D36.)
+ * With nothing coming it is PR-026's "No session to prep", with Propose the
+ * next session, and Plan without a date (IS-354): Planning's For later, where
+ * the tools keep what they make for no session yet.
  */
 
 import { useEffect, useState } from "react";
@@ -116,6 +115,9 @@ export default function NextSheet() {
       <div className="row-wrap">
         <Button variant="primary" {...routed(`/campaigns/${id}/sessions/new`)}>
           <Icon name="calendar-add" /> Propose the next session
+        </Button>
+        <Button variant="ghost" {...routed(`/campaigns/${id}/planning#later`)}>
+          Plan without a date
         </Button>
       </div>
     </Doc>
