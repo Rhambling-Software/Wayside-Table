@@ -107,6 +107,13 @@ async def _in_scratch(engine, steps, check) -> None:
                     " ('edit', 'put_back', 'legacy', 'migrated', 'moved')))"
                 )
             )
+            await conn.execute(
+                text("CREATE TABLE campaigns (id UUID PRIMARY KEY, name TEXT)")
+            )
+            await conn.execute(
+                text("INSERT INTO campaigns VALUES (:id, 'The Amberwake Accord')"),
+                {"id": uuid.uuid4()},
+            )
             for status, title in (
                 ("in_progress", "The Salt Stair"),
                 ("completed", "The Drowned Halls"),
@@ -228,5 +235,81 @@ async def test_downgrade_keeps_every_version_and_gives_back_the_tables(engine):
 async def test_upgrade_is_safe_to_run_twice(engine):
     async def check(conn):
         assert "started_at" in await _columns(conn)
+
+    await _in_scratch(engine, [lambda m: m.upgrade(), lambda m: m.upgrade()], check)
+
+
+# ── D123: campaigns.recording_start_window_minutes ───────────────────────────
+
+
+def test_the_window_constants_match_the_models():
+    from app.models.campaign import (
+        RECORDING_START_WINDOW_DEFAULT_MINUTES,
+        RECORDING_START_WINDOW_MAX_MINUTES,
+    )
+
+    module = _module()
+    assert module.WINDOW_DEFAULT == RECORDING_START_WINDOW_DEFAULT_MINUTES == 30
+    assert module.WINDOW_MAX == RECORDING_START_WINDOW_MAX_MINUTES == 1440
+
+
+async def _campaign_columns(conn) -> set[str]:
+    rows = await conn.execute(
+        text(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'campaigns'"
+        )
+    )
+    return {r[0] for r in rows.all()}
+
+
+async def test_upgrade_gives_every_campaign_the_default_window(engine):
+    async def check(conn):
+        window = (
+            await conn.execute(
+                text("SELECT recording_start_window_minutes FROM campaigns")
+            )
+        ).scalar_one()
+        assert window == 30
+        for good in (0, 1440):
+            await conn.execute(
+                text("UPDATE campaigns SET recording_start_window_minutes = :m"),
+                {"m": good},
+            )
+        for bad in (-1, 1441, None):
+            with pytest.raises(DBAPIError):
+                async with conn.begin_nested():
+                    await conn.execute(
+                        text(
+                            "UPDATE campaigns SET recording_start_window_minutes = :m"
+                        ),
+                        {"m": bad},
+                    )
+
+    await _in_scratch(engine, [lambda m: m.upgrade()], check)
+
+
+async def test_downgrade_drops_the_window(engine):
+    async def check(conn):
+        columns = await _campaign_columns(conn)
+        assert "recording_start_window_minutes" not in columns
+        assert "name" in columns
+
+    await _in_scratch(engine, [lambda m: m.upgrade(), lambda m: m.downgrade()], check)
+
+
+async def test_upgrade_twice_keeps_one_window_check(engine):
+    async def check(conn):
+        checks = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_constraint c "
+                    "JOIN pg_namespace n ON n.oid = c.connamespace "
+                    "WHERE n.nspname = current_schema() "
+                    "AND c.conname = 'ck_campaigns_recording_start_window_minutes'"
+                )
+            )
+        ).scalar_one()
+        assert checks == 1
 
     await _in_scratch(engine, [lambda m: m.upgrade(), lambda m: m.upgrade()], check)

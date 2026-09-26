@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1250,8 +1251,10 @@ async def bot_recording_started(
     """Discord's ``/record start`` is about to capture this session.
 
     The same rules as the web page's Start (``POST /sessions/{id}/record/
-    start``): a session that is not confirmed or being played is a 409 whose
-    ``detail`` the bot shows as it is (D10), and a confirmed one becomes
+    start``): a session that is not confirmed or being played (D10), or a
+    confirmed one earlier than the campaign's recording window (D123, "Session
+    14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."), is a 409
+    whose ``detail`` the bot shows as it is; otherwise a confirmed one becomes
     ``in_progress``, stamped ``started_at`` (D116). A session not bound to
     *guild_id* is the same 404 as one that does not exist.
 
@@ -1259,10 +1262,13 @@ async def bot_recording_started(
     FastAPI's bare 404 "Not Found" and records as it did before.
     """
     session = await _get_guild_owned_session(db, session_id, data.guild_id)
-    if session.status not in session_service.RECORDABLE_STATUSES:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=session_service.RECORDING_NEEDS_A_PLAYABLE_SESSION,
+    campaign = await db.get(Campaign, session.campaign_id)
+    refusal = session_service.recording_refusal(
+        session, campaign, datetime.now(timezone.utc)
+    )
+    if refusal is not None:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT, content=refusal.body()
         )
     state = await session_service.start_by_recording(db, session_id)
     if state is None:  # pragma: no cover — deleted between the two reads

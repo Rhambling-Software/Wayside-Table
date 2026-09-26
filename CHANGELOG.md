@@ -1052,6 +1052,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bot refuses changes nothing. The lifecycle poller stamps `started_at` with the confirmed
   time when it flips a session, and its eight-hour safety net now counts from
   `started_at`. Putting a session back to a vote clears it.
+- **[webapp] A recording opens 30 minutes before the session, not any time (D123,
+  #731).** Both ways to start one — the web page's Start and Discord's `/record start`
+  (through `recording-started`) — refuse a confirmed session earlier than its campaign's
+  new `recording_start_window_minutes` (default 30, 0–1440, GM-editable on
+  `PATCH /api/campaigns/{id}` and returned on the campaign; migration `d4e6f8a0b2c3`).
+  The 409 says when it opens in the campaign's zone — "Session 14 starts at 7:00 PM CDT.
+  Recording opens at 6:30 PM CDT." — with `starts_at` and `opens_at` as ISO times beside
+  it. A session being played can always record; a confirmed one with no time is refused
+  with its own sentence. The setting copies with "from one of yours". No page yet.
 - **[bot] Discord's `/record start` follows the same rules (D10, D116, #731).** Before it
   joins the voice channel, the bot calls the new, additive
   `POST /api/bot/sessions/{id}/recording-started {guild_id}`, which refuses a session that

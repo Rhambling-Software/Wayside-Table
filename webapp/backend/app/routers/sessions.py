@@ -6,11 +6,11 @@ Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1930,22 +1930,29 @@ async def session_record_start(
 
     * **D10**: a 409 unless the session is confirmed or being played. There is
       no test recording on a proposed session any more (SE-045 went with D10).
+    * **D123**: a confirmed session only from the campaign's
+      ``recording_start_window_minutes`` before its confirmed time; earlier is a
+      409 saying when recording opens, with ``starts_at`` and ``opens_at`` as
+      ISO times beside ``detail``. Both checks are
+      ``session_service.recording_refusal``, shared with Discord's path.
     * **D116**: a successful start makes a confirmed session ``in_progress``,
       stamped ``started_at`` now. Only on success — a start the bot refused
       leaves the session as it was.
     """
     from app.services.settings_service import get_bot_api_key, get_bot_url
 
-    if session.status not in session_service.RECORDABLE_STATUSES:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=session_service.RECORDING_NEEDS_A_PLAYABLE_SESSION,
+    campaign = await db.get(Campaign, session.campaign_id)
+    refusal = session_service.recording_refusal(
+        session, campaign, datetime.now(timezone.utc)
+    )
+    if refusal is not None:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT, content=refusal.body()
         )
 
     bot_url = await get_bot_url(db)
     bot_key = await get_bot_api_key(db) or ""
 
-    campaign = await db.get(Campaign, session.campaign_id)
     if not campaign or not campaign.guild_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

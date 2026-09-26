@@ -1,6 +1,6 @@
-"""When a session began, and the quick note's versions (D116, IS-381, lane 5, #731)
+"""When a session began, the quick note's versions, and the recording window (D116, IS-381, D123, #731)
 
-Two small things Table mode's server needs:
+Three small things Table mode's server needs:
 
 - ``sessions.started_at`` TIMESTAMPTZ, nullable. Stamped when the session goes
   ``in_progress``: by a GM starting the recording on a confirmed session (D116:
@@ -18,7 +18,11 @@ Two small things Table mode's server needs:
   Table mode's quick note appends a stamped line to the GMs' note, and a run of
   them by one GM shares one version rather than writing thirty in an evening.
 
-**Downgrade** drops the column and puts the CHECK back. A ``quick_note``
+- ``campaigns.recording_start_window_minutes`` INT NOT NULL DEFAULT 30, CHECK
+  0–1440 (D123): how many minutes before a session's confirmed start a
+  recording may begin. Every existing campaign gets the default.
+
+**Downgrade** drops both columns and puts the CHECK back. A ``quick_note``
 version is relabelled ``edit`` first — it *is* a save of the note by that
 person — so no history is lost and the old CHECK holds.
 
@@ -41,6 +45,11 @@ depends_on = None
 SOURCES_SQL = "'edit', 'put_back', 'legacy', 'migrated', 'moved', 'quick_note'"
 OLD_SOURCES_SQL = "'edit', 'put_back', 'legacy', 'migrated', 'moved'"
 
+#: D123's default and ceiling, spelled here as the migration's own; a test
+#: compares them with ``app.models.campaign``'s.
+WINDOW_DEFAULT = 30
+WINDOW_MAX = 1440
+
 
 def _swap_sources_check(sources_sql: str) -> None:
     op.execute(
@@ -61,9 +70,25 @@ def upgrade() -> None:
         "WHERE status = 'in_progress' AND started_at IS NULL"
     )
     _swap_sources_check(SOURCES_SQL)
+    op.execute(
+        "ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS "
+        f"recording_start_window_minutes INTEGER NOT NULL DEFAULT {WINDOW_DEFAULT}"
+    )
+    op.execute(
+        "ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS "
+        "ck_campaigns_recording_start_window_minutes"
+    )
+    op.execute(
+        "ALTER TABLE campaigns ADD CONSTRAINT "
+        "ck_campaigns_recording_start_window_minutes "
+        f"CHECK (recording_start_window_minutes BETWEEN 0 AND {WINDOW_MAX})"
+    )
 
 
 def downgrade() -> None:
+    op.execute(
+        "ALTER TABLE campaigns DROP COLUMN IF EXISTS recording_start_window_minutes"
+    )
     op.execute(
         "UPDATE session_note_versions SET source = 'edit' WHERE source = 'quick_note'"
     )

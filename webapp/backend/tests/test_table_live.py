@@ -24,8 +24,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.app_setting import AppSetting
@@ -88,6 +90,13 @@ async def _session(
     db.add(session)
     await db.flush()
     return session
+
+
+async def _due_in(db: AsyncSession, session: Session, *, minutes: float) -> None:
+    """Move a session's confirmed start to *minutes* from now: inside the
+    default 30-minute recording window (D123) for anything under 30."""
+    session.confirmed_time = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    await db.flush()
 
 
 async def _fresh(db: AsyncSession, session: Session) -> Session:
@@ -165,7 +174,9 @@ async def test_a_proposed_session_cannot_be_recorded(
 
     assert resp.status_code == 409
     assert resp.json() == {
-        "detail": "Recording is only for a session that is confirmed or being played."
+        "detail": "Recording is only for a session that is confirmed or being played.",
+        "starts_at": None,
+        "opens_at": None,
     }
     bot.post.assert_not_called()
     assert (await _fresh(db, vote_session)).status == SessionStatus.proposed
@@ -199,6 +210,7 @@ async def test_starting_the_recording_makes_a_confirmed_session_live(
     """A GM who starts at 7:50 for an 8:00 session is live at 7:50, with the
     live bar and "Being played now", not ten minutes later."""
     await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
     bot = _bot_answers(200, {"started": True, "voice_channel": "Tavern"})
     before = datetime.now(timezone.utc)
 
@@ -250,6 +262,7 @@ async def test_a_start_the_bot_refused_leaves_the_session_as_it_was(
     confirmed_session: Session,
 ):
     await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
     bot = _bot_answers(
         409, {"detail": "A recording is already in progress for this server."}
     )
@@ -275,6 +288,7 @@ async def test_a_bot_that_does_not_answer_leaves_the_session_as_it_was(
     confirmed_session: Session,
 ):
     await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
     bot = _bot_answers(200, {})
     bot.post = AsyncMock(side_effect=TimeoutError("timed out"))
 
@@ -426,6 +440,280 @@ async def test_going_back_to_a_vote_forgets_the_start(
     assert fresh.started_at is None
 
 
+# ── D123: the recording start window ─────────────────────────────────────────
+
+# 7:00 PM CDT on Thu 1 Oct 2026 is 00:00 UTC on 2 Oct.
+SEVEN_PM_CHICAGO = datetime(2026, 10, 2, 0, 0, tzinfo=timezone.utc)
+
+
+def _window_case(
+    *,
+    minutes: int = 30,
+    status: SessionStatus = SessionStatus.confirmed,
+    confirmed_time: datetime | None = SEVEN_PM_CHICAGO,
+    zone: str | None = "America/Chicago",
+) -> tuple[Session, Campaign]:
+    """A session and its campaign, unsaved: the rule is a pure function."""
+    campaign = Campaign(
+        name="The Amberwake Accord",
+        timezone=zone,
+        recording_start_window_minutes=minutes,
+    )
+    session = Session(
+        number=14, title="The Salt Stair", status=status, confirmed_time=confirmed_time
+    )
+    return session, campaign
+
+
+def test_inside_the_window_a_recording_may_start():
+    from app.services.session_service import recording_refusal
+
+    session, campaign = _window_case()
+
+    now = SEVEN_PM_CHICAGO - timedelta(minutes=29)
+    assert recording_refusal(session, campaign, now) is None
+
+
+def test_at_the_windows_edge_a_recording_may_start():
+    """From exactly N minutes before, not a second later."""
+    from app.services.session_service import recording_refusal
+
+    session, campaign = _window_case()
+
+    assert (
+        recording_refusal(session, campaign, SEVEN_PM_CHICAGO - timedelta(minutes=30))
+        is None
+    )
+    assert (
+        recording_refusal(
+            session, campaign, SEVEN_PM_CHICAGO - timedelta(minutes=30, seconds=1)
+        )
+        is not None
+    )
+
+
+def test_before_the_window_it_says_when_recording_opens():
+    from app.services.session_service import recording_refusal
+
+    session, campaign = _window_case()
+    now = SEVEN_PM_CHICAGO - timedelta(hours=2)  # 5:00 PM there, the same day
+
+    refusal = recording_refusal(session, campaign, now)
+
+    assert refusal.detail == (
+        "Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."
+    )
+    assert refusal.body() == {
+        "detail": refusal.detail,
+        "starts_at": "2026-10-02T00:00:00+00:00",
+        "opens_at": "2026-10-01T23:30:00+00:00",
+    }
+
+
+def test_before_the_window_on_another_day_it_names_the_day():
+    from app.services.session_service import recording_refusal
+
+    session, campaign = _window_case()
+    now = SEVEN_PM_CHICAGO - timedelta(days=3)
+
+    refusal = recording_refusal(session, campaign, now)
+
+    assert refusal.detail == (
+        "Session 14 starts at 7:00 PM CDT on Thu 1 Oct. "
+        "Recording opens at 6:30 PM CDT on Thu 1 Oct."
+    )
+
+
+def test_a_campaign_with_no_zone_says_utc():
+    from app.services.session_service import recording_refusal
+
+    session, campaign = _window_case(zone=None)
+
+    refusal = recording_refusal(
+        session, campaign, SEVEN_PM_CHICAGO - timedelta(hours=1)
+    )
+
+    # 11:00 PM UTC on Thu 1 Oct now: the start is tomorrow there, the opening
+    # is today.
+    assert refusal.detail == (
+        "Session 14 starts at 12:00 AM UTC on Fri 2 Oct. Recording opens at 11:30 PM UTC."
+    )
+
+
+def test_a_zero_window_opens_at_the_start():
+    from app.services.session_service import recording_refusal
+
+    session, campaign = _window_case(minutes=0)
+
+    assert recording_refusal(session, campaign, SEVEN_PM_CHICAGO) is None
+    refusal = recording_refusal(
+        session, campaign, SEVEN_PM_CHICAGO - timedelta(minutes=1)
+    )
+    assert refusal.detail == (
+        "Session 14 starts at 7:00 PM CDT. Recording opens at 7:00 PM CDT."
+    )
+
+
+def test_a_session_being_played_can_always_record():
+    from app.services.session_service import recording_refusal
+
+    session, campaign = _window_case(
+        status=SessionStatus.in_progress, confirmed_time=SEVEN_PM_CHICAGO
+    )
+
+    assert (
+        recording_refusal(session, campaign, SEVEN_PM_CHICAGO - timedelta(days=5))
+        is None
+    )
+
+
+def test_a_confirmed_session_with_no_time_cannot_be_in_the_window():
+    from app.services.session_service import recording_refusal
+
+    session, campaign = _window_case(confirmed_time=None)
+
+    refusal = recording_refusal(session, campaign, SEVEN_PM_CHICAGO)
+
+    assert refusal.detail == (
+        "Session 14 has no start time yet, so recording has not opened. "
+        "Set its time first."
+    )
+    assert refusal.body()["opens_at"] is None
+
+
+async def test_the_web_start_is_refused_before_the_window(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """Before the bot is asked, and the session stays as it was."""
+    await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=31)
+    bot = _bot_answers(200, {"started": True, "voice_channel": "Tavern"})
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/record/start"
+        )
+
+    assert resp.status_code == 409
+    body = resp.json()
+    assert body["detail"].startswith(f"Session {confirmed_session.number} starts at ")
+    assert "Recording opens at " in body["detail"]
+    assert datetime.fromisoformat(body["opens_at"]) == (
+        datetime.fromisoformat(body["starts_at"]) - timedelta(minutes=30)
+    )
+    bot.post.assert_not_called()
+    assert (await _fresh(db, confirmed_session)).status == SessionStatus.confirmed
+
+
+async def test_the_web_start_follows_the_campaigns_own_window(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    await _bot_ready(db, campaign)
+    campaign.recording_start_window_minutes = 90
+    await _due_in(db, confirmed_session, minutes=60)
+    bot = _bot_answers(200, {"started": True, "voice_channel": "Tavern"})
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/record/start"
+        )
+
+    assert resp.status_code == 200
+    assert (await _fresh(db, confirmed_session)).status == SessionStatus.in_progress
+
+
+async def test_discords_record_start_is_refused_before_the_window(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """The bot shows ``detail`` to the GM as it is."""
+    await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=45)
+
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{confirmed_session.id}/recording-started",
+        json={"guild_id": "guild-731"},
+    )
+
+    assert resp.status_code == 409
+    assert "Recording opens at " in resp.json()["detail"]
+    assert resp.json()["opens_at"] is not None
+    fresh = await _fresh(db, confirmed_session)
+    assert fresh.status == SessionStatus.confirmed
+    assert fresh.started_at is None
+
+
+# ── D123: the setting ────────────────────────────────────────────────────────
+
+
+async def test_the_window_defaults_to_thirty_minutes(
+    gm_client: AsyncClient, campaign: Campaign
+):
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
+
+    assert resp.status_code == 200
+    assert resp.json()["recording_start_window_minutes"] == 30
+
+
+async def test_a_gm_sets_the_window(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign
+):
+    for minutes in (0, 45, 1440):
+        resp = await gm_client.patch(
+            f"/api/campaigns/{campaign.id}",
+            json={"recording_start_window_minutes": minutes},
+        )
+        assert resp.status_code == 200, minutes
+        assert resp.json()["recording_start_window_minutes"] == minutes
+
+
+async def test_the_window_is_refused_outside_nought_to_a_day(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign
+):
+    for bad in (-1, 1441, None, "soon"):
+        resp = await gm_client.patch(
+            f"/api/campaigns/{campaign.id}",
+            json={"recording_start_window_minutes": bad},
+        )
+        assert resp.status_code == 422, bad
+    await db.refresh(campaign)
+    assert campaign.recording_start_window_minutes == 30
+
+
+async def test_a_player_cannot_set_the_window(
+    player_client: AsyncClient, campaign_with_player: Campaign
+):
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}",
+        json={"recording_start_window_minutes": 5},
+    )
+
+    assert resp.status_code == 403
+
+
+async def test_the_database_holds_the_window_to_nought_to_a_day(
+    db: AsyncSession, campaign: Campaign
+):
+    """The CHECK, for any writer that is not the API."""
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            await db.execute(
+                text(
+                    "UPDATE campaigns SET recording_start_window_minutes = 1441 "
+                    "WHERE id = :id"
+                ),
+                {"id": campaign.id},
+            )
+
+
 # ── Discord's /record start, through the backend (D10, D116) ─────────────────
 
 
@@ -440,6 +728,7 @@ async def test_discords_record_start_makes_a_confirmed_session_live(
     confirmed_session: Session,
 ):
     await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
     before = datetime.now(timezone.utc)
 
     resp = await bot_client.post(
@@ -489,7 +778,9 @@ async def test_discords_record_start_is_refused_for_a_proposed_session(
 
     assert resp.status_code == 409
     assert resp.json() == {
-        "detail": "Recording is only for a session that is confirmed or being played."
+        "detail": "Recording is only for a session that is confirmed or being played.",
+        "starts_at": None,
+        "opens_at": None,
     }
     assert (await _fresh(db, vote_session)).status == SessionStatus.proposed
 

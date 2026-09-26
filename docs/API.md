@@ -891,7 +891,8 @@ nothing else does:
 > `narrative_style`, `transcription_language`, `players_can_add_loot`,
 > `highlights_max_quotes`, `highlights_in_discord`, `attendance_autofill`,
 > `audio_retention_mode`, `audio_retention_days`,
-> `transcript_retention_mode`, `transcript_retention_months`
+> `transcript_retention_mode`, `transcript_retention_months`,
+> `recording_start_window_minutes`
 
 Not copied, deliberately: the name, description and game system (the form asks
 for those); every piece of content — sessions, wiki, arcs, threads, NPCs, loot,
@@ -980,8 +981,19 @@ Updates campaign fields. Requires GM role. Only supplied fields are changed (par
 
 **Request body:** Same settings as `POST /api/campaigns`, all optional, plus:
 ```json
-{ "quorum_min_players": "integer >= 1 | null" }
+{
+  "quorum_min_players": "integer >= 1 | null",
+  "recording_start_window_minutes": "integer 0–1440"
+}
 ```
+
+`recording_start_window_minutes` (D123, #731) is how many minutes before a
+session's confirmed start a recording may begin — see
+[`POST /api/sessions/{session_id}/record/start`](#post-apisessionssession_idrecordstart).
+Default `30`; `0` means not before the start; at most a day. Outside 0–1440, or
+`null`, is a `422`. It comes back on `CampaignResponse` as
+`recording_start_window_minutes` (always an integer), and copies with
+`{"from_campaign_id": …}`.
 
 `template` and `one_shot` are creation-time choices and are not accepted here —
 a campaign is started from something once. `default_scheduling_mode` is not
@@ -3830,10 +3842,12 @@ Tells the bot to start recording for this session. The bot joins the most-popula
 
 At least one person must be in a voice channel when this is called.
 
-Only a **confirmed** or **in-progress** session can be recorded (D10). A
-successful start makes a confirmed session **in progress**, stamped
-`started_at` now (D116); an in-progress session keeps its start. A start the
-bot refuses changes nothing.
+Only a **confirmed** or **in-progress** session can be recorded (D10), and a
+confirmed one only from the campaign's `recording_start_window_minutes`
+(default 30) before its confirmed time (D123): from exactly that minute on, it
+may. An in-progress session can always record. A successful start makes a
+confirmed session **in progress**, stamped `started_at` now (D116); an
+in-progress session keeps its start. A start the bot refuses changes nothing.
 
 **Request body:** _(empty)_
 
@@ -3846,8 +3860,24 @@ bot refuses changes nothing.
 }
 ```
 
+**The refusal (`409`, checked first; the bot is not asked):**
+```json
+{
+  "detail": "Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT.",
+  "starts_at": "2026-10-02T00:00:00+00:00",
+  "opens_at": "2026-10-01T23:30:00+00:00"
+}
+```
+`detail` says the times in the campaign's timezone (UTC when it has none), with
+the zone's abbreviation, and the day as well when it is not today there ("7:00
+PM CDT on Thu 1 Oct"). `starts_at` and `opens_at` are the same moments in ISO,
+for a page that wants to count down or say them in the reader's own zone; both
+are `null` for the other refusals:
+- not confirmed or in progress — `"Recording is only for a session that is confirmed or being played."`
+- confirmed with no time — `"Session 14 has no start time yet, so recording has not opened. Set its time first."`
+
 **Error responses:**
-- `409` — The session is not confirmed or in progress: `"Recording is only for a session that is confirmed or being played."` (checked first; the bot is not asked)
+- `409` — Refused as above
 - `400` — Campaign has no Discord guild configured
 - `409` — A recording is already in progress, or no one is in a voice channel
 - `503` — Bot URL not configured or bot unreachable
@@ -4849,8 +4879,10 @@ Despite the endpoint's name this is the Discord **RSVP** path, so it writes both
 Discord's `/record start` is about to capture this session (#731). Called
 before the bot joins the voice channel. The same rules as the web page's
 `POST /api/sessions/{session_id}/record/start`: only a confirmed or in-progress
-session can be recorded (D10), and a confirmed one becomes `in_progress`,
-stamped `started_at` (D116); an in-progress one keeps its start. Additive — an
+session can be recorded (D10), a confirmed one only from the campaign's
+recording window before its start (D123), and a confirmed one becomes
+`in_progress`, stamped `started_at` (D116); an in-progress one keeps its start.
+Additive — an
 older backend answers FastAPI's bare `404 {"detail": "Not Found"}`, which the
 bot reads as "record as before".
 
@@ -4863,7 +4895,7 @@ bot reads as "record as before".
 
 **Error responses:**
 - `404` — `"Session not found"`: no such session, or its campaign is not bound to `guild_id`
-- `409` — `"Recording is only for a session that is confirmed or being played."`
+- `409` — the same body as the web path's refusal (`detail`, `starts_at`, `opens_at`), for example `"Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."`; the bot shows `detail` to the GM as it is
 
 ---
 
