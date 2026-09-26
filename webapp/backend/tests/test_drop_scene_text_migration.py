@@ -38,14 +38,14 @@ def test_this_migration_is_still_in_the_chain():
 
     It moved here from ``test_safety_migration`` when this landed on top of
     ``7e5afe7a1b2c`` (lane 5 PR 4b, re-chained at merge: it was written on top
-    of ``d4e6f8a0b2c3``), and on to ``test_discord_webhook_fallback_removal_migration``
-    when ``c4e6a8b0d2f1`` (lane 9 B1, D67) landed on top of this.
+    of ``d4e6f8a0b2c3``), and on to ``test_backup_archive_paths_migration``
+    when ``a2c4e6f8b0d1`` (#795) landed on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_revision("c4e6a8b0d2f1").down_revision == "e5f7a9b1c3d4"
+    assert scripts.get_revision("a2c4e6f8b0d1").down_revision == "e5f7a9b1c3d4"
     assert scripts.get_revision("e5f7a9b1c3d4").down_revision == "7e5afe7a1b2c"
 
 

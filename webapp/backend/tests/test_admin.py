@@ -577,6 +577,193 @@ async def test_admin_get_backup_config_default(admin_client: AsyncClient):
     assert resp.json()["backup_root"] == "/app/backups"
 
 
+async def test_admin_get_backup_config_default_reports_no_credentials(
+    admin_client: AsyncClient,
+):
+    resp = await admin_client.get("/api/admin/backup/config")
+    assert resp.status_code == 200
+    assert resp.json()["remote"] == ""
+    assert resp.json()["credentials_set"] is False
+
+
+# ── #795 (1): the remote's credentials are write-only ──────────────────────────
+
+
+async def test_admin_get_backup_config_redacts_inline_credentials(
+    admin_client: AsyncClient,
+):
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=LEAKYVALUE:bucket/path",
+        },
+    )
+
+    resp = await admin_client.get("/api/admin/backup/config")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "LEAKYVALUE" not in resp.text
+    assert data["remote"] == ":s3,<redacted>:bucket/path"
+    assert data["credentials_set"] is True
+
+
+async def test_admin_get_backup_config_with_no_credentials_reports_so(
+    admin_client: AsyncClient,
+):
+    """A named remote with no inline parameters carries nothing to redact."""
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": "s3-backups:my-bucket/questboard",
+        },
+    )
+
+    resp = await admin_client.get("/api/admin/backup/config")
+    data = resp.json()
+    assert data["remote"] == "s3-backups:my-bucket/questboard"
+    assert data["credentials_set"] is False
+
+
+async def test_admin_save_without_touching_the_redacted_remote_keeps_it(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The form round-trip: a save that never touched the field must not
+    clobber the stored credentials with their own redacted shadow."""
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=LEAKYVALUE:bucket/path",
+        },
+    )
+    redacted = (await admin_client.get("/api/admin/backup/config")).json()["remote"]
+    assert redacted == ":s3,<redacted>:bucket/path"
+
+    # The client sends back exactly what it was shown, having changed nothing
+    # else about the remote field.
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 5,
+            "remote": redacted,
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["remote"] == redacted
+    assert resp.json()["credentials_set"] is True
+
+    # The real value survived underneath — proven via the settings service,
+    # since the API itself never gives it back.
+    from app.services.settings_service import get_backup_config
+
+    stored = await get_backup_config(db)
+    assert stored.remote == ":s3,secret_access_key=LEAKYVALUE:bucket/path"
+    assert stored.retention_count == 5
+
+
+async def test_admin_clearing_the_remote_field_removes_it(admin_client: AsyncClient):
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=LEAKYVALUE:bucket/path",
+        },
+    )
+
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": "",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["remote"] == ""
+    assert resp.json()["credentials_set"] is False
+
+
+async def test_admin_typing_a_new_remote_replaces_the_old_one(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=OLDVALUE:bucket/path",
+        },
+    )
+
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=NEWVALUE:other-bucket",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["remote"] == ":s3,<redacted>:other-bucket"
+
+    from app.services.settings_service import get_backup_config
+
+    stored = await get_backup_config(db)
+    assert stored.remote == ":s3,secret_access_key=NEWVALUE:other-bucket"
+
+
+async def test_admin_backup_config_audit_never_carries_the_remote_s_value(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from sqlalchemy import select
+
+    from app.models.audit_log import AuditLog
+
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=LEAKYVALUE:bucket/path",
+        },
+    )
+    assert resp.status_code == 200
+
+    rows = (
+        (
+            await db.execute(
+                select(AuditLog).where(
+                    AuditLog.event == "admin.settings.backup.updated"
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    context = rows[0].context
+    assert "LEAKYVALUE" not in str(context)
+    assert "remote" not in context  # never even the redacted shape (#795)
+    assert context["remote_changed"] is True
+    assert context["remote_cleared"] is False
+
+
 async def test_admin_set_backup_config_normalizes_relative_path(
     admin_client: AsyncClient,
 ):
@@ -625,6 +812,7 @@ async def _make_backup_log(
     *,
     destination: str | None,
     remote_destination: str | None = None,
+    audio_archive_path: str | None = None,
     status=None,
     size_bytes: int = 123,
 ):
@@ -634,6 +822,7 @@ async def _make_backup_log(
         status=status or BackupStatus.success,
         destination=destination,
         remote_destination=remote_destination,
+        audio_archive_path=audio_archive_path,
         size_bytes=size_bytes,
     )
     db.add(log)
@@ -773,6 +962,26 @@ async def test_admin_backup_logs_carry_both_the_local_path_and_the_remote(
     assert (None, "s3-backups:my-bucket/questboard") in pairs
 
 
+async def test_admin_backup_logs_carry_the_audio_archive_s_path(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await _make_backup_log(
+        db,
+        destination="/app/backups/questboard_20260923T030000Z.dump",
+        audio_archive_path="/app/backups/questboard_audio_20260923T030000Z.tar.gz",
+    )
+    await _make_backup_log(db, destination="/app/backups/no-audio.dump")
+
+    resp = await admin_client.get("/api/admin/backup/logs")
+    assert resp.status_code == 200
+    paths = {r["destination"]: r["audio_archive_path"] for r in resp.json()}
+    assert (
+        paths["/app/backups/questboard_20260923T030000Z.dump"]
+        == "/app/backups/questboard_audio_20260923T030000Z.tar.gz"
+    )
+    assert paths["/app/backups/no-audio.dump"] is None
+
+
 async def test_admin_backup_verify_pg_restore_not_installed(
     admin_client: AsyncClient, db: AsyncSession
 ):
@@ -901,6 +1110,197 @@ async def test_admin_backup_verify_success(admin_client: AsyncClient, db: AsyncS
     assert mock_run.call_args.kwargs.get("timeout")
 
     assert resp2.json()["verified"] is True
+
+
+# ── #795 (3): the audio archive is read back beside the dump ──────────────────
+
+
+def _write_tar(path, *, member="session-1/1.wav", content=b"wav"):
+    import io
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as tar:
+        info = tarfile.TarInfo(member)
+        info.size = len(content)
+        tar.addfile(info, io.BytesIO(content))
+
+
+def _ok_pg_restore_result():
+    class Result:
+        returncode = 0
+        stdout = b";\n111; 1259 24576 TABLE public campaigns postgres\n"
+        stderr = b""
+
+    return Result()
+
+
+async def test_admin_backup_verify_reads_back_the_recorded_audio_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A restore helper should not have to derive this name (#795)."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"a-perfectly-good-archive")
+    audio_path = real_dir / "good_audio.tar.gz"
+    _write_tar(audio_path)
+
+    await _make_backup_log(
+        db, destination=str(dump_path), audio_archive_path=str(audio_path)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["audio_archive_path"] == str(audio_path)
+    assert data["audio_archive_size_bytes"] == audio_path.stat().st_size
+    assert data["audio_archive_files"] == 1
+    assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_reports_a_missing_recorded_audio_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The row says there should be one — a real gap, not "never made"."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-missing"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    missing_audio = real_dir / "gone_audio.tar.gz"
+
+    await _make_backup_log(
+        db, destination=str(dump_path), audio_archive_path=str(missing_audio)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is True  # the dump itself is fine
+    assert data["audio_archive_path"] is None
+    assert "not found" in data["audio_archive_detail"]
+
+
+async def test_admin_backup_verify_derives_the_audio_archive_for_an_old_row(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A row from before this column existed falls back to the derived name."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-derived"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "questboard_20260101T030000Z.dump"
+    dump_path.write_bytes(b"dump")
+    audio_path = real_dir / "questboard_audio_20260101T030000Z.tar.gz"
+    _write_tar(audio_path)
+
+    await _make_backup_log(db, destination=str(dump_path), audio_archive_path=None)
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["audio_archive_path"] == str(audio_path)
+    assert data["audio_archive_files"] == 1
+    assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_is_silent_when_no_audio_archive_was_ever_made(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The common case: `include_audio` defaults to off (#414). No archive
+    was ever made, so there is nothing to report — not an error."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-none"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "questboard_20260102T030000Z.dump"
+    dump_path.write_bytes(b"dump")
+
+    await _make_backup_log(db, destination=str(dump_path))
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["audio_archive_path"] is None
+    assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_reports_a_corrupt_audio_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-corrupt"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    audio_path = real_dir / "bad_audio.tar.gz"
+    audio_path.write_bytes(b"not a tar file")
+
+    await _make_backup_log(
+        db, destination=str(dump_path), audio_archive_path=str(audio_path)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["audio_archive_path"] is None
+    assert data["audio_archive_size_bytes"] == len(b"not a tar file")
+    assert "could not be read as a tar file" in data["audio_archive_detail"]
+
+
+async def test_admin_backup_verify_refuses_a_recorded_audio_path_outside_the_backup_root(
+    admin_client: AsyncClient, db: AsyncSession, tmp_path
+):
+    """The same containment guard the dump's own path gets — this value is
+    opened as a file too."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-outside"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    outside = tmp_path / "outside_audio.tar.gz"
+    outside.write_bytes(b"tar")
+
+    await _make_backup_log(
+        db, destination=str(dump_path), audio_archive_path=str(outside)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["audio_archive_path"] is None
+    assert "not found" in data["audio_archive_detail"]
 
 
 async def test_admin_backup_verify_unknown_log_id(admin_client: AsyncClient):

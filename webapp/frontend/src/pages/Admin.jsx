@@ -1685,9 +1685,16 @@ function BackupSection() {
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
                 Backups are written to the same host they protect, so a lost host
                 takes the database and every backup of it together. Set a remote
-                and each backup is copied off-host too. Credentials belong in
-                rclone&rsquo;s own config, not here.
+                and each backup is copied off-host too. If it carries credentials,
+                they are write-only: this field only ever shows them redacted, and
+                leaving it as shown keeps them unchanged.
               </p>
+              {form.credentials_set && (
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+                  Credentials are set on this remote. Leave the field as shown to
+                  keep them, or clear it to remove the remote entirely.
+                </p>
+              )}
               {form.remote && form.rclone_available === false && (
                 <p className="mt-1 text-xs text-amber-600 dark:text-amber-500">
                   rclone is not installed in this image, so backups will fail

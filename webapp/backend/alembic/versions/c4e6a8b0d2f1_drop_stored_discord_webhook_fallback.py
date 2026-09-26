@@ -1,7 +1,7 @@
 """Drop the stored instance-wide Discord webhook fallback (D67, lane 9 B1)
 
 Revision ID: c4e6a8b0d2f1
-Revises: e5f7a9b1c3d4
+Revises: a2c4e6f8b0d1
 Create Date: 2026-09-26 00:00:00.000000
 
 Data-only. The owner decided D67: instance-wide Discord never posts. A
@@ -22,7 +22,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision: str = "c4e6a8b0d2f1"
-down_revision: str | None = "e5f7a9b1c3d4"
+down_revision: str | None = "a2c4e6f8b0d1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

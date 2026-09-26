@@ -5759,6 +5759,10 @@ async def _run_backup_async(*, force: bool = False) -> None:
                 if audio_size:
                     artefacts.append(audio_archive)
                     size += audio_size
+                    # So a restore helper or the instance health check can find
+                    # it without deriving the name from the dump's timestamp
+                    # (#795, IS-396).
+                    log.audio_archive_path = str(audio_archive)
 
             # Enforce retention: keep only the N most recent backups. Applied
             # before shipping so a run that prunes then fails to ship still
