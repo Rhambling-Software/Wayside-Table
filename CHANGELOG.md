@@ -1502,6 +1502,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[bot][webapp] A recording is never started without being announced** (#839). The
+  announcement is the one thing the group's standing consent asks for, and a recording
+  started from the web page could run without one: a campaign with no Discord channel
+  sent the bot channel `"0"`, which it could not find and so recorded silently, and an
+  announcement that failed to post (no Send Messages, a deleted channel) came *after*
+  capture had started, so the bot kept recording while the page said it had failed. The
+  bot now announces first and records only once somebody has been told — in the
+  campaign's channel (or, for `/record start`, the channel the command was run in), else
+  in the voice channel's own chat, where the people being recorded are. If it can post in
+  neither it leaves the voice channel, captures nothing, and says why: on the web page as
+  a 409 in the recording panel, and to the GM privately in Discord. The backend no longer
+  sends a channel the campaign doesn't have; `/record/start`'s answer gains
+  `announced_in` (`"channel"` or `"voice_chat"`). Additive, so no contract bump: a bot
+  from before this still reads a start with a channel as before, and refuses one without
+  (which the page words plainly), and this bot treats an older backend's `"0"` as no
+  channel. The "Recording uploaded" post and `/record stop`'s reply no longer promise
+  the summary in the channel: under D96 the GMs find it in Quest Board, and Discord
+  hears only once one of them approves it.
 - **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
   pinned card off a later session's shelf deleted it, and the next read of the shelf —
   the page polls every 20 seconds — found the pin with no card and made the card again;
