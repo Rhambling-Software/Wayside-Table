@@ -361,7 +361,7 @@ async def test_a_loaded_pack_is_searchable_as_a_rule(
 async def test_a_rule_with_a_level_shows_it_in_the_line(
     db: AsyncSession, gm_client: AsyncClient, dnd5e_campaign: Campaign
 ):
-    """The owner's "add the level everywhere" (#852): a Find hit reads the
+    """The owner's "add the level everywhere" (lane 5, #731): a Find hit reads the
     same word as the card it opens into — "creature 2", not "creature"."""
     pack = await make_pack(db, key="emberhollow-bestiary")
     await make_entry(

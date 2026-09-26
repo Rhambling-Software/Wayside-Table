@@ -141,7 +141,7 @@ def _join(*parts: str | None) -> str:
 
 def _rule_kind_text(kind: str | None, level: float | None) -> str | None:
     """A rule's kind, with its level when it has one — "creature 2", not
-    "creature" (the owner's "add the level everywhere", #852).
+    "creature" (the owner's "add the level everywhere", lane 5, #731).
 
     Matches what the shelf card itself says (``cardKinds.js``'s ``kindOf``),
     so a Find hit reads the same word as the card it opens into. 0 and −1 are
