@@ -1579,6 +1579,7 @@ function BackupSection() {
         retention_count: parseInt(form.retention_count, 10) || 5,
         remote: form.remote ?? "",
         include_audio: !!form.include_audio,
+        include_media: !!form.include_media,
       });
       setConfig(updated);
       setSuccess("Backup settings saved.");
@@ -1719,6 +1720,24 @@ function BackupSection() {
                   transcription failed has its audio as the only record it
                   happened. Off by default because audio is much larger than a
                   dump &mdash; check your disk before enabling.
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!form.include_media}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, include_media: e.target.checked }))
+                }
+                className="mt-0.5 rounded border-gray-300 dark:border-gray-700"
+              />
+              <span>
+                Include uploaded media
+                <span className="block text-xs text-gray-500 dark:text-gray-500">
+                  Scene images and other uploaded files are not in the database
+                  dump. On by default.
                 </span>
               </span>
             </label>

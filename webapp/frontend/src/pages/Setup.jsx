@@ -93,7 +93,7 @@ import {
 import {
   fetchBotSettings,
   fetchSecretsHealth,
-  pingBot,
+  getBotIdentity,
   regenerateBotApiKey,
   saveBotSettings,
   testLlm,
@@ -767,13 +767,13 @@ function DiscordStep({ foot, registerSave }) {
   const [edits, setEdits] = useState({});
   const edit = (patch) => setEdits((e) => ({ ...e, ...patch }));
   const form = useMemo(
-    () => s && { bot_token: "", bot_url: s.bot_url ?? "", ...edits },
+    () => s && { bot_url: s.bot_url ?? "", ...edits },
     [s, edits],
   );
 
   const save = useCallback(async () => {
     if (!form) return;
-    await saveBotSettings({ bot_token: form.bot_token, bot_url: form.bot_url });
+    await saveBotSettings({ bot_url: form.bot_url });
   }, [form]);
 
   useEffect(() => registerSave(save), [registerSave, save]);
@@ -785,11 +785,14 @@ function DiscordStep({ foot, registerSave }) {
     return true;
   });
 
-  const ping = useAsync(async () => {
+  /* D139: there is no token field here any more — the bot signs in with its
+     own environment, and this step settles once the server can prove it,
+     not once an address was typed. */
+  const check = useAsync(async () => {
     await save();
-    return pingBot();
+    return getBotIdentity();
   });
-  const answer = ping.status === "done" ? ping.result : null;
+  const answer = check.status === "done" ? check.result : null;
   const hasKey = Boolean(s?.api_key_configured) || Boolean(madeKey);
 
   return (
@@ -803,20 +806,7 @@ function DiscordStep({ foot, registerSave }) {
       {settings.failed && <Failed title="The bot settings would not load" run={settings} />}
 
       {form && (
-        <Form onSubmit={() => ping.run()}>
-          <Field
-            label="The bot’s Discord token"
-            type="password"
-            autoComplete="off"
-            value={form.bot_token}
-            placeholder="From the Discord developer portal"
-            hint={
-              s?.bot_token_configured
-                ? "A token is already set. Leave this blank to keep it."
-                : undefined
-            }
-            onChange={(e) => edit({ bot_token: e.target.value })}
-          />
+        <Form onSubmit={() => check.run()}>
           <Field
             label="Where the bot runs"
             value={form.bot_url}
@@ -860,23 +850,30 @@ function DiscordStep({ foot, registerSave }) {
           {make.failed && <Failed title="The key was not made" run={make} />}
 
           <div className="row-wrap">
-            <Button type="submit" busy={ping.busy}>
-              Check the bot answers
+            <Button type="submit" busy={check.busy}>
+              Check the bot is signed in
             </Button>
-            {ping.busy && (
-              <Busy since={ping.since} usually="five seconds at most">
+            {check.busy && (
+              <Busy since={check.since} usually="five seconds at most">
                 Asking the bot…
               </Busy>
             )}
             {answer && (
-              <Said ok={Boolean(answer.reachable)}>
-                {answer.reachable
-                  ? `The bot answered${answer.latency_ms != null ? ` in ${answer.latency_ms} ms` : ""}.`
-                  : `The bot did not answer: ${answer.error ?? "no reason given"}.`}
+              <Said ok={Boolean(answer.key_ok && answer.discord === "ready")}>
+                {answer.key_ok && answer.discord === "ready"
+                  ? `Signed in as ${answer.user}${
+                      answer.guild_count != null
+                        ? `, in ${answer.guild_count} server${answer.guild_count === 1 ? "" : "s"}`
+                        : ""
+                    }.`
+                  : (answer.detail ??
+                    (answer.discord === "disabled"
+                      ? "The bot answered, but it is not signed in to Discord."
+                      : "The bot did not answer."))}
               </Said>
             )}
           </div>
-          {ping.failed && <Failed title="The check would not run" run={ping} />}
+          {check.failed && <Failed title="The check would not run" run={check} />}
         </Form>
       )}
 
