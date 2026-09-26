@@ -16,7 +16,7 @@
  * `cards`, is what draws here — the same object the board already has.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banner, Busy, Button, Chip, Icon } from "../../ui/index.js";
 import { fetchLoreEntry } from "../../api/campaigns.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
@@ -72,6 +72,14 @@ export function Preview({
   onClose,
 }) {
   const { kind, id } = target;
+  // Opened from Find, which is a dialog: focus comes here, so where the aside
+  // sits under the board (1100px and narrower) the preview scrolls into view
+  // rather than opening out of sight, and a screen reader hears what opened.
+  // Each new entry takes it again.
+  const ref = useRef(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, [kind, id]);
   const already = useMemo(
     () =>
       cards.find((c) => (kind === "wiki" ? c.lore_entry_id === id : c.reference_entry_id === id)) ?? null,
@@ -133,7 +141,7 @@ export function Preview({
   const label = kind === "wiki" ? "From the wiki" : "From the rules";
 
   return (
-    <section className="peek" aria-label={label}>
+    <section ref={ref} className="peek" aria-label={label} tabIndex={-1}>
       <div className="peek__head">
         <span className="label">{label}</span>
         <span className="grow" />

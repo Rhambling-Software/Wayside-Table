@@ -290,8 +290,11 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
 
   /* ── Keys ─────────────────────────────────────────────────────────────── */
 
-  // Ctrl K is not a single key, and works anywhere (D117).
+  // Ctrl K is not a single key, and works anywhere (D117) — on the desktop
+  // face: the phone has no Find (D34), so it is not listened for there, and a
+  // Find cannot sit waiting to appear when the window is widened.
   useEffect(() => {
+    if (phone) return undefined;
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
@@ -300,7 +303,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [phone]);
 
   // The single keys, heard only on the stage and the board (2.1.4).
   const onPlayKey = (e) => {

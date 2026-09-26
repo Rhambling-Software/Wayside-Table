@@ -788,6 +788,9 @@ describe("Add a card", () => {
     await userEvent.click(await screen.findByRole("option", { name: /The grey heron/ }));
     const aside = screen.getByRole("complementary", { name: "Beside the table" });
     const add = await within(aside).findByRole("button", { name: /Add to the shelf/ });
+    // Focus follows it out of Find, so where the aside is under the board it
+    // scrolls into view rather than opening out of sight.
+    await waitFor(() => expect(within(aside).getByRole("region", { name: "From the wiki" })).toHaveFocus());
     // The drawing's order: the preview first, the quick note after it.
     const note = within(aside).getByRole("region", { name: "Quick note" });
     expect(add.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1199,6 +1202,16 @@ describe("on a phone", () => {
     expect(within(list).getAllByRole("button")).toHaveLength(3);
     expect(screen.getByText("Nothing on stage. Tap a card to put it there.")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /End of session/ }).length).toBeGreaterThan(0);
+  });
+
+  it("has no Find, quick note or scenes (D34), and Ctrl K opens nothing", async () => {
+    renderBoard();
+    await screen.findByRole("list");
+    expect(screen.queryByRole("region", { name: "Quick note" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Scenes/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Beside the table" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("combobox", { name: "Find" })).not.toBeInTheDocument();
   });
 
   it("puts a tapped card on stage, and steps with ‹ and ›", async () => {

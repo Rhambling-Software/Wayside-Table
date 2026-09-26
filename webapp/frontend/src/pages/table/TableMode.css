@@ -955,6 +955,11 @@
   border: 1px solid var(--table-rule);
   border-radius: var(--r-2);
 }
+/* Focus lands on the panel when it opens (so it scrolls into view); the
+   panel is not a control, so it draws no ring for it. */
+.tm .peek:focus {
+  outline: none;
+}
 .tm .peek__head {
   display: flex;
   align-items: center;
