@@ -301,6 +301,106 @@ async def test_a_bot_that_does_not_answer_leaves_the_session_as_it_was(
     assert (await _fresh(db, confirmed_session)).status == SessionStatus.confirmed
 
 
+# ── The announcement (#839) ──────────────────────────────────────────────────
+# The group's consent has one condition: the channel is told when recording
+# begins. The bot announces before it records and refuses when it cannot; the
+# backend must not pretend a campaign without a channel has one called "0".
+
+
+async def test_a_campaign_without_a_channel_sends_no_channel(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    await _bot_ready(db, campaign)
+    campaign.notification_channel_id = None
+    await db.flush()
+    await _due_in(db, confirmed_session, minutes=10)
+    bot = _bot_answers(
+        200, {"started": True, "voice_channel": "Tavern", "announced_in": "voice_chat"}
+    )
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/record/start"
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["announced_in"] == "voice_chat"
+    sent = bot.post.await_args.kwargs["json"]
+    assert "channel_id" not in sent
+    assert "0" not in sent.values()
+
+
+async def test_a_campaigns_channel_is_sent_as_it_is(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
+    bot = _bot_answers(200, {"started": True, "voice_channel": "Tavern"})
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        await gm_client.post(f"/api/sessions/{confirmed_session.id}/record/start")
+
+    assert bot.post.await_args.kwargs["json"]["channel_id"] == "channel-731"
+
+
+async def test_a_start_nobody_could_be_told_about_is_a_409_in_the_bots_words(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
+    refusal = (
+        "I couldn't announce the recording, so I haven't started it. Let me "
+        "post in #the-accord or in The Lantern Room's chat, then try again."
+    )
+    bot = _bot_answers(409, {"detail": refusal})
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/record/start"
+        )
+
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": refusal}
+    fresh = await _fresh(db, confirmed_session)
+    assert fresh.status == SessionStatus.confirmed
+    assert fresh.started_at is None
+
+
+async def test_an_older_bot_asked_without_a_channel_refuses_in_plain_words(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """A bot from before #839 cannot read a missing channel and answers 400.
+    Refusing is right (it used to record unannounced); its words are not."""
+    await _bot_ready(db, campaign)
+    campaign.notification_channel_id = None
+    await db.flush()
+    await _due_in(db, confirmed_session, minutes=10)
+    bot = _bot_answers(400, {"detail": "Invalid session_id, guild_id, or channel_id"})
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/record/start"
+        )
+
+    assert resp.status_code == 409
+    detail = resp.json()["detail"]
+    assert "Invalid" not in detail
+    assert "Discord channel" in detail
+    assert (await _fresh(db, confirmed_session)).status == SessionStatus.confirmed
+
+
 async def test_the_session_says_when_it_started(
     gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
 ):

@@ -345,14 +345,19 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
         session_id_str = body.get("session_id", "")
         guild_id_str = body.get("guild_id", "")
-        channel_id_str = body.get("channel_id", "")
+        # The campaign's channel, for the announcement. A backend since #839
+        # leaves it out when the campaign has none, and an older one sends
+        # "0": both mean no channel, and start_from_api announces in the voice
+        # channel's chat instead.
+        channel_id_raw = body.get("channel_id")
 
         try:
             session_id = uuid.UUID(session_id_str)
             guild_id = int(guild_id_str)
-            channel_id = int(channel_id_str)
+            channel_id = int(channel_id_raw) if channel_id_raw not in (None, "") else None
         except (ValueError, TypeError):
             return web.json_response({"detail": "Invalid session_id, guild_id, or channel_id"}, status=400)
+        channel_id = channel_id or None
 
         recording_cog = bot.get_cog("Recording")
         if recording_cog is None:
