@@ -115,11 +115,32 @@ _EXCHANGES: tuple[tuple[tuple[str, str], ...], ...] = (
     (("GM", "{a}, you've been quiet. Anything?"), ("A", "Just listening. For now.")),
 )
 
+#: Words in the templates that belong to the story, and the session they
+#: enter it. Filler naming Pike before Session 7 would be a small lie about
+#: the campaign, so an exchange is only used once all its names have arrived.
+_INTRODUCED = {
+    "Odile": 2,
+    "surveyor": 2,
+    "Pike": 7,
+    "dog": 7,
+    "Tamsin": 12,
+    "ferryman": 12,
+    "crate": 12,
+    "ledger": 13,
+    "drowning": 13,
+}
+
+
+def _allowed(exchange, number: int) -> bool:
+    text = " ".join(line for _, line in exchange)
+    return all(number >= since for word, since in _INTRODUCED.items() if word in text)
+
+
 _OPENING = (
     ("GM", "Okay, is everyone here?"),
     ("A", "Here."),
     ("B", "Here, sorry, just getting a drink."),
-    ("GM", "Right. Let's pick up where we left off."),
+    ("GM", "Right. Let's get started."),
 )
 
 _BREAK_START = (
@@ -218,12 +239,15 @@ def expand(
             previous = segment
         t += rng.uniform(2.0, 9.0)
 
+    usable_exchanges = [e for e in _EXCHANGES if _allowed(e, script.number)]
+
     def fill_until(end: float, scene: str) -> None:
-        order = list(range(len(_EXCHANGES)))
+        nonlocal t
+        order = list(range(len(usable_exchanges)))
         rng.shuffle(order)
         index = 0
         while t < end - 6:
-            say(_EXCHANGES[order[index % len(order)]], scene)
+            say(usable_exchanges[order[index % len(order)]], scene)
             index += 1
             # Real tables have silences: long descriptions, thinking, a GM
             # reading. Leave some air between exchanges.

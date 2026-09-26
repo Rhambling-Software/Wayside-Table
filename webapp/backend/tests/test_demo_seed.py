@@ -190,12 +190,14 @@ def test_the_committed_content_is_valid():
     assert set(loaded.articles) <= {a.slug for a in world.WIKI}
 
 
-def test_the_bible_lists_every_article_and_session():
-    bible = (Path(__file__).resolve().parents[1] / "demo" / "BIBLE.md").read_text(encoding="utf-8")
+def test_the_bible_is_up_to_date_with_the_world():
+    from demo import bible
+
+    assert bible.current_block() == bible.generate(), (
+        "BIBLE.md's generated block is stale: run `python -m demo.bible --write`"
+    )
     for article in world.WIKI:
-        assert f"`{article.slug}`" in bible, article.slug
-    for played in world.PLAYED:
-        assert played.title in bible, played.title
+        assert f"`{article.slug}`" in bible.current_block(), article.slug
 
 
 def test_the_sample_packs_read_as_the_readme_says():
