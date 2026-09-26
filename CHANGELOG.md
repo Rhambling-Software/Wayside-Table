@@ -12,6 +12,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Discussions: questions, discussions and rumours, and one rule for who can
+  see anything** (lane 7, #733, #654, #593). Server only; the pages follow.
+  - **`app/services/audience_service.py`** is the one audience definition: everyone,
+    the party (members with an active character), one player, chosen players and
+    characters (whoever plays them now), or GMs only — every GM always included,
+    worked out when read. It answers for one reader, for everyone, and as a SQL
+    predicate, and a test holds the three equal. Lanes 8 and 11 reuse it.
+  - **Threads** can be about a session that isn't cancelled, a wiki article, or (a
+    rumour) a quest. A player's new thread defaults to "just you and the GMs". A GM's
+    reply can be a note for fewer people, refused when it would reach outside its
+    thread; a reader sees a post only inside both audiences. Questions take an answer
+    (the asker or a GM), rumours a verdict (a GM). Own and GM edits are marked; only
+    GMs hide, delete, lock, delete a thread (with undo) or narrow who can see one.
+    Follows, read markers, the board's unread counts and the Talk tabs' counts.
+  - **A thread or post you can't see is a 404**, never a 403. A crawl test walks
+    every read endpoint as every kind of reader and finds nothing leaked.
+  - **Never AI context**: a test pins which modules may read the tables.
+  - Migration `7d15c0a1b2e3` adds `discussion_threads`, `discussion_posts`,
+    `discussion_audience_people`, `discussion_follows` and `discussion_reads`.
+    Notifications, Needs you, canon and export are the next PR.
 - **[webapp] Rules cards, written notes, and pronouns and stat blocks on the shelf's
   cards** (lane 5, #731). Server only; the Table mode pages that use them follow.
   - A **rule card** (`card_kind: "rule"`, IS-177) holds a content pack's record (a rule,

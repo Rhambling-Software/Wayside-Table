@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.models.lore_entry import LoreEntry, LoreType
-from tests.discussion_world import GMS, PEOPLE, api, world  # noqa: F401
+from tests.discussions.world import GMS, PEOPLE
 
 EVERYONE = set(PEOPLE) - {"kit"}
 PLAYERS = EVERYONE - set(GMS)
@@ -28,7 +28,11 @@ PLAYERS = EVERYONE - set(GMS)
 #: Which readers may see each thread, besides the GMs (always) and never Kit.
 SEES = {
     "table": PLAYERS,
-    "party": {"priya", "marcus", "tomas"},  # Ines's character isn't active; Ade has none
+    "party": {
+        "priya",
+        "marcus",
+        "tomas",
+    },  # Ines's character isn't active; Ade has none
     "mine": {"priya"},
     "chosen-player": {"tomas", "ines"},  # Tomás's thread, naming Ines
     "chosen-character": {"marcus"},  # Dana's, naming Wren Halloway (Marcus)
@@ -70,23 +74,54 @@ async def _seed(api, db):
     def aud(kind, **people):
         wire = {"kind": kind}
         refs = [{"user_id": str(w.id(u))} for u in people.get("users", ())]
-        refs += [{"character_id": str(w.characters[c].id)} for c in people.get("characters", ())]
+        refs += [
+            {"character_id": str(w.characters[c].id)}
+            for c in people.get("characters", ())
+        ]
         if refs:
             wire["people"] = refs
         return wire
 
     specs = {
         "table": ("marcus", "question", aud("table"), None),
-        "party": ("priya", "discussion", aud("party"), {"kind": "session", "id": str(w.played.id)}),
-        "mine": ("priya", "question", aud("mine"), {"kind": "wiki", "id": str(w.article.id)}),
+        "party": (
+            "priya",
+            "discussion",
+            aud("party"),
+            {"kind": "session", "id": str(w.played.id)},
+        ),
+        "mine": (
+            "priya",
+            "question",
+            aud("mine"),
+            {"kind": "wiki", "id": str(w.article.id)},
+        ),
         "chosen-player": ("tomas", "discussion", aud("chosen", users=["ines"]), None),
-        "chosen-character": ("dana", "question", aud("chosen", characters=["Wren Halloway"]), None),
-        "gm": ("joss", "discussion", aud("gm"), {"kind": "session", "id": str(w.upcoming.id)}),
+        "chosen-character": (
+            "dana",
+            "question",
+            aud("chosen", characters=["Wren Halloway"]),
+            None,
+        ),
+        "gm": (
+            "joss",
+            "discussion",
+            aud("gm"),
+            {"kind": "session", "id": str(w.upcoming.id)},
+        ),
         "deleted": ("priya", "discussion", aud("table"), None),
         "secret-quest": (
-            "dana", "rumour", aud("table"), {"kind": "quest", "id": str(w.secret_quest.id)},
+            "dana",
+            "rumour",
+            aud("table"),
+            {"kind": "quest", "id": str(w.secret_quest.id)},
         ),
-        "trashed-article": ("ade", "discussion", aud("table"), {"kind": "wiki", "id": str(chapel.id)}),
+        "trashed-article": (
+            "ade",
+            "discussion",
+            aud("table"),
+            {"kind": "wiki", "id": str(chapel.id)},
+        ),
     }
     threads = {}
     for key, (who, kind, audience, about) in specs.items():
@@ -100,7 +135,9 @@ async def _seed(api, db):
             payload["about"] = about
         threads[key] = await api.start(who, **payload)
         # A GM replies, so every thread has a reply.
-        reply = await api.reply("dana", threads[key]["id"], f"Reply {_mark(key, 'reply')}")
+        reply = await api.reply(
+            "dana", threads[key]["id"], f"Reply {_mark(key, 'reply')}"
+        )
         threads[key]["posts"].append(reply)
 
     table = threads["table"]["id"]
@@ -112,7 +149,9 @@ async def _seed(api, db):
     }
     posts = {}
     for key, (who, audience) in notes.items():
-        posts[key] = await api.reply(who, table, f"Note {_mark(key, 'body')}", audience=audience)
+        posts[key] = await api.reply(
+            who, table, f"Note {_mark(key, 'body')}", audience=audience
+        )
     hidden = await api.reply("tomas", table, f"Hidden {_mark('hidden', 'body')}")
     response = await api("dana", "POST", f"/api/discussion-posts/{hidden['id']}/hide")
     assert response.status_code == 200
@@ -121,10 +160,22 @@ async def _seed(api, db):
     # The mine question gets an answer; the rumour a verdict.
     reply = await api.reply("dana", threads["mine"]["id"], "An answer.")
     threads["mine"]["posts"].append(reply)
-    await api("priya", "POST", f"/api/discussions/{threads['mine']['id']}/answer", json={"post_id": reply["id"]})
-    await api("dana", "POST", f"/api/discussions/{threads['secret-quest']['id']}/verdict", json={"verdict": "confirmed"})
+    await api(
+        "priya",
+        "POST",
+        f"/api/discussions/{threads['mine']['id']}/answer",
+        json={"post_id": reply["id"]},
+    )
+    await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{threads['secret-quest']['id']}/verdict",
+        json={"verdict": "confirmed"},
+    )
 
-    assert (await api("dana", "DELETE", f"/api/discussions/{threads['deleted']['id']}")).status_code == 200
+    assert (
+        await api("dana", "DELETE", f"/api/discussions/{threads['deleted']['id']}")
+    ).status_code == 200
     chapel.deleted_at = datetime.now(timezone.utc)
     await db.flush()
     return threads, posts, chapel
@@ -135,7 +186,12 @@ def _forbidden_for(who, threads, posts, chapel, w) -> list[str]:
     bad: list[str] = []
     for key, thread in threads.items():
         if not _can(who, SEES[key]):
-            bad += [_mark(key, "title"), _mark(key, "body"), _mark(key, "reply"), thread["id"]]
+            bad += [
+                _mark(key, "title"),
+                _mark(key, "body"),
+                _mark(key, "reply"),
+                thread["id"],
+            ]
             bad += [p["id"] for p in thread["posts"]]
     for key, allowed in NOTE_SEES.items():
         if not _can(who, allowed & SEES["table"]):
@@ -175,7 +231,11 @@ async def test_nothing_leaks_to_anyone(api, db):
         seen_text: list[str] = []
 
         def read(response, *, expect=200):
-            assert response.status_code == expect, (who, response.request.url, response.text)
+            assert response.status_code == expect, (
+                who,
+                response.request.url,
+                response.text,
+            )
             seen_text.append(response.text)
             return response.json()
 
@@ -189,13 +249,23 @@ async def test_nothing_leaks_to_anyone(api, db):
             expected = {ids[k] for k in SEES if _can(who, SEES[k])}
             assert {t["id"] for t in board["threads"]} == expected, who
             for params in board_params:
-                read(await api(who, "GET", f"/api/campaigns/{cid}/discussions", params=params))
-            page = read(await api(who, "GET", f"/api/campaigns/{cid}/discussions", params={"limit": 1}))
+                read(
+                    await api(
+                        who, "GET", f"/api/campaigns/{cid}/discussions", params=params
+                    )
+                )
+            page = read(
+                await api(
+                    who, "GET", f"/api/campaigns/{cid}/discussions", params={"limit": 1}
+                )
+            )
             walked = [t["id"] for t in page["threads"]]
             while page["next_cursor"]:
                 page = read(
                     await api(
-                        who, "GET", f"/api/campaigns/{cid}/discussions",
+                        who,
+                        "GET",
+                        f"/api/campaigns/{cid}/discussions",
                         params={"limit": 1, "cursor": page["next_cursor"]},
                     )
                 )
@@ -203,17 +273,35 @@ async def test_nothing_leaks_to_anyone(api, db):
             assert set(walked) == expected and len(walked) == len(expected), who
 
             # ── The counts ───────────────────────────────────────────────
-            for params in ({}, {"session_id": str(w.played.id)}, {"session_id": str(w.upcoming.id)},
-                           {"lore_entry_id": str(w.article.id)}, {"lore_entry_id": str(chapel.id)}):
-                read(await api(who, "GET", f"/api/campaigns/{cid}/talk-counts", params=params))
+            for params in (
+                {},
+                {"session_id": str(w.played.id)},
+                {"session_id": str(w.upcoming.id)},
+                {"lore_entry_id": str(w.article.id)},
+                {"lore_entry_id": str(chapel.id)},
+            ):
+                read(
+                    await api(
+                        who, "GET", f"/api/campaigns/{cid}/talk-counts", params=params
+                    )
+                )
             counts = read(
-                await api(who, "GET", f"/api/campaigns/{cid}/talk-counts", params={"session_id": str(w.upcoming.id)})
+                await api(
+                    who,
+                    "GET",
+                    f"/api/campaigns/{cid}/talk-counts",
+                    params={"session_id": str(w.upcoming.id)},
+                )
             )
             # Only the GMs' thread is about the upcoming session.
             assert counts["about"]["threads"] == (1 if who in GMS else 0), who
 
             # ── Search and the bell, which must not carry discussions ────
-            read(await api(who, "GET", f"/api/campaigns/{cid}/search-all", params={"q": "ZQX"}))
+            read(
+                await api(
+                    who, "GET", f"/api/campaigns/{cid}/search-all", params={"q": "ZQX"}
+                )
+            )
             read(await api(who, "GET", "/api/me/notifications"))
 
         # ── Every thread, directly ───────────────────────────────────────
@@ -224,7 +312,9 @@ async def test_nothing_leaks_to_anyone(api, db):
                 visible_posts = {p["id"] for p in thread["posts"]}
                 if key == "table":
                     for note, allowed in NOTE_SEES.items():
-                        assert (posts[note]["id"] in visible_posts) == _can(who, allowed), (who, note)
+                        assert (posts[note]["id"] in visible_posts) == _can(
+                            who, allowed
+                        ), (who, note)
                     # The hidden post is there, as a placeholder, for everyone.
                     assert posts["hidden"]["id"] in visible_posts
             else:
@@ -233,7 +323,12 @@ async def test_nothing_leaks_to_anyone(api, db):
 
             # Previews, which say who is in an audience.
             for path in ("audience-check", "audience-change"):
-                response = await api(who, "POST", f"/api/discussions/{tid}/{path}", json={"audience": {"kind": "gm"}})
+                response = await api(
+                    who,
+                    "POST",
+                    f"/api/discussions/{tid}/{path}",
+                    json={"audience": {"kind": "gm"}},
+                )
                 seen_text.append(response.text)
                 if not _can(who, SEES[key]):
                     assert response.status_code == 404, (who, key, path)

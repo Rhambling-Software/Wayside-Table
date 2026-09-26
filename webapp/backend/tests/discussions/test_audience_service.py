@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app.models.discussion import DiscussionAudiencePerson, DiscussionThread
 from app.services import audience_service as aud
 from app.services.audience_service import Audience, AudienceIn
-from tests.discussion_world import PEOPLE, World, world  # noqa: F401
+from tests.discussions.world import PEOPLE, World
 
 
 def _audiences(w: World) -> dict[str, Audience]:
@@ -179,7 +179,9 @@ async def test_a_player_chooses_from_their_four(db, world):
     roster = await aud.load_roster(db, world.campaign.id)
     priya = world.id("priya")
     for kind in ("table", "party", "mine"):
-        assert aud.from_wire(AudienceIn(kind=kind), roster, writer_id=priya).kind == kind
+        assert (
+            aud.from_wire(AudienceIn(kind=kind), roster, writer_id=priya).kind == kind
+        )
     with pytest.raises(aud.AudienceError):
         aud.from_wire(AudienceIn(kind="gm"), roster, writer_id=priya)
 

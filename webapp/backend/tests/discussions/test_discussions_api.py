@@ -13,7 +13,6 @@ from sqlalchemy import delete, select
 
 from app.models.campaign import Campaign
 from app.models.discussion import DiscussionPost, DiscussionThread
-from tests.discussion_world import api, world  # noqa: F401
 
 
 def _cid(api):
@@ -21,7 +20,9 @@ def _cid(api):
 
 
 async def _board(api, who, **params):
-    response = await api(who, "GET", f"/api/campaigns/{_cid(api)}/discussions", params=params)
+    response = await api(
+        who, "GET", f"/api/campaigns/{_cid(api)}/discussions", params=params
+    )
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -122,22 +123,35 @@ async def test_a_rumour_needs_a_quest_its_writer_can_see(api):
     """T6(a): a rumour is about today's quest (a ``plot_threads`` row)."""
     w = api.world
     url = f"/api/campaigns/{w.campaign.id}/discussions"
-    base = {"kind": "rumour", "title": "Quill was in Kettlebridge", "body": "So I heard."}
+    base = {
+        "kind": "rumour",
+        "title": "Quill was in Kettlebridge",
+        "body": "So I heard.",
+    }
 
     missing = await api("tomas", "POST", url, json=base)
     assert missing.status_code == 422
     # A quest the players can't see reads exactly like one that doesn't exist.
     hidden = await api(
-        "tomas", "POST", url, json={**base, "about": {"kind": "quest", "id": str(w.secret_quest.id)}}
+        "tomas",
+        "POST",
+        url,
+        json={**base, "about": {"kind": "quest", "id": str(w.secret_quest.id)}},
     )
     nowhere = await api(
-        "tomas", "POST", url, json={**base, "about": {"kind": "quest", "id": str(uuid.uuid4())}}
+        "tomas",
+        "POST",
+        url,
+        json={**base, "about": {"kind": "quest", "id": str(uuid.uuid4())}},
     )
     assert hidden.status_code == nowhere.status_code == 422
     assert hidden.json() == nowhere.json()
 
     rumour = await api.start(
-        "tomas", **base, audience={"kind": "table"}, about={"kind": "quest", "id": str(w.quest.id)}
+        "tomas",
+        **base,
+        audience={"kind": "table"},
+        about={"kind": "quest", "id": str(w.quest.id)},
     )
     assert rumour["about"]["kind"] == "quest"
     assert rumour["about"]["label"] == "Where Sister Quill has been"
@@ -148,7 +162,12 @@ async def test_a_rumour_needs_a_quest_its_writer_can_see(api):
         "tomas",
         "POST",
         url,
-        json={"kind": "question", "title": "Hm", "body": "Hm.", "about": {"kind": "quest", "id": str(w.quest.id)}},
+        json={
+            "kind": "question",
+            "title": "Hm",
+            "body": "Hm.",
+            "about": {"kind": "quest", "id": str(w.quest.id)},
+        },
     )
     assert response.status_code == 422
 
@@ -159,11 +178,18 @@ async def test_what_a_thread_needs(api):
         {"kind": "question", "title": "  ", "body": "Body."},
         {"kind": "question", "title": "Title", "body": "   "},
         {"kind": "poll", "title": "Title", "body": "Body."},
-        {"kind": "question", "title": "Title", "body": "Body.", "audience": {"kind": "gm"}},
+        {
+            "kind": "question",
+            "title": "Title",
+            "body": "Body.",
+            "audience": {"kind": "gm"},
+        },
     ):
         response = await api("priya", "POST", url, json=payload)
         assert response.status_code == 422, payload
-    outsider = await api("kit", "POST", url, json={"kind": "question", "title": "T", "body": "B"})
+    outsider = await api(
+        "kit", "POST", url, json={"kind": "question", "title": "T", "body": "B"}
+    )
     assert outsider.status_code == 403
 
 
@@ -171,8 +197,16 @@ async def test_what_a_thread_needs(api):
 
 
 async def test_the_board_is_newest_activity_first_with_counts(api):
-    first = await api.start("priya", kind="question", title="First", body="One.", audience={"kind": "table"})
-    second = await api.start("marcus", kind="discussion", title="Second", body="Two.", audience={"kind": "table"})
+    first = await api.start(
+        "priya", kind="question", title="First", body="One.", audience={"kind": "table"}
+    )
+    second = await api.start(
+        "marcus",
+        kind="discussion",
+        title="Second",
+        body="Two.",
+        audience={"kind": "table"},
+    )
     await api.reply("dana", first["id"], "A reply.")
 
     board = await _board(api, "priya")
@@ -198,7 +232,9 @@ async def test_the_board_is_newest_activity_first_with_counts(api):
 
 async def test_the_board_filters(api):
     w = api.world
-    q = await api.start("priya", kind="question", title="Q", body="?", audience={"kind": "table"})
+    q = await api.start(
+        "priya", kind="question", title="Q", body="?", audience={"kind": "table"}
+    )
     await api.start(
         "priya",
         kind="discussion",
@@ -208,11 +244,20 @@ async def test_the_board_filters(api):
         about={"kind": "session", "id": str(w.played.id)},
     )
     r = await api.start(
-        "tomas", kind="rumour", title="R", body="!", audience={"kind": "table"},
+        "tomas",
+        kind="rumour",
+        title="R",
+        body="!",
+        audience={"kind": "table"},
         about={"kind": "quest", "id": str(w.quest.id)},
     )
     reply = await api.reply("dana", q["id"], "Yes.")
-    await api("priya", "POST", f"/api/discussions/{q['id']}/answer", json={"post_id": reply["id"]})
+    await api(
+        "priya",
+        "POST",
+        f"/api/discussions/{q['id']}/answer",
+        json={"post_id": reply["id"]},
+    )
 
     async def titles(**params):
         return [t["title"] for t in (await _board(api, "marcus", **params))["threads"]]
@@ -242,22 +287,38 @@ async def test_the_board_pages_with_a_cursor(api):
 async def test_talk_counts(api):
     w = api.world
     await api.start(
-        "dana", kind="question", title="About 13", body="?",
+        "dana",
+        kind="question",
+        title="About 13",
+        body="?",
         about={"kind": "session", "id": str(w.played.id)},
     )
     answered = await api.start(
-        "dana", kind="question", title="Also about 13", body="?",
+        "dana",
+        kind="question",
+        title="Also about 13",
+        body="?",
         about={"kind": "session", "id": str(w.played.id)},
     )
     reply = await api.reply("priya", answered["id"], "This.")
-    await api("dana", "POST", f"/api/discussions/{answered['id']}/answer", json={"post_id": reply["id"]})
+    await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{answered['id']}/answer",
+        json={"post_id": reply["id"]},
+    )
 
     response = await api(
-        "marcus", "GET", f"/api/campaigns/{w.campaign.id}/talk-counts",
+        "marcus",
+        "GET",
+        f"/api/campaigns/{w.campaign.id}/talk-counts",
         params={"session_id": str(w.played.id)},
     )
     assert response.status_code == 200
-    assert response.json() == {"discussions_unread": 2, "about": {"threads": 2, "open": 1}}
+    assert response.json() == {
+        "discussions_unread": 2,
+        "about": {"threads": 2, "open": 1},
+    }
     plain = await api("marcus", "GET", f"/api/campaigns/{w.campaign.id}/talk-counts")
     assert plain.json() == {"discussions_unread": 2, "about": None}
 
@@ -266,11 +327,21 @@ async def test_talk_counts(api):
 
 
 async def test_posts_are_oldest_first_with_who_wrote_them(api):
-    thread = await api.start("priya", kind="question", title="The split-key", body="Who has it?", audience={"kind": "table"})
+    thread = await api.start(
+        "priya",
+        kind="question",
+        title="The split-key",
+        body="Who has it?",
+        audience={"kind": "table"},
+    )
     await api.reply("tomas", thread["id"], "Not me.")
     await api.reply("dana", thread["id"], "Ossian does.")
     read = await _thread(api, "marcus", thread["id"])
-    assert [p["body"] for p in read["posts"]] == ["Who has it?", "Not me.", "Ossian does."]
+    assert [p["body"] for p in read["posts"]] == [
+        "Who has it?",
+        "Not me.",
+        "Ossian does.",
+    ]
     priya, tomas, dana = (p["author"] for p in read["posts"])
     assert priya == {
         "user_id": str(api.world.id("priya")),
@@ -285,7 +356,9 @@ async def test_posts_are_oldest_first_with_who_wrote_them(api):
 
 
 async def test_a_thread_nobody_may_see_is_a_404_like_one_that_does_not_exist(api):
-    thread = await api.start("priya", kind="discussion", title="Private", body="Just us.")
+    thread = await api.start(
+        "priya", kind="discussion", title="Private", body="Just us."
+    )
     tid = thread["id"]
     for who in ("marcus", "kit"):
         for method, url, body in (
@@ -296,7 +369,9 @@ async def test_a_thread_nobody_may_see_is_a_404_like_one_that_does_not_exist(api
             ("PATCH", f"/api/discussions/{tid}", {"title": "Mine now"}),
         ):
             seen = await api(who, method, url, json=body)
-            missing = await api(who, method, url.replace(tid, str(uuid.uuid4())), json=body)
+            missing = await api(
+                who, method, url.replace(tid, str(uuid.uuid4())), json=body
+            )
             assert seen.status_code == missing.status_code == 404, (who, url)
             assert seen.json() == missing.json()
     # The GMs see it.
@@ -305,14 +380,20 @@ async def test_a_thread_nobody_may_see_is_a_404_like_one_that_does_not_exist(api
 
 
 async def test_a_locked_thread_takes_no_posts_from_anyone(api):
-    thread = await api.start("priya", kind="discussion", title="Done", body="…", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="discussion", title="Done", body="…", audience={"kind": "table"}
+    )
     tid = thread["id"]
-    assert (await api("priya", "POST", f"/api/discussions/{tid}/lock")).status_code == 403
+    assert (
+        await api("priya", "POST", f"/api/discussions/{tid}/lock")
+    ).status_code == 403
     locked = await api("dana", "POST", f"/api/discussions/{tid}/lock")
     assert locked.status_code == 200
     assert locked.json()["locked"]["by"]["name"] == "Dana"
     for who in ("priya", "dana"):
-        response = await api(who, "POST", f"/api/discussions/{tid}/posts", json={"body": "One more."})
+        response = await api(
+            who, "POST", f"/api/discussions/{tid}/posts", json={"body": "One more."}
+        )
         assert response.status_code == 409, who
     unlocked = await api("dana", "POST", f"/api/discussions/{tid}/unlock")
     assert unlocked.json()["locked"] is None
@@ -321,17 +402,29 @@ async def test_a_locked_thread_takes_no_posts_from_anyone(api):
 
 async def test_a_gms_note_reaches_only_its_own_audience(api):
     w = api.world
-    thread = await api.start("priya", kind="question", title="The split-key", body="Who?", audience={"kind": "table"})
+    thread = await api.start(
+        "priya",
+        kind="question",
+        title="The split-key",
+        body="Who?",
+        audience={"kind": "table"},
+    )
     tid = thread["id"]
     note = await api.reply(
-        "dana", tid, "He also had a copy cut.",
+        "dana",
+        tid,
+        "He also had a copy cut.",
         audience={"kind": "chosen", "people": [{"user_id": str(w.id("priya"))}]},
     )
     assert note["audience"]["kind"] == "chosen"
     assert [p["name"] for p in note["audience"]["people"]] == ["Priya"]
 
-    assert any(p["id"] == note["id"] for p in (await _thread(api, "priya", tid))["posts"])
-    assert any(p["id"] == note["id"] for p in (await _thread(api, "joss", tid))["posts"])
+    assert any(
+        p["id"] == note["id"] for p in (await _thread(api, "priya", tid))["posts"]
+    )
+    assert any(
+        p["id"] == note["id"] for p in (await _thread(api, "joss", tid))["posts"]
+    )
     marcus = await _thread(api, "marcus", tid)
     assert all(p["id"] != note["id"] for p in marcus["posts"])
     assert marcus["reply_count"] == 0
@@ -340,9 +433,16 @@ async def test_a_gms_note_reaches_only_its_own_audience(api):
 async def test_a_note_that_reaches_further_than_its_thread_is_refused(api):
     """IS-145: said before posting (the check), and refused if posted anyway."""
     w = api.world
-    thread = await api.start("priya", kind="discussion", title="A debt", body="Just us.")
+    thread = await api.start(
+        "priya", kind="discussion", title="A debt", body="Just us."
+    )
     tid = thread["id"]
-    check = await api("dana", "POST", f"/api/discussions/{tid}/audience-check", json={"audience": {"kind": "table"}})
+    check = await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{tid}/audience-check",
+        json={"audience": {"kind": "table"}},
+    )
     assert check.status_code == 200
     assert check.json() == {
         "ok": False,
@@ -350,34 +450,49 @@ async def test_a_note_that_reaches_further_than_its_thread_is_refused(api):
         "reach further. Widen the thread first, or start a new one for the table.",
     }
     ok = await api(
-        "dana", "POST", f"/api/discussions/{tid}/audience-check",
+        "dana",
+        "POST",
+        f"/api/discussions/{tid}/audience-check",
         json={"audience": {"kind": "gm"}},
     )
     assert ok.json() == {"ok": True, "reason": None}
 
     refused = await api(
-        "dana", "POST", f"/api/discussions/{tid}/posts",
+        "dana",
+        "POST",
+        f"/api/discussions/{tid}/posts",
         json={"body": "Everyone should know.", "audience": {"kind": "table"}},
     )
     assert refused.status_code == 422
     assert refused.json()["detail"] == check.json()["reason"]
     # Tomás is not in the thread, so naming him reaches further too.
     tomas = await api(
-        "dana", "POST", f"/api/discussions/{tid}/posts",
-        json={"body": "…", "audience": {"kind": "chosen", "people": [{"user_id": str(w.id("tomas"))}]}},
+        "dana",
+        "POST",
+        f"/api/discussions/{tid}/posts",
+        json={
+            "body": "…",
+            "audience": {"kind": "chosen", "people": [{"user_id": str(w.id("tomas"))}]},
+        },
     )
     assert tomas.status_code == 422
 
 
 async def test_only_a_gm_writes_a_note(api):
-    thread = await api.start("priya", kind="discussion", title="T", body="…", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="discussion", title="T", body="…", audience={"kind": "table"}
+    )
     response = await api(
-        "priya", "POST", f"/api/discussions/{thread['id']}/posts",
+        "priya",
+        "POST",
+        f"/api/discussions/{thread['id']}/posts",
         json={"body": "Psst.", "audience": {"kind": "mine"}},
     )
     assert response.status_code == 403
     check = await api(
-        "priya", "POST", f"/api/discussions/{thread['id']}/audience-check",
+        "priya",
+        "POST",
+        f"/api/discussions/{thread['id']}/audience-check",
         json={"audience": {"kind": "mine"}},
     )
     assert check.status_code == 403
@@ -387,14 +502,24 @@ async def test_only_a_gm_writes_a_note(api):
 
 
 async def test_the_asker_or_a_gm_marks_the_answer(api):
-    thread = await api.start("priya", kind="question", title="Level 5?", body="Are we?", audience={"kind": "table"})
+    thread = await api.start(
+        "priya",
+        kind="question",
+        title="Level 5?",
+        body="Are we?",
+        audience={"kind": "table"},
+    )
     tid = thread["id"]
     opening = thread["posts"][0]["id"]
     reply = await api.reply("dana", tid, "Yes.")
     url = f"/api/discussions/{tid}/answer"
 
-    assert (await api("marcus", "POST", url, json={"post_id": reply["id"]})).status_code == 403
-    assert (await api("priya", "POST", url, json={"post_id": opening})).status_code == 422
+    assert (
+        await api("marcus", "POST", url, json={"post_id": reply["id"]})
+    ).status_code == 403
+    assert (
+        await api("priya", "POST", url, json={"post_id": opening})
+    ).status_code == 422
     marked = await api("priya", "POST", url, json={"post_id": reply["id"]})
     assert marked.status_code == 200
     body = marked.json()
@@ -405,34 +530,61 @@ async def test_the_asker_or_a_gm_marks_the_answer(api):
     cleared = await api("joss", "POST", url, json={"post_id": None})
     assert cleared.json()["state"] == "open"
 
-    discussion = await api.start("priya", kind="discussion", title="D", body="…", audience={"kind": "table"})
+    discussion = await api.start(
+        "priya", kind="discussion", title="D", body="…", audience={"kind": "table"}
+    )
     other = await api.reply("dana", discussion["id"], "Hm.")
-    response = await api("dana", "POST", f"/api/discussions/{discussion['id']}/answer", json={"post_id": other["id"]})
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{discussion['id']}/answer",
+        json={"post_id": other["id"]},
+    )
     assert response.status_code == 422
 
 
 async def test_a_note_is_never_the_answer(api):
     w = api.world
-    thread = await api.start("priya", kind="question", title="Q", body="?", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="question", title="Q", body="?", audience={"kind": "table"}
+    )
     note = await api.reply(
-        "dana", thread["id"], "Only you.",
+        "dana",
+        thread["id"],
+        "Only you.",
         audience={"kind": "chosen", "people": [{"user_id": str(w.id("priya"))}]},
     )
-    response = await api("dana", "POST", f"/api/discussions/{thread['id']}/answer", json={"post_id": note["id"]})
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{thread['id']}/answer",
+        json={"post_id": note["id"]},
+    )
     assert response.status_code == 422
 
 
 async def test_deleting_or_hiding_the_answer_reopens_the_question(api):
-    thread = await api.start("priya", kind="question", title="Q", body="?", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="question", title="Q", body="?", audience={"kind": "table"}
+    )
     tid = thread["id"]
     for action in ("hide", "delete"):
         reply = await api.reply("dana", tid, f"Answer to {action}.")
-        await api("priya", "POST", f"/api/discussions/{tid}/answer", json={"post_id": reply["id"]})
+        await api(
+            "priya",
+            "POST",
+            f"/api/discussions/{tid}/answer",
+            json={"post_id": reply["id"]},
+        )
         assert (await _thread(api, "priya", tid))["state"] == "answered"
         if action == "hide":
-            response = await api("dana", "POST", f"/api/discussion-posts/{reply['id']}/hide")
+            response = await api(
+                "dana", "POST", f"/api/discussion-posts/{reply['id']}/hide"
+            )
         else:
-            response = await api("dana", "DELETE", f"/api/discussion-posts/{reply['id']}")
+            response = await api(
+                "dana", "DELETE", f"/api/discussion-posts/{reply['id']}"
+            )
         assert response.status_code in (200, 204)
         after = await _thread(api, "priya", tid)
         assert after["state"] == "open"
@@ -442,11 +594,17 @@ async def test_deleting_or_hiding_the_answer_reopens_the_question(api):
 async def test_a_gm_confirms_or_denies_a_rumour(api):
     w = api.world
     rumour = await api.start(
-        "tomas", kind="rumour", title="Quill was in Kettlebridge", body="So I heard.",
-        audience={"kind": "table"}, about={"kind": "quest", "id": str(w.quest.id)},
+        "tomas",
+        kind="rumour",
+        title="Quill was in Kettlebridge",
+        body="So I heard.",
+        audience={"kind": "table"},
+        about={"kind": "quest", "id": str(w.quest.id)},
     )
     url = f"/api/discussions/{rumour['id']}/verdict"
-    assert (await api("tomas", "POST", url, json={"verdict": "confirmed"})).status_code == 403
+    assert (
+        await api("tomas", "POST", url, json={"verdict": "confirmed"})
+    ).status_code == 403
     confirmed = await api("dana", "POST", url, json={"verdict": "confirmed"})
     assert confirmed.status_code == 200
     assert confirmed.json()["state"] == "confirmed"
@@ -460,7 +618,12 @@ async def test_a_gm_confirms_or_denies_a_rumour(api):
     assert w.quest.status.value == "active"
 
     question = await api.start("dana", kind="question", title="Q", body="?")
-    response = await api("dana", "POST", f"/api/discussions/{question['id']}/verdict", json={"verdict": "denied"})
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{question['id']}/verdict",
+        json={"verdict": "denied"},
+    )
     assert response.status_code == 422
 
 
@@ -469,25 +632,46 @@ async def test_a_gm_confirms_or_denies_a_rumour(api):
 
 async def test_a_gm_widens_or_narrows_and_is_told_who_gains_and_loses(api):
     w = api.world
-    thread = await api.start("priya", kind="discussion", title="A debt", body="Just us.")
+    thread = await api.start(
+        "priya", kind="discussion", title="A debt", body="Just us."
+    )
     tid = thread["id"]
     preview = await api(
-        "dana", "POST", f"/api/discussions/{tid}/audience-change",
+        "dana",
+        "POST",
+        f"/api/discussions/{tid}/audience-change",
         json={"audience": {"kind": "table"}},
     )
     assert preview.status_code == 200
-    assert [p["name"] for p in preview.json()["gains"]] == ["Ade", "Ines", "Marcus", "Tomás"]
+    assert [p["name"] for p in preview.json()["gains"]] == [
+        "Ade",
+        "Ines",
+        "Marcus",
+        "Tomás",
+    ]
     assert preview.json()["loses"] == []
 
-    widened = await api("dana", "PATCH", f"/api/discussions/{tid}", json={"audience": {"kind": "table"}})
+    widened = await api(
+        "dana", "PATCH", f"/api/discussions/{tid}", json={"audience": {"kind": "table"}}
+    )
     assert widened.status_code == 200
     assert widened.json()["audience"]["kind"] == "table"
     assert (await api("marcus", "GET", f"/api/discussions/{tid}")).status_code == 200
 
-    narrow = {"kind": "chosen", "people": [{"user_id": str(w.id("tomas"))}, {"user_id": str(w.id("ines"))}]}
-    preview = await api("dana", "POST", f"/api/discussions/{tid}/audience-change", json={"audience": narrow})
+    narrow = {
+        "kind": "chosen",
+        "people": [{"user_id": str(w.id("tomas"))}, {"user_id": str(w.id("ines"))}],
+    }
+    preview = await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{tid}/audience-change",
+        json={"audience": narrow},
+    )
     assert [p["name"] for p in preview.json()["loses"]] == ["Ade", "Marcus", "Priya"]
-    narrowed = await api("dana", "PATCH", f"/api/discussions/{tid}", json={"audience": narrow})
+    narrowed = await api(
+        "dana", "PATCH", f"/api/discussions/{tid}", json={"audience": narrow}
+    )
     assert narrowed.status_code == 200
     # Priya started it, and she can't see it any more. Nothing was deleted.
     assert (await api("priya", "GET", f"/api/discussions/{tid}")).status_code == 404
@@ -497,14 +681,32 @@ async def test_a_gm_widens_or_narrows_and_is_told_who_gains_and_loses(api):
 async def test_the_starter_may_widen_but_not_narrow(api):
     thread = await api.start("priya", kind="discussion", title="T", body="…")
     tid = thread["id"]
-    party = await api("priya", "PATCH", f"/api/discussions/{tid}", json={"audience": {"kind": "party"}})
+    party = await api(
+        "priya",
+        "PATCH",
+        f"/api/discussions/{tid}",
+        json={"audience": {"kind": "party"}},
+    )
     assert party.status_code == 200
-    back = await api("priya", "PATCH", f"/api/discussions/{tid}", json={"audience": {"kind": "mine"}})
+    back = await api(
+        "priya", "PATCH", f"/api/discussions/{tid}", json={"audience": {"kind": "mine"}}
+    )
     assert back.status_code == 403
-    assert (await api("marcus", "PATCH", f"/api/discussions/{tid}", json={"audience": {"kind": "table"}})).status_code == 403
+    assert (
+        await api(
+            "marcus",
+            "PATCH",
+            f"/api/discussions/{tid}",
+            json={"audience": {"kind": "table"}},
+        )
+    ).status_code == 403
     # Marcus can see it now, but it isn't his to retitle.
-    assert (await api("marcus", "PATCH", f"/api/discussions/{tid}", json={"title": "Mine"})).status_code == 403
-    retitled = await api("priya", "PATCH", f"/api/discussions/{tid}", json={"title": "Better title"})
+    assert (
+        await api("marcus", "PATCH", f"/api/discussions/{tid}", json={"title": "Mine"})
+    ).status_code == 403
+    retitled = await api(
+        "priya", "PATCH", f"/api/discussions/{tid}", json={"title": "Better title"}
+    )
     assert retitled.json()["title"] == "Better title"
 
 
@@ -513,7 +715,9 @@ async def test_the_starter_may_widen_but_not_narrow(api):
 
 async def test_own_edits_and_gm_edits_are_marked(api):
     """T9(a): the writer and a GM may edit; "Edited" or "Edited by …"."""
-    thread = await api.start("priya", kind="discussion", title="T", body="Frist.", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="discussion", title="T", body="Frist.", audience={"kind": "table"}
+    )
     post = await api.reply("tomas", thread["id"], "Bastian hnaded it over.")
     url = f"/api/discussion-posts/{post['id']}"
 
@@ -522,7 +726,9 @@ async def test_own_edits_and_gm_edits_are_marked(api):
     assert own.json()["body"] == "Bastian handed it over."
     assert own.json()["edited"]["by"] is None  # "Edited"
 
-    by_gm = await api("dana", "PATCH", url, json={"body": "Bastian handed it over, I think."})
+    by_gm = await api(
+        "dana", "PATCH", url, json={"body": "Bastian handed it over, I think."}
+    )
     assert by_gm.json()["edited"]["by"]["name"] == "Dana"  # "Edited by Dana"
 
     assert (await api("priya", "PATCH", url, json={"body": "No."})).status_code == 403
@@ -531,8 +737,12 @@ async def test_own_edits_and_gm_edits_are_marked(api):
 
 
 async def test_a_hidden_post_keeps_its_body_from_everyone_but_the_gms(api):
-    thread = await api.start("priya", kind="discussion", title="T", body="…", audience={"kind": "table"})
-    post = await api.reply("tomas", thread["id"], "Ossian was the only one with a dry pocket.")
+    thread = await api.start(
+        "priya", kind="discussion", title="T", body="…", audience={"kind": "table"}
+    )
+    post = await api.reply(
+        "tomas", thread["id"], "Ossian was the only one with a dry pocket."
+    )
     url = f"/api/discussion-posts/{post['id']}"
     assert (await api("tomas", "POST", f"{url}/hide")).status_code == 403
     hidden = await api("dana", "POST", f"{url}/hide")
@@ -546,7 +756,9 @@ async def test_a_hidden_post_keeps_its_body_from_everyone_but_the_gms(api):
         assert shown["hidden"]["by"]["name"] == "Dana"
         assert "dry pocket" not in str(read)
     gm = await _thread(api, "joss", thread["id"])
-    assert next(p for p in gm["posts"] if p["id"] == post["id"])["body"].startswith("Ossian")
+    assert next(p for p in gm["posts"] if p["id"] == post["id"])["body"].startswith(
+        "Ossian"
+    )
     # The writer can't edit a hidden post back into view.
     assert (await api("tomas", "PATCH", url, json={"body": "x"})).status_code == 403
 
@@ -557,25 +769,45 @@ async def test_a_hidden_post_keeps_its_body_from_everyone_but_the_gms(api):
 
 
 async def test_a_gm_deletes_a_post_but_never_the_first(api):
-    thread = await api.start("priya", kind="discussion", title="T", body="Opening.", audience={"kind": "table"})
+    thread = await api.start(
+        "priya",
+        kind="discussion",
+        title="T",
+        body="Opening.",
+        audience={"kind": "table"},
+    )
     post = await api.reply("tomas", thread["id"], "Regrettable.")
-    assert (await api("tomas", "DELETE", f"/api/discussion-posts/{post['id']}")).status_code == 403
+    assert (
+        await api("tomas", "DELETE", f"/api/discussion-posts/{post['id']}")
+    ).status_code == 403
     opening = thread["posts"][0]["id"]
-    assert (await api("dana", "DELETE", f"/api/discussion-posts/{opening}")).status_code == 409
-    assert (await api("dana", "DELETE", f"/api/discussion-posts/{post['id']}")).status_code == 204
+    assert (
+        await api("dana", "DELETE", f"/api/discussion-posts/{opening}")
+    ).status_code == 409
+    assert (
+        await api("dana", "DELETE", f"/api/discussion-posts/{post['id']}")
+    ).status_code == 204
     read = await _thread(api, "priya", thread["id"])
     assert [p["body"] for p in read["posts"]] == ["Opening."]
 
 
 async def test_a_post_nobody_may_see_is_a_404(api):
     w = api.world
-    thread = await api.start("priya", kind="discussion", title="T", body="…", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="discussion", title="T", body="…", audience={"kind": "table"}
+    )
     note = await api.reply(
-        "dana", thread["id"], "Only Priya.",
+        "dana",
+        thread["id"],
+        "Only Priya.",
         audience={"kind": "chosen", "people": [{"user_id": str(w.id("priya"))}]},
     )
-    seen = await api("marcus", "PATCH", f"/api/discussion-posts/{note['id']}", json={"body": "x"})
-    missing = await api("marcus", "PATCH", f"/api/discussion-posts/{uuid.uuid4()}", json={"body": "x"})
+    seen = await api(
+        "marcus", "PATCH", f"/api/discussion-posts/{note['id']}", json={"body": "x"}
+    )
+    missing = await api(
+        "marcus", "PATCH", f"/api/discussion-posts/{uuid.uuid4()}", json={"body": "x"}
+    )
     assert seen.status_code == missing.status_code == 404
     assert seen.json() == missing.json()
 
@@ -584,7 +816,9 @@ async def test_a_post_nobody_may_see_is_a_404(api):
 
 
 async def test_a_gm_deletes_a_thread_with_an_undo(api):
-    thread = await api.start("priya", kind="discussion", title="Gone", body="…", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="discussion", title="Gone", body="…", audience={"kind": "table"}
+    )
     tid = thread["id"]
     assert (await api("priya", "DELETE", f"/api/discussions/{tid}")).status_code == 403
     deleted = await api("dana", "DELETE", f"/api/discussions/{tid}")
@@ -593,14 +827,18 @@ async def test_a_gm_deletes_a_thread_with_an_undo(api):
     for who in ("priya", "dana"):
         assert (await api(who, "GET", f"/api/discussions/{tid}")).status_code == 404
         assert all(t["id"] != tid for t in (await _board(api, who))["threads"])
-    assert (await api("priya", "POST", f"/api/discussions/{tid}/restore")).status_code == 404
+    assert (
+        await api("priya", "POST", f"/api/discussions/{tid}/restore")
+    ).status_code == 404
     restored = await api("dana", "POST", f"/api/discussions/{tid}/restore")
     assert restored.status_code == 200
     assert (await api("priya", "GET", f"/api/discussions/{tid}")).status_code == 200
 
 
 async def test_following_is_explicit_or_implicit(api):
-    thread = await api.start("priya", kind="discussion", title="T", body="…", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="discussion", title="T", body="…", audience={"kind": "table"}
+    )
     tid = thread["id"]
     url = f"/api/discussions/{tid}/follow"
     assert (await _thread(api, "marcus", tid))["following"] is False
@@ -620,9 +858,16 @@ async def test_following_is_explicit_or_implicit(api):
 
 
 async def test_a_campaign_deleted_for_good_takes_its_threads(api, db):
-    thread = await api.start("priya", kind="question", title="Q", body="?", audience={"kind": "table"})
+    thread = await api.start(
+        "priya", kind="question", title="Q", body="?", audience={"kind": "table"}
+    )
     reply = await api.reply("dana", thread["id"], "A.")
-    await api("priya", "POST", f"/api/discussions/{thread['id']}/answer", json={"post_id": reply["id"]})
+    await api(
+        "priya",
+        "POST",
+        f"/api/discussions/{thread['id']}/answer",
+        json={"post_id": reply["id"]},
+    )
     await db.execute(delete(Campaign).where(Campaign.id == api.world.campaign.id))
     await db.flush()
     assert (await db.scalar(select(DiscussionThread.id))) is None

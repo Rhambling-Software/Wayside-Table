@@ -116,9 +116,15 @@ async def build_world(db: AsyncSession) -> World:
     for key, role in PEOPLE.items():
         if role is not None:
             db.add(
-                CampaignMember(campaign_id=campaign.id, user_id=users[key].id, role=role)
+                CampaignMember(
+                    campaign_id=campaign.id, user_id=users[key].id, role=role
+                )
             )
-    db.add(CampaignMember(campaign_id=other.id, user_id=users["kit"].id, role=MemberRole.gm))
+    db.add(
+        CampaignMember(
+            campaign_id=other.id, user_id=users["kit"].id, role=MemberRole.gm
+        )
+    )
     await db.flush()
 
     characters = {}
@@ -168,7 +174,9 @@ async def build_world(db: AsyncSession) -> World:
     proposal = _entry("A ledger the bot guessed at", proposed_by_bot=True)
     trashed = _entry("A torn page", deleted_at=datetime.now(timezone.utc))
     quest = PlotThread(
-        campaign_id=campaign.id, title="Where Sister Quill has been", player_visible=True
+        campaign_id=campaign.id,
+        title="Where Sister Quill has been",
+        player_visible=True,
     )
     secret_quest = PlotThread(
         campaign_id=campaign.id, title="The Survey Office's debt", player_visible=False

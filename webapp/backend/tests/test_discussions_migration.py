@@ -102,7 +102,9 @@ async def _in_scratch(engine, check) -> None:
                 ("sessions", SESSION),
                 ("lore_entries", ENTRY),
             ):
-                await conn.execute(text(f"INSERT INTO {table} VALUES (:id)"), {"id": row})
+                await conn.execute(
+                    text(f"INSERT INTO {table} VALUES (:id)"), {"id": row}
+                )
 
             async def run(step: str) -> None:
                 def apply(sync_conn):

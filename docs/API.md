@@ -22,6 +22,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Session Notes](#session-notes)
 - [Session Shelf](#session-shelf)
 - [Scenes](#scenes)
+- [Discussions](#discussions)
 - [Attendance](#attendance)
 - [RSVP](#rsvp)
 - [Time Slots](#time-slots)
@@ -3489,6 +3490,215 @@ Undoes a delete: the scene comes back where it was in the bar, and every card
 still pointing at it is filed there again. Restoring a live scene is a no-op.
 
 **Response `200`:** `Scene`. **`409`** if a live scene has taken its name since.
+
+---
+
+## Discussions
+
+A campaign's questions, discussions and rumours (lane 7, #733, #654). The board
+and starting a thread are campaign-scoped and need membership (`403` otherwise).
+Everything about one thread or post is addressed by its own id, and **a thread or
+post the caller can't see is a `404` with the same body as one that doesn't
+exist** (`{"detail": "Thread not found"}` / `"Post not found"`), never a `403`,
+which would say it exists. A `403` is only for something the caller can see but
+may not do.
+
+**Who can see what** is one rule (`app/services/audience_service.py`, #593),
+worked out when read, never when written:
+
+| `kind` | Who, besides every GM |
+|---|---|
+| `table` | every member |
+| `party` | members with an active character |
+| `mine` | one player (the one who chose it) |
+| `chosen` | the named players, and whoever plays each named character now |
+| `gm` | nobody else |
+
+A post may carry a narrower audience of its own (a GM's note for fewer people);
+a reader sees it only when inside **both** the thread's audience and the
+post's. A player chooses from `table`, `party`, `mine` and `chosen`; a GM from
+`table`, `party`, `chosen` and `gm`. A player's `chosen` always includes them.
+
+**`AudienceIn`** (what a page sends):
+```json
+{ "kind": "chosen", "people": [{ "user_id": "uuid" }, { "character_id": "uuid" }], "by": "players | characters" }
+```
+
+**`Audience`** (what a page reads — `gms` is every GM, always included, so the
+page can name them: "Just you and Dana", T10):
+```json
+{
+  "kind": "chosen",
+  "user": { "user_id": "uuid", "name": "Priya" },
+  "people": [
+    { "user_id": "uuid", "name": "Tomás" },
+    { "character_id": "uuid", "name": "Wren Halloway", "played_by": { "user_id": "uuid", "name": "Marcus" } }
+  ],
+  "by": "players | characters",
+  "gms": [{ "user_id": "uuid", "name": "Dana" }]
+}
+```
+`user` is set only for `mine`.
+
+**`Thread`** (a board row, and the head of a thread):
+```json
+{
+  "id": "uuid",
+  "kind": "question | discussion | rumour",
+  "state": "open | answered | confirmed | denied",
+  "title": "Did anyone keep the brass split-key?",
+  "started_by": "Author | null",
+  "started_by_you": false,
+  "created_at": "datetime",
+  "last_post_at": "datetime",
+  "reply_count": 2,
+  "about": { "kind": "session | wiki | quest", "id": "uuid", "label": "Session 13", "title": "string | null" },
+  "audience": "Audience",
+  "following": true,
+  "locked": { "at": "datetime", "by": { "user_id": "uuid", "name": "Dana" } }
+}
+```
+`about` is `null` when the thread is about nothing, or about something this
+reader can't see (a quest players can't see, a bot's proposal, an article in
+the trash). `reply_count` counts the posts this reader can see, less the
+opening post. **`Author`** is
+`{ user_id, name, pronouns, character: { name, pronouns } | null, is_gm }`;
+`null` means the account is gone ("Deleted user").
+
+**`Post`:**
+```json
+{
+  "id": "uuid",
+  "author": "Author | null",
+  "body": "string | null",
+  "created_at": "datetime",
+  "is_opening": false,
+  "is_answer": true,
+  "audience": "Audience | null",
+  "hidden": { "at": "datetime", "by": { "user_id": "uuid", "name": "Dana" } },
+  "edited": { "at": "datetime", "by": "{ user_id, name } | null" },
+  "can_edit": true
+}
+```
+`audience` is `null` for a post that reaches the whole thread. A hidden post's
+`body` is `null` for anyone but a GM — withheld by the server. `edited.by` is
+`null` when the writer edited it ("Edited") and names the GM otherwise ("Edited
+by Dana"); no history is kept (T9).
+
+### `GET /api/campaigns/{campaign_id}/discussions`
+
+The threads this member can see, newest activity first, as `Thread` rows plus
+`unread` (posts this reader can see and hasn't read, not counting their own or,
+for a player, hidden ones). The Talk tabs are this list filtered.
+
+**Query:** `kind`, `state` (`open` also matches every discussion),
+`session_id`, `lore_entry_id`, `plot_thread_id`, `limit` (1–100, default 50),
+`cursor`. A filter on something the reader can't see returns no rows.
+
+**Response `200`:** `{ "threads": [Thread & { "unread": 0 }], "next_cursor": "string | null" }`.
+
+### `POST /api/campaigns/{campaign_id}/discussions`
+
+**Request body:**
+```json
+{ "kind": "question | discussion | rumour", "title": "string", "body": "string",
+  "audience": "AudienceIn | null", "about": { "kind": "session | wiki | quest", "id": "uuid" } }
+```
+Without `audience`, a player's thread is `mine` and a GM's is `table`. A
+question or discussion may be about a session that isn't cancelled (T1) or an
+article; a rumour must be about a quest the writer can see (T6), and only a
+rumour is about a quest.
+
+**Response `201`:** the thread (as `GET /api/discussions/{id}`). **`422`** blank
+title or body (title ≤ 200, body ≤ 20 000 characters), an audience the writer
+can't choose, or an `about` that isn't allowed.
+
+### `GET /api/campaigns/{campaign_id}/talk-counts`
+
+**Query:** `session_id` or `lore_entry_id` (optional, not both).
+
+**Response `200`:** `{ "discussions_unread": 3, "about": { "threads": 2, "open": 1 } | null }`.
+`discussions_unread` is how many threads have something new for this reader
+(the Contents count). `about`, given a session or article, counts its visible
+threads and the open ones (an unanswered question, an undecided rumour, an
+unlocked discussion).
+
+### `GET /api/discussions/{thread_id}`
+
+The `Thread` plus
+`{ campaign_id, answer_post_id, verdict: { verdict, at, by } | null, seen_by: [{ user_id, name }], you_are_gm, posts: Post[] }`,
+posts oldest first. Reading it marks it read.
+
+### `PATCH /api/discussions/{thread_id}`
+
+**Request body:** `{ "title": "string | null", "audience": "AudienceIn | null" }`.
+The title: its starter or a GM. The audience: a GM, either way; its starter may
+only widen it. **Response `200`:** the thread. **`403`** otherwise.
+
+### `POST /api/discussions/{thread_id}/audience-change`
+
+**Request body:** `{ "audience": AudienceIn }`. Changes nothing: says who the
+change would let in and who it would shut out, for the widen and narrow
+dialogs. **Response `200`:** `{ "gains": [{ user_id, name }], "loses": [...] }`.
+
+### `POST /api/discussions/{thread_id}/audience-check`
+
+A GM only. **Request body:** `{ "audience": AudienceIn }`. **Response `200`:**
+`{ "ok": false, "reason": "This thread is only Priya and you, so a post in it cannot reach further. …" }`
+when a note for that audience would reach outside the thread (IS-145), so the
+page can say so before posting.
+
+### `POST /api/discussions/{thread_id}/posts`
+
+**Request body:** `{ "body": "string", "audience": "AudienceIn | null" }`.
+`audience` makes it a GM's note for fewer people (`403` for a player).
+**Response `201`:** `Post`. **`409`** the thread is locked (for a GM too);
+**`422`** the note would reach outside the thread, with the sentence
+`audience-check` gives.
+
+### `POST /api/discussions/{thread_id}/answer`
+
+**Request body:** `{ "post_id": "uuid | null" }`. The asker or a GM, on a
+question; `null` reopens it. Never the opening post, a note or a hidden post.
+Deleting or hiding the answer reopens the question. **Response `200`:** the
+thread.
+
+### `POST /api/discussions/{thread_id}/verdict`
+
+**Request body:** `{ "verdict": "confirmed | denied | null" }`. A GM, on a
+rumour. The quest itself is never changed. **Response `200`:** the thread.
+
+### `POST /api/discussions/{thread_id}/lock` · `/unlock`
+
+A GM. A locked thread can still be read; nobody posts or edits in it.
+**Response `200`:** the thread.
+
+### `DELETE /api/discussions/{thread_id}` · `POST /api/discussions/{thread_id}/restore`
+
+A GM. The delete is soft, for Undo: a deleted thread is a `404` everywhere, the
+GMs included, until restored. **Response `200`:** `{ "id", "deleted_at" }`, and
+the thread on restore.
+
+### `PUT /api/discussions/{thread_id}/follow`
+
+**Request body:** `{ "following": true }`. Only an explicit choice is stored;
+the starter, anyone who has posted and the GMs follow unless they say
+otherwise. **Response `200`:** `{ "following": true }`.
+
+### `PATCH /api/discussion-posts/{post_id}`
+
+**Request body:** `{ "body": "string" }`. Its writer or a GM (T9). **Response
+`200`:** `Post`. **`403`** anyone else, or the writer of a hidden post;
+**`409`** the thread is locked.
+
+### `POST /api/discussion-posts/{post_id}/hide` · `/unhide`
+
+A GM. **Response `200`:** `Post`.
+
+### `DELETE /api/discussion-posts/{post_id}`
+
+A GM; for good. **Response `204`.** **`409`** the opening post (delete the
+thread instead).
 
 ---
 
