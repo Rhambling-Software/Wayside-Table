@@ -490,9 +490,7 @@ async def available_channel_ids(db: AsyncSession, user: User | None = None) -> s
     return {c["id"] for c in await channel_availability(db, user) if c["available"]}
 
 
-async def record_dm_status(
-    db: AsyncSession, discord_user_id: str, status: str
-) -> bool:
+async def record_dm_status(db: AsyncSession, discord_user_id: str, status: str) -> bool:
     """Record what Discord did with the last DM to this account (#736).
 
     ``ok`` clears a recorded failure; anything else is the failure's reason.

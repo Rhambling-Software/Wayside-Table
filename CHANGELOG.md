@@ -12,6 +12,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **Notifications leave the instance properly: Discord DMs, the GM's warnings, and
+  email that reaches people** (lane 10 PR 2, #736, #840). Server and bot; no pages yet.
+  - **[bot] Discord DMs.** Anyone with a verified Discord link can have any row of their
+    notifications sent as a DM: the bell's line, a link, and for session news the time,
+    never campaign content (D152). A `notification_dm` event on the durable stream,
+    claimed before it is sent; offered only to a bot whose `GET /identity` lists `dm` in
+    its new `features`. When Discord refuses (DMs closed, no server in common) the bot
+    reports it to the new `POST /api/bot/users/discord/{id}/dm-status`, and the settings
+    say "Discord couldn't deliver your last message" until the next DM lands.
+  - **[webapp] The GM's warnings are the GM's** (D151). "Session at risk" and "audio about
+    to be deleted" are GM-only bell rows (`session_at_risk`, `audio_deletion_pending`),
+    DM'd per the GM's settings — GM tasks × Discord DM is on by default — and posted to
+    the campaign's channel only when no GM can get a DM. The at-risk warning now runs for
+    campaigns without Discord too.
+  - **[webapp] A group without Discord hears about its sessions by email** (D153, #840).
+    Its session news — a time vote, confirmed, reminders, cancelled — is emailed to every
+    member unless they've turned Sessions email off. The old fallback, which mailed the
+    server's own from-address rather than anyone in the group, is gone. Reminders are
+    notifications (`session_reminder`), so they go by email or DM like the rest, and say
+    what you answered ("You said you're in") or ask only if you haven't; only the last one
+    before a session goes in the bell.
+  - **[webapp] Times in emails are the reader's**: their zone, else the campaign's, else
+    UTC, with the abbreviation — in notification emails and calendar invites.
+  - **[webapp] One star, one wish by DM or email** (D161): a line under Sessions, the
+    player's own choice, sent once when the session completes and never in the bell.
+  - **[webapp] A campaign's Discord voice channel** (D159) can be stored and read by its
+    GMs (`voice_channel_id`); what it drives follows in later PRs.
+  - Migration `10a1b2c3d4e5`. Bot contract unchanged (additive).
 - **[docs] Owner decisions D131–D178 recorded.**
 - **[docs] Owner decisions D179–D217 recorded**, plus catalogue reclassifications from lanes 6, 8
   and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and

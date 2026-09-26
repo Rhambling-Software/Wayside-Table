@@ -245,8 +245,7 @@ async def test_downgrade_then_upgrade_again(engine):
         # and their delivery rows with them; the carried kind survives.
         assert set(kinds.scalars().all()) == {"session_confirmed", "thread_reply"}
         assert (
-            await conn.scalar(text("SELECT count(*) FROM notification_deliveries"))
-            == 0
+            await conn.scalar(text("SELECT count(*) FROM notification_deliveries")) == 0
         )
         assert "in_bell" in await _columns(conn, "notifications")
 

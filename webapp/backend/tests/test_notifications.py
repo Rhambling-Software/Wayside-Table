@@ -702,17 +702,21 @@ async def test_the_sentence_is_in_the_readers_own_time(
 # ── Settings ──────────────────────────────────────────────────────────────────
 
 
-async def test_the_grid_starts_with_every_external_channel_off(
+async def test_the_grid_starts_with_every_external_channel_off_but_one(
     player_client: AsyncClient,
 ):
+    """Everything off, except GM tasks by Discord DM (D151, #736): on by
+    default, so it is on the day a GM links Discord."""
     body = (await player_client.get(SETTINGS)).json()
     assert body["categories"] == list(NOTIFICATION_CATEGORIES)
     assert {c["id"] for c in body["channels"]} == set(NOTIFICATION_CHANNELS)
-    assert all(
-        enabled is False
-        for channels in body["grid"].values()
-        for enabled in channels.values()
-    )
+    on = {
+        (category, channel)
+        for category, channels in body["grid"].items()
+        for channel, enabled in channels.items()
+        if enabled
+    }
+    assert on == {("gm_tasks", "discord_dm")}
     assert body["mutes"] == []
 
 
@@ -753,16 +757,19 @@ async def test_an_existing_recap_opt_in_arrives_as_recaps_email_on(
 
 @pytest.fixture
 def dm_deliverable(monkeypatch):
-    """Pretend lane 10 (#736) has built the bot's DM path.
+    """A bot that says it can send DMs (lane 10, #736).
 
-    ``CHANNELS_NOT_DELIVERED_YET`` is what stands between the channel and
-    anybody being offered it, and it outranks every other reason — so the bot
-    and link checks behind it can only be seen with it empty. They are the live
-    path that set turns on, and this is how they stay tested until it does.
+    Its ``/identity`` lists ``dm``; without that the DM channel is not offered
+    whatever else is true, so the bot and link checks behind it can only be
+    seen with it.
     """
-    monkeypatch.setattr(
-        notification_settings_service, "CHANNELS_NOT_DELIVERED_YET", frozenset()
-    )
+    from app.services import bot_features
+
+    async def _can_dm(*_args, **_kwargs):
+        return frozenset({"dm"})
+
+    bot_features.reset_cache()
+    monkeypatch.setattr(bot_features, "_fetch", _can_dm)
 
 
 async def test_the_channel_says_why_it_cannot_be_used(player_client: AsyncClient):
@@ -772,27 +779,63 @@ async def test_the_channel_says_why_it_cannot_be_used(player_client: AsyncClient
     assert channels["email"]["available"] is False
     assert channels["email"]["why"] == "No mail server is configured"
     assert channels["discord_dm"]["available"] is False
-    assert channels["discord_dm"]["why"] == "Discord DMs arrive with a later release."
+    assert channels["discord_dm"]["why"] == "The bot is not configured"
 
 
-async def test_a_channel_nothing_can_send_yet_is_never_offered(
+async def test_a_channel_this_build_cannot_send_is_never_offered(
     db: AsyncSession,
     player_client: AsyncClient,
     discord_link,
+    dm_deliverable,
+    monkeypatch,
 ):
     """D36 applied to the switch as well as to the column.
 
-    Everything else about this person is right — the bot is configured and
-    their Discord link is verified — and the answer is still no, because
-    nothing delivers a Discord DM until lane 10 (#736). A control that does
-    nothing is worse than no control: it reads as a setting somebody made.
+    ``CHANNELS_NOT_DELIVERED_YET`` is empty since lane 10, but it is still the
+    switch that outranks everything: with a channel in it, the answer is no
+    even with the bot able and the link verified. A control that does nothing
+    is worse than no control: it reads as a setting somebody made.
     """
+    monkeypatch.setattr(
+        notification_settings_service,
+        "CHANNELS_NOT_DELIVERED_YET",
+        frozenset({"discord_dm"}),
+    )
     await _bot(db)
     channels = {
         c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
     }
     assert channels["discord_dm"]["available"] is False
     assert channels["discord_dm"]["why"] == "Discord DMs arrive with a later release."
+
+
+async def test_an_older_bot_says_it_needs_updating(
+    db: AsyncSession, player_client: AsyncClient, discord_link, monkeypatch
+):
+    """A bot whose ``/identity`` has no ``features`` (or 404s) predates DMs."""
+    from app.services import bot_features
+
+    async def _old_bot(*_args, **_kwargs):
+        return frozenset()
+
+    monkeypatch.setattr(bot_features, "_fetch", _old_bot)
+    await _bot(db)
+    channels = {
+        c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
+    }
+    assert channels["discord_dm"]["available"] is False
+    assert channels["discord_dm"]["why"] == "The bot needs updating to send DMs"
+
+
+async def test_a_bot_that_never_answered_says_so(
+    db: AsyncSession, player_client: AsyncClient, discord_link
+):
+    await _bot(db)
+    channels = {
+        c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
+    }
+    assert channels["discord_dm"]["available"] is False
+    assert channels["discord_dm"]["why"] == "The bot isn't answering"
 
 
 async def test_it_cannot_be_switched_on_either(
@@ -804,7 +847,7 @@ async def test_it_cannot_be_switched_on_either(
         SETTINGS, json={"grid": {"sessions": {"discord_dm": True}}}
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "Discord DMs arrive with a later release."
+    assert response.json()["detail"] == "The bot isn't answering"
 
 
 async def test_a_discord_dm_needs_the_bot_and_a_verified_link(
@@ -838,19 +881,20 @@ async def test_an_unconfigured_bot_is_its_own_reason(
     assert channels["discord_dm"]["why"] == "The bot is not configured"
 
 
-async def test_a_verified_discord_link_is_the_path_lane_10_turns_on(
+async def test_a_verified_discord_link_and_a_bot_that_can_dm_is_the_column(
     db: AsyncSession,
     player_client: AsyncClient,
     discord_link,
     dm_deliverable,
 ):
-    """What the day after #736 looks like, asserted now so it is not a surprise."""
+    """Lane 10 (#736): the DM column, with nothing to warn about."""
     await _bot(db)
     channels = {
         c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
     }
     assert channels["discord_dm"]["available"] is True
     assert channels["discord_dm"]["why"] is None
+    assert channels["discord_dm"]["warning"] is None
 
 
 async def test_calendar_invites_are_the_grids_mail_only_row(
@@ -1087,7 +1131,7 @@ async def test_an_enabled_email_channel_sends_one_short_line_and_a_link(
     assert len(rows) == 1
 
 
-async def test_a_discord_dm_sends_nothing_and_claims_nothing(
+async def test_a_discord_dm_to_a_bot_that_cannot_send_one_claims_nothing(
     db: AsyncSession,
     same_task_session,
     campaign_with_player: Campaign,
@@ -1095,15 +1139,14 @@ async def test_a_discord_dm_sends_nothing_and_claims_nothing(
     confirmed_session: Session,
     discord_link,
 ):
-    """Nothing reaches the transport, by either of the two gates.
+    """A bot that has not said it can DM is sent no DM and claims none.
 
     A row written directly is the only way to get an enabled ``discord_dm``
-    cell now that the PUT refuses one — which is the point: even a cell left
-    behind by some future migration, or by a hand in the database, is not
-    delivered and, crucially, does not *claim* a delivery. A
-    ``notification_deliveries`` row is permanent, so claiming one for a message
-    nothing sends would mean that on the day the DM path lands every
-    notification written in the meantime is already marked delivered.
+    cell when the PUT refuses one — which is the point: even a cell left
+    behind by an older bot, or by a hand in the database, is not delivered
+    and, crucially, does not *claim* a delivery. A ``notification_deliveries``
+    row is permanent, so claiming one for a message nothing sends would mark
+    it delivered for good.
     """
     await _bot(db)
     await notification_settings_service.set_channel(
@@ -1139,13 +1182,23 @@ async def test_the_guard_holds_even_if_the_channel_becomes_available(
     """The second gate is the one that survives a mistake in the first.
 
     With the channel reported available but still not deliverable — the shape
-    a half-finished lane 10 would have — the task must still send nothing and
+    a channel built in halves would have — the task must still send nothing and
     claim nothing. This is the assertion that makes the belt-and-braces guard
     in ``app.tasks.notifications`` worth its lines.
     """
+    monkeypatch.setattr(
+        notification_settings_service,
+        "CHANNELS_NOT_DELIVERED_YET",
+        frozenset({"discord_dm"}),
+    )
     await _bot(db)
     await notification_settings_service.set_channel(
         db, player_user, "sessions", "discord_dm", True
+    )
+    # Email off explicitly: this campaign has no Discord, so session news
+    # would otherwise be emailed by default (D153), and this is about the DM.
+    await notification_settings_service.set_channel(
+        db, player_user, "sessions", "email", False
     )
     monkeypatch.setattr(
         notification_settings_service,

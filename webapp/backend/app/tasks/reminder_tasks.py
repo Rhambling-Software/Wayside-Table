@@ -359,6 +359,7 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                 if method == "CANCEL" and reason
                 else ""
             )
+
             def html_body(reader: User) -> str:
                 # The reader's zone, else the campaign's, else UTC, with the
                 # abbreviation (#736): it used to be UTC for everybody.

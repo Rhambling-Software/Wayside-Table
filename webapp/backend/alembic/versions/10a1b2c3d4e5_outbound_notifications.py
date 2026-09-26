@@ -80,7 +80,9 @@ KINDS_SQL = KINDS_SQL_BEFORE + ", " + ", ".join(f"'{k}'" for k in LANE_10_KINDS)
 
 
 def _kind_check(values_sql: str) -> None:
-    op.execute("ALTER TABLE notifications DROP CONSTRAINT IF EXISTS ck_notifications_kind")
+    op.execute(
+        "ALTER TABLE notifications DROP CONSTRAINT IF EXISTS ck_notifications_kind"
+    )
     op.execute(
         "ALTER TABLE notifications ADD CONSTRAINT ck_notifications_kind "
         f"CHECK (kind IN ({values_sql}))"
