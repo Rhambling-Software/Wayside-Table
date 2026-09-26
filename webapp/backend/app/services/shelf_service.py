@@ -117,7 +117,7 @@ def _lore_snapshot(entry: LoreEntry) -> dict:
 
 
 async def _rule_snapshot(
-    db: AsyncSession, session: Session, reference_entry_id: uuid.UUID, user_id
+    db: AsyncSession, campaign_id: uuid.UUID, reference_entry_id: uuid.UUID, user_id
 ) -> dict:
     """A rule card's snapshot, from a content pack's record (IS-177).
 
@@ -134,13 +134,13 @@ async def _rule_snapshot(
 
     user = await db.get(User, user_id) if user_id else None
     record = await search_service.get_entry(
-        db, reference_entry_id, user=user, campaign_id=session.campaign_id
+        db, reference_entry_id, user=user, campaign_id=campaign_id
     )
     pack = await db.get(ContentPack, record["source"]["pack_id"]) if record else None
     if (
         record is None
         or pack is None
-        or (pack.scope == "campaign" and pack.campaign_id != session.campaign_id)
+        or (pack.scope == "campaign" and pack.campaign_id != campaign_id)
     ):
         raise ValueError("Rule not found for this campaign.")
     entry = await db.get(ReferenceEntry, reference_entry_id)
@@ -466,6 +466,161 @@ def _session_ref(session: Session | None) -> dict | None:
     return {"session_id": session.id, "number": session.number, "title": session.title}
 
 
+def pin_view(pin: ShelfPin, sessions_by_id: dict[uuid.UUID, Session]) -> dict:
+    """A pin's span as the prep sheet reads it (``PinSpanOut``): where it was
+    pinned, where it ended (if it did), and where it reached the shelves."""
+    shelf_start = shelf_start_id(pin)
+    return {
+        "pin_id": pin.id,
+        "scene_id": pin.scene_id,
+        "start": _session_ref(sessions_by_id.get(sheet_start_id(pin))),
+        "end": _session_ref(sessions_by_id.get(pin.end_session_id))
+        if pin.end_session_id
+        else None,
+        "shelf_start": _session_ref(sessions_by_id.get(shelf_start))
+        if shelf_start
+        else None,
+        "pinned": pin.end_session_id is None,
+    }
+
+
+async def timeline(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> tuple[dict[uuid.UUID, tuple], dict[uuid.UUID, Session]]:
+    """The campaign's sessions in play order: ``(sort key by id, session by id)``."""
+    sessions = await _campaign_sessions(db, campaign_id)
+    return {s.id: _sort_key(s) for s in sessions}, {s.id: s for s in sessions}
+
+
+def pin_rides_sheet(pin: ShelfPin, smap: dict, session_id: uuid.UUID) -> bool:
+    """Whether *pin* rides the prep sheet of *session_id* (from its sheet
+    start to its end, inclusive; P3)."""
+    key = smap.get(session_id)
+    if key is None:
+        return False
+    end_key = smap.get(pin.end_session_id) if pin.end_session_id else None
+    return _covers(smap.get(sheet_start_id(pin)), end_key, key)
+
+
+def source_card(
+    cards: list[ShelfCard],
+    *,
+    pin_id: uuid.UUID | None = None,
+    lore_entry_id: uuid.UUID | None = None,
+    reference_entry_id: uuid.UUID | None = None,
+    generation_result_id: uuid.UUID | None = None,
+) -> ShelfCard | None:
+    """The card among *cards* that is this pin's, or holds this source."""
+    for card in cards:
+        if pin_id is not None and card.pin_id == pin_id:
+            return card
+    for card in cards:
+        if (
+            (lore_entry_id is not None and card.lore_entry_id == lore_entry_id)
+            or (
+                reference_entry_id is not None
+                and card.reference_entry_id == reference_entry_id
+            )
+            or (
+                generation_result_id is not None
+                and card.generation_result_id == generation_result_id
+            )
+        ):
+            return card
+    return None
+
+
+async def source_snapshot(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    kind: str,
+    *,
+    generation_result_id: uuid.UUID | None = None,
+    lore_entry_id: uuid.UUID | None = None,
+    reference_entry_id: uuid.UUID | None = None,
+    title: str | None = None,
+    text: str | None = None,
+    user_id: uuid.UUID | None = None,
+) -> dict:
+    """The self-sufficient snapshot of a source, as a card of it keeps one.
+
+    For a prep sheet's item (lane 6), which renders from it as a card does.
+    Raises ``ValueError`` (422) for a source that is missing or another
+    campaign's.
+    """
+    if kind == SHELF_CARD_KIND_GENERATION:
+        gen = await db.get(GenerationResult, generation_result_id)
+        if gen is None or gen.campaign_id != campaign_id:
+            raise ValueError("Generation result not found for this campaign.")
+        return _generation_snapshot(gen)
+    if kind == SHELF_CARD_KIND_LORE:
+        entry = await db.get(LoreEntry, lore_entry_id)
+        if (
+            entry is None
+            or entry.campaign_id != campaign_id
+            or entry.deleted_at is not None
+        ):
+            raise ValueError("Lore entry not found for this campaign.")
+        return _lore_snapshot(entry)
+    if kind == SHELF_CARD_KIND_RULE:
+        return await _rule_snapshot(db, campaign_id, reference_entry_id, user_id)
+    return _note_snapshot(title, text)
+
+
+async def shelve_pin(
+    db: AsyncSession,
+    session: Session,
+    pin: ShelfPin,
+    scene_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+) -> ShelfCard:
+    """Put *pin* on *session*'s shelf: "Add to shelf" on a pinned item or a
+    carried block of a prep sheet (lane 6, D39, P3).
+
+    A pin with no shelf start gets this session as its shelf start, so it rides
+    the later shelves from here and no earlier shelf changes. A pin already on
+    the shelves from a later session gets its card here and keeps its start,
+    so the shelves in between don't change either. ``scene_id`` files the card
+    here and becomes the pin's scene, so later cards arrive in it. A card the
+    GM took off this shelf is put back. Raises ``ValueError`` for a scene that
+    can't take it. Mutates; the caller commits.
+    """
+    filed_in = await _scene_to_add_into(db, session, scene_id)
+    if shelf_start_id(pin) is None:
+        pin.shelf_start_session_id = session.id
+    if scene_id is not None:
+        pin.scene_id = filed_in
+    await db.flush()
+
+    cards = await list_cards(db, session.id, include_removed=True)
+    card = source_card(
+        cards,
+        pin_id=pin.id,
+        lore_entry_id=pin.lore_entry_id,
+        reference_entry_id=pin.reference_entry_id,
+        generation_result_id=pin.generation_result_id,
+    )
+    if card is None:
+        card = ShelfCard(
+            session_id=session.id,
+            card_kind=pin.card_kind,
+            generation_result_id=pin.generation_result_id,
+            lore_entry_id=pin.lore_entry_id,
+            reference_entry_id=pin.reference_entry_id,
+            snapshot=pin.snapshot,
+            position={},
+            scene_id=pin.scene_id,
+            created_by=user_id,
+        )
+        db.add(card)
+    card.pin_id = pin.id
+    card.removed_at = None
+    if scene_id is not None:
+        card.scene_id = filed_in
+    await db.flush()
+    return card
+
+
 async def carried_onto_sheet(db: AsyncSession, session: Session) -> list[dict]:
     """The pins riding onto *session*'s prep sheet from an earlier one (D39).
 
@@ -530,7 +685,6 @@ async def carried_onto_sheet(db: AsyncSession, session: Session) -> list[dict]:
     views = []
     for pin in sorted(riding, key=lambda p: (smap[sheet_start_id(p)], p.created_at)):
         entry = entries.get(pin.lore_entry_id) if pin.lore_entry_id else None
-        shelf_start = shelf_start_id(pin)
         views.append(
             {
                 "pin_id": pin.id,
@@ -540,15 +694,7 @@ async def carried_onto_sheet(db: AsyncSession, session: Session) -> list[dict]:
                 "reference_entry_id": pin.reference_entry_id,
                 # A wiki pin reads live, as its shelf card does.
                 "snapshot": _lore_snapshot(entry) if entry else pin.snapshot,
-                "scene_id": pin.scene_id,
-                "start": _session_ref(by_id.get(sheet_start_id(pin))),
-                "end": _session_ref(by_id.get(pin.end_session_id))
-                if pin.end_session_id
-                else None,
-                "shelf_start": _session_ref(by_id.get(shelf_start))
-                if shelf_start
-                else None,
-                "pinned": pin.end_session_id is None,
+                **pin_view(pin, by_id),
                 "on_shelf": pin.id in on_pin
                 or (pin.lore_entry_id is not None and pin.lore_entry_id in lore_here)
                 or (
@@ -625,7 +771,7 @@ async def add_card(
         snapshot = _lore_snapshot(entry)
     elif payload.card_kind == SHELF_CARD_KIND_RULE:
         snapshot = await _rule_snapshot(
-            db, session, payload.reference_entry_id, user_id
+            db, session.campaign_id, payload.reference_entry_id, user_id
         )
     else:  # note (D119)
         snapshot = _note_snapshot(payload.title, payload.text)
@@ -841,6 +987,20 @@ async def unpin_card(
         await db.refresh(card)
         return card
 
+    await end_pin(db, pin, session)
+    await db.commit()
+    await db.refresh(card)
+    return card
+
+
+async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
+    """End *pin* at *session* (inclusive): the table's Unpin and the prep
+    sheet's (lane 6) share this.
+
+    Sessions after this one lose the pin's cards; any wiki notes on those
+    dropped cards are swept into the entry's GM notes. Mutates in place — the
+    caller commits.
+    """
     pin.end_session_id = session.id
 
     sessions = await _campaign_sessions(db, session.campaign_id)
@@ -884,10 +1044,6 @@ async def unpin_card(
             if (entry.gm_notes or "").strip()
             else appended
         )
-
-    await db.commit()
-    await db.refresh(card)
-    return card
 
 
 # ── Lifecycle: harvest / prune / copy (#254 PR 2) ────────────────────────────

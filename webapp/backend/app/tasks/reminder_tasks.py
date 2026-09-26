@@ -6351,6 +6351,9 @@ async def run_workbench_generation_core(db, result_id) -> None:
         return
 
     campaign = await generation_service.load_campaign(db, row.campaign_id)
+    # When the tool read its inputs: a prep sheet's plan is dated by this, so
+    # a change the GM makes while it drafts leaves it stale (lane 6, IS-329).
+    started_at = datetime.now(timezone.utc)
     try:
         result = await generation_service.run_tool(
             db, tool, campaign, row.params or {}, llm_cfg
@@ -6370,6 +6373,14 @@ async def run_workbench_generation_core(db, result_id) -> None:
     await generation_result_service.mark_ready(
         db, result_id, output=result.output, token_usage=result.token_usage
     )
+
+    # The plan lands in its prep sheet here, on the worker, not in the browser
+    # (lane 6, D38): a GM who closed the tab finds it on the sheet. Only if the
+    # sheet still names this run, so a redraft replaces it cleanly.
+    from app.services import prep_service
+
+    if row.tool_id == prep_service.PLAN_TOOL_ID:
+        await prep_service.land_plan(db, row.id, drafted_at=started_at)
 
 
 @celery_app.task(

@@ -294,7 +294,10 @@ async def test_changing_the_beats_after_the_draft_marks_it_stale(
 
     changed = await gm_client.patch(
         f"/api/sessions/{session.id}/prep",
-        json={"beat_notes": "1. The bridge, burning.", "expected_version": sheet["version"]},
+        json={
+            "beat_notes": "1. The bridge, burning.",
+            "expected_version": sheet["version"],
+        },
     )
 
     assert changed.json()["plan_stale"] is True
@@ -429,7 +432,9 @@ async def test_an_npc_not_in_the_wiki_goes_as_a_note(
 ):
     session = await _session(db, campaign, gm_user)
     await _drafted(gm_client, db, session)
-    await gm_client.post(f"{_plan_url(session)}/shelf", json={"part": "npcs", "index": 1})
+    await gm_client.post(
+        f"{_plan_url(session)}/shelf", json={"part": "npcs", "index": 1}
+    )
     (card,) = (await gm_client.get(f"/api/sessions/{session.id}/shelf")).json()
     assert card["card_kind"] == "note"
     assert card["snapshot"]["title"] == "Halvard Crane"

@@ -3,9 +3,10 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.schemas.shelf import ColdOpenRecap
+from app.models.prep_item import PREP_ITEM_KINDS
+from app.schemas.shelf import NOTE_TEXT_MAX, NOTE_TITLE_MAX, ColdOpenRecap
 
 #: "One line is enough": the same bound as the plan's ``direction``, which it
 #: becomes when the plan is drafted (``SessionPrepParams``).
@@ -60,6 +61,133 @@ class CarriedPinOut(BaseModel):
     on_shelf: bool
 
 
+class PinSpanOut(BaseModel):
+    """An item's pin (D39): where it rides the sheets from (``start``), where
+    it ended, and where it reached the shelves (``shelf_start``, P3)."""
+
+    pin_id: uuid.UUID
+    scene_id: uuid.UUID | None = None
+    start: SessionRef
+    end: SessionRef | None = None
+    shelf_start: SessionRef | None = None
+    pinned: bool
+
+
+class PrepItemOut(BaseModel):
+    """Something kept in a prep sheet, or For later (``session_id`` null).
+
+    ``section`` is ``generated``, ``rules`` or ``wiki`` (P10). ``on_shelf`` and
+    ``shelf_card_id`` are its card on its session's shelf, if it has one now.
+    """
+
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    session_id: uuid.UUID | None = None
+    section: str
+    kind: str
+    generation_result_id: uuid.UUID | None = None
+    lore_entry_id: uuid.UUID | None = None
+    reference_entry_id: uuid.UUID | None = None
+    snapshot: dict
+    sort: int
+    pin: PinSpanOut | None = None
+    on_shelf: bool = False
+    shelf_card_id: uuid.UUID | None = None
+    removed_at: datetime | None = None
+    created_at: datetime
+
+
+class PrepItemCreate(BaseModel):
+    """Insert into sheet, or Keep for later: a finished run, a wiki article, a
+    content pack's record, or a note the GM writes. Where it lands is the
+    kind's section (P10)."""
+
+    kind: str
+    generation_result_id: uuid.UUID | None = None
+    lore_entry_id: uuid.UUID | None = None
+    reference_entry_id: uuid.UUID | None = None
+    title: str | None = Field(default=None, max_length=NOTE_TITLE_MAX)
+    text: str | None = Field(default=None, max_length=NOTE_TEXT_MAX)
+
+    @model_validator(mode="after")
+    def _require_source(self) -> "PrepItemCreate":
+        needs = {
+            "generation": self.generation_result_id,
+            "lore": self.lore_entry_id,
+            "rule": self.reference_entry_id,
+        }
+        if self.kind not in PREP_ITEM_KINDS:
+            raise ValueError(f"kind must be one of {list(PREP_ITEM_KINDS)}")
+        if self.kind in needs and needs[self.kind] is None:
+            raise ValueError(f"A {self.kind} item needs its source's id.")
+        if self.kind != "note" and (self.title is not None or self.text is not None):
+            raise ValueError("Only a note is written with a title and text.")
+        return self
+
+
+class PrepItemMove(BaseModel):
+    """ "Move to Session 14's sheet"."""
+
+    session_id: uuid.UUID
+
+
+class ShelveBody(BaseModel):
+    """Add to shelf, in a scene (TB-085); leave it out for No scene."""
+
+    scene_id: uuid.UUID | None = None
+
+
+class PlanPartOut(BaseModel):
+    """A scene or a secret of the plan, and its card if it went to the shelf."""
+
+    text: str = ""
+    shelf_card_id: uuid.UUID | None = None
+    on_shelf: bool = False
+
+
+class PlanNpcOut(BaseModel):
+    """An NPC of the plan: its wiki article when one has that name."""
+
+    name: str = ""
+    note: str = ""
+    lore_entry_id: uuid.UUID | None = None
+    shelf_card_id: uuid.UUID | None = None
+    on_shelf: bool = False
+
+
+class PrepPlanOut(BaseModel):
+    """The drafted plan (D38): Strong start, Scenes, Secrets & clues, NPCs and
+    Loose ends."""
+
+    strong_start: str = ""
+    scenes: list[PlanPartOut] = Field(default_factory=list)
+    secrets: list[PlanPartOut] = Field(default_factory=list)
+    npcs: list[PlanNpcOut] = Field(default_factory=list)
+    loose_ends: list[str] = Field(default_factory=list)
+
+
+class PlanRunOut(BaseModel):
+    """The run the sheet names for its plan: ``pending`` is drafting,
+    ``failed`` is "The plan could not be drafted"."""
+
+    id: uuid.UUID
+    status: str
+    error: str | None = None
+    created_at: datetime
+
+
+class PlanUseBody(BaseModel):
+    result_id: uuid.UUID
+
+
+class PlanShelfBody(BaseModel):
+    """One part of the plan onto the shelf (IS-330)."""
+
+    part: str
+    index: int = Field(ge=0)
+    scene_id: uuid.UUID | None = None
+
+
 class PrepSheetOut(BaseModel):
     """A session's prep sheet.
 
@@ -68,13 +196,16 @@ class PrepSheetOut(BaseModel):
     session's, sheet or no sheet. ``plan_stale`` is IS-329: the beats or what
     the GM wants changed after the plan was drafted.
 
-    Lane 6 PR 1b adds the sheet's items; PR 2 its history.
+    ``plan_run`` is the run the plan was (or is being) drafted by. ``items``
+    are what was put into this sheet, live only, in section order. Lane 6 PR 2
+    adds the sheet's history.
     """
 
     session: PrepSessionOut
     want: str | None = None
     beat_notes: str | None = None
-    plan: dict | None = None
+    plan: PrepPlanOut | None = None
+    plan_run: PlanRunOut | None = None
     plan_drafted_at: datetime | None = None
     inputs_changed_at: datetime | None = None
     plan_stale: bool = False
@@ -83,6 +214,7 @@ class PrepSheetOut(BaseModel):
     updated_by: Person | None = None
     # "Where we left it": the cold open's recap, not a second one.
     where_we_left: ColdOpenRecap | None = None
+    items: list[PrepItemOut] = Field(default_factory=list)
     carried: list[CarriedPinOut] = Field(default_factory=list)
 
 

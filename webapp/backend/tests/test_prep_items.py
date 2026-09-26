@@ -332,7 +332,9 @@ async def test_keep_for_later_and_move_onto_a_sheet(
     listed = await gm_client.get(_later(campaign))
     assert [i["id"] for i in listed.json()] == [item["id"]]
 
-    moved = await gm_client.patch(_item(item["id"]), json={"session_id": str(session.id)})
+    moved = await gm_client.patch(
+        _item(item["id"]), json={"session_id": str(session.id)}
+    )
     assert moved.status_code == 200
     assert moved.json()["session_id"] == str(session.id)
     assert (await gm_client.get(_later(campaign))).json() == []
@@ -364,7 +366,9 @@ async def test_moving_onto_another_campaigns_session_is_refused(
     db.add(other)
     await db.flush()
     (elsewhere, *_) = await _sessions(db, other, gm_user)
-    resp = await gm_client.patch(_item(kept["id"]), json={"session_id": str(elsewhere.id)})
+    resp = await gm_client.patch(
+        _item(kept["id"]), json={"session_id": str(elsewhere.id)}
+    )
     assert resp.status_code == 404
 
 
@@ -379,7 +383,9 @@ async def test_something_kept_for_later_cannot_be_pinned_or_shelved(
         )
     ).json()
     assert (await gm_client.post(f"{_item(kept['id'])}/pin")).status_code == 422
-    assert (await gm_client.post(f"{_item(kept['id'])}/shelf", json={})).status_code == 422
+    assert (
+        await gm_client.post(f"{_item(kept['id'])}/shelf", json={})
+    ).status_code == 422
 
 
 # ── Pin (D39, P3) ────────────────────────────────────────────────────────────
@@ -516,7 +522,9 @@ async def test_a_pin_not_riding_this_sheet_is_not_found_here(
     item = await _insert_pike(gm_client, db, campaign, gm_user, second)
     pin_id = (await gm_client.post(f"{_item(item['id'])}/pin")).json()["pin"]["pin_id"]
     # The first session is before the pin's start.
-    assert (await gm_client.post(f"{_pin(first, pin_id)}/shelf", json={})).status_code == 404
+    assert (
+        await gm_client.post(f"{_pin(first, pin_id)}/shelf", json={})
+    ).status_code == 404
     assert (await gm_client.post(f"{_pin(first, pin_id)}/unpin")).status_code == 404
     assert (
         await gm_client.post(f"/api/sessions/{first.id}/prep/pins/{uuid.uuid4()}/unpin")
@@ -529,7 +537,7 @@ async def test_a_pin_not_riding_this_sheet_is_not_found_here(
 async def test_unpinning_a_carried_block_stops_it_after_this_sheet(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
-    """"Unpinned Pike · He stays on Sessions 1 to 2 and will not be carried to
+    """ "Unpinned Pike · He stays on Sessions 1 to 2 and will not be carried to
     Session 3. [Undo]", and the block offers Pin again."""
     first, second, third, _ = await _sessions(db, campaign, gm_user)
     item = await _insert_pike(gm_client, db, campaign, gm_user, first)
