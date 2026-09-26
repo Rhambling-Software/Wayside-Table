@@ -16,6 +16,23 @@ describe("Doc", () => {
   });
 });
 
+describe("Doc · the frame (D110)", () => {
+  it("is the centred frame by default", () => {
+    const { container } = render(<Doc title="Sessions">Body</Doc>);
+    expect(container.firstChild).toHaveClass("doc");
+    expect(container.firstChild).not.toHaveClass("doc--full");
+  });
+
+  it("takes the whole width and the long measure when full", () => {
+    const { container } = render(
+      <Doc full title="This week">
+        Body
+      </Doc>,
+    );
+    expect(container.firstChild).toHaveClass("doc", "doc--full");
+  });
+});
+
 describe("Section", () => {
   it("renders a plain h2 title with no head", () => {
     render(<Section title="The table">Rows</Section>);

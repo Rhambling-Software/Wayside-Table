@@ -49,6 +49,7 @@ import {
   Button,
   Card,
   ChipButton,
+  Columns,
   Doc,
   Field,
   Form,
@@ -146,6 +147,30 @@ export function chapters(body) {
     .filter((text) => !RULE_ONLY.test(text))
     .map((text) => ({ heading: CHAPTER.test(text), text }));
 }
+
+/**
+ * The story's chapter headings, each with the anchor it is drawn with and the
+ * title the chapter list shows (D110). The anchor is the chapter's own number
+ * — `Chapter 3 — The Ledger Room` is `#chapter-3` — so a link to a chapter
+ * still lands after the chapters around it are rewritten. A number written
+ * twice (the story is prose an LLM wrote, and a GM can edit) keeps the first
+ * its number and gives the next one `-2`, so no two headings share an anchor.
+ */
+export function chapterHeads(body) {
+  const taken = new Set();
+  return chapters(body)
+    .filter((part) => part.heading)
+    .map(({ text }, i) => {
+      const n = /^Chapter\s+(\d+)/i.exec(text)?.[1] ?? String(i + 1);
+      let id = `chapter-${n}`;
+      for (let k = 2; taken.has(id); k += 1) id = `chapter-${n}-${k}`;
+      taken.add(id);
+      return { id, n, text, title: text.replace(CHAPTER, "").trim() || text };
+    });
+}
+
+/** The timeline section's anchor, for "Jump to the timeline". */
+export const TIMELINE_ID = "timeline";
 
 /** The eight marks a milestone may wear, and what each is called aloud. */
 const MARKS = [
@@ -263,44 +288,99 @@ export default function CampaignStoryline() {
 
   return (
     <Doc className="qb qb-story" label={STORYLINE} title={STORYLINE}>
-      <SectionBoundary name={THE_STORY}>
-        <StoryPart
-          campaignId={campaignId}
-          gm={gm}
-          story={story}
-          storyline={storyline}
-          body={body}
-          voice={voice}
-          setVoice={setVoice}
-          summarised={summarised.length}
-          newest={newest}
-          nothingNew={nothingNew}
-          lastSession={lastSession}
-        />
-      </SectionBoundary>
-      <SectionBoundary name={THE_TIMELINE}>
-        <TimelinePart
-          campaignId={campaignId}
-          gm={gm}
-          timeline={timeline}
-          entries={entries}
-          sessions={sessions}
-        />
-      </SectionBoundary>
+      <Columns className="qb-story__cols" side={body && <StoryNav body={body} />}>
+        <SectionBoundary name={THE_STORY}>
+          <StoryPart
+            campaignId={campaignId}
+            gm={gm}
+            story={story}
+            storyline={storyline}
+            body={body}
+            voice={voice}
+            setVoice={setVoice}
+            summarised={summarised.length}
+            newest={newest}
+            nothingNew={nothingNew}
+            lastSession={lastSession}
+          />
+        </SectionBoundary>
+        <SectionBoundary name={THE_TIMELINE}>
+          <TimelinePart
+            campaignId={campaignId}
+            gm={gm}
+            timeline={timeline}
+            entries={entries}
+            sessions={sessions}
+          />
+        </SectionBoundary>
+      </Columns>
     </Doc>
+  );
+}
+
+/* ── The way round it ─────────────────────────────────────────────────────── */
+
+/**
+ * The chapters, and "Jump to the timeline" (D110). The owner asked for "a way
+ * to navigate between chapters, and to jump to the timeline", at every width:
+ * a strip over the story until the window reaches the side-column breakpoint,
+ * then a card beside it that stays in view as the story scrolls (`Columns`).
+ * Drawn only when there is a story; with none, the timeline is the next thing
+ * on the page anyway.
+ */
+export function StoryNav({ body }) {
+  const heads = chapterHeads(body);
+  return (
+    <nav className="qb-story__nav" aria-label="Chapters">
+      {heads.length > 0 && (
+        <>
+          <span className="label" aria-hidden="true">
+            Chapters
+          </span>
+          <ol>
+            {heads.map((h) => (
+              <li key={h.id}>
+                {/* Named in words, which the disc only draws: "Chapter 2:
+                    The Accord", the same in every browser and in jsdom. */}
+                <a href={`#${h.id}`} aria-label={`Chapter ${h.n}: ${h.title}`}>
+                  <span className="qb-story__num" aria-hidden="true">
+                    {h.n}
+                  </span>
+                  {h.title}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      <a className="qb-story__jump" href={`#${TIMELINE_ID}`}>
+        <Icon name="events" />
+        Jump to the timeline
+      </a>
+    </nav>
   );
 }
 
 /* ── The story ────────────────────────────────────────────────────────────── */
 
 function Prose({ body }) {
-  return (
-    <div className="prose qb-story__prose">
-      {chapters(body).map((part, i) =>
-        part.heading ? <h3 key={i}>{part.text}</h3> : <p key={i}>{part.text}</p>,
-      )}
-    </div>
-  );
+  // Each heading wears the anchor the chapter list links to, in order.
+  const ids = chapterHeads(body).map((h) => h.id);
+  const parts = [];
+  let chapter = 0;
+  for (const [i, part] of chapters(body).entries()) {
+    if (part.heading) {
+      parts.push(
+        <h3 key={i} id={ids[chapter]}>
+          {part.text}
+        </h3>,
+      );
+      chapter += 1;
+    } else {
+      parts.push(<p key={i}>{part.text}</p>);
+    }
+  }
+  return <div className="prose qb-story__prose">{parts}</div>;
 }
 
 function StoryPart({
@@ -730,6 +810,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
   return (
     <Section
       title={THE_TIMELINE}
+      id={TIMELINE_ID}
       head={
         gm ? (
           <Button size="sm" onClick={startAdd}>

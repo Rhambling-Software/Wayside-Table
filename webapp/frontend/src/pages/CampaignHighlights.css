@@ -54,7 +54,7 @@
   border-left: 3px solid var(--rule-strong);
   padding-left: var(--sp-4);
   margin: 0 0 var(--sp-4);
-  max-width: 60ch;
+  max-width: var(--measure);
 }
 .qb-hl .quote cite {
   display: block;

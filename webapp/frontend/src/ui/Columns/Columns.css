@@ -1,0 +1,28 @@
+/* A page and a side column (D110). Every property that changes at the
+   side-column breakpoint reads a switch from `tokens.css` (`--cols`,
+   `--side-shown`, `--side-stick`), which is the only place the breakpoint is
+   written: stacked below it, side by side at it. */
+.cols {
+  display: var(--cols);
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  grid-template-areas: "main side";
+  gap: var(--sp-6);
+  align-items: start;
+}
+.cols--solo {
+  display: block;
+}
+.cols__main {
+  grid-area: main;
+  min-width: 0;
+}
+.cols__side {
+  grid-area: side;
+  min-width: 0;
+  position: var(--side-stick);
+  top: var(--sp-5);
+}
+/* A side column that exists only beside the page. */
+.cols__side--beside {
+  display: var(--side-shown);
+}

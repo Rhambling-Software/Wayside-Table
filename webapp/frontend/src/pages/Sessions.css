@@ -24,7 +24,7 @@
 }
 .qb-sessions__say {
   padding: var(--sp-5) 0;
-  max-width: 56ch;
+  max-width: var(--measure);
 }
 .qb-sessions__more {
   margin-top: var(--sp-4);

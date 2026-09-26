@@ -1,0 +1,40 @@
+/* "On this page" (D110): the label, then the sections as a list of links
+   hung off a rule, the current one marked on the rule as well as in its
+   weight — so it is never told by colour alone. */
+.otp {
+  display: grid;
+  gap: var(--sp-2);
+}
+.otp > .label {
+  display: block;
+}
+.otp ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  border-left: 2px solid var(--rule);
+}
+/* `.qb .otp a` rather than `.otp a`: the base's `.qb a` would otherwise tie,
+   and a tie is decided by whichever stylesheet the bundler links last. */
+.qb .otp a {
+  display: block;
+  /* Hung on the list's rule, so the current entry's own rule covers it. */
+  margin-left: -2px;
+  border-left: 2px solid transparent;
+  padding: 0.3rem var(--sp-3);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  line-height: 1.35;
+  text-decoration: none;
+}
+.qb .otp a:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+.qb .otp a[aria-current="true"] {
+  border-left-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}

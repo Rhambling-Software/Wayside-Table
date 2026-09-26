@@ -48,14 +48,14 @@
 .notes__text {
   margin: var(--sp-1) 0 0;
   white-space: pre-wrap;
-  max-width: 70ch;
+  max-width: var(--measure);
 }
 
 /* ── Previously on, on the session page (SESS-2) ──────────────────────────── */
 /* Where the story stopped, as a plate of reading text; then the quests still
    open, and the cards the shelf carried (the drawing's `prevOn`). */
 .prevon__plate {
-  max-width: 62ch;
+  max-width: var(--measure);
 }
 .prevon__p {
   margin: 0;

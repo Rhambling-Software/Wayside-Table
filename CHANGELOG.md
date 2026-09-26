@@ -12,6 +12,38 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The wide-screen layout the owner chose (D110, supersedes D90).** On a
+  big monitor the product scales up and gains columns rather than leaving 40% of the
+  window blank. The root type is fluid — 16px up to a 1440px window, growing to 20px at
+  2560, clamped — so every rem grows with it; the Book's document is a centred 96rem
+  frame; the rail and This week's aside are in rems and grow too; card grids auto-fill,
+  so a lone campaign card keeps a column's width; Home's Needs you goes two to a line
+  at 1800px; prose is capped at 78ch and forms at 46rem. This week takes the whole width
+  with its prose at 98ch, and Help, Privacy, Licences & notices and Accessibility read
+  in a 98ch card. All of it lives in the design system's tokens (`src/ui/tokens.css`):
+  the fluid type, the frame and column widths, the measures, and the side-column
+  breakpoint, which is written once and read everywhere through switch tokens, so no
+  page writes a media query for it. Phones are unchanged apart from the new strip and
+  chapter list below.
+- **[frontend] "On this page" beside the word-heavy pages** (D110). A new design-system
+  component, `OnThisPage`, builds the list from the page's own `h2`s, keeps the ids a
+  heading has (Help's sections now carry stable ones, `#invite-your-players`) and gives
+  the rest one from their words, follows the page as it changes, and marks the section
+  being read with `aria-current` as you scroll. It is a named `nav`, and it stands beside
+  Help's guides, Privacy, Licences & notices and Accessibility from 1800px wide. The
+  layout is `Columns`, a second new component: a page and a side column, stacked
+  under the breakpoint and side by side at it.
+- **[frontend] Help's guides along the top, and Storyline's chapters** (D110, asked for
+  in the owner's review). Every Help page, the index included, has the guides as a strip
+  over the card, with the one being read marked as the current page. Storyline lists its
+  chapters — each anchored by its own number, `#chapter-3` — with "Jump to the timeline",
+  as a strip over the story, and as a card beside it that stays in view at 1800px.
+- **[repo] J0w walks the wide-screen layout** on the public pages at 2560×1440 (the
+  guide's sections beside it, the root at 20px, a section followed from the keyboard and
+  marked current, nothing scrolling sideways, WCAG and landmark scans clean) and on a
+  phone (the strip kept, the side column gone, the root at 16px). J6 follows Storyline's
+  "Jump to the timeline" from the keyboard.
+
 - **[repo] The dev demo campaign seed** (#821): `webapp/backend/demo/`, run on dev with
   `python -m demo.seed --member-user-id <uuid> [--reset] [--dry-run]` in a one-off backend
   container (never in an image). It writes **The Amberwake Accord**, the prototype's fiction,
@@ -1205,6 +1237,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[frontend] No white band beside a signed-in page** (D110). The frame's wrapper for
+  the pages not yet rebuilt painted `bg-white`, which showed to the right of every
+  rebuilt document narrower than the window — most of a 2560px screen. It is paper
+  around a rebuilt page now (the old pages keep their white), and the public pages'
+  paper reaches the window's edges.
+- **[frontend] Settings → Recording, retention & AI fits a phone** (D110 render sweep).
+  Its retention choices pushed every switch off the screen: a form's column is now never
+  wider than the form (`minmax(0, 1fr)`), and the retention strip's labels wrap.
+- **[frontend] A toggle row is no wider than a form's column** (D110): on a big screen
+  Invites' approval switch sat a monitor's width from its words.
 - **[webapp] The count beside "Needs you" drops when you answer something** (R1-1,
   #727). The frame read what needs you once per app load, so a vote, an "Are you
   in?" or an approval left the Contents count where it was however many pages you
