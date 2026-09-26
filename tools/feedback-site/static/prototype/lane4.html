@@ -238,6 +238,21 @@
         exactly as drawn, uncrowded.</li>
     </ul>
 
+    <h3 style="margin-top: var(--sp-6)">Answered on review, 2026-09-26</h3>
+    <ul class="prose">
+      <li><b>D123 &mdash; the recording start window, amending D116.</b> Recording may start only from N minutes
+        before the confirmed time &mdash; per campaign, default 30, set in Recording, retention &amp; AI
+        (<code>IS-440</code>). An in-progress session can always record; earlier, Start is refused with the time it
+        opens, on the web and on Discord&rsquo;s <code>/record start</code> alike. Before this, a &ldquo;test&rdquo;
+        days early attached audio, a transcript and a draft summary to a game nobody had played yet.</li>
+      <li><b>D124 &mdash; &ldquo;Test the bot.&rdquo;</b> A full-pipeline check (#824): record a short sample in the
+        campaign&rsquo;s voice channel, then transcribe and summarise it, showing each stage&rsquo;s result. The GM
+        chooses to keep the results as a test run attached to no session, or delete them when done; the recording
+        announcement still fires and says it&rsquo;s a test, and nothing a test produces reaches players. Proposed
+        for lane 10 (#736) &mdash; drawn and given its own rows before it&rsquo;s built, so no <code>IS</code> rows
+        yet.</li>
+    </ul>
+
     <h3 style="margin-top: var(--sp-6)">The coverage check</h3>
     <p class="prose"><b>206 placements, none missing.</b> 138 drawn, 12 replaced by a decision, 15 behaviour with nothing
       to see, 26 belonging to other surfaces, and 15 deferred (six of them added on review, 2026-09-25: recording
