@@ -254,7 +254,12 @@ test.describe("J3 a GM preps", () => {
     await activate(project, improv.getByRole("button", { name: "Write it" }));
     await expect(improv.getByRole("alert")).toHaveText("Say what to describe, or pick an article.");
     await expect(improv.getByRole("textbox", { name: "What to describe" })).toHaveAttribute("aria-invalid", "true");
-    expect(await aiRequests("chat", quiet), "an empty Read-aloud sends nothing to the model").toEqual([]);
+    // Counted by what a Read-aloud asks for (its schema's scripted answer),
+    // so a pipeline another journey left running cannot answer for it.
+    expect(
+      (await aiRequests("chat", quiet)).filter((r) => r.scripted === "read_aloud"),
+      "an empty Read-aloud sends nothing to the model",
+    ).toEqual([]);
 
     const since = await aiNow();
     await improv.getByRole("textbox", { name: "What to describe" }).fill(subject);
