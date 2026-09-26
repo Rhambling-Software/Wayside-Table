@@ -31,6 +31,7 @@ from app.services import (
     attendance_service,
     discord_delivery_service,
     game_system_service,
+    notification_settings_service,
     session_service,
 )
 from app.services.discord_summary import (
@@ -291,6 +292,45 @@ async def bot_report_delivery_status(
         )
         return {"detail": "Campaign not found", "recorded": False}
     return {"detail": "Delivery status recorded", "recorded": True}
+
+
+class BotDmStatusRequest(BaseModel):
+    """What happened to the last DM the bot tried to send someone (#736)."""
+
+    status: Literal["ok", "closed", "no_shared_server"]
+
+
+@router.post("/bot/users/discord/{discord_user_id}/dm-status")
+@limiter.limit("120/minute")
+async def bot_report_dm_status(
+    request: Request,
+    discord_user_id: str,
+    data: BotDmStatusRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Record whether Discord let the bot DM this person (lane 10, #736).
+
+    Additive: a new route, so the bot contract version is unchanged.
+
+    ``closed`` — they share a server with the bot but do not accept DMs from
+    its members; ``no_shared_server`` — they share none, so no bot can DM
+    them; ``ok`` — a DM landed, which clears either. The Notifications page
+    reads it and says "Discord couldn't deliver your last message" beside the
+    DM column, rather than leaving a switch on that Discord is refusing; and a
+    GM whose DMs are refused no longer counts as reachable, so the GM's
+    warnings go back to the campaign's channel (D151).
+
+    Like the delivery status, an unknown account is reported back rather than
+    raised: the bot cannot act on a 404, and it would only log a second
+    failure about the first.
+    """
+    recorded = await notification_settings_service.record_dm_status(
+        db, discord_user_id, data.status
+    )
+    if not recorded:
+        return {"detail": "No linked account", "recorded": False}
+    return {"detail": "DM status recorded", "recorded": True}
 
 
 @router.put("/bot/sessions/{session_id}/timeslots/{slot_id}/vote")

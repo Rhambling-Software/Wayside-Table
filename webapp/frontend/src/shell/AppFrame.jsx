@@ -109,6 +109,12 @@ const NOTE_KIND = {
   member_joined: "members",
   ownership_offer: "owner",
   ownership_answered: "owner",
+  // Lane 10 (#736). The last reminder before a session, and the GM's two
+  // warnings that used to go to the whole table's channel (D151). The
+  // star-and-wish ask is never a bell row (Home asks), so it has no entry.
+  session_reminder: "session",
+  session_at_risk: "rsvp",
+  audio_deletion_pending: "transcript",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

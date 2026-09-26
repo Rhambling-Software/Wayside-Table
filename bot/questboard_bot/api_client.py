@@ -476,6 +476,27 @@ class QuestBoardClient:
         # Board", not as a bare status error with the reason discarded.
         _raise_for_status(resp)
 
+    async def post_dm_status(
+        self,
+        discord_user_id: str,
+        *,
+        status: Literal["ok", "closed", "no_shared_server"],
+        timeout: float = 5.0,
+    ) -> None:
+        """Tell Quest Board what Discord did with the last DM to this person (#736).
+
+        Additive route, like the delivery status — the contract version is
+        unchanged — so it may 404 against an older backend; the caller logs.
+        The same short timeout, for the same reason: this runs on the
+        notification path.
+        """
+        resp = await self._http.post(
+            f"/api/bot/users/discord/{discord_user_id}/dm-status",
+            json={"status": status},
+            timeout=timeout,
+        )
+        _raise_for_status(resp)
+
     async def post_audio_tracks(
         self,
         session_id: uuid.UUID,

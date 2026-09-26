@@ -53,6 +53,17 @@ class PlatformLink(Base):
     verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The last time Discord refused a DM to this account, and why (#736):
+    # ``closed`` (they share a server with the bot but take no DMs from its
+    # members) or ``no_shared_server``. Written by the bot's report and
+    # cleared by the next DM that lands; NULL is the ordinary state. The
+    # notification settings read it to say "Discord couldn't deliver your last
+    # message" beside the DM column, rather than leaving a switch on that
+    # Discord is refusing.
+    dm_failed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    dm_failed_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("user_id", "platform", name="uq_platform_links_user_platform"),

@@ -10,13 +10,16 @@ about them:
    An absent settings row is the *default*, and the default is off — with one
    exception, below, that is the whole of this module's history.
 3. **Is this channel even possible, here and for this person?**
-   ``channel_availability``. Email needs SMTP. A Discord DM needs something
-   that can send one at all — nothing can until lane 10 (#736), which is what
-   ``CHANNELS_NOT_DELIVERED_YET`` says — and then the bot configured *and*
+   ``channel_availability``. Email needs SMTP. A Discord DM needs the bot
+   configured, a bot build that says it can send DMs (lane 10, #736), *and*
    this person's Discord link verified, which is a fact about them rather than
    about the instance, so the answer takes a user. D36 throughout: a control
    exists only where it can work, and HOME-6's grid draws no column it cannot
    honour.
+
+Two defaults are not "off" (lane 10): GM tasks × Discord DM is on (D151), and
+a campaign with no Discord channel emails its members their session news
+unless they have said otherwise (D153, ``wants``).
 
 The exception: ``(recaps, email)``
 ----------------------------------
@@ -93,6 +96,14 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.ownership_answered: NotificationCategory.gm_tasks,
     # Table rules & safety has something waiting (#121). The GM's to act on.
     NotificationKind.safety_waiting: NotificationCategory.gm_tasks,
+    # Lane 10 (#736). A reminder is session news like the rest (D153); the
+    # star-and-wish ask is a line under Sessions, the player's own choice
+    # (D161); the two warnings that used to go to the whole table's channel
+    # are the GM's (D151).
+    NotificationKind.session_reminder: NotificationCategory.sessions,
+    NotificationKind.feedback_requested: NotificationCategory.sessions,
+    NotificationKind.session_at_risk: NotificationCategory.gm_tasks,
+    NotificationKind.audio_deletion_pending: NotificationCategory.gm_tasks,
 }
 
 CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
@@ -101,22 +112,73 @@ CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
 #: The one cell whose default is a user column rather than ``false``.
 _RECAP_CELL = (NotificationCategory.recaps.value, NotificationChannel.email.value)
 
+#: Cells that are **on** by default (D151): the GM's tasks by Discord DM. It
+#: only ever matters once somebody has a verified Discord link — the column is
+#: unavailable before that — so "on by default once a GM links Discord" is
+#: this default plus availability, with nothing to switch at link time.
+_DEFAULT_ON: frozenset[tuple[str, str]] = frozenset(
+    {(NotificationCategory.gm_tasks.value, NotificationChannel.discord_dm.value)}
+)
+
+#: Session news emailed by default to the members of a campaign with no
+#: Discord channel (D153): a time vote, confirmed, reminders, cancelled.
+#: Default only — an explicit ``(sessions, email)`` row, on or off, wins —
+#: and only for these kinds: everything else follows each person's settings.
+NO_DISCORD_EMAIL_KINDS: frozenset[str] = frozenset(
+    {
+        NotificationKind.vote_opened.value,
+        NotificationKind.session_confirmed.value,
+        NotificationKind.session_reminder.value,
+        NotificationKind.session_cancelled.value,
+    }
+)
+
 #: Channels nothing can send yet, whatever else is true about them.
 #:
 #: **One switch, two consumers.** ``channel_availability`` reports a channel in
 #: here as unavailable, so nobody is offered a control that does nothing (D36);
 #: ``app.tasks.notifications`` skips it before claiming a delivery row, so a
 #: widening of availability can never spend a claim on a message that is not
-#: sent. Taking ``discord_dm`` out of here when lane 10 (#736) builds the bot's
-#: DM path turns both on at once, which is the point of there being one set.
-CHANNELS_NOT_DELIVERED_YET: frozenset[str] = frozenset(
-    {NotificationChannel.discord_dm.value}
-)
+#: sent. Lane 10 (#736) built the bot's DM path and took ``discord_dm`` out;
+#: whether a DM can go is now the bot's own answer (``bot_features``). The set
+#: stays as the switch for the next channel that is built in halves.
+CHANNELS_NOT_DELIVERED_YET: frozenset[str] = frozenset()
 
 #: What to say about a channel in that set. A reason, not a shrug: "not yet" is
 #: a different fact from "not here" and from "not linked", and the settings
 #: page has to be able to tell somebody which.
 NOT_DELIVERED_YET_WHY = "Discord DMs arrive with a later release."
+
+#: The bot is configured and answering, but is a build that cannot send DMs.
+BOT_TOO_OLD_WHY = "The bot needs updating to send DMs"
+#: The bot is configured and has never answered this process.
+BOT_NOT_ANSWERING_WHY = "The bot isn't answering"
+#: The DM column stays, with this beside it, when Discord refused the last DM.
+DM_FAILED_WARNING = (
+    "Discord couldn't deliver your last message: allow DMs from the server's "
+    "members, or rejoin it."
+)
+
+
+def campaign_has_discord_channel(campaign: Campaign | None) -> bool:
+    """Whether the campaign's session news reaches a Discord channel (D153).
+
+    The bot's notification channel (a guild *and* a channel — the bot posts to
+    nothing with a guild alone), or the campaign's own webhook, which still
+    posts confirmations and reminders.
+    """
+    if campaign is None:
+        return False
+    if campaign.guild_id and campaign.notification_channel_id:
+        return True
+    return bool(campaign.discord_webhook_url)
+
+
+def _default(category: str, channel: str, recap_default: bool) -> bool:
+    """What an absent settings row means for one cell."""
+    if (category, channel) == _RECAP_CELL:
+        return recap_default
+    return (category, channel) in _DEFAULT_ON
 
 
 def category_of(kind: NotificationKind | str) -> str:
@@ -185,7 +247,41 @@ async def channel_enabled(
         return bool(
             await db.scalar(select(User.recap_email_opt_in).where(User.id == user_id))
         )
-    return False
+    return (category, channel) in _DEFAULT_ON
+
+
+async def wants(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    kind: NotificationKind | str,
+    channel: str,
+    campaign: Campaign | None,
+) -> bool:
+    """Whether *user_id* wants this notification on *channel*.
+
+    ``channel_enabled`` for the kind's category, with the one default that
+    depends on the campaign rather than on the person (D153): a member of a
+    campaign with no Discord channel is emailed its session news unless they
+    have said otherwise.
+    """
+    category = category_of(kind)
+    explicit = await db.scalar(
+        select(NotificationSetting.enabled).where(
+            NotificationSetting.user_id == user_id,
+            NotificationSetting.category == category,
+            NotificationSetting.channel == channel,
+        )
+    )
+    if explicit is not None:
+        return bool(explicit)
+    if (
+        channel == NotificationChannel.email.value
+        and NotificationKind(kind).value in NO_DISCORD_EMAIL_KINDS
+        and campaign is not None
+        and not campaign_has_discord_channel(campaign)
+    ):
+        return True
+    return await channel_enabled(db, user_id, category, channel)
 
 
 async def enabled_user_ids(
@@ -209,7 +305,10 @@ async def enabled_user_ids(
     return {
         uid
         for uid in ids
-        if explicit.get((uid, category, channel), fallback.get(uid, False))
+        if explicit.get(
+            (uid, category, channel),
+            _default(category, channel, fallback.get(uid, False)),
+        )
     }
 
 
@@ -221,7 +320,7 @@ async def get_grid(db: AsyncSession, user_id: uuid.UUID) -> dict[str, dict[str, 
     for category in CATEGORIES:
         grid[category] = {}
         for channel in CHANNELS:
-            default = recap_default if (category, channel) == _RECAP_CELL else False
+            default = _default(category, channel, recap_default)
             grid[category][channel] = bool(
                 explicit.get((user_id, category, channel), default)
             )
@@ -263,32 +362,50 @@ async def apply_grid(
     user: User,
     grid: dict[str, dict[str, bool]],
 ) -> None:
-    """Apply a partial grid — only the cells present are touched."""
+    """Apply a partial grid — only the cells present, and of those only the
+    ones that **change**, are written.
+
+    The Notifications page sends its whole grid back on every save. Writing
+    every cell would turn each default into an explicit row the first time
+    somebody saved the page for any reason, and a default that is not a plain
+    "off" would then be lost without anybody choosing to lose it: D153's
+    "emailed unless you've turned Sessions email off" is a default that
+    depends on the campaign, so the grid can only ever show it as off, and an
+    echoed off must not become a decision.
+    """
+    current = await get_grid(db, user.id)
     for category, channels in grid.items():
         for channel, enabled in channels.items():
+            if current.get(category, {}).get(channel) == bool(enabled):
+                continue
             await set_channel(db, user, category, channel, enabled)
 
 
 # ── What this instance can actually do ────────────────────────────────────────
 
 
-async def discord_dm_reachable(db: AsyncSession, user_id: uuid.UUID) -> bool:
-    """Whether a Discord DM could reach *user_id*: a verified link, or not.
+async def verified_discord_link(
+    db: AsyncSession, user_id: uuid.UUID
+) -> PlatformLink | None:
+    """*user_id*'s verified Discord link, or ``None``.
 
     A link that exists but has not been verified is not enough. Verification is
     the bot saying "this Discord account is that Quest Board account"; without
     it the id is something a person typed, and messaging it would be messaging
     a stranger.
     """
-    return (
-        await db.scalar(
-            select(PlatformLink.id).where(
-                PlatformLink.user_id == user_id,
-                PlatformLink.platform == PlatformType.discord,
-                PlatformLink.verified_at.isnot(None),
-            )
+    return await db.scalar(
+        select(PlatformLink).where(
+            PlatformLink.user_id == user_id,
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.verified_at.isnot(None),
         )
-    ) is not None
+    )
+
+
+async def discord_dm_reachable(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Whether a Discord DM could reach *user_id*: a verified link, or not."""
+    return (await verified_discord_link(db, user_id)) is not None
 
 
 async def channel_availability(
@@ -300,38 +417,48 @@ async def channel_availability(
     explanation — "off" and "impossible here" are different states and a
     self-hoster has to be able to tell which one they are looking at.
 
-    Email is the instance's answer alone. A Discord DM is three: **nothing can
-    send one yet** (``CHANNELS_NOT_DELIVERED_YET``), and when something can,
-    the bot has to be configured *and* this person's Discord has to be linked
-    and verified — which is why *user* is a parameter. Without a *user* the
-    answer is the instance's half only, which is what a caller with no
-    particular reader in mind wants.
+    Email is the instance's answer alone. A Discord DM is four, in this order:
+    something in this build has to deliver it (``CHANNELS_NOT_DELIVERED_YET``,
+    empty since lane 10); the bot has to be configured; the bot has to say it
+    can send DMs (``features`` on its ``/identity``, #736 — an older bot
+    cannot); and this person's Discord has to be linked and verified, which is
+    why *user* is a parameter. Without a *user* the answer is the instance's
+    half only, which is what a caller with no particular reader in mind wants.
 
-    **The first of the three wins, and that is D36.** A control exists only
-    when it can work, and a switch nothing delivers cannot; so while the
-    channel is in that set the answer is "not yet" whatever the bot and the
-    link say, and HOME-6 draws no DM column at all. The bot and link checks
-    below are still run and still right — they are the live path the day lane
-    10 (#736) takes the channel out of the set, and they are tested that way.
+    **The first failing one wins, and that is D36.** A control exists only
+    when it can work, so each answer says which of the four it is.
+
+    ``warning`` is the one state that keeps the column: Discord refused the
+    last DM (closed DMs, or no server shared with the bot). The switch still
+    works — the next DM that lands clears it — so it is not *unavailable*, but
+    somebody whose DMs are going nowhere has to be told.
     """
-    from app.services import settings_service
+    from app.services import bot_features, settings_service
 
     smtp = await settings_service.get_smtp_config(db)
     bot_url = await settings_service.get_bot_url(db)
     bot_key = await settings_service.get_bot_api_key(db)
     bot_configured = bool(bot_url and bot_key)
 
-    linked = (
-        await discord_dm_reachable(db, user.id)
-        if (bot_configured and user is not None)
-        else False
-    )
     deliverable = NotificationChannel.discord_dm.value not in CHANNELS_NOT_DELIVERED_YET
+    features: frozenset[str] | None = frozenset()
+    if deliverable and bot_configured:
+        features = await bot_features.bot_features(db)
+    link = (
+        await verified_discord_link(db, user.id)
+        if (deliverable and bot_configured and user is not None)
+        else None
+    )
+
     if not deliverable:
         discord_why: str | None = NOT_DELIVERED_YET_WHY
     elif not bot_configured:
         discord_why = "The bot is not configured"
-    elif not linked:
+    elif features is None:
+        discord_why = BOT_NOT_ANSWERING_WHY
+    elif bot_features.FEATURE_DM not in features:
+        discord_why = BOT_TOO_OLD_WHY
+    elif link is None:
         discord_why = "Link your Discord under Connected accounts"
     else:
         discord_why = None
@@ -341,11 +468,19 @@ async def channel_availability(
             "id": NotificationChannel.email.value,
             "available": smtp is not None,
             "why": None if smtp is not None else "No mail server is configured",
+            "warning": None,
         },
         {
             "id": NotificationChannel.discord_dm.value,
-            "available": deliverable and bot_configured and linked,
+            "available": discord_why is None,
             "why": discord_why,
+            "warning": (
+                DM_FAILED_WARNING
+                if discord_why is None
+                and link is not None
+                and link.dm_failed_at is not None
+                else None
+            ),
         },
     ]
 
@@ -353,6 +488,74 @@ async def channel_availability(
 async def available_channel_ids(db: AsyncSession, user: User | None = None) -> set[str]:
     """Just the ids of the channels that can be used for *user*."""
     return {c["id"] for c in await channel_availability(db, user) if c["available"]}
+
+
+async def record_dm_status(
+    db: AsyncSession, discord_user_id: str, status: str
+) -> bool:
+    """Record what Discord did with the last DM to this account (#736).
+
+    ``ok`` clears a recorded failure; anything else is the failure's reason.
+    Returns whether a linked account was found. Commits.
+    """
+    from datetime import datetime, timezone
+
+    link = await db.scalar(
+        select(PlatformLink).where(
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.platform_user_id == discord_user_id,
+        )
+    )
+    if link is None:
+        return False
+    if status == "ok":
+        link.dm_failed_at = None
+        link.dm_failed_reason = None
+    else:
+        link.dm_failed_at = datetime.now(timezone.utc)
+        link.dm_failed_reason = status
+    await db.commit()
+    return True
+
+
+async def gms_reachable_by_dm(db: AsyncSession, campaign_id: uuid.UUID) -> bool:
+    """Whether at least one GM of the campaign would get a GM-tasks DM (D151).
+
+    The GM's warnings ("session at risk", "audio about to be deleted") go to
+    the campaign's channel only when this is false: the channel is the whole
+    table, and a warning only a GM can act on belongs there only when no GM
+    can be told privately.
+
+    "Would get" is every gate ``deliver_notification`` applies — the bot can
+    DM, the GM's link is verified, the GM has not muted the campaign and has
+    GM tasks × Discord DM on (the default, D151) — plus one it does not:
+    Discord has not refused their last DM. A GM whose DMs are closed is not a
+    reason to stay out of the channel.
+    """
+    from app.models.campaign import CampaignMember, MemberRole
+    from app.services import bot_features
+
+    if not await bot_features.bot_can(db, bot_features.FEATURE_DM):
+        return False
+    rows = await db.execute(
+        select(PlatformLink.user_id)
+        .join(CampaignMember, CampaignMember.user_id == PlatformLink.user_id)
+        .where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.role == MemberRole.gm,
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.verified_at.isnot(None),
+            PlatformLink.dm_failed_at.is_(None),
+        )
+    )
+    candidates = await filter_unmuted(db, rows.scalars().all(), campaign_id)
+    wanting = await enabled_user_ids(
+        db,
+        candidates,
+        NotificationCategory.gm_tasks.value,
+        NotificationChannel.discord_dm.value,
+    )
+    return bool(wanting)
 
 
 # ── Calendar invites, the column beside the grid ──────────────────────────────

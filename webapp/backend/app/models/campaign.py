@@ -102,6 +102,11 @@ class Campaign(Base):
     discord_webhook_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     guild_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     notification_channel_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The campaign's Discord voice channel (D159), a snowflake like the one
+    # above. Stored and shown to the GM; what it is for ("Where" on posts, DMs
+    # and calendar events, and which channel a recording started from the web
+    # joins) is built by the later lane 10 PRs that draw those (#736).
+    voice_channel_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Last thing the bot could say about delivering to notification_channel_id
     # (#369). A wrong channel ID used to swallow every notification for ever
     # with no error anywhere, so the bot now writes what happened back here and

@@ -154,8 +154,13 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
     """
     widened = _failed_kind_migration_module()
 
+    later = _module(
+        _VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5"
+    )
     assert _values(widened.KINDS_SQL) == tuple(
-        k for k in NOTIFICATION_KINDS if k != "safety_waiting"
+        k
+        for k in NOTIFICATION_KINDS
+        if k != "safety_waiting" and k not in later.LANE_10_KINDS
     )
     # What a downgrade narrows back to is exactly what the older one wrote.
     assert _values(widened.KINDS_SQL_BEFORE) == _values(_migration_module().KINDS_SQL)
@@ -196,7 +201,9 @@ def test_this_migration_is_still_in_the_chain():
     (lane 5 PR 4b, re-chained at merge), and on to
     ``test_backup_archive_paths_migration`` with ``a2c4e6f8b0d1`` (#795), and on
     to ``test_discord_webhook_fallback_removal_migration`` with ``c4e6a8b0d2f1``
-    (lane 9 B1, D67, re-chained at merge).
+    (lane 9 B1, D67, re-chained at merge), and on to
+    ``test_outbound_notifications_migration`` with ``10a1b2c3d4e5`` (lane 10
+    PR 2, #736, re-chained at merge).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

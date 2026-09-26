@@ -72,8 +72,14 @@ def test_the_migration_and_the_models_agree_on_the_kinds():
     module = _module()
     assert _values(module.ENTRY_KINDS_SQL) == SAFETY_ENTRY_KINDS
     assert _values(module.SUBMISSION_KINDS_SQL) == SAFETY_SUBMISSION_KINDS
-    # The widened notification CHECK is the one in force.
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
+    # This widened notification CHECK was the one in force until lane 10's
+    # ``10a1b2c3d4e5`` (#736) widened it again; it is a historical fact now,
+    # the model's list without the kinds added since. The one in force is
+    # held to the model by ``test_outbound_notifications_migration``.
+    later = _load(VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5")
+    assert _values(module.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k not in later.LANE_10_KINDS
+    )
     # And a downgrade narrows back to exactly what the migration before wrote.
     assert _values(module.KINDS_SQL_BEFORE) == _values(
         _load(BEFORE, "d6e7f8a9b1c2").KINDS_SQL

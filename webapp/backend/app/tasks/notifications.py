@@ -23,14 +23,23 @@ leave the instance, and it asks four questions in this order:
 The email carries a short line and a link and nothing else — see
 ``EmailNotificationBackend.send_notification`` for why.
 
-``discord_dm`` is **not delivered here**, and since D36 was applied to it
-properly it is not offered either: ``notification_settings_service``'s
-``CHANNELS_NOT_DELIVERED_YET`` is one switch that makes the channel
-unavailable *and* makes this task skip it, so nobody is shown a control that
-does nothing and no delivery row is claimed for a message that never goes out
-— that row is permanent, so claiming one would mark every notification written
-in the meantime as delivered. Taking the channel out of that set when lane 10
-(#736) builds the bot's DM path turns both back on together.
+**A Discord DM** (lane 10, #736) is the same line, the link and, for session
+news, the time (D152) — never a summary or any other campaign content. It goes
+to the bot as a ``notification_dm`` event on the durable stream, like every
+channel post: at least once, deduplicated by ``event_id`` on the bot, and
+claimed here *before* the publish, so a retry of this task never sends it
+twice. It is only ever offered to a bot that says it can DM (``bot_features``):
+an older bot drops the event type, and the claim would then say it went.
+
+The event carries the campaign's notification channel when it has one, never an
+empty one when it does (lane 10 headline 5): an older bot checks
+``channel_id`` before it looks the event type up, and would report a false
+"no channel set" on the campaign page for an empty one.
+
+``CHANNELS_NOT_DELIVERED_YET`` is still checked first. It is empty now; it is
+the one switch that makes a channel unavailable *and* makes this task skip it,
+so no delivery row is ever claimed for a message nothing sends — that row is
+permanent.
 """
 
 from __future__ import annotations
@@ -83,10 +92,17 @@ async def _deliver(notification_id: str) -> bool:
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     from app.database import task_session
+    from app.models.campaign import Campaign
     from app.models.notification import Notification, NotificationDelivery
+    from app.models.session import Session
     from app.models.user import User
     from app.notifications.email import email_backend
-    from app.services import notification_service, notification_settings_service
+    from app.services import (
+        notification_service,
+        notification_settings_service,
+        reader_time,
+    )
+    from app.services.bot_pubsub import publish_bot_event_async
 
     try:
         row_id = uuid.UUID(notification_id)
@@ -111,33 +127,62 @@ async def _deliver(notification_id: str) -> bool:
         ):
             return True
 
-        rendered = await notification_service.render(db, notification, reader)
+        campaign = (
+            await db.get(Campaign, notification.campaign_id)
+            if notification.campaign_id
+            else None
+        )
+        # The reader's zone, else the campaign's, else UTC (#736): the bell
+        # has only the first, but a message that leaves the instance should
+        # not say a time in UTC to somebody who never set a zone.
+        zone = reader_time.reader_zone(reader, campaign)
+        rendered = await notification_service.render(
+            db, notification, reader, zone=zone
+        )
         if rendered.unavailable:
             # Whatever it was about, this reader may no longer see it. An email
             # saying "No longer available" helps nobody.
             return True
 
-        category = notification_settings_service.category_of(notification.kind)
+        session = (
+            await db.get(Session, notification.subject_id)
+            if notification.subject_type == "session"
+            else None
+        )
+        when = (
+            session.confirmed_time
+            if session is not None
+            and notification.kind in notification_service.SESSION_NEWS_KINDS
+            else None
+        )
+        url = f"{settings.app_url.rstrip('/')}{rendered.href or ''}"
         available = await notification_settings_service.available_channel_ids(
             db, reader
         )
 
         for channel in sorted(available):
             # Belt and braces, and deliberately so: `channel_availability`
-            # already refuses a channel in this set, so nothing enabled can
-            # reach here today. The guard is what makes a *widening* of
-            # availability safe — without it, claiming the permanent
-            # `notification_deliveries` row for a message nothing sends would
-            # mark every notification written in the meantime as delivered.
+            # already refuses a channel in this set. The guard is what makes a
+            # *widening* of availability safe — without it, claiming the
+            # permanent `notification_deliveries` row for a message nothing
+            # sends would mark every notification written in the meantime as
+            # delivered.
             if channel in notification_settings_service.CHANNELS_NOT_DELIVERED_YET:
                 continue
+            link = None
             if channel == NotificationChannel.email.value:
                 if notification.kind in KINDS_WITHOUT_EMAIL:
                     continue
                 if not reader.email:
                     continue
-            if not await notification_settings_service.channel_enabled(
-                db, reader.id, category, channel
+            elif channel == NotificationChannel.discord_dm.value:
+                link = await notification_settings_service.verified_discord_link(
+                    db, reader.id
+                )
+                if link is None:
+                    continue
+            if not await notification_settings_service.wants(
+                db, reader.id, notification.kind, channel, campaign
             ):
                 continue
 
@@ -156,7 +201,25 @@ async def _deliver(notification_id: str) -> bool:
                         "to_address": reader.email or "",
                         "subject": f"[Quest Board] {rendered.what}",
                         "line": rendered.what,
-                        "url": f"{settings.app_url.rstrip('/')}{rendered.href or ''}",
+                        "url": url,
+                        "when": (
+                            reader_time.format_in_zone(when, zone) if when else None
+                        ),
+                    }
+                )
+            elif channel == NotificationChannel.discord_dm.value and link:
+                sends.append(
+                    {
+                        "channel": channel,
+                        "payload": _dm_event(
+                            notification,
+                            campaign,
+                            session,
+                            discord_user_id=link.platform_user_id,
+                            line=rendered.what,
+                            url=url,
+                            when=when,
+                        ),
                     }
                 )
 
@@ -165,12 +228,67 @@ async def _deliver(notification_id: str) -> bool:
     # Outside the session: smtplib is synchronous and blocking, and holding a
     # database connection across it would pin one per in-flight email.
     for send in sends:
-        if send["channel"] != NotificationChannel.email.value:
-            continue
-        email_backend.send_notification(
-            to_address=send["to_address"],
-            subject=send["subject"],
-            line=send["line"],
-            url=send["url"],
-        )
+        if send["channel"] == NotificationChannel.email.value:
+            email_backend.send_notification(
+                to_address=send["to_address"],
+                subject=send["subject"],
+                line=send["line"],
+                url=send["url"],
+                when=send["when"],
+            )
+        elif send["channel"] == NotificationChannel.discord_dm.value:
+            try:
+                await publish_bot_event_async(send["payload"])
+            except Exception as exc:  # noqa: BLE001 — at most once, like email
+                logger.warning(
+                    "deliver_notification: could not queue the DM for "
+                    "notification %s: %s",
+                    notification_id,
+                    exc,
+                )
     return True
+
+
+def _dm_event(
+    notification,
+    campaign,
+    session,
+    *,
+    discord_user_id: str,
+    line: str,
+    url: str,
+    when,
+) -> dict:
+    """The ``notification_dm`` event for one reader (D152, #736).
+
+    The bell's line, the link, and for session news the time — as an ISO
+    instant, because Discord shows a timestamp in each reader's own zone. The
+    campaign's name says where it is from. Nothing else: no summary, no
+    transcript, no wiki suggestion.
+    """
+    extra: dict = {
+        "discord_user_id": discord_user_id,
+        "kind": notification.kind,
+        "line": line,
+        "url": url,
+        "campaign_name": campaign.name if campaign is not None else "",
+    }
+    if when is not None:
+        extra["when"] = when.isoformat()
+    if session is not None and session.number is not None:
+        extra["number"] = session.number
+    return {
+        "event_type": "notification_dm",
+        # Stable per (notification, channel): a second publish of the same
+        # DM — which the claim above already prevents — would still be one
+        # message on the bot's side.
+        "event_id": f"notification_dm:{notification.id}",
+        "session_id": str(session.id) if session is not None else "",
+        "campaign_id": str(campaign.id) if campaign is not None else "",
+        "guild_id": (campaign.guild_id or "") if campaign is not None else "",
+        # Never empty when the campaign has a channel (see the module note).
+        "channel_id": (
+            (campaign.notification_channel_id or "") if campaign is not None else ""
+        ),
+        "extra": extra,
+    }

@@ -62,6 +62,22 @@ GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
         NotificationKind.wiki_suggestions,
         NotificationKind.member_joined,
         NotificationKind.safety_waiting,
+        # The GM's warnings, which used to go to the whole table's channel
+        # (D151, #736).
+        NotificationKind.session_at_risk,
+        NotificationKind.audio_deletion_pending,
+    }
+)
+
+#: Kinds about a session whose line carries its time, so a DM carries the
+#: time too (D152: "for session news the time").
+SESSION_NEWS_KINDS: frozenset[str] = frozenset(
+    {
+        NotificationKind.session_confirmed.value,
+        NotificationKind.session_reminder.value,
+        NotificationKind.rsvp_requested.value,
+        NotificationKind.session_cancelled.value,
+        NotificationKind.session_at_risk.value,
     }
 )
 
@@ -135,8 +151,13 @@ async def notify(
     recipients: Iterable[User | uuid.UUID],
     campaign_id: uuid.UUID | None = None,
     actor_id: uuid.UUID | None = None,
+    in_bell: bool = True,
 ) -> list[Notification]:
     """Write one row per recipient and queue their external delivery.
+
+    ``in_bell=False`` writes rows that are delivered but never shown in the
+    bell or counted in its badge (#736): the earlier reminders (D153) and the
+    star-and-wish ask Home already makes (D161).
 
     The actor is dropped: nobody is told about their own action. Duplicate
     recipients collapse, so one call is at most one row per person per
@@ -171,6 +192,7 @@ async def notify(
             kind=kind_value,
             subject_type=subject_type,
             subject_id=subject_id,
+            in_bell=in_bell,
         )
         for rid in wanted
     ]
@@ -200,6 +222,7 @@ async def notify_campaign(
     actor_id: uuid.UUID | None = None,
     exclude: Iterable[uuid.UUID] = (),
     recipients: Iterable[User | uuid.UUID] | None = None,
+    in_bell: bool = True,
 ) -> list[Notification]:
     """``notify`` with the campaign's own audience worked out for you.
 
@@ -219,6 +242,7 @@ async def notify_campaign(
         recipients=recipients,
         campaign_id=campaign_id,
         actor_id=actor_id,
+        in_bell=in_bell,
     )
 
 
@@ -342,6 +366,17 @@ def _clock(moment: datetime, zone: ZoneInfo) -> str:
     return f"{hour}:{local.minute:02d} {meridiem}"
 
 
+def _relative_day(moment: datetime, ctx: "_Context") -> str:
+    """ "Today", "Tomorrow", or "Mon 22 Sep", in the reader's zone."""
+    local = moment.astimezone(ctx.zone).date()
+    today = ctx.now.astimezone(ctx.zone).date()
+    if local == today:
+        return "Today"
+    if (local - today).days == 1:
+        return "Tomorrow"
+    return _day(moment, ctx.zone)
+
+
 def _title(session_title: str | None) -> str:
     return session_title or "Untitled session"
 
@@ -374,10 +409,16 @@ class _Context:
     proposal_counts: dict[uuid.UUID, int]
     people: dict[uuid.UUID, str]
     offers: dict[uuid.UUID, CampaignOwnershipOffer]
+    # The reader's own "are you in?" answer per session, for the reminder's
+    # line (#736): only somebody with no answer is asked again.
+    rsvps: dict[uuid.UUID, str | None]
 
 
 async def _build_context(
-    db: AsyncSession, notifications: Sequence[Notification], reader: User
+    db: AsyncSession,
+    notifications: Sequence[Notification],
+    reader: User,
+    zone: ZoneInfo | None = None,
 ) -> _Context:
     campaign_ids = {n.campaign_id for n in notifications if n.campaign_id}
     session_ids = {n.subject_id for n in notifications if n.subject_type == "session"}
@@ -424,6 +465,26 @@ async def _build_context(
         )
         proposal_counts = {sid: count for sid, count in proposal_rows}
 
+    rsvps: dict[uuid.UUID, str | None] = {}
+    reminder_sessions = {
+        n.subject_id
+        for n in notifications
+        if n.kind == NotificationKind.session_reminder.value
+    }
+    if reminder_sessions:
+        from app.models.session_attendance import SessionAttendance
+
+        rsvp_rows = await db.execute(
+            select(SessionAttendance.session_id, SessionAttendance.rsvp_status).where(
+                SessionAttendance.user_id == reader.id,
+                SessionAttendance.session_id.in_(reminder_sessions),
+            )
+        )
+        rsvps = {
+            sid: (status.value if status is not None else None)
+            for sid, status in rsvp_rows
+        }
+
     offers: dict[uuid.UUID, CampaignOwnershipOffer] = {}
     if offer_ids:
         found_offers = await db.execute(
@@ -443,7 +504,7 @@ async def _build_context(
     return _Context(
         reader=reader,
         now=datetime.now(timezone.utc),
-        zone=_zone(reader.timezone),
+        zone=zone or _zone(reader.timezone),
         roles=roles,
         campaigns=campaigns,
         sessions=sessions,
@@ -451,6 +512,7 @@ async def _build_context(
         proposal_counts=proposal_counts,
         people=people,
         offers=offers,
+        rsvps=rsvps,
     )
 
 
@@ -600,23 +662,70 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
             f"{campaign_href}/safety"
         )
 
+    if kind is NotificationKind.session_reminder:
+        # "Tomorrow: Session 14 at 8:00 PM · You said you're in" (EXT-5). The
+        # day is relative to when it is read, so a reminder read late says
+        # what is true then. Only somebody with no answer is asked again;
+        # everybody else is told what they said (#736, lane 4's deferral).
+        when = session.confirmed_time if session else None
+        if when is None:
+            return f"{title} is coming up", session_href
+        line = f"{_relative_day(when, ctx)}: {title} at {_clock(when, ctx.zone)}"
+        answer = ctx.rsvps.get(notification.subject_id)
+        if answer == "yes":
+            return f"{line} · You said you're in", session_href
+        if answer == "maybe":
+            return f"{line} · You said maybe", f"{session_href}#rsvp"
+        if answer == "no":
+            return f"{line} · You said you can't come", session_href
+        return f"{line} · Are you in?", f"{session_href}#rsvp"
+
+    if kind is NotificationKind.session_at_risk:
+        # The numbers are not stored and not recomputed here: the page says
+        # who has answered what, and it is one click away.
+        when = session.confirmed_time if session else None
+        if when is None:
+            return f"{title} may be short of players", session_href
+        return (
+            f"{title} may be short of players · {_day(when, ctx.zone)}",
+            session_href,
+        )
+
+    if kind is NotificationKind.audio_deletion_pending:
+        return (
+            f"{title}'s recording will be deleted soon",
+            f"{session_href}/review",
+        )
+
+    if kind is NotificationKind.feedback_requested:
+        # Home's own ask (IS-213), where it is answered. Never in the bell.
+        return f"{title}: one star, one wish?", "/dashboard"
+
     # Unreachable while every kind is handled; a new kind lands here loudly
     # rather than silently rendering nothing.
     raise KeyError(f"No sentence is defined for notification kind {kind.value!r}")
 
 
 async def render_many(
-    db: AsyncSession, notifications: Sequence[Notification], reader: User
+    db: AsyncSession,
+    notifications: Sequence[Notification],
+    reader: User,
+    *,
+    zone: ZoneInfo | None = None,
 ) -> list[RenderedNotification]:
     """Render a page of notifications in a fixed number of queries.
 
     The bell asks for twenty at a time; rendering them one at a time would be
     forty round trips for one panel. Everything the sentences need is loaded
     up front by subject type instead.
+
+    *zone* overrides the reader's own for the times in the sentences: an email
+    or a DM uses ``reader_time.reader_zone`` (the reader's zone, else the
+    campaign's, else UTC) where the bell has only the reader's.
     """
     if not notifications:
         return []
-    ctx = await _build_context(db, notifications, reader)
+    ctx = await _build_context(db, notifications, reader, zone)
     rendered: list[RenderedNotification] = []
     for notification in notifications:
         campaign = (
@@ -668,7 +777,11 @@ async def render_many(
 
 
 async def render(
-    db: AsyncSession, notification: Notification, reader: User
+    db: AsyncSession,
+    notification: Notification,
+    reader: User,
+    *,
+    zone: ZoneInfo | None = None,
 ) -> RenderedNotification:
     """One notification, as *reader* sees it now. See ``render_many``."""
-    return (await render_many(db, [notification], reader))[0]
+    return (await render_many(db, [notification], reader, zone=zone))[0]

@@ -77,6 +77,7 @@ def _unread_query(user: User):
         .select_from(Notification)
         .where(
             Notification.user_id == user.id,
+            Notification.in_bell.is_(True),
             Notification.read_at.is_(None),
             ~muted,
             or_(Notification.campaign_id.is_(None), still_in),
@@ -99,8 +100,13 @@ async def list_my_notifications(
     Keyset pagination on ``created_at`` rather than an offset: the list grows
     at the head while somebody scrolls it, and an offset would show them the
     same row twice.
+
+    Rows written only to be delivered (``in_bell`` false, #736) are not the
+    bell's: the earlier reminders before a session, and the star-and-wish ask.
     """
-    query = select(Notification).where(Notification.user_id == current_user.id)
+    query = select(Notification).where(
+        Notification.user_id == current_user.id, Notification.in_bell.is_(True)
+    )
     if before is not None:
         query = query.where(Notification.created_at < before)
     rows = await db.execute(
