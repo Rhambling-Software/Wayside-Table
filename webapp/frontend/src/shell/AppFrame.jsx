@@ -51,7 +51,7 @@ import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { useActiveCampaignId, useActiveSession } from "../components/CampaignContext.jsx";
 import { changesCampaignList, fetchCampaignLive, fetchCampaigns } from "../api/campaigns.js";
 import { onApiWrite } from "../api/client.js";
-import { fetchAttention } from "../api/users.js";
+import { changesAttention, fetchAttention } from "../api/users.js";
 import { fetchMeta } from "../api/meta.js";
 import { fetchMyPlan } from "../api/plan.js";
 import { searchCampaign } from "../api/search.js";
@@ -161,16 +161,36 @@ function useCampaigns(pathname) {
   return campaigns;
 }
 
-/** How many things are waiting on you, for the count beside "Needs you". */
-function useNeedsCount() {
+/**
+ * How many things are waiting on you, for the count beside "Needs you".
+ *
+ * Read on every navigation and after every write that can answer one of them
+ * (R1-1) — the same two triggers as the campaign list above, for the same
+ * reason. It used to be read once per app load, so somebody who voted saw the
+ * count stay put however many pages they walked through, and only a reload
+ * brought it down. A write that answers an item is heard through `onApiWrite`
+ * (`changesAttention`, and `changesCampaignList` for leaving or archiving a
+ * campaign); the navigation read is what makes arriving on Home current.
+ */
+function useNeedsCount(pathname) {
   const [needs, setNeeds] = useState(null);
+  const [writes, setWrites] = useState(0);
+
+  useEffect(
+    () =>
+      onApiWrite(({ path }) => {
+        if (changesAttention(path) || changesCampaignList(path)) setWrites((n) => n + 1);
+      }),
+    [],
+  );
+
   useEffect(() => {
     const ctrl = new AbortController();
     fetchAttention({ signal: ctrl.signal })
       .then((d) => setNeeds(Array.isArray(d?.items) ? d.items.length || null : null))
       .catch(() => {});
     return () => ctrl.abort();
-  }, []);
+  }, [pathname, writes]);
   return needs;
 }
 
@@ -412,7 +432,7 @@ export default function AppFrame() {
   // Contents name it by. Null everywhere else.
   const activeSession = useActiveSession();
   const campaigns = useCampaigns(pathname);
-  const needs = useNeedsCount();
+  const needs = useNeedsCount(pathname);
   const version = useVersion();
   const hosted = useHostedPlan();
 

@@ -9,6 +9,47 @@
  * links last is not something a lazily-loaded page can know.
  */
 
+/* The guides, as a strip along the top of every Help page (D110). A list of
+   pills under a rule; the one being read is the current page, marked in its
+   weight and its edge as well as its tint. The frame's `.qb .pub ul` is a
+   bulleted list, so this says more than it does. */
+.qb .pubhelp__strip ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+}
+.qb .pubhelp__strip a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  text-decoration: none;
+}
+.qb .pubhelp__strip a:hover {
+  border-color: var(--rule-strong);
+}
+.qb .pubhelp__strip a[aria-current="page"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+/* A finger's worth of pill on a phone. */
+@container app (max-width: 640px) {
+  .qb .pubhelp__strip a {
+    min-height: var(--touch);
+  }
+}
+
 /* The index's two cards. Each is one link, so the whole card is the target —
    `.glist a` is the box, and the frame's underline for a link in prose is not
    for a card.

@@ -164,7 +164,7 @@ function NeedsYou({ items, failed, onRetry, routed, now }) {
   return (
     <>
       <h1 id="needs-you">{NEEDS_YOU}</h1>
-      <List>
+      <List className="qb-home__needs">
         {items.map((item, i) => {
           const meta = KINDS[item.kind];
           // A session by its number (D86, "Session 14 · The Amberwake

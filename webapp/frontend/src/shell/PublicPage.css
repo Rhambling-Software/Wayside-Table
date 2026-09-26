@@ -25,7 +25,7 @@
      the room takes the number the drawing was composed in rather than letting
      the front door stretch across a 27-inch monitor. The narrow pages are
      already bounded by `.pub` and do not notice. */
-  max-width: 1560px;
+  max-width: var(--frame-public);
   margin: 0 auto;
   container-type: inline-size;
   container-name: app;
@@ -43,6 +43,21 @@
 }
 .pub--wide {
   max-width: none;
+}
+/* The word-heavy pages — Help's guides, Privacy, Licences & notices and
+   Accessibility (D110). The owner chose the combined treatment for them: the
+   card at the long measure rather than the narrow reading card, and room
+   beside it for "On this page" once the window reaches the side-column
+   breakpoint (`--side-room` is nothing until then). The card's padding and
+   border are inside its width, so they are added to the measure. */
+.pub--read {
+  --measure: var(--measure-long);
+  max-width: calc(var(--measure) + var(--side-room) + 2 * var(--sp-5) + 2px);
+}
+/* A section a link has jumped to lands a little under the top of the window,
+   not against it. */
+.pub h2 {
+  scroll-margin-top: var(--sp-4);
 }
 /* Tailwind's preflight strips the underline a browser gives an anchor, and
    the drawing assumes it is there: the crumb's way back is the ink colour,
@@ -129,6 +144,16 @@
 }
 .pbrand b {
   font-weight: 400;
+}
+/* The wordmark is a link on every public page (D109), and a wordmark is not a
+   link in a sentence: the frame's accent and underline for prose links are not
+   for it. `.qb a` is one class and an element deep, so this is one more. */
+.qb a.pbrand {
+  color: inherit;
+  text-decoration: none;
+}
+.qb a.pbrand:hover {
+  text-decoration: underline;
 }
 .pcrumb {
   display: flex;

@@ -123,7 +123,7 @@ describe("PublicAnalytics", () => {
     await screen.findByRole("heading", { name: "The Amberwake Accord" });
     // Until this lane `/` was not a route: it bounced a stranger holding a
     // share link to a sign-in page for an account they have not got.
-    expect(screen.getByRole("link", { name: "Quest Board" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
   });
 
   it("counts the sessions four ways (SH-123)", async () => {

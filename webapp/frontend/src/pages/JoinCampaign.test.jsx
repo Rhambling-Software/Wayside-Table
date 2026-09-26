@@ -110,7 +110,11 @@ describe("JoinCampaign", () => {
     invitesApi.fetchInvite.mockResolvedValue(invite());
     renderPage();
     await screen.findByRole("heading", { name: "The Amberwake Accord" });
-    expect(document.title).toBe("An invitation · The Amberwake Accord · Quest Board");
+    // The title is written by an effect, which can land a tick after the
+    // heading does; asserting it synchronously raced under CI load.
+    await waitFor(() =>
+      expect(document.title).toBe("An invitation · The Amberwake Accord · Quest Board"),
+    );
   });
 
   it("resolves the code without a session", async () => {

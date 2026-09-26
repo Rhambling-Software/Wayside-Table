@@ -3,7 +3,9 @@
    card's own surface rules. */
 .campgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  /* auto-fill, not auto-fit (D110): a lone card keeps a column's width
+     rather than stretching across a 2560px window. */
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr));
   gap: var(--sp-4);
 }
 /* One column on a phone. The query is on the shell's container, not the

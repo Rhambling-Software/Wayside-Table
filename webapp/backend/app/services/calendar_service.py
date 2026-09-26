@@ -106,20 +106,84 @@ def _build_vevent(session: Session, campaign_name: str) -> str:
     )
 
 
-def build_ics_document(events: list[str]) -> str:
-    """Wrap zero or more pre-built VEVENT blocks in a VCALENDAR document."""
+def _fold(line: str) -> str:
+    """Fold one content line to 75 octets per RFC 5545 §3.1, CRLF-terminated.
+
+    Continuation lines start with a single space, which counts towards their
+    75. The split is on a character boundary, never inside a multi-byte UTF-8
+    sequence, so a campaign called "Ærenfell" survives being folded.
+    """
+    out: list[str] = []
+    current = ""
+    size = 0
+    limit = 75
+    for ch in line:
+        width = len(ch.encode("utf-8"))
+        if size + width > limit:
+            out.append(current)
+            current = " "
+            size = 1
+        current += ch
+        size += width
+    out.append(current)
+    return "\r\n".join(out) + "\r\n"
+
+
+# What a calendar that holds every campaign's sessions is called (R1-2), and
+# the suffix a single campaign's calendar wears after its own name.
+APP_CALENDAR_NAME = "Quest Board"
+FEED_DESCRIPTION = "Your sessions from every Quest Board campaign you are in."
+
+
+def campaign_calendar_name(campaign_name: str) -> str:
+    """The name of a calendar that holds one campaign: "<campaign> · Quest Board"."""
+    return f"{campaign_name} · {APP_CALENDAR_NAME}"
+
+
+def _calendar_names(name: str, description: str | None) -> str:
+    """The calendar's own name, and its description when it has one (R1-2).
+
+    Without these a client has nothing to call a subscription but its URL —
+    which is what Google Calendar did with the feed. ``NAME`` and
+    ``DESCRIPTION`` are RFC 7986's; ``X-WR-CALNAME`` and ``X-WR-CALDESC`` are
+    what Google Calendar and Apple Calendar actually read. Both are TEXT, so
+    both are escaped, and folded because a campaign's name has no length a
+    content line is obliged to fit.
+    """
+    text = _escape(name)
+    lines = _fold(f"NAME:{text}") + _fold(f"X-WR-CALNAME:{text}")
+    if description:
+        desc = _escape(description)
+        lines += _fold(f"DESCRIPTION:{desc}") + _fold(f"X-WR-CALDESC:{desc}")
+    return lines
+
+
+def build_ics_document(
+    events: list[str], *, name: str, description: str | None = None
+) -> str:
+    """Wrap zero or more pre-built VEVENT blocks in a named VCALENDAR document."""
     return (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
         "PRODID:-//Quest Board//Quest Board//EN\r\n"
         "CALSCALE:GREGORIAN\r\n"
-        "METHOD:PUBLISH\r\n" + "".join(events) + "END:VCALENDAR\r\n"
+        "METHOD:PUBLISH\r\n"
+        + _calendar_names(name, description)
+        + "".join(events)
+        + "END:VCALENDAR\r\n"
     )
 
 
 def build_single_session_ics(session: Session, campaign_name: str) -> str:
-    """Build a one-VEVENT VCALENDAR document for a single session download."""
-    return build_ics_document([_build_vevent(session, campaign_name)])
+    """Build a one-VEVENT VCALENDAR document for a single session download.
+
+    Named for its campaign: a client that opens it as a calendar of its own
+    (Apple Calendar does, on "New Calendar") shows that, not the file name.
+    """
+    return build_ics_document(
+        [_build_vevent(session, campaign_name)],
+        name=campaign_calendar_name(campaign_name),
+    )
 
 
 def build_itip_invite(
@@ -144,6 +208,9 @@ def build_itip_invite(
     ``STATUS:CANCELLED`` regardless of the session's current status — the
     session may already have moved on (e.g. reopened for a new vote) by the
     time this cancellation notice is built.
+
+    It carries no calendar name (R1-2), unlike the feed and the download: an
+    invitation is an event for the recipient's own calendar, not a calendar.
     """
     confirmed = session.confirmed_time.astimezone(timezone.utc)  # type: ignore[union-attr]
     dtend = (
@@ -201,7 +268,9 @@ def build_session_feed(
         _build_vevent(s, campaign_names.get(s.campaign_id, "Campaign"))
         for s in sessions
     ]
-    return build_ics_document(events)
+    return build_ics_document(
+        events, name=APP_CALENDAR_NAME, description=FEED_DESCRIPTION
+    )
 
 
 async def build_feed_for_user(db: AsyncSession, user_id: uuid.UUID) -> str:
