@@ -32,13 +32,13 @@ from app.services.session_numbering import allocate_session_number
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 
-async def _effective_webhook(db: AsyncSession, campaign: Campaign) -> str | None:
-    """Return the webhook URL to use: campaign-level, then admin-configured fallback."""
-    return (
-        campaign.discord_webhook_url
-        or await settings_service.get_discord_webhook_fallback(db)
-        or None
-    )
+def _effective_webhook(campaign: Campaign) -> str | None:
+    """Return the webhook URL to use: the campaign's own, or none (D67).
+
+    There is no instance-wide fallback any more: a campaign that has not set
+    its own webhook gets no Discord post from this path.
+    """
+    return campaign.discord_webhook_url or None
 
 
 async def _send_confirmation_notice(
@@ -78,7 +78,7 @@ async def _send_confirmation_notice(
         subject_id=session.id,
     )
 
-    webhook_url = await _effective_webhook(db, campaign)
+    webhook_url = _effective_webhook(campaign)
     bot_url = await settings_service.get_bot_url(db) or ""
     bot_key = await settings_service.get_bot_api_key(db) or ""
     send_session_confirmed.delay(

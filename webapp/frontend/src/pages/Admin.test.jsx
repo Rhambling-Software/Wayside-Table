@@ -62,7 +62,6 @@ vi.mock("../api/users.js", () => ({
   pingBot: vi.fn(),
   regenerateBotApiKey: vi.fn(),
   saveBotSettings: vi.fn(),
-  sendTestNotify: vi.fn(),
   testLlm: vi.fn(),
   testWhisper: vi.fn(),
 }));

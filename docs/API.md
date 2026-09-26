@@ -4436,8 +4436,7 @@ Returns current notification settings. The SMTP password is never returned.
     "from_address": "string",
     "use_tls": true,
     "configured": false
-  },
-  "discord_webhook_url": "string | null"
+  }
 }
 ```
 
@@ -4457,8 +4456,7 @@ Updates notification settings. Blank SMTP password preserves the existing stored
     "password": "string",
     "from_address": "string",
     "use_tls": true
-  },
-  "discord_webhook_url": "string | null"
+  }
 }
 ```
 
@@ -4521,6 +4519,33 @@ Updates bot settings. Blank fields preserve existing stored secrets.
 Generates a new bot API key. The key is returned once in this response only — subsequent `GET /api/admin/settings/bot` calls only confirm whether a key is configured.
 
 **Response `200`:** `{ "api_key": "hex-string" }`
+
+---
+
+### `GET /api/admin/settings/bot/identity`
+
+Whether the bot is actually signed in to Discord (IS-394), not just answering
+HTTP. `GET /api/admin/settings/bot/ping` only proves the bot's unauthenticated
+`/health` responds — it says nothing about whether *this server's* key still
+works or whether the bot ever logged in to Discord. This calls through to the
+bot's own authenticated internal `/identity` route (`X-Bot-Key`, 5 s timeout);
+`/api/bot/*` and `BOT_CONTRACT_VERSION` are untouched.
+
+**Response `200`:**
+```json
+{
+  "reachable": true,
+  "key_ok": true,
+  "discord": "ready | disabled | starting",
+  "user": "string | null",
+  "guild_count": "integer | null",
+  "detail": "string | null"
+}
+```
+
+- Unreachable or timed out: `{"reachable": false, "key_ok": null, "detail": "The bot didn't answer."}`
+- The bot answered `401` (it does not hold this server's key): `{"reachable": true, "key_ok": false, "detail": "The bot answered but does not have this server's key."}`
+- The bot answered `404` (an older bot with no `/identity` route): `{"reachable": true, "key_ok": null, "detail": "This bot is older than the server."}`
 
 ---
 

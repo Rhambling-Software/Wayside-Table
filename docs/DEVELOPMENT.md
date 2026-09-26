@@ -112,7 +112,6 @@ Copy `.env.example` to `.env` and fill in the values. The complete reference is 
 | `OIDC_CLIENT_ID` | OAuth 2.0 client ID |
 | `OIDC_CLIENT_SECRET` | OAuth 2.0 client secret |
 | `OIDC_REDIRECT_URI` | Must match the callback URL registered with the provider: `{APP_URL}/auth/callback` |
-| `DEFAULT_DISCORD_WEBHOOK_URL` | Optional fallback webhook for campaigns without their own |
 | `QUESTBOARD_API_URL` | URL the bot uses to call the webapp API (e.g. `http://backend:8000` in Docker) |
 | `QUESTBOARD_BOT_URL` | URL the webapp uses to call the bot (e.g. `http://bot:8080` in Docker) |
 | `BOT_API_KEY` | Shared secret for webapp ↔ bot calls. Must be identical on both sides |
@@ -642,7 +641,9 @@ The PKCE state token has a 10-minute TTL. If the user takes longer than 10 minut
 1. Verify the webhook URL starts with `https://discord.com/api/webhooks/`.
 2. Check the Celery worker logs for HTTP errors.
 3. Confirm the worker is connected to the correct Redis broker.
-4. Ensure the campaign has a webhook configured, or `DEFAULT_DISCORD_WEBHOOK_URL` is set.
+4. Ensure the campaign has its own webhook configured. There is no instance-wide
+   fallback (D67): a campaign with neither its own webhook nor a bot guild gets
+   no Discord post from this path.
 
 ### Vite dev server blocks requests from a custom hostname
 
