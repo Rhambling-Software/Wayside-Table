@@ -183,7 +183,8 @@ def test_this_migration_is_still_in_the_chain():
     and on to ``test_scenes_migration`` with ``b2c4d6e8f0a1`` (#689, lane 5),
     and on to ``test_shelf_cards_migration`` with ``c3d5e7f9a1b2`` (lane 5),
     and on to ``test_started_at_quick_note_migration`` with ``d4e6f8a0b2c3``
-    (D116, #731).
+    (D116, #731), and on to ``test_drop_scene_text_migration`` with
+    ``e5f7a9b1c3d4`` (lane 5 PR 4b, #731).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
