@@ -283,6 +283,10 @@ class SessionResponse(BaseModel):
     status: SessionStatus
     confirmed_time: datetime | None
     end_time: datetime | None = None
+    # When it began to be played (D116, #731): the recording's start on a
+    # confirmed session, or the confirmed time when the poller flipped it.
+    # Null until it has started, and for sessions played before this existed.
+    started_at: datetime | None = None
     session_notes: str | None
     # Recurring-series linkage (#98) — null for one-off sessions. Exposed so the
     # planning UI can offer per-occurrence title suggestions (#191).

@@ -6,11 +6,11 @@ Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1758,6 +1758,14 @@ async def session_record_live(
 
     Returns ``{"active": false}`` when the bot is unreachable or no recording
     is in progress.  Only accessible by GMs of the campaign.
+
+    The bot's payload is passed through with two keys added by the backend
+    (lane 5, #731; see :mod:`app.services.recording_presence`):
+
+    * ``here`` — ``{players_present, players_total}``, while *this* session is
+      being recorded and at least one player has a linked Discord account.
+    * ``other`` — ``{number, title, campaign_name, owner_name}``, while the bot
+      is recording a different session in the same Discord server.
     """
     from app.services.settings_service import get_bot_api_key, get_bot_url
     from app.services.bot_pubsub import get_cached_recording_status
@@ -1771,14 +1779,15 @@ async def session_record_live(
 
     try:
         cached = await get_cached_recording_status(campaign.guild_id)
-        if cached is not None:
-            return cached
     except Exception:
-        pass
+        cached = None
+    if cached is not None:
+        return await _with_presence(db, session, cached)
 
     if not bot_url:
         return {"active": False}
 
+    fetched = None
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.get(
@@ -1787,11 +1796,27 @@ async def session_record_live(
                 headers={"X-Bot-Key": bot_key},
             )
         if resp.status_code == 200:
-            return resp.json()
+            fetched = resp.json()
     except Exception:
         pass
+    if fetched is not None:
+        return await _with_presence(db, session, fetched)
 
     return {"active": False}
+
+
+async def _with_presence(db: AsyncSession, session: Session, payload) -> dict:
+    """The bot's status with ``here`` and ``other`` added where they apply."""
+    from app.services import recording_presence
+
+    if not isinstance(payload, dict) or not payload.get("active"):
+        return payload
+    if recording_presence.is_other_session(payload, session.id):
+        out = dict(payload)
+        out["other"] = await recording_presence.describe_other(db, payload)
+        return out
+    roster = await recording_presence.load_roster(db, session.campaign_id)
+    return recording_presence.enrich(payload, session.id, roster)
 
 
 @router.get("/sessions/{session_id}/record/stream")
@@ -1801,19 +1826,32 @@ async def session_record_stream(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
-    """Stream live recording updates for this session's guild via SSE."""
+    """Stream live recording updates for this session's guild via SSE.
+
+    Each event is the bot's payload with ``here`` and ``other`` added as
+    ``GET …/record/live`` adds them (lane 5, #731).
+    """
+    from app.services import recording_presence
     from app.services.bot_pubsub import (
         get_cached_recording_status,
         subscribe_recording_status,
     )
 
     # Auth + campaign membership are already resolved by get_session_for_gm, which
-    # shares this request's pooled DB session. Read the one value the stream needs
-    # (guild_id) up front, then release the pooled connection *before* entering the
-    # long-lived SSE loop — otherwise a handful of open streams would each pin a
-    # connection for their whole lifetime and exhaust the pool (see #96).
+    # shares this request's pooled DB session. Read what the stream needs (the
+    # guild_id, and the players with their Discord links for "here") up front,
+    # then release the pooled connection *before* entering the long-lived SSE
+    # loop — otherwise a handful of open streams would each pin a connection for
+    # their whole lifetime and exhaust the pool (see #96). A player who links
+    # Discord mid-session is counted from the page's next reconnect.
     campaign = await db.get(Campaign, session.campaign_id)
     guild_id = campaign.guild_id if campaign else None
+    roster = (
+        await recording_presence.load_roster(db, session.campaign_id)
+        if guild_id
+        else None
+    )
+    this_session_id = session.id
     await db.close()
 
     if not guild_id:
@@ -1831,6 +1869,28 @@ async def session_record_stream(
             },
         )
 
+    # The other session's description, looked up once per change of the
+    # session the bot is recording rather than on every two-second tick.
+    other_seen: dict[str, dict] = {}
+
+    async def shaped(payload) -> dict:
+        if not isinstance(payload, dict) or not payload.get("active"):
+            return payload
+        if recording_presence.is_other_session(payload, this_session_id):
+            key = str(payload.get("session_id"))
+            if key not in other_seen:
+                other_seen.clear()
+                try:
+                    other_seen[key] = await recording_presence.describe_other_detached(
+                        payload
+                    )
+                except Exception:
+                    # A lookup that failed is not a reason to end the stream;
+                    # the bot's own title is still worth saying.
+                    other_seen[key] = recording_presence.bare_other(payload)
+            return {**payload, "other": other_seen[key]}
+        return recording_presence.enrich(payload, this_session_id, roster)
+
     async def event_stream():
         try:
             cached = await get_cached_recording_status(guild_id)
@@ -1838,12 +1898,12 @@ async def session_record_stream(
             cached = None
 
         if cached is not None:
-            yield f"event: recording\ndata: {json.dumps(cached)}\n\n"
+            yield f"event: recording\ndata: {json.dumps(await shaped(cached))}\n\n"
 
         async for payload in subscribe_recording_status(guild_id):
             if await request.is_disconnected():
                 break
-            yield f"event: recording\ndata: {json.dumps(payload)}\n\n"
+            yield f"event: recording\ndata: {json.dumps(await shaped(payload))}\n\n"
 
     return StreamingResponse(
         event_stream(),
@@ -1865,14 +1925,34 @@ async def session_record_start(
     """Tell the bot to start recording the session's voice channel (GM only).
 
     The bot finds the most-populated voice channel in the guild and joins it.
-    Returns ``{"started": true, "voice_channel": "..."}`` on success.
+    Returns the bot's ``{"started": true, "voice_channel": "..."}`` on success,
+    with ``session: {status, started_at}`` added.
+
+    * **D10**: a 409 unless the session is confirmed or being played. There is
+      no test recording on a proposed session any more (SE-045 went with D10).
+    * **D123**: a confirmed session only from the campaign's
+      ``recording_start_window_minutes`` before its confirmed time; earlier is a
+      409 saying when recording opens, with ``starts_at`` and ``opens_at`` as
+      ISO times beside ``detail``. Both checks are
+      ``session_service.recording_refusal``, shared with Discord's path.
+    * **D116**: a successful start makes a confirmed session ``in_progress``,
+      stamped ``started_at`` now. Only on success — a start the bot refused
+      leaves the session as it was.
     """
     from app.services.settings_service import get_bot_api_key, get_bot_url
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    refusal = session_service.recording_refusal(
+        session, campaign, datetime.now(timezone.utc)
+    )
+    if refusal is not None:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT, content=refusal.body()
+        )
 
     bot_url = await get_bot_url(db)
     bot_key = await get_bot_api_key(db) or ""
 
-    campaign = await db.get(Campaign, session.campaign_id)
     if not campaign or not campaign.guild_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1896,9 +1976,10 @@ async def session_record_start(
                 headers={"X-Bot-Key": bot_key},
             )
         if resp.status_code == 200:
-            return resp.json()
-        detail = resp.json().get("detail", "Bot returned an error.")
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+            started = resp.json()
+        else:
+            detail = resp.json().get("detail", "Bot returned an error.")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
     except HTTPException:
         raise
     except Exception as exc:
@@ -1906,6 +1987,16 @@ async def session_record_start(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Could not reach the bot: {exc}",
         ) from exc
+
+    # The bot is recording: the session is being played (D116).
+    now_state = await session_service.start_by_recording(db, session_id)
+    result = dict(started) if isinstance(started, dict) else {"started": True}
+    if now_state is not None:
+        result["session"] = {
+            "status": now_state[0].value,
+            "started_at": now_state[1].isoformat() if now_state[1] else None,
+        }
+    return result
 
 
 @router.post("/sessions/{session_id}/record/stop", status_code=status.HTTP_200_OK)

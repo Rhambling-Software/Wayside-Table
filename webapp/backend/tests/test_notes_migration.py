@@ -59,9 +59,13 @@ def test_the_migration_follows_the_house_style():
 
 
 def test_the_checks_spell_the_same_lists_as_the_models():
+    """``quick_note`` came later, with ``d4e6f8a0b2c3`` (#731), whose own test
+    compares the list it installs."""
     module = _module()
     assert module.AUDIENCES_SQL == ", ".join(f"'{a}'" for a in NOTE_AUDIENCES)
-    assert module.SOURCES_SQL == ", ".join(f"'{s}'" for s in NOTE_VERSION_SOURCES)
+    assert module.SOURCES_SQL == ", ".join(
+        f"'{s}'" for s in NOTE_VERSION_SOURCES if s != "quick_note"
+    )
 
 
 def test_the_import_labels_the_old_column_as_the_upgrade_did():
