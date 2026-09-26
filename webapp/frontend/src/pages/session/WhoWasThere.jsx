@@ -10,7 +10,8 @@
  * beside every dot.
  *
  * Attendance nobody took is said as such, rather than as everybody "not
- * there". Marking it is the GM's, on the Review tab.
+ * there" — and without the members listed under it (R1-6). Marking it is the
+ * GM's, on the Review tab.
  */
 
 import { Banner, Busy, Button } from "../../ui/index.js";
@@ -35,23 +36,25 @@ export default function WhoWasThere({ read, members }) {
   }
   if (read.status !== "done") return <Busy>Loading who was there…</Busy>;
 
-  const taken = attendanceTaken(read.result);
-  const roster = attendanceRoster(members, read.result);
+  // Nothing marked is the sentence and only the sentence (R1-6). The whole
+  // membership listed beneath it, unmarked, read as "these people were there"
+  // under "nobody has said who was there" — the page contradicting itself.
+  // Until somebody is marked there is nobody to list; the list with a toggle
+  // on each row is the GM's, on the Review tab.
+  if (!attendanceTaken(read.result)) {
+    return <p className="muted sess__empty">Nobody has said who was there yet.</p>;
+  }
 
   return (
-    <>
-      {!taken && <p className="muted sess__empty">Nobody has said who was there yet.</p>}
-      <Roster
-        roster={roster}
-        gmSub="ran it"
-        off={(row) => taken && !row.attended}
-        end={(row) => {
-          if (!taken) return null;
-          if (row.attended) return <AnswerMark dot="yes" word="There" />;
-          // The GM ran it; a GM nobody marked is not "not there".
-          return row.role === "gm" ? null : <AnswerMark dot="no" word="Not there" />;
-        }}
-      />
-    </>
+    <Roster
+      roster={attendanceRoster(members, read.result)}
+      gmSub="ran it"
+      off={(row) => !row.attended}
+      end={(row) => {
+        if (row.attended) return <AnswerMark dot="yes" word="There" />;
+        // The GM ran it; a GM nobody marked is not "not there".
+        return row.role === "gm" ? null : <AnswerMark dot="no" word="Not there" />;
+      }}
+    />
   );
 }
