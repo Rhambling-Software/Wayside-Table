@@ -112,10 +112,10 @@ Scope read:
 | IS-058 | Wiki health: orphan pages that nothing links to | GM | #593 | — | WIKI-16 |
 | IS-059 | Wiki health: stale pages, e.g. "last edited in session 3, appeared in session 12" | GM | #593 | — | WIKI-16 |
 | IS-060 | Merge duplicate articles: keep both names as aliases, repoint their links | GM | #593 | — | WIKI-16 + WIKI-6 |
-| IS-061 | Stat block sourced from the game system's own character record (Foundry actor document, including embedded items) | GM | #593 | — | WIKI-3 |
-| IS-062 | Import a Foundry actor's Export Data JSON onto an article | GM | #593 | — | WIKI-7 |
+| IS-061 | Stat block sourced from the game system's own character record (Foundry actor document, including embedded items) | GM | #593 | — · deferred to v5.0.0 (#8, D192, D200) | WIKI-3 |
+| IS-062 | Import a Foundry actor's Export Data JSON onto an article | GM | #593 | — · deferred to phase 2 (D192, D200) | WIKI-7 |
 | IS-063 | Existing 12-field simple stat block kept as-is for campaigns without Foundry | GM | #593 | — | WIKI-3 |
-| IS-064 | Player character's stat block mirrored from Foundry | char-owner/GM | #593 | — | WIKI-3 |
+| IS-064 | Player character's stat block mirrored from Foundry | char-owner/GM | #593 | — · deferred to v5.0.0 (#8, D192, D200) | WIKI-3 |
 | IS-065 | Rules-content search results tagged within the one wiki search box | member | #593 (+ #553) | — | WIKI-1 + WIKI-15 |
 | IS-066 | `[[links]]` and hover previews work for rules entries | member | #593 | — | WIKI-3 |
 | IS-067 | Wiki gets a Rules section/chapter | member | #593 | — | WIKI-15 |
@@ -141,8 +141,8 @@ Scope read:
 | IS-087 | Organization's territory shown on the map | member | #593 | — | WIKI-11 + WIKI-3 |
 | IS-088 | Party's reputation with each organization; PF2e preset levels (Revered … Hunted) as default; campaigns can set their own levels; each change recorded against a session | GM/member | #593 | — | WIKI-3 + WIKI-12 + CAMP-14 (levels setting) |
 | IS-089 | GM-only section on an organization article (true goals, the real leader) | GM | #593 | example use of a GM block | WIKI-3 |
-| IS-090 | In-world date on a timeline item, shown as the setting writes it, plus a hidden number for correct sort order | member | #593 | year-only / approximate dates sort correctly | WIKI-3 |
-| IS-091 | An event can carry two clocks: when it happened in the world, and the session in which the party learned of it | member | #593 | — | WIKI-3 |
+| IS-090 | In-world date on a timeline item, shown as the setting writes it, plus a hidden number for correct sort order | member | #593 | year-only / approximate dates sort correctly · deferred to #126 (D169) | WIKI-3 |
+| IS-091 | An event can carry two clocks: when it happened in the world, and the session in which the party learned of it | member | #593 | — · deferred to #126 (D169) | WIKI-3 |
 | IS-092 | Session records its in-world start and end date | GM | #593 | — | SESS-2 + SESS-3 |
 | IS-093 | Map trail states elapsed in-world time, e.g. "12 days on the road" | member | #593 | — | WIKI-11 |
 | IS-094 | Campaign timeline merging every article's timeline items with session events, filterable by type or article | member | #593 | — | CAMP-6 |
@@ -341,7 +341,7 @@ Scope read:
 | Ref | Feature: what a person sees or does | Who | Today | States & variants | Surface |
 |---|---|---|---|---|---|
 | IS-227 | Optional full calendar definition per campaign (months, weekdays, year epoch label) (speculative — most of #126 is already covered by #593's `world_date`) | GM | #126 | — | CAMP-14 |
-| IS-228 | Timeline dates rendered per the calendar definition, once one exists (speculative) | member | #126 | — | WIKI-3 + CAMP-6 |
+| IS-228 | Timeline dates rendered per the calendar definition, once one exists (speculative) | member | #126 | — · deferred to #126 (D169) | WIKI-3 + CAMP-6 |
 
 ### #653 — Pronouns
 
@@ -450,33 +450,33 @@ Scope read:
 
 | Ref | Feature: what a person sees or does | Who | Today | States & variants | Surface |
 |---|---|---|---|---|---|
-| IS-277 | "Send to Foundry" button on NPC generation, pushing the stat block to Foundry's actor directory | GM | #9 | — | PREP-2 |
+| IS-277 | "Send to Foundry" button on NPC generation, pushing the stat block to Foundry's actor directory | GM | #9 | — · deferred to v5.x (D178) | PREP-2 |
 | IS-278 | Button hidden (not disabled) when the campaign's adapter has no `npc_to_actor` | GM | #9 | hidden state | PREP-2 |
 
 ### #13 — Push lore entries to Foundry journals
 
 | Ref | Feature: what a person sees or does | Who | Today | States & variants | Surface |
 |---|---|---|---|---|---|
-| IS-279 | "Push to Foundry" action on a lore entry, writing it to a Foundry journal page | GM | #13 | — | WIKI-6 |
-| IS-280 | Action hidden when the adapter returns `None` | GM | #13 | hidden state | WIKI-6 |
+| IS-279 | "Push to Foundry" action on a lore entry, writing it to a Foundry journal page | GM | #13 | — · deferred to v5.x (D192) | WIKI-6 |
+| IS-280 | Action hidden when the adapter returns `None` | GM | #13 | hidden state · deferred to v5.x (D192) | WIKI-6 |
 
 ### #154 — Live-push UX on WikiArticle and CampaignPlanning
 
 | Ref | Feature: what a person sees or does | Who | Today | States & variants | Surface |
 |---|---|---|---|---|---|
-| IS-281 | GM-only "Send to Foundry" split-button on an NPC/creature article | GM | #154 | — | WIKI-6 |
-| IS-282 | Same split-button on CampaignPlanning's NPC listings | GM | #154 | — | PREP-2 |
-| IS-283 | Default action "Send to live scene" when the session is in progress and the health check passes | GM | #154 | — | WIKI-6 + PREP-2 |
-| IS-284 | Falls back to "Send to actor directory" otherwise | GM | #154 | — | WIKI-6 + PREP-2 |
-| IS-285 | Toast states: queued / pushed / failed, including an explicit "no Foundry client connected" message | GM | #154 | — | WIKI-6 + PREP-2 |
+| IS-281 | GM-only "Send to Foundry" split-button on an NPC/creature article | GM | #154 | — · deferred to v5.x (D192) | WIKI-6 |
+| IS-282 | Same split-button on CampaignPlanning's NPC listings | GM | #154 | — · deferred to v5.x (D178) · also D192 | PREP-2 |
+| IS-283 | Default action "Send to live scene" when the session is in progress and the health check passes | GM | #154 | — · deferred to v5.x (D178) · also D192 | WIKI-6 + PREP-2 |
+| IS-284 | Falls back to "Send to actor directory" otherwise | GM | #154 | — · deferred to v5.x (D178) · also D192 | WIKI-6 + PREP-2 |
+| IS-285 | Toast states: queued / pushed / failed, including an explicit "no Foundry client connected" message | GM | #154 | — · deferred to v5.x (D178) · also D192 | WIKI-6 + PREP-2 |
 
 ### #156 — "Push update" for already-linked NPCs
 
 | Ref | Feature: what a person sees or does | Who | Today | States & variants | Surface |
 |---|---|---|---|---|---|
-| IS-286 | "Send to Foundry" becomes "Push update" once the NPC is already linked | GM | #156 | — | WIKI-6 + PREP-2 |
-| IS-287 | Confirmation dialog before overwriting an already-linked actor, explaining only Quest-Board-owned fields are touched | GM | #156 | dialog | WIKI-6 |
-| IS-288 | Stale-push indicator when the source article changed since the last push | GM | #156 | stale/fresh | WIKI-6 + PREP-2 |
+| IS-286 | "Send to Foundry" becomes "Push update" once the NPC is already linked | GM | #156 | — · deferred to v5.x (D178) · also D192 | WIKI-6 + PREP-2 |
+| IS-287 | Confirmation dialog before overwriting an already-linked actor, explaining only Quest-Board-owned fields are touched | GM | #156 | dialog · deferred to v5.x (D192) | WIKI-6 |
+| IS-288 | Stale-push indicator when the source article changed since the last push | GM | #156 | stale/fresh · deferred to v5.x (D178) · also D192 | WIKI-6 + PREP-2 |
 
 ### #17 — Matrix / Element bot parity (speculative — mirrors Discord, adds no new web UI)
 
@@ -568,7 +568,7 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-347 | Sessions ahead: each upcoming session with how far its prep has got — beats, the plan, cards on the shelf — and Open the sheet or Start its sheet | GM | #659 lane 5 (D41) | under way; not started; nothing scheduled | PREP-4 + PREP-1 |
 | IS-348 | Everything pinned, across every session, with where each was pinned and Unpin; pins that have ended are listed with their span | GM | #659 lane 5 (D41) | none; some; ended | PREP-4 + PREP-1 |
 | IS-349 | The scene library: every scene with the sessions it was used in, its cards, and its Foundry pairing, with rename and New scene | GM | #659 lane 5 (D41) | paired; unpaired; empty | PREP-4 + TABLE-1 |
-| IS-350 | A scene whose Foundry map has been deleted in Foundry says so, with Pair another | GM | #659 lane 5 (D41) | map gone | PREP-4 |
+| IS-350 | A scene whose Foundry map has been deleted in Foundry says so, with Pair another | GM | #659 lane 5 (D41) | map gone · deferred to v5.x (D178) | PREP-4 |
 | IS-351 | The story arcs live here — add, edit in place, delete with an undo, drag to reorder in either direction, and suggest. Replaces the palette’s Arc Board | GM | #659 lane 5 (D41) | none yet; list; editing; deleted, with Undo; suggestions waiting | PREP-4 |
 | IS-352 | For later: tool output kept for no session yet, moved onto a session’s sheet when there is one | GM | #659 lane 5 (D41) | empty; some | PREP-4 + PREP-1 |
 | IS-353 | The tools are in this page’s margin too, and what they make lands in For later | GM | #659 lane 5 (D41) | — | PREP-4 + PREP-2 |
@@ -641,13 +641,13 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-420 | Show the table…: reveal a block by field (names only or attack and damage; GM notes never) to the players' table view and to Discord where a target can work | GM | #659 lane 9 (D77, D36), `docs/design/character-sheets-spec.md` §6.4 | no Discord channel: no Discord target | WIKI-19 + WIKI-3 + TABLE-1 |
 | IS-421 | Project a character to a block: one way, a copy in the creature definition's order, for a former player character or a statted ally | GM | #659 lane 9 (D75), `docs/design/character-sheets-spec.md` §4.3 | the copy does not follow the sheet | WIKI-19 |
 | IS-422 | The block is the card's face at the table: Find's preview and a shelf card show it with HP, conditions, Spotlight, Show the table and Add to the shelf; the player side of the card carries what Show the table ticked and nothing else; no roll buttons, since rolling during play is Foundry's (D85) | GM, player | #659 lane 9 (D84, D85), `docs/design/character-sheets-spec.md` §6.5 | GM side; player side | WIKI-19 + TABLE-1 |
-| IS-423 | Saved against an older definition: "Update to version 2", with What changes; migrations are offered and never forced; definitions are deprecated, never deleted, so an old sheet always reads | GM, char-owner | #659 lane 9 (D83), `docs/design/character-sheets-spec.md` §4.5 | a migration that cannot map a field asks | WIKI-19 |
-| IS-424 | Stats for another system than the campaign's: Convert them into the campaign's system as a draft to check (the summariser, with a confidence per field, landing in Suggested wiki updates), or keep them as they are, read-only | GM | #659 lane 9 (D5 amended), `docs/design/character-sheets-spec.md` §6.6 | no definition for the campaign's system: the generic sheet | WIKI-19 |
+| IS-423 | Saved against an older definition: "Update to version 2", with What changes; migrations are offered and never forced; definitions are deprecated, never deleted, so an old sheet always reads | GM, char-owner | #659 lane 9 (D83), `docs/design/character-sheets-spec.md` §4.5 | a migration that cannot map a field asks · deferred to phase 2 (D200) | WIKI-19 |
+| IS-424 | Stats for another system than the campaign's: Convert them into the campaign's system as a draft to check (the summariser, with a confidence per field, landing in Suggested wiki updates), or keep them as they are, read-only | GM | #659 lane 9 (D5 amended), `docs/design/character-sheets-spec.md` §6.6 | no definition for the campaign's system: the generic sheet · deferred to phase 2 (D200) | WIKI-19 |
 | IS-425 | The generic sheet for a system with no definition loaded: rows for attributes, resources, tracks, saves and skills as tags, inventory, formulas kept as text; no computed fields; promoted through the pack's map when a pack for the system is loaded | GM, char-owner | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 generic | Add a row | WIKI-19 |
 | IS-426 | A page kind with no sheet (a place, a thing, a group) says so and offers none; a reader who may not edit reads what the party sees | member | #659 lane 9 (D77), `docs/design/character-sheets-spec.md` §6.6 | the numbers a place has are facts in the margin (WIKI-3) | WIKI-19 |
-| IS-427 | Import from Foundry: the actor through the pack's map, a report of what was read and what was not mapped and why, and an update rather than a duplicate when the actor was imported before | GM, char-owner | #659 lane 9 (D82; today `IS-062`), `docs/design/character-sheets-spec.md` §5 imports | a feat not in the loaded content kept by name; private notes kept on the page | WIKI-19 |
-| IS-428 | Export: Quest Board JSON with provenance; a Foundry actor through the pack's map; Print the sheet | GM, char-owner | #659 lane 9 (D82), `docs/design/character-sheets-spec.md` §5 exports | a generic sheet exports JSON only | WIKI-19 |
-| IS-429 | Import from Pathbuilder 2e: paste the export; an importer only — the sheet is Quest Board's afterwards | GM, char-owner | #659 lane 9 (D82, phase 2), `docs/design/character-sheets-spec.md` §7 | feats, lores and equipment become entries where the loaded content has them | WIKI-19 |
+| IS-427 | Import from Foundry: the actor through the pack's map, a report of what was read and what was not mapped and why, and an update rather than a duplicate when the actor was imported before | GM, char-owner | #659 lane 9 (D82; today `IS-062`), `docs/design/character-sheets-spec.md` §5 imports | a feat not in the loaded content kept by name; private notes kept on the page · deferred to phase 2 (D200) | WIKI-19 |
+| IS-428 | Export: Quest Board JSON with provenance; a Foundry actor through the pack's map; Print the sheet | GM, char-owner | #659 lane 9 (D82), `docs/design/character-sheets-spec.md` §5 exports | a generic sheet exports JSON only · split: Quest Board JSON and Print stay; the Foundry-actor half deferred to phase 2 (D200) | WIKI-19 |
+| IS-429 | Import from Pathbuilder 2e: paste the export; an importer only — the sheet is Quest Board's afterwards | GM, char-owner | #659 lane 9 (D82, phase 2), `docs/design/character-sheets-spec.md` §7 | feats, lores and equipment become entries where the loaded content has them · deferred to phase 2 (D200) | WIKI-19 |
 | IS-430 | Content packs lists a pack's sheet definitions with their versions, which sheets are still on an old version, and its fixture results; the upload report shows the validator's result before anything is activated — an error stops the definition and the content can still go in | admin | #659 lane 9 (D76, D83), `docs/design/character-sheets-spec.md` §4.6 | first-party; community; a definition with warnings | WIKI-19 + ADMIN-11 |
 | IS-431 | The definition is data, one JSON file per definition and no code: fields with types, tables, entry schemas, modifiers, generators, views (sheet and block), imports, migrations, reminders, fixtures; validated on upload (every path and ref resolves, no cycles, no dice in computed fields) | admin, pack author | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 | first-party Pathfinder 2e and 5e; the generic definition | WIKI-19 |
 | IS-432 | Instant NPC: Save as a page, with a block — a drafted block for the campaign's system from the summariser, landing as a draft to check | GM | #659 lane 9 (D75), `docs/design/character-sheets-spec.md` §6.7 | no definition for the system: a page without a block | WIKI-19 + PREP-2 |
@@ -659,6 +659,8 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-438 | The server's own line about itself, on the front door: one sentence its administrator writes, read after the server's name and who runs it - "Amberwake is run by Dana, for a few groups of friends". Separate from the privacy policy's own words (IS-387), and shown to anyone signed out | admin | #728 lane 2 build: the drawing's front door carries the clause and nothing stored it, so every server would have shown Amberwake's | written; not written, and the sentence simply ends after who runs it | ADMIN-15 + PUB-11 |
 | IS-439 | "Add a card" opens a small menu: "Find something…" opens Find, and a hit is filed into the current scene when added; "Write a note" takes a title and text and creates a note card, written on the shelf itself, filed into the current scene when opened from "Add a card to it" | GM | #731 lane 5 scoping (D119); the drawing puts [+ Add a card] in the shelf head, the empty shelf and an empty scene, and a note card that reads text, but no row described the action and the server had nowhere to store a note's title or text | opened from the shelf head; opened from an empty scene ("Add a card to it"); the note card's text shown on the board and, once revealed, at the table | TABLE-1 |
 | IS-440 | How early recording may start: a minutes-before-confirmed-start field in Recording, retention & AI, default 30, ranging 0–1440; an in-progress session is never blocked, whichever door the start comes through (the web panel, Table mode, or Discord's `/record start`) | GM | #731 lane 5 scoping (D123, amending D116); before lane 5 nothing checked this at all, so a "test" start days early attached audio, a transcript and a draft summary to a game not yet played | at the default; a campaign that opens the window wider or to zero; the refusal, naming when it opens | CAMP-13 |
+| IS-441 | A session note's menu gains "Make this a wiki page": opens a new page carrying the note's text and the session it was written for; a "Just me and the GM" note becomes a block for the writer, a GMs-only note becomes a GM block, and a table note is plain text; the note itself stays | player, GM | #733 lane 8 scoping (D97, D199); promised with the notes decision but never drawn | opened from a private note; opened from a GMs-only note; opened from a table note | SESS-7 + WIKI-7 |
+| IS-442 | "Suggest the next beat": an AI tool that reads what you want, the beats so far, the last recap and the open arcs and quests, and proposes one beat under Beats, with Add and Another; nothing goes in without Add | GM | #732 lane 6 scoping (D184); the button was drawn in Beats and in the Story arcs drawer with no tool behind it | busy; a proposed beat; nothing to suggest from yet | PREP-1 + PREP-2 |
 
 ## Surfaces found
 

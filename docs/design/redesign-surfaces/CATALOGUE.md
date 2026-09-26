@@ -253,6 +253,45 @@ All twelve are recorded here with the rest.
 | D176 | **The Discussions board's opening sentence (D20).** The board opens with "Questions for the table, rumours about quests, and anything worth keeping out of the Discord scroll…", but the board is a page people open often, and D20 says frequent pages don't explain themselves. | **Show that sentence only while the board is empty,** in place of today's empty-state line. Once there are threads, the list speaks for itself. **Owner, 2026-09-26.** | CAMP-19 |
 | D177 | **Which web addresses do the prep sheet, Planning and History get?** Today "Prep" lives at the campaign's `/planning` address, a leftover name, and the new campaign-wide page is called Planning; addresses are kept for good once used, because people bookmark them. | **Each session's sheet lives under the session** at `/sessions/:id/prep`; **Planning takes `/campaigns/:id/planning`**, so the name finally matches the page; **History lives at `/campaigns/:id/planning/history`.** Old links that name a session or a tool go straight to that session's sheet, with the tool open; a bare old bookmark opens Planning, one click from every sheet. **Owner, 2026-09-26.** | PREP-1, PREP-3, PREP-4 |
 | D178 | **Foundry in Prep and Planning: build or leave out?** The drawing shows Send to Foundry (sending, sent, failed and push-update states), a scene's paired map, "Its map was deleted in Foundry" and "Foundry connected · 23 maps," but Quest Board can't talk to Foundry yet (that's v5.0 to v5.2). | **The same ruling as D113 for Table mode: draw none of it until the connection exists** — no button, no pairing link, no subtitle. The eight Foundry rows move to "deferred to v5.x," so this lane can be finished. Scenes are still built here, in full. **Owner, 2026-09-26.** | PREP-1, PREP-4 |
+| D179 | **What does each "keep the audio" choice promise?** The default is "bin it once the summary is approved" — the setup wizard and the public Privacy page both say so — but the server bins the audio the moment the transcript is written, before any GM has read the summary, and approving a summary bins the audio under every mode: "Keep it" already means "until approved," and "Keep for N days" means "N days or approval, whichever comes first." | **Make each choice mean what it says.** The default bins on approval, however long that takes, with the cap still limiting it. "Keep for N days" keeps it N days after transcription, whether or not anyone approves. "Keep it" keeps it until somebody removes it. A failed run keeps its audio for the usual number of days, so it can be tried again. Servers will keep audio longer than they do today, and the privacy page becomes true. **Owner, 2026-09-26.** | ADMIN-5, ADMIN-6 |
+| D180 | **A private question's bell line names a GM** ("Priya asked Dana something"), but D174 already settled that a shared audience is never named to the person reading about it — and here the reader *is* that GM. | **It reads "Priya asked you something: …", addressed to the reader, naming no GMs.** | SH-5, CAMP-19 |
+| D181 | **Who may open "Flag a concern"?** The button is drawn on This week's aside card and at the foot of a session's page (D132) with no audience named, so a GM could quietly flag a concern to herself, the same problem D134 already fixed for Table mode's own face. | **Both doors are for players only.** A flag always goes to the GMs; the GM's own screens don't offer to flag one to the people already reading it. | CAMP-1, SESS-3, CAMP-18 |
+| D182 | **When you pin something on a prep sheet, does it also appear on every later shelf?** Today a table pin puts a card on every later shelf automatically. D39 makes the sheet and the shelf share one pin, and the drawing shows an item pinned on the sheets but not the shelf, with Planning telling the two apart. | **A pin always carries onto the later sheets.** It carries onto the later shelves only once the item is *on* a shelf — pinned at the table as today, or "Add to shelf" pressed on a pinned sheet item — and then from that session on; earlier shelves never change. Existing table pins also show under "Carried forward" on the sheets they cover. | PREP-1, TABLE-1 |
+| D183 | **Generation history's old "pinned" runs, at the upgrade.** D39 retires History's keep-pin — a run is now kept by being in a sheet, and anything else clears after 30 days — so GMs' runs pinned today would start clearing. | **Move each pinned run into the prep sheet of the session it was made for, under Generated.** That keeps it for good; it is not carried forward, and no pin is created. A pinned run made for no session goes to Planning's For later. Nothing is deleted. | PREP-1, PREP-3, PREP-4 |
+| D184 | **"Suggest the next beat": build it, or take it off?** The drawing has the button in Beats and in the Story arcs drawer, but no tool does it today and no row describes it. | **Build it as one small AI tool.** It reads what you want from the session, the beats so far, the last recap and the open arcs and quests, and proposes **one** beat, shown under Beats with Add and Another. Nothing goes in without Add. A new row. | PREP-1, PREP-2 |
+| D185 | **The shelf list on a sheet says "Shows at the start" or "Hidden until you reveal it." What does "shows at the start" mean,** when nothing in Quest Board shows a card to the players automatically — showing is always the GM's act at the table? | **Leave the phrase out.** Each row shows the card's kind, and "Carried from Session N" when it was carried; the head reads "5 cards." | PREP-1 |
+| D186 | **The sheet and Planning say "Only you can see this." With a co-GM, that isn't true** — every GM of a campaign can open them, and D97 already ruled that nothing is hidden from the GMs. | **The chip reads "GMs only,"** the same words the notes use. Changes from two GMs meet the sheet's "changed in another window" protection. | PREP-1, PREP-4 |
+| D187 | **Unpinning from the Planning page: where does the pin stop?** On a sheet, unpinning stops the pin at that session; Planning has no session in front of it. | **It stops at the last session played (or being played).** Every upcoming sheet and shelf drops it, and the played ones keep it. The undo banner names the session it stopped at. | PREP-4 |
+| D188 | **"Convert stat blocks in bulk," in the Rules & bestiary drawer.** D5 put bulk conversion in a Prep tool, but lane 9 has since moved conversion to happen between character sheets (lane 11), and today's convert queue lives only on the old campaign page, which the wiki lane removes. | **Leave the link out until lane 11 builds conversion.** No link to the old page. | PREP-2 |
+| D189 | **Where does a wiki article you "Insert" land on the sheet?** The Wiki drawer's Insert "puts a link and a summary into the sheet," but the drawing doesn't say which section, and the Rules drawer's inserts already have their own. | **Its own section, Wiki, after Rules & bestiary.** Blocks show the title as a link and the summary, with Pin, Add to shelf and Remove, the same as rules. | PREP-2 |
+| D190 | **On the Planning page, does everything the tools make go to For later?** On a sheet, a result is kept only when you press Insert, and anything not kept clears in 30 days; the drawing says what Planning's tools make there "lands in For later" regardless. | **The same rule on both pages.** On Planning the button reads **Keep for later** instead of Insert into sheet, and what isn't kept clears in 30 days, like any run. | PREP-4 |
+| D191 | **What happens to a failed run that was pinned under the old History pin, once D39/D183 retire it?** It was never going to reach a sheet, so D183's "move it into the sheet" has nothing to move it into. | **It clears like any unkept run, 30 days after it was made,** and the old `pinned` flag on generation results is then dropped. | PREP-3 |
+| D192 | **Foundry in the wiki.** The drawings show "Send to Foundry," "Push the update," a creature "from Foundry" and importing a Foundry file, but Quest Board can't talk to Foundry until v5.0, and the sheet lane (11) now owns Foundry import. | **The same ruling as Table mode (D113) and Prep (D178): none of it is drawn until the connection exists.** The import and the "from Foundry" stat blocks move to the sheet lane. | WIKI-3, WIKI-6, WIKI-7 |
+| D193 | **Keeping private files private.** Every uploaded picture sits at a public web address anyone can work out, cached for a year — harmless while everything is public, but not for a handout shown to one player, a GM-only map, or a secret page's picture, where "taking it back" would take nothing back. | **Handouts, maps, and the picture of any page narrower than the table are served through Quest Board with the same "who can see this" check.** Ordinary pictures stay as they are. The cost is slightly slower loading of those files. | WIKI-3, WIKI-11, WIKI-14 |
+| D194 | **Showing a handout between sessions, and to someone not on Discord.** The Handouts page groups them by session, but a GM might show one on a Wednesday; a handout for one player "is posted to them," which needs their Discord account linked. | **A handout shown outside play is listed under the last session played, marked "between sessions."** If a chosen player isn't linked, the Discord box says so and the handout reaches them in Quest Board, with a notice in their bell. | WIKI-14 |
+| D195 | **How big can a map be?** Pages allow 8 MB pictures; maps from Inkarnate or Wonderdraft are often 20–60 MB, and the drawing cuts big ones into tiles so phones stay smooth. | **Maps up to 75 MB** (the owner's own figure, above the 50 MB recommended), cut into tiles on the server; other pictures stay at 8 MB. D143 (A6) already brings uploaded images — maps included — into the nightly backup on by default, so the map page no longer needs to warn the GM that backups don't cover it. | WIKI-11, ADMIN-7 |
+| D196 | **A rumour about something that isn't a quest yet.** Talking (lane 7) built rumours as threads about an existing quest; the quest log's drawing shows rumours players posted with no quest, waiting for "Confirm as quest" or "Not canon." | **A rumour may be about a quest, or about nothing yet.** The quest log's "Rumours waiting for the GM" lists the open ones. Confirming one tied to no quest offers "Make it a quest," which creates the quest page; confirming one about an existing quest works as it does now. | WIKI-13, CAMP-19, CAMP-20 |
+| D197 | **A player's own notes on a quest or handout: does the GM see them?** The drawing gives players "Your notes," and says a handout's notes "stay his" once it's taken back; for session notes D97 already ruled nothing is hidden from the GMs. | **The same as D97.** They read "Just you and Dana," the GMs can read them, and they never go to the AI. | WIKI-12, WIKI-13, WIKI-14 |
+| D198 | **Do loot, XP and gold belong to the character or to the player?** Today they belong to the player; the drawing gives them to characters ("Ossian Vale 520 XP") and lets an item be held by the party pool, an NPC or a place. | **Characters.** Existing entries go to the character the player was playing in that entry's session. When a player swaps characters, the old character keeps its XP and items; what moves is up to the GM, with "Give it to someone." | WIKI-12 |
+| D199 | **"Make this a wiki page" from a session note.** D97 promised it for a note that turns out to be worth keeping, but it has never been drawn. | **The note's menu offers it, and opens a new page with the note's text and the session named.** A "Just me and the GM" note becomes a block for the writer; a GMs-only note becomes a GM block; a table note is plain text. The note itself stays. | SESS-7, WIKI-7 |
+| D200 | **What this lane builds, and what waits for "phase 2."** The drawing includes Foundry import and export, Pathbuilder import, converting stats from another game, and "Update to version 2" (there is only version 1 yet), and the wiki lane has handed over "a creature from Foundry" and "a character mirrored from Foundry." | **Build the sheet, the block, the table, creation and levelling, the generic sheet, the packs' definitions, Quest Board JSON and Print — plus the two cheap seams, Instant NPC's "with a block" and "Add to a sheet" from the rules.** Defer Foundry, Pathbuilder, converting another game's stats and the version-update screen to a new "phase 2" issue; the live Foundry mirror goes to v5.0.0 (#8). Nothing is drawn in their place (D36). | WIKI-19 |
+| D201 | **One lane in two waves, and which release?** | **Two waves.** Wave A: the sheet, the block, the table and the packs — characters typed in by hand. Wave B: Start a character and Level up; J7 goes green at the end of it. The lane ships as **v4.5.1** unless it is finished when lanes 0 to 10 are, so v4.5.0 is not held for it. | WIKI-19 |
+| D202 | **Where a player character's sheet belongs.** The design hangs it off the character on Members & characters, a record deleted with the membership — so a player who leaves, or is removed, would take the sheet and its history with them. | **Every sheet belongs to its wiki page, which outlives the player.** Starting a character makes the page; Members & characters links to it. A departed player's character stays readable, and the GM can still use it. | WIKI-19, CAMP-8 |
+| D203 | **The first-party content a character needs, and its licences.** Today's starter packs have monsters, spells and conditions but no classes, ancestries, backgrounds, feats or gear, so nobody can make a character from them; the class and ancestry text would mention the setting's own places and gods, which Paizo's licence doesn't cover, and the 5e pack mixes the 2014 rules with the 2024 ones. | **Extend both starters to the character content:** Player Core under the ORC licence, and **5e SRD 5.2.1 only** (dropping the 2014 document). Strip setting prose the way monster flavour is stripped today, keeping the mechanics and a plain description. | WIKI-19, ADMIN-11 |
+| D204 | **XP (and gold): the campaign's ledger, or the sheet?** Quest Board already records XP awards and gold per campaign; the sheet draws its own XP and wealth. | **XP comes from the ledger.** A sheet's XP is a starting amount the GM sets, plus every award to the party or to that player since the sheet was made — the GM's award is what makes "Level 7 is waiting" appear. A campaign that levels by milestones says so with one choice in Settings → General. Wealth and inventory stay the sheet's own for now, since the loot ledger's items are free text with no numbers to link. | WIKI-19, WIKI-12 |
+| D205 | **Today's stat blocks, on upgrade.** Every existing twelve-number block has a home in the new creature block, so nothing would be lost. | **Convert them automatically when the server upgrades, keeping who could see them.** "Offered, never forced" (D83) protects a GM's edits from a *reshaped* definition, and here nothing is reshaped. | WIKI-19 |
+| D206 | **"Show the table": for good, or for tonight?** The block's Show the table sits on the wiki page as well as at the table, and afterwards the players' side "carries what was ticked and nothing else." | **For good.** The ticked parts become visible to the party on the page and on every card from then on. While a session is being played, it also goes to the players' table view and to Discord, as a reveal does now. "Take it back" returns those parts to GMs only. | WIKI-19, TABLE-1 |
+| D207 | **A bestiary monster's hit points at the table.** A wiki creature keeps HP on its sheet; a monster straight from a rules pack has no page, and three wolves are three fights. | **A monster card from the rules keeps its own HP and conditions on the card,** so three wolf cards have three HP; a creature with a wiki page uses its sheet. | WIKI-19, TABLE-1 |
+| D208 | **Explanatory lines on the sheet (D20).** It is opened constantly, including from a phone mid-game, and the drawing carries lines such as "Quest Board does not roll these: the table rolls its own dice, or Foundry does" and "Each opens its pack entry" beside the game's own printed reminders. | **Drop product explanations from the sheet page and the table card.** Keep the game's printed reminders (the proficiency table, action icons, hero points), which are rules, not explanations. Keep the help text in Start a character, Level up and the dialogs — one-off flows D20 exempts. | WIKI-19 |
+| D209 | **Two things the sheet needs that aren't drawn.** "Notes & actions" draws no actions, and slots, focus and hero points have to refill: after a rest, after daily preparations, and at the start of a session. | **"Actions" lists the character's actions and activities** (from feats, class features and the rules' basic actions), with their cost and full text, and no roll buttons. The sheet's header menu gains **"Rest…"** with the game's own rests (5e: short and long; PF2e: daily preparations, Refocus), each refilling what its rules say as a quick change with no version. Hero points refill when a session starts. Drawn first, as a small addition to the lane 9 page. | WIKI-19 |
+| D210 | **"Session 15's recap will say he reached level 7."** The drawing promises this, but a recap is written from what was said at the table, so nothing would make it true. | **Reaching a level adds a milestone** ("Ossian Vale reached level 7"), tied to the last played session, and shown on the campaign's history as milestones do today. The sentence about the recap is dropped. | WIKI-19, CAMP-6 |
+| D211 | **Find's review (lane 5 PR 5): accepted in full.** | **Accepted, and the creature/level chip Find's own preview cards gained is added to a rule card's label wherever else the shelf shows one** — that fix is being built separately. | TABLE-1 |
+| D212 | **The players' view, the phone view, the sweep and the recording controls (lane 5 PR 6): the review found 12 departures.** | **Accepted in full** — the 12 departures listed in PR 6's review. | TABLE-1, TABLE-2, TABLE-4, TABLE-5 |
+| D213 | **Lane 6's prep sheet page (PR 4a): the review found 7 departures.** | **Accepted in full** — the 7 departures listed in PR 4a's review. | PREP-1 |
+| D214 | **Lane 6's tool margin (PR 4b): the review found 7 departures.** | **Accepted in full** — the 7 departures listed in PR 4b's review. | PREP-2 |
+| D215 | **Lane 6's History and Planning pages (PR 4c): the review found 5 departures.** | **Accepted in full** — the 5 departures listed in PR 4c's review. | PREP-3, PREP-4 |
+| D216 | **Lane 7's discussions pages: the review found 8 departures.** | **Accepted in full** — the 8 departures listed in the discussions pages' review — **except item 6, which D176 (T12) already supersedes.** | CAMP-19, CAMP-20, WIKI-4, SESS-6 |
+| D217 | **Lane 7's safety pages: the review found 5 departures.** | **Accepted in full** — the 5 departures listed in the safety pages' review. | CAMP-18 |
 
 ## Surface index
 
@@ -312,14 +351,14 @@ All twelve are recorded here with the rest.
 | [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 18 | 16 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
-| [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 7 |
+| [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 2 | 7 |
 | [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 26 | 32 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 5 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
-| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 14 | 5 |
-| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 31 |
+| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 15 | 5 |
+| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 32 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
@@ -328,7 +367,7 @@ All twelve are recorded here with the rest.
 | [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 5 |
 | [WIKI-5](#wiki-5) | Article: History tab | 7 | 1 | 1 | 3 |
 | [WIKI-6](#wiki-6) | Article: More menu | 18 | 0 | 9 | 4 |
-| [WIKI-7](#wiki-7) | Editing an article | 27 | 0 | 21 | 21 |
+| [WIKI-7](#wiki-7) | Editing an article | 27 | 0 | 21 | 22 |
 | [WIKI-8](#wiki-8) | New article | 24 | 0 | 0 | 21 |
 | [WIKI-9](#wiki-9) | Draft review (compare and edit a generated draft) | 27 | 0 | 0 | 8 |
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
@@ -2399,11 +2438,12 @@ _Today:_ SessionDetail notes panels
 | SE-140 | GM: Add/Edit public note | GM | `SessionDetail.jsx:2336-2386` | textarea, Save/Cancel; no unsaved-changes guard |
 | SE-141 | Public-note save conflict (409) banner | GM | `SessionDetail.jsx:2350-2360` | same reload-on-request pattern as SE-138 |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-316 | One notes panel with an audience switch, replacing the three separate panels (session notes, private “My Notes”, public “GM Notes”). The same act with a different reader, using #593’s single audience model rather than a fourth bespoke one | member / GM | #659 lane 3 scoping (D30, provisional); today `SESS-7` has three panels, three editors and three badges | private; shared with the table; GM-only — and the switch absent for a player, who has only two of the three |
+| IS-441 | A session note's menu gains "Make this a wiki page": opens a new page carrying the note's text and the session it was written for; a "Just me and the GM" note becomes a block for the writer, a GMs-only note becomes a GM block, and a table note is plain text; the note itself stays | player, GM | #733 lane 8 scoping (D97, D199); promised with the notes decision but never drawn | opened from a private note; opened from a GMs-only note; opened from a table note · also: WIKI-7 |
 
 **Also shown or reached here** (7): CA-149 (CAMP-2), CA-184 (CAMP-6), CA-194 (CAMP-2), CA-195 (CAMP-2), IS-360 (CAMP-6), IS-381 (TABLE-1), PR-030 (PREP-1)
 
@@ -2814,7 +2854,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | SE-003 | "Prep this session" quick link | GM | `SessionDetail.jsx:1766-1773` | carries the session id into the picker · also: SESS-2 |
 | TB-086 | Prep-page "Session Shelf" header link — the entry point from Prep into the shelf | GM | `CampaignPlanning.jsx:1050-1057` | shown only when an eligible upcoming/in-progress session exists; hidden on phone · also: TABLE-1 |
 
-**Planned** (14)
+**Planned** (15)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2832,6 +2872,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | IS-339 | The sheet’s Shelf section lists the session’s cards grouped by scene, with New scene, rename and Pair a Foundry map there, and Open the board to arrange them in Table mode | GM | #659 lane 5 (D43) | grouped; an empty scene; unfiled cards · also: TABLE-1 |
 | IS-342 | “Suggest a title” beside a recurring session’s name on its sheet, replacing the Series Titles tool | GM | #659 lane 5 | recurring only; suggestions; titled |
 | IS-354 | “Plan without a date” from the no-session state opens this page | GM | #659 lane 5 (D41) | — · also: PREP-4 |
+| IS-442 | "Suggest the next beat": an AI tool that reads what you want, the beats so far, the last recap and the open arcs and quests, and proposes one beat under Beats, with Add and Another; nothing goes in without Add | GM | #732 lane 6 scoping (D184); the button was drawn in Beats and in the Story arcs drawer with no tool behind it | busy; a proposed beat; nothing to suggest from yet · also: PREP-2 |
 
 **Also shown or reached here** (5): CA-145 (CAMP-2), IS-318 (TABLE-1), IS-347 (PREP-4), IS-348 (PREP-4), IS-352 (PREP-4)
 
@@ -2937,15 +2978,15 @@ _Today:_ GeneratorPanel, workbenchTools
 |---|---|---|---|---|
 | IS-172 | "Look up" tool in Prep | GM | #553 | — |
 | IS-259 | Decide whether Beat Planner survives as a leaf under Session Prep, or is removed, now redundant with Session Prep's notes editor | GM | #534 (remaining; #374/#305) | decided in lane 5: folds into the sheet’s Beats section, one editor and one unsaved guard |
-| IS-277 | "Send to Foundry" button on NPC generation, pushing the stat block to Foundry's actor directory | GM | #9 | — |
+| IS-277 | "Send to Foundry" button on NPC generation, pushing the stat block to Foundry's actor directory | GM | #9 | — · deferred to v5.x (D178) |
 | IS-278 | Button hidden (not disabled) when the campaign's adapter has no `npc_to_actor` | GM | #9 | hidden state |
-| IS-282 | Same split-button on CampaignPlanning's NPC listings | GM | #154 | — |
+| IS-282 | Same split-button on CampaignPlanning's NPC listings | GM | #154 | — · deferred to v5.x (D178) · also D192 |
 | IS-340 | “Improv” (was “At the table”): read-aloud, random tables, loot parcels and the rumour mill, which moves here from Quests and keeps Add as plot thread | GM | #659 lane 5 (D44) | — |
 | IS-341 | Add to shelf from any tool goes to this sheet’s session, into a scene if you pick one. The separate session picker (`PR-143`) goes | GM | #659 lane 5 | no scene; into a scene · also: TABLE-1 |
 | IS-343 | Names works like every other tool: its runs are in history and Re-open restores them, it can insert into the sheet and go to the shelf (#693) | GM | #659 lane 5; #693 | — · also: PREP-3 |
 | IS-345 | The Story arcs and Quests drawers show what is open, suggest, and quick-add. Full editing lives with the arcs and the quest log, not in Prep | GM | #659 lane 5 | — · also: CAMP-6, WIKI-13 |
 
-**Also shown or reached here** (31): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), IS-353 (PREP-4), IS-432 (WIKI-19), PR-014 (PREP-1), PR-021 (PREP-1), PR-047 (PREP-4), PR-055 (PREP-4), PR-056 (PREP-4), PR-057 (PREP-4), PR-058 (PREP-4), PR-070 (WIKI-13), PR-074 (WIKI-13), PR-075 (WIKI-13), PR-079 (WIKI-13), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
+**Also shown or reached here** (32): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), IS-353 (PREP-4), IS-432 (WIKI-19), IS-442 (PREP-1), PR-014 (PREP-1), PR-021 (PREP-1), PR-047 (PREP-4), PR-055 (PREP-4), PR-056 (PREP-4), PR-057 (PREP-4), PR-058 (PREP-4), PR-070 (WIKI-13), PR-074 (WIKI-13), PR-075 (WIKI-13), PR-079 (WIKI-13), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
 
 <a id="prep-3"></a>
 ### PREP-3 · Generation history
@@ -3026,7 +3067,7 @@ _Today:_ new (D41); the Arc Board from CampaignPlanning
 | IS-347 | Sessions ahead: each upcoming session with how far its prep has got — beats, the plan, cards on the shelf — and Open the sheet or Start its sheet | GM | #659 lane 5 (D41) | under way; not started; nothing scheduled · also: PREP-1 |
 | IS-348 | Everything pinned, across every session, with where each was pinned and Unpin; pins that have ended are listed with their span | GM | #659 lane 5 (D41) | none; some; ended · also: PREP-1 |
 | IS-349 | The scene library: every scene with the sessions it was used in, its cards, and its Foundry pairing, with rename and New scene | GM | #659 lane 5 (D41) | paired; unpaired; empty · also: TABLE-1 |
-| IS-350 | A scene whose Foundry map has been deleted in Foundry says so, with Pair another | GM | #659 lane 5 (D41) | map gone |
+| IS-350 | A scene whose Foundry map has been deleted in Foundry says so, with Pair another | GM | #659 lane 5 (D41) | map gone · deferred to v5.x (D178) |
 | IS-351 | The story arcs live here — add, edit in place, delete with an undo, drag to reorder in either direction, and suggest. Replaces the palette’s Arc Board | GM | #659 lane 5 (D41) | none yet; list; editing; deleted, with Undo; suggestions waiting |
 | IS-352 | For later: tool output kept for no session yet, moved onto a session’s sheet when there is one | GM | #659 lane 5 (D41) | empty; some · also: PREP-1 |
 | IS-353 | The tools are in this page’s margin too, and what they make lands in For later | GM | #659 lane 5 (D41) | — · also: PREP-2 |
@@ -3213,9 +3254,9 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 | IS-034 | Link to a missing article renders in its own style; clicking creates the article with the title filled in | editor | #593 | link exists / link missing · also: WIKI-8 |
 | IS-035 | Link to a rules entry, e.g. `[[Frightened]]` | member | #593 | — · also: WIKI-15 |
 | IS-042 | Full Markdown rendering: tables, strikethrough, checkboxes, footnotes, callout boxes (fixes today's broken table/underline rendering) | member | #593 | — · also: WIKI-7 |
-| IS-061 | Stat block sourced from the game system's own character record (Foundry actor document, including embedded items) | GM | #593 | — |
+| IS-061 | Stat block sourced from the game system's own character record (Foundry actor document, including embedded items) | GM | #593 | — · deferred to v5.0.0 (#8, D192, D200) |
 | IS-063 | Existing 12-field simple stat block kept as-is for campaigns without Foundry | GM | #593 | — |
-| IS-064 | Player character's stat block mirrored from Foundry | char-owner/GM | #593 | — |
+| IS-064 | Player character's stat block mirrored from Foundry | char-owner/GM | #593 | — · deferred to v5.0.0 (#8, D192, D200) |
 | IS-066 | `[[links]]` and hover previews work for rules entries | member | #593 | — |
 | IS-083 | Empty article invites a first edit: "Nobody has written this page yet · Start writing it" | member | #593 comment | empty state |
 | IS-084 | Organization article: member list built from relationships (role/rank, alive/dead, last seen) | member | #593 | — |
@@ -3223,8 +3264,8 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 | IS-086 | Sub-groups and inter-group links (allied, rival, at war) shown as a small diagram | member | #593 | — |
 | IS-088 | Party's reputation with each organization; PF2e preset levels (Revered … Hunted) as default; campaigns can set their own levels; each change recorded against a session | GM/member | #593 | — · also: WIKI-12, CAMP-14 |
 | IS-089 | GM-only section on an organization article (true goals, the real leader) | GM | #593 | example use of a GM block |
-| IS-090 | In-world date on a timeline item, shown as the setting writes it, plus a hidden number for correct sort order | member | #593 | year-only / approximate dates sort correctly |
-| IS-091 | An event can carry two clocks: when it happened in the world, and the session in which the party learned of it | member | #593 | — |
+| IS-090 | In-world date on a timeline item, shown as the setting writes it, plus a hidden number for correct sort order | member | #593 | year-only / approximate dates sort correctly · deferred to #126 (D169) |
+| IS-091 | An event can carry two clocks: when it happened in the world, and the session in which the party learned of it | member | #593 | — · deferred to #126 (D169) |
 | IS-121 | Item custody history over time: found, given, stolen, each with a session | member | #593 | — |
 | IS-122 | Unidentified item: players see the apparent name and description, the GM sees the truth; identifying reveals it | player/GM | #593 | unidentified / identified |
 | IS-123 | "Make it mine" on an item, pulling real stats from a rules entry | GM | #593 | — · also: WIKI-15 |
@@ -3237,7 +3278,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 | IS-147 | The resulting article gets a "decided in" reference back to the thread, visible only where the thread is visible | member | #654 | — |
 | IS-156 | Talk tab shows a count of open threads | member | #654 (per #656) | badge · also: WIKI-4, SESS-2, SESS-6 |
 | IS-201 | Article gets Read · Talk · History tabs, plus a More menu | member | #656 | — · also: WIKI-4, WIKI-5, WIKI-6 |
-| IS-228 | Timeline dates rendered per the calendar definition, once one exists | member | #126 | — · also: CAMP-6 |
+| IS-228 | Timeline dates rendered per the calendar definition, once one exists | member | #126 | — · deferred to #126 (D169) · also: CAMP-6 |
 | IS-235 | PC/NPC pronoun shown next to the name in article headers, hover previews, and cards/reveals at the table | member | #653 | — · also: TABLE-1 |
 
 **Also shown or reached here** (15): CA-037 (CAMP-8), CA-045 (CAMP-8), CA-049 (CAMP-8), IS-043 (WIKI-7), IS-087 (WIKI-11), IS-119 (WIKI-12), IS-399 (WIKI-7), IS-419 (WIKI-19), IS-420 (WIKI-19), PR-029 (PREP-1), TB-078 (TABLE-1), WK-007 (WIKI-2), WK-033 (WIKI-1), WK-035 (WIKI-2), WK-132 (WIKI-2)
@@ -3318,6 +3359,7 @@ _Today:_ WikiArticle header buttons
 - **Watch for:** article-delete failure is the one remaining `alert()` left in the product — every other error here surfaces inline; the planned "Send to Foundry"/"Push update" actions (IS-279–288) still need their own stale-push and confirm-before-overwrite states designed.
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 - **Also settled (lane 6b, 2026-09-19):** a player's article has no More menu. Deleting a page is undone rather than confirmed (D12), since it waits in Deleted articles; what Foundry did with a page is said beside it, not in a toast (`IS-369`).
+- **Decided (D192, 2026-09-26):** the "Send to Foundry"/"Push update" actions stay **undrawn** rather than getting their stale-push and confirm states — the same ruling as Table mode (D113) and Prep (D178): nothing is drawn until the connection exists (`IS-279`–`IS-288`).
 
 **Built today** (18)
 
@@ -3346,15 +3388,15 @@ _Today:_ WikiArticle header buttons
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
-| IS-279 | "Push to Foundry" action on a lore entry, writing it to a Foundry journal page | GM | #13 | — |
-| IS-280 | Action hidden when the adapter returns `None` | GM | #13 | hidden state |
-| IS-281 | GM-only "Send to Foundry" split-button on an NPC/creature article | GM | #154 | — |
-| IS-283 | Default action "Send to live scene" when the session is in progress and the health check passes | GM | #154 | — · also: PREP-2 |
-| IS-284 | Falls back to "Send to actor directory" otherwise | GM | #154 | — · also: PREP-2 |
-| IS-285 | Toast states: queued / pushed / failed, including an explicit "no Foundry client connected" message | GM | #154 | — · also: PREP-2 |
-| IS-286 | "Send to Foundry" becomes "Push update" once the NPC is already linked | GM | #156 | — · also: PREP-2 |
-| IS-287 | Confirmation dialog before overwriting an already-linked actor, explaining only Quest-Board-owned fields are touched | GM | #156 | dialog |
-| IS-288 | Stale-push indicator when the source article changed since the last push | GM | #156 | stale/fresh · also: PREP-2 |
+| IS-279 | "Push to Foundry" action on a lore entry, writing it to a Foundry journal page | GM | #13 | — · deferred to v5.x (D192) |
+| IS-280 | Action hidden when the adapter returns `None` | GM | #13 | hidden state · deferred to v5.x (D192) |
+| IS-281 | GM-only "Send to Foundry" split-button on an NPC/creature article | GM | #154 | — · deferred to v5.x (D192) |
+| IS-283 | Default action "Send to live scene" when the session is in progress and the health check passes | GM | #154 | — · deferred to v5.x (D178) · also D192 · also: PREP-2 |
+| IS-284 | Falls back to "Send to actor directory" otherwise | GM | #154 | — · deferred to v5.x (D178) · also D192 · also: PREP-2 |
+| IS-285 | Toast states: queued / pushed / failed, including an explicit "no Foundry client connected" message | GM | #154 | — · deferred to v5.x (D178) · also D192 · also: PREP-2 |
+| IS-286 | "Send to Foundry" becomes "Push update" once the NPC is already linked | GM | #156 | — · deferred to v5.x (D178) · also D192 · also: PREP-2 |
+| IS-287 | Confirmation dialog before overwriting an already-linked actor, explaining only Quest-Board-owned fields are touched | GM | #156 | dialog · deferred to v5.x (D192) |
+| IS-288 | Stale-push indicator when the source article changed since the last push | GM | #156 | stale/fresh · deferred to v5.x (D178) · also D192 · also: PREP-2 |
 
 **Also shown or reached here** (4): CA-099 (CAMP-9), CA-100 (CAMP-9), IS-060 (WIKI-16), IS-201 (WIKI-3)
 
@@ -3427,14 +3469,14 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 | IS-047 | Edit autosaved to the device as you type; warning before leaving with unsaved changes | editor | #593 | — · also: SH-7 |
 | IS-048 | Section editing: edit a single heading's section only | editor | #593 | suits phones |
 | IS-049 | Conflict warning when two people edit the same article: shows both versions, lets the second saver choose | editor | #593 | dialog |
-| IS-062 | Import a Foundry actor's Export Data JSON onto an article | GM | #593 | — |
+| IS-062 | Import a Foundry actor's Export Data JSON onto an article | GM | #593 | — · deferred to phase 2 (D192, D200) |
 | IS-125 | One audience model everywhere: an audience is always the GM plus any mix of everyone, a party, chosen players, chosen characters | editor (GM/player) | #593 comment (2026-09-15) | — · also: SH-7 |
 | IS-126 | Audience picker suggests characters first when editing an article, players first on a thread note | editor | #593 comment | — · also: CAMP-20 |
 | IS-127 | GM block generalises into a visibility block: any block can target any chosen audience, picked from a menu | editor | #593 comment | — |
 | IS-129 | Editor shows each block's audience at a glance | editor | #593 comment | — |
 | IS-399 | Two pages that would share a name each carry their kind after it — "Kettlebridge (town)", "Kettlebridge (boat)" — and the bare name becomes a disambiguation page listing them, so a saved link still lands somewhere useful | GM, member | #659 owner review 2026-09-21 (D72) | making the second page (the first is renamed, and says so); the disambiguation page; a link to the bare name · also: WIKI-3 |
 
-**Also shown or reached here** (21): IS-026 (WIKI-3), IS-042 (WIKI-3), IS-148 (CAMP-20), IS-415 (WIKI-19), WK-019 (CAMP-6), WK-020 (CAMP-6), WK-040 (WIKI-3), WK-042 (WIKI-6), WK-119 (WIKI-3), WK-120 (WIKI-3), WK-121 (WIKI-3), WK-122 (WIKI-3), WK-123 (WIKI-3), WK-124 (WIKI-3), WK-125 (WIKI-3), WK-126 (WIKI-3), WK-127 (WIKI-3), WK-128 (WIKI-3), WK-129 (WIKI-3), WK-130 (WIKI-3), WK-131 (WIKI-3)
+**Also shown or reached here** (22): IS-026 (WIKI-3), IS-042 (WIKI-3), IS-148 (CAMP-20), IS-415 (WIKI-19), IS-441 (SESS-7), WK-019 (CAMP-6), WK-020 (CAMP-6), WK-040 (WIKI-3), WK-042 (WIKI-6), WK-119 (WIKI-3), WK-120 (WIKI-3), WK-121 (WIKI-3), WK-122 (WIKI-3), WK-123 (WIKI-3), WK-124 (WIKI-3), WK-125 (WIKI-3), WK-126 (WIKI-3), WK-127 (WIKI-3), WK-128 (WIKI-3), WK-129 (WIKI-3), WK-130 (WIKI-3), WK-131 (WIKI-3)
 
 <a id="wiki-8"></a>
 ### WIKI-8 · New article
@@ -3473,7 +3515,7 @@ _Today:_ `/campaigns/:id/wiki/new` (WikiNewEntry)
 | WK-146 | Sidebar field row: Label, Value | GM | `pages/WikiNewEntry.jsx:411-427` |  |
 | WK-147 | Sidebar field row: related-entry link, visibility (Public/Player private/GM only), start session, end session, Remove | GM | `pages/WikiNewEntry.jsx:428-478` | GM-only visibility option only offered to GM (always true here) |
 | WK-148 | Character Timeline builder: "+ Event" | GM | `pages/WikiNewEntry.jsx:484-497` | player_character only; "No timeline events yet." empty state |
-| WK-149 | Timeline event row: title, related entry, details | GM | `pages/WikiNewEntry.jsx:504-529` |  |
+| WK-149 | Timeline event row: title, related entry, details | GM | `pages/WikiNewEntry.jsx:504-529` | the in-world date column deferred to #126 (D169) |
 | WK-150 | Timeline event row: source session, source milestone, visibility, effective-from/until sessions, Remove | GM | `pages/WikiNewEntry.jsx:530-590` |  |
 | WK-151 | Create error display | GM | `pages/WikiNewEntry.jsx:598` |  |
 | WK-152 | Cancel link / "Create article" submit, creating state | GM | `pages/WikiNewEntry.jsx:600-614` | on success, navigates straight to the new article |
@@ -3595,6 +3637,7 @@ _Today:_ new (#593)
 - **Opens:** a marker's article, or a deeper zoomed-in map (an atlas is a chain of zoom-linked maps with a trail back up); a filter control (e.g. "show quest markers").
 - **Watch for:** there is no drawing tool — maps are uploaded images only; underground areas are a separate atlas reached through entrance markers, not a layer toggle; whether map images are included in backups is still an open, unverified item (IS-081), not something to assume covered.
 - **Also settled (lane 6d, 2026-09-19):** a player's marker uses lane 6a's picker, cut to #593's three choices; the GM reveals a GM-only marker with the same picker, to everyone or to some, and a reveal is undone rather than confirmed (D12). Where the party ended a session is recorded from the map with the days the road took, which is what a trail stop's "12 days on the road" comes from (`IS-093`).
+- **Decided (D195, 2026-09-26):** map images **are** covered — D143 (A6) brought every uploaded image, maps included, into the nightly backup, on by default — so `IS-081`'s "still an open, unverified item" no longer applies. Maps also gain their own upload cap, **75 MB**, cut into tiles on the server.
 
 **Planned** (14)
 
@@ -3912,13 +3955,13 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 | IS-420 | Show the table…: reveal a block by field (names only or attack and damage; GM notes never) to the players' table view and to Discord where a target can work | GM | #659 lane 9 (D77, D36), `docs/design/character-sheets-spec.md` §6.4 | no Discord channel: no Discord target · also: WIKI-3, TABLE-1 |
 | IS-421 | Project a character to a block: one way, a copy in the creature definition's order, for a former player character or a statted ally | GM | #659 lane 9 (D75), `docs/design/character-sheets-spec.md` §4.3 | the copy does not follow the sheet |
 | IS-422 | The block is the card's face at the table: Find's preview and a shelf card show it with HP, conditions, Spotlight, Show the table and Add to the shelf; the player side of the card carries what Show the table ticked and nothing else; no roll buttons, since rolling during play is Foundry's (D85) | GM, player | #659 lane 9 (D84, D85), `docs/design/character-sheets-spec.md` §6.5 | GM side; player side · also: TABLE-1 |
-| IS-423 | Saved against an older definition: "Update to version 2", with What changes; migrations are offered and never forced; definitions are deprecated, never deleted, so an old sheet always reads | GM, char-owner | #659 lane 9 (D83), `docs/design/character-sheets-spec.md` §4.5 | a migration that cannot map a field asks |
-| IS-424 | Stats for another system than the campaign's: Convert them into the campaign's system as a draft to check (the summariser, with a confidence per field, landing in Suggested wiki updates), or keep them as they are, read-only | GM | #659 lane 9 (D5 amended), `docs/design/character-sheets-spec.md` §6.6 | no definition for the campaign's system: the generic sheet |
+| IS-423 | Saved against an older definition: "Update to version 2", with What changes; migrations are offered and never forced; definitions are deprecated, never deleted, so an old sheet always reads | GM, char-owner | #659 lane 9 (D83), `docs/design/character-sheets-spec.md` §4.5 | a migration that cannot map a field asks · deferred to phase 2 (D200) |
+| IS-424 | Stats for another system than the campaign's: Convert them into the campaign's system as a draft to check (the summariser, with a confidence per field, landing in Suggested wiki updates), or keep them as they are, read-only | GM | #659 lane 9 (D5 amended), `docs/design/character-sheets-spec.md` §6.6 | no definition for the campaign's system: the generic sheet · deferred to phase 2 (D200) |
 | IS-425 | The generic sheet for a system with no definition loaded: rows for attributes, resources, tracks, saves and skills as tags, inventory, formulas kept as text; no computed fields; promoted through the pack's map when a pack for the system is loaded | GM, char-owner | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 generic | Add a row |
 | IS-426 | A page kind with no sheet (a place, a thing, a group) says so and offers none; a reader who may not edit reads what the party sees | member | #659 lane 9 (D77), `docs/design/character-sheets-spec.md` §6.6 | the numbers a place has are facts in the margin (WIKI-3) |
-| IS-427 | Import from Foundry: the actor through the pack's map, a report of what was read and what was not mapped and why, and an update rather than a duplicate when the actor was imported before | GM, char-owner | #659 lane 9 (D82; today `IS-062`), `docs/design/character-sheets-spec.md` §5 imports | a feat not in the loaded content kept by name; private notes kept on the page |
-| IS-428 | Export: Quest Board JSON with provenance; a Foundry actor through the pack's map; Print the sheet | GM, char-owner | #659 lane 9 (D82), `docs/design/character-sheets-spec.md` §5 exports | a generic sheet exports JSON only |
-| IS-429 | Import from Pathbuilder 2e: paste the export; an importer only — the sheet is Quest Board's afterwards | GM, char-owner | #659 lane 9 (D82, phase 2), `docs/design/character-sheets-spec.md` §7 | feats, lores and equipment become entries where the loaded content has them |
+| IS-427 | Import from Foundry: the actor through the pack's map, a report of what was read and what was not mapped and why, and an update rather than a duplicate when the actor was imported before | GM, char-owner | #659 lane 9 (D82; today `IS-062`), `docs/design/character-sheets-spec.md` §5 imports | a feat not in the loaded content kept by name; private notes kept on the page · deferred to phase 2 (D200) |
+| IS-428 | Export: Quest Board JSON with provenance; a Foundry actor through the pack's map; Print the sheet | GM, char-owner | #659 lane 9 (D82), `docs/design/character-sheets-spec.md` §5 exports | a generic sheet exports JSON only · split: Quest Board JSON and Print stay; the Foundry-actor half deferred to phase 2 (D200) |
+| IS-429 | Import from Pathbuilder 2e: paste the export; an importer only — the sheet is Quest Board's afterwards | GM, char-owner | #659 lane 9 (D82, phase 2), `docs/design/character-sheets-spec.md` §7 | feats, lores and equipment become entries where the loaded content has them · deferred to phase 2 (D200) |
 | IS-430 | Content packs lists a pack's sheet definitions with their versions, which sheets are still on an old version, and its fixture results; the upload report shows the validator's result before anything is activated — an error stops the definition and the content can still go in | admin | #659 lane 9 (D76, D83), `docs/design/character-sheets-spec.md` §4.6 | first-party; community; a definition with warnings · also: ADMIN-11 |
 | IS-431 | The definition is data, one JSON file per definition and no code: fields with types, tables, entry schemas, modifiers, generators, views (sheet and block), imports, migrations, reminders, fixtures; validated on upload (every path and ref resolves, no cycles, no dice in computed fields) | admin, pack author | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 | first-party Pathfinder 2e and 5e; the generic definition |
 | IS-432 | Instant NPC: Save as a page, with a block — a drafted block for the campaign's system from the summariser, landing as a draft to check | GM | #659 lane 9 (D75), `docs/design/character-sheets-spec.md` §6.7 | no definition for the system: a page without a block · also: PREP-2 |
@@ -4139,6 +4182,7 @@ _Today:_ Admin tab
 - **Watch for:** this tab's audio-retention mode is a separate setting from the similarly-named "Audio Trash Retention (days)" field on the Recordings tab (ADMIN-6), which controls something different (how long already-trashed audio survives) — the two are easy to conflate and flagged as worth consolidating (see ledger-AD notes).
 - **Decided (D8, 2026-09-15):** one "Recording & retention" admin section replaces the two retention settings.
 - **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** the default audio mode is **bin it once the summary is approved**, which is when audio stops being needed today, not once transcribed.
+- **Decided (D179, 2026-09-26):** the server didn't match that promise — it bins on transcription, before any GM has approved, and every mode bins early once a summary is approved. **Each choice now means what it says:** the default bins only at approval; "Keep for N days" keeps it N days after transcription regardless of approval; "Keep it" keeps it until removed; a failed run keeps its audio for the usual number of days so it can be retried.
 
 **Built today** (7)
 
@@ -4882,12 +4926,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 440 | 440 |
+| IS | 442 | 442 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1709** | **1709** |
+| **Total** | **1711** | **1711** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

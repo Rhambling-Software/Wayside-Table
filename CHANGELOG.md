@@ -13,6 +13,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 **Added**
 
 - **[docs] Owner decisions D131–D178 recorded.**
+- **[docs] Owner decisions D179–D217 recorded**, plus catalogue reclassifications from lanes 6, 8
+  and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and
+  WK-149's world column deferred to #126, two new IS rows for "Suggest the next beat" and "Make
+  this a wiki page").
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
