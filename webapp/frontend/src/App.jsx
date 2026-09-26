@@ -34,6 +34,9 @@ import AppFrame from "./shell/AppFrame.jsx";
 import { LeavePrompt } from "./ui/LeavePrompt/index.jsx";
 // The GM's board's old address (D111): a redirect, so eager and tiny.
 import ShelfRedirect from "./pages/table/ShelfRedirect.jsx";
+// Small, and in front of the old Prep page: sends a link that named a
+// session to that session's sheet (P1, lane 6).
+import LegacyPlanning from "./pages/prep/LegacyPlanning.jsx";
 
 // Login stays eager (#105). It is small, and it is the landing point for every
 // logged-out visitor: AuthGuard bounces them here right after the /api/me probe
@@ -128,6 +131,9 @@ const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 // by one person — so it is a chunk of its own and not in anybody else's.
 const Setup = lazy(() => import("./pages/Setup.jsx"));
 const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
+// A session's prep sheet (PREP-1, lane 6, #732), and the next one's.
+const PrepSheet = lazy(() => import("./pages/prep/PrepSheet.jsx"));
+const NextSheet = lazy(() => import("./pages/prep/NextSheet.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
 // Table mode (lane 5, #731): one address, a GM's face and the players' face
 // (D111), in a frame of its own rather than the Book's.
@@ -328,11 +334,24 @@ export const routes = createRoutesFromElements(
           address rather than the campaign's, because a session is reached from
           its own page and not from a list of its campaign's. */}
       <Route path="/sessions/:id/edit" element={<SessionForm editing />} />
+      {/* The session's prep sheet (PREP-1, P1): under the session, the GMs'. */}
+      <Route path="/sessions/:id/prep" element={<PrepSheet />} />
 
       <Route path="/profile" element={<Profile />} />
       <Route path="/profile/notifications" element={<Notifications />} />
       <Route path="/profile/plan" element={<Plan />} />
-      <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
+      {/* The old Prep page until lane 6's PR 4c makes this Planning; a link
+          that named a session goes to its sheet (P1). */}
+      <Route
+        path="/campaigns/:id/planning"
+        element={
+          <LegacyPlanning>
+            <CampaignPlanning />
+          </LegacyPlanning>
+        }
+      />
+      {/* "Prep the next session": its sheet, or "No session to prep". */}
+      <Route path="/campaigns/:id/prep" element={<NextSheet />} />
       <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
       <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
       {/* Every member reads it; the GM's and the owner's controls are inline

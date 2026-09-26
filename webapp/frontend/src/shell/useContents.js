@@ -270,7 +270,15 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
   // Only for the session the page itself declared, so a stale declaration
   // can never put the wrong number there.
   const onSession = Boolean(session) && sessionIdOf(pathname) === session.id;
-  const onReview = onSession && SESSION_ADDRESS.exec(pathname)?.[2] === "review";
+  const place = onSession ? SESSION_ADDRESS.exec(pathname)?.[2] : null;
+  const onReview = place === "review";
+  // A session's prep sheet is a session's page, but it is not in Sessions:
+  // it is the GM's, under Running it, and that is where the rail says you are
+  // (CA-183, lane 6).
+  const onPrep = place === "prep";
+  // The session the GM would prep next, from the campaign list (being played,
+  // else the soonest coming): "Prep · Session 14" goes straight to its sheet.
+  const prepSession = campaign?.prep_session ?? null;
   // The sections this reader may open, which is also whether Settings is
   // there at all: a GM's, an owner's, or both (D93). Nobody's is none.
   const mine = settingsFor({ gm, owner: Boolean(campaign?.is_owner) });
@@ -288,12 +296,12 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
           label: SESSIONS,
           href: at("/sessions"),
           prefix: true,
-          ...(onSession ? { subHead: sessionLabel(session) } : {}),
+          ...(onSession && !onPrep ? { subHead: sessionLabel(session) } : {}),
           // And the session page's own headings under it, which the page says
           // because they differ by its state (#730): a vote is "Times to vote
           // on · Who is in · Notes", pencilled in is "When · Could you make
           // it? · Notes". Anchors, so `section` is a scroll position here.
-          ...(onSession && session.sections?.length
+          ...(onSession && !onPrep && session.sections?.length
             ? {
                 sub: session.sections.map((s) => ({
                   id: s.id,
@@ -357,7 +365,25 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       // the server too, so a player who followed one would only be bounced.
       items: gm
         ? [
-            { id: "prep", label: PREP, href: at("/planning") },
+            {
+              id: "prep",
+              label: prepSession ? `${PREP} · ${sessionLabel(prepSession)}` : PREP,
+              // With nothing coming, "prep the next one" is its own address,
+              // which says "No session to prep" (PR-026).
+              href: prepSession ? `/sessions/${prepSession.id}/prep` : at("/prep"),
+              // Current on every sheet (CA-183), with the sheet's own sections
+              // under it (D21's sub-list); named when it is not the next one.
+              ...(onPrep && prepSession?.id !== session.id ? { subHead: sessionLabel(session) } : {}),
+              ...(onPrep && session.sections?.length
+                ? {
+                    sub: session.sections.map((s) => ({
+                      id: s.id,
+                      label: s.label,
+                      href: `/sessions/${session.id}/prep#${s.id}`,
+                    })),
+                  }
+                : {}),
+            },
             { id: "suggestions", label: SUGGESTED_WIKI_UPDATES, href: at("/wiki/proposals") },
             // lane 8 adds Wiki health.
           ]
@@ -383,7 +409,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       campaign?.game_system,
       gm ? "You run it" : campaign?.is_owner ? "You're a player, and you own this campaign." : "You're a player",
     ].filter(Boolean),
-    groups: toGroups(defs, pathname, section, onSession ? "sessions" : null),
+    groups: toGroups(defs, pathname, section, onPrep ? "prep" : onSession ? "sessions" : null),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
     defs,
   };
@@ -391,7 +417,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
 
 /* ── The bar above it ────────────────────────────────────────────────────── */
 
-const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review))?$/;
+const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review|prep))?$/;
 
 /** The session id a session address is about, or null if it is not one. */
 function sessionIdOf(pathname) {
@@ -424,6 +450,8 @@ function sessionTrail(pathname, session, campaignId) {
   if (m[2] === "edit") return [list, here, { label: "Editing it" }];
   // So is a played session's Review tab (D27): its own address, the GM's.
   if (m[2] === "review") return [list, here, { label: REVIEW }];
+  // And a session's prep sheet (PREP-1, P1): "Session 14 › Prep".
+  if (m[2] === "prep") return [list, here, { label: PREP }];
   return [list, { label }];
 }
 

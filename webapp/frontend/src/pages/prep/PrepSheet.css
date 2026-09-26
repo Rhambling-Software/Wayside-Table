@@ -1,0 +1,334 @@
+/* The prep sheet (PREP-1, lane 6). From the prototype's shell.css "Prep"
+   blocks (look.html's .prep/.want/.beats/.ins, and lane 5's D38–D43 block),
+   with the kit's class names, and sized in rems and the measure (D110). */
+
+/* The document, with the margin beside it from 4b (PREP-2). One column
+   until then; the measure keeps the prose readable on a wide screen. */
+.qb-prep .prep {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-6) var(--sp-7);
+  align-items: start;
+  margin-top: var(--sp-5);
+}
+.qb-prep .prep__sheet {
+  min-width: 0;
+}
+.qb-prep .doc__meta .chip {
+  margin: 0;
+}
+.qb-prep .prep__banner {
+  margin-top: var(--sp-4);
+}
+.qb-prep .prep__notice {
+  margin-bottom: var(--sp-4);
+  max-width: var(--measure);
+}
+
+/* "Where we left it": the recap's ending, set as the recap is. */
+.qb-prep .prep__recap {
+  max-width: var(--measure);
+}
+.qb-prep .prep__recap p:last-child {
+  margin-bottom: var(--sp-2);
+}
+
+/* What I want: one line is enough, and it reads as the sheet's own words. */
+.qb-prep .want {
+  display: block;
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5);
+  font: var(--step-1) / 1.6 var(--serif);
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  color: var(--ink);
+  resize: vertical;
+  field-sizing: content;
+  min-height: calc(2lh + 2 * var(--sp-4));
+}
+
+/* Beats: a numbered list written in place, a field per beat. The field is
+   the line of the list, so it carries no box of its own until it is
+   focused. */
+.qb-prep .beats {
+  margin: 0 0 var(--sp-2);
+  padding-left: 1.5rem;
+  max-width: var(--measure);
+  font: var(--step-1) / 1.55 var(--serif);
+}
+.qb-prep .beats li {
+  margin-bottom: var(--sp-1);
+  padding-left: 0.25rem;
+}
+.qb-prep .beats__field {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.15rem var(--sp-2);
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  resize: none;
+  field-sizing: content;
+  min-height: 1lh;
+  overflow: hidden;
+}
+.qb-prep .beats__field:hover {
+  border-color: var(--rule);
+}
+/* The ring is the kit's (.qb :focus-visible); the field shows its box too. */
+.qb-prep .beats__field:focus {
+  border-color: var(--accent);
+  background: var(--paper-raised);
+}
+.qb-prep .beats__none {
+  margin: 0 0 var(--sp-2);
+}
+
+/* A block kept in the sheet (D39): what it is, where it came from, its
+   words, and what can be done with it. */
+.qb-prep .ins {
+  max-width: var(--measure);
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-2);
+}
+.qb-prep .ins--carried {
+  background: var(--paper-sunk);
+}
+.qb-prep .ins__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.qb-prep .ins__head .label {
+  color: var(--accent-ink);
+}
+.qb-prep .ins__src {
+  margin-left: auto;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.qb-prep .ins__out {
+  font: var(--step-1) / 1.55 var(--serif);
+  overflow-wrap: anywhere;
+}
+.qb-prep a.ins__title {
+  font-weight: 700;
+}
+.qb-prep .ins__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+/* Pressed is a word as well as a fill: "Pinned", not "Pin". */
+.qb-prep .ins__actions .btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.qb-prep .ins__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font: 600 var(--step--1) / 1.2 var(--sans);
+  color: var(--accent-ink);
+}
+.qb-prep .statline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin-top: var(--sp-1);
+  font: var(--step--1) / 1.6 var(--mono);
+  color: var(--ink-soft);
+}
+/* A content pack's name, with its swatch (the drawing's .pack). */
+.qb-prep .pack {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.qb-prep .pack::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+  background: var(--rule-strong);
+}
+
+/* The plan (D38): five parts, set as part of the document rather than as a
+   tool's output box. */
+.qb-prep .plan {
+  display: grid;
+  gap: var(--sp-4);
+  max-width: var(--measure);
+}
+.qb-prep .plan__part h3 {
+  margin: 0 0 var(--sp-2);
+  font: 600 var(--step--1) / 1.2 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.qb-prep .plan__strong {
+  margin: 0;
+  font: italic var(--step-1) / 1.55 var(--serif);
+}
+.qb-prep .plan__list {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding-left: 1.4rem;
+  font: var(--step-0) / 1.55 var(--serif);
+}
+.qb-prep .plan__list li {
+  padding-left: 0.2rem;
+}
+.qb-prep .plan__act,
+.qb-prep .plan__on {
+  margin-left: var(--sp-2);
+  font: var(--step--1) var(--sans);
+  white-space: nowrap;
+}
+.qb-prep .plan__on {
+  color: var(--ink-faint);
+}
+.qb-prep .plan__on .qi {
+  color: var(--good);
+}
+.qb-prep .plan__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  font-size: var(--step--1);
+}
+.qb-prep .plan__empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--ink-soft);
+}
+.qb-prep .plan__stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  max-width: var(--measure);
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--step--1);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  border-radius: var(--r-2);
+}
+.qb-prep .plan__stale .qi {
+  color: var(--warn);
+}
+.qb-prep .plan--edit {
+  gap: var(--sp-3);
+}
+.qb-prep .plan--edit textarea {
+  field-sizing: content;
+  min-height: 3lh;
+}
+.qb-prep .sec .banner {
+  max-width: var(--measure);
+}
+.qb-prep .sec .banner + .plan,
+.qb-prep .busy + .plan {
+  margin-top: var(--sp-4);
+}
+
+/* The Shelf section, by scene (D43). An empty scene is a normal state
+   (IS-319) and reads as waiting, not as missing. */
+.qb-prep .sg__acts {
+  margin-bottom: var(--sp-4);
+}
+.qb-prep .sg {
+  display: grid;
+  gap: var(--sp-2);
+  max-width: var(--measure);
+  margin-bottom: var(--sp-4);
+}
+.qb-prep .sg__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+}
+.qb-prep .sg__name {
+  margin: 0;
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.qb-prep .sg__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.qb-prep .sg__kind {
+  font-weight: 400;
+}
+.qb-prep .sg__empty {
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--r-2);
+}
+.qb-prep .sg__form {
+  display: grid;
+  gap: var(--sp-1);
+  width: 100%;
+}
+.qb-prep .sg__input {
+  flex: 1 1 12rem;
+  max-width: 22rem;
+}
+.qb-prep .sg__error {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--warn-ink, var(--ink));
+  font-weight: 600;
+}
+
+/* History: what was made for this sheet and not kept. */
+.qb-prep .prep__hist {
+  max-width: var(--measure);
+}
+.qb-prep .hist__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+/* D42 · a phone: one column, and a header that wraps rather than squeezes. */
+@container app (max-width: 640px) {
+  .qb-prep .ins__src {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+  .qb-prep .list > li {
+    flex-wrap: wrap;
+  }
+  .qb-prep .want {
+    padding: var(--sp-3) var(--sp-4);
+  }
+}
