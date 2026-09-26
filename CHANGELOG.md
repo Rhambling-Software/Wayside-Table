@@ -1283,6 +1283,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about how sessions are summarised changes — this is the harness that checks
   the summariser, not the summariser.
 
+**Security**
+
+- **[webapp] The backup off-site remote's credentials are write-only (#795).**
+  `GET /api/admin/backup/config` used to return the configured rclone remote
+  verbatim, so an inline connection string
+  (`:s3,access_key_id=…,secret_access_key=…:bucket`) reached the admin's
+  browser on every page load. It now comes back with its parameter block
+  redacted, the same pattern the per-campaign AI keys already use, plus a
+  `credentials_set` flag. Saving the form again without touching the field
+  keeps the stored value — including its credentials — rather than
+  overwriting it with the redacted placeholder; `remote: ""` still clears it.
+  The audit log for this endpoint no longer carries the remote's value at all,
+  redacted or not — only whether it changed or was cleared.
+- **[webapp] rclone output is scrubbed by value, not just by shape (#795).**
+  The existing redaction only caught rclone echoing the configured remote back
+  verbatim. rclone can print a credential quoted on its own, with parameters
+  re-ordered or re-quoted — none of which matched the old shape check. Each
+  parameter's value is now pulled out and scrubbed independently, on top of
+  the shape match, before it can reach a log row, an error message, or the
+  logger.
+
 **Changed**
 
 - **[webapp] Starting the recording starts the session, and only a confirmed or live
@@ -1500,6 +1521,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now tells "never set up here" apart from "set up, then switched off" and
   names what is kept (the address and model of each side, never a key's
   value) instead of showing one panel worded to cover both (`IS-314`).
+- **[webapp] A backup run now records where its audio archive went (#795,
+  IS-396).** The dump's row already carried its own local path and, since
+  #753, its shipped remote — the audio snapshot alongside it (`include_audio`)
+  could only be found by deriving its name from the dump's timestamp.
+  `backup_logs.audio_archive_path` (migration `a2c4e6f8b0d1`) records it the
+  moment it is written, and `POST /api/admin/backup/verify` reads it back the
+  same way it reads the dump, falling back to the derived name for a row from
+  before this column existed.
+- **[webapp] Four admin actions that changed the server now say so in the
+  audit log (#795).** The audio trash retention and instance retention policy
+  PUTs, restoring or retrying a session's audio from the admin console, the
+  wiki suggestion pipeline and summarisation mode PUTs, "Back up now", and the
+  test email were previously silent — the audit log's own description promises
+  every change to the server "is recorded here and nowhere else", which these
+  were the exceptions to.
 
 **Fixed**
 - **[webapp] A slow or unreachable Redis no longer freezes a backend worker** (#841).
@@ -1513,6 +1549,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bounded like the broker already was (2 s timeouts, two retries), so a paused Redis
   costs a request about 8 s and a stopped one well under a second. A test fails the
   build if a publish is written on an async path again.
+- **[bot][webapp] A recording is never started without being announced** (#839). The
+  announcement is the one thing the group's standing consent asks for, and a recording
+  started from the web page could run without one: a campaign with no Discord channel
+  sent the bot channel `"0"`, which it could not find and so recorded silently, and an
+  announcement that failed to post (no Send Messages, a deleted channel) came *after*
+  capture had started, so the bot kept recording while the page said it had failed. The
+  bot now announces first and records only once somebody has been told — in the
+  campaign's channel (or, for `/record start`, the channel the command was run in), else
+  in the voice channel's own chat, where the people being recorded are. If it can post in
+  neither it leaves the voice channel, captures nothing, and says why: on the web page as
+  a 409 in the recording panel, and to the GM privately in Discord. The backend no longer
+  sends a channel the campaign doesn't have; `/record/start`'s answer gains
+  `announced_in` (`"channel"` or `"voice_chat"`). Additive, so no contract bump: a bot
+  from before this still reads a start with a channel as before, and refuses one without
+  (which the page words plainly), and this bot treats an older backend's `"0"` as no
+  channel. The "Recording uploaded" post and `/record stop`'s reply no longer promise
+  the summary in the channel: under D96 the GMs find it in Quest Board, and Discord
+  hears only once one of them approves it.
 - **[webapp] A pending wiki proposal is no longer readable before a GM has seen it**
   (#836). `GET /api/campaigns/{id}/lore/{entry_id}` and its `/versions` history only
   excluded trashed entries, not unaccepted bot proposals, so any campaign member who
@@ -1526,6 +1580,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with zero administrators — whether the target was the caller or someone else. Both
   now return 409 with a plain explanation instead of leaving a server nobody can
   administer.
+- **[webapp] Two quick votes on the same slot no longer race into a 500** (#844).
+  `PUT …/timeslots/{id}/vote` read the existing vote and then inserted or updated,
+  so two requests for the same slot and user could both see no row and both try to
+  insert, and the loser hit `uq_votes_slot_user` as a real `IntegrityError`.
+  `vote_service.upsert_vote` now does one `INSERT … ON CONFLICT DO UPDATE` on that
+  constraint, so the second writer updates the row the first just created instead
+  of colliding with it.
 - **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
   pinned card off a later session's shelf deleted it, and the next read of the shelf —
   the page polls every 20 seconds — found the pin with no card and made the card again;

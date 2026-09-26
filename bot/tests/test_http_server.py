@@ -279,3 +279,79 @@ async def test_test_channel_reports_a_channel_it_cannot_post_in(client, mock_bot
     body = await resp.json()
     assert body["ok"] is False
     assert body["reason"] == "cannot_send"
+
+
+# ── POST /record/start — a campaign with no channel (#839) ────────────────────
+# A newer backend leaves channel_id out when the campaign has none; an older
+# one sends "0". Both mean "no channel": the recording is announced in the
+# voice channel's chat instead, which only start_from_api can know.
+
+
+def _recording_cog(mock_bot, result=None, error=None):
+    from unittest.mock import AsyncMock
+
+    cog = MagicMock()
+    cog.start_from_api = AsyncMock(
+        return_value=result or {"voice_channel": "The Lantern Room", "announced_in": "voice_chat"},
+        side_effect=error,
+    )
+    mock_bot.get_cog.return_value = cog
+    return cog
+
+
+@pytest.mark.parametrize(
+    "body_extra",
+    [{}, {"channel_id": None}, {"channel_id": ""}, {"channel_id": "0"}],
+    ids=["omitted", "null", "empty", "zero"],
+)
+async def test_record_start_without_a_channel_passes_none(client, mock_bot, body_extra):
+    cog = _recording_cog(mock_bot)
+    session_id = str(uuid.uuid4())
+
+    resp = await client.post(
+        "/record/start",
+        json={"session_id": session_id, "guild_id": "777666555444333222", **body_extra},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    assert resp.status == 200
+    body = await resp.json()
+    assert body["started"] is True
+    assert body["announced_in"] == "voice_chat"
+    cog.start_from_api.assert_awaited_once_with(
+        uuid.UUID(session_id), 777666555444333222, None
+    )
+
+
+async def test_record_start_passes_a_real_channel_through(client, mock_bot):
+    cog = _recording_cog(mock_bot, {"voice_channel": "Tavern", "announced_in": "channel"})
+    session_id = str(uuid.uuid4())
+
+    resp = await client.post(
+        "/record/start",
+        json={
+            "session_id": session_id,
+            "guild_id": "777666555444333222",
+            "channel_id": "999888777666555444",
+        },
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    assert resp.status == 200
+    cog.start_from_api.assert_awaited_once_with(
+        uuid.UUID(session_id), 777666555444333222, 999888777666555444
+    )
+
+
+async def test_record_start_relays_an_unannounced_refusal_as_409(client, mock_bot):
+    refusal = "I couldn't announce the recording, so I haven't started it."
+    _recording_cog(mock_bot, error=RuntimeError(refusal))
+
+    resp = await client.post(
+        "/record/start",
+        json={"session_id": str(uuid.uuid4()), "guild_id": "777666555444333222"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    assert resp.status == 409
+    assert (await resp.json()) == {"detail": refusal}

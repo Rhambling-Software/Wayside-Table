@@ -1918,6 +1918,15 @@ async def session_record_stream(
     )
 
 
+# What the GM is told when a bot older than #839 refuses a start with no
+# channel: it can announce only in the campaign's channel, and there is none.
+NO_CHANNEL_FOR_AN_OLDER_BOT = (
+    "The recording wasn't started: this campaign has no Discord channel to "
+    "announce it in, and this version of Quest Board's bot can't announce it "
+    "anywhere else. Set the campaign's Discord channel, or update the bot."
+)
+
+
 @router.post("/sessions/{session_id}/record/start", status_code=status.HTTP_200_OK)
 async def session_record_start(
     session_id: uuid.UUID,
@@ -1966,21 +1975,30 @@ async def session_record_start(
             detail="Bot URL is not configured.",
         )
 
+    # The campaign's channel, only if it has one (#839). This used to send "0"
+    # for none, which the bot looked up, did not find, and then recorded with
+    # no announcement. The bot now announces before it records — here, or in
+    # the voice channel's chat — and refuses when it can do neither.
+    payload = {"session_id": str(session_id), "guild_id": campaign.guild_id}
+    if campaign.notification_channel_id:
+        payload["channel_id"] = campaign.notification_channel_id
+
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
                 f"{bot_url.rstrip('/')}/record/start",
-                json={
-                    "session_id": str(session_id),
-                    "guild_id": campaign.guild_id,
-                    "channel_id": campaign.notification_channel_id or "0",
-                },
+                json=payload,
                 headers={"X-Bot-Key": bot_key},
             )
         if resp.status_code == 200:
             started = resp.json()
         else:
             detail = resp.json().get("detail", "Bot returned an error.")
+            if resp.status_code == 400 and "channel_id" not in payload:
+                # A bot from before #839 cannot read a start with no channel.
+                # Its refusal is right (it would have recorded unannounced);
+                # its "Invalid … channel_id" is not words for a GM.
+                detail = NO_CHANNEL_FOR_AN_OLDER_BOT
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
     except HTTPException:
         raise

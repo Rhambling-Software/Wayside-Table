@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue
@@ -53,27 +54,35 @@ async def upsert_vote(
     user_id: uuid.UUID,
     availability: Availability,
 ) -> Vote:
-    """Create or update a user's vote for a time slot."""
-    result = await db.execute(
-        select(Vote).where(
-            Vote.time_slot_id == slot.id,
-            Vote.user_id == user_id,
-        )
-    )
-    vote = result.scalar_one_or_none()
-    if vote:
-        vote.availability = availability
-        vote.updated_at = datetime.now(timezone.utc)
-    else:
-        vote = Vote(
+    """Create or update a user's vote for a time slot.
+
+    One statement rather than read-then-write: two quick votes for the same
+    slot and user used to race past a plain SELECT-then-INSERT, and the loser
+    hit ``uq_votes_slot_user`` as a real ``IntegrityError`` — a 500 at the
+    router (#844). ``INSERT ... ON CONFLICT DO UPDATE`` on that same
+    constraint makes the write atomic instead, so the second writer updates
+    the row the first just created rather than colliding with it.
+    """
+    now = datetime.now(timezone.utc)
+    stmt = (
+        pg_insert(Vote)
+        .values(
             time_slot_id=slot.id,
             user_id=user_id,
             availability=availability,
+            updated_at=now,
         )
-        db.add(vote)
-    await db.flush()
-    await db.refresh(vote)
-    return vote
+        .on_conflict_do_update(
+            constraint="uq_votes_slot_user",
+            set_={"availability": availability, "updated_at": now},
+        )
+        .returning(Vote.id)
+    )
+    vote_id = (await db.execute(stmt)).scalar_one()
+    result = await db.execute(
+        select(Vote).where(Vote.id == vote_id).execution_options(populate_existing=True)
+    )
+    return result.scalar_one()
 
 
 async def delete_vote(

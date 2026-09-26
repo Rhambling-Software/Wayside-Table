@@ -132,7 +132,7 @@ async def list_recordings(
 )
 async def restore_audio(
     session_id: uuid.UUID,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Restore a trashed audio file — moves it back to 'ready' state.
@@ -140,6 +140,8 @@ async def restore_audio(
     Clears the trashed_at timestamp and trashed_by so the GM sees the
     Approve button again on their session page.
     """
+    from app.services import audit_service
+
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
@@ -159,6 +161,15 @@ async def restore_audio(
     session.audio_trashed_at = None
     session.audio_deletion_warned_at = None  # re-warn if it is trashed again (#402)
     session.audio_trashed_by_id = None
+    await audit_service.log_event(
+        db,
+        event="admin.audio.restored",
+        description="Trashed audio restored to 'ready' from the admin console",
+        actor_id=current_user.id,
+        target_type="session",
+        target_id=str(session_id),
+        campaign_id=session.campaign_id,
+    )
     await db.commit()
     return {"detail": "Audio restored to 'ready' state."}
 
@@ -169,13 +180,15 @@ async def restore_audio(
 )
 async def admin_retry_audio(
     session_id: uuid.UUID,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Re-queue audio processing for a failed session (admin version).
 
     Identical to the GM endpoint but accessible from the admin console.
     """
+    from app.services import audit_service
+
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
@@ -211,6 +224,15 @@ async def admin_retry_audio(
     session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
     session.audio_file_path = str(audio_path)
+    await audit_service.log_event(
+        db,
+        event="admin.audio.retry_queued",
+        description="Failed audio processing re-queued from the admin console",
+        actor_id=current_user.id,
+        target_type="session",
+        target_id=str(session_id),
+        campaign_id=session.campaign_id,
+    )
     await db.commit()
 
     campaign = await db.get(Campaign, session.campaign_id)
@@ -341,10 +363,11 @@ async def get_audio_retention(
 @router.put("/admin/settings/audio-retention", status_code=status.HTTP_200_OK)
 async def set_audio_retention(
     data: RetentionDaysRequest,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Update the audio trash retention period (minimum 1 day)."""
+    from app.services import audit_service
     from app.services.settings_service import (
         KEY_AUDIO_TRASH_RETENTION_DAYS,
         set_setting,
@@ -352,6 +375,14 @@ async def set_audio_retention(
 
     days = max(1, data.days)
     await set_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": days})
+    await audit_service.log_event(
+        db,
+        event="admin.settings.audio_retention.updated",
+        description="Audio trash retention period updated",
+        actor_id=current_user.id,
+        context={"days": days},
+    )
+    await db.commit()
     return {"days": days}
 
 
@@ -403,7 +434,7 @@ async def get_retention_policy(
 @router.put("/admin/settings/retention", status_code=status.HTTP_200_OK)
 async def set_retention_policy(
     data: RetentionPolicyRequest,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Update the instance-default retention policy, and the cap above it (D24).
@@ -417,6 +448,7 @@ async def set_retention_policy(
     ``settings_service.set_retention_defaults`` for why that matters when the
     two halves are two rows.
     """
+    from app.services import audit_service
     from app.services.settings_service import (
         get_retention_defaults,
         set_retention_defaults,
@@ -439,11 +471,21 @@ async def set_retention_policy(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
 
+    payload = _retention_payload(await get_retention_defaults(db))
+    await audit_service.log_event(
+        db,
+        event="admin.settings.retention.updated",
+        description="Instance-default retention policy updated",
+        actor_id=current_user.id,
+        context=payload,
+    )
+    await db.commit()
+
     # Saying what is kept is the setup step "what is kept", done (D108).
     from app.services.settings_service import settle_setup_step
 
     await settle_setup_step(db, "retention")
-    return _retention_payload(await get_retention_defaults(db))
+    return payload
 
 
 # ── Database backup ────────────────────────────────────────────────────────────
@@ -470,6 +512,10 @@ class BackupLogItem(BaseModel):
     destination: str | None
     # Where it was shipped, already redacted (#414, #753). Not a path.
     remote_destination: str | None = None
+    # Where the audio snapshot is, if this run made one (#795, IS-396). None
+    # for a run with no audio archive, and for a row from before this column
+    # existed — its path is only derived on demand, by verify.
+    audio_archive_path: str | None = None
     error_message: str | None
 
     model_config = {"from_attributes": True}
@@ -480,18 +526,29 @@ async def get_backup_config_endpoint(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Return the current database backup configuration."""
+    """Return the current database backup configuration.
+
+    ``remote`` is write-only for its credentials (#795), as the per-campaign
+    AI keys already are: what comes back has its parameter block redacted by
+    ``redact_remote`` (a plain, credential-free remote is returned unchanged,
+    since there is nothing in it to hide). ``credentials_set`` says whether
+    the configured remote actually carries an inline parameter block that was
+    redacted — a remote naming only rclone's own stored config reports
+    ``False`` even though a remote *is* configured.
+    """
     from app.services.settings_service import get_backup_config
 
-    from app.services.backup_offsite_service import rclone_available
+    from app.services.backup_offsite_service import rclone_available, redact_remote
 
     config = await get_backup_config(db)
+    redacted_remote = redact_remote(config.remote)
     return {
         "enabled": config.enabled,
         "destination_path": config.destination_path,
         "retention_count": config.retention_count,
         "backup_root": get_backup_root_display(),
-        "remote": config.remote,
+        "remote": redacted_remote,
+        "credentials_set": bool(config.remote) and redacted_remote != config.remote,
         "include_audio": config.include_audio,
         # So the UI can say "configured but this image can't do it" rather than
         # letting the operator find out from a failed backup (#414).
@@ -505,7 +562,15 @@ async def set_backup_config_endpoint(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Update the database backup configuration."""
+    """Update the database backup configuration.
+
+    ``remote`` follows the write-only pattern of #795: a client sends back
+    exactly what the GET returned (the redacted form) when the field was left
+    untouched, and that is recognised here and does **not** overwrite the
+    stored credentials with their own redacted shadow. Anything else typed in
+    that field is validated and stored as-is, including an empty string,
+    which clears it.
+    """
     from app.services import audit_service
     from app.services.settings_service import (
         KEY_BACKUP_CONFIG,
@@ -522,10 +587,17 @@ async def set_backup_config_endpoint(
 
     existing = await get_backup_config(db)
     try:
-        # Omitted (None) keeps the stored value; "" is an explicit clear.
-        remote = (
-            existing.remote if data.remote is None else validate_remote(data.remote)
-        )
+        if data.remote is None:
+            # The field was omitted altogether — an older client, or a PUT
+            # that only touches other settings. Keep what is stored.
+            remote = existing.remote
+        elif data.remote == redact_remote(existing.remote):
+            # The redacted form came back unchanged: the admin didn't touch
+            # the field, so keep the real value (credentials included) rather
+            # than store the redacted placeholder over it.
+            remote = existing.remote
+        else:
+            remote = validate_remote(data.remote)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     include_audio = (
@@ -544,12 +616,14 @@ async def set_backup_config_endpoint(
             "include_audio": include_audio,
         },
     )
-    # The remote CAN carry secrets, unlike the rest of this config (#414):
-    # rclone accepts an inline connection string of the form
-    # ":s3,access_key_id=…,secret_access_key=…:bucket", which is easy to paste
-    # into the field without realising it would land verbatim in the audit log.
-    # Named remotes keep their credentials in rclone's own config and are
-    # unaffected.
+    # Never the remote's value, redacted or not (#795) — only whether it
+    # changed. The remote CAN carry secrets: rclone accepts an inline
+    # connection string of the form
+    # ":s3,access_key_id=…,secret_access_key=…:bucket", which is easy to
+    # paste into the field without realising it would land in the audit log,
+    # and even the redacted shape names the backend and the path. Named
+    # remotes keep their credentials in rclone's own config and are
+    # unaffected either way.
     await audit_service.log_event(
         db,
         event="admin.settings.backup.updated",
@@ -559,7 +633,8 @@ async def set_backup_config_endpoint(
             "enabled": data.enabled,
             "destination_path": normalized_destination,
             "retention_count": retention_count,
-            "remote": redact_remote(remote),
+            "remote_changed": remote != existing.remote,
+            "remote_cleared": bool(existing.remote) and not remote,
             "include_audio": include_audio,
         },
     )
@@ -573,7 +648,8 @@ async def set_backup_config_endpoint(
         "destination_path": normalized_destination,
         "retention_count": retention_count,
         "backup_root": get_backup_root_display(),
-        "remote": remote,
+        "remote": redact_remote(remote),
+        "credentials_set": bool(remote) and redact_remote(remote) != remote,
         "include_audio": include_audio,
     }
 
@@ -600,6 +676,7 @@ async def list_backup_logs(
             size_bytes=r.size_bytes,
             destination=r.destination,
             remote_destination=r.remote_destination,
+            audio_archive_path=r.audio_archive_path,
             error_message=r.error_message,
         )
         for r in rows.scalars()
@@ -608,12 +685,21 @@ async def list_backup_logs(
 
 @router.post("/admin/backup/run", status_code=status.HTTP_202_ACCEPTED)
 async def trigger_backup(
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Immediately queue a backup run, bypassing the schedule check."""
+    from app.services import audit_service
     from app.tasks.reminder_tasks import run_scheduled_backup
 
     await enqueue(run_scheduled_backup, force=True)
+    await audit_service.log_event(
+        db,
+        event="admin.backup.run_queued",
+        description="Backup run queued manually from the admin console",
+        actor_id=current_user.id,
+    )
+    await db.commit()
     return {"detail": "Backup queued."}
 
 
@@ -637,14 +723,88 @@ class BackupVerifyResponse(BaseModel):
     entries: int | None
     taken_at: datetime | None
     detail: str | None  # one sentence; never pg_restore's raw stderr
+    # The audio snapshot beside the dump, read back the same way (#795,
+    # IS-396). All None when the row never had one to find — the common case,
+    # since `include_audio` is off by default (#414) — never an error on its
+    # own account.
+    audio_archive_path: str | None = None
+    audio_archive_size_bytes: int | None = None
+    audio_archive_files: int | None = None
+    audio_archive_detail: str | None = None
 
 
 _PG_RESTORE_TIMEOUT_SECONDS = 30
 
 
+def _read_back_audio_archive(
+    row,
+) -> tuple[str | None, int | None, int | None, str | None]:
+    """Best-effort read-back of the audio snapshot beside *row*'s dump (#795).
+
+    Silent (all ``None``) when there is nothing to find — most rows, since
+    `include_audio` defaults to off (#414) and never made one. Reported in
+    the returned detail only once a candidate file is actually found and
+    cannot be opened, or the row itself recorded a path that is now missing —
+    both real gaps, distinct from "this backup never made one".
+
+    A row from before ``audio_archive_path`` existed has its name derived
+    from the dump's (``derive_audio_archive_path``); a dump not on that
+    naming scheme, or a run with no archive at all, resolves to nothing and
+    is reported as such only when the row explicitly recorded a path.
+    """
+    import tarfile
+    from pathlib import Path
+
+    from app.services.backup_offsite_service import derive_audio_archive_path
+
+    recorded = row.audio_archive_path
+    candidate_str = recorded
+    if candidate_str is None and row.destination:
+        derived_path = derive_audio_archive_path(Path(row.destination))
+        candidate_str = str(derived_path) if derived_path else None
+
+    if not candidate_str:
+        return None, None, None, None
+
+    try:
+        candidate = Path(candidate_str).resolve()
+        candidate.relative_to(get_backup_root())
+    except (OSError, ValueError):
+        candidate = None
+
+    if candidate is None or not candidate.is_file():
+        if recorded:
+            return (
+                None,
+                None,
+                None,
+                "The recorded audio archive was not found — it may have "
+                "been pruned, moved, or deleted.",
+            )
+        return None, None, None, None
+
+    size_bytes = candidate.stat().st_size
+    try:
+        with tarfile.open(candidate) as tf:
+            files = sum(1 for _ in tf.getmembers())
+    except (tarfile.TarError, OSError):
+        return (
+            None,
+            size_bytes,
+            None,
+            "The audio archive could not be read as a tar file.",
+        )
+
+    return str(candidate), size_bytes, files, None
+
+
 def _pg_restore_unavailable_response(
-    *, size_bytes: int | None, taken_at: datetime | None
+    *,
+    size_bytes: int | None,
+    taken_at: datetime | None,
+    audio: tuple[str | None, int | None, int | None, str | None],
 ) -> BackupVerifyResponse:
+    audio_path, audio_size, audio_files, audio_detail = audio
     return BackupVerifyResponse(
         verified=False,
         path=None,
@@ -655,6 +815,10 @@ def _pg_restore_unavailable_response(
             "pg_restore is not installed in this image, so the archive's "
             "contents could not be checked."
         ),
+        audio_archive_path=audio_path,
+        audio_archive_size_bytes=audio_size,
+        audio_archive_files=audio_files,
+        audio_archive_detail=audio_detail,
     )
 
 
@@ -711,6 +875,9 @@ async def verify_backup(
         )
 
     taken_at = row.completed_at or row.started_at
+    # Independent of whether the dump itself can still be read below — a row
+    # can have a fine dump and a missing archive, or vice versa (#795).
+    audio = _read_back_audio_archive(row)
 
     # `BackupLog.destination` is the dump's local path, whether or not it was
     # also shipped off-host — the remote has its own column (#753). A row from
@@ -741,6 +908,7 @@ async def verify_backup(
             )
         if row.remote_destination:
             detail += " Its off-host copy was not checked."
+        audio_path, audio_size, audio_files, audio_detail = audio
         return BackupVerifyResponse(
             verified=False,
             path=None,
@@ -748,13 +916,17 @@ async def verify_backup(
             entries=None,
             taken_at=taken_at,
             detail=detail,
+            audio_archive_path=audio_path,
+            audio_archive_size_bytes=audio_size,
+            audio_archive_files=audio_files,
+            audio_archive_detail=audio_detail,
         )
 
     size_bytes = archive_path.stat().st_size
 
     if shutil.which("pg_restore") is None:
         return _pg_restore_unavailable_response(
-            size_bytes=size_bytes, taken_at=taken_at
+            size_bytes=size_bytes, taken_at=taken_at, audio=audio
         )
 
     try:
@@ -764,6 +936,7 @@ async def verify_backup(
             timeout=_PG_RESTORE_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
+        audio_path, audio_size, audio_files, audio_detail = audio
         return BackupVerifyResponse(
             verified=False,
             path=None,
@@ -771,10 +944,14 @@ async def verify_backup(
             entries=None,
             taken_at=taken_at,
             detail="Reading the archive timed out.",
+            audio_archive_path=audio_path,
+            audio_archive_size_bytes=audio_size,
+            audio_archive_files=audio_files,
+            audio_archive_detail=audio_detail,
         )
     except OSError:
         return _pg_restore_unavailable_response(
-            size_bytes=size_bytes, taken_at=taken_at
+            size_bytes=size_bytes, taken_at=taken_at, audio=audio
         )
 
     if result.returncode != 0:
@@ -790,6 +967,7 @@ async def verify_backup(
             detail = "The backup archive could not be opened."
         else:
             detail = "The backup archive could not be read by pg_restore."
+        audio_path, audio_size, audio_files, audio_detail = audio
         return BackupVerifyResponse(
             verified=False,
             path=None,
@@ -797,6 +975,10 @@ async def verify_backup(
             entries=None,
             taken_at=taken_at,
             detail=detail,
+            audio_archive_path=audio_path,
+            audio_archive_size_bytes=audio_size,
+            audio_archive_files=audio_files,
+            audio_archive_detail=audio_detail,
         )
 
     entries = sum(
@@ -815,6 +997,7 @@ async def verify_backup(
     )
     await db.commit()
 
+    audio_path, audio_size, audio_files, audio_detail = audio
     return BackupVerifyResponse(
         verified=True,
         path=str(archive_path),
@@ -822,6 +1005,10 @@ async def verify_backup(
         entries=entries,
         taken_at=taken_at,
         detail=None,
+        audio_archive_path=audio_path,
+        audio_archive_size_bytes=audio_size,
+        audio_archive_files=audio_files,
+        audio_archive_detail=audio_detail,
     )
 
 
@@ -847,10 +1034,11 @@ async def get_lore_pipeline_mode_endpoint(
 @router.put("/admin/settings/lore-pipeline", status_code=status.HTTP_200_OK)
 async def set_lore_pipeline_mode_endpoint(
     data: LorePipelineModeRequest,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Set the lore generation pipeline mode ('multi_pass' or 'single_pass')."""
+    from app.services import audit_service
     from app.services.settings_service import (
         KEY_LORE_PIPELINE_MODE,
         LORE_PIPELINE_MULTI_PASS,
@@ -864,6 +1052,14 @@ async def set_lore_pipeline_mode_endpoint(
             detail=f"mode must be '{LORE_PIPELINE_MULTI_PASS}' or '{LORE_PIPELINE_SINGLE_PASS}'",
         )
     await set_setting(db, KEY_LORE_PIPELINE_MODE, {"mode": data.mode})
+    await audit_service.log_event(
+        db,
+        event="admin.settings.lore_pipeline.updated",
+        description="Wiki suggestion pipeline mode updated",
+        actor_id=current_user.id,
+        context={"mode": data.mode},
+    )
+    await db.commit()
     return {"mode": data.mode}
 
 
@@ -899,7 +1095,7 @@ async def get_summarisation_mode_endpoint(
 @router.put("/admin/settings/summarisation", status_code=status.HTTP_200_OK)
 async def set_summarisation_mode_endpoint(
     data: SummarisationModeRequest,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Set the summarisation mode ('beats' or 'prose').
@@ -909,6 +1105,7 @@ async def set_summarisation_mode_endpoint(
     whereas this exists so a self-hoster who hits a problem with the verified
     path mid-campaign can get last release's behaviour without editing code.
     """
+    from app.services import audit_service
     from app.services.settings_service import (
         KEY_SUMMARISATION_MODE,
         SUMMARISATION_MODE_BEATS,
@@ -934,6 +1131,14 @@ async def set_summarisation_mode_endpoint(
             "will no longer be checked against the transcript (#334)."
         )
     await set_setting(db, KEY_SUMMARISATION_MODE, {"mode": data.mode})
+    await audit_service.log_event(
+        db,
+        event="admin.settings.summarisation.updated",
+        description="Summarisation mode updated",
+        actor_id=current_user.id,
+        context={"mode": data.mode},
+    )
+    await db.commit()
     return {"mode": data.mode}
 
 
