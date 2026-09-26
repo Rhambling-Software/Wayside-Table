@@ -4,7 +4,10 @@
  * What a GM keeps open through the evening, ported from the old shelf page
  * (`/sessions/:id/shelf`, which now brings you here) into Table mode's own
  * frame. Top to bottom: Previously on, the stage, the shelf's head, the scene
- * bar, and the board; beside them, what is shown to the table.
+ * bar (with Scenes…, the campaign's scenes: make, rename, reorder, delete with
+ * Undo), and the board — a canvas that scrolls within itself (D37), so on a
+ * desktop the page never does; beside them, a wiki or rules entry opened from
+ * Find (D53), what is shown to the table, and the quick note (IS-381, D112).
  *
  * **Keys (D117, WCAG 2.1.4).** 1–9 put a card on stage, → ] and ← [ step
  * through the scene, Escape clears the stage — and they are heard **only
@@ -26,8 +29,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Banner, Busy, Button, Icon, SectionBoundary, cx } from "../../ui/index.js";
-import ShelfPalette from "../../components/ShelfPalette.jsx";
+import { Banner, Busy, Button, Icon, SectionBoundary } from "../../ui/index.js";
 import { statFieldLabel } from "../../components/StatBlockEditor.jsx";
 import {
   addShelfCard,
@@ -41,23 +43,33 @@ import {
   unpinShelfCard,
   updateShelfCard,
 } from "../../api/shelf.js";
-import { createScene, fetchScenes } from "../../api/scenes.js";
+import { createScene, deleteScene, fetchScenes, restoreScene } from "../../api/scenes.js";
+import { countWord } from "../../components/session/words.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchGameSystemSchema } from "../../api/gameSystems.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { Board } from "./Board.jsx";
 import { ColdOpen } from "./ColdOpen.jsx";
+import { Find } from "./Find.jsx";
+import { Preview } from "./Preview.jsx";
 import { RevealModal } from "./RevealModal.jsx";
-import { EVERYTHING, SceneBar, UNFILED, matchesScene } from "./SceneBar.jsx";
+import { QuickNote } from "./QuickNote.jsx";
+import { EVERYTHING, SceneBar, UNFILED, matchesScene, sceneCounts, sceneToAddInto } from "./SceneBar.jsx";
+import { ScenesPanel } from "./ScenesPanel.jsx";
 import { AddCardMenu, ShelfHead } from "./ShelfHead.jsx";
 import { ShownStrip } from "./ShownStrip.jsx";
 import { Stage } from "./Stage.jsx";
-import { SweepPanel } from "./SweepPanel.jsx";
+import { SweepPanel, nextSessionAfter } from "./SweepPanel.jsx";
 import { TableBar } from "./TableBar.jsx";
 import { TableFrame } from "./TableFrame.jsx";
 import { CopyFromModal, KeysSheet, NoteModal } from "./TableDialogs.jsx";
 import { displayTitle } from "./cardKinds.js";
+import { GmPhone } from "./GmPhone.jsx";
+import { RecordButton } from "./RecordButton.jsx";
+import { usePhone } from "./usePhone.js";
+import { hereLine, useRecording, useRecordingActions } from "../session/recording.js";
+import { RecWord } from "../session/RecWord.jsx";
 
 const REFRESH_MS = 20_000;
 const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
@@ -71,11 +83,18 @@ function notOurs(e) {
   return Boolean(el.closest?.("[role='menu'], dialog"));
 }
 
-export function GmTable({ session, live, routed, title }) {
+export function GmTable({ session, routed, title, onSessionChanged }) {
   const sessionId = session.id;
   const campaignId = session.campaign_id;
   const name = sessionLabel(session);
   const [params] = useSearchParams();
+  const phone = usePhone();
+
+  // The recording, in the bar (TB-008, D35): its own stream, so the clock,
+  // Stop and "4 of 5 here" (D120) are live; a start or stop under the page
+  // moves the session on (D116), so it is read again.
+  const rec = useRecording(sessionId, { onFlip: onSessionChanged });
+  const recActions = useRecordingActions(sessionId, { onChanged: onSessionChanged });
 
   /* ── What the page knows ─────────────────────────────────────────────── */
 
@@ -94,6 +113,9 @@ export function GmTable({ session, live, routed, title }) {
   const [active, setActive] = useState(EVERYTHING);
   const [dialog, setDialog] = useState(() => (params.get("sweep") === "1" ? { kind: "sweep" } : null));
   const [palette, setPalette] = useState(false);
+  // A wiki or rules hit from Find, opened beside the table (TB-078, D53):
+  // { kind: "wiki" | "rule", id }.
+  const [preview, setPreview] = useState(null);
   const [emptyMenu, setEmptyMenu] = useState(false);
   const [takingId, setTakingId] = useState(null);
   const [pinBusyId, setPinBusyId] = useState(null);
@@ -101,6 +123,14 @@ export function GmTable({ session, live, routed, title }) {
   // action that did not work (with what to do next).
   const [notice, setNotice] = useState(null);
   const [undoing, setUndoing] = useState(false);
+  const [deletingSceneId, setDeletingSceneId] = useState(null);
+  // The whole board (IS-327) is the board's own state; the shelf's head,
+  // where its button is, is told whether it is showing.
+  const [overview, setOverview] = useState(false);
+  const boardApi = useRef(null);
+  // Bumped by each refresh, so what reads on its own (the quick note's log)
+  // refreshes with the shelf.
+  const [refreshes, setRefreshes] = useState(0);
   // A drag or a keyboard move whose position never reached the server (#377,
   // TB-023). The card is already where it was put, so the board looks saved.
   const [positionError, setPositionError] = useState(null);
@@ -191,6 +221,7 @@ export function GmTable({ session, live, routed, title }) {
   // Reconcile with the server (TB-068, TB-069): on focus, on becoming visible,
   // and every 20 seconds.
   const refresh = useCallback(() => {
+    setRefreshes((n) => n + 1);
     fetchShelf(sessionId)
       .then((data) => {
         if (!Array.isArray(data)) return;
@@ -207,7 +238,14 @@ export function GmTable({ session, live, routed, title }) {
         setRevealsFailed(false);
       })
       .catch(() => {});
-  }, [sessionId]);
+    // A scene made, renamed or deleted in another tab (or by a co-GM). A
+    // failed read keeps the bar as it is.
+    fetchScenes(campaignId, { sessionId })
+      .then((list) => {
+        if (Array.isArray(list)) setScenes(list);
+      })
+      .catch(() => {});
+  }, [sessionId, campaignId]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -228,6 +266,9 @@ export function GmTable({ session, live, routed, title }) {
   const liveIds = useMemo(() => new Set(scenes.map((s) => s.id)), [scenes]);
   // A scene that has gone (deleted elsewhere) is Everything again.
   const scene = active === EVERYTHING || active === UNFILED || liveIds.has(active) ? active : EVERYTHING;
+  // Where a card added now is filed (D130), whether a note written or a Find
+  // result added from the preview: the scene being shown, else none.
+  const addInto = sceneToAddInto(scene);
   const visible = useMemo(() => cards.filter((c) => matchesScene(c, scene, liveIds)), [cards, scene, liveIds]);
   const shown = useMemo(() => new Set(visible.map((c) => c.id)), [visible]);
   const numbers = useMemo(() => new Map(visible.map((c, i) => [c.id, i + 1])), [visible]);
@@ -249,8 +290,11 @@ export function GmTable({ session, live, routed, title }) {
 
   /* ── Keys ─────────────────────────────────────────────────────────────── */
 
-  // Ctrl K is not a single key, and works anywhere (D117).
+  // Ctrl K is not a single key, and works anywhere (D117) — on the desktop
+  // face: the phone has no Find (D34), so it is not listened for there, and a
+  // Find cannot sit waiting to appear when the window is widened.
   useEffect(() => {
+    if (phone) return undefined;
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
@@ -259,7 +303,7 @@ export function GmTable({ session, live, routed, title }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [phone]);
 
   // The single keys, heard only on the stage and the board (2.1.4).
   const onPlayKey = (e) => {
@@ -358,6 +402,65 @@ export function GmTable({ session, live, routed, title }) {
     return null;
   };
 
+  /**
+   * Delete a scene (IS-318): at once, with an Undo (D12). Its cards keep their
+   * places and read as Unfiled — the server keeps what they were filed in, so
+   * the undo files them back.
+   */
+  const removeScene = async (s) => {
+    setDeletingSceneId(s.id);
+    try {
+      await deleteScene(campaignId, s.id);
+    } catch {
+      setNotice({
+        kind: "warn",
+        title: `${s.name} was not deleted`,
+        text: "It is still there, with its cards in it.",
+        retry: () => removeScene(s),
+        scenes: true,
+      });
+      return;
+    } finally {
+      setDeletingSceneId(null);
+    }
+    const n = cardsRef.current.filter((c) => c.scene_id === s.id).length;
+    setScenes((prev) => prev.filter((x) => x.id !== s.id));
+    // The scene on show has gone: show where its cards went.
+    if (scene === s.id) setActive(n ? UNFILED : EVERYTHING);
+    setNotice({
+      kind: "quiet",
+      title: `${s.name} is deleted`,
+      text: n === 1 ? "Its one card is in Unfiled." : n ? `Its ${countWord(n)} cards are in Unfiled.` : null,
+      undoScene: s,
+      scenes: true,
+    });
+  };
+
+  const undoRemoveScene = async (s) => {
+    setUndoing(true);
+    try {
+      const back = await restoreScene(campaignId, s.id);
+      setScenes((prev) => {
+        if (prev.some((x) => x.id === back.id)) return prev;
+        return [...prev, back].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+      });
+      setNotice(null);
+    } catch (e) {
+      setNotice({
+        kind: "warn",
+        title: `${s.name} did not come back`,
+        text:
+          e?.status === 409 && e.message
+            ? `${e.message} Rename that one in Scenes…, then try again.`
+            : "It is still deleted, and its cards are still in Unfiled.",
+        retry: () => undoRemoveScene(s),
+        scenes: true,
+      });
+    } finally {
+      setUndoing(false);
+    }
+  };
+
   const remove = async (card) => {
     if (spotlightId === card.id) setSpotlightId(null);
     try {
@@ -428,7 +531,7 @@ export function GmTable({ session, live, routed, title }) {
         card_kind: "note",
         ...(noteTitle ? { title: noteTitle } : {}),
         ...(text ? { text } : {}),
-        ...(scene && scene !== UNFILED ? { scene_id: scene } : {}),
+        ...(addInto ? { scene_id: addInto } : {}),
       });
       setCards((prev) => [...prev, card]);
       return null;
@@ -451,10 +554,26 @@ export function GmTable({ session, live, routed, title }) {
 
   const onTable = cards.filter((c) => c.revealed).length;
   const cardIds = useMemo(() => new Set(cards.map((c) => c.id)), [cards]);
-  const aside = revealsFailed || reveals.length > 0;
+  // The quick note says whether its lines will be stamped: from the bar's
+  // own recording stream, the one reading on the page.
+  const recording = rec.isLive;
+  const counts = useMemo(() => sceneCounts(scenes, cards), [scenes, cards]);
   const positionCard = positionError ? cards.find((c) => c.id === positionError.cardId) : null;
   const writeNote = () => setDialog({ kind: "note" });
   const find = () => setPalette(true);
+
+  // A Find hit, on stage: it can be in a scene that is not on screen, so its
+  // scene is shown too (Find and Preview's Spotlight both search or add
+  // beyond the current filter).
+  const pickOnStage = (id) => {
+    const picked = cards.find((c) => c.id === id);
+    if (picked && !matchesScene(picked, scene, liveIds)) setActive(EVERYTHING);
+    setSpotlightId(id);
+  };
+
+  const onCardAdded = (added) => {
+    setCards((prev) => (prev.some((c) => c.id === added.id) ? prev : [...prev, added]));
+  };
 
   let body;
   if (shelf === "loading" && !cards.length) {
@@ -533,8 +652,10 @@ export function GmTable({ session, live, routed, title }) {
     body = (
       // The single keys, heard from whatever on the board has focus (D117).
       // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-      <div className="tm__play" onKeyDown={onPlayKey}>
+      <div className="tm__play tm__board" onKeyDown={onPlayKey}>
         <Board
+          api={boardApi}
+          onOverview={setOverview}
           cards={cards}
           shown={shown}
           numbers={numbers}
@@ -557,12 +678,18 @@ export function GmTable({ session, live, routed, title }) {
     );
   }
 
+  const recordButton = (props) => (
+    <RecordButton rec={rec} session={session} campaign={campaign} actions={recActions} {...props} />
+  );
+
   const bar = (
     <TableBar
       gm
       sessionId={sessionId}
       name={name}
-      live={live}
+      sub={hereLine(rec.here)}
+      status={<RecWord rec={rec} />}
+      record={recordButton()}
       routed={routed}
       onFind={find}
       onSweep={() => setDialog({ kind: "sweep" })}
@@ -570,10 +697,91 @@ export function GmTable({ session, live, routed, title }) {
     />
   );
 
+  // A start or stop that did not work, above whatever the face is (SE-039).
+  const recProblem = recActions.problem && (
+    <Banner
+      kind="warn"
+      className="tm__recproblem"
+      title={recActions.problem.title}
+      actions={
+        <>
+          {recActions.problem.retry && (
+            <Button size="sm" onClick={recActions.retry}>
+              Try again
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" aria-label="Dismiss" onClick={recActions.dismiss}>
+            <Icon name="close" />
+          </Button>
+        </>
+      }
+    >
+      {recActions.problem.text}
+    </Banner>
+  );
+
+  const dialogs = (
+    <>
+      {dialog?.kind === "reveal" && (
+        <RevealModal
+          key={dialog.card.id}
+          card={dialog.card}
+          sessionId={sessionId}
+          campaign={campaign}
+          onRevealed={onRevealed}
+          onFailed={(message) => setNotice({ kind: "warn", title: message, text: "Nothing was shown." })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "sweep" && shelf === "done" && (
+        <SweepPanel
+          cards={cards}
+          sessionId={sessionId}
+          campaignId={campaignId}
+          next={nextSessionAfter(session, others)}
+          routed={routed}
+          setCards={setCards}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </>
+  );
+
+  // D34: on a phone, the four things a GM does without a desk.
+  if (phone) {
+    return (
+      <TableFrame bar={bar} title={title}>
+        {recProblem}
+        {notice && !notice.undo && !notice.undoScene && (
+          <Banner kind={notice.kind} title={notice.title}>
+            {notice.text}
+          </Banner>
+        )}
+        <GmPhone
+          name={name}
+          cards={cards}
+          shelf={shelf}
+          onRetry={() => {
+            setShelf("loading");
+            loadShelf();
+          }}
+          spotlightId={spotlightId}
+          onSpotlight={setSpotlightId}
+          statLabel={statLabel}
+          onReveal={(card) => setDialog({ kind: "reveal", card })}
+          record={recordButton({ size: null, block: true })}
+          onSweep={() => setDialog({ kind: "sweep" })}
+        />
+        {dialogs}
+      </TableFrame>
+    );
+  }
+
   return (
     <TableFrame bar={bar} title={title}>
-      <div className={cx("tm__grid", aside && "tm__grid--aside")}>
-        <div>
+      {recProblem}
+      <div className="tm__grid tm__grid--aside">
+        <div className="tm__main">
           <SectionBoundary name="Previously on">
             <ColdOpen sessionId={sessionId} routed={routed} />
           </SectionBoundary>
@@ -619,17 +827,29 @@ export function GmTable({ session, live, routed, title }) {
               onWrite={writeNote}
               onCopy={() => setDialog({ kind: "copy" })}
               canCopy={others.length > 0}
+              overview={overview}
+              onWholeBoard={() => boardApi.current?.toggleOverview()}
             />
             {shelf !== "loading" && cards.length > 0 && (
-              <SceneBar scenes={scenes} cards={cards} active={scene} onPick={setActive} />
+              <SceneBar
+                scenes={scenes}
+                cards={cards}
+                active={scene}
+                onPick={setActive}
+                onManage={() => setDialog({ kind: "scenes" })}
+              />
             )}
             {notice && (
               <Banner
                 kind={notice.kind}
                 title={notice.title}
                 actions={
-                  notice.undo ? (
-                    <Button size="sm" busy={undoing} onClick={() => undo(notice.undo)}>
+                  notice.undo || notice.undoScene ? (
+                    <Button
+                      size="sm"
+                      busy={undoing}
+                      onClick={() => (notice.undo ? undo(notice.undo) : undoRemoveScene(notice.undoScene))}
+                    >
                       Undo
                     </Button>
                   ) : (
@@ -660,8 +880,26 @@ export function GmTable({ session, live, routed, title }) {
           </SectionBoundary>
         </div>
 
-        {aside && (
-          <aside className="tm__aside" aria-label="Beside the table">
+        {/* The drawing's order (TABLE-1): the preview when one is open, what
+            is shown to the table, then the quick note. */}
+        <aside className="tm__aside" aria-label="Beside the table">
+          {preview && (
+            <SectionBoundary name="The preview">
+              <Preview
+                target={preview}
+                cards={cards}
+                campaignId={campaignId}
+                sessionId={sessionId}
+                sceneId={addInto}
+                statLabel={statLabel}
+                onAdded={onCardAdded}
+                onStage={pickOnStage}
+                onShowTable={(card) => setDialog({ kind: "reveal", card })}
+                onClose={() => setPreview(null)}
+              />
+            </SectionBoundary>
+          )}
+          {(revealsFailed || reveals.length > 0) && (
             <SectionBoundary name="What is shown">
               <ShownStrip
                 reveals={reveals}
@@ -672,50 +910,48 @@ export function GmTable({ session, live, routed, title }) {
                 onRetry={loadReveals}
               />
             </SectionBoundary>
-          </aside>
-        )}
+          )}
+          <SectionBoundary name="The quick note">
+            <QuickNote session={session} recording={recording} refreshKey={refreshes} />
+          </SectionBoundary>
+        </aside>
       </div>
 
       {palette && (
-        <ShelfPalette
+        <Find
           cards={cards}
+          numbers={numbers}
           campaignId={campaignId}
-          onPickCard={(id) => {
-            // Find searches the whole shelf, so a hit can be in a scene that
-            // is not on screen: show its scene, so the stage has its card.
-            const picked = cards.find((c) => c.id === id);
-            if (picked && !matchesScene(picked, scene, liveIds)) setActive(EVERYTHING);
-            setSpotlightId(id);
-          }}
+          onPickCard={pickOnStage}
+          onOpenEntry={(entry) => setPreview(entry)}
           onClose={() => setPalette(false)}
         />
       )}
 
-      {dialog?.kind === "reveal" && (
-        <RevealModal
-          key={dialog.card.id}
-          card={dialog.card}
-          sessionId={sessionId}
-          campaign={campaign}
-          onRevealed={onRevealed}
-          onFailed={(message) => setNotice({ kind: "warn", title: message, text: "Nothing was shown." })}
-          onClose={() => setDialog(null)}
-        />
-      )}
+      {dialogs}
       {dialog?.kind === "note" && (
-        <NoteModal sceneName={scene && scene !== UNFILED ? sceneName : null} onAdd={addNote} onClose={() => setDialog(null)} />
+        <NoteModal sceneName={addInto ? sceneName : null} onAdd={addNote} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "copy" && others.length > 0 && (
         <CopyFromModal sessions={others} onCopy={copyFrom} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "keys" && <KeysSheet onClose={() => setDialog(null)} />}
-      {dialog?.kind === "sweep" && shelf === "done" && (
-        <SweepPanel
-          cards={cards}
-          sessionId={sessionId}
+      {dialog?.kind === "scenes" && (
+        <ScenesPanel
           campaignId={campaignId}
-          routed={routed}
-          setCards={setCards}
+          scenes={scenes}
+          counts={counts}
+          setScenes={setScenes}
+          notice={notice?.scenes ? notice : null}
+          deletingId={deletingSceneId}
+          undoing={undoing}
+          onDelete={removeScene}
+          onUndo={() => undoRemoveScene(notice.undoScene)}
+          onRetry={() => {
+            const again = notice.retry;
+            setNotice(null);
+            again();
+          }}
           onClose={() => setDialog(null)}
         />
       )}

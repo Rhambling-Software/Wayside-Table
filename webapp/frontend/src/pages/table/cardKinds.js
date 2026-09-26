@@ -65,8 +65,14 @@ export function kindOf(card) {
       if (s.tool_id === "description" && !o.paragraph && !o.one_liner && o.flavor) return "Flavour";
       return TOOL_KINDS[s.tool_id] ?? "Generated";
     }
-    case "rule":
-      return capital(s.entry_kind) || "Rule";
+    case "rule": {
+      // The rules say a creature's level with its kind, as the drawing does
+      // ("Creature 2"); level 0 and −1 are real levels, so only a missing one
+      // is left off.
+      const kind = capital(s.entry_kind) || "Rule";
+      const level = s.level;
+      return level === null || level === undefined || level === "" ? kind : `${kind} ${level}`;
+    }
     default:
       return "Note";
   }

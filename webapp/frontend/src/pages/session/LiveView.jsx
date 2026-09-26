@@ -6,10 +6,9 @@
  * "Open the table" for the GM, "At the table" for a player — and nobody is
  * asked whether they are in: none of that is any use after eight o'clock.
  *
- * The lead says when it started. The server keeps no stamp of the moment play
- * began — `in_progress` is set by the reminder task at the confirmed time — so
- * it is the confirmed time, and says "at" rather than claiming a minute it
- * does not know. The drawing's "· four at the table" is not built: who is
+ * The lead says when it started: the server's `started_at` since D116 (the
+ * recording's start, or the poller at the confirmed time), and the confirmed
+ * time for an older row without it. The drawing's "· four at the table" is not built: who is
  * present is Table mode's (lane 5), as This week already decided.
  */
 
@@ -20,9 +19,16 @@ import { ManageMenu } from "./SessionHead.jsx";
 import RecordingSection from "./RecordingSection.jsx";
 import { slotTime } from "./sessionText.js";
 
-/** "Started at 8:00 PM CDT." — the reader's clock, with its abbreviation (D17). */
-export const liveLead = (session) =>
-  session.confirmed_time ? `Started at ${slotTime(session.confirmed_time)}.` : null;
+/**
+ * "Started at 8:04 PM CDT." — the reader's clock, with its abbreviation (D17).
+ * Since D116 the server stamps the moment play began (`started_at`, from the
+ * recording's start or the poller); an older row without the stamp falls back
+ * to the confirmed time, which is what it was before.
+ */
+export const liveLead = (session) => {
+  const at = session.started_at ?? session.confirmed_time;
+  return at ? `Started at ${slotTime(at)}.` : null;
+};
 
 export default function LiveView({ session, members, me, isGm, head, manage, routed, onChanged }) {
   return (

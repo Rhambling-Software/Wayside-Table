@@ -130,7 +130,6 @@ vi.mock("../pages/Members.jsx", () => page("Members page"));
 vi.mock("../pages/CampaignSettings.jsx", () => page("Settings page"));
 vi.mock("../pages/CampaignSettingsInvites.jsx", () => page("Invites page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
-vi.mock("../pages/SessionTable.jsx", () => page("Table page"));
 vi.mock("../pages/Profile.jsx", () => page("Profile page"));
 vi.mock("../pages/Notifications.jsx", () => page("Notifications page"));
 vi.mock("../pages/Plan.jsx", () => page("Plan page"));

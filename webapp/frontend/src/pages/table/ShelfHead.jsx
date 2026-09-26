@@ -6,7 +6,9 @@
  * own menu. Add a card is a small menu (D119): **Find something…** opens
  * Find, and **Write a note** writes a card on the shelf itself. The shelf's
  * menu holds **Copy from another session…**, now that the session switcher
- * has gone (D55). "Whole board" is the canvas's, in the next PR.
+ * has gone (D55). **Whole board** (IS-327, D37) turns the board into its
+ * overview, scaled to fit, and back to 1:1; it is there once the shelf has a
+ * card to see.
  */
 
 import { useState } from "react";
@@ -37,7 +39,7 @@ export function AddCardMenu({ label = "Add a card", variant, onFind, onWrite, op
   );
 }
 
-export function ShelfHead({ count, shown, onFind, onWrite, onCopy, canCopy }) {
+export function ShelfHead({ count, shown, onFind, onWrite, onCopy, canCopy, overview = false, onWholeBoard }) {
   // One popover open at a time, and the head is what says which.
   const [open, setOpen] = useState(null);
   const close = () => setOpen(null);
@@ -51,6 +53,11 @@ export function ShelfHead({ count, shown, onFind, onWrite, onCopy, canCopy }) {
         {count > 0 && ` · ${shown} on the table`}
       </span>
       <span className="grow" />
+      {count > 0 && onWholeBoard && (
+        <Button size="sm" aria-pressed={overview} onClick={onWholeBoard}>
+          Whole board
+        </Button>
+      )}
       <AddCardMenu
         open={open === "add"}
         onOpen={() => setOpen("add")}

@@ -345,6 +345,11 @@
    the sections — so the rows inside one would otherwise sit flush against each
    other, a hint running straight into the next label. The one caught by
    looking at the built page rather than at the markup. */
+/* A number of minutes (IS-440): a field as wide as what goes in it, with its
+   hint at the column's width beneath. */
+.qb-set .qb-set__short input {
+  max-width: 10rem;
+}
 .qb-set .qb-set__rows {
   display: grid;
   /* As `.form`'s: the column is the rows', not their widest child's. */

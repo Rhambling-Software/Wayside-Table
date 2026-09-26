@@ -64,7 +64,7 @@ vi.mock("../../api/loot.js", () => ({
   fetchSessionXp: vi.fn(async () => []),
   fetchSessionGold: vi.fn(async () => []),
 }));
-vi.mock("../../components/RecordingPanel.jsx", () => ({
+vi.mock("./RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
 

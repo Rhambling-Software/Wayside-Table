@@ -39,19 +39,19 @@ def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
 
-def test_this_migration_is_the_one_head():
+def test_this_migration_is_still_in_the_chain():
     """The "one head" pin follows the newest migration (see test_notifications).
 
     It moved here from ``test_started_at_quick_note_migration`` when this
-    landed on top of ``d4e6f8a0b2c3`` (D116, lane 5). A second head is how a
-    deploy ends up with half a schema, and Alembic reports it as a warning
-    rather than an error.
+    landed on top of ``d4e6f8a0b2c3`` (D116, lane 5), and on to
+    ``test_drop_scene_text_migration`` when ``e5f7a9b1c3d4`` (lane 5 PR 4b) was
+    re-chained on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["7e5afe7a1b2c"]
+    assert scripts.get_revision("e5f7a9b1c3d4").down_revision == "7e5afe7a1b2c"
     assert scripts.get_revision("7e5afe7a1b2c").down_revision == "d4e6f8a0b2c3"
 
 

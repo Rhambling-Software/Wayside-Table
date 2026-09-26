@@ -2,7 +2,7 @@
  * Table mode's address (D111): one place, two faces, and the old one kept.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, RouterProvider, createMemoryRouter, useLocation } from "react-router";
 import TableMode from "./TableMode.jsx";
@@ -28,13 +28,24 @@ vi.mock("../../api/shelf.js", () => ({
   revealShelfCard: vi.fn(),
   revokeSessionReveal: vi.fn(),
 }));
-vi.mock("../../api/sessions.js", () => ({ fetchSession: vi.fn(), fetchSessions: vi.fn() }));
+vi.mock("../../api/sessions.js", () => ({
+  fetchSession: vi.fn(),
+  fetchSessions: vi.fn(),
+  fetchSessionNotes: vi.fn(),
+  addQuickNote: vi.fn(),
+  fetchRecordingLive: vi.fn(),
+  startRecording: vi.fn(),
+  stopRecording: vi.fn(),
+  completeSession: vi.fn(),
+}));
 vi.mock("../../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
-  fetchLoreEntries: vi.fn(),
+  fetchLoreEntry: vi.fn(),
 }));
 vi.mock("../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn() }));
+vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
+vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
 
 /** The first draw of the board, which a loaded runner can take a while over. */
 const FIRST = { timeout: 10_000 };
@@ -74,9 +85,11 @@ beforeEach(() => {
   shelfApi.fetchSessionReveals.mockResolvedValue([]);
   shelfApi.fetchShelfColdOpen.mockResolvedValue({ previously_on: null, open_loops: [], carried_count: 0 });
   sessionsApi.fetchSessions.mockResolvedValue([]);
+  sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: null, players: null, mine: null, table: null });
   campaignsApi.fetchCampaign.mockResolvedValue({ id: "camp-1", name: "The Amberwake Accord" });
   campaignsApi.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
   scenesApi.fetchScenes.mockResolvedValue([]);
+  sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
 });
 
 describe("/sessions/:id/table (D111)", () => {
@@ -150,6 +163,94 @@ describe("/sessions/:id/table (D111)", () => {
     const again = await screen.findByRole("button", { name: "Try again" });
     again.click();
     expect(await screen.findByRole("heading", { name: /Shelf/ }, FIRST)).toBeInTheDocument();
+  });
+});
+
+describe("the players' face (TABLE-2)", () => {
+  const PLAYER = { ...SESSION, my_role: "player" };
+  const REVEALS = [
+    { id: "r-1", title: "The coast road", player_text: "Fog to the knee.", revealed_at: "2026-09-26T01:32:00Z" },
+    { id: "r-2", title: "Surveyor’s warrant", player_text: "Signed, sealed.", revealed_at: "2026-09-26T01:46:00Z" },
+  ];
+  const RECAP = {
+    previously_on: {
+      session_id: "s-13",
+      number: 13,
+      title: "The Drowned Halls",
+      summary: "x",
+      closing_paragraphs: ["They came out of the Drowned Halls onto a shore none of them knew."],
+    },
+    open_loops: [],
+    carried_count: 0,
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionsApi.fetchSession.mockResolvedValue(PLAYER);
+  });
+
+  it("lists what has been shown, newest first, with when (TB-102, TB-109)", async () => {
+    shelfApi.fetchSessionReveals.mockResolvedValue(REVEALS);
+    renderAt("/sessions/s-14/table");
+    const cards = await screen.findAllByRole("article");
+    expect(cards[0]).toHaveAccessibleName("Surveyor’s warrant");
+    expect(cards[1]).toHaveAccessibleName("The coast road");
+    expect(cards[1]).toHaveTextContent("Fog to the knee.");
+    expect(screen.getByText("2 shown")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "On the table" })).toBeInTheDocument();
+  });
+
+  it("says the session is being recorded, from the live read", async () => {
+    campaignsApi.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s-14", number: 14, status: "in_progress" },
+      recording: { state: "recording", since: "2026-09-26T00:00:00Z" },
+    });
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByText("Being recorded")).toBeInTheDocument();
+    // The GM's stream is not a player's to open.
+    expect(sessionsApi.fetchRecordingLive).not.toHaveBeenCalled();
+  });
+
+  it("keeps the list when a poll fails, and says how old it is (TB-104)", async () => {
+    shelfApi.fetchSessionReveals.mockResolvedValueOnce(REVEALS);
+    renderAt("/sessions/s-14/table");
+    await screen.findAllByRole("article");
+    shelfApi.fetchSessionReveals.mockRejectedValue(new ApiError("down", 502));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(await screen.findByText("Connection lost — retrying.")).toBeInTheDocument();
+    expect(screen.getByText(/What you see is from a few seconds ago/)).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+  });
+
+  it("says when nothing has loaded yet, and keeps trying (TB-107)", async () => {
+    shelfApi.fetchSessionReveals.mockRejectedValue(new ApiError("down", 502));
+    renderAt("/sessions/s-14/table");
+    expect(
+      await screen.findByText(/Could not reach Quest Board. Nothing has loaded yet — trying again./),
+    ).toBeInTheDocument();
+  });
+
+  it("folds Previously on away and brings it back, remembering (TB-098, TB-099, TB-100)", async () => {
+    shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByText(/onto a shore none of them knew/)).not.toBeInTheDocument();
+    expect(localStorage.getItem("qb.coldopen.collapsed.s-14")).toBe("1");
+    await userEvent.click(screen.getByRole("button", { name: /Previously on — show/ }));
+    expect(screen.getByText(/onto a shore none of them knew/)).toBeInTheDocument();
+  });
+
+  it("says the recap would not load, with Try again and no Hide (TB-101)", async () => {
+    shelfApi.fetchShelfColdOpen.mockRejectedValueOnce(new ApiError("down", 502));
+    shelfApi.fetchShelfColdOpen.mockResolvedValueOnce(RECAP);
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByText(/Last session’s recap would not load/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
   });
 });
 

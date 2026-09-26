@@ -1,0 +1,146 @@
+/**
+ * Find (TB-071 to TB-080, D53): the combobox over tonight's shelf, the wiki
+ * and the rules.
+ */
+
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Find } from "./Find.jsx";
+import { searchCampaign } from "../../api/search.js";
+
+vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn() }));
+
+const cards = [
+  { id: "c1", snapshot: { kind: "generation", tool_id: "instant_npc", title: "Ravenshade", output: {} } },
+  { id: "c2", snapshot: { kind: "lore", entry_type: "settlement", title: "Whispering Lantern", summary: "A supply store." } },
+];
+
+function renderFind(props = {}) {
+  const onPickCard = vi.fn();
+  const onOpenEntry = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <Find
+      cards={cards}
+      numbers={new Map([["c1", 1]])}
+      campaignId="camp1"
+      onPickCard={onPickCard}
+      onOpenEntry={onOpenEntry}
+      onClose={onClose}
+      {...props}
+    />,
+  );
+  return { onPickCard, onOpenEntry, onClose };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  searchCampaign.mockResolvedValue({ items: [] });
+});
+
+describe("Find", () => {
+  it("is a combobox over a listbox", async () => {
+    renderFind();
+    const box = screen.getByRole("combobox", { name: "Find" });
+    expect(box).toHaveAttribute("aria-controls");
+    expect(screen.getByRole("listbox", { name: "Find results" })).toBeInTheDocument();
+  });
+
+  it("lists tonight's shelf cards, numbered, when the query is empty", () => {
+    renderFind();
+    expect(screen.getByText("Ravenshade")).toBeInTheDocument();
+    expect(screen.getByText("Whispering Lantern")).toBeInTheDocument();
+    expect(screen.getByText("On the shelf")).toBeInTheDocument();
+  });
+
+  it("filters shelf cards by the query, locally and at once", async () => {
+    renderFind();
+    await userEvent.type(screen.getByRole("combobox"), "raven");
+    // The query is marked inside the title (`marked()`), so the row's own
+    // text is split across a <mark> — matched by its accessible name, not by
+    // plain text.
+    expect(screen.getByRole("option", { name: /Ravenshade/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Whispering Lantern/ })).not.toBeInTheDocument();
+    // One letter is a local match; nothing is asked of the server for it.
+    expect(searchCampaign).not.toHaveBeenCalled();
+  });
+
+  it("stages a shelf hit and closes when it is clicked", async () => {
+    const { onPickCard, onClose } = renderFind();
+    await userEvent.click(screen.getByText("Ravenshade"));
+    expect(onPickCard).toHaveBeenCalledWith("c1");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("stages the top match on Enter", async () => {
+    const { onPickCard } = renderFind();
+    await userEvent.type(screen.getByRole("combobox"), "whisper{Enter}");
+    expect(onPickCard).toHaveBeenCalledWith("c2");
+  });
+
+  it("closes on Escape without picking anything", async () => {
+    const { onPickCard, onOpenEntry, onClose } = renderFind();
+    await userEvent.type(screen.getByRole("combobox"), "{Escape}");
+    expect(onClose).toHaveBeenCalled();
+    expect(onPickCard).not.toHaveBeenCalled();
+    expect(onOpenEntry).not.toHaveBeenCalled();
+  });
+
+  it("searches the wiki and the rules once two letters are typed (TB-074)", async () => {
+    searchCampaign.mockResolvedValue({
+      items: [
+        { id: "w1", kind: "wiki", title: "Blackfen adder", line: "Creature · A small amphibious snake." },
+        { id: "r1", kind: "rule", title: "Marsh viper", line: "Creature 2 · Pathfinder Bestiary" },
+      ],
+    });
+    renderFind();
+    await userEvent.type(screen.getByRole("combobox"), "adder");
+    await waitFor(() =>
+      expect(searchCampaign).toHaveBeenCalledWith("camp1", "adder", {
+        kinds: ["wiki", "rule"],
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(await screen.findByText("In the wiki")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Blackfen adder/ })).toBeInTheDocument();
+    expect(screen.getByText("In the rules")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Marsh viper/ })).toBeInTheDocument();
+  });
+
+  it("opens the preview for a wiki hit, rather than staging it, and closes", async () => {
+    searchCampaign.mockResolvedValue({
+      items: [{ id: "w1", kind: "wiki", title: "Blackfen adder", line: "Creature" }],
+    });
+    const { onPickCard, onOpenEntry, onClose } = renderFind();
+    await userEvent.type(screen.getByRole("combobox"), "adder");
+    await userEvent.click(await screen.findByRole("option", { name: /Blackfen adder/ }));
+    expect(onOpenEntry).toHaveBeenCalledWith({ kind: "wiki", id: "w1", title: "Blackfen adder" });
+    expect(onPickCard).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("opens the preview for a rules hit the same way", async () => {
+    searchCampaign.mockResolvedValue({
+      items: [{ id: "r1", kind: "rule", title: "Marsh viper", line: "Creature 2" }],
+    });
+    const { onOpenEntry } = renderFind();
+    await userEvent.type(screen.getByRole("combobox"), "viper");
+    await userEvent.click(await screen.findByRole("option", { name: /Marsh viper/ }));
+    expect(onOpenEntry).toHaveBeenCalledWith({ kind: "rule", id: "r1", title: "Marsh viper" });
+  });
+
+  it("says plainly when nothing matches anywhere", async () => {
+    searchCampaign.mockResolvedValue({ items: [] });
+    renderFind({ cards: [] });
+    await userEvent.type(screen.getByRole("combobox"), "harbourmaster");
+    expect(await screen.findByText(/No matches for “harbourmaster”/)).toBeInTheDocument();
+  });
+
+  it("moves the active option with the arrows", async () => {
+    renderFind();
+    const box = screen.getByRole("combobox");
+    await userEvent.type(box, "{ArrowDown}");
+    const options = screen.getAllByRole("option");
+    expect(box).toHaveAttribute("aria-activedescendant", options[1].id);
+  });
+});

@@ -53,13 +53,6 @@
 .tm__body:focus {
   outline: none;
 }
-/* The players' face, until PR 6 redraws it, keeps today's page as it was. */
-.tm .tm__body--legacy {
-  padding: 0;
-}
-.tm .tm__body--legacy > div {
-  min-height: 100%;
-}
 .tm .modal--wide {
   max-width: min(40rem, calc(100vw - 2 * var(--sp-4)));
 }
@@ -69,8 +62,9 @@
   gap: var(--sp-5);
   align-items: start;
 }
-/* The aside only when there is something in it: the shown strip is the one
-   thing this PR puts there, and it is hidden when nothing is shown. */
+/* The aside: a Find preview, the shown strip and the quick note, stacked in
+   that order (TABLE-1). The quick note is always there, so on a desktop the
+   aside always is; the other two are hidden when they have nothing to say. */
 .tm__grid--aside {
   grid-template-columns: minmax(0, 1fr) 23.75rem;
 }
@@ -96,12 +90,27 @@
   line-height: 1.25;
   min-width: 0;
   margin: 0;
+}
+.tm__meta h1 {
+  margin: 0;
   font: 600 var(--step-1) / 1.2 var(--serif);
   white-space: nowrap;
 }
 .tm__meta span {
   font: 400 var(--step--1) / 1.3 var(--sans);
   color: var(--table-soft);
+  white-space: nowrap;
+}
+/* Stop is a stop: the live colour on its edge and its word (TB-008). */
+.tm .btn--stop {
+  border-color: var(--live);
+  color: var(--live);
+}
+.tm .btnw .btn__why {
+  color: var(--table-soft);
+}
+.tm__recproblem {
+  margin-bottom: var(--sp-4);
 }
 
 /* The recording dot: grey when idle, red and pulsing while it records — and
@@ -114,7 +123,8 @@
   color: var(--live);
   white-space: nowrap;
 }
-.tm .rec--idle {
+.tm .rec--idle,
+.tm .rec--unknown {
   color: var(--table-soft);
   font-weight: 500;
   font-size: var(--step--1);
@@ -308,6 +318,18 @@
   align-items: center;
   margin: var(--sp-3) 0;
 }
+/* Not `display: contents`, which can drop the tablist's role on the way to
+   the accessibility tree. */
+.tm .sb__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.tm .sb .grow {
+  flex: 1 1 0;
+}
 .tm .sb__chip {
   display: inline-flex;
   align-items: center;
@@ -341,12 +363,109 @@
 /* Positions and sizes are stored in CSS pixels (D37) and drawn in rems — a
    stored pixel is 1/16 rem — so the whole board scales with D110's fluid
    type and a board prepped at 1440 reads the same at 2560, with nothing
-   moved (D118). The board scrolls sideways within itself when a card sits
-   past its right edge, rather than the page. */
-.tm .fb__scroll {
-  overflow-x: auto;
-  overflow-y: hidden;
+   moved (D118).
+
+   The canvas (D37): the board scrolls within itself, both ways, so the bar,
+   the stage and the aside stay put. On a desktop the page does not scroll at
+   all — the main column is a column, and the board takes what is left of it
+   (never less than 20rem; below that the column scrolls instead). */
+.tm .cv {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.tm .cv__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   border-radius: var(--r-3);
+  scrollbar-color: var(--table-soft) transparent;
+}
+.tm .cv__scroll > .fb {
+  min-height: 100%;
+}
+/* The ring inside the edge, where the scroller cannot cut it off. */
+.tm .cv__scroll > .fb:focus-visible {
+  outline-offset: -3px;
+}
+/* Cards past the visible edge are counted at that edge, never silently gone
+   (IS-326): a word and a count as well as the arrow. */
+.tm .cv__edge {
+  position: absolute;
+  right: var(--sp-2);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  cursor: pointer;
+  font: 600 var(--step--1) / 1 var(--sans);
+  color: var(--table-ink);
+  background: var(--table-raised);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  box-shadow: -18px 0 22px 4px var(--table-bg);
+}
+.tm .cv__edge .qi {
+  transform: scaleX(-1);
+}
+.tm .cv__edge--left {
+  left: var(--sp-2);
+  right: auto;
+  box-shadow: 18px 0 22px 4px var(--table-bg);
+}
+.tm .cv__edge--left .qi {
+  transform: none;
+}
+.tm .cv__edge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Dragged past the edge: the room it grew into (IS-325). */
+.tm .fb__grown {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  border-left: 2px dashed var(--accent);
+  background: rgba(111, 158, 230, 0.06);
+  pointer-events: none;
+}
+/* The whole board (IS-327): scaled to fit, with what the screen showed
+   outlined; a click anywhere goes there. */
+.tm .cv--overview .cv__scroll {
+  overflow: hidden;
+}
+.tm .cv__fit {
+  position: relative;
+  cursor: zoom-in;
+}
+.tm .cv__scaled {
+  transform-origin: 0 0;
+}
+.tm .cv__view {
+  position: absolute;
+  border: 2px solid var(--accent);
+  border-radius: var(--r-3);
+  pointer-events: none;
+}
+/* Whole board, while the overview is showing: pressed, in more than colour. */
+.tm .shelfhead .btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: rgba(111, 158, 230, 0.16);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.tm .cv__foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+  font-size: var(--step--1);
 }
 .tm .fb {
   position: relative;
@@ -749,6 +868,113 @@
   align-self: center;
 }
 
+/* ── Find (D53, TB-071 to TB-080): a combobox over three sections ────────── */
+
+.tm .find__box {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+.tm .find__box .field {
+  flex: 1;
+}
+.tm .find__results {
+  display: grid;
+  gap: 0.1rem;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+.tm .find__group {
+  padding: var(--sp-2) var(--sp-1) 0.2rem;
+}
+.tm .find__none {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-1);
+  color: var(--table-soft);
+  font-size: var(--step--1);
+}
+.tm .find__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-2);
+  cursor: pointer;
+}
+.tm .find__row.is-on {
+  /* `--accent-soft` reads almost as `--table-raised` on the table's own
+     palette (found rendering the render check): the same overlay the scene
+     bar's selected chip uses instead, which holds up against midnight blue. */
+  background: rgba(111, 158, 230, 0.16);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.tm .find__gm {
+  margin-left: var(--sp-2);
+}
+.tm .find__t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--table-ink);
+}
+.tm .find__badge {
+  flex: none;
+  font: 600 var(--step--2) / 1 var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--table-soft);
+}
+.tm .find__meta {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--step--1);
+  color: var(--table-soft);
+}
+.tm .find__foot {
+  margin: var(--sp-2) 0 0;
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--table-rule);
+  font-size: var(--step--2);
+  color: var(--table-soft);
+}
+
+/* ── The preview beside the table (D53, IS-380, IS-177) ───────────────────── */
+
+.tm .peek {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  background: var(--table-raised);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-2);
+}
+/* Focus lands on the panel when it opens (so it scrolls into view); the
+   panel is not a control, so it draws no ring for it. */
+.tm .peek:focus {
+  outline: none;
+}
+.tm .peek__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.tm .peek__title {
+  margin: 0;
+  display: flex;
+  gap: var(--sp-2);
+  align-items: baseline;
+}
+.tm .peek__hint {
+  margin: 0;
+}
+
 /* ── Menus and dialogs, on the table's palette ──────────────────────────── */
 
 .tm .menu__lab {
@@ -790,11 +1016,399 @@
   white-space: nowrap;
 }
 
+/* ── Scenes in this campaign (IS-318; the drawing's `scenesPanel`) ───────── */
+
+.tm .scn__intro {
+  margin: 0;
+}
+.tm .scn {
+  list-style: none;
+  margin: var(--sp-3) 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.tm .scn__row {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  padding: var(--sp-3);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-2);
+  background: var(--table-raised);
+}
+.tm .scn__row {
+  flex-wrap: wrap;
+}
+/* A name wants room; on a narrow screen the buttons go under it. */
+.tm .scn__main {
+  flex: 1 1 16rem;
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.tm .scn__main .field {
+  background: var(--table-bg);
+  color: var(--table-ink);
+  border-color: var(--table-rule);
+}
+.tm .scn__meta,
+.tm .scn__err {
+  font-size: var(--step--1);
+  color: var(--table-soft);
+  display: inline-flex;
+  gap: var(--sp-1);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.tm .scn__err {
+  color: var(--warn);
+}
+.tm .scn__acts {
+  display: inline-flex;
+  gap: var(--sp-1);
+  flex: none;
+}
+.tm .scn__acts .btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.tm .scn__new {
+  justify-self: start;
+}
+.tm .scn__none {
+  margin: var(--sp-3) 0;
+}
+
+/* ── The quick note (IS-381, D54 as amended by D112) ───────────────────── */
+
+.tm .qnote {
+  display: grid;
+  gap: var(--sp-2);
+}
+.tm .qn {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.tm .qn li {
+  display: grid;
+  grid-template-columns: 4.2rem minmax(0, 1fr);
+  gap: var(--sp-2);
+  overflow-wrap: anywhere;
+}
+.tm .qn__t {
+  font-family: var(--mono);
+  color: var(--table-soft);
+  font-variant-numeric: tabular-nums;
+}
+.tm .qn__where,
+.tm .qn__err {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--table-soft);
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+}
+.tm .qn__err {
+  color: var(--warn);
+}
+
+/* ── The players' face (TABLE-2) ────────────────────────────────────────── */
+/* Phone-first, one column at every width (IS-013): on a desktop the column
+   is centred and reads at a phone's comfortable measure, a little wider. */
+
+.tm .tmp__body {
+  padding-top: 0;
+}
+.tm .tmp {
+  display: grid;
+  gap: var(--sp-5);
+  align-content: start;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding-top: var(--sp-5);
+}
+.tm .tmp__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+.tm .tmp__head h2 {
+  margin: 0;
+  font: 600 var(--step-2) / 1.2 var(--serif);
+}
+.tm .tmp__stack {
+  display: grid;
+  gap: var(--sp-3);
+}
+.tm .tmp__none {
+  margin: 0;
+}
+/* A thing shown to the table: large enough to read across it. */
+.tm .pc {
+  background: var(--table-raised);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-4);
+  padding: var(--sp-5);
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.tm .pc__title {
+  margin: 0;
+  font: 600 var(--step-3) / 1.15 var(--serif);
+  color: var(--table-ink);
+  overflow-wrap: anywhere;
+}
+.tm .pc__line {
+  margin: 0;
+  font: var(--step-1) / 1.45 var(--serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The connection dropped: a strip under the bar, the list kept (TB-104). */
+.tm .stale {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+  margin: 0 calc(-1 * var(--sp-5));
+  padding: var(--sp-2) var(--sp-5);
+  background: rgba(217, 167, 90, 0.16);
+  color: var(--table-ink);
+  border-bottom: 1px solid var(--warn);
+  font-size: var(--step--1);
+}
+.tm .stale .qi {
+  flex: none;
+  margin-top: 0.15em;
+}
+.tm .stale--block {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--warn);
+  border-radius: var(--r-2);
+}
+.tm .coldfold {
+  display: inline-flex;
+  gap: var(--sp-1);
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: var(--sp-2) 0;
+  font: inherit;
+  cursor: pointer;
+}
+.tm .coldopen--player {
+  margin-bottom: 0;
+  padding-right: var(--sp-4);
+}
+
+/* ── The GM on a phone (D34, IS-322) ────────────────────────────────────── */
+
+.tm .tmp--gm {
+  padding-top: 0;
+}
+.tm .spot--phone {
+  padding: var(--sp-4);
+}
+.tm .spot--phone .spot__title {
+  font-size: var(--step-2);
+}
+.tm .plist {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  background: var(--table-rule);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.tm .plist__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 3rem;
+  padding: var(--sp-3);
+  background: var(--table-raised);
+  border: 0;
+  color: var(--table-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm .plist__row--on {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.tm .plist__row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tm .plist__n {
+  font: 600 0.8rem / 1 var(--mono);
+  color: var(--table-soft);
+  width: 1.2rem;
+  flex: none;
+}
+.tm .plist__t {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.tm .phone-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  align-items: start;
+}
+.tm .phone-acts > :only-child {
+  grid-column: 1 / -1;
+}
+.tm .phone-acts .btnw {
+  display: grid;
+  gap: var(--sp-1);
+}
+.tm .phone-acts .btn {
+  width: 100%;
+  min-height: 3rem;
+}
+
+/* ── The sweep (TABLE-5) ────────────────────────────────────────────────── */
+
+.tm .modal.sw {
+  position: relative;
+  padding-top: var(--sp-5);
+}
+.tm .modal.sw > h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-right: 6rem;
+}
+.tm .sw__done-btn {
+  position: absolute;
+  top: var(--sp-4);
+  right: var(--sp-4);
+}
+.tm .sw__lead {
+  margin: var(--sp-2) 0 var(--sp-4);
+}
+.tm .sw__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  background: var(--table-rule);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.tm .sw__row {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: var(--sp-3);
+  background: var(--table-bg);
+}
+.tm .sw__main {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 10rem;
+}
+.tm .sw__main .faint {
+  font-size: var(--step--1);
+}
+.tm .sw__acts {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+.tm .sw__done {
+  display: inline-flex;
+  gap: var(--sp-2);
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: var(--step--1);
+}
+.tm .sw__err {
+  max-width: 28rem;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.tm .sw__err > span {
+  min-width: 0;
+}
+.tm .sw__err .qi {
+  flex: none;
+  margin-top: 0.15em;
+}
+
+/* ── The page's shape on a desktop (D37) ───────────────────────────────── */
+/* The body does not scroll: the main column and the aside each fill the
+   height under the bar, and the board takes what is left of the column. */
+@container app (min-width: 1101px) {
+  .tm .tm__grid--aside {
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .tm .tm__main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .tm .tm__main > .tm__board {
+    flex: 1 1 auto;
+    min-height: 20rem;
+    display: flex;
+    flex-direction: column;
+  }
+  .tm .tm__aside {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+/* Narrower, the aside goes under the board and the page scrolls; the board
+   still scrolls within itself, and stops short of the screen's height. */
+@container app (max-width: 1100px) {
+  .tm .cv__scroll {
+    max-height: 75dvh;
+  }
+}
+
 /* ── A phone (D34) ──────────────────────────────────────────────────────── */
-/* The GM's phone face is PR 6's. Until then a phone gets the drawn bar —
-   the recording with its word, the session and Leave — and the rest in one
-   column. */
+/* The bar is the recording with its word, the session and Leave; Start and
+   Stop are at the foot of the phone face. The sweep's rows stack, and its
+   buttons wrap as whole buttons rather than a label breaking in two. */
 @container app (max-width: 640px) {
+  .tm .stale {
+    margin: 0 calc(-1 * var(--sp-4));
+    padding: var(--sp-2) var(--sp-4);
+  }
+  .tm .sw__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tm .sw__acts .btn {
+    flex: 1 1 auto;
+    white-space: nowrap;
+  }
   .tm__bar {
     padding: var(--sp-3) var(--sp-4);
     gap: var(--sp-3);
@@ -802,7 +1416,8 @@
   .tm__acts > :not(.tm__leave) {
     display: none;
   }
-  .tm__leave .tm__word {
+  /* The players' bar has room for the word, as drawn; the GM's has the clock. */
+  .tm__bar:not(.tm__bar--players) .tm__leave .tm__word {
     position: absolute;
     width: 1px;
     height: 1px;

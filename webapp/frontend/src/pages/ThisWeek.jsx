@@ -294,8 +294,10 @@ function TableCard({ session, live, recording, isGm, routed }) {
         <Icon name="table" /> The table
       </span>
       <p>
-        Opens by itself when recording starts.{" "}
-        {isGm ? "Open it early to lay out the shelf." : "Open it early to check your notes."}
+        {/* D121: what is true. Nothing opens it by itself, and the players'
+            face has what the GM shows, not notes. */}
+        It is here while the session is being played.{" "}
+        {isGm ? "Open it early to lay out the shelf." : "Open it to see what the GM shows."}
       </p>
       <Button block {...routed(`/sessions/${session.id}/table`)}>
         <Icon name="table" />

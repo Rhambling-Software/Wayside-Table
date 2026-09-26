@@ -24,3 +24,20 @@ export const createScene = (campaignId, { name, sort } = {}) =>
     method: "POST",
     body: JSON.stringify(sort == null ? { name } : { name, sort }),
   });
+
+// Rename or reorder: `{ name?, sort? }`. A taken name is the same 409 as
+// making one; a deleted scene is a 404.
+export const updateScene = (campaignId, sceneId, changes) =>
+  request(`${BASE}/${campaignId}/scenes/${sceneId}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+
+// A soft delete (IS-318): its cards read as Unfiled but keep their pointer, so
+// `restoreScene` files them back. Idempotent; answers the scene, deleted.
+export const deleteScene = (campaignId, sceneId) =>
+  request(`${BASE}/${campaignId}/scenes/${sceneId}`, { method: "DELETE" });
+
+// D12's undo. A 409 when the name has been taken since.
+export const restoreScene = (campaignId, sceneId) =>
+  request(`${BASE}/${campaignId}/scenes/${sceneId}/restore`, { method: "POST" });

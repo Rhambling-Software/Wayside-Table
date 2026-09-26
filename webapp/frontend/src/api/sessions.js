@@ -145,6 +145,16 @@ export const saveSessionNote = (
     body: JSON.stringify({ content, expected_updated_at: expectedUpdatedAt, source }),
   });
 
+// Table mode's quick note (IS-381, D112): one line added to the end of a note,
+// a GM's to the GMs' note and a player's to their own. The server stamps it
+// "[h:mm:ss] " while this session is recording, and answers
+// `{line, stamped_at_seconds, audience, note}`. A blank line is a 422.
+export const addQuickNote = (sessionId, text) =>
+  request(`/api/sessions/${sessionId}/notes/quick`, {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+
 // ── Attendance ──────────────────────────────────────────────────────────────────
 
 export const fetchAttendance = (sessionId) =>

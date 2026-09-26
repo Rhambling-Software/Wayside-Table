@@ -32,15 +32,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     your logs".
 - **[frontend] Table mode, and the GM's board in it** (lane 5, #731, TABLE-1).
   - **One address for the table (D111).** `/sessions/:id/table` is Table mode for
-    everyone: a GM of the campaign gets the board, anyone else the players' face (today's
-    page until its redraw). The GM's **Players' view ↗** opens `?view=players` in a new
+    everyone: a GM of the campaign gets the board, anyone else the players' face (redrawn
+    below). The GM's **Players' view ↗** opens `?view=players` in a new
     tab, which shows the players' face even to a GM. `/sessions/:id/shelf` redirects there,
     keeping its query, and "Sweep the shelf" opens the sweep with `?sweep=1`. Every "Open
     the table" and "Back to the table" built in lanes 1–4 now lands a GM on the board
     rather than on the players' read-only list.
   - **Table mode replaces the Book.** No Contents, footer or live bar; its own bar says
     whether the bot is recording (in a word beside the dot), names the session, and has
-    Find (Ctrl K), Players' view, the recording panel, End of session…, the keys (?) and
+    Find (Ctrl K), Players' view, Start or Stop recording, End of session…, the keys (?) and
     Leave. It keeps the skip link, and coming here from another page puts focus on the
     bar's heading (#780) — as does coming back out.
   - **The board, as drawn.** Previously on; the stage with ‹ › ×, Show the table and Next
@@ -69,6 +69,82 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - **The board scales with the type (D118).** Card positions and sizes are stored in
     pixels as before and drawn in rems, so a board prepped at 1440 reads the same at 2560
     with nothing moved.
+- **[frontend] Scenes, the canvas and the quick note in Table mode** (lane 5 PR 4b, #731,
+  TABLE-1).
+  - **Scenes in this campaign (IS-318, IS-319).** "Scenes…" at the end of the scene bar
+    (there before the first scene exists) makes a scene empty in prep, renames one in
+    place (saved on Enter or on leaving the field; a taken name says so in the server's
+    words), puts them in the bar's order with ↑ and ↓, and deletes one **at once, with
+    Undo** (D12): its cards keep their places and read as Unfiled — "Sallow Reach ferry is
+    deleted. Its two cards are in Unfiled." — and the undo files them back. Each scene
+    says how many of tonight's cards it holds, or "Empty". No Foundry pairing (D113).
+  - **The board is a canvas (D37, IS-325 to IS-327).** It scrolls within itself, both
+    ways; on a desktop the page no longer scrolls, so the bar, the stage and the aside stay
+    put. Cards past either side are counted at that edge ("2 cards", read as "2 cards
+    further right"), and pressing the count scrolls that way. Dragging a card to the edge
+    scrolls on under it and grows the board to hold it, the new room marked while the card
+    is in hand; Move from the keyboard (D117) scrolls after the card too. **Whole board**
+    shows the board scaled to fit with what the screen showed outlined: a click goes
+    there at 1:1, and Back to 1:1 (or Escape) returns to where you were. The board still
+    scales with the type (D118).
+  - **The quick note (IS-381, D54 as amended by D112).** Beside the table: a line kept with
+    Enter goes to the end of the session's GMs' notes — "Kept in the GMs' notes for
+    Session 14." — stamped by the server with the time into the recording while it
+    records, and with nothing otherwise, which the box says before you type. The log is
+    the end of that note, stamps in their own column, and refreshes with the shelf. Not
+    on a phone (D122).
+  - The notes history has a word for each version's source, `quick_note` included
+    ("Quick notes at the table"), in `vocabulary.js`.
+- **[frontend] Find, with a preview beside the table (D53, IS-380, lane 5, #731).** Ctrl K
+  from anywhere in Table mode, and the bar's and the shelf head's Find, open one combobox
+  over three sections: tonight's shelf, matched locally and at once; then the wiki and the
+  rules, from `GET /campaigns/{id}/search-all?kinds=wiki,rule` once two letters are typed.
+  Arrows move, Enter opens the highlighted row, Escape closes. A shelf hit goes straight to
+  the stage; a wiki or a rules hit opens its whole face beside the table instead — the
+  article, or the rules card — with **Spotlight**, **Show the table** and **Add to the
+  shelf**. All three add-then-act: the first one used turns the source into a card, filed
+  into the scene being shown (D130), and the panel says "On the shelf" from then on; a
+  rule newly added says its players will see only what you write for it (IS-177). Replaces
+  the `ShelfPalette` stub, and 4a's "Add a card → Find something…" opens it. The preview
+  sits at the top of the aside, above what is shown and the quick note; a card added from
+  it and a note written both file by one rule (`sceneToAddInto`). A rules card says its
+  level with its kind wherever it has one — "Creature 2", as drawn, not "Creature" — on
+  the board, the stage, Find, the preview, the sweep and the phone.
+- **[webapp] The frozen `shelf_cards.scene` text column is dropped** (#689, #731,
+  migration `e5f7a9b1c3d4`). Nothing has read it since scenes became rows; the page that
+  wrote it is gone. A downgrade puts it back holding each card's live scene's name.
+- **[frontend] Table mode's other faces, the sweep and the recording** (lane 5, #731,
+  TABLE-2, TABLE-4, TABLE-5).
+  - **The players' face, as drawn (TABLE-2, D121).** What the GM has shown, newest first,
+    each with when; Previously on, which folds away and comes back (remembered on the
+    device, apart from the GM's ×); whether the session is being recorded; and, when the
+    connection drops, the list kept with how old it is. One column at every width.
+    Nothing it did not draw: no notes, no look-up. It replaces the old players' page.
+  - **The GM on a phone (D34, IS-322).** The stage with ‹ and ›, tonight's cards to tap
+    onto it, Start or Stop, and End of session…. No board, Find, notes or scenes.
+  - **Start and Stop in Table mode's bar (TB-008, IS-323, D35),** read from the
+    recording's own stream, with the clock and "4 of 5 here" (D120, never "0 of 5" for
+    want of data). Start is there only on a confirmed session or one being played (D10);
+    it waits for the campaign's start window, saying "Recording opens at 6:30 PM" (D123),
+    and while the bot is recording another session, saying which. Starting makes the
+    session in progress, and the table reads it again (D116). The bar's "Recording…"
+    link to the session page is gone.
+  - **The sweep, redrawn (TB-057 to TB-063).** What to keep from tonight: Keep in the
+    wiki ("Writing the draft…", then "Draft made — review it"), Next time ("Carried to
+    Session 15"), or Let it go, with Undo. A refusal stays on its row with Open it and
+    Next time; any other failure is said once at the top with Try again. On a phone the
+    rows stack.
+  - **The recording panel on the session page, redrawn (TABLE-4).** A dot and a word for
+    the state — "Status unknown" until the recorder answers — the clock, who is speaking
+    and for how long, who is in the channel and silent, a track falling behind, the other
+    session the bot is busy with, named ("The bot is recording Session 9 for Tomás's
+    campaign"), and "End the session when I stop", now on by default. Start waits for
+    the start window as the bar's does; a refusal shows the server's sentence.
+  - **How early recording can start (IS-440, D123)** is a field in Settings → Recording,
+    retention & AI: minutes before a session's start, 30 by default, 0 to 1440.
+  - This week no longer promises what is not true (D121): the table "is here while the
+    session is being played", and a player is told to "open it to see what the GM
+    shows". A session being played says when it actually began (D116).
 - **[webapp] Promote's 422 says which entry is in the way** (`{detail, entry_id}`), and
   the sweep's row offers to open it. The shelf's notes harvested into the wiki name their
   session "Session 14" (D86).
@@ -136,8 +212,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Upgrading:** each campaign's existing scene names become scenes, and names that
   differ only in case or spacing ("The docks", "the  Docks") are **merged into one**
   (D114) — lossless, since cards keep their session and position; rename one if you meant
-  two. The old `shelf_cards.scene` text column stays, frozen, until the new Table mode
-  replaces the shelf page. A downgrade writes each card's filing back as a name.
+  two. The old `shelf_cards.scene` text column stayed, frozen, until Table mode replaced
+  the shelf page, and is now dropped (`e5f7a9b1c3d4`, above). A downgrade writes each
+  card's filing back as a name.
 - **[frontend] The wide-screen layout the owner chose (D110, supersedes D90).** On a
   big monitor the product scales up and gains columns rather than leaving 40% of the
   window blank. The root type is fluid — 16px up to a 1440px window, growing to 20px at

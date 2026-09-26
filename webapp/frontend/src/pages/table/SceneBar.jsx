@@ -8,14 +8,15 @@
  * one filters the board and never moves a card (IS-320).
  *
  * The counts are tonight's cards, counted from the shelf on screen, so filing
- * a card moves its count at once. There is no bar until the campaign has a
- * scene: a card's menu is where the first one is made.
+ * a card moves its count at once. **Scenes…** at the end opens the campaign's
+ * scenes — make, rename, reorder, delete with Undo (IS-318) — and is there
+ * even before the first scene exists, since that is where one is made in
+ * prep; the chips come with the first scene.
  *
- * "Scenes…" (rename, delete with undo, IS-318) is the next PR's, with the
- * canvas; it is not drawn until it works (D36).
+ * No map mark: a scene pairs with a Foundry map only from v5.0.0 (D113).
  */
 
-import { cx } from "../../ui/index.js";
+import { Button, Icon, cx } from "../../ui/index.js";
 
 export const EVERYTHING = null;
 export const UNFILED = "unfiled";
@@ -27,10 +28,25 @@ export function matchesScene(card, active, liveIds) {
   return filed === active;
 }
 
-export function SceneBar({ scenes, cards, active, onPick }) {
-  if (!scenes.length) return null;
+/**
+ * Where a card added now is filed (D130): into the scene being shown, or into
+ * none when that is Everything or Unfiled. The one rule for every way a card
+ * is added at the table — a note written, and Find's "Add to the shelf".
+ */
+export function sceneToAddInto(active) {
+  return active !== EVERYTHING && active !== UNFILED ? active : null;
+}
+
+/** Tonight's cards in each live scene, by id. */
+export function sceneCounts(scenes, cards) {
+  const counts = new Map(scenes.map((s) => [s.id, 0]));
+  for (const c of cards) if (counts.has(c.scene_id)) counts.set(c.scene_id, counts.get(c.scene_id) + 1);
+  return counts;
+}
+
+export function SceneBar({ scenes, cards, active, onPick, onManage }) {
   const liveIds = new Set(scenes.map((s) => s.id));
-  const count = (id) => cards.filter((c) => c.scene_id === id).length;
+  const counts = sceneCounts(scenes, cards);
   const unfiled = cards.filter((c) => !c.scene_id || !liveIds.has(c.scene_id)).length;
 
   const chip = (key, label, n, empty = false) => (
@@ -47,13 +63,21 @@ export function SceneBar({ scenes, cards, active, onPick }) {
   );
 
   return (
-    <div className="sb" role="tablist" aria-label="Scenes">
-      {chip(EVERYTHING, "Everything", cards.length)}
-      {scenes.map((s) => {
-        const n = count(s.id);
-        return chip(s.id, s.name, n, n === 0);
-      })}
-      {unfiled > 0 && chip(UNFILED, "Unfiled", unfiled)}
+    <div className="sb">
+      {scenes.length > 0 && (
+        <div className="sb__chips" role="tablist" aria-label="Scenes">
+          {chip(EVERYTHING, "Everything", cards.length)}
+          {scenes.map((s) => {
+            const n = counts.get(s.id);
+            return chip(s.id, s.name, n, n === 0);
+          })}
+          {unfiled > 0 && chip(UNFILED, "Unfiled", unfiled)}
+        </div>
+      )}
+      <span className="grow" />
+      <Button size="sm" variant="ghost" onClick={onManage}>
+        <Icon name="settings" /> Scenes…
+      </Button>
     </div>
   );
 }

@@ -9,6 +9,9 @@
  * the same document as "email everyone a recap", so it is drawn inside its own
  * panel, with its own foot, so the eye can skip it whole.
  *
+ * Before all three, since lane 5 (D123, IS-440): **how early recording can
+ * start** — the one setting about the evening itself rather than after it.
+ *
  * ## The retention cap (D24, `IS-311`, `IS-312`, `CA-073`)
  *
  * Instance retention is **two** numbers: a default every campaign starts from,
@@ -1139,6 +1142,7 @@ function seed(campaign) {
     language: campaign.transcription_language ?? "",
     quotes: campaign.highlights_max_quotes == null ? "" : String(campaign.highlights_max_quotes),
     quoteInDiscord: Boolean(campaign.highlights_in_discord),
+    startWindow: String(campaign.recording_start_window_minutes ?? START_WINDOW_DEFAULT),
     audioMode: campaign.audio_retention_mode ?? "",
     audioDays: campaign.audio_retention_days == null ? "" : String(campaign.audio_retention_days),
     transcriptMode: campaign.transcript_retention_mode ?? "",
@@ -1201,6 +1205,46 @@ function useRetentionPreview(campaignId, proposal, asking) {
 const refusalOf = (answer) =>
   answer?.error?.status === 400 ? plainError(answer.error, null) : null;
 
+/** D123: how early recording may start, in minutes before the confirmed start. */
+const START_WINDOW_DEFAULT = 30;
+const START_WINDOW_MAX = 1440;
+
+/** What is wrong with a typed start window, or null. The server holds the same range. */
+export function startWindowError(value) {
+  const v = String(value).trim();
+  if (!/^\d+$/.test(v) || Number(v) > START_WINDOW_MAX) {
+    return `A whole number of minutes, from 0 to ${START_WINDOW_MAX}.`;
+  }
+  return null;
+}
+
+/**
+ * "Starting a recording" (IS-440, D123): the one setting about the evening
+ * itself rather than what comes after it, so it comes first. A session being
+ * played can always record; this is only how early a confirmed one may.
+ */
+function StartWindow({ form, set, error }) {
+  return (
+    <Section first title={<><Icon name="record" /> Starting a recording</>}>
+      <div className="qb-set__rows">
+        <Field
+          className="qb-set__short"
+          label="How early recording can start"
+          type="number"
+          min="0"
+          max={String(START_WINDOW_MAX)}
+          step="1"
+          inputMode="numeric"
+          value={form.startWindow}
+          onChange={(e) => set({ startWindow: e.target.value })}
+          error={error}
+          hint="Minutes before a session’s start time, here and from Discord. Up to 1440, a whole day; 0 means not before the start. A session being played can always record."
+        />
+      </div>
+    </Section>
+  );
+}
+
 const ATTENDANCE = [
   { value: "propose", label: "Suggest it to me" },
   { value: "auto_apply", label: "Fill it in" },
@@ -1235,7 +1279,7 @@ export function languageList(answer) {
 function AfterSession({ form, set, languages }) {
   const langs = languages.status === "done" ? languageList(languages.result) : [];
   return (
-    <Section first title={<><Icon name="recap" /> After a session</>}>
+    <Section title={<><Icon name="recap" /> After a session</>}>
       {/* The form's own column, inside the section: `.form`'s gap falls
           between the *sections*, so without this the rows here sit flush
           against one another. */}
@@ -1351,8 +1395,12 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     transcription_language: form.language || null,
     highlights_max_quotes: form.quotes === "" ? 0 : Number(form.quotes),
     highlights_in_discord: form.quoteInDiscord,
+    recording_start_window_minutes: Number(form.startWindow),
     ...retentionChanges(retentionProposal(start), retentionProposal(form)),
   });
+  const windowError = startWindowError(form.startWindow);
+  // Said once Save has been pressed, not while the field is half-typed.
+  const [showWindowError, setShowWindowError] = useState(false);
 
   const save = useAsync(async () => {
     const updated = await updateCampaign(campaignId, body());
@@ -1374,6 +1422,11 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
    */
   const submit = useAsync(async () => {
     setNothingWent(null);
+    if (windowError) {
+      setShowWindowError(true);
+      return;
+    }
+    setShowWindowError(false);
     if (!audioChanged && !transcriptChanged) {
       await save.run();
       return;
@@ -1445,6 +1498,10 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   return (
     <>
       <Form onSubmit={() => submit.run()}>
+        <SectionBoundary name="Starting a recording">
+          <StartWindow form={form} set={set} error={showWindowError ? windowError : null} />
+        </SectionBoundary>
+
         <SectionBoundary name="After a session">
           <AfterSession form={form} set={set} languages={languages} />
         </SectionBoundary>

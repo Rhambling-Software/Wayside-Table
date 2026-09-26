@@ -1,0 +1,161 @@
+/**
+ * The GM's table on a phone (D34, IS-322, TB-070; the drawing's
+ * `tableGMPhone`).
+ *
+ * Not a squashed board: the four things a GM does mid-session without a desk
+ * — move the spotlight, show the table, keep the recording going, and wind up
+ * at the end. The stage first and largest, with ‹ and › for what the arrow
+ * keys do on a desktop; then tonight's cards, where a tap does what a number
+ * key does (IS-009); then Stop (or Start) and End of session….
+ *
+ * No board, no Find, no quick note, no scenes (D34, D122) — and no pointer to
+ * the desktop either (D20): the phone is for when the laptop has died.
+ */
+
+import { Banner, Busy, Button, Icon, cx } from "../../ui/index.js";
+import { CardFace } from "./CardFace.jsx";
+import { displayTitle, kindOf, pronounsOf } from "./cardKinds.js";
+
+export function GmPhone({
+  name,
+  cards,
+  shelf,
+  onRetry,
+  spotlightId,
+  onSpotlight,
+  statLabel,
+  onReveal,
+  record,
+  onSweep,
+}) {
+  const at = cards.findIndex((c) => c.id === spotlightId);
+  const card = at >= 0 ? cards[at] : null;
+  const step = (dir) => {
+    if (!cards.length) return;
+    const next = ((at < 0 ? 0 : at) + dir + cards.length) % cards.length;
+    onSpotlight(cards[next].id);
+  };
+
+  let body;
+  if (shelf === "loading" && !cards.length) {
+    body = <Busy>Loading the shelf…</Busy>;
+  } else if (shelf === "failed" && !cards.length) {
+    body = (
+      <Banner
+        kind="warn"
+        title="The shelf would not load"
+        actions={
+          <Button size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        }
+      >
+        Nothing on it has been lost.
+      </Banner>
+    );
+  } else if (!cards.length) {
+    body = (
+      <p className="faint tmp__none">
+        <b>Nothing on the shelf for {name}.</b>
+      </p>
+    );
+  } else {
+    body = (
+      <>
+        <section className="spot spot--phone" aria-label="The stage">
+          <div className="spot__top">
+            <span className="label">
+              <Icon name="spotlight" /> Spotlight
+              {card && (
+                <span className="faint">
+                  {" "}
+                  · {at + 1} of {cards.length}
+                </span>
+              )}
+            </span>
+            <span className="grow" />
+            {card && (
+              <Button size="sm" variant="ghost" aria-label="Clear the stage" onClick={() => onSpotlight(null)}>
+                <Icon name="close" />
+              </Button>
+            )}
+          </div>
+          {card ? (
+            <>
+              <h2 className="spot__title">
+                {displayTitle(card)}
+                {pronounsOf(card) && (
+                  <>
+                    {" "}
+                    <span className="tc__pron">{pronounsOf(card)}</span>
+                  </>
+                )}
+              </h2>
+              <div className="spot__body tc__body">
+                <CardFace card={card} statLabel={statLabel} />
+              </div>
+              <div className="row-wrap spot__actions">
+                <Button variant="primary" onClick={() => onReveal(card)}>
+                  <Icon name="reveal" /> Show the table
+                </Button>
+                {cards.length > 1 && (
+                  <>
+                    <Button aria-label="Previous card" onClick={() => step(-1)}>
+                      ‹
+                    </Button>
+                    <Button aria-label="Next card" onClick={() => step(1)}>
+                      ›
+                    </Button>
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="faint" style={{ margin: 0 }}>
+              Nothing on stage. Tap a card to put it there.
+            </p>
+          )}
+        </section>
+
+        <section aria-labelledby="phone-cards">
+          <span className="label" id="phone-cards">
+            Tonight’s cards · tap one to put it on stage
+          </span>
+          <ul className="plist">
+            {cards.map((c, i) => {
+              const on = c.id === spotlightId;
+              return (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    className={cx("plist__row", on && "plist__row--on")}
+                    aria-pressed={on}
+                    onClick={() => onSpotlight(c.id)}
+                  >
+                    <span className="plist__n" aria-hidden="true">
+                      {i + 1}
+                    </span>
+                    <span className="plist__t">{displayTitle(c)}</span>
+                    <span className={c.revealed ? "tag tag--on" : "tag"}>{c.revealed ? "Shown" : kindOf(c)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <div className="tmp tmp--gm">
+      {body}
+      <div className="phone-acts">
+        {record}
+        <Button onClick={onSweep}>
+          <Icon name="prep" /> End of session…
+        </Button>
+      </div>
+    </div>
+  );
+}

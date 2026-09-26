@@ -270,6 +270,24 @@ export const PREVIOUSLY_ON = "Previously on";
 export const RECORDING = "Recording";
 /** Why a cancelled session was called off (D101). */
 export const WHY = "Why";
+/**
+ * What made a version of a shared session note (D97), for the notes history:
+ * the keys are the API's `source` (`app.models.session_note`). `quick_note` is
+ * Table mode's quick note (IS-381, D112), where a GM's run of stamped lines
+ * shares one version rather than writing one per line.
+ */
+export const NOTE_VERSION_WORDS = {
+  edit: "An edit",
+  put_back: "Put back",
+  legacy: "From before versions were kept",
+  migrated: "Brought together from the old notes",
+  moved: "Moved from a cancelled session",
+  quick_note: "Quick notes at the table",
+};
+/** A version's word, or "An edit" for a source this page does not know yet. */
+export const noteVersionWord = (source) => NOTE_VERSION_WORDS[source] ?? NOTE_VERSION_WORDS.edit;
+/** Where Table mode's quick note keeps a GM's lines (D112, amending D54). */
+export const quickNoteWhere = (session) => `Kept in the GMs’ notes for ${sessionLabel(session)}.`;
 /** A cancelled session's table note, and where it can go (D9, CA-149). */
 export const THE_NOTES_FROM_IT = "The notes from it";
 // After the session (SESS-3): the Read tab's headings.

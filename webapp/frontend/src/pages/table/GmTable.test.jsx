@@ -9,10 +9,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import TableMode from "./TableMode.jsx";
+import { EVERYTHING, UNFILED, sceneToAddInto } from "./SceneBar.jsx";
 import * as shelfApi from "../../api/shelf.js";
 import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as scenesApi from "../../api/scenes.js";
+import * as searchApi from "../../api/search.js";
 import { ApiError } from "../../api/client.js";
 
 vi.mock("../../api/shelf.js", () => ({
@@ -30,13 +32,30 @@ vi.mock("../../api/shelf.js", () => ({
   revealShelfCard: vi.fn(),
   revokeSessionReveal: vi.fn(),
 }));
-vi.mock("../../api/sessions.js", () => ({ fetchSession: vi.fn(), fetchSessions: vi.fn() }));
+vi.mock("../../api/sessions.js", () => ({
+  fetchSession: vi.fn(),
+  fetchSessions: vi.fn(),
+  fetchSessionNotes: vi.fn(),
+  addQuickNote: vi.fn(),
+  fetchRecordingLive: vi.fn(),
+  startRecording: vi.fn(),
+  stopRecording: vi.fn(),
+  completeSession: vi.fn(),
+}));
 vi.mock("../../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
-  fetchLoreEntries: vi.fn(),
+  fetchLoreEntry: vi.fn(),
 }));
-vi.mock("../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn() }));
+vi.mock("../../api/scenes.js", () => ({
+  fetchScenes: vi.fn(),
+  createScene: vi.fn(),
+  updateScene: vi.fn(),
+  deleteScene: vi.fn(),
+  restoreScene: vi.fn(),
+}));
+vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
+vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
 
 const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress", my_role: "gm" };
 
@@ -129,9 +148,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionsApi.fetchSession.mockResolvedValue(SESSION);
   sessionsApi.fetchSessions.mockResolvedValue([{ id: "s-13", number: 13, title: "The Drowned Halls" }]);
+  sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: null, players: null, mine: null, table: null });
   shelfApi.fetchShelfColdOpen.mockResolvedValue({ previously_on: null, open_loops: [], carried_count: 0 });
   campaignsApi.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
-  campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+  searchApi.searchCampaign.mockResolvedValue({ items: [] });
+  sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
 });
 
 /* ── The cards ─────────────────────────────────────────────────────────── */
@@ -153,6 +174,19 @@ describe("the board's cards", () => {
     const adder = cardNamed("Blackfen adder");
     expect(within(adder).getByText("From the wiki")).toBeInTheDocument();
     expect(within(adder).getByText("AC 19 · HP 45")).toBeInTheDocument();
+  });
+
+  it("says a rules card's level with its kind, on the board and the stage, as drawn", async () => {
+    const viper = card("c-viper", {
+      card_kind: "rule",
+      snapshot: { kind: "rule", title: "Marsh viper", entry_kind: "creature", level: 2, summary: "Poisonous." },
+    });
+    renderBoard({ cards: [ODILE, viper] });
+    await loaded();
+    expect(within(cardNamed("Marsh viper")).getByText("Creature 2 · Hidden")).toBeInTheDocument();
+    await userEvent.click(within(cardNamed("Marsh viper")).getByRole("button", { name: /^Spotlight/ }));
+    const stage = screen.getByRole("region", { name: "The stage" });
+    expect(await within(stage).findByText(/Creature 2 · Hidden from players/)).toBeInTheDocument();
   });
 
   it("keeps an NPC's secret for Show more (TB-095), with tonight's notes", async () => {
@@ -402,7 +436,7 @@ describe("the keys", () => {
     renderBoard();
     await loaded();
     await userEvent.keyboard("{Control>}k{/Control}");
-    expect(await screen.findByRole("textbox", { name: "Search shelf and wiki" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Find" })).toBeInTheDocument();
   });
 
   it("are written down behind the ?", async () => {
@@ -450,16 +484,258 @@ describe("the scene bar", () => {
     expect(screen.getByRole("button", { name: /Add a card to it/ })).toBeInTheDocument();
   });
 
-  it("is not there until the campaign has a scene", async () => {
+  it("has no chips until the campaign has a scene, but Scenes… is there to make one", async () => {
     renderBoard({ scenes: [] });
     await loaded();
     expect(screen.queryByRole("tablist", { name: "Scenes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Scenes…" })).toBeInTheDocument();
+  });
+});
+
+/* ── Scenes in this campaign (IS-318, IS-319) ─────────────────────────── */
+
+describe("the scenes panel", () => {
+  const openPanel = async (opts) => {
+    renderBoard(opts);
+    await loaded();
+    await userEvent.click(screen.getByRole("button", { name: "Scenes…" }));
+    return screen.getByRole("dialog", { name: "Scenes in this campaign" });
+  };
+
+  it("lists the campaign's scenes with tonight's cards, an empty one as empty, and no Foundry map (D113)", async () => {
+    const panel = await openPanel();
+    expect(within(panel).getByRole("textbox", { name: "Scene name: The coast road" })).toHaveValue("The coast road");
+    expect(within(panel).getAllByText("1 card tonight")).toHaveLength(2);
+    expect(within(panel).getByText("Empty")).toBeInTheDocument();
+    expect(within(panel).queryByText(/Foundry/)).not.toBeInTheDocument();
+    expect(within(panel).getByText(/Deleting a scene keeps its cards/)).toBeInTheDocument();
+  });
+
+  it("renames one in place, saved on Enter, and the bar follows", async () => {
+    scenesApi.updateScene.mockResolvedValue({ ...SCENES[2], name: "Kettlebridge assay yard" });
+    const panel = await openPanel();
+    const field = within(panel).getByRole("textbox", { name: "Scene name: Kettlebridge" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Kettlebridge assay yard{Enter}");
+    expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-kettle", { name: "Kettlebridge assay yard" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    expect(await screen.findByRole("tab", { name: "Kettlebridge assay yard empty" })).toBeInTheDocument();
+  });
+
+  it("says a taken name is taken, in the server's words, and keeps what was typed", async () => {
+    scenesApi.updateScene.mockRejectedValue(
+      new ApiError("There is already a scene called “The coast road”.", 409, { scene: SCENES[0] }),
+    );
+    const panel = await openPanel();
+    const field = within(panel).getByRole("textbox", { name: "Scene name: Kettlebridge" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "the coast road{Enter}");
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("There is already a scene called “The coast road”.");
+    expect(field).toHaveValue("the coast road");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("makes a new, empty scene (IS-319)", async () => {
+    scenesApi.createScene.mockResolvedValue({ id: "sc-yard", name: "The assay yard", sort: 3 });
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "New scene" }));
+    await userEvent.type(within(panel).getByRole("textbox", { name: "New scene name" }), "The assay yard{Enter}");
+    expect(scenesApi.createScene).toHaveBeenCalledWith("camp-1", { name: "The assay yard" });
+    expect(await within(panel).findByRole("textbox", { name: "Scene name: The assay yard" })).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("tab", { name: "The assay yard empty" })).toBeInTheDocument();
+  });
+
+  it("reorders them, numbering the list afresh and saving only what moved", async () => {
+    scenesApi.updateScene.mockImplementation((_c, id, changes) => Promise.resolve({ id, ...changes }));
+    const panel = await openPanel();
+    expect(within(panel).getByRole("button", { name: "Move The coast road up" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(within(panel).getByRole("button", { name: "Move The coast road down" }));
+    await waitFor(() => expect(scenesApi.updateScene).toHaveBeenCalledTimes(2));
+    expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-ferry", { sort: 0 });
+    expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-road", { sort: 1 });
+    const tabs = within(screen.getByRole("tablist", { hidden: true })).getAllByRole("tab", { hidden: true });
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "Everything 3",
+      "Sallow Reach ferry 1",
+      "The coast road 1",
+      "Kettlebridge empty",
+      "Unfiled 1",
+    ]);
+  });
+
+  it("puts the order back when a move did not save, and says so", async () => {
+    scenesApi.updateScene.mockRejectedValue(new ApiError("Boom", 500));
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "Move The coast road down" }));
+    expect(await within(panel).findByText(/The coast road was not moved/)).toBeInTheDocument();
+    const names = within(panel)
+      .getAllByRole("textbox")
+      .map((f) => f.value);
+    expect(names).toEqual(["The coast road", "Sallow Reach ferry", "Kettlebridge"]);
+  });
+
+  it("deletes one at once, keeps its cards in Unfiled, and Undo files them back (D12)", async () => {
+    scenesApi.deleteScene.mockResolvedValue({ ...SCENES[1], deleted_at: "2026-09-26T00:00:00Z" });
+    scenesApi.restoreScene.mockResolvedValue(SCENES[1]);
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete Sallow Reach ferry" }));
+    expect(scenesApi.deleteScene).toHaveBeenCalledWith("camp-1", "sc-ferry");
+    expect(await within(panel).findByText("Sallow Reach ferry is deleted")).toBeInTheDocument();
+    expect(within(panel).getByText("Its one card is in Unfiled.")).toBeInTheDocument();
+    expect(within(panel).queryByRole("textbox", { name: /Sallow Reach ferry/ })).not.toBeInTheDocument();
+    // Its Delete has gone with it: focus is on the way back, not lost.
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Undo" })).toHaveFocus());
+    // The card is where it was, now Unfiled.
+    expect(screen.getByRole("tab", { name: "Unfiled 2", hidden: true })).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Undo" }));
+    expect(scenesApi.restoreScene).toHaveBeenCalledWith("camp-1", "sc-ferry");
+    const back = await within(panel).findByRole("textbox", { name: "Scene name: Sallow Reach ferry" });
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(within(panel).queryByText("Sallow Reach ferry is deleted")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Sallow Reach ferry 1", hidden: true })).toBeInTheDocument();
+  });
+
+  it("keeps the delete's Undo on the page once the panel is closed", async () => {
+    scenesApi.deleteScene.mockResolvedValue({ ...SCENES[1], deleted_at: "2026-09-26T00:00:00Z" });
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete Sallow Reach ferry" }));
+    await within(panel).findByText("Sallow Reach ferry is deleted");
+    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    expect(screen.getByText("Sallow Reach ferry is deleted")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("shows Unfiled when the scene on show is deleted", async () => {
+    scenesApi.deleteScene.mockResolvedValue({ ...SCENES[0], deleted_at: "2026-09-26T00:00:00Z" });
+    renderBoard();
+    await loaded();
+    await userEvent.click(screen.getByRole("tab", { name: /The coast road/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Scenes…" }));
+    const panel = screen.getByRole("dialog", { name: "Scenes in this campaign" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete The coast road" }));
+    await within(panel).findByText("The coast road is deleted");
+    expect(screen.getByRole("tab", { name: "Unfiled 2", hidden: true })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("says a delete that failed did not happen, with Try again", async () => {
+    scenesApi.deleteScene.mockRejectedValueOnce(new ApiError("Boom", 500));
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete Kettlebridge" }));
+    expect(await within(panel).findByText("Kettlebridge was not deleted")).toBeInTheDocument();
+    expect(within(panel).getByRole("textbox", { name: "Scene name: Kettlebridge" })).toBeInTheDocument();
+    scenesApi.deleteScene.mockResolvedValueOnce({ ...SCENES[2], deleted_at: "2026-09-26T00:00:00Z" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Try again" }));
+    expect(await within(panel).findByText("Kettlebridge is deleted")).toBeInTheDocument();
+  });
+});
+
+/* ── The canvas (D37) ──────────────────────────────────────────────────── */
+
+describe("the canvas", () => {
+  it("opens the whole board, with Back to 1:1, and Escape comes back (IS-327)", async () => {
+    renderBoard();
+    await loaded();
+    const whole = screen.getByRole("button", { name: "Whole board" });
+    expect(whole).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(whole);
+    expect(whole).toHaveAttribute("aria-pressed", "true");
+    const back = screen.getByRole("button", { name: "Back to 1:1" });
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(screen.getByText("Click anywhere on the board to go there.")).toBeInTheDocument();
+    // In the overview the cards are a picture, not controls.
+    expect(document.querySelector(".fb")).toHaveAttribute("inert");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Back to 1:1" })).not.toBeInTheDocument();
+    expect(whole).toHaveAttribute("aria-pressed", "false");
+    expect(board()).not.toHaveAttribute("inert");
+  });
+
+  it("is not offered for an empty shelf", async () => {
+    renderBoard({ cards: [] });
+    await screen.findByText("Nothing on the shelf for Session 14.");
+    expect(screen.queryByRole("button", { name: "Whole board" })).not.toBeInTheDocument();
+  });
+});
+
+/* ── The quick note (IS-381, D112) ─────────────────────────────────────── */
+
+describe("the quick note", () => {
+  const NOTE = {
+    content: "Prep: the warrant is dated wrong.\n[1:12:40] Tomás wants a word about Bastian’s past.",
+    updated_at: "2026-09-26T20:00:00Z",
+    updated_by: { id: "u-dana", name: "Dana" },
+  };
+
+  it("shows the end of the GMs' note, with each stamp in its own column, and says where it goes", async () => {
+    sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: NOTE, players: null, mine: null, table: null });
+    renderBoard();
+    await loaded();
+    const note = screen.getByRole("region", { name: "Quick note" });
+    expect(await within(note).findByText("Tomás wants a word about Bastian’s past.")).toBeInTheDocument();
+    expect(within(note).getByText("1:12:40")).toBeInTheDocument();
+    expect(within(note).getByText("Prep: the warrant is dated wrong.")).toBeInTheDocument();
+    expect(within(note).getByText("Kept in the GMs’ notes for Session 14.")).toBeInTheDocument();
+  });
+
+  it("keeps a line on Enter, stamped by the server, and clears the box", async () => {
+    sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: NOTE, players: null, mine: null, table: null });
+    sessionsApi.addQuickNote.mockResolvedValue({
+      line: "[1:38:05] Ossian is going to try to buy the ferryman.",
+      stamped_at_seconds: 5885,
+      audience: "gm",
+      note: { ...NOTE, content: `${NOTE.content}\n[1:38:05] Ossian is going to try to buy the ferryman.` },
+    });
+    // The bar's own recording stream (PR 6) is what the quick note reads.
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: true, session_id: "s-14", elapsed_seconds: 5880 });
+    renderBoard();
+    await loaded();
+    const box = screen.getByRole("textbox", { name: "Quick note" });
+    await waitFor(() => expect(box).toHaveAttribute("placeholder", "Stamped with the recording time"));
+    await userEvent.type(box, "Ossian is going to try to buy the ferryman.{Enter}");
+    expect(sessionsApi.addQuickNote).toHaveBeenCalledWith("s-14", "Ossian is going to try to buy the ferryman.");
+    const note = screen.getByRole("region", { name: "Quick note" });
+    expect(await within(note).findByText("1:38:05")).toBeInTheDocument();
+    expect(box).toHaveValue("");
+  });
+
+  it("says a line will have no time on it while nothing is recording", async () => {
+    renderBoard();
+    await loaded();
+    expect(screen.getByRole("textbox", { name: "Quick note" })).toHaveAttribute(
+      "placeholder",
+      "Not recording, so it has no time on it",
+    );
+  });
+
+  it("keeps what was typed when it was not kept, and says to try again", async () => {
+    sessionsApi.addQuickNote.mockRejectedValueOnce(new ApiError("Boom", 500));
+    renderBoard();
+    await loaded();
+    const box = screen.getByRole("textbox", { name: "Quick note" });
+    await userEvent.type(box, "Ines asked about the heron again{Enter}");
+    expect(await screen.findByText(/It was not kept/)).toBeInTheDocument();
+    expect(box).toHaveValue("Ines asked about the heron again");
+  });
+
+  it("does not send an empty line", async () => {
+    renderBoard();
+    await loaded();
+    await userEvent.type(screen.getByRole("textbox", { name: "Quick note" }), "   {Enter}");
+    expect(sessionsApi.addQuickNote).not.toHaveBeenCalled();
   });
 });
 
 /* ── Add a card (D119) ────────────────────────────────────────────────── */
 
 describe("Add a card", () => {
+  it("files into the scene being shown, and into none from Everything or Unfiled (D130)", () => {
+    expect(sceneToAddInto("sc-kettle")).toBe("sc-kettle");
+    expect(sceneToAddInto(EVERYTHING)).toBeNull();
+    expect(sceneToAddInto(UNFILED)).toBeNull();
+  });
+
   it("writes a note card with a title and its text", async () => {
     shelfApi.addShelfCard.mockResolvedValue(
       card("c-heron", { card_kind: "note", snapshot: { kind: "note", title: "Ask about the heron", summary: "Twice." } }),
@@ -496,6 +772,36 @@ describe("Add a card", () => {
     expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s-14", { card_kind: "note", title: "Scales", scene_id: "sc-kettle" });
   });
 
+  it("files a Find result added from the preview where a note would go (D130), the preview heading the aside", async () => {
+    searchApi.searchCampaign.mockResolvedValue({
+      items: [{ id: "w-heron", kind: "wiki", title: "The grey heron", line: "Creature" }],
+    });
+    campaignsApi.fetchLoreEntry.mockResolvedValue({ id: "w-heron", entry_type: "creature", title: "The grey heron", summary: "" });
+    shelfApi.addShelfCard.mockResolvedValue(
+      card("c-heron", { card_kind: "lore", scene_id: "sc-kettle", snapshot: { kind: "lore", entry_type: "creature", title: "The grey heron" } }),
+    );
+    renderBoard();
+    await loaded();
+    await userEvent.click(screen.getByRole("tab", { name: /Kettlebridge/ }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.type(await screen.findByRole("combobox", { name: "Find" }), "heron");
+    await userEvent.click(await screen.findByRole("option", { name: /The grey heron/ }));
+    const aside = screen.getByRole("complementary", { name: "Beside the table" });
+    const add = await within(aside).findByRole("button", { name: /Add to the shelf/ });
+    // Focus follows it out of Find, so where the aside is under the board it
+    // scrolls into view rather than opening out of sight.
+    await waitFor(() => expect(within(aside).getByRole("region", { name: "From the wiki" })).toHaveFocus());
+    // The drawing's order: the preview first, the quick note after it.
+    const note = within(aside).getByRole("region", { name: "Quick note" });
+    expect(add.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(add);
+    expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s-14", {
+      card_kind: "lore",
+      lore_entry_id: "w-heron",
+      scene_id: "sc-kettle",
+    });
+  });
+
   it("will not add an empty note, and says why", async () => {
     renderBoard();
     await loaded();
@@ -512,7 +818,7 @@ describe("Add a card", () => {
     await loaded();
     await userEvent.click(screen.getByRole("button", { name: /Add a card/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Find something…" }));
-    expect(await screen.findByRole("textbox", { name: "Search shelf and wiki" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Find" })).toBeInTheDocument();
   });
 });
 
@@ -638,20 +944,287 @@ describe("the shelf's states", () => {
 
   it("opens the sweep from ?sweep=1, once the shelf is in", async () => {
     renderBoard({ path: "/sessions/s-14/table?sweep=1" });
-    const sweep = await screen.findByRole("dialog", { name: "End-of-session sweep" });
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
     expect(within(sweep).getByText("Odile Marsh")).toBeInTheDocument();
   });
 
-  it("offers to open the entry whose draft is in the way of a promote", async () => {
+  it("offers to open the entry whose draft is in the way of a keep, or to carry it instead (TB-058)", async () => {
     shelfApi.promoteShelfCard.mockRejectedValue(
       new ApiError("This wiki entry already has an open draft.", 422, { detail: "x", entry_id: "e-9" }),
     );
+    shelfApi.pinShelfCard.mockResolvedValue({ ...ODILE, pinned: true });
     renderBoard({ path: "/sessions/s-14/table?sweep=1" });
-    const sweep = await screen.findByRole("dialog", { name: "End-of-session sweep" });
-    await userEvent.click(within(sweep).getAllByRole("button", { name: "Promote to wiki" })[0]);
-    expect(await within(sweep).findByRole("link", { name: "Open it" })).toHaveAttribute(
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    await userEvent.click(within(sweep).getAllByRole("button", { name: "Keep in the wiki" })[0]);
+    expect(await within(sweep).findByText("This wiki entry already has an open draft.")).toBeInTheDocument();
+    expect(within(sweep).getByRole("link", { name: "Open it" })).toHaveAttribute(
       "href",
       "/campaigns/camp-1/wiki/e-9/draft",
     );
+    // The row's own way on: bring it back next time instead.
+    const row = within(sweep).getByText("Odile Marsh").closest("li");
+    await userEvent.click(within(row).getByRole("button", { name: "Next time" }));
+    expect(await within(row).findByText(/Carried to/)).toBeInTheDocument();
+  });
+});
+
+/* ── The sweep (TABLE-5) ─────────────────────────────────────────────── */
+
+describe("the sweep", () => {
+  const openSweep = async (sessions) => {
+    if (sessions) sessionsApi.fetchSessions.mockResolvedValue(sessions);
+    renderBoard({ path: "/sessions/s-14/table?sweep=1" });
+    return screen.findByRole("dialog", { name: "What to keep from tonight" });
+  };
+  const rowOf = (sweep, name) => within(sweep).getByText(name).closest("li");
+
+  it("lists every card with what it is, and says what to do (TB-057)", async () => {
+    const sweep = await openSweep();
+    expect(within(sweep).getByText(/Every card you touched/)).toBeInTheDocument();
+    expect(within(rowOf(sweep, "Blackfen adder")).getByText("Creature")).toBeInTheDocument();
+    expect(within(sweep).getAllByRole("button", { name: "Keep in the wiki" })).toHaveLength(3);
+    expect(within(sweep).getAllByRole("button", { name: "Let it go" })).toHaveLength(3);
+    // Done comes first, so it is where focus lands.
+    expect(within(sweep).getAllByRole("button")[0]).toHaveAccessibleName("Done");
+  });
+
+  it("keeps a card in the wiki, and links the draft (TB-058)", async () => {
+    let finish;
+    shelfApi.promoteShelfCard.mockReturnValue(new Promise((r) => (finish = r)));
+    const sweep = await openSweep();
+    const row = rowOf(sweep, "Odile Marsh");
+    await userEvent.click(within(row).getByRole("button", { name: "Keep in the wiki" }));
+    expect(within(row).getByText("Writing the draft…")).toBeInTheDocument();
+    await act(async () => finish({ entry_id: "e-odile" }));
+    expect(within(row).getByRole("link", { name: "review it" })).toHaveAttribute(
+      "href",
+      "/campaigns/camp-1/wiki/e-odile/draft",
+    );
+    expect(row).toHaveTextContent("Draft made — review it");
+  });
+
+  it("names the session a carried card rides to (TB-059)", async () => {
+    shelfApi.pinShelfCard.mockResolvedValue({ ...ADDER, pinned: true });
+    const sweep = await openSweep([
+      { id: "s-13", number: 13, status: "completed" },
+      { id: "s-16", number: 16, status: "proposed" },
+      { id: "s-15", number: 15, status: "confirmed" },
+    ]);
+    const row = rowOf(sweep, "Blackfen adder");
+    await userEvent.click(within(row).getByRole("button", { name: "Next time" }));
+    expect(await within(row).findByText("Carried to Session 15")).toBeInTheDocument();
+  });
+
+  it("says the next session when there is none yet", async () => {
+    shelfApi.pinShelfCard.mockResolvedValue({ ...ADDER, pinned: true });
+    const sweep = await openSweep();
+    const row = rowOf(sweep, "Blackfen adder");
+    await userEvent.click(within(row).getByRole("button", { name: "Next time" }));
+    expect(await within(row).findByText("Carried to the next session")).toBeInTheDocument();
+  });
+
+  it("lets a card go, with Undo (TB-060, D12)", async () => {
+    shelfApi.deleteShelfCard.mockResolvedValue(null);
+    shelfApi.restoreShelfCard.mockResolvedValue(ADDER);
+    const sweep = await openSweep();
+    const row = rowOf(sweep, "Blackfen adder");
+    await userEvent.click(within(row).getByRole("button", { name: "Let it go" }));
+    expect(await within(row).findByText("Let go")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(shelfApi.restoreShelfCard).toHaveBeenCalledWith("s-14", "c-adder"));
+    expect(await within(row).findByRole("button", { name: "Let it go" })).toBeInTheDocument();
+  });
+
+  it("says a failure that is not the card's once, at the top, with Try again", async () => {
+    shelfApi.promoteShelfCard.mockRejectedValueOnce(new ApiError("Boom", 502));
+    shelfApi.promoteShelfCard.mockResolvedValueOnce({ entry_id: "e-1" });
+    const sweep = await openSweep();
+    await userEvent.click(within(rowOf(sweep, "Odile Marsh")).getByRole("button", { name: "Keep in the wiki" }));
+    expect(await within(sweep).findByText("The wiki could not be reached")).toBeInTheDocument();
+    expect(within(sweep).getByText("Nothing was changed. The cards are all still here.")).toBeInTheDocument();
+    await userEvent.click(within(sweep).getByRole("button", { name: "Try again" }));
+    expect(await within(sweep).findByRole("link", { name: "review it" })).toBeInTheDocument();
+    expect(within(sweep).queryByText("The wiki could not be reached")).not.toBeInTheDocument();
+  });
+
+  it("says when there is nothing to sweep (TB-062)", async () => {
+    shelfApi.fetchShelf.mockResolvedValue([]);
+    shelfApi.fetchSessionReveals.mockResolvedValue([]);
+    scenesApi.fetchScenes.mockResolvedValue([]);
+    campaignsApi.fetchCampaign.mockResolvedValue({ id: "camp-1" });
+    const router = createMemoryRouter([{ path: "/sessions/:id/table", element: <TableMode /> }], {
+      initialEntries: ["/sessions/s-14/table?sweep=1"],
+    });
+    render(<RouterProvider router={router} />);
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    expect(within(sweep).getByText("Nothing on the shelf tonight.")).toBeInTheDocument();
+  });
+});
+
+/* ── The recording, in the bar (TB-008, D35) ─────────────────────────── */
+
+describe("the recording in the bar", () => {
+  const eventSources = [];
+  class MockEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = {};
+      this.close = vi.fn();
+      eventSources.push(this);
+    }
+    addEventListener(type, cb) {
+      this.listeners[type] = cb;
+    }
+    emit(type, payload) {
+      this.listeners[type]?.({ data: JSON.stringify(payload) });
+    }
+  }
+  const bar = () => screen.getByRole("banner");
+
+  beforeEach(() => {
+    eventSources.length = 0;
+    global.EventSource = MockEventSource;
+  });
+  afterEach(() => {
+    delete global.EventSource;
+  });
+
+  it("says it is recording, with the clock, who is here (D120), and Stop", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({
+      active: true,
+      session_id: "s-14",
+      elapsed_seconds: 6137,
+      speakers: [],
+      here: { players_present: 4, players_total: 5 },
+    });
+    sessionsApi.stopRecording.mockResolvedValue({});
+    renderBoard();
+    await loaded();
+    expect(await within(bar()).findByText("Recording")).toBeInTheDocument();
+    expect(within(bar()).getByText(/^1:42:\d\d$/)).toBeInTheDocument();
+    expect(within(bar()).getByText("4 of 5 here")).toBeInTheDocument();
+    await userEvent.click(within(bar()).getByRole("button", { name: /Stop recording/ }));
+    await waitFor(() => expect(sessionsApi.stopRecording).toHaveBeenCalledWith("s-14"));
+    // The bar only stops: ending the session is the session page's switch.
+    expect(sessionsApi.completeSession).not.toHaveBeenCalled();
+  });
+
+  it("never says 0 of N for want of data (D120)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: true, session_id: "s-14", elapsed_seconds: 10 });
+    renderBoard();
+    await loaded();
+    await within(bar()).findByText("Recording");
+    expect(within(bar()).queryByText(/ here$/)).not.toBeInTheDocument();
+  });
+
+  it("starts from the bar, and the session is read again (D116)", async () => {
+    sessionsApi.startRecording.mockResolvedValue({ started: true, session: { status: "in_progress" } });
+    renderBoard();
+    await loaded();
+    expect(await within(bar()).findByText("Not recording")).toBeInTheDocument();
+    const calls = sessionsApi.fetchSession.mock.calls.length;
+    await userEvent.click(within(bar()).getByRole("button", { name: /Start recording/ }));
+    await waitFor(() => expect(sessionsApi.startRecording).toHaveBeenCalledWith("s-14"));
+    await waitFor(() => expect(sessionsApi.fetchSession.mock.calls.length).toBeGreaterThan(calls));
+  });
+
+  it("holds Start until the start window opens (D123)", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({
+      ...SESSION,
+      status: "confirmed",
+      confirmed_time: new Date(Date.now() + 5 * 3600_000).toISOString(),
+    });
+    renderBoard({ campaign: { id: "camp-1", guild_id: "g", recording_start_window_minutes: 30 } });
+    await loaded();
+    await waitFor(() =>
+      expect(within(bar()).getByRole("button", { name: /Start recording/ })).toHaveAttribute("aria-disabled", "true"),
+    );
+    expect(within(bar()).getByText(/^Recording opens at /)).toBeInTheDocument();
+  });
+
+  it("shows the server's refusal above the table", async () => {
+    sessionsApi.startRecording.mockRejectedValue(
+      new ApiError("Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT.", 409, { detail: "x" }),
+    );
+    renderBoard();
+    await loaded();
+    await within(bar()).findByText("Not recording");
+    await userEvent.click(within(bar()).getByRole("button", { name: /Start recording/ }));
+    expect(await screen.findByText("Recording did not start")).toBeInTheDocument();
+    expect(screen.getByText(/Recording opens at 6:30 PM CDT/)).toBeInTheDocument();
+  });
+
+  it("holds Start while the bot records another session, and says which", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({
+      active: true,
+      session_id: "s-9",
+      other: { number: 9, owner_name: "Tomás" },
+    });
+    renderBoard();
+    await loaded();
+    expect(await within(bar()).findByText("Not recording")).toBeInTheDocument();
+    expect(within(bar()).getByText("The bot is recording Session 9 for Tomás’s campaign.")).toBeInTheDocument();
+  });
+
+  it("has no Start on a session that is not confirmed or being played (D10)", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, status: "proposed" });
+    renderBoard();
+    await loaded();
+    await within(bar()).findByText("Not recording");
+    expect(within(bar()).queryByRole("button", { name: /Start recording/ })).not.toBeInTheDocument();
+  });
+});
+
+/* ── The GM on a phone (D34, IS-322) ─────────────────────────────────── */
+
+describe("on a phone", () => {
+  let restore;
+  beforeEach(() => {
+    const before = window.matchMedia;
+    window.matchMedia = (q) => ({
+      matches: q === "(max-width: 640px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    });
+    restore = () => {
+      window.matchMedia = before;
+    };
+  });
+  afterEach(() => restore());
+
+  it("is the stage, tonight's cards, recording and the sweep — and no board", async () => {
+    renderBoard();
+    const list = await screen.findByRole("list");
+    expect(screen.queryByRole("region", { name: "The board" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Shelf/ })).not.toBeInTheDocument();
+    expect(within(list).getAllByRole("button")).toHaveLength(3);
+    expect(screen.getByText("Nothing on stage. Tap a card to put it there.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /End of session/ }).length).toBeGreaterThan(0);
+  });
+
+  it("has no Find, quick note or scenes (D34), and Ctrl K opens nothing", async () => {
+    renderBoard();
+    await screen.findByRole("list");
+    expect(screen.queryByRole("region", { name: "Quick note" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Scenes/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Beside the table" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("combobox", { name: "Find" })).not.toBeInTheDocument();
+  });
+
+  it("puts a tapped card on stage, and steps with ‹ and ›", async () => {
+    renderBoard();
+    const list = await screen.findByRole("list");
+    await userEvent.click(within(list).getByRole("button", { name: /Blackfen adder/ }));
+    const stage = screen.getByRole("region", { name: "The stage" });
+    expect(within(stage).getByRole("heading", { name: /Blackfen adder/ })).toBeInTheDocument();
+    expect(stage).toHaveTextContent("2 of 3");
+    expect(within(list).getByRole("button", { name: /Blackfen adder/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(stage).getByRole("button", { name: "Next card" }));
+    expect(within(stage).getByRole("heading", { name: /Surveyor’s warrant/ })).toBeInTheDocument();
+    await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

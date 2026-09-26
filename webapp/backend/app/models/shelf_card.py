@@ -98,9 +98,9 @@ class ShelfCard(Base):
     tonight_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     # The scene this card is filed in (#689). SET NULL: a scene is only ever
     # soft-deleted by the app, and a card in a deleted scene reads as Unfiled.
-    # The old free-text ``scene`` column is still in the database until the
-    # page that wrote it goes (lane 5, PR 4b), but it is frozen at migration
-    # ``b2c4d6e8f0a1`` and deliberately not mapped, so nothing reads it.
+    # It replaced the old free-text ``scene`` column, frozen at migration
+    # ``b2c4d6e8f0a1`` and dropped at ``e5f7a9b1c3d4`` once the page that
+    # wrote it had gone (lane 5, PR 4b).
     scene_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("scenes.id", ondelete="SET NULL"),
