@@ -241,6 +241,41 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   over the card, with the one being read marked as the current page. Storyline lists its
   chapters — each anchored by its own number, `#chapter-3` — with "Jump to the timeline",
   as a strip over the story, and as a card beside it that stays in view at 1800px.
+- **[repo] J4, a live session** (lane 5, #731, #726): start recording, run the table,
+  reveal, take notes, stop — on all three projects, WCAG 2.2 AA scans clean. Dana opens
+  the table from This week's "Open the table", and Start puts the session in progress
+  (D116) with the bar saying "Recording", a running clock and "1 of 1 here" (D120). On
+  the wide faces she picks a scene (and an empty one, D126), opens Scenes…, steps the
+  stage (by number and arrow keys on the keyboard project), Finds "curfew" across the
+  shelf, the wiki and the rules, opens the wiki entry in the preview (D53), adds it to
+  the shelf and shows it to the players' screens and Discord — the bot asked to post
+  only the player text; keeps a quick note stamped from the recording's clock (IS-381);
+  and, keyboard-only, moves and resizes a card from its menu (D117, WCAG 2.5.7). On the
+  phone face (D34) she stages a card from the list and shows it, and takes her note on
+  the session page's Notes panel (D122). Joaquín, its player, sees the card on the players' face while
+  it is "Being recorded". Dana stops, sweeps the shelf (letting a card go, and back), and
+  leaves: the note is in the GMs' notes (D112) and the evening is marked played. It runs
+  in a campaign of its own, **The Lanterns of Cortal**, which the e2e seed makes with a
+  wiki entry, an imported rules pack and two scenes, because running an evening moves
+  the calendar every other journey reads; each project makes its own evening, confirmed
+  ten minutes ahead (D123's window). **The fake bot now records:** `/record/start` and
+  `/record/stop` keep a recording per Discord server and publish its status on the real
+  bot's Redis keys every two seconds (speakers with `in_channel`, so "here" counts), a
+  second start is the real 409, and `POST /__e2e/reset` stops everything between
+  projects. J4 found two faults in lane 5, both fixed: Find's preview of a wiki entry read
+  the article view's wrapper and drew "Untitled", and a card whose body overflowed
+  scrolled out of the keyboard's reach (a scrolling body is now a focusable region).
+- **[repo] Lane 5's rows in the dev demo seed** (#731, #821): six scenes (one reused
+  across two sessions, one made in prep and empty, one deleted with a card still filed
+  in it) and two pins that carry their scene; on Session 24's shelf, three rules cards
+  from the house rules pack (one with player text, two without), three notes written
+  with a title and text (one text alone), a card taken off and restorable, and cards
+  placed far to the right so the canvas's edge counts show; Session 23's GMs' note ends
+  with the quick note's stamped lines (and one unstamped); Session 23's `started_at`, and
+  The Tuesday Tide's Session 4 **in progress**; The Amberwake Accord's recording window
+  at 45 minutes. The README's coverage table says so, and lists what lane 5 deferred by
+  decision (the shared screen, another recording source, "Out of AI credits", the
+  Foundry map mark).
 - **[repo] J0w walks the wide-screen layout** on the public pages at 2560×1440 (the
   guide's sections beside it, the root at 20px, a section followed from the keyboard and
   marked current, nothing scrolling sideways, WCAG and landmark scans clean) and on a

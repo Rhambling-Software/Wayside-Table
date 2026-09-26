@@ -92,8 +92,12 @@ export function Preview({
   useEffect(() => {
     if (already) return undefined;
     let gone = false;
+    // The wiki's read is the article view's: the entry is under `entry`, beside
+    // its relationships and sessions.
     const fetcher =
-      kind === "wiki" ? fetchLoreEntry(campaignId, id) : fetchReferenceEntry(id, { campaignId });
+      kind === "wiki"
+        ? fetchLoreEntry(campaignId, id).then((article) => article.entry)
+        : fetchReferenceEntry(id, { campaignId });
     fetcher
       .then((entry) => !gone && setState({ id, entry, error: null }))
       .catch((error) => !gone && setState({ id, entry: null, error }));

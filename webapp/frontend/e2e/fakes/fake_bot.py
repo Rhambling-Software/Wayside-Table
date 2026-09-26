@@ -21,10 +21,34 @@ asserting against silence. So this consumes the stream too, under the group name
 the real bot uses, and records each event beside the HTTP calls with a
 ``"path": "stream:qb:bot:events"``.
 
+**It records, as the real bot does (lane 5, #731).** The backend never asks
+the bot whether it is recording: it reads the status the bot *publishes* —
+``SET qb:recording:{guild}:status`` (15-second expiry) and ``PUBLISH
+recording:{guild}``, every two seconds (``cogs/recording.py``,
+``_status_publisher``) — and so do the recording panel, Table mode's bar, the
+live bar and the quick note's stamp. A fake that answered ``/record/start``
+with ``{"started": true}`` and published nothing left every one of them saying
+"Not recording" after Start. So ``/record/start`` keeps a recording per Discord
+server and publishes its status on the same keys, in the shape
+``services/recording_status.build_recording_status`` builds, until
+``/record/stop`` publishes ``{"active": false}``. A second start on a server
+already recording is the real bot's 409, with its words.
+
+Who is "in the voice channel" is the fiction's: on J4's campaign's server its
+``table.voices``, and anywhere else the two speakers of ``recording.tracks``
+(``identities.json``), all there, each with ``in_channel`` — which is what the
+backend counts "1 of 1 here" from (D120), through the players' verified
+Discord links.
+
 Deliberately *not* modelled: Discord itself. ``/test-channel`` always says the
-channel is fine and ``/record/*`` always succeed, because their failure modes
+channel is fine and a recording always starts, because their failure modes
 belong to Discord and a journey that needs one should ask for it explicitly —
-see ``POST /__e2e/next-response`` for how.
+see ``POST /__e2e/next-response`` for how. And no audio: a stop hands nothing
+to the backend. The audio handoff is J5's, and the seed plays it.
+
+``POST /__e2e/reset`` stops every recording. The three Playwright projects share
+one stack, so a project that died mid-recording would otherwise leave the next
+one's Start refused; J4 calls it before it begins.
 
 Runs on the backend image with the script bind mounted; fastapi, uvicorn and
 redis are already there. Nothing here imports the product.
@@ -39,6 +63,8 @@ import logging
 import os
 import secrets
 import time
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import redis.asyncio as aioredis
@@ -71,10 +97,143 @@ _requests: list[dict[str, Any]] = []
 #: gone" without the fake having to model Discord's permission system.
 _queued: dict[str, list[dict[str, Any]]] = {}
 
+#: The live status, on the real bot's keys and at its cadence
+#: (``bot/questboard_bot/services/redis_bus.py``, ``cogs/recording.py``).
+RECORDING_STATUS_TTL_SECONDS = 15
+RECORDING_PUBLISH_EVERY_SECONDS = 2.0
+
+#: The fiction the issuer and the seed read, for who is in the voice channel.
+IDENTITIES_PATH = Path(os.environ.get("E2E_IDENTITIES_PATH", "/e2e/identities.json"))
+
+
+def recording_channel(guild_id: str) -> str:
+    return f"recording:{guild_id}"
+
+
+def recording_status_key(guild_id: str) -> str:
+    return f"qb:recording:{guild_id}:status"
+
+
+def _voices(guild_id: str) -> list[dict[str, str]]:
+    """Who the voice channel holds, by Discord id: J4's campaign's ``voices``
+    on its own server, and ``recording.tracks`` anywhere else.
+
+    Read per recording rather than at import, so the dev overlay's bind mount
+    picks up an edit without a restart. A fiction with no voices is an empty
+    channel, which is a real state ("No audio captured yet").
+    """
+    try:
+        fiction = json.loads(IDENTITIES_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log.warning("no voices for the channel: %s", exc)
+        return []
+    table = fiction.get("table", {})
+    if str(table.get("campaign", {}).get("guild_id")) == guild_id:
+        voices = table.get("voices", [])
+    else:
+        voices = fiction.get("recording", {}).get("tracks", [])
+    return [
+        {"user_id": str(v["discord_user_id"]), "display_name": v["speaker_name"]}
+        for v in voices
+        if v.get("discord_user_id") and v.get("speaker_name")
+    ]
+
+
+@dataclass
+class _Recording:
+    """One Discord server's recording: what the real bot's ``_RecordingSession``
+    carries that its status is built from."""
+
+    session_id: str
+    guild_id: str
+    channel_id: str
+    started_at: float = field(default_factory=time.monotonic)
+    voices: list[dict[str, str]] = field(default_factory=list)
+    publisher: asyncio.Task | None = None
+
+    def __post_init__(self) -> None:
+        if not self.voices:
+            self.voices = _voices(self.guild_id)
+
+    def status(self) -> dict[str, Any]:
+        """``build_recording_status``'s shape. Everyone in the channel has been
+        heard from the first second: the fake has no audio to be quiet in."""
+        elapsed = int(time.monotonic() - self.started_at)
+        return {
+            "active": True,
+            "session_id": self.session_id,
+            # The real bot asks the backend for the title when it starts; the
+            # backend's own start request does not carry one, and nothing a
+            # journey reads needs it — the page names the session itself.
+            "session_title": None,
+            "elapsed_seconds": elapsed,
+            "speakers": [
+                {
+                    **voice,
+                    "seconds_captured": elapsed,
+                    "track_seconds": elapsed,
+                    "in_channel": True,
+                }
+                for voice in self.voices
+            ],
+            "uncaptured_members": [],
+        }
+
+
+#: The recordings in progress, by Discord server — one each, as the real bot.
+_recordings: dict[str, _Recording] = {}
+_redis: aioredis.Redis | None = None
+
+
+async def _publish(guild_id: str, payload: dict[str, Any]) -> None:
+    """``redis_bus.publish_recording_status``: cache it, then announce it."""
+    if _redis is None:
+        return
+    encoded = json.dumps(payload)
+    try:
+        await _redis.set(
+            recording_status_key(guild_id), encoded, ex=RECORDING_STATUS_TTL_SECONDS
+        )
+        await _redis.publish(recording_channel(guild_id), encoded)
+    except Exception as exc:  # the real bot logs and carries on, too
+        log.warning("could not publish the recording status for %s: %s", guild_id, exc)
+
+
+async def _keep_publishing(rec: _Recording) -> None:
+    """Every two seconds while it records, as ``_status_publisher`` does."""
+    while _recordings.get(rec.guild_id) is rec:
+        await _publish(rec.guild_id, rec.status())
+        await asyncio.sleep(RECORDING_PUBLISH_EVERY_SECONDS)
+
+
+async def _start(session_id: str, guild_id: str, channel_id: str) -> _Recording:
+    rec = _Recording(session_id=session_id, guild_id=guild_id, channel_id=channel_id)
+    _recordings[guild_id] = rec
+    # Published before the answer goes back, not two seconds after it: the
+    # backend moves the session on (D116) the moment Start returns, and the
+    # page reads the status straight after.
+    await _publish(guild_id, rec.status())
+    rec.publisher = asyncio.create_task(_keep_publishing(rec))
+    return rec
+
+
+async def _stop(guild_id: str) -> _Recording | None:
+    rec = _recordings.pop(guild_id, None)
+    if rec is None:
+        return None
+    if rec.publisher is not None:
+        rec.publisher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await rec.publisher
+    await _publish(guild_id, {"active": False})
+    return rec
+
 
 @contextlib.asynccontextmanager
 async def lifespan(application: FastAPI):
     """Run the stream consumer alongside the HTTP server, for its whole life."""
+    global _redis
+    _redis = aioredis.from_url(REDIS_URL, decode_responses=True)
     consumer = asyncio.create_task(_consume_bot_events())
     try:
         yield
@@ -82,6 +241,9 @@ async def lifespan(application: FastAPI):
         consumer.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await consumer
+        for guild_id in list(_recordings):
+            await _stop(guild_id)
+        await _redis.aclose()
 
 
 app = FastAPI(
@@ -200,7 +362,11 @@ async def record_status(request: Request) -> Any:
     override = _override("/record/status")
     if override:
         return JSONResponse(override["body"], status_code=override["status"])
-    return {"active": False}
+    guild_id = str(request.query_params.get("guild_id") or "")
+    if not guild_id:
+        return JSONResponse({"detail": "guild_id is required"}, status_code=400)
+    rec = _recordings.get(guild_id)
+    return rec.status() if rec else {"active": False}
 
 
 @app.post("/record/start")
@@ -212,11 +378,28 @@ async def record_start(request: Request) -> Any:
     if override:
         return JSONResponse(override["body"], status_code=override["status"])
     body = entry["body"] or {}
+    session_id = str(body.get("session_id") or "")
+    guild_id = str(body.get("guild_id") or "")
+    channel_id = str(body.get("channel_id") or "")
+    if not (session_id and guild_id and channel_id):
+        return JSONResponse(
+            {"detail": "Invalid session_id, guild_id, or channel_id"}, status_code=400
+        )
+    if guild_id in _recordings:
+        # `start_from_api`'s RuntimeError, as `main.record_start` returns it.
+        return JSONResponse(
+            {"detail": "A recording is already in progress for this server."},
+            status_code=409,
+        )
+    await _start(session_id, guild_id, channel_id)
     return {
         "started": True,
-        "session_id": body.get("session_id"),
-        "guild_id": body.get("guild_id"),
-        "channel_id": body.get("channel_id"),
+        # What `start_from_api` adds: the channel it joined. The fake's is
+        # invented, like its guild.
+        "voice_channel": "The Lantern Room",
+        "session_id": session_id,
+        "guild_id": guild_id,
+        "channel_id": channel_id,
     }
 
 
@@ -228,6 +411,15 @@ async def record_stop(request: Request) -> Any:
     override = _override("/record/stop")
     if override:
         return JSONResponse(override["body"], status_code=override["status"])
+    guild_id = str((entry["body"] or {}).get("guild_id") or "")
+    if not guild_id:
+        return JSONResponse({"detail": "Invalid guild_id"}, status_code=400)
+    if await _stop(guild_id) is None:
+        # `stop_from_api`'s RuntimeError.
+        return JSONResponse(
+            {"detail": "No recording is currently active in this server."},
+            status_code=409,
+        )
     return {"stopped": True}
 
 
@@ -277,6 +469,26 @@ async def queue_response(payload: dict) -> dict:
         {"status": int(payload.get("status", 200)), "body": payload.get("body") or {}}
     )
     return {"queued": True, "path": path, "depth": len(_queued[path])}
+
+
+@app.get("/__e2e/recordings")
+async def list_recordings() -> dict:
+    """What is being recorded now, by Discord server, with its live status."""
+    return {"recordings": {guild: rec.status() for guild, rec in _recordings.items()}}
+
+
+@app.post("/__e2e/reset")
+async def reset() -> dict:
+    """Stop every recording and drop every queued answer.
+
+    The request log is left alone: it is what a journey reads back, and every
+    spec that reads it filters by its own session. Each stop publishes
+    ``{"active": false}``, so a page that was watching sees the recording end
+    rather than hearing it go quiet.
+    """
+    stopped = [guild for guild in list(_recordings) if await _stop(guild)]
+    _queued.clear()
+    return {"stopped": stopped}
 
 
 # ── The durable path: the Redis bot-event stream ──────────────────────────────

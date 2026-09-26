@@ -43,6 +43,16 @@
       "email": "newcomer@e2e.invalid",
       "role": "none",
       "pronouns": "they/them"
+    },
+    {
+      "key": "joaquin",
+      "sub": "e2e-joaquin-ferreira",
+      "name": "Joaquín Ferreira",
+      "preferred_username": "joaquin",
+      "email": "joaquin@e2e.invalid",
+      "role": "player",
+      "pronouns": "he/him",
+      "character": "Lio Tanner"
     }
   ],
   "campaign": {
@@ -360,6 +370,87 @@
         "The customs house floods to the ankles at low tide"
       ],
       "moments": ["The missing pages turned up in a tin box under the clerk's desk."]
+    }
+  },
+  "table": {
+    "_comment": [
+      "J4's campaign: the table on the night (#731, lane 5). A second campaign,",
+      "Dana's, because running a session *changes the campaign's calendar*:",
+      "starting the recording puts the session in progress (D116) and the",
+      "evening ends played. In The Amberwake Accord that session would become",
+      "This week and then Last time for every journey after J4 — and J0, J2 and",
+      "J6 assert Session 3 and Session 2 there. A campaign of its own keeps the",
+      "scenery where it is.",
+      "",
+      "**Its player is Joaquín, not Priya**, for the same reason one level down:",
+      "every evening J4 makes tells its players it is on, in the bell, and J2",
+      "reads Priya's bell for the seeded Session 3's row among her latest twenty.",
+      "Two of J4's rows (one per earlier project) were enough to push it off.",
+      "Joaquín's Discord account is linked the way Priya's is, so he is who",
+      "\"1 of 1 here\" counts, and `voices` is who the fake bot says is in the",
+      "voice channel of this campaign's server.",
+      "",
+      "The seed makes the campaign and what it keeps between evenings — the",
+      "wiki entry Find turns up, the rules pack, the two scenes. J4 makes the",
+      "evening itself, one per project, confirmed ten minutes ahead, because",
+      "This week lists a confirmed session only while its time is still to come",
+      "and the start window (D123) opens thirty minutes before it: a session",
+      "the seed made would have left both by the time the last project runs.",
+      "",
+      "Its own Discord server (an invented snowflake, as the other's is), so the",
+      "fake bot's recording here is not the other campaign's business. It has a",
+      "game system from the registry, which is what the rules search needs",
+      "(`search._rules`).",
+      "",
+      "Every line is invented for this fixture."
+    ],
+    "campaign": {
+      "name": "The Lanterns of Cortal",
+      "description": "The sea wall at Cortal has a curfew, a lamp-warden and a gate nobody is meant to open after the bells.",
+      "timezone": "Europe/London",
+      "game_system_key": "pf2e",
+      "guild_id": "900000000000000011",
+      "notification_channel_id": "900000000000000012"
+    },
+    "player": "joaquin",
+    "player_discord_user_id": "900000000000000103",
+    "voices": [
+      { "discord_user_id": "900000000000000101", "speaker_name": "Dana" },
+      { "discord_user_id": "900000000000000103", "speaker_name": "Joaquín" }
+    ],
+    "wiki": {
+      "entry_type": "npc",
+      "title": "Ilse Varro",
+      "pronouns": "she/her",
+      "body": "The lamp-warden of the sea wall. She rings the curfew bells at dusk and keeps the only key to the sea-wall gate on a cord around her wrist."
+    },
+    "rules": {
+      "file": "Cortal watch rules.json",
+      "records": [
+        {
+          "kind": "rule",
+          "name": "Curfew bells",
+          "summary": "After the third bell anyone on the sea wall without a lantern is taken to the watch-house.",
+          "body": "The watch asks once. A second refusal is a night in the watch-house and a fine of one silver in the morning."
+        },
+        {
+          "kind": "rule",
+          "name": "The lantern oath",
+          "summary": "A lamp-warden may not refuse light to anyone who asks for it by name.",
+          "body": "Asking by the warden's own name binds her; asking by the office does not."
+        },
+        {
+          "kind": "rule",
+          "name": "Low-water crossing",
+          "summary": "The causeway can be crossed on foot for one hour either side of low water.",
+          "body": "A crossing started late is a Fortitude check against the cold at every quarter hour."
+        }
+      ]
+    },
+    "scenes": {
+      "_comment": "One scene the night's cards are filed in, and one made in prep and still empty (D126).",
+      "filled": "The sea-wall gate",
+      "empty": "The coast road"
     }
   }
 }
