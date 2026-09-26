@@ -1009,3 +1009,124 @@ async def test_the_post_processing_step_never_obeys_any_cap_any_more(engine):
         await _clear_policies()
         if campaign is not None:
             await _cleanup(campaign.id, user.id)
+
+
+# ── 10. GET /admin/settings/retention/preview (IS-311's confirm) ──────────────
+#
+# The instance cap preview: which campaigns a *proposed* cap would cut, before
+# it is saved (lane 9 B2, §3.2). Runs in the ordinary rolled-back transaction —
+# nothing here writes through a Celery task, so the shared session the
+# `admin_client` fixture reads is enough.
+
+
+async def test_preview_lists_a_campaign_the_proposed_cap_would_newly_catch(
+    admin_client: AsyncClient, campaign: Campaign, db
+):
+    # Today's default keeps audio for a year — a recording processed 100 days
+    # ago is not caught by it.
+    await settings_service.set_retention_defaults(
+        db,
+        audio_mode=DAYS,
+        audio_days=365,
+        transcript_mode=T_FOREVER,
+        transcript_months=12,
+    )
+    old = datetime.now(timezone.utc) - timedelta(days=100)
+    session = Session(
+        campaign_id=campaign.id,
+        title="Old Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=campaign.owner_id,
+        audio_file_path="/tmp/questboard-audio-test/old.wav",
+        audio_processing_status=AudioProcessingStatus.ready,
+        audio_processed_at=old,
+    )
+    db.add(session)
+    await db.flush()
+
+    resp = await admin_client.get(
+        "/api/admin/settings/retention/preview",
+        params={"max_audio_mode": DAYS, "max_audio_days": 30},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 1
+    assert body[0]["campaign_id"] == str(campaign.id)
+    assert body[0]["name"] == campaign.name
+    assert body[0]["audio_sessions"] == 1
+    assert body[0]["transcript_sessions"] == 0
+
+
+async def test_preview_is_empty_when_the_proposed_cap_catches_nothing_new(
+    admin_client: AsyncClient, campaign: Campaign, db
+):
+    resp = await admin_client.get(
+        "/api/admin/settings/retention/preview",
+        params={"max_audio_mode": FOREVER},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_preview_skips_a_trashed_campaign(
+    admin_client: AsyncClient, campaign: Campaign, db
+):
+    """Nothing may touch a trashed campaign's audio while it can still be
+    restored whole (#405) — the sweep skips it, and so does the preview."""
+    await settings_service.set_retention_defaults(
+        db,
+        audio_mode=DAYS,
+        audio_days=365,
+        transcript_mode=T_FOREVER,
+        transcript_months=12,
+    )
+    old = datetime.now(timezone.utc) - timedelta(days=100)
+    session = Session(
+        campaign_id=campaign.id,
+        title="Old Session In A Trashed Campaign",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=campaign.owner_id,
+        audio_file_path="/tmp/questboard-audio-test/old.wav",
+        audio_processing_status=AudioProcessingStatus.ready,
+        audio_processed_at=old,
+    )
+    db.add(session)
+    campaign.deleted_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    resp = await admin_client.get(
+        "/api/admin/settings/retention/preview",
+        params={"max_audio_mode": DAYS, "max_audio_days": 30},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_preview_omitting_a_field_keeps_that_side_of_the_cap(
+    admin_client: AsyncClient, campaign: Campaign, db
+):
+    """Each cap field follows PUT's own rule: omitted keeps what is stored."""
+    await settings_service.set_retention_defaults(
+        db,
+        audio_mode=DAYS,
+        audio_days=7,
+        transcript_mode=T_FOREVER,
+        transcript_months=12,
+        max_audio_mode=DAYS,
+        max_audio_days=30,
+    )
+    # Proposing a transcript cap alone must not disturb the stored audio cap,
+    # so nothing here should be newly caught on the audio side.
+    resp = await admin_client.get(
+        "/api/admin/settings/retention/preview",
+        params={"max_transcript_mode": MONTHS, "max_transcript_months": 6},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_preview_is_admin_only(gm_client: AsyncClient):
+    resp = await gm_client.get("/api/admin/settings/retention/preview")
+    assert resp.status_code == 403

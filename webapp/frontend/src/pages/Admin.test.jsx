@@ -465,6 +465,37 @@ describe("Admin", () => {
     expect(localOnly).toHaveTextContent(/^\/app\/backups\/questboard_20260921T030000Z\.dump$/);
   });
 
+  it("defaults 'Include uploaded media' on, and saves it unchecked (#795, IS-396, A6)", async () => {
+    sessionsApi.fetchBackupConfig.mockResolvedValue({
+      enabled: true,
+      destination_path: ".",
+      retention_count: 5,
+      backup_root: "/app/backups",
+      remote: "",
+      include_audio: false,
+      include_media: true,
+      rclone_available: true,
+    });
+    sessionsApi.fetchBackupLogs.mockResolvedValue([]);
+    sessionsApi.saveBackupConfig.mockResolvedValue({});
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Backup" }));
+
+    const mediaCheckbox = await screen.findByRole("checkbox", {
+      name: /Include uploaded media/,
+    });
+    expect(mediaCheckbox).toBeChecked();
+
+    await user.click(mediaCheckbox);
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    expect(sessionsApi.saveBackupConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ include_media: false }),
+    );
+  });
+
   // ── Data retention tab (#119) ─────────────────────────────────────────────
 
   it("shows the Data retention tab button", async () => {
@@ -669,7 +700,6 @@ describe("Admin", () => {
   function buildBotSettings(overrides = {}) {
     return {
       api_key_configured: true,
-      bot_token_configured: true,
       // Empty on purpose: a configured bot URL triggers an auto-ping, which is
       // not what these tests are about.
       bot_url: "",

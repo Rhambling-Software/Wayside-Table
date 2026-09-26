@@ -39,17 +39,19 @@ def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
 
-def test_this_migration_is_the_one_head():
+def test_this_migration_is_still_in_the_chain():
     """The "one head" pin follows the newest migration (see test_notifications).
 
     It moved here from ``test_discord_webhook_fallback_removal_migration``
-    when this landed on top of ``c4e6a8b0d2f1`` (lane 9 B1, D67).
+    when this landed on top of ``c4e6a8b0d2f1`` (lane 9 B1, D67), and on to
+    ``test_media_archive_path_and_bot_token_removal_migration`` when
+    ``b3d5f7a9c1e4`` (lane 9 B2) was re-chained on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f1a3c5e7b9d2"]
+    assert scripts.get_revision("b3d5f7a9c1e4").down_revision == "f1a3c5e7b9d2"
     assert scripts.get_revision("f1a3c5e7b9d2").down_revision == "c4e6a8b0d2f1"
 
 

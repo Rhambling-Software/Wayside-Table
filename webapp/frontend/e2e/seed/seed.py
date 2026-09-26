@@ -196,7 +196,6 @@ def configure_instance(admin: httpx.Client) -> None:
             f"{APP}/api/admin/settings/bot",
             json={
                 "bot_url": FAKEBOT,
-                "bot_token": "e2e-no-discord-gateway-is-used",
                 "whisper_endpoint_url": FAKE_AI,
                 "asr_provider": "local_whisper",
                 "llm_endpoint_url": FAKE_AI,
@@ -212,6 +211,16 @@ def configure_instance(admin: httpx.Client) -> None:
         200,
     )
     log(f"bot → {FAKEBOT}, ASR + LLM → {FAKE_AI}")
+
+    # D139/A2: there is no bot token to set any more. The setup "Discord" step
+    # settles on a successful identity check instead
+    # (``admin_bot_identity``) — the fake bot's own ``/identity`` already
+    # answers ready, so asking is what settles it here, the same as a real
+    # bot signing in would.
+    identity = expect(admin.get(f"{APP}/api/admin/settings/bot/identity"), 200)
+    if not (identity.get("key_ok") and identity.get("discord") == "ready"):
+        fail(f"the fake bot did not report itself ready: {identity}")
+    log("bot identity check settled the setup 'discord' step")
 
     # The bot API key is deliberately *not* set here. There is nowhere to type
     # one — the admin panel only offers "regenerate", which mints a value
@@ -244,12 +253,13 @@ def configure_instance(admin: httpx.Client) -> None:
         fail(f"the fake ASR did not answer the product's probe: {asr}")
     log(f"fake ASR answered as {asr.get('provider')}")
 
-    # And the mail catcher, the same way: the admin Test Email button queues the
-    # real Celery task, which sends through smtplib to Mailpit. It is a 202, so
-    # this asserts the queueing and `wait_for_mail` below asserts the arrival —
-    # which is the half that proves the worker, the broker and the SMTP settings
-    # all agree.
-    expect(admin.post(f"{APP}/api/admin/settings/notifications/test-email"), 202)
+    # And the mail catcher, the same way: the admin Test Email button sends
+    # inline through smtplib to Mailpit (D147 made it answer with the outcome,
+    # 200 `{sent, error}`, instead of queueing a task). `sent` proves the SMTP
+    # settings work; `wait_for_mail` below proves the message really arrived.
+    sent = expect(admin.post(f"{APP}/api/admin/settings/notifications/test-email"), 200)
+    if not sent.get("sent"):
+        fail(f"the test email was not sent: {sent}")
     wait_for_mail("[Quest Board] Test Email")
 
 

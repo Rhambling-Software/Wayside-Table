@@ -585,6 +585,7 @@ async def test_the_notice_contact_is_empty_until_it_is_published(
         "postal_address": "",
         "instructions": "",
         "is_set": False,
+        "published": True,
     }
 
     published = await admin_client.put(
@@ -598,6 +599,7 @@ async def test_the_notice_contact_is_empty_until_it_is_published(
     assert published.status_code == 200
     assert published.json()["email"] == "notices@example.invalid"
     assert published.json()["is_set"] is True
+    assert published.json()["published"] is True
 
     read_back = await admin_client.get("/api/content-packs/notice-contact")
     assert read_back.json()["name"] == "The operator of this Quest Board"
@@ -606,6 +608,48 @@ async def test_the_notice_contact_is_empty_until_it_is_published(
 
     withdrawn = await admin_client.put("/api/admin/content-notices/contact", json={})
     assert withdrawn.json()["is_set"] is False
+
+
+async def test_published_false_hides_the_address_from_the_public_read(
+    admin_client: AsyncClient,
+):
+    """§3.2: an operator may keep the address stored while hiding it — the
+    public route answers as fully withdrawn, and the admin routes still see
+    the real values."""
+    saved = await admin_client.put(
+        "/api/admin/content-notices/contact",
+        json={
+            "name": "The operator of this Quest Board",
+            "email": "notices@example.invalid",
+            "published": False,
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json()["published"] is False
+    assert saved.json()["email"] == "notices@example.invalid"
+
+    public = await admin_client.get("/api/content-packs/notice-contact")
+    assert public.json() == {
+        "name": "",
+        "email": "",
+        "url": "",
+        "postal_address": "",
+        "instructions": "",
+        "is_set": False,
+        "published": False,
+    }
+
+    admin_read = await admin_client.get("/api/admin/content-notices/contact")
+    assert admin_read.status_code == 200
+    assert admin_read.json()["name"] == "The operator of this Quest Board"
+    assert admin_read.json()["email"] == "notices@example.invalid"
+    assert admin_read.json()["is_set"] is True
+    assert admin_read.json()["published"] is False
+
+
+async def test_admin_get_notice_contact_is_admin_only(gm_client: AsyncClient):
+    resp = await gm_client.get("/api/admin/content-notices/contact")
+    assert resp.status_code == 403
 
 
 async def test_any_signed_in_user_can_read_the_notice_contact(

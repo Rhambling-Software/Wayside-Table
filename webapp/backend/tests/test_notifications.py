@@ -201,7 +201,9 @@ def test_this_migration_is_still_in_the_chain():
     ``test_backup_archive_paths_migration`` with ``a2c4e6f8b0d1`` (#795), and on
     to ``test_discord_webhook_fallback_removal_migration`` with ``c4e6a8b0d2f1``
     (lane 9 B1, D67, re-chained at merge), and on to
-    ``test_server_owner_migration`` with ``f1a3c5e7b9d2`` (lane 9 A, D68).
+    ``test_server_owner_migration`` with ``f1a3c5e7b9d2`` (lane 9 A, D68), and
+    on to ``test_media_archive_path_and_bot_token_removal_migration`` with
+    ``b3d5f7a9c1e4`` (lane 9 B2, #795, IS-396, D139, A2, re-chained at merge).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

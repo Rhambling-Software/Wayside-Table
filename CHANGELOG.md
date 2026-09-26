@@ -12,6 +12,56 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Instance backups snapshot uploaded media too, on by default (#795, IS-396, A6,
+  lane 9 B2).** `include_media` on `GET/PUT /api/admin/backup/config` — additive, defaulting
+  to **true**, unlike `include_audio`: uploaded media (a scene's image, a handout) is content
+  someone put there deliberately, not an incidental recording, so losing it silently to an
+  unbacked-up volume is a worse surprise than the disk a snapshot costs. The worker now mounts
+  `media:/app/media:ro` in `docker-compose.yml` (and the dev/e2e overlays) to make the
+  snapshot. Migration `b3d5f7a9c1e4` adds `backup_logs.media_archive_path`, recorded the same
+  way as the audio archive's, and `POST /api/admin/backup/verify` reads it back the same way
+  (never derived for an older row — there is no naming scheme predating the column). The legacy
+  Admin backup form gets an "Include uploaded media" checkbox. **Self-hosters:** the next
+  `docker compose up` remounts the `worker` service; nothing else to do.
+- **[webapp] Tests on what is typed, not just what is saved (A10, D147, lane 9 B2).**
+  `POST /api/admin/settings/llm/test`, `…/whisper/test` and
+  `…/notifications/test-email` all take an optional body with the form's own values
+  and probe those, unsaved — the same URL policy and SSRF guard the save endpoints
+  enforce apply here too. The saved secret goes only to the saved address: with a
+  different typed address, a blank key sends **no key at all** rather than
+  reusing the stored one — the probe still runs, keyless, since that is what a
+  self-hosted Ollama, llama.cpp or mail relay usually is — and the answer
+  carries an extra `"detail": "No key was sent — type it to test this
+  address."` on success and on failure alike, rather than refusing the test
+  outright. The email test now runs **inline**, with a short timeout, and answers
+  `{sent, error}` with the SMTP server's own reply — it no longer queues a Celery task
+  whose outcome nobody ever saw again (#380's failure mode, on the one button that
+  exists to catch it early). An absent body still tests the stored config, as before.
+- **[webapp] The instance retention cap has a preview, before it is saved (IS-311,
+  §3.2, lane 9 B2).** `GET /api/admin/settings/retention/preview` takes a proposed
+  `max_audio_mode`/`max_audio_days`/`max_transcript_mode`/`max_transcript_months` and
+  lists every live campaign the change would newly catch — name, owner, the owner's
+  last sign-in, and how many sessions' audio or transcript would go — by diffing the
+  sweep's own selection under today's cap against the proposed one. A campaign in the
+  trash is never listed: nothing may touch its audio while it can still be restored
+  whole (#405).
+- **[webapp] The AI queue says when a provider last finished something, and a
+  computed verdict (ADMIN-14, §3.2, lane 9 B2).** `GET /api/admin/ai/queue` rows gain
+  `last_finished_at` and `verdict` (`free`/`busy`/`stuck`): stuck means something is in
+  use or waiting and the last finish was more than 40 minutes ago, never a provider
+  that has simply never finished anything yet — its first-ever request in flight must
+  not read as an alarm for lack of history.
+- **[webapp] Plan pricing has a setter (A7, D144, IS-398, lane 9 B2).**
+  `GET/PUT /api/admin/settings/plan-pricing` over `PlanPricing`'s four fields — the
+  slot price, the credit block's price and size, and credits per hour. The GET answers
+  on every instance, with D49's provisional defaults for anything unset; the PUT is
+  hosted only (`501`, the `NotHostedError` convention) and audited.
+- **[webapp] The rightsholder-notice contact can be unpublished without losing it
+  (§3.2, lane 9 B2).** `published: bool` (default true) on the contact JSON.
+  `GET /api/content-packs/notice-contact` — the public read a licences page uses —
+  answers as fully withdrawn while it is false; the address itself is kept, and the
+  new admin-only `GET /api/admin/content-notices/contact` (alongside the existing
+  `PUT`) always sees it, published or not.
 - **[webapp] The server has an owner (D68, IS-397, lane 9 A).** Exactly one
   account (or none) may hold `is_server_owner` — narrower than being an
   administrator: the owner cannot be demoted, deleted, or delete their own
@@ -1362,6 +1412,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   key, an older bot with no `/identity` route, and unreachable apart. No UI
   yet — lane 9's Admin rebuild draws it. `/api/bot/*` is untouched;
   `BOT_CONTRACT_VERSION` stays 2.
+- **[webapp] Admin's Discord token field is gone; the bot was never reading it
+  (D139, A2, lane 9 B2).** The bot signs in with its own environment's
+  `DISCORD_BOT_TOKEN` and never fetched anything from Quest Board — the token
+  Admin stored only ever settled the setup "Discord" step and coloured an
+  invite preview's "records sessions", both of which now read the bot's own
+  identity check instead (`GET /api/admin/settings/bot/identity`, above):
+  the setup step settles on `key_ok && discord === "ready"`, and an invite
+  preview's "records sessions" is now "a bot URL is set and the campaign has
+  a guild". `bot_token` is dropped from `PUT /api/admin/settings/bot`'s
+  request and `bot_token_configured` from its response; the setup wizard's
+  Discord step (`Setup.jsx`) and the legacy Admin page's own Discord section
+  both drop the token input to match — an input that saved nothing contradicts
+  D20/D36. Migration `b3d5f7a9c1e4` deletes the stored token row on upgrade —
+  there was nothing to restore it into.
 - **[webapp] Starting the recording starts the session, and only a confirmed or live
   session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
   is a 409 ("Recording is only for a session that is confirmed or being played.") for a

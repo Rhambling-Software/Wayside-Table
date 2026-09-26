@@ -21,7 +21,7 @@ from app.services.backup_offsite_service import (
     OffsiteBackupError,
     redact_remote,
     ship_to_remote,
-    snapshot_audio_volume,
+    snapshot_directory,
     validate_remote,
 )
 from app.services.backup_path_service import get_backup_root
@@ -35,15 +35,26 @@ from app.tasks.reminder_tasks import _run_backup_async
 
 @pytest.fixture(autouse=True)
 async def _schema(engine):
-    """Pull in the session-scoped schema explicitly.
+    """Pull in the session-scoped schema explicitly, and leave no committed
+    backup config behind.
 
     The task tests below go through ``AsyncSessionLocal`` rather than the ``db``
     fixture, because they exercise the Celery task's own session handling. That
     means they request no fixture that builds the schema, so without this they
     pass or fail depending on whether something earlier in the run happened to
     create the tables first.
+
+    ``_configure`` and friends write ``KEY_BACKUP_CONFIG`` through a real,
+    committed session — the per-test rollback the ``db`` fixture gives every
+    other test never applies here — so without resetting it afterwards,
+    whichever of these tests happens to run last in a session leaves its own
+    ``destination_path`` (or ``include_media``) behind for every unrelated
+    test in every other file that reads the default, however far later it
+    runs. Reset unconditionally, whether or not this test wrote it.
     """
     yield
+    async with AsyncSessionLocal() as db:
+        await set_setting(db, KEY_BACKUP_CONFIG, {})
 
 
 # ── Redaction ─────────────────────────────────────────────────────────────────
@@ -301,7 +312,7 @@ def test_the_audio_volume_is_captured_because_the_dump_cannot_contain_it(tmp_pat
     (audio / "session-1" / "111.wav").write_bytes(b"RIFFwav-bytes")
     dest = tmp_path / "out" / "audio.tar.gz"
 
-    size = snapshot_audio_volume(audio, dest)
+    size = snapshot_directory(audio, dest)
 
     assert size > 0
     with tarfile.open(dest) as tar:
@@ -310,7 +321,7 @@ def test_the_audio_volume_is_captured_because_the_dump_cannot_contain_it(tmp_pat
 
 def test_a_missing_audio_volume_is_reported_as_nothing_not_as_a_failure(tmp_path):
     """A fresh install has no audio yet; that must not fail the DB backup."""
-    assert snapshot_audio_volume(tmp_path / "nope", tmp_path / "a.tar.gz") == 0
+    assert snapshot_directory(tmp_path / "nope", tmp_path / "a.tar.gz") == 0
 
 
 # ── Shipping ──────────────────────────────────────────────────────────────────
@@ -740,3 +751,89 @@ async def test_audio_snapshots_are_off_by_default():
         config = await get_backup_config(db)
 
     assert config.include_audio is False
+
+
+async def test_media_snapshots_are_on_by_default():
+    """Unlike `include_audio`, this one (#795, IS-396, A6) ships on: uploaded
+    media is content someone put there on purpose, not an incidental
+    recording, and losing it silently is worse than the disk it costs."""
+    async with AsyncSessionLocal() as db:
+        await set_setting(db, KEY_BACKUP_CONFIG, {})
+        config = await get_backup_config(db)
+
+    assert config.include_media is True
+
+
+async def test_a_config_written_before_media_snapshots_existed_still_loads():
+    async with AsyncSessionLocal() as db:
+        await set_setting(
+            db,
+            KEY_BACKUP_CONFIG,
+            {"enabled": True, "destination_path": ".", "retention_count": 3},
+        )
+        config = await get_backup_config(db)
+
+    assert config.include_media is True
+
+
+# ── Media snapshots (#795, IS-396, A6) ─────────────────────────────────────────
+
+
+async def test_the_media_snapshot_is_shipped_alongside_the_dump(tmp_path):
+    await _configure(remote="s3-backups:bucket")
+    media = tmp_path / "media"
+    (media / "c1").mkdir(parents=True)
+    (media / "c1" / "scene.png").write_bytes(b"png")
+
+    shipped = []
+
+    def rclone_ok(command):
+        if command[0] == "rclone":
+            shipped.append(Path(_operand(command)).name)
+
+        class R:
+            returncode = 0
+            stderr = b""
+            stdout = b""
+
+        return R()
+
+    with patch("app.config.settings.media_root", str(media)):
+        with patch("shutil.which", return_value="/usr/bin/rclone"):
+            with patch("subprocess.run", side_effect=_fake_pg_dump(rclone_ok)):
+                await _run_backup_async(force=True)
+
+    assert any(
+        name.startswith("questboard_media_") for name in shipped
+    ), "the media volume was not shipped; the DB dump cannot contain it"
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+
+
+async def test_the_media_archive_s_path_is_recorded_on_the_row(tmp_path):
+    media = tmp_path / "media"
+    (media / "c1").mkdir(parents=True)
+    (media / "c1" / "scene.png").write_bytes(b"png")
+
+    with patch("app.config.settings.media_root", str(media)):
+        with patch("subprocess.run", side_effect=_fake_pg_dump()):
+            await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+    assert row.media_archive_path is not None
+    archive = Path(row.media_archive_path)
+    assert archive.is_file()
+    assert archive.name.startswith("questboard_media_")
+    assert archive.parent == Path(row.destination).parent
+
+
+async def test_no_media_archive_path_is_recorded_when_turned_off():
+    await _configure(include_media=False)
+
+    with patch("subprocess.run", side_effect=_fake_pg_dump()):
+        await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+    assert row.media_archive_path is None
