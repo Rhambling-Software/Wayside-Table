@@ -3799,7 +3799,7 @@ or, when a recording is running:
   "session_title": "string",
   "elapsed_seconds": 142,
   "speakers": [
-    { "user_id": "discord-id", "display_name": "Alice", "seconds_captured": 98, "track_seconds": 140 }
+    { "user_id": "discord-id", "display_name": "Alice", "seconds_captured": 98, "track_seconds": 140, "in_channel": true }
   ],
   "uncaptured_members": [ { "user_id": "discord-id", "display_name": "Bryn" } ],
   "here": { "players_present": 4, "players_total": 5 },
@@ -3812,8 +3812,8 @@ The bot's payload is passed through, with two keys the backend adds (#731):
   campaign's players are in the voice channel, out of how many players it has.
   Discord ids are matched to players through verified Discord links; the GMs
   are not counted. Absent (never "0 of N" for want of data) when no player has
-  a linked account. A player heard earlier who has since left the channel still
-  counts, because the bot's status does not say who has left.
+  a linked account. A speaker the bot marks `"in_channel": false` has left and
+  is not counted; a speaker without the key (an older bot) is.
 - `other` (SE-033) — while the bot is recording a *different* session in the
   same Discord server: that session's number, title, campaign name and the
   campaign owner's name (only the bot's `session_title` when the session is not

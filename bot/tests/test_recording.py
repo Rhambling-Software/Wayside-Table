@@ -677,6 +677,42 @@ async def test_live_status_does_not_trip_the_lag_warning_on_a_healthy_track(bot)
     assert speaker["seconds_captured"] == 12 * 60
 
 
+async def test_live_status_says_which_speakers_are_still_in_the_channel(bot):
+    """A speaker is everyone heard this recording, so the payload says who is
+    still there (#731, D120), or "4 of 5 here" counts someone who went home."""
+    bot.get_user = MagicMock(return_value=None)
+    rate = PerUserPCMSink.BYTES_PER_SECOND
+    wren = SimpleNamespace(id=111, display_name="Wren", bot=False)
+    rec = SimpleNamespace(
+        started_at=0.0,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        sink=_status_sink({111: 60 * rate, 222: 60 * rate}, {111: 30 * rate, 222: 20 * rate}),
+        voice_client=SimpleNamespace(channel=SimpleNamespace(members=[wren])),
+    )
+
+    speakers = {s["user_id"]: s for s in build_recording_status(bot, rec)["speakers"]}
+    assert speakers["111"]["in_channel"] is True
+    assert speakers["222"]["in_channel"] is False
+
+
+async def test_live_status_does_not_guess_who_left_without_a_channel(bot):
+    """A voice client with no channel (mid-reconnect) is not evidence that
+    everyone walked out: the key is left off, which the backend reads as here."""
+    bot.get_user = MagicMock(return_value=None)
+    rate = PerUserPCMSink.BYTES_PER_SECOND
+    rec = SimpleNamespace(
+        started_at=0.0,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        sink=_status_sink({111: 60 * rate}, {111: 30 * rate}),
+        voice_client=SimpleNamespace(channel=None),
+    )
+
+    speaker = build_recording_status(bot, rec)["speakers"][0]
+    assert "in_channel" not in speaker
+
+
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
     raw_wav.write_bytes(b"fake headerless 48k stereo s16le")

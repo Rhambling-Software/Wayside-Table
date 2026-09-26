@@ -20,11 +20,11 @@ facts the backend already has, so the bot is not touched (no contract change):
 
 **Who counts as in the channel.** The payload has two lists: ``speakers``,
 everyone the bot has captured audio from during this recording, and
-``uncaptured_members``, everyone in the channel it has not heard yet. Their
-union is everyone in the channel *plus anyone heard earlier who has since
-left*, because the bot does not say whether a speaker is still there. A speaker
-entry carrying ``"in_channel": false`` is left out, so a bot that one day says
-so is honoured without another backend change; today's never does.
+``uncaptured_members``, everyone in the channel it has not heard yet. A speaker
+carries ``in_channel`` (#731): ``false`` once they have left, and they are not
+counted. A speaker without the key — an older bot, or one whose voice client
+was mid-reconnect — is counted, which errs towards "here" rather than telling
+the table everyone walked out.
 """
 
 from __future__ import annotations

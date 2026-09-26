@@ -28,7 +28,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only when a player is linked — and, when the bot is recording a different session in
   the same Discord server, `other: {number, title, campaign_name, owner_name}`. That
   names another campaign's session to this GM, because the two share the server's one
-  bot. The bot and its status payload are unchanged; no contract bump.
+  bot. No contract bump.
+- **[bot] The recording status says which speakers are still in the voice channel**
+  (D120, #731). Each entry in `speakers` — everyone heard this recording — now carries
+  `in_channel`, read from the channel's members on every two-second rebuild, so "here"
+  stops counting someone who spoke and went home. Left off while the voice client has no
+  channel (mid-reconnect), which the backend reads as still here. Additive, in the Redis
+  status payload rather than `/api/bot/*`.
 - **[webapp] `sessions.started_at` (D116, #731, migration `d4e6f8a0b2c3`).** When a
   session began to be played, on `GET /api/sessions/{id}` and as the live bar's
   `started_at`. The migration gives sessions in progress their confirmed time and

@@ -58,12 +58,24 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
             )
         except Exception:
             display_name = unknown_speaker_label(user_id)
-        speakers.append({
+        speaker = {
             "user_id": str(user_id),
             "display_name": display_name,
             "seconds_captured": seconds_captured,
             "track_seconds": track_bytes.get(user_id, 0) // bytes_per_second,
-        })
+        }
+        # Whether they are still in the voice channel (#731, D120: "4 of 5
+        # here"). ``speakers`` is everyone heard this recording, so without
+        # this someone who spoke and left still counted as here until the
+        # stop. Read from the channel's member list, which discord.py keeps
+        # current from voice-state updates, and this payload is rebuilt every
+        # two seconds, so it follows a leave within one tick. Left out when
+        # the channel itself is unknown (a voice client mid-reconnect): a
+        # missing key reads as "still here" to the backend, which is the
+        # better guess than telling the table everyone walked out.
+        if channel is not None:
+            speaker["in_channel"] = int(user_id) in members_by_id
+        speakers.append(speaker)
 
     uncaptured_members = []
     for member in channel_members:

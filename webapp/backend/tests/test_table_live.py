@@ -513,6 +513,33 @@ async def test_here_leaves_out_a_speaker_the_bot_says_has_left(
     assert body["here"] == {"players_present": 1, "players_total": 2}
 
 
+async def test_here_counts_a_speaker_an_older_bot_says_nothing_about(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """A bot from before ``in_channel`` (or one mid-reconnect, which leaves it
+    off) is not telling us anyone left: its speakers count as here."""
+    await _bot_ready(db, campaign)
+    await _player(db, campaign, "Wren", "d-wren")
+    await _player(db, campaign, "Ilse", "d-ilse")
+
+    body = await _live(
+        gm_client,
+        confirmed_session,
+        _recording(
+            confirmed_session.id,
+            speakers=[
+                {"user_id": "d-wren", "display_name": "Wren"},
+                {"user_id": "d-ilse", "display_name": "Ilse", "in_channel": True},
+            ],
+        ),
+    )
+
+    assert body["here"] == {"players_present": 2, "players_total": 2}
+
+
 async def test_here_is_absent_when_no_player_has_a_linked_account(
     gm_client: AsyncClient,
     db: AsyncSession,

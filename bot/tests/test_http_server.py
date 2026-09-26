@@ -184,6 +184,8 @@ async def test_record_status_includes_uncaptured_voice_members(client, mock_bot)
             "display_name": "Aster",
             "seconds_captured": 1,
             "track_seconds": 2,
+            # Still in the voice channel (#731): "4 of 5 here" counts them.
+            "in_channel": True,
         }
     ]
     assert data["uncaptured_members"] == [
