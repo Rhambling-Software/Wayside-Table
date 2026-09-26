@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
@@ -28,10 +28,7 @@ from app.schemas.calendar import CalendarFeedResponse
 from app.schemas.home import HomeResponse
 from app.schemas.session_feedback import StarWishResponse
 from app.schemas.user import UserResponse, UserUpdate
-from app.services.url_policy_service import (
-    normalize_service_url,
-    validate_discord_webhook_url as _validate_discord_webhook,
-)
+from app.services.url_policy_service import normalize_service_url
 from app.services import (
     account_deletion_service,
     admin_service,
@@ -39,6 +36,7 @@ from app.services import (
     audit_service,
     availability_service,
     home_service,
+    ownership_service,
     platform_link_service,
     session_feedback_service,
     settings_service,
@@ -84,16 +82,6 @@ class SmtpConfigRequest(BaseModel):
 
 class NotificationSettingsRequest(BaseModel):
     smtp: SmtpConfigRequest | None = None
-    discord_webhook_url: str | None = None
-
-    @field_validator("discord_webhook_url")
-    @classmethod
-    def validate_webhook_url(cls, v: str | None) -> str | None:
-        # An empty string is how the admin UI clears the fallback webhook; it
-        # must stay distinct from None (= field omitted, leave unchanged).
-        if v is None or not v.strip():
-            return v
-        return _validate_discord_webhook(v)
 
 
 class SmtpConfigResponse(BaseModel):
@@ -107,7 +95,6 @@ class SmtpConfigResponse(BaseModel):
 
 class NotificationSettingsResponse(BaseModel):
     smtp: SmtpConfigResponse
-    discord_webhook_url: str | None
 
 
 # ── Platform link schemas ──────────────────────────────────────────────────────
@@ -131,7 +118,6 @@ class PlatformLinkCreate(BaseModel):
 
 
 class BotSettingsRequest(BaseModel):
-    bot_token: str = ""
     bot_url: str = ""
     whisper_endpoint_url: str = ""
     whisper_api_key: str = ""
@@ -168,7 +154,6 @@ class BotSettingsRequest(BaseModel):
 
 
 class BotSettingsResponse(BaseModel):
-    bot_token_configured: bool
     bot_url: str
     whisper_endpoint_url: str
     whisper_configured: bool
@@ -206,7 +191,7 @@ async def get_me(current_user: User = Depends(get_current_user)) -> User:
 @router.get("/me/attention", response_model=AttentionResponse)
 async def get_my_attention(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AttentionResponse:
     """Everything currently waiting on the signed-in user, across campaigns (#368).
 
@@ -225,7 +210,7 @@ async def get_my_attention(
 @router.get("/me/home", response_model=HomeResponse)
 async def get_my_home(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HomeResponse:
     """Everything Home draws about this person's campaigns (#727, HOME-1/HOME-4).
 
@@ -247,7 +232,7 @@ async def get_my_home(
 @router.get("/me/star-wish", response_model=StarWishResponse)
 async def get_my_star_wish(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StarWishResponse:
     """The one session Home should ask about, or nothing (#727, IS-213).
 
@@ -291,14 +276,15 @@ def _campaign_owner_conflict_response(
 @router.delete("/me")
 async def delete_my_account(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Delete the caller's own account (self-service).
 
     Personal data is removed and authored/historical contributions are
     anonymized to the reserved "Deleted user". Refused with 409 while the caller
-    owns any campaign (#644). On success returns 204 — the session cookie
-    is now invalid because the user no longer exists.
+    owns any campaign (#644), is the only administrator (#835), or is the
+    server's owner (D68). On success returns 204 — the session cookie is now
+    invalid because the user no longer exists.
     """
     try:
         await account_deletion_service.delete_user_account(
@@ -306,6 +292,13 @@ async def delete_my_account(
         )
     except account_deletion_service.CampaignOwnerError as exc:
         return _campaign_owner_conflict_response(exc)
+    except (
+        account_deletion_service.LastAdminError,
+        account_deletion_service.ServerOwnerError,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -315,7 +308,7 @@ async def delete_my_account(
 @router.get("/me/platform-links", response_model=list[PlatformLinkResponse])
 async def get_platform_links(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[PlatformLinkResponse]:
     """Return all platform links for the current user."""
     links = await platform_link_service.get_links(db, current_user.id)
@@ -330,7 +323,7 @@ async def get_platform_links(
 async def add_platform_link(
     data: PlatformLinkCreate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PlatformLinkResponse:
     """Link (or re-link) a platform account to the current user."""
     platform = PlatformType(data.platform)
@@ -356,7 +349,7 @@ async def add_platform_link(
 async def remove_platform_link(
     platform: str,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Unlink a platform account from the current user."""
     try:
@@ -378,7 +371,7 @@ async def update_me(
     request: Request,
     data: UserUpdate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Update the current user's profile (display name override, pronouns, timezone).
 
@@ -423,7 +416,7 @@ async def get_my_calendar_feed(
 @router.post("/me/calendar-feed", response_model=CalendarFeedResponse)
 async def generate_my_calendar_feed(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CalendarFeedResponse:
     """Generate (or rotate) the caller's calendar feed token.
 
@@ -443,7 +436,7 @@ async def generate_my_calendar_feed(
 @router.delete("/me/calendar-feed", status_code=status.HTTP_204_NO_CONTENT)
 async def revoke_my_calendar_feed(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Revoke the caller's calendar feed — the subscribed URL stops working."""
     current_user.calendar_feed_token = None
@@ -456,7 +449,7 @@ async def revoke_my_calendar_feed(
 @router.get("/me/availability", response_model=WeeklyAvailabilityResponse)
 async def get_my_availability(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> WeeklyAvailabilityResponse:
     """Return the caller's recurring weekly availability windows."""
     rows = await availability_service.get_weekly_availability(db, current_user.id)
@@ -476,7 +469,7 @@ async def get_my_availability(
 async def replace_my_availability(
     data: WeeklyAvailabilityUpdate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> WeeklyAvailabilityResponse:
     """Replace the caller's entire weekly availability set."""
     rows = await availability_service.replace_weekly_availability(
@@ -499,7 +492,7 @@ async def replace_my_availability(
 @router.get("/me/absences", response_model=list[AbsenceResponse])
 async def get_my_absences(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[AbsenceResponse]:
     """Return the caller's recorded absences (earliest first)."""
     rows = await availability_service.list_absences(db, current_user.id)
@@ -514,7 +507,7 @@ async def get_my_absences(
 async def create_my_absence(
     data: AbsenceCreate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AbsenceResponse:
     """Record a dated absence for the caller."""
     row = await availability_service.create_absence(
@@ -527,7 +520,7 @@ async def create_my_absence(
 async def delete_my_absence(
     absence_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete one of the caller's absences."""
     deleted = await availability_service.delete_absence(db, current_user.id, absence_id)
@@ -543,7 +536,7 @@ async def delete_my_absence(
 @router.get("/admin/users", response_model=list[UserResponse])
 async def admin_list_users(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[User]:
     """Return all users (admin only)."""
     return await user_service.get_all_users(db)
@@ -554,9 +547,16 @@ async def admin_set_admin(
     user_id: uuid.UUID,
     is_admin: bool,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
-    """Grant or revoke admin status for a user (admin only)."""
+    """Grant or revoke admin status for a user (admin only).
+
+    Refused with 409 if this would leave zero administrators (#835) — whether
+    the target is the caller or someone else — or if the target is the
+    server's owner (D68): the owner cannot stop being an administrator
+    without first handing the server on, regardless of how many other
+    administrators there are.
+    """
     from sqlalchemy import select
 
     result = await db.execute(select(User).where(User.id == user_id))
@@ -565,6 +565,24 @@ async def admin_set_admin(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
+    if not is_admin and target.is_server_owner:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The server's owner cannot stop being an administrator. "
+                "Hand the server on first."
+            ),
+        )
+    if not is_admin and target.is_admin:
+        admin_count = await user_service.count_admins(db)
+        if admin_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This is the only administrator. Make someone else an "
+                    "administrator first."
+                ),
+            )
     updated = await user_service.set_admin(db, target, is_admin)
     action = "granted" if is_admin else "revoked"
     await audit_service.log_event(
@@ -582,13 +600,14 @@ async def admin_set_admin(
 async def admin_delete_user(
     user_id: uuid.UUID,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Delete a user account (admin only), same cascade as self-service.
 
     404 if unknown, 400 for the reserved system/tombstone user, 409 if the user
     owns any campaign (#644) — the admin can reassign each one with
-    ``PUT /api/admin/campaigns/{id}/owner`` first.
+    ``PUT /api/admin/campaigns/{id}/owner`` first — is the only administrator
+    (#835), or is the server's owner (D68) — hand the server on first.
     """
     from sqlalchemy import select
 
@@ -609,6 +628,13 @@ async def admin_delete_user(
         )
     except account_deletion_service.CampaignOwnerError as exc:
         return _campaign_owner_conflict_response(exc)
+    except (
+        account_deletion_service.LastAdminError,
+        account_deletion_service.ServerOwnerError,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -616,7 +642,7 @@ async def admin_delete_user(
 async def admin_get_user_detail(
     user_id: uuid.UUID,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserDetailResponse:
     """Return a user's profile, campaign memberships, and attendance stats (admin only)."""
     detail = await admin_service.get_user_detail(db, user_id)
@@ -640,6 +666,319 @@ async def admin_get_user_detail(
     )
 
 
+# ── The server's own owner (D68, IS-397, lane 9 A) ──────────────────────────
+#
+# Offers go through ``ownership_service``, which never commits: each route
+# commits once after its audit entry, exactly as a campaign's ownership offer
+# routes do (see ``app.routers.campaigns``).
+
+
+async def _server_ownership_refusal(
+    db: AsyncSession, exc: ownership_service.OwnershipError
+) -> HTTPException:
+    await db.commit()
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+class ServerOwnerOfferCreate(BaseModel):
+    to_user_id: uuid.UUID
+
+
+class ServerOwnerOfferResponse(BaseModel):
+    id: uuid.UUID
+    from_user_id: uuid.UUID
+    to_user_id: uuid.UUID
+    created_at: datetime
+    expires_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ServerOwnerResponse(BaseModel):
+    owner_id: uuid.UUID | None
+    owner_name: str | None
+    open_offer: ServerOwnerOfferResponse | None = None
+
+
+async def _server_owner_response(db: AsyncSession) -> ServerOwnerResponse:
+    owner = await ownership_service.get_server_owner(db)
+    offer = await ownership_service.get_open_server_offer(db)
+    # A lazy expiry above may have just resolved a stale offer; this is a GET,
+    # so committing that is harmless and is what makes the resolution stick.
+    await db.commit()
+    return ServerOwnerResponse(
+        owner_id=owner.id if owner else None,
+        owner_name=owner.effective_display_name if owner else None,
+        open_offer=(ServerOwnerOfferResponse.model_validate(offer) if offer else None),
+    )
+
+
+@router.get("/admin/server-owner", response_model=ServerOwnerResponse)
+async def get_server_owner(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ServerOwnerResponse:
+    """The server's owner, and any open offer to hand it on (admin only)."""
+    return await _server_owner_response(db)
+
+
+@router.post(
+    "/admin/server-owner/offers",
+    response_model=ServerOwnerOfferResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def offer_server_ownership(
+    body: ServerOwnerOfferCreate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ServerOwnerOfferResponse:
+    """The owner offers the server to another administrator. Owner only."""
+    if not current_user.is_server_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the server's owner can hand it on",
+        )
+    try:
+        offer = await ownership_service.create_server_offer(
+            db, current_user, body.to_user_id
+        )
+    except ownership_service.OwnershipError as exc:
+        raise await _server_ownership_refusal(db, exc)
+    await audit_service.log_event(
+        db,
+        event="admin.server_owner.offered",
+        description=f"Server ownership offered to user {body.to_user_id}",
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(body.to_user_id),
+        context={"offer_id": str(offer.id), "expires_at": offer.expires_at.isoformat()},
+    )
+    await db.commit()
+    return ServerOwnerOfferResponse.model_validate(offer)
+
+
+@router.delete(
+    "/admin/server-owner/offers/{offer_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def cancel_server_ownership_offer(
+    offer_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The owner withdraws the pending offer. Owner only."""
+    if not current_user.is_server_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the server's owner can withdraw this offer",
+        )
+    try:
+        offer = await ownership_service.cancel_server_offer(db, current_user)
+    except ownership_service.OwnershipError as exc:
+        raise await _server_ownership_refusal(db, exc)
+    if offer.id != offer_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="There is no pending server ownership offer with that id",
+        )
+    await audit_service.log_event(
+        db,
+        event="admin.server_owner.offer_cancelled",
+        description="Server ownership offer cancelled",
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(offer.to_user_id),
+        context={"offer_id": str(offer.id)},
+    )
+    await db.commit()
+
+
+@router.post(
+    "/admin/server-owner/offers/{offer_id}/accept", response_model=UserResponse
+)
+async def accept_server_ownership_offer(
+    offer_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> User:
+    """The recipient accepts, and becomes the owner in the same transaction."""
+    previous_owner = await ownership_service.get_server_owner(db)
+    try:
+        offer = await ownership_service.accept_server_offer(db, current_user)
+    except ownership_service.OwnershipError as exc:
+        raise await _server_ownership_refusal(db, exc)
+    if offer.id != offer_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="There is no pending server ownership offer with that id",
+        )
+    await audit_service.log_event(
+        db,
+        event="admin.server_owner.transferred",
+        description=(
+            f"Server ownership transferred from "
+            f"{previous_owner.id if previous_owner else None} to {current_user.id}"
+        ),
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(current_user.id),
+        context={
+            "offer_id": str(offer.id),
+            "from_user_id": str(previous_owner.id) if previous_owner else None,
+            "to_user_id": str(current_user.id),
+        },
+    )
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
+
+
+@router.post(
+    "/admin/server-owner/offers/{offer_id}/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def decline_server_ownership_offer(
+    offer_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The recipient declines. The owner is unchanged."""
+    try:
+        offer = await ownership_service.decline_server_offer(db, current_user)
+    except ownership_service.OwnershipError as exc:
+        raise await _server_ownership_refusal(db, exc)
+    if offer.id != offer_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="There is no pending server ownership offer with that id",
+        )
+    await audit_service.log_event(
+        db,
+        event="admin.server_owner.offer_declined",
+        description="Server ownership offer declined",
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(current_user.id),
+        context={"offer_id": str(offer.id)},
+    )
+    await db.commit()
+
+
+# ── About this server (ADMIN-15, IS-389) ────────────────────────────────────
+
+
+class SiteAboutRequest(BaseModel):
+    server_name: str = ""
+    operator_name: str = ""
+    # The drawing has one "How to reach them" field; the server stores an
+    # email and a link separately. Either shape is accepted here and filed
+    # into the right storage field — never both from one string.
+    contact: str = ""
+    blurb: str = ""
+    privacy_words: str = ""
+    show_numbers: bool = True
+
+
+class SiteAboutResponse(BaseModel):
+    server_name: str
+    operator_name: str
+    contact_email: str
+    contact_url: str
+    blurb: str
+    privacy_words: str
+    show_numbers: bool
+
+
+def _split_contact(contact: str) -> tuple[str, str]:
+    """A typed contact is either an email or a link, never both.
+
+    Files into ``contact_email`` unless it looks like a URL (has a scheme),
+    in which case it goes into ``contact_url``. An empty string clears both.
+    """
+    value = contact.strip()
+    if not value:
+        return "", ""
+    if "://" in value:
+        return "", value
+    return value, ""
+
+
+@router.get("/admin/settings/about", response_model=SiteAboutResponse)
+async def admin_get_site_about(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SiteAboutResponse:
+    about = await settings_service.get_site_about(db)
+    return SiteAboutResponse(**about.as_dict())
+
+
+@router.put("/admin/settings/about", response_model=SiteAboutResponse)
+async def admin_set_site_about(
+    body: SiteAboutRequest,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SiteAboutResponse:
+    """Publish "About this server" (ADMIN-15). Resets the public numbers cache
+    so a changed ``show_numbers`` takes effect on the next front-door hit
+    rather than waiting out the minute-long TTL."""
+    contact_email, contact_url = _split_contact(body.contact)
+    about = settings_service.SiteAbout(
+        server_name=body.server_name.strip(),
+        operator_name=body.operator_name.strip(),
+        contact_email=contact_email,
+        contact_url=contact_url,
+        blurb=body.blurb.strip(),
+        privacy_words=body.privacy_words.strip(),
+        show_numbers=body.show_numbers,
+    )
+    await settings_service.set_site_about(db, about)
+    await audit_service.log_event(
+        db,
+        event="admin.about.updated",
+        description="About this server updated",
+        actor_id=current_user.id,
+    )
+    await db.commit()
+
+    from app.routers.public import reset_site_numbers_cache
+
+    reset_site_numbers_cache()
+    return SiteAboutResponse(**about.as_dict())
+
+
+# ── Who a GM can find by name (D56, IS-382) ─────────────────────────────────
+
+
+class MemberSearchScopeRequest(BaseModel):
+    scope: str
+
+
+class MemberSearchScopeResponse(BaseModel):
+    scope: str
+
+
+@router.put(
+    "/admin/settings/member-search-scope", response_model=MemberSearchScopeResponse
+)
+async def admin_set_member_search_scope(
+    body: MemberSearchScopeRequest,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> MemberSearchScopeResponse:
+    try:
+        scope = await settings_service.set_member_search_scope(db, body.scope)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await audit_service.log_event(
+        db,
+        event="admin.member_search_scope.updated",
+        description=f"Member search scope set to {scope!r}",
+        actor_id=current_user.id,
+        context={"scope": scope},
+    )
+    await db.commit()
+    return MemberSearchScopeResponse(scope=scope)
+
+
 # ── Audit log ──────────────────────────────────────────────────────────────────
 
 
@@ -647,26 +986,57 @@ class AuditLogEntryResponse(BaseModel):
     id: uuid.UUID
     created_at: datetime
     actor_id: uuid.UUID | None
+    # "The system" when actor_id is null; "Deleted user" when it is set but no
+    # longer resolves (actor_id is not a foreign key, on purpose — see the
+    # model). Resolved per page, not stored.
+    actor_name: str
     event: str
     description: str
     context: dict | None
     campaign_id: uuid.UUID | None
+    campaign_name: str | None
     target_type: str | None
     target_id: str | None
+    # A user's or campaign's name, when the target is one of those and it
+    # still resolves; null otherwise (the client falls back to target_type).
+    target_label: str | None
 
     model_config = {"from_attributes": True}
+
+    @classmethod
+    def from_resolved(
+        cls, resolved: audit_service.ResolvedAuditEntry
+    ) -> "AuditLogEntryResponse":
+        e = resolved.entry
+        return cls(
+            id=e.id,
+            created_at=e.created_at,
+            actor_id=e.actor_id,
+            actor_name=resolved.actor_name,
+            event=e.event,
+            description=e.description,
+            context=e.context,
+            campaign_id=e.campaign_id,
+            campaign_name=resolved.campaign_name,
+            target_type=e.target_type,
+            target_id=e.target_id,
+            target_label=resolved.target_label,
+        )
 
 
 @router.get("/admin/audit-log", response_model=list[AuditLogEntryResponse])
 async def admin_get_audit_log(
     response: Response,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     limit: int = 200,
     offset: int = 0,
     event: str | None = None,
     actor_id: uuid.UUID | None = None,
     campaign_id: uuid.UUID | None = None,
+    actor: str | None = None,
+    campaign: str | None = None,
+    category: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> list[AuditLogEntryResponse]:
@@ -674,20 +1044,28 @@ async def admin_get_audit_log(
 
     Optional filters:
     - event: prefix-match on the event name (e.g. "admin.role")
-    - actor_id: filter by the user who performed the action
-    - campaign_id: filter by the scoped campaign
+    - actor_id / campaign_id: filter by exact id, as before
+    - actor: case-insensitive contains-match on the actor's current name
+      (AD-134) — the id filters stay for anything that already links by id
+    - campaign: case-insensitive contains-match on the campaign's current name
+    - category: one of ``audit_service.CATEGORY_EVENT_PREFIXES`` ("Anything"
+      is simply omitting this)
     - since / until: inclusive ISO-datetime bounds on created_at
     - limit: max entries to return per page (default 200, max 1000)
     - offset: number of entries to skip before returning results
 
     Reports the total matching count (ignoring limit/offset) in the
-    ``X-Total-Count`` response header.
+    ``X-Total-Count`` response header. ``actor_name``, ``campaign_name`` and
+    ``target_label`` are resolved per page (AD-139), not stored.
     """
     limit = min(limit, 1000)
     filters: dict[str, Any] = {
         "event_filter": event,
         "actor_id": actor_id,
         "campaign_id": campaign_id,
+        "actor_name": actor,
+        "campaign_name": campaign,
+        "category": category,
         "since": since,
         "until": until,
     }
@@ -696,7 +1074,8 @@ async def admin_get_audit_log(
     entries = await audit_service.get_recent_events(
         db, limit=limit, offset=offset, **filters
     )
-    return [AuditLogEntryResponse.model_validate(e) for e in entries]
+    resolved = await audit_service.resolve_names(db, entries)
+    return [AuditLogEntryResponse.from_resolved(r) for r in resolved]
 
 
 @router.get(
@@ -704,11 +1083,10 @@ async def admin_get_audit_log(
 )
 async def admin_get_notification_settings(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
     """Return current notification settings (admin only). Password is never returned."""
     smtp_cfg = await settings_service.get_smtp_config(db)
-    webhook = await settings_service.get_discord_webhook_fallback(db)
 
     smtp_resp = SmtpConfigResponse(
         host=smtp_cfg.host if smtp_cfg else "",
@@ -718,32 +1096,137 @@ async def admin_get_notification_settings(
         use_tls=smtp_cfg.use_tls if smtp_cfg else True,
         configured=bool(smtp_cfg and smtp_cfg.host),
     )
-    return NotificationSettingsResponse(smtp=smtp_resp, discord_webhook_url=webhook)
+    return NotificationSettingsResponse(smtp=smtp_resp)
 
 
-@router.post(
-    "/admin/settings/notifications/test-email", status_code=status.HTTP_202_ACCEPTED
-)
+def _send_smtp_test_sync(cfg: "settings_service.SmtpConfig", to_address: str) -> None:
+    """Blocking SMTP send, run off the event loop via ``asyncio.to_thread``.
+
+    The removed ``EmailNotificationBackend.send_test`` this replaces (A10,
+    D147) loaded its config by spinning up a *second* event loop
+    (``_load_config``), which was fine from the Celery task it was written
+    for — no loop of its own — and would raise ``RuntimeError: Cannot run
+    the event loop while another loop is running`` called from inside this
+    async router, which already has one. This router already holds the
+    config — typed or stored — so it only needs the blocking ``smtplib``
+    half.
+    """
+    import smtplib
+    import ssl
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = "[Quest Board] Test Email"
+    msg["From"] = cfg.from_address
+    msg["To"] = to_address
+    msg.attach(
+        MIMEText(
+            "<h2>Quest Board Email Test</h2>"
+            "<p>SMTP is configured correctly. Notifications will be "
+            "delivered to this address.</p>",
+            "html",
+        )
+    )
+    if cfg.use_tls:
+        context = ssl.create_default_context()
+        with smtplib.SMTP(cfg.host, cfg.port, timeout=8) as server:
+            server.ehlo()
+            server.starttls(context=context)
+            if cfg.username:
+                server.login(cfg.username, cfg.password)
+            server.sendmail(cfg.from_address, to_address, msg.as_string())
+    else:
+        with smtplib.SMTP(cfg.host, cfg.port, timeout=8) as server:
+            if cfg.username:
+                server.login(cfg.username, cfg.password)
+            server.sendmail(cfg.from_address, to_address, msg.as_string())
+
+
+@router.post("/admin/settings/notifications/test-email", response_model=dict)
 async def admin_send_test_email(
+    data: SmtpConfigRequest | None = None,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Queue a test email to the current admin's email address (admin only)."""
+    """Send a test email to the current admin's own address (admin only).
+
+    With a body, sends through exactly what is typed in the form — saved or
+    not (A10, D147). Without one, sends through the stored config, as
+    before. Runs inline with a short timeout and returns
+    ``{sent, error}`` — the SMTP server's own answer, including its refusal —
+    rather than queuing a Celery task whose outcome nobody sees again (#380's
+    failure mode, on the button that exists to catch it before a real
+    reminder does). A different typed host never borrows the saved password —
+    it sends none at all, and probes that, keyless — and the response gains a
+    ``detail`` note saying so, on success and on failure alike.
+    """
+    import asyncio
+
     if not current_user.email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No email address on file for your account",
         )
-    smtp_cfg = await settings_service.get_smtp_config(db)
-    if smtp_cfg is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="SMTP is not configured",
-        )
-    from app.tasks.reminder_tasks import send_test_email
 
-    send_test_email.delay(current_user.email)
-    return {"detail": f"Test email queued for {current_user.email}"}
+    password_withheld = False
+    if data is None:
+        cfg = await settings_service.get_smtp_config(db)
+        if cfg is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="SMTP is not configured",
+            )
+    else:
+        stored_raw = await settings_service.get_setting(db, settings_service.KEY_SMTP)
+        typed_host = data.host.strip()
+        typed_password = data.password.strip()
+        if not typed_host:
+            return {"sent": False, "error": "No SMTP host was given."}
+        # The saved password goes only to the saved host (A10) — the same
+        # rule the AI tests apply to their key, applied here to SMTP's. A
+        # different host with a blank password sends no password at all —
+        # it never falls back to the stored one — and probes exactly that,
+        # keyless, the way a self-hosted relay with no auth actually is.
+        password, password_withheld = _typed_api_key(
+            typed_password,
+            typed_host,
+            {
+                "endpoint_url": (stored_raw or {}).get("host", ""),
+                "api_key": (stored_raw or {}).get("password", ""),
+            },
+        )
+        cfg = settings_service.SmtpConfig(
+            host=typed_host,
+            port=data.port,
+            username=data.username.strip(),
+            password=password,
+            from_address=data.from_address.strip() or current_user.email,
+            use_tls=data.use_tls,
+        )
+
+    try:
+        await asyncio.wait_for(
+            asyncio.to_thread(_send_smtp_test_sync, cfg, current_user.email),
+            timeout=10,
+        )
+    except Exception as exc:
+        result = {"sent": False, "error": str(exc)}
+        if password_withheld:
+            result["detail"] = _NO_KEY_SENT_DETAIL
+        return result
+
+    await audit_service.log_event(
+        db,
+        event="admin.settings.notifications.test_email_sent",
+        description="Test email sent from the admin console",
+        actor_id=current_user.id,
+    )
+    await db.commit()
+    result = {"sent": True, "error": None}
+    if password_withheld:
+        result["detail"] = _NO_KEY_SENT_DETAIL
+    return result
 
 
 @router.put(
@@ -752,7 +1235,7 @@ async def admin_send_test_email(
 async def admin_set_notification_settings(
     data: NotificationSettingsRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
     """Update notification settings (admin only)."""
     if data.smtp is not None:
@@ -769,13 +1252,6 @@ async def admin_set_notification_settings(
         }
         await settings_service.set_setting(db, settings_service.KEY_SMTP, smtp_dict)
 
-    if data.discord_webhook_url is not None:
-        await settings_service.set_setting(
-            db,
-            settings_service.KEY_DISCORD_WEBHOOK,
-            {"url": data.discord_webhook_url},
-        )
-
     await audit_service.log_event(
         db,
         event="admin.settings.notifications.updated",
@@ -786,7 +1262,6 @@ async def admin_set_notification_settings(
 
     # Return fresh state
     smtp_cfg = await settings_service.get_smtp_config(db)
-    webhook = await settings_service.get_discord_webhook_fallback(db)
     smtp_resp = SmtpConfigResponse(
         host=smtp_cfg.host if smtp_cfg else "",
         port=smtp_cfg.port if smtp_cfg else 587,
@@ -795,7 +1270,7 @@ async def admin_set_notification_settings(
         use_tls=smtp_cfg.use_tls if smtp_cfg else True,
         configured=bool(smtp_cfg and smtp_cfg.host),
     )
-    return NotificationSettingsResponse(smtp=smtp_resp, discord_webhook_url=webhook)
+    return NotificationSettingsResponse(smtp=smtp_resp)
 
 
 # ── Instance capabilities visible to ordinary users ───────────────────────────
@@ -816,7 +1291,7 @@ class InstanceSettingsResponse(BaseModel):
 @router.get("/settings/instance", response_model=InstanceSettingsResponse)
 async def get_instance_settings(
     _: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> InstanceSettingsResponse:
     """Return instance switches any signed-in user may know about (#128).
 
@@ -911,7 +1386,6 @@ def _reject_unusable_asr_model(
 
 
 def _build_bot_settings_response(
-    bot_raw: dict | None,
     whisper_raw: dict | None,
     llm_raw: dict | None,
     api_key_raw: dict | None,
@@ -921,7 +1395,6 @@ def _build_bot_settings_response(
 ) -> BotSettingsResponse:
     vad = vad_raw or {}
     return BotSettingsResponse(
-        bot_token_configured=bool(bot_raw and bot_raw.get("token")),
         bot_url=bot_url,
         whisper_endpoint_url=(whisper_raw or {}).get("endpoint_url", ""),
         whisper_configured=bool(whisper_raw and whisper_raw.get("endpoint_url")),
@@ -966,10 +1439,9 @@ def _build_bot_settings_response(
 @router.get("/admin/settings/bot", response_model=BotSettingsResponse)
 async def admin_get_bot_settings(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotSettingsResponse:
     """Return bot settings (admin only). Secrets are never returned — only presence flags."""
-    bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
     llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
     api_key_raw = await settings_service.get_setting(
@@ -981,7 +1453,7 @@ async def admin_get_bot_settings(
         db, settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES
     )
     return _build_bot_settings_response(
-        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
+        whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
     )
 
 
@@ -989,22 +1461,9 @@ async def admin_get_bot_settings(
 async def admin_set_bot_settings(
     data: BotSettingsRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotSettingsResponse:
     """Update bot settings (admin only). Blank fields preserve existing values."""
-    existing_bot = await settings_service.get_setting(
-        db, settings_service.KEY_BOT_TOKEN
-    )
-    await settings_service.set_setting(
-        db,
-        settings_service.KEY_BOT_TOKEN,
-        {
-            "token": data.bot_token
-            if data.bot_token
-            else (existing_bot or {}).get("token", "")
-        },
-    )
-
     if data.bot_url is not None:
         existing_url = await settings_service.get_setting(
             db, settings_service.KEY_BOT_URL
@@ -1148,14 +1607,13 @@ async def admin_set_bot_settings(
     await db.commit()
 
     # A skipped setup step done here leaves Admin's list (D108): a transcriber
-    # is what "the models" step was missing, and the bot's token is what
-    # "Discord" was. A bot URL alone is neither.
+    # is what "the models" step was missing. The "Discord" step no longer
+    # settles here (D139/A2) — there is no token to point at any more, and a
+    # bot URL alone proves nothing. It settles on a successful identity check
+    # instead (`admin_bot_identity`, below).
     if data.whisper_endpoint_url.strip():
         await settings_service.settle_setup_step(db, "ai")
-    if data.bot_token.strip():
-        await settings_service.settle_setup_step(db, "discord")
 
-    bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
     llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
     api_key_raw = await settings_service.get_setting(
@@ -1167,14 +1625,14 @@ async def admin_set_bot_settings(
         db, settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES
     )
     return _build_bot_settings_response(
-        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
+        whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
     )
 
 
 @router.post("/admin/settings/bot/regenerate-key", response_model=dict)
 async def admin_regenerate_bot_api_key(
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Generate a new bot API key and return it once (admin only).
 
@@ -1202,7 +1660,7 @@ async def admin_regenerate_bot_api_key(
 async def admin_bot_ping(
     request: Request,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Ping the configured bot URL and return reachability status (admin only).
 
@@ -1241,48 +1699,169 @@ async def admin_bot_ping(
         return {"reachable": False, "error": str(exc)}
 
 
-class TestNotifyRequest(BaseModel):
-    guild_id: str
-    channel_id: str
-
-
-@router.post("/admin/settings/bot/test-notify", response_model=dict)
+@router.get("/admin/settings/bot/identity", response_model=dict)
 @limiter.limit("10/minute")
-async def admin_bot_test_notify(
+async def admin_bot_identity(
     request: Request,
-    data: TestNotifyRequest,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Send a test notification embed to a Discord channel via the bot (admin only).
+    """Ask the bot whether it is actually signed in to Discord (IS-394).
 
-    Publishes event_type='test' to the Redis bot notification channel.
+    "Connected" from `/admin/settings/bot/ping` only proves the bot's HTTP
+    server answers — `/health` is unauthenticated, so it says nothing about
+    whether this server's key still works or whether the bot ever logged in
+    (headline 3). This calls the bot's own authenticated `/identity` instead.
+
+    Returns ``{reachable, key_ok, discord, user, guild_count, detail}``:
+    - unreachable or timed out: ``reachable: false``
+    - `401` from the bot (its stored key does not match ours): ``reachable:
+      true, key_ok: false``
+    - `404` (an older bot with no `/identity` route): ``reachable: true,
+      key_ok: null``
+    - `200`: ``key_ok: true`` plus whatever the bot reported
     """
-    from app.services.bot_pubsub import publish_bot_event_async
+    import httpx
 
-    payload = {
-        "event_type": "test",
-        "session_id": "",
-        "campaign_id": "",
-        "guild_id": data.guild_id,
-        "channel_id": data.channel_id,
-        "extra": {},
-    }
+    bot_url = await settings_service.get_bot_url(db)
+    if not bot_url:
+        return {
+            "reachable": False,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "No bot URL configured",
+        }
+
+    bot_key = await settings_service.get_bot_api_key(db) or ""
     try:
-        await publish_bot_event_async(payload)
-        return {"ok": True}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{bot_url.rstrip('/')}/identity",
+                headers={"X-Bot-Key": bot_key},
+                timeout=5.0,
+            )
+    except (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPError):
+        return {
+            "reachable": False,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "The bot didn't answer.",
+        }
+
+    if resp.status_code == 401:
+        return {
+            "reachable": True,
+            "key_ok": False,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "The bot answered but does not have this server's key.",
+        }
+    if resp.status_code == 404:
+        return {
+            "reachable": True,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "This bot is older than the server.",
+        }
+    if resp.status_code != 200:
+        return {
+            "reachable": False,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "The bot didn't answer.",
+        }
+
+    body = resp.json()
+    discord = body.get("discord")
+    if discord == "ready":
+        # The setup "Discord" step settles here now, not on a token being
+        # typed (D139/A2) — there is no token any more, and this is the one
+        # place the server actually knows the bot is signed in.
+        await settings_service.settle_setup_step(db, "discord")
+    return {
+        "reachable": True,
+        "key_ok": True,
+        "discord": discord,
+        "user": body.get("user"),
+        "guild_count": body.get("guild_count"),
+        "detail": None,
+    }
+
+
+class AiTestRequest(BaseModel):
+    """An optional body for a Test button that probes what is *typed*, not
+    what is saved (A10, D147). Absent entirely, the endpoint tests the stored
+    config, as it always has. The same four fields cover both the LLM and
+    the Whisper forms; whichever a given provider ignores is harmless.
+    """
+
+    endpoint_url: str = ""
+    provider: str = ""
+    model: str = ""
+    api_key: str = ""
+
+
+#: The message A10 promises when a typed address cannot borrow the stored
+#: secret. See ``_typed_api_key`` for exactly when this applies.
+_NO_KEY_SENT_DETAIL = "No key was sent — type it to test this address."
+
+
+def _typed_api_key(
+    typed_key: str, typed_url: str, stored_raw: dict | None
+) -> tuple[str, bool]:
+    """Resolve the key a *typed* Test should use, and whether one was withheld.
+
+    The saved key goes only to the saved address (A10): a typed key always
+    wins; a blank one is filled from storage only when the typed address is
+    exactly the stored one — the same "unchanged means keep" rule the save
+    endpoint uses, applied to a value that is never written back. With a
+    different address a blank field means no key is sent, full stop; it is
+    never a request to send the old provider's secret to a new one — the
+    probe still runs, keyless, because that is exactly what a self-hosted
+    Ollama or Whisper server actually is, and a GM testing a fresh address
+    must not be told the test cannot run at all.
+
+    The second element is ``True`` only when there *is* a stored secret this
+    could have been, and the typed address is why it wasn't used — the case
+    A10's message is for. It is informational, attached to whatever the probe
+    actually reports (success or failure), never a reason to skip the probe.
+    A server with no stored key at all reports plain "no key", which is the
+    ordinary state for a keyless self-hosted endpoint, not a warning.
+    """
+    stored_url = (stored_raw or {}).get("endpoint_url", "")
+    stored_key = (stored_raw or {}).get("api_key", "")
+    if typed_key:
+        return typed_key, False
+    if stored_key and typed_url == stored_url:
+        return stored_key, False
+    return "", bool(stored_key) and typed_url != stored_url
 
 
 @router.post("/admin/settings/llm/test", response_model=dict)
 @limiter.limit("10/minute")
 async def admin_test_llm(
     request: Request,
+    data: AiTestRequest | None = None,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Probe the configured LLM and report what it can and cannot do (admin only).
+    """Probe an LLM and report what it can and cannot do (admin only).
+
+    With a body, probes exactly what is typed in the form — saved or not
+    (A10, D147). Without one, probes the stored config, as always. A
+    different typed address never borrows the stored key — it probes
+    keyless, since that is what a self-hosted Ollama or llama.cpp server
+    usually is — and the response gains a ``detail`` note saying so, on
+    success and on failure alike.
 
     Reachability was the whole answer here, and reachability is the easy half.
     An endpoint can answer in 300 ms and still be unable to enforce a JSON
@@ -1292,6 +1871,7 @@ async def admin_test_llm(
     so hiding the gap list on the error path hides the likeliest explanation.
     """
     import time
+    from app.providers.llm import LLMConfig
     from app.services.audio_service import test_llm
     from app.services.capability_service import describe_llm
 
@@ -1299,18 +1879,53 @@ async def admin_test_llm(
     # the instance's own endpoint. A campaign that brought its own provider
     # tests it from its own settings page, against its own config — testing it
     # from here would report on an endpoint the admin cannot fix.
-    llm = await settings_service.get_llm_config(db)
-    if not llm:
-        return {"ok": False, "error": "LLM endpoint not configured"}
+    key_withheld = False
+    if data is None:
+        llm = await settings_service.get_llm_config(db)
+        if not llm:
+            return {"ok": False, "error": "LLM endpoint not configured"}
+        declared = await describe_llm(db)
+    else:
+        try:
+            typed_url = normalize_service_url(
+                data.endpoint_url,
+                allowed_internal_hosts=settings_service.allowed_ai_internal_hosts(),
+                allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
+            )
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        stored_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
+        # `key` is "" when withheld — never the stored one — and the probe
+        # still runs with it, keyless, exactly as a self-hosted Ollama or
+        # llama.cpp server with no auth in front of it actually is (A10).
+        key, key_withheld = _typed_api_key(data.api_key.strip(), typed_url, stored_raw)
+        provider = _resolve_provider_choice(
+            data.provider, (stored_raw or {}).get("provider", ""), LLM_PROVIDERS, "LLM"
+        )
+        model = data.model.strip() or (stored_raw or {}).get("model", "")
+        llm = LLMConfig(
+            endpoint_url=typed_url,
+            api_key=key,
+            model=model,
+            context_tokens=settings_service.resolve_context_tokens(
+                (stored_raw or {}).get("context_tokens"), model
+            ),
+            provider=provider,
+        )
+        declared = await describe_llm(db, override=llm)
 
-    # Resolved from the stored config, not from the response — this is what the
-    # provider *declares*, and it is knowable whether the probe succeeds or not.
-    declared = await describe_llm(db)
+    # Resolved from the config under test, not from the response — this is
+    # what the provider *declares*, and it is knowable whether the probe
+    # succeeds or not.
     capabilities = {
         "provider": declared.get("provider"),
         "provider_pinned": declared.get("provider_pinned"),
         "gaps": declared.get("gaps", []),
     }
+    if key_withheld:
+        # Informational, not a refusal: attached to whatever the probe below
+        # actually reports, on success and on failure alike.
+        capabilities["detail"] = _NO_KEY_SENT_DETAIL
 
     start = time.monotonic()
     try:
@@ -1332,13 +1947,19 @@ async def admin_test_llm(
 @limiter.limit("10/minute")
 async def admin_test_whisper(
     request: Request,
+    data: AiTestRequest | None = None,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Send a 1-second silent WAV through the configured ASR adapter (admin only).
+    """Send a 1-second silent WAV through an ASR adapter (admin only).
 
-    A successful response (even an empty transcript) confirms the service is
-    reachable and accepting audio.
+    With a body, probes exactly what is typed in the form — saved or not
+    (A10, D147). Without one, probes the stored config, as always. A
+    different typed address never borrows the stored key — it probes
+    keyless, since that is what a self-hosted transcriber usually is — and
+    the response gains a ``detail`` note saying so, on success and on
+    failure alike. A successful response (even an empty transcript) confirms
+    the service is reachable and accepting audio.
 
     ## Through the adapter, not around it
 
@@ -1359,15 +1980,47 @@ async def admin_test_whisper(
     from app.services.capability_service import describe_asr
 
     # Instance-scoped by design (#128) — see the LLM test above.
-    whisper = await settings_service.get_whisper_config(db)
-    if not whisper:
-        return {"ok": False, "error": "Whisper endpoint not configured"}
+    key_withheld = False
+    if data is None:
+        whisper = await settings_service.get_whisper_config(db)
+        if not whisper:
+            return {"ok": False, "error": "Whisper endpoint not configured"}
+        declared = await describe_asr(db)
+    else:
+        try:
+            typed_url = normalize_service_url(
+                data.endpoint_url,
+                allowed_internal_hosts=settings_service.allowed_ai_internal_hosts(),
+                allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
+            )
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        stored_raw = await settings_service.get_setting(
+            db, settings_service.KEY_WHISPER
+        )
+        # `key` is "" when withheld — never the stored one — and the probe
+        # still runs with it, keyless, exactly as a self-hosted transcriber
+        # with no auth in front of it actually is (A10).
+        key, key_withheld = _typed_api_key(data.api_key.strip(), typed_url, stored_raw)
+        provider = _resolve_provider_choice(
+            data.provider, (stored_raw or {}).get("provider", ""), ASR_PROVIDERS, "ASR"
+        )
+        model = data.model.strip() or (stored_raw or {}).get("model", "")
+        whisper = settings_service.WhisperConfig(
+            endpoint_url=typed_url,
+            api_key=key,
+            provider=provider,
+            model=model,
+        )
+        declared = await describe_asr(db, override=whisper)
 
     # Declared, not measured — see the LLM test above for why it is returned on
     # the failure path too (#358).
-    declared = await describe_asr(db)
     capabilities = {
         "provider": declared.get("provider"),
         "gaps": declared.get("gaps", []),
     }
+    if key_withheld:
+        # Informational, not a refusal — see the LLM test above.
+        capabilities["detail"] = _NO_KEY_SENT_DETAIL
     return {**await probe_asr(whisper), **capabilities}

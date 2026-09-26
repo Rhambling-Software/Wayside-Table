@@ -43,14 +43,16 @@ def test_this_migration_is_still_in_the_chain():
     top of ``7e5afe7a1b2c`` (lane 7 PR 3), and on to
     ``test_discussion_notifications_migration`` when ``7f2d0c1a3b4e`` (lane 7
     PR 2) landed on top of this. At lane 7's merge it was re-chained again, on
-    top of ``e5f7a9b1c3d4`` (lane 5 PR 4b), which had reached main first.
+    top of ``e5f7a9b1c3d4`` (lane 5 PR 4b), which had reached main first, and
+    once more in the merge train, on top of lane 6's ``d6f8b0c2e4a7`` (after
+    lane 9 A, lane 9 B2 and lane 6's four).
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
     assert scripts.get_revision("7f2d0c1a3b4e").down_revision == "7d15c0a1b2e3"
-    assert scripts.get_revision("7d15c0a1b2e3").down_revision == "e5f7a9b1c3d4"
+    assert scripts.get_revision("7d15c0a1b2e3").down_revision == "d6f8b0c2e4a7"
 
 
 def test_the_migration_follows_the_house_style():

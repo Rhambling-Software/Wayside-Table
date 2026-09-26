@@ -542,12 +542,12 @@ describe("This week · the doing", () => {
     expect(prep).toHaveTextContent("beat notes written · 3 generated · 5 cards on the shelf");
     expect(within(prep).getByRole("link", { name: "Continue" })).toHaveAttribute(
       "href",
-      "/campaigns/campaign-1/planning?tool=session_prep&session=s-14",
+      "/sessions/s-14/prep",
     );
     // One way in, not two: the drawing's second "Open the prep sheet" card
     // carried a line about the session that no endpoint has.
     expect(
-      doc().querySelectorAll('a[href*="tool=session_prep"]'),
+      doc().querySelectorAll('a[href$="/prep"]'),
     ).toHaveLength(1);
     expect(screen.getByRole("link", { name: /Open the table/ })).toHaveAttribute(
       "href",

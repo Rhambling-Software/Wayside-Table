@@ -307,6 +307,11 @@ are recognised by how their prompts open, and propose `recording.wiki_suggestion
 from the chunk that mentions it. Unscripted, they got prose, and the run retried
 for minutes before failing.
 
+J3's three (lane 6, #732) are scripted from the `prep` block and recognised by the
+output schema their tool sends: **the plan** (a minimal instance is one scene, one
+secret and one NPC, all the same sentence), **a read-aloud**, and **names**, which
+refuses fewer than two options where a minimal instance has one.
+
 `GET /__e2e/requests` records what it was asked, including which field the
 campaign's vocabulary arrived in (#577) and which scripted answer it gave.
 
@@ -382,6 +387,13 @@ What it makes:
   own import with the affirmation, and two scenes — one for the night's cards, one
   made in prep and empty. It ends by asking Find's own search for "curfew", and
   stops unless both the wiki and the rules answer. See "The table" below.
+- **The Saltglass Survey**, J3's campaign (the `prep` block): Dana's, with **no
+  players and no Discord**, because prepping makes sessions and every session made
+  tells its players — J2 reads Priya's bell and J4 Joaquín's. Pathfinder 2e from the
+  registry, one session played a fortnight ago and recapped (the sheet's "Where we
+  left it"), two open quests, one of them the players', and a rules pack with a
+  creature and a rule imported through the GM's own import. It ends by asking the
+  rules search for the creature. See "The prep" below.
 
 Two of those wiki events are `gm` and `player_private`, and they are seeded **so
 that they can be absent**: the server filters a timeline by its reader, and a
@@ -484,6 +496,26 @@ A project that fails half way leaves an evening unfinished, so J4 marks any J4 e
 still on the calendar, or still being played, as played — before it starts and after it
 ends — and resets the fake bot both times.
 
+### The prep (J3's campaign)
+
+J3 is "a GM preps: notes, the prep sheet, cards on the shelf, open quests" (#732, lane
+6). **Each project makes the two sessions it preps**, three and four weeks out, under
+names unique to the run, and finds them by their numbers: Planning's Sessions ahead,
+the Contents' "Prep · Session n" and the scene list all show the other projects' too,
+because the three share the campaign. Nothing else J3 makes is anybody else's: its
+scenes, quests and runs carry the run's stamp.
+
+Its one piece of shared state is a **pin**. A pin rides every later sheet, and the
+next project's sessions are later sheets, so J3 ends every open pin in the campaign
+where it started — before it begins (a project that failed half way) and after it
+ends — through Planning's own Unpin.
+
+The fake AI answers **the plan, the read-aloud and names** from the `prep` block,
+recognised by the output schema each tool sends (every tool has sent one since lane 6's
+PR 2). The rest of the tools get a minimal instance of their schema, as before. J3 also
+asserts the invisible half of a refused Read-aloud — nothing reached the model — with
+`aiRequests()`.
+
 It is deliberately not a reconciler: run against a stack whose volumes survived,
 it finds what exists and leaves it alone, but it will not repair a half-seeded
 one. `make journeys` starts from `down -v` every time, so that is the only case
@@ -562,6 +594,8 @@ Rules, all of which have a reason:
 | `openContents()` | open the Contents — rail or sheet — and return that `nav` |
 | `goVia(name, url)` | follow a Contents entry by name, and wait for the address |
 | `botRequests(path?, since?)` | what the backend asked the bot to do |
+| `aiRequests(kind?, since?)` | what the backend asked the fake AI (`"chat"` or `"transcribe"`), each with the `scripted` answer it got |
+| `aiNow()` | the fake AI's clock, for `since` — "nothing was sent after this" on one clock |
 | `mail()` | what Mailpit has caught |
 
 And one for a journey with two people in it: `openAs(browser, testInfo, who)`

@@ -107,6 +107,10 @@ _SEQ_PREFIX = "qb:slotseq:"
 _WAIT_PREFIX = "qb:slotwait:"
 _HOLD_PREFIX = "qb:slothold:"
 _META_PREFIX = "qb:slotmeta:"
+# When a lease against {kind, provider, host} last released cleanly (ADMIN-14,
+# §3.2) — the instance health page's "One finished 4 minutes ago" needs this
+# per provider, and the queue view had nothing that recorded it before.
+_FINISHED_PREFIX = "qb:slotfinished:"
 SESSION_WAIT_PREFIX = "qb:session_wait:"
 
 # The admission counter must outlive every lease that references it. If it
@@ -132,6 +136,16 @@ _HOLD_TTL_SECONDS = 7 * 24 * 3600
 # an estimate that is too low reads as a broken product ("it said two minutes
 # twenty minutes ago"), one that is too high reads as a slow one.
 _DEFAULT_HOLD_SECONDS = {KIND_ASR: 600.0, KIND_LLM: 60.0}
+
+# How long a "last finished" timestamp is worth keeping (ADMIN-14). A week
+# comfortably outlives the 40-minute stuck threshold below; there is no
+# reason to hold it any longer than the hold-duration window above does.
+_FINISHED_TTL_SECONDS = 7 * 24 * 3600
+
+# The drawing's own number ("nothing has finished in 40 minutes" reads as
+# stuck, "one finished 4 minutes ago" reads as merely busy) — see
+# queue_snapshot's verdict for the rest of the rule.
+_STUCK_AFTER_SECONDS = 40 * 60
 
 # How long an in-task LLM wait may last before the task gives up. Retrying the
 # whole task is not an option here — the transcription is already done and
@@ -295,6 +309,10 @@ def _hold_key(kind: str, provider: str, host: str) -> str:
 
 def _meta_key(kind: str, provider: str, host: str) -> str:
     return f"{_META_PREFIX}{kind}:{provider}:{host}"
+
+
+def _finished_key(kind: str, provider: str, host: str) -> str:
+    return f"{_FINISHED_PREFIX}{kind}:{provider}:{host}"
 
 
 def session_wait_key(session_id: str) -> str:
@@ -555,6 +573,15 @@ async def release(lease: Lease | None) -> None:
         await client.lpush(hkey, f"{held:.3f}")
         await client.ltrim(hkey, 0, _HOLD_WINDOW - 1)
         await client.expire(hkey, _HOLD_TTL_SECONDS)
+        # A clean release is "finished" for ADMIN-14's purposes (§3.2) — a
+        # degraded lease (Redis was unreachable when it was taken) never
+        # reaches here, which is correct: this instance never actually
+        # confirmed the work landed against a slot it agreed to.
+        await client.set(
+            _finished_key(lease.kind, lease.provider, lease.host),
+            str(time.time()),
+            ex=_FINISHED_TTL_SECONDS,
+        )
     except Exception as exc:  # noqa: BLE001
         log.warning(
             "Could not release the %s slot on %s/%s (%s: %s); it will expire on "
@@ -1006,6 +1033,17 @@ async def queue_snapshot() -> list[dict]:
         in_use = int(await client.zcard(skey) or 0)
         waiting = await waiting_count(kind, provider, host)
         typical = await typical_hold_seconds(kind, provider, host)
+
+        raw_finished = await client.get(_finished_key(kind, provider, host))
+        last_finished_at: datetime | None = None
+        if raw_finished:
+            try:
+                last_finished_at = datetime.fromtimestamp(
+                    float(raw_finished), tz=timezone.utc
+                )
+            except (TypeError, ValueError):
+                last_finished_at = None
+
         rows.append(
             {
                 "kind": kind,
@@ -1021,7 +1059,35 @@ async def queue_snapshot() -> list[dict]:
                     if waiting
                     else 0
                 ),
+                "last_finished_at": last_finished_at,
+                "verdict": _verdict(in_use, waiting, last_finished_at, now),
             }
         )
     rows.sort(key=lambda r: (r["kind"], r["provider"], r["host"]))
     return rows
+
+
+def _verdict(
+    in_use: int, waiting: int, last_finished_at: datetime | None, now: float
+) -> str:
+    """``"free" | "busy" | "stuck"`` for ADMIN-14's "Right now" (§3.2).
+
+    ``free`` — nothing is in use or waiting.
+
+    ``stuck`` — something is in use or waiting, *and* something has finished
+    against this endpoint before, more than :data:`_STUCK_AFTER_SECONDS` ago.
+    "Before" matters: a provider that has never yet finished anything (its
+    very first request is still in flight) is reported ``busy``, not
+    ``stuck`` — there is no history yet to say the wait is unusual, and
+    flagging a brand-new endpoint's first request as stuck would be a false
+    alarm on the most ordinary sequence of events there is.
+
+    ``busy`` — everything else: in use or waiting, with either no history yet
+    or a recent finish.
+    """
+    if in_use == 0 and waiting == 0:
+        return "free"
+    if last_finished_at is None:
+        return "busy"
+    age = now - last_finished_at.timestamp()
+    return "stuck" if age > _STUCK_AFTER_SECONDS else "busy"

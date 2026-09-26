@@ -26,6 +26,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import case as sa_case, func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue, off_loop
 from app.auth.dependencies import (
     get_current_user,
     is_campaign_owner,
@@ -75,6 +76,7 @@ from app.schemas.campaign import (
 from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field, field_validator
+from app.schemas.planning import ArcOrderBody
 from app.schemas.session import CampaignNoteEntry, SessionListItem
 from app.services import (
     analytics_service,
@@ -90,6 +92,8 @@ from app.services import (
     milestone_service,
     npc_service,
     ownership_service,
+    planning_service,
+    prep_service,
     relationship_service,
     session_note_service,
     session_service,
@@ -111,6 +115,7 @@ from app.schemas.loot import (
 )
 from app.schemas.availability import AvailabilityGridResponse, MemberAvailability
 from app.schemas.highlight import CampaignQuoteResponse
+from app.schemas.prep import GenerationResultResponse
 from app.schemas.this_week import ThisWeekResponse
 from app.schemas.timeline import MILESTONE_MARKS, TIMELINE_KINDS, TimelineEntry
 
@@ -483,6 +488,20 @@ class NPCResponse(BaseModel):
 
 
 router = APIRouter()
+
+
+def _hide_pending_proposal(entry, is_gm: bool):
+    """Treat a still-pending bot proposal as absent for a non-GM reader (#836).
+
+    ``proposed_by_bot`` stays ``True`` until a GM approves or discards it —
+    that is the one flag that marks unreviewed wiki content. Every id-keyed
+    read path must run its fetched entry through this before deciding whether
+    it exists for the caller, or a player who merely knows/guesses an id can
+    read a proposal (and confirm it exists) before any GM has seen it.
+    """
+    if entry is not None and entry.proposed_by_bot and not is_gm:
+        return None
+    return entry
 
 
 def _lore_owner_role(entry, user_id: uuid.UUID | None) -> str | None:
@@ -873,7 +892,7 @@ async def list_transcription_languages(
 @router.get("", response_model=list[CampaignSummary])
 async def list_campaigns(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[CampaignSummary]:
     """List all campaigns the authenticated user belongs to."""
     return await campaign_service.list_user_campaigns(db, current_user.id)
@@ -885,7 +904,7 @@ async def create_campaign(
     request: Request,
     data: CampaignCreate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignResponse:
     """Create a new campaign. The creator becomes its owner and its GM (#644).
 
@@ -927,7 +946,7 @@ async def import_campaign_endpoint(
     request: Request,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ImportResponse:
     """Import a campaign from a Quest Board export zip (any authenticated user or admin).
 
@@ -986,7 +1005,7 @@ async def join_campaign(
     request: Request,
     body: JoinRequest,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> JoinResponse:
     """Redeem an invite code (#643).
 
@@ -1017,7 +1036,7 @@ async def join_campaign(
 async def get_campaign(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignResponse:
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
@@ -1032,7 +1051,7 @@ async def update_campaign(
     campaign_id: uuid.UUID,
     data: CampaignUpdate,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignResponse:
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
@@ -1065,7 +1084,7 @@ async def retention_preview(
     ),
     transcript_months: int | None = Query(default=None, ge=1),
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RetentionPreviewResponse:
     """What a retention pair the GM has typed would take, before saving (#778).
 
@@ -1124,7 +1143,7 @@ async def campaign_discord_test(
     campaign_id: uuid.UUID,
     data: DiscordTestRequest,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Test one side of a campaign's Discord wiring and report what happened (#369).
 
@@ -1283,7 +1302,7 @@ async def delete_campaign(
         description="The campaign's exact name, typed by the owner to confirm.",
     ),
     current_user: User = Depends(require_owner),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Move a campaign to the trash (#405). Owner only (#644).
 
@@ -1334,7 +1353,7 @@ async def delete_campaign(
 @router.get("/trash/mine")
 async def list_campaign_trash(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[dict]:
     """Campaigns this GM has deleted, with when each stops being recoverable.
 
@@ -1371,7 +1390,7 @@ async def list_campaign_trash(
 async def undelete_campaign(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignResponse:
     """Take a campaign back out of the trash (#405).
 
@@ -1421,7 +1440,7 @@ async def undelete_campaign(
 async def archive_campaign(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_owner),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignArchiveResponse:
     """Archive a campaign, and say how many future sessions just went quiet.
 
@@ -1465,7 +1484,7 @@ async def archive_campaign(
 async def restore_campaign(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_owner_or_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignResponse:
     """Un-archive. The owner, or an instance admin (#644).
 
@@ -1520,7 +1539,7 @@ def _invite_response(invite) -> InviteResponse:
 async def list_invites(
     campaign_id: uuid.UUID,
     campaign: Campaign = Depends(require_membership_manager),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[InviteResponse]:
     """Every invite not revoked, newest first, with whether each still works."""
     invites = await invite_service.list_invites(db, campaign.id)
@@ -1539,7 +1558,7 @@ async def create_invite(
     body: InviteCreate,
     campaign: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> InviteResponse:
     """Issue a new invite link — expires in N days, or never (D92) — and,
     optionally, runs out after a number of uses."""
@@ -1576,7 +1595,7 @@ async def revoke_invite(
     invite_id: uuid.UUID,
     campaign: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Revoke an invite. It stops working at once and leaves the GM's list."""
     invite = await invite_service.get_invite(db, campaign.id, invite_id)
@@ -1603,7 +1622,7 @@ async def set_join_approval(
     body: JoinApprovalUpdate,
     campaign: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignResponse:
     """The "New members need my approval" toggle.
 
@@ -1635,7 +1654,7 @@ async def set_join_approval(
 async def list_join_requests(
     campaign_id: uuid.UUID,
     campaign: Campaign = Depends(require_membership_manager),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[JoinRequestResponse]:
     """People waiting for approval, oldest first."""
     rows = await invite_service.list_join_requests(db, campaign.id)
@@ -1670,7 +1689,7 @@ async def approve_join_request(
     request_id: uuid.UUID,
     campaign: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Let a waiting person in as a player."""
     join_request = await _get_join_request_or_404(db, campaign.id, request_id)
@@ -1699,7 +1718,7 @@ async def decline_join_request(
     request_id: uuid.UUID,
     campaign: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Turn a waiting person away. They are not told; they simply never get in."""
     join_request = await _get_join_request_or_404(db, campaign.id, request_id)
@@ -1765,7 +1784,7 @@ async def _offer_response(db: AsyncSession, offer) -> OwnershipOfferResponse:
 async def get_ownership_offer(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> OwnershipOfferResponse | None:
     """The pending ownership offer, for its two parties; null for everyone else.
 
@@ -1790,7 +1809,7 @@ async def offer_ownership(
     campaign_id: uuid.UUID,
     body: OwnershipOfferCreate,
     current_user: User = Depends(require_owner),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> OwnershipOfferResponse:
     """Offer ownership to another member. Nothing changes until they accept."""
     campaign = await db.get(Campaign, campaign_id)
@@ -1818,7 +1837,7 @@ async def offer_ownership(
 async def cancel_ownership_offer(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_owner),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """The owner withdraws a pending offer."""
     campaign = await db.get(Campaign, campaign_id)
@@ -1843,7 +1862,7 @@ async def cancel_ownership_offer(
 async def accept_ownership_offer(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignResponse:
     """The recipient accepts, and becomes the owner in the same transaction.
 
@@ -1883,7 +1902,7 @@ async def accept_ownership_offer(
 async def decline_ownership_offer(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """The recipient declines. The owner stays the owner."""
     campaign = await db.get(Campaign, campaign_id)
@@ -1911,7 +1930,7 @@ async def decline_ownership_offer(
 async def leave_campaign(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Leave a campaign voluntarily.
 
@@ -1930,7 +1949,7 @@ async def set_member_role(
     user_id: uuid.UUID,
     body: MemberRoleUpdate,
     current_user: User = Depends(require_owner),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MemberResponse:
     """Make a member a GM, or remove the GM role. Owner only (#644).
 
@@ -1960,7 +1979,7 @@ async def search_non_members(
     q: str = Query(default="", min_length=1),
     _: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[dict]:
     """Search for users not yet in this campaign (GM or owner). Used by both
     the add-member UI and the unlinked-member "Attach to an account" search
@@ -1999,7 +2018,7 @@ async def search_session_memory(
     q: str = Query(min_length=2, max_length=200),
     include_transcripts: bool = Query(default=False),
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[CampaignSessionSearchResult]:
     """Search session summaries for members, and transcripts for GMs."""
     query_text = q.strip()
@@ -2107,7 +2126,7 @@ async def add_member(
     body: AddMemberRequest,
     _: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MemberResponse:
     """Add a user directly to this campaign as a player (GM or owner).
 
@@ -2136,7 +2155,7 @@ async def list_members(
     response: Response,
     page: Pagination = Depends(pagination),
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[MemberResponse]:
     total = await campaign_service.count_members(db, campaign_id)
     response.headers["X-Total-Count"] = str(total)
@@ -2151,7 +2170,7 @@ async def list_members(
 async def list_unlinked_members(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[UnlinkedMemberResponse]:
     """Return imported member stubs for a campaign (GM only)."""
     stubs = await campaign_service.list_unlinked_members(db, campaign_id)
@@ -2198,7 +2217,7 @@ async def assign_unlinked_member(
     unlinked_member_id: uuid.UUID,
     body: AssignUnlinkedMemberRequest,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MemberResponse:
     """Assign an imported member stub to a real user account (GM only)."""
     try:
@@ -2232,7 +2251,7 @@ async def update_member(
     user_id: uuid.UUID,
     data: MemberUpdate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MemberResponse:
     """Update a member's character info.
 
@@ -2314,7 +2333,7 @@ async def remove_member(
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Remove a member from a campaign.
 
@@ -2427,7 +2446,7 @@ async def list_member_characters(
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[CharacterResponse]:
     """List every character a member runs (any campaign member may read)."""
     return await campaign_character_service.list_characters(db, campaign_id, user_id)
@@ -2443,7 +2462,7 @@ async def create_member_character(
     user_id: uuid.UUID,
     data: CharacterCreate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CharacterResponse:
     """Add a character to a membership (GM, or the member themselves).
 
@@ -2491,7 +2510,7 @@ async def update_member_character(
     character_id: uuid.UUID,
     data: CharacterUpdate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CharacterResponse:
     """Update a character (GM, or the member themselves).
 
@@ -2529,7 +2548,7 @@ async def delete_member_character(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete a character, promoting another to active if needed (GM, or the member themselves)."""
     await _authorise_character_action(campaign_id, user_id, current_user, db)
@@ -2547,7 +2566,7 @@ async def activate_member_character(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CharacterResponse:
     """Make one character the active one (GM, or the member themselves)."""
     await _authorise_character_action(campaign_id, user_id, current_user, db)
@@ -2605,7 +2624,7 @@ async def member_recordings_count(
     campaign_id: uuid.UUID,
     member_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MemberRecordingsCount:
     """What erasing this member's recordings would remove, counted (#778).
 
@@ -2631,7 +2650,7 @@ async def erase_member_recordings_endpoint(
     campaign_id: uuid.UUID,
     member_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Scrub a member's contributions from the campaign's recorded material.
 
@@ -2649,7 +2668,8 @@ async def erase_member_recordings_endpoint(
 
     from app.tasks.reminder_tasks import erase_member_recordings
 
-    erase_member_recordings.delay(
+    await enqueue(
+        erase_member_recordings,
         str(campaign_id),
         str(member_id),
         actor_id=str(current_user.id),
@@ -2661,7 +2681,7 @@ async def erase_member_recordings_endpoint(
 async def get_next_session(
     campaign_id: uuid.UUID,
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionListItem | None:
     """Return the next upcoming confirmed session for this campaign, or null."""
     return await session_service.get_next_confirmed_session(db, campaign_id)
@@ -2747,7 +2767,7 @@ async def _live_recording(guild_id: str) -> CampaignLiveRecording:
 async def get_campaign_live(
     campaign_id: uuid.UUID,
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignLiveResponse:
     """What is happening in this campaign right now (SH-6).
 
@@ -2814,7 +2834,7 @@ async def get_campaign_availability(
     campaign_id: uuid.UUID,
     times: list[datetime] = Query(default_factory=list),
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AvailabilityGridResponse:
     """Per-member availability verdicts for candidate session times (any member).
 
@@ -2854,7 +2874,7 @@ async def get_campaign_availability(
 async def get_campaign_notes(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[CampaignNoteEntry]:
     """The old campaign journal, which D47 retired, answered from D97's notes.
 
@@ -2873,7 +2893,7 @@ async def get_campaign_notes(
 async def get_analytics(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignAnalyticsResponse:
     """Return aggregated analytics for a campaign.
 
@@ -2923,7 +2943,7 @@ async def get_analytics(
 async def generate_share_token(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Generate (or regenerate) a public analytics share token for this campaign.
 
@@ -2951,7 +2971,7 @@ async def generate_share_token(
 async def revoke_share_token(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Revoke the public analytics share token — the link immediately stops working."""
     campaign = await db.get(Campaign, campaign_id)
@@ -2971,7 +2991,7 @@ async def revoke_share_token(
 async def list_milestones(
     campaign_id: uuid.UUID,
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[MilestoneResponse]:
     """Return all milestones for a campaign (any member)."""
     milestones = await milestone_service.list_milestones(db, campaign_id)
@@ -3017,7 +3037,7 @@ async def create_milestone(
     campaign_id: uuid.UUID,
     data: MilestoneCreate,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MilestoneResponse:
     """Create a new milestone (GM only)."""
     milestone = await milestone_service.create_milestone(
@@ -3041,7 +3061,7 @@ async def update_milestone(
     milestone_id: uuid.UUID,
     data: MilestoneUpdate,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MilestoneResponse:
     """Update a milestone (GM only)."""
     from app.models.milestone import Milestone
@@ -3072,7 +3092,7 @@ async def delete_milestone(
     campaign_id: uuid.UUID,
     milestone_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete a milestone (GM only)."""
     from app.models.milestone import Milestone
@@ -3101,7 +3121,7 @@ async def get_timeline(
         default=None, description="Comma-separated: session,milestone,wiki"
     ),
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[TimelineEntry]:
     """The campaign's sessions, milestones and wiki events as one list (D47).
 
@@ -3142,7 +3162,7 @@ async def get_timeline(
 async def get_this_week(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ThisWeekResponse:
     """Everything the campaign's front page draws, in one read (CAMP-1).
 
@@ -3191,7 +3211,7 @@ async def list_npcs(
     response: Response,
     page: Pagination = Depends(pagination),
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[NPCResponse]:
     """Return NPCs for a campaign, ordered by name (any member, paginated)."""
     total = await npc_service.count_npcs(db, campaign_id)
@@ -3211,7 +3231,7 @@ async def create_npc(
     campaign_id: uuid.UUID,
     data: NPCCreate,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NPCResponse:
     """Create a new NPC (GM only)."""
     name = data.name.strip()
@@ -3238,7 +3258,7 @@ async def update_npc(
     npc_id: uuid.UUID,
     data: NPCUpdate,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NPCResponse:
     """Update an NPC (GM only)."""
     from app.models.npc import NPC
@@ -3261,7 +3281,7 @@ async def delete_npc(
     campaign_id: uuid.UUID,
     npc_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete an NPC (GM only)."""
     from app.models.npc import NPC
@@ -3288,7 +3308,7 @@ async def list_lore_entries(
     entry_type: str | None = Query(default=None, max_length=50),
     page: Pagination = Depends(pagination),
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LoreEntryResponse]:
     """Return lore entries for a campaign, paginated (any member).
 
@@ -3331,7 +3351,7 @@ async def create_lore_entry(
     campaign_id: uuid.UUID,
     data: LoreEntryCreate,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreEntryResponse:
     """Create a new lore entry (GM only)."""
     from app.models.lore_entry import LoreType
@@ -3392,10 +3412,25 @@ async def create_lore_entry(
 async def list_lore_relationships(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID | None = Query(default=None),
-    _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LoreRelationshipResponse]:
     """Return approved relationships for a campaign, optionally filtered to a single entry."""
+    if entry_id is not None:
+        from app.models.campaign import CampaignMember
+
+        member = await db.scalar(
+            sel(CampaignMember).where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id == current_user.id,
+            )
+        )
+        is_gm = member is not None and member.role == "gm"
+        entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+        if _hide_pending_proposal(entry, is_gm) is None:
+            # A pending proposal, or an id that does not exist at all — either
+            # way a non-GM gets the same empty list a truly unrelated id would.
+            return []
     return await relationship_service.list_relationships(
         db, campaign_id, entry_id=entry_id
     )
@@ -3408,7 +3443,7 @@ async def list_lore_relationships(
 async def list_relationship_proposals(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LoreRelationshipResponse]:
     """Return pending bot-proposed relationships (GM only)."""
     return await relationship_service.list_bot_proposals(db, campaign_id)
@@ -3423,7 +3458,7 @@ async def create_lore_relationship(
     campaign_id: uuid.UUID,
     data: LoreRelationshipCreate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreRelationshipResponse:
     """Create a directed relationship between two lore entries."""
     from app.models.campaign import CampaignMember
@@ -3474,7 +3509,7 @@ async def update_lore_relationship(
     relationship_id: uuid.UUID,
     data: LoreRelationshipUpdate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreRelationshipResponse:
     """Update a relationship's labels."""
     from app.models.campaign import CampaignMember
@@ -3539,7 +3574,7 @@ async def delete_lore_relationship(
     campaign_id: uuid.UUID,
     relationship_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete a relationship."""
     from app.models.campaign import CampaignMember
@@ -3578,7 +3613,7 @@ async def approve_relationship_proposal(
     campaign_id: uuid.UUID,
     relationship_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreRelationshipResponse:
     """Approve a bot-proposed relationship (GM only)."""
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
@@ -3603,7 +3638,7 @@ async def list_lore_proposals(
     response: Response,
     page: Pagination = Depends(pagination),
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LoreEntryResponse]:
     """Return pending bot-proposed lore entries (GM only, paginated)."""
     total = await lore_service.count_bot_proposals(db, campaign_id)
@@ -3619,7 +3654,7 @@ async def get_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreArticleResponse:
     """Return a single lore entry with relationships (titles included) and session stubs."""
     from app.models.campaign import CampaignMember
@@ -3637,6 +3672,7 @@ async def get_lore_entry(
     is_gm = member is not None and member.role == "gm"
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    entry = _hide_pending_proposal(entry, is_gm)
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
@@ -3711,16 +3747,11 @@ async def list_lore_versions(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list:
     """Return edit history for a lore entry, newest first."""
     from app.models.campaign import CampaignMember
 
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
-        )
     member = await db.scalar(
         sel(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -3728,6 +3759,13 @@ async def list_lore_versions(
         )
     )
     is_gm = member is not None and member.role == "gm"
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    entry = _hide_pending_proposal(entry, is_gm)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     owner_role = _lore_owner_role(entry, current_user.id)
     if not is_gm and owner_role != "primary":
         raise HTTPException(
@@ -3767,7 +3805,7 @@ async def list_lore_entry_owners(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LoreOwnerAssignmentResponse]:
     """Return explicit owners for a player-character lore entry (GM only)."""
     from app.models.campaign import CampaignMember
@@ -3822,7 +3860,7 @@ async def replace_lore_entry_owners(
     entry_id: uuid.UUID,
     assignments: list[LoreOwnerAssignment],
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LoreOwnerAssignmentResponse]:
     """Replace explicit owners for a player-character lore entry (GM only)."""
     from app.models.campaign import CampaignMember
@@ -3903,7 +3941,7 @@ async def update_lore_entry(
     entry_id: uuid.UUID,
     data: LoreEntryUpdate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreEntryResponse:
     """Update a lore entry."""
     from app.models.lore_entry import LoreType
@@ -4015,7 +4053,7 @@ async def restore_lore_version(
     entry_id: uuid.UUID,
     version_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Roll a lore entry back to one of its earlier versions (#408).
 
@@ -4077,7 +4115,7 @@ async def delete_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Move a lore entry to the trash (GM only).
 
@@ -4110,7 +4148,7 @@ async def delete_lore_entry(
 async def list_lore_trash(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[dict]:
     """Entries waiting to be purged, with when each stops being recoverable.
 
@@ -4146,7 +4184,7 @@ async def restore_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Take a lore entry back out of the trash (#408).
 
@@ -4194,7 +4232,7 @@ async def upload_lore_image(
     entry_id: uuid.UUID,
     file: UploadFile = File(...),
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Upload an image file for a lore entry (GM only).
 
@@ -4236,7 +4274,7 @@ async def import_lore_image_from_url(
     entry_id: uuid.UUID,
     body: _ImageFromUrlRequest,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Fetch a remote image by URL and store it for a lore entry (GM only).
 
@@ -4274,7 +4312,7 @@ async def delete_lore_image(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Remove the stored image for a lore entry (GM only)."""
     from app.services.image_service import delete_image
@@ -4295,7 +4333,7 @@ async def approve_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreEntryResponse:
     """Approve a bot-proposed lore entry, making it visible to all members (GM only)."""
     from app.models.lore_entry import LoreEntry
@@ -4461,7 +4499,7 @@ class ConvertStatsQueueItem(BaseModel):
 async def list_convert_stats_queue(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ConvertStatsQueueItem]:
     """List NPC/creature entries eligible for LLM stat conversion (GM only, #145).
 
@@ -4518,7 +4556,7 @@ async def create_lore_draft(
     entry_id: uuid.UUID,
     payload: LoreDraftCreate,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreDraftResponse:
     """Start an LLM rephrase or merge draft for a lore entry (GM only).
 
@@ -4634,7 +4672,7 @@ async def get_lore_draft(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreDraftResponse:
     """Return the current draft for a lore entry, or 404 if there is none (GM only)."""
     from app.services import draft_service
@@ -4663,7 +4701,7 @@ async def patch_lore_draft(
     draft_id: uuid.UUID,
     payload: LoreDraftPatch,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreDraftResponse:
     """Apply GM inline edits to the draft (no LLM call)."""
     from app.services import draft_service
@@ -4698,7 +4736,7 @@ async def iterate_lore_draft(
     draft_id: uuid.UUID,
     payload: LoreDraftIterate,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreDraftResponse:
     """Send the current draft back to the LLM with GM feedback. Returns the draft in 'generating' state."""
     from app.services import draft_service
@@ -4735,7 +4773,7 @@ async def approve_lore_draft(
     entry_id: uuid.UUID,
     draft_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreEntryResponse:
     """Persist the draft to the lore entry as a new version, then delete the draft.
 
@@ -4774,7 +4812,7 @@ async def reset_lore_draft(
     entry_id: uuid.UUID,
     draft_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreDraftResponse:
     """Release a draft stuck generating, keeping the GM's work (#416).
 
@@ -4811,7 +4849,7 @@ async def discard_lore_draft(
     entry_id: uuid.UUID,
     draft_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Discard a draft without persisting any changes."""
     from app.services import draft_service
@@ -4854,7 +4892,7 @@ async def create_lore_append_draft(
     entry_id: uuid.UUID,
     payload: LoreAppendDraftCreate,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreDraftResponse:
     """Append pre-generated text to a lore entry as a review draft (GM only, #141).
 
@@ -4894,7 +4932,7 @@ async def regenerate_lore_summary(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Trigger an LLM summary regeneration for a lore entry (GM only)."""
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
@@ -4904,7 +4942,7 @@ async def regenerate_lore_summary(
         )
     from app.tasks.reminder_tasks import generate_lore_entry_summary
 
-    generate_lore_entry_summary.delay(str(entry_id))
+    await enqueue(generate_lore_entry_summary, str(entry_id))
     return {"status": "queued"}
 
 
@@ -4934,7 +4972,7 @@ class StorylineUpdate(BaseModel):
 async def get_storyline(
     campaign_id: uuid.UUID,
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StorylineResponse:
     """Return the campaign storyline (all members)."""
     from sqlalchemy import select as sel
@@ -4955,7 +4993,7 @@ async def patch_storyline(
     campaign_id: uuid.UUID,
     body: StorylineUpdate,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StorylineResponse:
     """GM manual edit of the storyline body.
 
@@ -4991,7 +5029,7 @@ async def patch_storyline(
 async def regenerate_storyline(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Trigger a full storyline regeneration from scratch (GM only).
 
@@ -5020,7 +5058,8 @@ async def regenerate_storyline(
 
     from app.tasks.reminder_tasks import update_campaign_storyline
 
-    update_campaign_storyline.apply_async(
+    await off_loop(
+        update_campaign_storyline.apply_async,
         args=[str(latest.id)],
         kwargs={"full_regenerate": True},
     )
@@ -5031,7 +5070,7 @@ async def regenerate_storyline(
 async def append_storyline_chapter(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Append the next unincorporated session as a new chapter (GM only)."""
     from sqlalchemy import select as sel
@@ -5056,7 +5095,7 @@ async def append_storyline_chapter(
 
     from app.tasks.reminder_tasks import update_campaign_storyline
 
-    update_campaign_storyline.delay(str(latest.id))
+    await enqueue(update_campaign_storyline, str(latest.id))
     return {"detail": "Storyline chapter append queued."}
 
 
@@ -5080,7 +5119,7 @@ class SessionTitleSuggestionsResponse(BaseModel):
 async def get_session_title_suggestions(
     campaign_id: uuid.UUID,
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionTitleSuggestionsResponse:
     """Return the campaign's pre-generated next-session title suggestions.
 
@@ -5106,7 +5145,7 @@ async def get_session_title_suggestions(
 async def regenerate_session_title_suggestions(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Manually (re)trigger next-session title suggestion generation (GM only).
 
@@ -5115,7 +5154,7 @@ async def regenerate_session_title_suggestions(
     """
     from app.tasks.reminder_tasks import generate_session_title_suggestions
 
-    generate_session_title_suggestions.delay(str(campaign_id))
+    await enqueue(generate_session_title_suggestions, str(campaign_id))
     return {"detail": "Generation queued."}
 
 
@@ -5153,7 +5192,7 @@ def _iso(dt) -> str | None:
 async def export_campaign(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StreamingResponse:
     """Download a zip archive of all campaign data (GM only).
 
@@ -5943,7 +5982,7 @@ _NAME_CACHE_TTL_SECONDS = 2 * 3600
 async def trigger_name_prefetch(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Queue a background task to pre-generate name options for all categories (GM only)."""
     from app.services import settings_service
@@ -5956,18 +5995,44 @@ async def trigger_name_prefetch(
         )
     from app.tasks.planning_tasks import prefetch_name_options
 
-    prefetch_name_options.delay(str(campaign_id))
+    await enqueue(prefetch_name_options, str(campaign_id))
     return {"detail": "Name pre-generation queued."}
+
+
+async def _run_session_or_404(
+    db: AsyncSession, campaign_id: uuid.UUID, session_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """A run's optional session, which must be this campaign's."""
+    if session_id is None:
+        return None
+    from app.models.session import Session as SessionModel
+
+    owner = await db.scalar(
+        sel(SessionModel.campaign_id).where(SessionModel.id == session_id)
+    )
+    if owner != campaign_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Session not found for this campaign.",
+        )
+    return session_id
 
 
 @router.get("/{campaign_id}/planning/names/{category}")
 async def get_cached_name_options(
     campaign_id: uuid.UUID,
     category: str,
+    session_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Return cached name options for a category, generating synchronously if the cache is cold (GM only)."""
+    """Return cached name options for a category, generating synchronously if the cache is cold (GM only).
+
+    Either way the set served is a ``names`` run (#693, lane 6): a cached set
+    is recorded with no tokens spent, so it can be inserted into a sheet,
+    pinned and found in History. ``result_id`` names it; ``session_id`` is the
+    sheet it was made for.
+    """
     import json
 
     import redis.asyncio as aioredis
@@ -5985,6 +6050,7 @@ async def get_cached_name_options(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unknown category: {category}",
         )
+    session_id = await _run_session_or_404(db, campaign_id, session_id)
 
     cache_key = _NAME_CACHE_KEY.format(campaign_id=campaign_id, category=category)
 
@@ -5992,7 +6058,18 @@ async def get_cached_name_options(
         cached = await r.get(cache_key)
 
     if cached:
-        return {"options": json.loads(cached), "cached": True}
+        options = json.loads(cached)
+        row = await generation_result_service.create_result(
+            db,
+            campaign_id=campaign_id,
+            tool_id="names",
+            params={"category": category, "prompt": None},
+            status=GENERATION_STATUS_READY,
+            output={"options": options},
+            session_id=session_id,
+            created_by=user.id,
+        )
+        return {"options": options, "cached": True, "result_id": str(row.id)}
 
     # Cache miss — generate synchronously via the workbench names tool.
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
@@ -6015,6 +6092,7 @@ async def get_cached_name_options(
         tool=tool,
         params={"category": category, "prompt": None},
         llm_cfg=llm_cfg,
+        session_id=session_id,
         created_by=user.id,
     )
     if row.status != GENERATION_STATUS_READY:
@@ -6027,7 +6105,7 @@ async def get_cached_name_options(
     async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
         await r.set(cache_key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
 
-    return {"options": options, "cached": False}
+    return {"options": options, "cached": False, "result_id": str(row.id)}
 
 
 # ── Arc board ──────────────────────────────────────────────────────────────────
@@ -6053,6 +6131,8 @@ class ArcResponse(BaseModel):
     status: str
     sort_order: int
     notes: str | None
+    # Set on a deleted arc (lane 6): what restore's Undo is for.
+    deleted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     model_config = {"from_attributes": True}
@@ -6064,27 +6144,44 @@ async def list_arcs(
     response: Response,
     page: Pagination = Depends(pagination),
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ArcResponse]:
+    """The campaign's arcs in their order. A deleted arc is left out (lane 6:
+    Delete is a soft delete, undone with ``…/restore``)."""
     from app.models.campaign_arc import CampaignArc
 
+    live = (CampaignArc.campaign_id == campaign_id) & CampaignArc.deleted_at.is_(None)
     total = int(
-        await db.scalar(
-            sel(func.count())
-            .select_from(CampaignArc)
-            .where(CampaignArc.campaign_id == campaign_id)
-        )
-        or 0
+        await db.scalar(sel(func.count()).select_from(CampaignArc).where(live)) or 0
     )
     response.headers["X-Total-Count"] = str(total)
     rows = await db.scalars(
         sel(CampaignArc)
-        .where(CampaignArc.campaign_id == campaign_id)
+        .where(live)
         .order_by(CampaignArc.sort_order, CampaignArc.created_at, CampaignArc.id)
         .limit(page.limit)
         .offset(page.offset)
     )
     return [ArcResponse.model_validate(r) for r in rows]
+
+
+@router.put("/{campaign_id}/planning/arcs/order", response_model=list[ArcResponse])
+async def reorder_arcs(
+    campaign_id: uuid.UUID,
+    data: ArcOrderBody,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[ArcResponse]:
+    """Put the arcs in this order (PR-053: either way, by drag or by Move up
+    and Move down). An arc deleted since is skipped; a live arc not named
+    keeps its place after the rest. Returns the arcs in their new order."""
+    try:
+        arcs = await planning_service.reorder_arcs(db, campaign_id, data.ids)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+    return [ArcResponse.model_validate(a) for a in arcs]
 
 
 @router.post(
@@ -6096,7 +6193,7 @@ async def create_arc(
     campaign_id: uuid.UUID,
     data: ArcCreate,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ArcResponse:
     from app.models.campaign_arc import CampaignArc, ArcStatus
 
@@ -6132,13 +6229,15 @@ async def update_arc(
     arc_id: uuid.UUID,
     data: ArcUpdate,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ArcResponse:
     from app.models.campaign_arc import CampaignArc, ArcStatus
 
     arc = await db.scalar(
         sel(CampaignArc).where(
-            CampaignArc.id == arc_id, CampaignArc.campaign_id == campaign_id
+            CampaignArc.id == arc_id,
+            CampaignArc.campaign_id == campaign_id,
+            CampaignArc.deleted_at.is_(None),
         )
     )
     if arc is None:
@@ -6172,8 +6271,37 @@ async def delete_arc(
     campaign_id: uuid.UUID,
     arc_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
+    """Delete an arc, with an Undo rather than a question first (IS-351,
+    PR-019): a soft delete, which ``…/restore`` undoes. Deleting a deleted
+    arc changes nothing."""
+    arc = await _arc_or_404(db, campaign_id, arc_id)
+    if arc.deleted_at is None:
+        arc.deleted_at = datetime.now(timezone.utc)
+        await db.commit()
+
+
+@router.post(
+    "/{campaign_id}/planning/arcs/{arc_id}/restore", response_model=ArcResponse
+)
+async def restore_arc(
+    campaign_id: uuid.UUID,
+    arc_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ArcResponse:
+    """Delete's Undo: the arc comes back where it was, with its notes."""
+    arc = await _arc_or_404(db, campaign_id, arc_id)
+    if arc.deleted_at is not None:
+        arc.deleted_at = None
+        await db.commit()
+        await db.refresh(arc)
+    return ArcResponse.model_validate(arc)
+
+
+async def _arc_or_404(db: AsyncSession, campaign_id: uuid.UUID, arc_id: uuid.UUID):
+    """The campaign's arc, deleted or not; else a 404."""
     from app.models.campaign_arc import CampaignArc
 
     arc = await db.scalar(
@@ -6185,8 +6313,7 @@ async def delete_arc(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found."
         )
-    await db.delete(arc)
-    await db.commit()
+    return arc
 
 
 # ── Session beat notes ─────────────────────────────────────────────────────────
@@ -6205,7 +6332,7 @@ async def get_beat_notes(
     campaign_id: uuid.UUID,
     session_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Read a session's beat notes and its concurrency token (GM only, #303).
 
@@ -6240,7 +6367,7 @@ async def update_beat_notes(
     session_id: uuid.UUID,
     data: BeatNotesUpdate,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     from app.models.session import Session as SessionModel
 
@@ -6262,6 +6389,9 @@ async def update_beat_notes(
     # is transaction start time, so it would not move within one transaction
     # and the token would stop distinguishing writes. See app/concurrency.py.
     session.updated_at = datetime.now(timezone.utc)
+    # The prep sheet (lane 6) saves the beats under its own version; a save
+    # from here moves it, so the sheet's autosave meets it as a conflict.
+    await prep_service.beats_changed(db, session, _user.id)
     await db.commit()
     # Commit expires the instance — reload so the caller gets the token its
     # next save will need.
@@ -6333,7 +6463,7 @@ async def list_threads(
     response: Response,
     page: Pagination = Depends(pagination),
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ThreadResponse]:
     from app.models.plot_thread import PlotThread
 
@@ -6377,7 +6507,7 @@ async def create_thread(
     campaign_id: uuid.UUID,
     data: ThreadCreate,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ThreadResponse:
     from app.models.plot_thread import PlotThread
 
@@ -6405,7 +6535,7 @@ async def update_thread(
     thread_id: uuid.UUID,
     data: ThreadUpdate,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ThreadResponse:
     from app.models.plot_thread import PlotThread
 
@@ -6448,7 +6578,7 @@ async def delete_thread(
     campaign_id: uuid.UUID,
     thread_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     from app.models.plot_thread import PlotThread
 
@@ -6476,7 +6606,7 @@ async def delete_thread(
 async def list_quests(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[QuestResponse]:
     from app.models.plot_thread import PlotThread
 
@@ -6530,7 +6660,7 @@ async def list_campaign_quotes(
     speaker: str | None = Query(default=None, max_length=200),
     page: Pagination = Depends(pagination),
     _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[CampaignQuoteResponse]:
     from app.models.session_highlight import HighlightKind, SessionHighlight
 
@@ -6655,7 +6785,7 @@ async def _validate_session_in_campaign(
 async def list_loot(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LootResponse]:
     entries = await loot_service.list_loot(db, campaign_id)
     return [LootResponse.model_validate(e) for e in entries]
@@ -6670,7 +6800,7 @@ async def create_loot(
     campaign_id: uuid.UUID,
     data: LootCreate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LootResponse:
     await _require_can_add_ledger(db, campaign_id, current_user)
     await _validate_session_in_campaign(db, campaign_id, data.session_id)
@@ -6684,7 +6814,7 @@ async def update_loot(
     loot_id: uuid.UUID,
     data: LootUpdate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LootResponse:
     entry = await loot_service.get_loot(db, loot_id)
     if (
@@ -6707,7 +6837,7 @@ async def transfer_loot(
     loot_id: uuid.UUID,
     data: LootTransfer,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LootResponse:
     entry = await loot_service.get_loot(db, loot_id)
     if (
@@ -6728,7 +6858,7 @@ async def delete_loot(
     campaign_id: uuid.UUID,
     loot_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     entry = await loot_service.get_loot(db, loot_id)
     if (
@@ -6750,7 +6880,7 @@ async def delete_loot(
 async def list_xp(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[XpResponse]:
     awards = await loot_service.list_xp(db, campaign_id)
     return [XpResponse.model_validate(a) for a in awards]
@@ -6765,7 +6895,7 @@ async def create_xp(
     campaign_id: uuid.UUID,
     data: XpCreate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> XpResponse:
     await _require_can_add_ledger(db, campaign_id, current_user)
     await _validate_session_in_campaign(db, campaign_id, data.session_id)
@@ -6778,7 +6908,7 @@ async def delete_xp(
     campaign_id: uuid.UUID,
     xp_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     award = await loot_service.get_xp(db, xp_id)
     if award is None or award.campaign_id != campaign_id:
@@ -6796,7 +6926,7 @@ async def delete_xp(
 async def list_gold(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GoldResponse]:
     entries = await loot_service.list_gold(db, campaign_id)
     return [GoldResponse.model_validate(e) for e in entries]
@@ -6811,7 +6941,7 @@ async def create_gold(
     campaign_id: uuid.UUID,
     data: GoldCreate,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> GoldResponse:
     await _require_can_add_ledger(db, campaign_id, current_user)
     await _validate_session_in_campaign(db, campaign_id, data.session_id)
@@ -6824,7 +6954,7 @@ async def delete_gold(
     campaign_id: uuid.UUID,
     gold_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     entry = await loot_service.get_gold(db, gold_id)
     if entry is None or entry.campaign_id != campaign_id:
@@ -6842,7 +6972,7 @@ async def delete_gold(
 async def get_ledger_totals(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LedgerTotals:
     totals = await loot_service.compute_totals(db, campaign_id)
     return LedgerTotals.model_validate(totals)
@@ -6852,38 +6982,45 @@ async def get_ledger_totals(
 #
 # The persistence + async-status layer the GM Workbench polls. Workbench tools
 # (#136) write generation runs here (pending → ready/failed); this router exposes
-# the history surface: list/filter, pin/unpin (pinned rows survive the daily
-# retention sweep), and delete. All GM-only and campaign-scoped; a result that
-# belongs to another campaign 404s rather than leaking across campaigns.
+# the history surface: list/filter, and delete with an undo. What keeps a run
+# from the daily sweep is a prep sheet (D39); History's old pin/unpin is gone
+# (P12). All GM-only and campaign-scoped; a result that belongs to another
+# campaign 404s rather than leaking across campaigns.
 
 
-class GenerationResultResponse(BaseModel):
-    id: uuid.UUID
-    tool_id: str
-    params: dict
-    output: dict | None
-    status: str
-    error: str | None
-    pinned: bool
-    session_id: uuid.UUID | None
-    created_at: datetime
-    token_usage: dict | None
-    model_config = {"from_attributes": True}
+# ``GenerationResultResponse`` lives in ``app.schemas.prep`` since lane 6, which
+# reads the same rows as a sheet's History section.
 
 
 async def _get_owned_generation_result(
-    db: AsyncSession, campaign_id: uuid.UUID, result_id: uuid.UUID
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    *,
+    include_deleted: bool = False,
 ):
-    """Fetch a generation result, 404ing unless it belongs to *campaign_id*."""
+    """Fetch a generation result, 404ing unless it belongs to *campaign_id*
+    (and, unless *include_deleted*, hasn't been deleted from History)."""
     from app.services import generation_result_service
 
     result = await generation_result_service.get_result(db, result_id)
-    if result is None or result.campaign_id != campaign_id:
+    if (
+        result is None
+        or result.campaign_id != campaign_id
+        or (result.deleted_at is not None and not include_deleted)
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Generation result not found.",
         )
     return result
+
+
+async def _history_row(db: AsyncSession, result) -> GenerationResultResponse:
+    from app.services import history_service
+
+    (view,) = await history_service.run_views(db, [result])
+    return GenerationResultResponse(**view)
 
 
 @router.get(
@@ -6892,17 +7029,23 @@ async def _get_owned_generation_result(
 )
 async def list_workbench_history(
     campaign_id: uuid.UUID,
-    tool_id: str | None = Query(default=None),
-    pinned: bool | None = Query(default=None),
+    tool_id: list[str] | None = Query(default=None),
+    session_id: uuid.UUID | None = Query(default=None),
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GenerationResultResponse]:
-    from app.services import generation_result_service
+    """History, newest first. ``tool_id`` may repeat (History's groups,
+    PR-149); ``session_id`` narrows to one session's runs. Each row says where
+    the run lives and when it clears (PR-150)."""
+    from app.services import generation_result_service, history_service
 
     rows = await generation_result_service.list_results(
-        db, campaign_id, tool_id=tool_id, pinned=pinned
+        db, campaign_id, tool_id=tool_id, session_id=session_id
     )
-    return [GenerationResultResponse.model_validate(r) for r in rows]
+    return [
+        GenerationResultResponse(**view)
+        for view in await history_service.run_views(db, rows)
+    ]
 
 
 @router.get(
@@ -6913,7 +7056,7 @@ async def get_workbench_result(
     campaign_id: uuid.UUID,
     result_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> GenerationResultResponse:
     """Fetch one generation result (GM only), 404 unless it belongs to the campaign.
 
@@ -6921,41 +7064,7 @@ async def get_workbench_result(
     gets a ``pending`` row, then polls this until it flips to ``ready``/``failed``.
     """
     result = await _get_owned_generation_result(db, campaign_id, result_id)
-    return GenerationResultResponse.model_validate(result)
-
-
-@router.post(
-    "/{campaign_id}/workbench/history/{result_id}/pin",
-    response_model=GenerationResultResponse,
-)
-async def pin_workbench_result(
-    campaign_id: uuid.UUID,
-    result_id: uuid.UUID,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
-) -> GenerationResultResponse:
-    from app.services import generation_result_service
-
-    await _get_owned_generation_result(db, campaign_id, result_id)
-    result = await generation_result_service.set_pinned(db, result_id, True)
-    return GenerationResultResponse.model_validate(result)
-
-
-@router.post(
-    "/{campaign_id}/workbench/history/{result_id}/unpin",
-    response_model=GenerationResultResponse,
-)
-async def unpin_workbench_result(
-    campaign_id: uuid.UUID,
-    result_id: uuid.UUID,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
-) -> GenerationResultResponse:
-    from app.services import generation_result_service
-
-    await _get_owned_generation_result(db, campaign_id, result_id)
-    result = await generation_result_service.set_pinned(db, result_id, False)
-    return GenerationResultResponse.model_validate(result)
+    return await _history_row(db, result)
 
 
 @router.delete(
@@ -6966,12 +7075,40 @@ async def delete_workbench_result(
     campaign_id: uuid.UUID,
     result_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
+    """Delete from History (IS-344): soft, with ``…/restore`` as its undo; the
+    sweep purges it a day later. A run a prep sheet keeps (an item, For later,
+    or its plan) is removed from the sheet instead: 409."""
+    from app.services import generation_result_service, history_service
+
+    result = await _get_owned_generation_result(db, campaign_id, result_id)
+    if await history_service.is_kept(db, result):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This is kept in a prep sheet. Remove it from the sheet instead.",
+        )
+    await generation_result_service.soft_delete(db, result)
+
+
+@router.post(
+    "/{campaign_id}/workbench/history/{result_id}/restore",
+    response_model=GenerationResultResponse,
+)
+async def restore_workbench_result(
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> GenerationResultResponse:
+    """Delete's undo, within the day before the sweep purges it."""
     from app.services import generation_result_service
 
-    await _get_owned_generation_result(db, campaign_id, result_id)
-    await generation_result_service.delete_result(db, result_id)
+    result = await _get_owned_generation_result(
+        db, campaign_id, result_id, include_deleted=True
+    )
+    await generation_result_service.restore(db, result)
+    return await _history_row(db, result)
 
 
 # ── GM Workbench generation endpoint (#136) ────────────────────────────────────
@@ -7002,7 +7139,7 @@ async def run_workbench_tool(
     params: dict | None = Body(default=None),
     session_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> GenerationResultResponse:
     """Run a GM Workbench tool (GM only).
 
@@ -7078,7 +7215,7 @@ async def run_workbench_tool(
     )
     from app.tasks.reminder_tasks import run_workbench_generation
 
-    run_workbench_generation.delay(str(row.id))
+    await enqueue(run_workbench_generation, str(row.id))
     return GenerationResultResponse.model_validate(row)
 
 
@@ -7088,6 +7225,9 @@ async def run_workbench_tool(
 class WorkbenchDrawResponse(BaseModel):
     item: dict | None
     cached: bool
+    # The one-item run the drawn item is (#693, lane 6), so it can be inserted
+    # into a sheet, pinned and found in History. Null when nothing was drawn.
+    result_id: uuid.UUID | None = None
 
 
 def _require_prefetchable_tool(tool_id: str):
@@ -7111,7 +7251,7 @@ async def trigger_workbench_prefetch(
     campaign_id: uuid.UUID,
     tool_id: str,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Warm the draw pool for a prefetchable workbench tool in the background (GM only)."""
     from app.services import settings_service
@@ -7125,7 +7265,7 @@ async def trigger_workbench_prefetch(
         )
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
-    prefetch_workbench_pool.delay(str(campaign_id), tool_id)
+    await enqueue(prefetch_workbench_pool, str(campaign_id), tool_id)
     return {"detail": "Pool warm-up queued."}
 
 
@@ -7136,14 +7276,19 @@ async def trigger_workbench_prefetch(
 async def draw_workbench_item(
     campaign_id: uuid.UUID,
     tool_id: str,
+    session_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> WorkbenchDrawResponse:
     """Draw one pre-generated item from a prefetchable tool's pool (GM only, #155).
 
     Pops the next buffered item with no LLM wait; when the pool runs low it
     queues a background refill. If the pool is cold, it generates a batch inline,
     returns one, buffers the rest, and kicks off a refill.
+
+    Every draw leaves a one-item run (#693, lane 6), with no tokens spent, named
+    by ``result_id``; ``session_id`` is the sheet it was drawn for. A cold draw's
+    batch stays recorded too, as the run that spent the tokens.
     """
     from app.models.generation_result import GENERATION_STATUS_READY
     from app.services import (
@@ -7155,14 +7300,32 @@ async def draw_workbench_item(
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
     tool = _require_prefetchable_tool(tool_id)
+    session_id = await _run_session_or_404(db, campaign_id, session_id)
     cid = str(campaign_id)
+
+    async def _served(drawn: dict) -> uuid.UUID:
+        row = await generation_result_service.create_result(
+            db,
+            campaign_id=campaign_id,
+            tool_id=tool_id,
+            params=tool.input_model(count=1).model_dump()
+            if "count" in tool.input_model.model_fields
+            else {},
+            status=GENERATION_STATUS_READY,
+            output={tool.pool_field: [drawn]},
+            session_id=session_id,
+            created_by=user.id,
+        )
+        return row.id
 
     item = await workbench_pool_service.draw_from_pool(cid, tool_id)
     if item is not None:
         remaining = await workbench_pool_service.pool_size(cid, tool_id)
         if remaining <= workbench_pool_service.REFILL_THRESHOLD:
-            prefetch_workbench_pool.delay(cid, tool_id)
-        return WorkbenchDrawResponse(item=item, cached=True)
+            await enqueue(prefetch_workbench_pool, cid, tool_id)
+        return WorkbenchDrawResponse(
+            item=item, cached=True, result_id=await _served(item)
+        )
 
     # Cold pool — generate a batch inline, return one, buffer the rest, refill.
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
@@ -7194,8 +7357,10 @@ async def draw_workbench_item(
         return WorkbenchDrawResponse(item=None, cached=False)
     if len(items) > 1:
         await workbench_pool_service.fill_pool(cid, tool_id, items[1:])
-    prefetch_workbench_pool.delay(cid, tool_id)
-    return WorkbenchDrawResponse(item=items[0], cached=False)
+    await enqueue(prefetch_workbench_pool, cid, tool_id)
+    return WorkbenchDrawResponse(
+        item=items[0], cached=False, result_id=await _served(items[0])
+    )
 
 
 # ── Per-campaign AI providers (bring your own) ────────────────────────────────
@@ -7382,7 +7547,7 @@ def _validated_ai_url(raw: str, field: str) -> str:
 async def get_campaign_ai_settings(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignAiSettingsResponse:
     """Return this campaign's AI provider overrides (GM only, #128).
 
@@ -7411,7 +7576,7 @@ async def set_campaign_ai_settings(
     campaign_id: uuid.UUID,
     data: CampaignAiSettingsRequest,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CampaignAiSettingsResponse:
     """Replace this campaign's AI provider overrides (GM only, #128).
 
@@ -7497,7 +7662,7 @@ async def set_campaign_ai_settings(
 async def delete_campaign_ai_settings(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Remove this campaign's overrides entirely, both sides (GM only, #128).
 
@@ -7553,7 +7718,7 @@ async def test_campaign_llm(
     request: Request,
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Probe this campaign's own LLM endpoint (GM only, #128).
 
@@ -7607,7 +7772,7 @@ async def test_campaign_asr(
     request: Request,
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Probe this campaign's own transcription endpoint (GM only, #128).
 

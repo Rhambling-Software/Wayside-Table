@@ -396,7 +396,7 @@ Scope read:
 | IS-255 | Step: AI endpoints (Whisper/LLM incl. context window) with a live connectivity test (speculative) | admin | #439 | — | PUB-8 |
 | IS-256 | Step: Discord — bot token, guild, channel, bot API key (speculative) | admin | #439 | — | PUB-8 |
 | IS-257 | Completion summary listing anything skipped (speculative) | admin | #439 | — | PUB-8 |
-| IS-258 | Persistent "setup incomplete" banner, if the wizard is dismissible rather than blocking (speculative) | admin | #439 | open question: dismissible vs blocking | SH-8 + PUB-8 |
+| IS-258 | A quiet box at the top of Admin's index, listing each setup step that was skipped, with a link to its section | admin | #439 | D70, D108, D142 | ADMIN-1 |
 
 ### #534 — v4.3.0 follow-ups, remaining items
 

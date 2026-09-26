@@ -110,7 +110,7 @@ async def test_an_unapproved_proposal_gets_nothing(
 ):
     """A proposal may never be approved; don't summarise it speculatively."""
     entry = await _proposal(db, campaign, gm_user)
-    lore_service.enqueue_lore_entry_summary(entry)
+    await lore_service.enqueue_lore_entry_summary(entry)
     assert enqueued == []
 
 
@@ -185,7 +185,7 @@ async def test_body_set_to_the_same_text_does_not_regenerate(
 # ── robustness ───────────────────────────────────────────────────────────────
 
 
-def test_broker_failure_does_not_propagate():
+async def test_broker_failure_does_not_propagate():
     """A failed enqueue must not fail the write that already succeeded."""
     entry = LoreEntry(
         id=uuid.uuid4(),
@@ -197,7 +197,7 @@ def test_broker_failure_does_not_propagate():
     )
     with patch(_TASK) as task:
         task.delay.side_effect = RuntimeError("broker down")
-        lore_service.enqueue_lore_entry_summary(entry)  # must not raise
+        await lore_service.enqueue_lore_entry_summary(entry)  # must not raise
 
 
 # ── the summary must be prose, not JSON (#285 follow-up) ─────────────────────

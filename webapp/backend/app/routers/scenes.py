@@ -13,6 +13,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_gm
@@ -64,7 +65,7 @@ async def list_scenes(
     campaign_id: uuid.UUID,
     session_id: uuid.UUID | None = Query(default=None),
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """The campaign's scenes in bar order. With ``session_id``, each says how
     many of that session's cards are filed in it ("3 cards tonight", or
@@ -88,12 +89,27 @@ async def create_scene(
     campaign_id: uuid.UUID,
     payload: SceneCreate,
     user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    """Make a scene, at the end of the bar unless ``sort`` says otherwise."""
+    """Make a scene, at the end of the bar unless ``sort`` says otherwise.
+    ``session_id`` is the session it is made for (a prep sheet's Shelf
+    section); another campaign's is a 404."""
+    if payload.session_id is not None:
+        session_campaign = await db.scalar(
+            select(Session.campaign_id).where(Session.id == payload.session_id)
+        )
+        if session_campaign != campaign_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            )
     try:
         scene = await scene_service.create_scene(
-            db, campaign_id, payload.name, user.id, sort=payload.sort
+            db,
+            campaign_id,
+            payload.name,
+            user.id,
+            sort=payload.sort,
+            session_id=payload.session_id,
         )
     except scene_service.SceneNameTaken as exc:
         return _conflict(exc)
@@ -110,7 +126,7 @@ async def update_scene(
     scene_id: uuid.UUID,
     payload: SceneUpdate,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Rename a scene, or move it in the bar. A deleted scene is a 404."""
     scene = await _scene_or_404(db, campaign_id, scene_id)
@@ -128,7 +144,7 @@ async def delete_scene(
     campaign_id: uuid.UUID,
     scene_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Delete a scene, keeping its cards: they read as Unfiled until the
     scene is restored. Returns the deleted scene, for the undo."""
@@ -145,7 +161,7 @@ async def restore_scene(
     campaign_id: uuid.UUID,
     scene_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Undo a delete: the scene comes back where it was in the bar, with every
     card that was filed in it. A 409 if a live scene has taken its name."""

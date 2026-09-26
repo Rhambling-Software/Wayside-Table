@@ -64,7 +64,7 @@ class InvitePreview(BaseModel):
 async def preview_invite(
     request: Request,
     code: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> InvitePreview:
     """Resolve an invite code to the campaign it opens.  No authentication."""
     found = await invite_service.find_redeemable_invite(db, code)
@@ -96,9 +96,13 @@ async def preview_invite(
         .limit(1)
     )
 
+    # D139/A2: there is no instance-wide Discord token any more. A campaign
+    # records sessions if it has a connected guild and a bot is actually
+    # configured to talk to — the token used to stand in for "a bot exists",
+    # and never proved the bot could reach Discord at all (headline 2).
     records_sessions = False
     if campaign.guild_id:
-        records_sessions = (await settings_service.get_bot_token(db)) is not None
+        records_sessions = bool(await settings_service.get_bot_url(db))
 
     return InvitePreview(
         campaign_id=campaign.id,

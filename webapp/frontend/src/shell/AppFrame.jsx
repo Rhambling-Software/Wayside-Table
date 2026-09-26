@@ -544,7 +544,10 @@ export default function AppFrame() {
   const sessionSections = activeSession?.sections;
   const sectionIds = useMemo(() => {
     if (pathname === "/profile") return PROFILE_SUB.map((s) => s.id);
-    if (sessionSections?.length && pathname === `/sessions/${activeSession.id}`) {
+    if (
+      sessionSections?.length &&
+      (pathname === `/sessions/${activeSession.id}` || pathname === `/sessions/${activeSession.id}/prep`)
+    ) {
       return sessionSections.map((s) => s.id);
     }
     return [];

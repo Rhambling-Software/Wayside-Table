@@ -92,6 +92,20 @@ class SystemUserDeletionError(Exception):
     """Raised when a caller attempts to delete the reserved tombstone/system user."""
 
 
+class LastAdminError(Exception):
+    """Raised when deleting ``user`` would leave zero administrators (#835)."""
+
+
+class ServerOwnerError(Exception):
+    """Raised when ``user`` is the server's owner (D68).
+
+    Unlike ``LastAdminError`` this fires regardless of how many other
+    administrators exist — the owner is a narrower role than "an
+    administrator", and the remedy is to hand the server on, not to promote
+    someone else.
+    """
+
+
 async def _ensure_tombstone(db: AsyncSession) -> User:
     """Return the reserved tombstone user, creating it if absent (idempotent).
 
@@ -246,8 +260,10 @@ async def delete_user_account(
 
     Raises:
         SystemUserDeletionError: if ``user`` is the reserved tombstone/system user.
+        LastAdminError: if the user is the only administrator (#835).
         CampaignOwnerError: if the user owns any campaign (nothing mutated).
     """
+    from app.services import user_service
     from app.services.ownership_service import get_owned_campaigns
 
     if user.is_system or user.id == TOMBSTONE_USER_ID:
@@ -255,7 +271,25 @@ async def delete_user_account(
 
     uid = user.id
 
-    # ── Ownership gate FIRST (#644) — mutate nothing before this passes. ───────
+    # ── Server-owner gate (D68) — before any mutation, and before the ──────────
+    # last-administrator gate: the owner's remedy is to hand the server on,
+    # which the more generic "make someone else an administrator" message
+    # would not tell them to do.
+    if user.is_server_owner:
+        raise ServerOwnerError(
+            "The server's owner cannot be deleted. Hand the server on first."
+        )
+
+    # ── Last-administrator gate (#835) — before any mutation. ──────────────────
+    if user.is_admin:
+        admin_count = await user_service.count_admins(db)
+        if admin_count <= 1:
+            raise LastAdminError(
+                "This is the only administrator. Make someone else an "
+                "administrator before deleting this account."
+            )
+
+    # ── Ownership gate (#644) — mutate nothing before this passes. ─────────────
     blocking = await get_owned_campaigns(db, uid)
     if blocking:
         raise CampaignOwnerError(blocking)

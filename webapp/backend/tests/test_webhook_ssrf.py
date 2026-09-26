@@ -104,39 +104,24 @@ async def test_campaign_update_accepts_alternate_discord_host(
     assert resp.json()["discord_webhook_url"] == ACCEPTED_URLS[1]
 
 
-# ── Admin fallback webhook ─────────────────────────────────────────────────────
+# ── Admin fallback webhook: removed (D67, lane 9 B1) ────────────────────────────
+#
+# `discord_webhook_url` is gone from `PUT /api/admin/settings/notifications` —
+# there is no instance-wide fallback for it to configure any more. This
+# proves the field really is dropped rather than merely undocumented: an
+# unknown field is ignored by a Pydantic model with no `extra="forbid"`, so a
+# 200 that carries no such key in the response is the only way to see it.
 
 
-@pytest.mark.parametrize("url", REJECTED_URLS)
-async def test_admin_notification_settings_reject_non_discord_webhook(
-    admin_client: AsyncClient, url
-):
-    resp = await admin_client.put(
-        "/api/admin/settings/notifications",
-        json={"discord_webhook_url": url},
-    )
-    assert resp.status_code == 422
-
-
-async def test_admin_notification_settings_accept_discord_webhook(
+async def test_admin_notification_settings_ignores_discord_webhook_url(
     admin_client: AsyncClient,
 ):
     resp = await admin_client.put(
         "/api/admin/settings/notifications",
-        json={"discord_webhook_url": ACCEPTED_URLS[0]},
+        json={"discord_webhook_url": "https://discord.com/api/webhooks/1/tok"},
     )
     assert resp.status_code == 200
-    assert resp.json()["discord_webhook_url"] == ACCEPTED_URLS[0]
-
-
-async def test_admin_notification_settings_allow_clearing_webhook(
-    admin_client: AsyncClient,
-):
-    resp = await admin_client.put(
-        "/api/admin/settings/notifications",
-        json={"discord_webhook_url": ""},
-    )
-    assert resp.status_code == 200
+    assert "discord_webhook_url" not in resp.json()
 
 
 # ── Send-time revalidation (legacy rows written before validation existed) ─────

@@ -75,6 +75,8 @@ from app.models.milestone import Milestone
 from app.models.notification import CampaignMute, Notification, NotificationSetting
 from app.models.npc import NPC, NPCAppearance
 from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.prep_item import PrepItem
+from app.models.prep_sheet import PrepSheet
 from app.models.reference_entry import ReferenceEntry
 from app.models.safety import SafetyEntry, SafetySubmission
 from app.models.scene import Scene
@@ -312,6 +314,10 @@ class Builder:
         await self.people()
         await self.main_campaign()
         await self.tuesday_campaign()
+        await self.flush()
+        # Last: a sheet names sessions in both campaigns, and runs, rules and
+        # articles made above.
+        await self.prep_and_planning()
         await self.flush()
         self.report.missing_articles = self.content.missing_articles
         self.report.missing_scripts = self.content.missing_scripts
@@ -659,6 +665,8 @@ class Builder:
                 created_at=self.now - timedelta(days=6 - upcoming.weeks % 3),
                 updated_at=self.now - timedelta(days=1),
                 **self._series_fields(upcoming.number, upcoming.series),
+                # The prep sheet's Beats (lane 6): one a line.
+                beat_notes=upcoming.beats or None,
             )
             if upcoming.state in ("confirmed", "at_risk"):
                 extra = {}
@@ -668,7 +676,6 @@ class Builder:
                         cancelled_at=self.now - timedelta(days=4),
                         cancelled_by_id=self.dana,
                         uncancelled_at=self.now - timedelta(days=3),
-                        beat_notes="Strong start: the sluice is draining and the door is dry. Odile got there first.",
                     )
                 self.add(
                     Session(
@@ -1851,15 +1858,26 @@ class Builder:
                     icon=milestone.icon,
                 )
             )
-        for index, arc in enumerate(world.ARCS):
+        # Made in the order they are defined; ordered on Planning as the GM
+        # left them (IS-351), which is not the same. The deleted one keeps a
+        # place after them and is in no list (its Undo would bring it back).
+        arcs = [*world.ARCS, world.DELETED_ARC]
+        for index, arc in enumerate(arcs):
+            deleted = arc is world.DELETED_ARC
+            made = self.start_of(1) + timedelta(days=7 * index)
             self.add(
                 CampaignArc(
                     id=did(f"arc:{arc.key}"),
                     campaign_id=MAIN_ID,
                     title=arc.title,
                     status=ArcStatus(arc.status),
-                    sort_order=index,
+                    sort_order=len(world.ARC_ORDER)
+                    if deleted
+                    else world.ARC_ORDER.index(arc.key),
                     notes=arc.notes,
+                    deleted_at=self.now - timedelta(days=2) if deleted else None,
+                    created_at=made,
+                    updated_at=self.now - timedelta(days=2) if deleted else made,
                 )
             )
         self.add(
@@ -1876,7 +1894,7 @@ class Builder:
     # — the shelf and the workbench —
 
     async def shelf_and_workbench(self) -> None:
-        for key, tool, params, output, pinned, session in world.GENERATIONS:
+        for key, tool, params, output, _kept, session in world.GENERATIONS:
             self.add(
                 GenerationResult(
                     id=did(f"generation:{key}"),
@@ -1885,7 +1903,9 @@ class Builder:
                     params=params,
                     output=output,
                     status="ready",
-                    pinned=pinned,
+                    # History's keep-pin is gone (D39, P12): a kept run is
+                    # kept by its item (``prep_and_planning``), as P4(a)'s
+                    # migration leaves it.
                     session_id=self.sid(session) if session else None,
                     created_by=self.dana,
                     created_at=self.now - timedelta(days=2, hours=len(key)),
@@ -1906,6 +1926,10 @@ class Builder:
                     sort=sort,
                     deleted_at=self.now - timedelta(days=1)
                     if state == "deleted"
+                    else None,
+                    # Made on a sheet, for that session (IS-349, lane 6).
+                    session_id=self.sid(world.SCENE_MADE_FOR[name])
+                    if name in world.SCENE_MADE_FOR
                     else None,
                     created_by=self.dana,
                     created_at=self.now - timedelta(days=2, minutes=sort),
@@ -1930,6 +1954,9 @@ class Builder:
                     # A carried card arrives filed in its scene.
                     scene_id=scene_ids.get(world.SHELF_PIN_SCENES.get(key, "")),
                     start_session_id=self.sid(start),
+                    # Pinned at the table: on the shelves from its session
+                    # (lane 6, P3).
+                    shelf_start_session_id=self.sid(start),
                     end_session_id=self.sid(end) if end else None,
                     created_by=self.dana,
                     created_at=self.start_of(start) - timedelta(days=1),
@@ -2073,30 +2100,14 @@ class Builder:
         pack, which needs the pf2e system."""
         if self.pf2e is None:
             return
-        rules = {name: (kind, summary) for kind, name, summary, _ in world.HOUSE_RULES}
-        pack_id = did("pack:amberwake-house-rules")
         for index, (key, name, scene, player_text) in enumerate(world.SHELF_RULE_CARDS):
-            kind, summary = rules[name]
-            slug = name.lower().replace(" ", "-")
             self.add(
                 ShelfCard(
                     id=did(f"card:24:{key}"),
                     session_id=self.sid(24),
                     card_kind="rule",
-                    reference_entry_id=did(f"reference:{slug}"),
-                    snapshot={
-                        "kind": "rule",
-                        "title": name,
-                        "summary": summary,
-                        "entry_kind": kind,
-                        "level": None,
-                        "traits": ["homebrew"],
-                        "stats": None,
-                        "system": self.pf2e.short_name,
-                        "source": "Amberwake house rules",
-                        "pack_id": str(pack_id),
-                        "slug": slug,
-                    },
+                    reference_entry_id=self._rule_id(name),
+                    snapshot=self._rule_snapshot(name),
                     position=self._position(key),
                     scene_id=scene_ids.get(scene),
                     player_text=player_text or None,
@@ -2104,6 +2115,30 @@ class Builder:
                     created_at=self.now - timedelta(hours=22, minutes=index),
                 )
             )
+
+    @staticmethod
+    def _rule_id(name: str) -> uuid.UUID:
+        """A house rule's reference entry, by its name."""
+        return did(f"reference:{name.lower().replace(' ', '-')}")
+
+    def _rule_snapshot(self, name: str) -> dict:
+        """A house rule as ``shelf_service._rule_snapshot`` keeps it: what a
+        shelf card, a pin and a prep sheet's block render from."""
+        kind, summary = next((k, s) for k, n, s, _ in world.HOUSE_RULES if n == name)
+        slug = name.lower().replace(" ", "-")
+        return {
+            "kind": "rule",
+            "title": name,
+            "summary": summary,
+            "entry_kind": kind,
+            "level": None,
+            "traits": ["homebrew"],
+            "stats": None,
+            "system": self.pf2e.short_name,
+            "source": "Amberwake house rules",
+            "pack_id": str(did("pack:amberwake-house-rules")),
+            "slug": slug,
+        }
 
     def _lore_snapshot(self, slug: str) -> dict:
         article = self.content.articles[slug]
@@ -2372,6 +2407,266 @@ class Builder:
                 read_at=None,
             )
         )
+
+    # — prep and Planning (lane 6, #732, D38–D41) —
+
+    @staticmethod
+    def _generation_snapshot(tool: str, output: dict) -> dict:
+        """``shelf_service._generation_snapshot_fields``: the title is the
+        output's own, or the tool's name."""
+        title = (
+            output.get("title") or output.get("name") or tool.replace("_", " ").title()
+        )
+        return {"kind": "generation", "tool_id": tool, "title": title, "output": output}
+
+    @staticmethod
+    def _workbench_run(key: str) -> tuple[str, dict | None]:
+        """A Workbench run's tool and output, from either list."""
+        for entry in world.GENERATIONS:
+            if entry[0] == key:
+                return entry[1], entry[3]
+        for entry in world.PREP_RUNS:
+            if entry[0] == key:
+                return entry[1], entry[3]
+        raise KeyError(key)
+
+    def _headline(self, text: str, limit: int = 60) -> str:
+        """``prep_service._headline``: a note card's title from a plan's line."""
+        text = " ".join(text.split())
+        if len(text) <= limit:
+            return text
+        return text[:limit].rsplit(" ", 1)[0].rstrip(",;:.") + "…"
+
+    def _plan(
+        self, output: dict, number: int, on_shelf: tuple[tuple[str, int], ...], at
+    ) -> dict:
+        """``prep_service.plan_from_output``, with the parts the GM put on the
+        shelf already there (IS-330): each a note card on this session's
+        shelf, named in the plan by ``shelf_card_id``."""
+        titles = {
+            self.content.articles[slug].title.strip().lower(): entry_id
+            for slug, entry_id in self.lore_ids.items()
+            if slug in self.content.articles
+        }
+        plan = {
+            "strong_start": output.get("strong_start") or "",
+            "scenes": [{"text": t, "shelf_card_id": None} for t in output["scenes"]],
+            "secrets": [
+                {"text": t, "shelf_card_id": None} for t in output["secrets_and_clues"]
+            ],
+            "npcs": [
+                {
+                    "name": n["name"],
+                    "note": n.get("note") or "",
+                    "lore_entry_id": str(titles[n["name"].strip().lower()])
+                    if n["name"].strip().lower() in titles
+                    else None,
+                    "shelf_card_id": None,
+                }
+                for n in output["npcs"]
+            ],
+            "loose_ends": list(output["loose_ends"]),
+        }
+        for part, index in on_shelf:
+            entry = plan[part][index]
+            text = entry.get("text") or entry.get("name")
+            card_id = did(f"card:{number}:plan-{part}-{index}")
+            self.add(
+                ShelfCard(
+                    id=card_id,
+                    session_id=self.sid(number),
+                    card_kind="note",
+                    snapshot={
+                        "kind": "note",
+                        "title": self._headline(text),
+                        "summary": text,
+                    },
+                    position={},
+                    created_by=self.dana,
+                    created_at=at + timedelta(minutes=10 + index),
+                )
+            )
+            entry["shelf_card_id"] = str(card_id)
+        return plan
+
+    def _item_source(self, kind: str, source: str) -> dict | None:
+        """An item's (or its pin's) source ids and snapshot; None when the
+        source is not in this seed (an unwritten article, no rules pack)."""
+        if kind == "generation":
+            tool, output = self._workbench_run(source)
+            return {
+                "generation_result_id": did(f"generation:{source}"),
+                "snapshot": self._generation_snapshot(tool, output or {}),
+            }
+        if kind == "lore":
+            entry_id = self.lore_ids.get(source)
+            if entry_id is None:
+                return None
+            return {"lore_entry_id": entry_id, "snapshot": self._lore_snapshot(source)}
+        if self.pf2e is None:
+            return None
+        return {
+            "reference_entry_id": self._rule_id(source),
+            "snapshot": self._rule_snapshot(source),
+        }
+
+    async def prep_and_planning(self) -> None:
+        """Lane 6's rows (#732): the runs History lists, the prep sheets in
+        their states, what they keep, the pins made on them, and the plan's
+        parts on Session 24's shelf. Nothing is queued, so nothing reaches the
+        model."""
+        # — the runs: in a sheet, replaced, clearing soon, failed, loose —
+        for key, tool, params, output, status, error, session, days in world.PREP_RUNS:
+            self.add(
+                GenerationResult(
+                    id=did(f"generation:{key}"),
+                    campaign_id=MAIN_ID,
+                    tool_id=tool,
+                    params=params,
+                    output=output,
+                    status=status,
+                    error=error,
+                    session_id=self.sid(session) if session else None,
+                    created_by=self.dana,
+                    created_at=self.now - timedelta(days=days),
+                )
+            )
+        await self.flush()
+
+        # — the sheets (D38–D40) —
+        for (
+            campaign,
+            number,
+            want,
+            plan_key,
+            drafted,
+            changed,
+            parts,
+        ) in world.PREP_SHEETS:
+            main = campaign == world.CAMPAIGN_KEY
+            played = main and number <= world.LAST_PLAYED
+            # A played session's sheet was written the week before it; an
+            # upcoming one's this week.
+            made = (
+                self.start_of(number) - timedelta(days=8)
+                if played
+                else self.now - timedelta(days=6)
+            )
+            drafted_at = self.now - timedelta(days=drafted) if drafted else None
+            plan = None
+            if plan_key:
+                _tool, output = self._workbench_run(plan_key)
+                plan = self._plan(output, number, parts, drafted_at)
+            touched = [
+                t
+                for t in (
+                    drafted_at,
+                    self.now - timedelta(days=changed) if changed else None,
+                )
+                if t
+            ]
+            self.add(
+                PrepSheet(
+                    id=did(f"prep-sheet:{campaign}:{number}"),
+                    campaign_id=MAIN_ID if main else TUESDAY_ID,
+                    session_id=self.sid(number, campaign),
+                    want=want or None,
+                    plan=plan,
+                    plan_result_id=did(f"generation:{plan_key}") if plan_key else None,
+                    plan_drafted_at=drafted_at,
+                    inputs_changed_at=self.now - timedelta(days=changed)
+                    if changed
+                    else None,
+                    # Each save the GM made moved it (D40); a blank sheet was
+                    # saved once, emptied.
+                    version=3 if want else 1,
+                    updated_by=self.dana,
+                    created_at=made,
+                    updated_at=max([made, *touched]),
+                )
+            )
+        await self.flush()
+
+        # — the pins made on sheets (D39, P3) —
+        pin_ids: dict[str, uuid.UUID] = {}
+        for key, start, shelf_start, end in world.PREP_PINS:
+            _k, _n, _s, kind, source, *_ = next(
+                i for i in world.PREP_ITEMS if i[5] == key
+            )
+            found = self._item_source(kind, source)
+            if found is None:
+                continue
+            pin_ids[key] = did(f"pin:prep:{key}")
+            self.add(
+                ShelfPin(
+                    id=pin_ids[key],
+                    campaign_id=MAIN_ID,
+                    card_kind=kind,
+                    start_session_id=self.sid(start),
+                    shelf_start_session_id=self.sid(shelf_start)
+                    if shelf_start
+                    else None,
+                    end_session_id=self.sid(end) if end else None,
+                    created_by=self.dana,
+                    created_at=self.start_of(start) - timedelta(days=3),
+                    **found,
+                )
+            )
+        await self.flush()
+        # A pin that reached the shelves has its card on each shelf it rides,
+        # as a shelf read leaves it (``shelf_service.reconcile_pins``).
+        for key, start, shelf_start, end in world.PREP_PINS:
+            if key not in pin_ids or shelf_start is None:
+                continue
+            _k, _n, _s, kind, source, *_ = next(
+                i for i in world.PREP_ITEMS if i[5] == key
+            )
+            found = self._item_source(kind, source)
+            self.add(
+                ShelfCard(
+                    id=did(f"card:{shelf_start}:pin-{key}"),
+                    session_id=self.sid(shelf_start),
+                    card_kind=kind,
+                    position={},
+                    pin_id=pin_ids[key],
+                    created_by=self.dana,
+                    created_at=self.now - timedelta(days=2),
+                    **found,
+                )
+            )
+
+        # — what the sheets keep, and For later (D39, IS-352) —
+        sort: dict[tuple[int | None, str], int] = defaultdict(int)
+        for (
+            key,
+            number,
+            section,
+            kind,
+            source,
+            pin_key,
+            removed,
+            days,
+        ) in world.PREP_ITEMS:
+            found = self._item_source(kind, source)
+            if found is None or (pin_key and pin_key not in pin_ids):
+                continue
+            self.add(
+                PrepItem(
+                    id=did(f"prep-item:{key}"),
+                    campaign_id=MAIN_ID,
+                    session_id=self.sid(number) if number else None,
+                    section=section,
+                    kind=kind,
+                    pin_id=pin_ids.get(pin_key) if pin_key else None,
+                    sort=sort[(number, section)],
+                    removed_at=self.now - timedelta(hours=20) if removed else None,
+                    created_by=self.dana,
+                    created_at=self.now - timedelta(days=days),
+                    **found,
+                )
+            )
+            sort[(number, section)] += 1
+        await self.flush()
 
     # — the house rules pack —
 

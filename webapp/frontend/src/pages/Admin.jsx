@@ -36,7 +36,7 @@ import {
   setLorePipelineMode,
   updateRetentionPolicy,
 } from "../api/sessions.js";
-import { fetchAiCapabilities, fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
+import { fetchAiCapabilities, fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, testLlm, testWhisper } from "../api/users.js";
 import { fetchSetupState } from "../api/setup.js";
 import { adminStepHref, namesOf, setupStep } from "../firstRun.js";
 import { Banner, Button } from "../ui/index.js";
@@ -109,7 +109,6 @@ function NotificationSettings() {
   const [smtpForm, setSmtpForm] = useState({
     host: "", port: 587, username: "", password: "", from_address: "", use_tls: true,
   });
-  const [webhookUrl, setWebhookUrl] = useState("");
 
   useEffect(() => {
     fetchNotificationSettings()
@@ -123,7 +122,6 @@ function NotificationSettings() {
           from_address: s.smtp.from_address || "",
           use_tls: s.smtp.use_tls !== false,
         });
-        setWebhookUrl(s.discord_webhook_url || "");
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -135,10 +133,7 @@ function NotificationSettings() {
     setError(null);
     setSuccess(null);
     try {
-      const updated = await saveNotificationSettings({
-        smtp: smtpForm,
-        discord_webhook_url: webhookUrl || null,
-      });
+      const updated = await saveNotificationSettings({ smtp: smtpForm });
       setSettings(updated);
       setSuccess("Settings saved.");
     } catch (e) {
@@ -176,20 +171,6 @@ function NotificationSettings() {
           {success}
         </p>
       )}
-
-      {/* Discord webhook */}
-      <div>
-        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-          Global Discord Webhook URL (fallback for campaigns without a webhook set)
-        </label>
-        <input
-          type="url"
-          value={webhookUrl}
-          onChange={(e) => setWebhookUrl(e.target.value)}
-          placeholder="https://discord.com/api/webhooks/…"
-          className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        />
-      </div>
 
       {/* SMTP */}
       <div className="space-y-3">
@@ -460,10 +441,6 @@ function BotSettings() {
   const [success, setSuccess] = useState(null);
   const [pingStatus, setPingStatus] = useState(null); // null | {reachable, latency_ms?, error?}
   const [pinging, setPinging] = useState(false);
-  const [testGuildId, setTestGuildId] = useState("");
-  const [testChannelId, setTestChannelId] = useState("");
-  const [testNotifyStatus, setTestNotifyStatus] = useState(null); // null | {ok, error?}
-  const [testNotifying, setTestNotifying] = useState(false);
   const [testLlmStatus, setTestLlmStatus] = useState(null); // null | {ok, response?, elapsed_ms?, error?}
   const [testingLlm, setTestingLlm] = useState(false);
   const [testWhisperStatus, setTestWhisperStatus] = useState(null); // null | {ok, transcript?, elapsed_ms?, error?, provider?, gaps?}
@@ -485,7 +462,6 @@ function BotSettings() {
       .catch((e) => setCapabilitiesError(e?.message || "Request failed"));
 
   const [form, setForm] = useState({
-    bot_token: "",
     bot_url: "",
     whisper_endpoint_url: "",
     whisper_api_key: "",
@@ -514,19 +490,6 @@ function BotSettings() {
       setPingStatus({ reachable: false, error: "Request failed" });
     } finally {
       setPinging(false);
-    }
-  };
-
-  const handleTestNotify = async () => {
-    setTestNotifying(true);
-    setTestNotifyStatus(null);
-    try {
-      const result = await sendTestNotify(testGuildId.trim(), testChannelId.trim());
-      setTestNotifyStatus(result);
-    } catch (e) {
-      setTestNotifyStatus({ ok: false, error: e.message });
-    } finally {
-      setTestNotifying(false);
     }
   };
 
@@ -575,7 +538,7 @@ function BotSettings() {
       const updated = await saveBotSettings(form);
       setSettings(updated);
       setSuccess("Settings saved.");
-      setForm((f) => ({ ...f, bot_token: "", whisper_api_key: "", llm_api_key: "" }));
+      setForm((f) => ({ ...f, whisper_api_key: "", llm_api_key: "" }));
       // The panel describes the saved configuration, so it is stale the moment
       // a save lands — including when the save is what fixed a gap.
       refreshCapabilities();
@@ -707,77 +670,6 @@ function BotSettings() {
             )
           )}
         </div>
-        {/* Test notification */}
-        <div className="mt-4 border-t border-gray-200 dark:border-gray-700 pt-4">
-          <p className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">
-            Send test notification
-          </p>
-          <p className="text-xs text-gray-500 dark:text-gray-500 mb-3">
-            Posts a confirmation message to a Discord channel to verify the bot can reach it.
-          </p>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={testGuildId}
-              onChange={(e) => { setTestGuildId(e.target.value); setTestNotifyStatus(null); }}
-              placeholder="Discord Server ID"
-              className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-1.5 text-xs placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-            <input
-              type="text"
-              value={testChannelId}
-              onChange={(e) => { setTestChannelId(e.target.value); setTestNotifyStatus(null); }}
-              placeholder="Channel ID"
-              className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-1.5 text-xs placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-            <button
-              type="button"
-              onClick={handleTestNotify}
-              disabled={testNotifying || !testGuildId.trim() || !testChannelId.trim() || !form.bot_url}
-              className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 disabled:opacity-50 transition whitespace-nowrap"
-            >
-              {testNotifying ? "Sending…" : "Send test message"}
-            </button>
-          </div>
-          {testNotifyStatus && !testNotifying && (
-            <div className="mt-2">
-              {testNotifyStatus.ok ? (
-                <span className="flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400">
-                  <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
-                  Message sent successfully
-                </span>
-              ) : (
-                <span className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
-                  <span className="inline-block h-2 w-2 rounded-full bg-red-500" />
-                  Failed
-                  {testNotifyStatus.error && (
-                    <span className="text-gray-500">— {testNotifyStatus.error}</span>
-                  )}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Discord bot token */}
-      <div>
-        <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-2">
-          Discord Bot Token
-          {settings?.bot_token_configured && (
-            <span className="ml-2 rounded-full bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-400 px-2 py-0.5 normal-case font-normal">
-              Configured
-            </span>
-          )}
-        </p>
-        <input
-          type="password"
-          value={form.bot_token}
-          onChange={(e) => setForm((f) => ({ ...f, bot_token: e.target.value }))}
-          placeholder={settings?.bot_token_configured ? "Leave blank to keep current" : "Discord bot token"}
-          autoComplete="new-password"
-          className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        />
       </div>
 
       {/* Whisper */}
@@ -1666,6 +1558,7 @@ function BackupSection() {
         retention_count: parseInt(form.retention_count, 10) || 5,
         remote: form.remote ?? "",
         include_audio: !!form.include_audio,
+        include_media: !!form.include_media,
       });
       setConfig(updated);
       setSuccess("Backup settings saved.");
@@ -1772,9 +1665,16 @@ function BackupSection() {
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
                 Backups are written to the same host they protect, so a lost host
                 takes the database and every backup of it together. Set a remote
-                and each backup is copied off-host too. Credentials belong in
-                rclone&rsquo;s own config, not here.
+                and each backup is copied off-host too. If it carries credentials,
+                they are write-only: this field only ever shows them redacted, and
+                leaving it as shown keeps them unchanged.
               </p>
+              {form.credentials_set && (
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+                  Credentials are set on this remote. Leave the field as shown to
+                  keep them, or clear it to remove the remote entirely.
+                </p>
+              )}
               {form.remote && form.rclone_available === false && (
                 <p className="mt-1 text-xs text-amber-600 dark:text-amber-500">
                   rclone is not installed in this image, so backups will fail
@@ -1799,6 +1699,24 @@ function BackupSection() {
                   transcription failed has its audio as the only record it
                   happened. Off by default because audio is much larger than a
                   dump &mdash; check your disk before enabling.
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!form.include_media}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, include_media: e.target.checked }))
+                }
+                className="mt-0.5 rounded border-gray-300 dark:border-gray-700"
+              />
+              <span>
+                Include uploaded media
+                <span className="block text-xs text-gray-500 dark:text-gray-500">
+                  Scene images and other uploaded files are not in the database
+                  dump. On by default.
                 </span>
               </span>
             </label>

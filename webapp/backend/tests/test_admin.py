@@ -119,7 +119,7 @@ async def test_admin_get_bot_settings(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/settings/bot")
     assert resp.status_code == 200
     data = resp.json()
-    assert "bot_token_configured" in data
+    assert "bot_token_configured" not in data  # D139/A2: there is no token any more
     assert "api_key_configured" in data
 
 
@@ -247,29 +247,132 @@ async def test_admin_bot_ping_connect_error(
     assert "Connection refused" in resp.json()["error"]
 
 
-# ── Test notify ────────────────────────────────────────────────────────────────
+# ── Bot identity (IS-394) ─────────────────────────────────────────────────────
+#
+# "Connected" from /ping only proves the bot's unauthenticated /health
+# answers (headline 3). /identity calls through to the bot's own
+# authenticated route and can tell "wrong key" and "an older bot" apart from
+# "actually signed in to Discord" — mocked the way the ping tests mock it.
 
 
-async def test_admin_test_notify_publishes_redis_event(admin_client: AsyncClient):
-    with patch(
-        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
-    ) as mock_publish:
-        resp = await admin_client.post(
-            "/api/admin/settings/bot/test-notify",
-            json={"guild_id": "g1", "channel_id": "c1"},
-        )
+async def test_admin_bot_identity_no_url_configured(admin_client: AsyncClient):
+    resp = await admin_client.get("/api/admin/settings/bot/identity")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is False
+    assert data["key_ok"] is None
+
+
+async def test_admin_bot_identity_ready(admin_client: AsyncClient, db: AsyncSession):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "discord": "ready",
+        "user": "QuestBoard Dev#0420",
+        "user_id": "123456",
+        "guild_count": 2,
+    }
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
 
     assert resp.status_code == 200
-    assert resp.json()["ok"] is True
-    mock_publish.assert_awaited_once()
-    assert mock_publish.await_args.args[0]["event_type"] == "test"
+    data = resp.json()
+    assert data == {
+        "reachable": True,
+        "key_ok": True,
+        "discord": "ready",
+        "user": "QuestBoard Dev#0420",
+        "guild_count": 2,
+        "detail": None,
+    }
 
 
-async def test_admin_test_notify_non_admin_forbidden(gm_client: AsyncClient):
-    resp = await gm_client.post(
-        "/api/admin/settings/bot/test-notify",
-        json={"guild_id": "g1", "channel_id": "c1"},
+async def test_admin_bot_identity_wrong_key(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
     )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 401
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is True
+    assert data["key_ok"] is False
+    assert "does not have this server's key" in data["detail"]
+
+
+async def test_admin_bot_identity_older_bot(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 404
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is True
+    assert data["key_ok"] is None
+    assert "older than the server" in data["detail"]
+
+
+async def test_admin_bot_identity_connect_error(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    import httpx
+
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(side_effect=httpx.ConnectError("refused"))
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is False
+    assert "didn't answer" in data["detail"]
+
+
+async def test_admin_bot_identity_non_admin_forbidden(gm_client: AsyncClient):
+    resp = await gm_client.get("/api/admin/settings/bot/identity")
     assert resp.status_code == 403
 
 
@@ -306,11 +409,9 @@ async def test_admin_send_test_email_no_email_address(
     assert resp.status_code == 400
 
 
-@patch("app.tasks.reminder_tasks.send_test_email")
 async def test_admin_send_test_email_success(
-    mock_task, admin_client: AsyncClient, db: AsyncSession
+    admin_client: AsyncClient, db: AsyncSession
 ):
-    mock_task.delay = lambda *a, **kw: None
     db.add(
         AppSetting(
             key=settings_service.KEY_SMTP,
@@ -319,15 +420,227 @@ async def test_admin_send_test_email_success(
                 "port": 587,
                 "username": "",
                 "password": "",
-                "from_address": "",
-                "use_tls": True,
+                "from_address": "sender@example.com",
+                "use_tls": False,
             },
         )
     )
     await db.flush()
 
-    resp = await admin_client.post("/api/admin/settings/notifications/test-email")
-    assert resp.status_code == 202
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post("/api/admin/settings/notifications/test-email")
+    assert resp.status_code == 200
+    assert resp.json() == {"sent": True, "error": None}
+    mock_smtp.sendmail.assert_called_once()
+
+
+async def test_admin_send_test_email_reports_the_smtp_error(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """#380's failure mode, on the button that exists to catch it (A10)."""
+    import smtplib
+
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "smtp.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "wrong",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+    mock_smtp.login.side_effect = smtplib.SMTPAuthenticationError(
+        535, b"authentication failed"
+    )
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post("/api/admin/settings/notifications/test-email")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is False
+    assert "535" in body["error"]
+
+
+async def test_admin_send_test_email_on_what_is_typed_not_saved(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A10/D147: a body tests the typed form, saved or not."""
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "",
+                "password": "stored-secret",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp) as smtp_cls:
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "new.example.com",
+                "port": 2525,
+                "username": "",
+                "password": "typed-secret",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    assert resp.json() == {"sent": True, "error": None}
+    smtp_cls.assert_called_once_with("new.example.com", 2525, timeout=8)
+
+
+async def test_admin_send_test_email_reuses_the_saved_password_for_the_saved_host(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A10: the same address plus a blank password reuses the stored one."""
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "stored-secret",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is True
+    assert "detail" not in body
+    mock_smtp.login.assert_called_once_with("someone", "stored-secret")
+
+
+async def test_admin_send_test_email_probes_keyless_when_a_different_host_withholds_the_saved_password(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A10: a different typed address never borrows the stored password — a
+    self-hosted relay with no auth in front of it is an ordinary setup, so
+    the probe still has to run, with none at all. The note is informational
+    and rides alongside whatever the probe actually reports."""
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "stored-secret-must-not-leak",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp) as smtp_cls:
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "new.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is True
+    assert body["detail"] == "No key was sent — type it to test this address."
+    smtp_cls.assert_called_once_with("new.example.com", 587, timeout=8)
+    # The stored password never reached the login call.
+    mock_smtp.login.assert_called_once_with("someone", "")
+
+
+async def test_admin_send_test_email_probes_keyless_with_no_stored_password_and_carries_no_note(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "new.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is True
+    assert "detail" not in body
 
 
 # ── Recordings ─────────────────────────────────────────────────────────────────
@@ -474,6 +787,193 @@ async def test_admin_get_backup_config_default(admin_client: AsyncClient):
     assert resp.json()["backup_root"] == "/app/backups"
 
 
+async def test_admin_get_backup_config_default_reports_no_credentials(
+    admin_client: AsyncClient,
+):
+    resp = await admin_client.get("/api/admin/backup/config")
+    assert resp.status_code == 200
+    assert resp.json()["remote"] == ""
+    assert resp.json()["credentials_set"] is False
+
+
+# ── #795 (1): the remote's credentials are write-only ──────────────────────────
+
+
+async def test_admin_get_backup_config_redacts_inline_credentials(
+    admin_client: AsyncClient,
+):
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=LEAKYVALUE:bucket/path",
+        },
+    )
+
+    resp = await admin_client.get("/api/admin/backup/config")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "LEAKYVALUE" not in resp.text
+    assert data["remote"] == ":s3,<redacted>:bucket/path"
+    assert data["credentials_set"] is True
+
+
+async def test_admin_get_backup_config_with_no_credentials_reports_so(
+    admin_client: AsyncClient,
+):
+    """A named remote with no inline parameters carries nothing to redact."""
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": "s3-backups:my-bucket/questboard",
+        },
+    )
+
+    resp = await admin_client.get("/api/admin/backup/config")
+    data = resp.json()
+    assert data["remote"] == "s3-backups:my-bucket/questboard"
+    assert data["credentials_set"] is False
+
+
+async def test_admin_save_without_touching_the_redacted_remote_keeps_it(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The form round-trip: a save that never touched the field must not
+    clobber the stored credentials with their own redacted shadow."""
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=LEAKYVALUE:bucket/path",
+        },
+    )
+    redacted = (await admin_client.get("/api/admin/backup/config")).json()["remote"]
+    assert redacted == ":s3,<redacted>:bucket/path"
+
+    # The client sends back exactly what it was shown, having changed nothing
+    # else about the remote field.
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 5,
+            "remote": redacted,
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["remote"] == redacted
+    assert resp.json()["credentials_set"] is True
+
+    # The real value survived underneath — proven via the settings service,
+    # since the API itself never gives it back.
+    from app.services.settings_service import get_backup_config
+
+    stored = await get_backup_config(db)
+    assert stored.remote == ":s3,secret_access_key=LEAKYVALUE:bucket/path"
+    assert stored.retention_count == 5
+
+
+async def test_admin_clearing_the_remote_field_removes_it(admin_client: AsyncClient):
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=LEAKYVALUE:bucket/path",
+        },
+    )
+
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": "",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["remote"] == ""
+    assert resp.json()["credentials_set"] is False
+
+
+async def test_admin_typing_a_new_remote_replaces_the_old_one(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=OLDVALUE:bucket/path",
+        },
+    )
+
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=NEWVALUE:other-bucket",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["remote"] == ":s3,<redacted>:other-bucket"
+
+    from app.services.settings_service import get_backup_config
+
+    stored = await get_backup_config(db)
+    assert stored.remote == ":s3,secret_access_key=NEWVALUE:other-bucket"
+
+
+async def test_admin_backup_config_audit_never_carries_the_remote_s_value(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from sqlalchemy import select
+
+    from app.models.audit_log import AuditLog
+
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": ":s3,secret_access_key=LEAKYVALUE:bucket/path",
+        },
+    )
+    assert resp.status_code == 200
+
+    rows = (
+        (
+            await db.execute(
+                select(AuditLog).where(
+                    AuditLog.event == "admin.settings.backup.updated"
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    context = rows[0].context
+    assert "LEAKYVALUE" not in str(context)
+    assert "remote" not in context  # never even the redacted shape (#795)
+    assert context["remote_changed"] is True
+    assert context["remote_cleared"] is False
+
+
 async def test_admin_set_backup_config_normalizes_relative_path(
     admin_client: AsyncClient,
 ):
@@ -522,6 +1022,8 @@ async def _make_backup_log(
     *,
     destination: str | None,
     remote_destination: str | None = None,
+    audio_archive_path: str | None = None,
+    media_archive_path: str | None = None,
     status=None,
     size_bytes: int = 123,
 ):
@@ -531,6 +1033,8 @@ async def _make_backup_log(
         status=status or BackupStatus.success,
         destination=destination,
         remote_destination=remote_destination,
+        audio_archive_path=audio_archive_path,
+        media_archive_path=media_archive_path,
         size_bytes=size_bytes,
     )
     db.add(log)
@@ -670,6 +1174,26 @@ async def test_admin_backup_logs_carry_both_the_local_path_and_the_remote(
     assert (None, "s3-backups:my-bucket/questboard") in pairs
 
 
+async def test_admin_backup_logs_carry_the_audio_archive_s_path(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await _make_backup_log(
+        db,
+        destination="/app/backups/questboard_20260923T030000Z.dump",
+        audio_archive_path="/app/backups/questboard_audio_20260923T030000Z.tar.gz",
+    )
+    await _make_backup_log(db, destination="/app/backups/no-audio.dump")
+
+    resp = await admin_client.get("/api/admin/backup/logs")
+    assert resp.status_code == 200
+    paths = {r["destination"]: r["audio_archive_path"] for r in resp.json()}
+    assert (
+        paths["/app/backups/questboard_20260923T030000Z.dump"]
+        == "/app/backups/questboard_audio_20260923T030000Z.tar.gz"
+    )
+    assert paths["/app/backups/no-audio.dump"] is None
+
+
 async def test_admin_backup_verify_pg_restore_not_installed(
     admin_client: AsyncClient, db: AsyncSession
 ):
@@ -798,6 +1322,290 @@ async def test_admin_backup_verify_success(admin_client: AsyncClient, db: AsyncS
     assert mock_run.call_args.kwargs.get("timeout")
 
     assert resp2.json()["verified"] is True
+
+
+# ── #795 (3): the audio archive is read back beside the dump ──────────────────
+
+
+def _write_tar(path, *, member="session-1/1.wav", content=b"wav"):
+    import io
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as tar:
+        info = tarfile.TarInfo(member)
+        info.size = len(content)
+        tar.addfile(info, io.BytesIO(content))
+
+
+def _ok_pg_restore_result():
+    class Result:
+        returncode = 0
+        stdout = b";\n111; 1259 24576 TABLE public campaigns postgres\n"
+        stderr = b""
+
+    return Result()
+
+
+async def test_admin_backup_verify_reads_back_the_recorded_audio_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A restore helper should not have to derive this name (#795)."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"a-perfectly-good-archive")
+    audio_path = real_dir / "good_audio.tar.gz"
+    _write_tar(audio_path)
+
+    await _make_backup_log(
+        db, destination=str(dump_path), audio_archive_path=str(audio_path)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["audio_archive_path"] == str(audio_path)
+    assert data["audio_archive_size_bytes"] == audio_path.stat().st_size
+    assert data["audio_archive_files"] == 1
+    assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_reads_back_the_recorded_media_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """§3.2: read back the same way as the audio archive, but never derived —
+    there is no naming scheme predating this column."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-media"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"a-perfectly-good-archive")
+    media_path = real_dir / "good_media.tar.gz"
+    _write_tar(media_path)
+
+    await _make_backup_log(
+        db, destination=str(dump_path), media_archive_path=str(media_path)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["media_archive_path"] == str(media_path)
+    assert data["media_archive_size_bytes"] == media_path.stat().st_size
+    assert data["media_archive_files"] == 1
+    assert data["media_archive_detail"] is None
+    # Independent of the audio side, which this row never had.
+    assert data["audio_archive_path"] is None
+    assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_reports_a_missing_recorded_media_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-media-missing"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    missing_media = real_dir / "gone_media.tar.gz"
+
+    await _make_backup_log(
+        db, destination=str(dump_path), media_archive_path=str(missing_media)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["media_archive_path"] is None
+    assert "not found" in data["media_archive_detail"]
+
+
+async def test_admin_backup_verify_never_derives_a_media_archive_for_an_old_row(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """Unlike audio, a media snapshot did not exist before this column did —
+    there is no older naming scheme to reverse-engineer, so a row with no
+    recorded path is silent, not "missing"."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-media-old-row"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "questboard_20260101T030000Z.dump"
+    dump_path.write_bytes(b"dump")
+    # A media archive that *would* exist at the audio scheme's derived name,
+    # proving it is genuinely never looked for rather than merely missing.
+    _write_tar(real_dir / "questboard_media_20260101T030000Z.tar.gz")
+
+    await _make_backup_log(db, destination=str(dump_path))
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["media_archive_path"] is None
+    assert data["media_archive_detail"] is None
+
+
+async def test_admin_backup_verify_reports_a_missing_recorded_audio_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The row says there should be one — a real gap, not "never made"."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-missing"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    missing_audio = real_dir / "gone_audio.tar.gz"
+
+    await _make_backup_log(
+        db, destination=str(dump_path), audio_archive_path=str(missing_audio)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is True  # the dump itself is fine
+    assert data["audio_archive_path"] is None
+    assert "not found" in data["audio_archive_detail"]
+
+
+async def test_admin_backup_verify_derives_the_audio_archive_for_an_old_row(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A row from before this column existed falls back to the derived name."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-derived"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "questboard_20260101T030000Z.dump"
+    dump_path.write_bytes(b"dump")
+    audio_path = real_dir / "questboard_audio_20260101T030000Z.tar.gz"
+    _write_tar(audio_path)
+
+    await _make_backup_log(db, destination=str(dump_path), audio_archive_path=None)
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["audio_archive_path"] == str(audio_path)
+    assert data["audio_archive_files"] == 1
+    assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_is_silent_when_no_audio_archive_was_ever_made(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The common case: `include_audio` defaults to off (#414). No archive
+    was ever made, so there is nothing to report — not an error."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-none"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "questboard_20260102T030000Z.dump"
+    dump_path.write_bytes(b"dump")
+
+    await _make_backup_log(db, destination=str(dump_path))
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["audio_archive_path"] is None
+    assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_reports_a_corrupt_audio_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-corrupt"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    audio_path = real_dir / "bad_audio.tar.gz"
+    audio_path.write_bytes(b"not a tar file")
+
+    await _make_backup_log(
+        db, destination=str(dump_path), audio_archive_path=str(audio_path)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["audio_archive_path"] is None
+    assert data["audio_archive_size_bytes"] == len(b"not a tar file")
+    assert "could not be read as a tar file" in data["audio_archive_detail"]
+
+
+async def test_admin_backup_verify_refuses_a_recorded_audio_path_outside_the_backup_root(
+    admin_client: AsyncClient, db: AsyncSession, tmp_path
+):
+    """The same containment guard the dump's own path gets — this value is
+    opened as a file too."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-audio-outside"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    outside = tmp_path / "outside_audio.tar.gz"
+    outside.write_bytes(b"tar")
+
+    await _make_backup_log(
+        db, destination=str(dump_path), audio_archive_path=str(outside)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["audio_archive_path"] is None
+    assert "not found" in data["audio_archive_detail"]
 
 
 async def test_admin_backup_verify_unknown_log_id(admin_client: AsyncClient):

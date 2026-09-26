@@ -36,6 +36,7 @@ services:
       - ./webapp/backend:/app
       - audio_temp:/tmp/questboard-audio
       - backups:/app/backups
+      - media:/app/media:ro
     command: celery -A app.tasks.celery_app worker --loglevel=info
 
   beat:

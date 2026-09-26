@@ -42,6 +42,8 @@ from app.routers import (
     invites,
     notifications,
     plan,
+    planning,
+    prep,
     public,
     safety,
     scenes,
@@ -203,6 +205,10 @@ app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 app.include_router(scenes.router, prefix="/api", tags=["scenes"])
 # A campaign's discussions (lane 7, #733): threads, posts and their audiences.
 app.include_router(discussions.router, prefix="/api", tags=["discussions"])
+# A session's prep sheet (lane 6, #732, D38–D41).
+app.include_router(prep.router, prefix="/api", tags=["prep"])
+# The campaign-wide Planning page (lane 6, #732, PREP-4).
+app.include_router(planning.router, prefix="/api", tags=["planning"])
 # Table rules & safety (CAMP-18, #121): lines, veils and the anonymous queue.
 app.include_router(safety.router, prefix="/api", tags=["safety"])
 app.include_router(series.router, prefix="/api", tags=["series"])

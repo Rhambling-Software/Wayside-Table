@@ -40,10 +40,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import off_loop
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.lore_entry import LoreEntry
 from app.models.notification import Notification, NotificationKind
+from app.models.server_ownership_offer import ServerOwnershipOffer
 from app.models.session import Session
 from app.models.timeslot import TimeSlot
 from app.models.user import User
@@ -195,8 +197,8 @@ async def notify(
         )
         return []
 
-    for row in rows:
-        _queue_delivery(row.id)
+    # One hop to the publish thread for the whole batch, not one per row (#841).
+    await off_loop(_queue_deliveries, [row.id for row in rows])
     return rows
 
 
@@ -262,9 +264,17 @@ async def notify_member_joined(
     )
 
 
+def _queue_deliveries(notification_ids: list[uuid.UUID]) -> None:
+    """``_queue_delivery`` for each row. Blocking: call it through ``off_loop``."""
+    for notification_id in notification_ids:
+        _queue_delivery(notification_id)
+
+
 def _queue_delivery(notification_id: uuid.UUID) -> None:
     """Hand one row to the delivery task, logging a broker refusal rather than
-    raising it — the in-app row is already written and is the part that matters."""
+    raising it — the in-app row is already written and is the part that matters.
+
+    Blocking (a Celery publish): from async code, go through ``off_loop``."""
     try:
         from app.tasks.notifications import deliver_notification
 
@@ -377,6 +387,7 @@ class _Context:
     proposal_counts: dict[uuid.UUID, int]
     people: dict[uuid.UUID, str]
     offers: dict[uuid.UUID, CampaignOwnershipOffer]
+    server_offers: dict[uuid.UUID, ServerOwnershipOffer]
 
 
 async def _build_context(
@@ -386,6 +397,11 @@ async def _build_context(
     session_ids = {n.subject_id for n in notifications if n.subject_type == "session"}
     offer_ids = {
         n.subject_id for n in notifications if n.subject_type == "ownership_offer"
+    }
+    server_offer_ids = {
+        n.subject_id
+        for n in notifications
+        if n.subject_type == "server_ownership_offer"
     }
     person_ids = {n.subject_id for n in notifications if n.subject_type == "membership"}
 
@@ -438,6 +454,17 @@ async def _build_context(
         person_ids |= {o.from_user_id for o in offers.values()}
         person_ids |= {o.to_user_id for o in offers.values()}
 
+    server_offers: dict[uuid.UUID, ServerOwnershipOffer] = {}
+    if server_offer_ids:
+        found_server_offers = await db.execute(
+            select(ServerOwnershipOffer).where(
+                ServerOwnershipOffer.id.in_(server_offer_ids)
+            )
+        )
+        server_offers = {o.id: o for o in found_server_offers.scalars().all()}
+        person_ids |= {o.from_user_id for o in server_offers.values()}
+        person_ids |= {o.to_user_id for o in server_offers.values()}
+
     people: dict[uuid.UUID, str] = {}
     if person_ids:
         found_people = await db.execute(select(User).where(User.id.in_(person_ids)))
@@ -454,6 +481,7 @@ async def _build_context(
         proposal_counts=proposal_counts,
         people=people,
         offers=offers,
+        server_offers=server_offers,
     )
 
 
@@ -486,6 +514,9 @@ def _still_visible(notification: Notification, ctx: _Context) -> bool:
             return False
     elif notification.subject_type == "ownership_offer":
         if notification.subject_id not in ctx.offers:
+            return False
+    elif notification.subject_type == "server_ownership_offer":
+        if notification.subject_id not in ctx.server_offers:
             return False
     elif notification.subject_type == "membership":
         if notification.subject_id not in ctx.people:
@@ -582,6 +613,21 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         return f"{who} has offered you this campaign", campaign_href
 
     if kind is NotificationKind.ownership_answered:
+        if notification.subject_type == "server_ownership_offer":
+            server_offer = ctx.server_offers.get(notification.subject_id)
+            who = (
+                ctx.people.get(server_offer.to_user_id, "Someone")
+                if server_offer
+                else "Someone"
+            )
+            outcome = server_offer.outcome if server_offer else None
+            if outcome == "accepted":
+                return f"{who} accepted ownership of this server", "/admin"
+            if outcome == "declined":
+                return f"{who} turned down this server", "/admin"
+            if outcome == "expired":
+                return f"The offer to {who} expired", "/admin"
+            return f"The offer to {who} was withdrawn", "/admin"
         offer = ctx.offers.get(notification.subject_id)
         who = ctx.people.get(offer.to_user_id, "Someone") if offer else "Someone"
         outcome = offer.outcome if offer else None
@@ -592,6 +638,20 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         if outcome == "expired":
             return f"The offer to {who} expired", campaign_href
         return f"The offer to {who} was withdrawn", campaign_href
+
+    if kind is NotificationKind.server_ownership_offer:
+        server_offer = ctx.server_offers.get(notification.subject_id)
+        who = (
+            ctx.people.get(server_offer.from_user_id, "Someone")
+            if server_offer
+            else "Someone"
+        )
+        return f"{who} has offered you this server", "/admin"
+
+    if kind is NotificationKind.campaign_handed_on:
+        campaign = ctx.campaigns.get(notification.campaign_id)
+        name = campaign.name if campaign else "This campaign"
+        return f"{name} has a new owner", campaign_href
 
     if kind is NotificationKind.calendar_invite:
         return f"A calendar invite for {title}", session_href

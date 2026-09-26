@@ -23,6 +23,9 @@ class UserResponse(BaseModel):
     pronouns: str | None = None
     timezone: str | None = None
     is_admin: bool = False
+    # The one account accountable for this server (D68, IS-397). At most one
+    # user ever carries this; false for everyone on a server that has none.
+    is_server_owner: bool = False
     # Kept for the old Profile page. It is now the ``(sessions, email)`` cell of
     # the notification grid seen through its old name — ``PATCH /api/me`` writes
     # both, so the two can never disagree (#655). It goes when that page does.

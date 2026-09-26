@@ -62,7 +62,28 @@ class Base(DeclarativeBase):
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI dependency that provides a database session per request."""
+    """FastAPI dependency that provides a database session per request.
+
+    Commits when the path operation returns and rolls back if it raises.
+
+    **Always ``Depends(get_db, scope="function")``** (#851). A yield-dependency
+    at FastAPI's default ``"request"`` scope is torn down *after the response
+    has been sent*, so the commit below would run once the client already had
+    its 200: its next request could miss the write, and a commit that failed
+    would be logged with the client told it had succeeded. ``"function"``
+    tears down when the path operation (and its response serialisation)
+    returns, before a byte is sent, so a failed commit is a 500.
+
+    Every use must agree: FastAPI caches a dependency per scope, so a default-
+    scoped ``Depends(get_db, scope="function")`` beside a function-scoped one would give one
+    request two sessions on two connections. ``test_commit_before_response``
+    fails the build on one that is not function-scoped.
+
+    A streaming response's body runs after this has closed. That is what the
+    streaming routes want — the SSE stream releases its connection before it
+    loops (#96) — but a generator that needs the database opens its own
+    session (``task_session``) rather than using this one.
+    """
     async with AsyncSessionLocal() as session:
         try:
             yield session

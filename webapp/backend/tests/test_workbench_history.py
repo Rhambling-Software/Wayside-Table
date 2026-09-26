@@ -1,10 +1,10 @@
 """Tests for the GM Workbench generation history (#138).
 
 Covers the campaign-scoped, GM-only history endpoints (list / filter by tool_id
-and pinned / pin / unpin / delete), the ``pending → ready / failed`` lifecycle
-via the service helpers as seen through the history endpoint, and the retention
-sweep (``delete_expired``), which must remove old UNPINNED rows while never
-touching pinned rows.
+/ delete), the ``pending → ready / failed`` lifecycle via the service helpers
+as seen through the history endpoint, and the retention sweep
+(``delete_expired``), which removes old rows nothing keeps. History's old
+keep-pin is gone (P12); ``test_prep_history`` covers what a sheet keeps.
 
 A stub ``tool_id`` of "test" is used throughout — #136 wires the real tools.
 Following the test_quests.py / test_loot.py convention, "other user" rows are
@@ -30,7 +30,6 @@ _RESPONSE_KEYS = {
     "output",
     "status",
     "error",
-    "pinned",
     "session_id",
     "created_at",
     "token_usage",
@@ -57,7 +56,6 @@ async def test_create_defaults_to_pending(db: AsyncSession, campaign: Campaign):
     assert r.status == "pending"
     assert r.output is None
     assert r.error is None
-    assert r.pinned is False
     assert r.params == {"a": 1}
 
 
@@ -86,7 +84,6 @@ async def test_mark_helpers_return_none_for_missing_row(
 ):
     assert await svc.mark_ready(db, uuid.uuid4(), output={}) is None
     assert await svc.mark_failed(db, uuid.uuid4(), error="x") is None
-    assert await svc.set_pinned(db, uuid.uuid4(), True) is None
     assert await svc.delete_result(db, uuid.uuid4()) is False
 
 
@@ -104,6 +101,7 @@ async def test_gm_list_history_shape_and_order(
     body = resp.json()
     assert len(body) == 2
     assert _RESPONSE_KEYS.issubset(body[0].keys())
+    assert "pinned" not in body[0]  # History's old keep-pin is gone (P12)
 
 
 async def test_filter_by_tool_id(
@@ -118,29 +116,6 @@ async def test_filter_by_tool_id(
     )
     assert resp.status_code == 200
     assert [r["tool_id"] for r in resp.json()] == ["other"]
-
-
-async def test_filter_by_pinned(
-    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
-):
-    pinned = await _seed(db, campaign.id)
-    await _seed(db, campaign.id)
-    await svc.set_pinned(db, pinned.id, True)
-
-    resp = await gm_client.get(
-        f"/api/campaigns/{campaign.id}/workbench/history",
-        params={"pinned": "true"},
-    )
-    assert resp.status_code == 200
-    assert [r["id"] for r in resp.json()] == [str(pinned.id)]
-
-    resp = await gm_client.get(
-        f"/api/campaigns/{campaign.id}/workbench/history",
-        params={"pinned": "false"},
-    )
-    ids = {r["id"] for r in resp.json()}
-    assert str(pinned.id) not in ids
-    assert len(ids) == 1
 
 
 async def test_lifecycle_visible_through_endpoint(
@@ -171,25 +146,20 @@ async def test_lifecycle_visible_through_endpoint(
     assert by_id[str(r2.id)]["error"] == "boom"
 
 
-# ── Pin / unpin / delete endpoints ─────────────────────────────────────────────
+# ── Delete, and the retired pin ────────────────────────────────────────────────
 
 
-async def test_pin_and_unpin(
+async def test_the_old_keep_pin_is_gone(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
+    """P12: History's pin and unpin went with the column they set."""
     r = await _seed(db, campaign.id)
 
-    resp = await gm_client.post(
-        f"/api/campaigns/{campaign.id}/workbench/history/{r.id}/pin"
-    )
-    assert resp.status_code == 200
-    assert resp.json()["pinned"] is True
-
-    resp = await gm_client.post(
-        f"/api/campaigns/{campaign.id}/workbench/history/{r.id}/unpin"
-    )
-    assert resp.status_code == 200
-    assert resp.json()["pinned"] is False
+    for action in ("pin", "unpin"):
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/workbench/history/{r.id}/{action}"
+        )
+        assert resp.status_code == 404, action
 
 
 async def test_delete_removes_row(
@@ -212,7 +182,7 @@ async def test_unknown_result_is_404(gm_client: AsyncClient, campaign: Campaign)
     missing = uuid.uuid4()
     assert (
         await gm_client.post(
-            f"/api/campaigns/{campaign.id}/workbench/history/{missing}/pin"
+            f"/api/campaigns/{campaign.id}/workbench/history/{missing}/restore"
         )
     ).status_code == 404
     assert (
@@ -236,7 +206,7 @@ async def test_result_from_other_campaign_is_404(
 
     assert (
         await gm_client.post(
-            f"/api/campaigns/{campaign.id}/workbench/history/{foreign.id}/pin"
+            f"/api/campaigns/{campaign.id}/workbench/history/{foreign.id}/restore"
         )
     ).status_code == 404
     assert (
@@ -269,7 +239,7 @@ async def test_player_member_cannot_access(
     ).status_code == 403
     assert (
         await player_client.post(
-            f"/api/campaigns/{campaign.id}/workbench/history/{r.id}/pin"
+            f"/api/campaigns/{campaign.id}/workbench/history/{r.id}/restore"
         )
     ).status_code == 403
     assert (
@@ -282,25 +252,24 @@ async def test_player_member_cannot_access(
 # ── Retention sweep ────────────────────────────────────────────────────────────
 
 
-async def test_delete_expired_removes_old_unpinned_keeps_pinned_and_recent(
+async def test_delete_expired_removes_old_runs_and_keeps_recent(
     db: AsyncSession, campaign: Campaign
 ):
     now = datetime.now(timezone.utc)
-    old_unpinned = await _seed(db, campaign.id)
-    old_pinned = await _seed(db, campaign.id)
+    old = await _seed(db, campaign.id)
+    old_failed = await _seed(db, campaign.id)
     recent = await _seed(db, campaign.id)
-
-    await svc.set_pinned(db, old_pinned.id, True)
+    await svc.mark_failed(db, old_failed.id, error="The model took too long.")
 
     # Backdate the two "old" rows past the 30-day cutoff.
-    old_unpinned.created_at = now - timedelta(days=40)
-    old_pinned.created_at = now - timedelta(days=40)
+    old.created_at = now - timedelta(days=40)
+    old_failed.created_at = now - timedelta(days=40)
     await db.flush()
 
     deleted = await svc.delete_expired(db, older_than_days=30)
-    assert deleted == 1
+    assert deleted == 2
 
     remaining_ids = {r.id for r in await svc.list_results(db, campaign.id)}
-    assert old_unpinned.id not in remaining_ids  # old + unpinned → swept
-    assert old_pinned.id in remaining_ids  # old but pinned → kept
+    assert old.id not in remaining_ids  # old, nothing keeps it → swept
+    assert old_failed.id not in remaining_ids  # a failed one too (P12)
     assert recent.id in remaining_ids  # recent → kept

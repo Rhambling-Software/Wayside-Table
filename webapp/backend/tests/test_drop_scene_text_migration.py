@@ -39,14 +39,16 @@ def test_this_migration_is_still_in_the_chain():
     The "one head" pin follows the newest migration (see test_notifications):
     it moved here from ``test_safety_migration`` when this landed on top of
     ``7e5afe7a1b2c`` (lane 5 PR 4b, re-chained at merge: it was written on top
-    of ``d4e6f8a0b2c3``), and on to ``test_discussions_migration`` when
-    ``7d15c0a1b2e3`` (lane 7 PR 1) was re-chained on top of this.
+    of ``d4e6f8a0b2c3``), and on to ``test_backup_archive_paths_migration``
+    when ``a2c4e6f8b0d1`` (#795) landed on top of this. (Lane 7's
+    ``7d15c0a1b2e3`` was briefly chained here too; the merge train moved it
+    onto lane 6's ``d6f8b0c2e4a7``.)
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_revision("7d15c0a1b2e3").down_revision == "e5f7a9b1c3d4"
+    assert scripts.get_revision("a2c4e6f8b0d1").down_revision == "e5f7a9b1c3d4"
     assert scripts.get_revision("e5f7a9b1c3d4").down_revision == "7e5afe7a1b2c"
 
 

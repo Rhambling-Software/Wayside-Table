@@ -17,8 +17,8 @@ import { sessionPickerLabel } from "../utils/datetime.js";
 
 const UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 
-// Exported so other Prep/session surfaces (e.g. the "Session Shelf"
-// launcher on CampaignPlanning) can pick the same default target session
+// Exported so other surfaces (a wiki article, and the old Prep page
+// before it) can pick the same default target session
 // without re-deriving the rule.
 export function shelfSessions(sessions) {
   // Soonest-first, not the API's newest-created-first (#302) — the option a

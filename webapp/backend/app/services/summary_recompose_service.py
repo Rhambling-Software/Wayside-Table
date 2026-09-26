@@ -50,6 +50,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import off_loop
 from app.models.session import Session
 from app.models.session_beat import (
     GM_ACTION_REWRITTEN,
@@ -744,8 +745,11 @@ async def announce_summary_changed(db: AsyncSession, session: Session) -> None:
     from app.services import post_session_tasks
     from app.services.summary_events import on_session_summary_available
 
-    failed = on_session_summary_available(
-        str(session.id), str(session.campaign_id), first_time=False
+    failed = await off_loop(
+        on_session_summary_available,
+        str(session.id),
+        str(session.campaign_id),
+        first_time=False,
     )
     await post_session_tasks.record_fanout(
         db, session.id, first_time=False, failed=failed

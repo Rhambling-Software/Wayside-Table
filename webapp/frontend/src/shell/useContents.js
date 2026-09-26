@@ -28,6 +28,7 @@ import {
   NEW_CAMPAIGN,
   NOTIFICATIONS,
   PLAN_AND_BILLING,
+  PLANNING,
   PREP,
   PROFILE,
   QUESTS_AND_LOOT,
@@ -278,7 +279,15 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
   // Only for the session the page itself declared, so a stale declaration
   // can never put the wrong number there.
   const onSession = Boolean(session) && sessionIdOf(pathname) === session.id;
-  const onReview = onSession && SESSION_ADDRESS.exec(pathname)?.[2] === "review";
+  const place = onSession ? SESSION_ADDRESS.exec(pathname)?.[2] : null;
+  const onReview = place === "review";
+  // A session's prep sheet is a session's page, but it is not in Sessions:
+  // it is the GM's, under Running it, and that is where the rail says you are
+  // (CA-183, lane 6).
+  const onPrep = place === "prep";
+  // The session the GM would prep next, from the campaign list (being played,
+  // else the soonest coming): "Prep · Session 14" goes straight to its sheet.
+  const prepSession = campaign?.prep_session ?? null;
   // The sections this reader may open, which is also whether Settings is
   // there at all: a GM's, an owner's, or both (D93). Nobody's is none.
   const mine = settingsFor({ gm, owner: Boolean(campaign?.is_owner) });
@@ -296,12 +305,12 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
           label: SESSIONS,
           href: at("/sessions"),
           prefix: true,
-          ...(onSession ? { subHead: sessionLabel(session) } : {}),
+          ...(onSession && !onPrep ? { subHead: sessionLabel(session) } : {}),
           // And the session page's own headings under it, which the page says
           // because they differ by its state (#730): a vote is "Times to vote
           // on · Who is in · Notes", pencilled in is "When · Could you make
           // it? · Notes". Anchors, so `section` is a scroll position here.
-          ...(onSession && session.sections?.length
+          ...(onSession && !onPrep && session.sections?.length
             ? {
                 sub: session.sections.map((s) => ({
                   id: s.id,
@@ -385,7 +394,28 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       // the server too, so a player who followed one would only be bounced.
       items: gm
         ? [
-            { id: "prep", label: PREP, href: at("/planning") },
+            // D41: the campaign's own planning, above the next sheet (IS-346).
+            // Current for its Generation history too.
+            { id: "planning", label: PLANNING, icon: "map", href: at("/planning"), prefix: true },
+            {
+              id: "prep",
+              label: prepSession ? `${PREP} · ${sessionLabel(prepSession)}` : PREP,
+              // With nothing coming, "prep the next one" is its own address,
+              // which says "No session to prep" (PR-026).
+              href: prepSession ? `/sessions/${prepSession.id}/prep` : at("/prep"),
+              // Current on every sheet (CA-183), with the sheet's own sections
+              // under it (D21's sub-list); named when it is not the next one.
+              ...(onPrep && prepSession?.id !== session.id ? { subHead: sessionLabel(session) } : {}),
+              ...(onPrep && session.sections?.length
+                ? {
+                    sub: session.sections.map((s) => ({
+                      id: s.id,
+                      label: s.label,
+                      href: `/sessions/${session.id}/prep#${s.id}`,
+                    })),
+                  }
+                : {}),
+            },
             { id: "suggestions", label: SUGGESTED_WIKI_UPDATES, href: at("/wiki/proposals") },
             // lane 8 adds Wiki health.
           ]
@@ -411,7 +441,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       campaign?.game_system,
       gm ? "You run it" : campaign?.is_owner ? "You're a player, and you own this campaign." : "You're a player",
     ].filter(Boolean),
-    groups: toGroups(defs, pathname, section, onSession ? "sessions" : null),
+    groups: toGroups(defs, pathname, section, onPrep ? "prep" : onSession ? "sessions" : null),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
     defs,
   };
@@ -419,7 +449,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
 
 /* ── The bar above it ────────────────────────────────────────────────────── */
 
-const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review|talk))?$/;
+const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review|talk|prep))?$/;
 
 /** The session id a session address is about, or null if it is not one. */
 function sessionIdOf(pathname) {
@@ -454,6 +484,8 @@ function sessionTrail(pathname, session, campaignId) {
   if (m[2] === "review") return [list, here, { label: REVIEW }];
   // And its Talk tab (SESS-6, lane 7), everybody's.
   if (m[2] === "talk") return [list, here, { label: TALK }];
+  // And a session's prep sheet (PREP-1, P1): "Session 14 › Prep".
+  if (m[2] === "prep") return [list, here, { label: PREP }];
   return [list, { label }];
 }
 
@@ -472,6 +504,12 @@ function settingsTrail(pathname, campaignId) {
   const here = { label: SETTINGS, href: `/campaigns/${campaignId}/settings` };
   const section = m[1] ? settingsSection(m[1]) : null;
   return section ? [here, { label: section.label }] : [{ label: SETTINGS }];
+}
+
+/** Planning's Generation history (PREP-3): "Planning › History". */
+function planningTrail(pathname, campaignId) {
+  if (!/^\/campaigns\/[^/]+\/planning\/history$/.test(pathname)) return null;
+  return [{ label: PLANNING, href: `/campaigns/${campaignId}/planning` }, { label: "History" }];
 }
 
 /** The label for the page you are on, taken from the entry that is current. */
@@ -530,7 +568,8 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null })
   // this week's campaign rather than nowhere.
   const trail =
     sessionTrail(pathname, session, campaignId) ??
-    settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
+    settingsTrail(pathname, campaignId) ??
+    planningTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
     title: trail[trail.length - 1].label,

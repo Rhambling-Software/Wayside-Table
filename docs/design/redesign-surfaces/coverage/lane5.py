@@ -26,6 +26,7 @@ D, C, B, E, X = 'drawn', 'replaced', 'behaviour', 'elsewhere', 'deferred'
 sheet = (E, 'PREP-1, this lane')
 planning = (E, 'PREP-4, this lane')
 quests = (E, 'WIKI-13, lane 6d: “They are placed on WIKI-13 now, for lane 6.”')
+foundry = (X, 'P2: no Foundry connection yet; it waits for v5.x (#5, #6, #9, #154, #156)')
 A = {
   'PREP-1': {
     'PR-003': (D, 'Names being warmed'), 'PR-042': (D, 'Titled: Titled this session; It did not save'), 'PR-067': (D, 'Leaving with text unsaved'), 'IS-331': (D, 'A sheet before it is written: What I want, empty'), 'IS-334': (D, 'A sheet before it is written: nothing carried forward'), 'IS-339': (D, 'Renaming a scene, and a card with no scene yet'), 'IS-342': (D, 'A one-off session, no Suggest a title; Titled'),
@@ -168,8 +169,8 @@ A = {
     'TB-085': (D, '“Add to the shelf, in”: this session, and which scene'),
     'IS-172': (D, 'the Rules & bestiary drawer’s search, and the Wiki drawer’s'),
     'IS-259': (C, 'settled in lane 5: “Beat Planner folds into Beats (#534)”'),
-    'IS-277': (D, 'Before the session: “Send to Foundry”'),
-    'IS-282': (D, 'During it: the split button, in the NPCs drawer'),
+    'IS-277': foundry,  # drawn: Before the session: “Send to Foundry”
+    'IS-282': foundry,  # drawn: During it: the split button, in the NPCs drawer
     'IS-340': (D, 'Improv (D44): read-aloud, tables, loot and rumours, keeping “As a plot thread”'),
     'IS-341': (D, 'the scene menu: No scene, The coast road, Sallow Reach ferry, Kettlebridge'),
     'IS-343': (D, 'Names in History with Re-open, and “Insert into sheet” / Add to shelf in the drawer'),
@@ -178,11 +179,11 @@ A = {
     'API-009': (D, 'the sheet’s Rules & bestiary section: the adder’s stat line, Concealed’s text, each with its pack'),
     'IS-171': (D, 'the drawer’s search, in Bestiary and Rules groups'),
     'IS-189': (X, '“Asking the rules (IS-189) is still speculative, so the Rules & bestiary drawer draws search only.”'),
-    'IS-283': (D, 'During it: “Send to the live scene”'),
-    'IS-284': (D, '“Send to the actors instead”'),
-    'IS-285': (D, 'Sending, sent, not sent: “Not sent: no Foundry is open to receive it”'),
-    'IS-286': (D, 'Already in Foundry: “Push the update”'),
-    'IS-288': (D, '“Changed here since it was sent”'),
+    'IS-283': foundry,  # drawn: During it: “Send to the live scene”
+    'IS-284': foundry,  # drawn: “Send to the actors instead”
+    'IS-285': foundry,  # drawn: Sending, sent, not sent: “Not sent: no Foundry is open to receive it”
+    'IS-286': foundry,  # drawn: Already in Foundry: “Push the update”
+    'IS-288': foundry,  # drawn: “Changed here since it was sent”
     'IS-338': sheet,
     'IS-353': planning,
     'IS-432': (E, 'WIKI-19, lane 9'),
@@ -239,8 +240,8 @@ A = {
     'PR-057': (D, 'each suggestion: title, premise, “Hooks: …”'),
     'PR-058': (D, 'Accept adds one as Planned'),
     'IS-346': (D, 'the Contents, under Running it: Planning; and the page itself'),
-    'IS-349': (D, 'Scenes: the sessions used in, the cards, the pairing, Rename, New scene'),
-    'IS-350': (D, '“Its map was deleted in Foundry” with Pair another'),
+    'IS-349': (D, 'Scenes: the sessions used in, the cards, Rename, New scene (the Foundry pairing and “Foundry connected” wait for v5.x, P2)'),
+    'IS-350': foundry,  # drawn: “Its map was deleted in Foundry” with Pair another
     'IS-351': (D, 'none yet / a list / editing / deleted with Undo / suggestions waiting'),
     'IS-353': (D, 'the margin on the planning page, and For later holding what it makes'),
     'IS-354': (D, '“Plan without a date” goes to For later on the planning page (IS-354)'),

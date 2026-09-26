@@ -461,6 +461,28 @@ _NAME_GENERATOR_SYSTEM_PROMPT = (
     "This is a queer-friendly setting: use diverse pronouns across characters."
 )
 
+#: The names tool's answer (lane 6): the Workbench's ``names`` output schema.
+#: On llama.cpp and Ollama it is a decoding grammar.
+NAME_OPTIONS_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["options"],
+    "properties": {
+        "options": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "description"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                },
+            },
+        }
+    },
+}
+
 
 # ── Transcription ─────────────────────────────────────────────────────────────
 
@@ -6062,6 +6084,7 @@ async def generate_name_options(
         target,
         system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
         max_tokens=None,
+        json_schema=NAME_OPTIONS_SCHEMA,
     )
     payload = extract_json_object(raw)
     raw_options = payload.get("options")

@@ -127,6 +127,209 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Migration `7d15c0a1b2e3` adds `discussion_threads`, `discussion_posts`,
     `discussion_audience_people`, `discussion_follows` and `discussion_reads`.
     Notifications, Needs you, canon and export are the next PR.
+- **[repo] J3, a GM preps the next session** (lane 6, #732, #726): the sheet, the tools,
+  the shelf, Planning and History — on all three projects, WCAG 2.2 AA scans clean. Dana
+  finds her session under Planning's Sessions ahead and starts its sheet (IS-347); "Where
+  we left it" is the last recap's close. She writes what she wants and two beats (Enter
+  starts the next), and the sheet saves itself — "Saving…", then "Saved", and still there
+  after a reload (D40). She drafts the plan and waits for the worker to write it in (D38),
+  and puts a secret on the shelf (IS-330). From the margin — the Tools sheet on the phone
+  (D42) — an empty Read-aloud says what it needs and sends nothing to the model (PR-119);
+  a written one goes into the sheet, a creature from the campaign's rules pack goes under
+  Rules & bestiary, and a quest is added from the Quests drawer. She pins the read-aloud
+  ("Pinned · carries to Session n and on"), makes a scene for the evening and files the
+  creature in it (D43), and the next session's sheet carries the pin forward (IS-333).
+  Planning unpins it and Undo takes it back (P8); Generation history says which sheet
+  keeps the read-aloud, and deletes a run nothing keeps, with an Undo (IS-344). It runs
+  in a campaign of its own, **The Saltglass Survey**, with no players and no Discord, so
+  the sessions each project makes tell nobody; the e2e seed makes it with a recapped
+  session, two open quests and a rules pack. **The fake AI scripts the plan, the
+  read-aloud and names** from `identities.json`, recognised by each tool's output schema,
+  and a new **`aiRequests()`** fixture (with `aiNow()`) reads what it was asked. J3 found
+  one fault in lane 6, fixed: the worker marked the plan's run ready and wrote the plan in
+  two commits, so a poll landing between them stopped asking and the sheet said "Nothing
+  drafted yet" beside a plan that was already written. The run now turns ready in the
+  commit that lands its plan.
+- **[repo] Lane 6's rows in the dev demo seed** (#732, #821): six prep sheets, one per
+  state — Session 24 complete (what the GM wants, beats, a drafted plan with two secrets
+  on the shelf), 25 stale, 26 with what she wants and beats only, 23 and 21 played and
+  kept as the record, and a blank one in The Tuesday Tide, with Session 27 left without
+  one; fourteen items across Generated, Rules & bestiary and Wiki, For later (and one
+  moved from it), and one removed; three pins made on sheets (sheets only, on the shelves
+  a session later, and ended after carrying Sessions 21 to 23); eleven more runs for
+  History (in a sheet, replaced, clearing in three days, failed, Names, two arc
+  suggestions), none pending; the old keep-pinned runs written as the items P4(a)'s
+  migration makes them; the arcs in the GM's order with one soft-deleted; and the empty
+  scene made for Session 24. The README's coverage table moves Planning to Seeded, and
+  says that the GM pages don't show to the owner's account, which plays.
+- **[webapp] History's old keep-pin is gone** (lane 6, #732, D39, P12). Migration
+  `d6f8b0c2e4a7` drops `generation_results.pinned`, and with it the daily sweep's
+  exemption, `POST …/workbench/history/{id}/pin` and `…/unpin`, and the `pinned` field
+  and filter on History's rows. P4's migration had already moved every pinned run that
+  finished into a sheet; the ones it left pinned are runs that failed or never finished,
+  and they are now ordinary runs that clear 30 days after they were made, like any other
+  (one already older goes at the next sweep). Its downgrade puts the column back as
+  `NOT NULL DEFAULT false`.
+- **[webapp] Generation history keeps what a sheet keeps; the tools answer to a schema; Suggest
+  the next beat; the plan is editable** (lane 6 PR 2, #732, D38, D39, P4, P5).
+  Server only; the pages follow.
+  - **A run is kept by being in a sheet.** History's rows say where each run lives and when
+    it clears (`label`, `kept_by`, `clears_at`, `replaced`), take several tools at once and
+    a session, and Delete is soft with `…/restore` (a run a sheet keeps is removed from the
+    sheet instead). The daily sweep spares anything a sheet, For later or a plan keeps, and
+    counts 30 days from a removal. The sheet reads its own History section.
+  - **Migration `f6a8b0c2d4e5`** adds the soft delete and moves each pinned run into the
+    prep sheet of the session it was made for, under Generated (For later with no
+    session): kept, not carried forward, no pin (P4). A pinned run that never finished
+    has nothing to keep, and clears like any other once the pin is dropped (P12, below).
+    Nothing is deleted.
+  - **Every Workbench tool sends its output JSON schema**, a decoding grammar on llama.cpp
+    and Ollama.
+  - **Suggest the next beat** (`next_beat`, P5) proposes one beat from what the GM wants,
+    the beats, the last recap and the open arcs and quests.
+  - **Names and Instant NPC draws leave runs** (`result_id`), even from the cache or the
+    warm pool, so they can be inserted, pinned and found in History (#693).
+  - **The plan is editable** through `PATCH /api/sessions/{id}/prep {plan, plan_drafted_at}`
+    under the sheet's version; a draft that lands mid-edit is a 409, never overwritten.
+- **[webapp] Planning, the campaign-wide page's server** (lane 6 PR 3, #732, PREP-4).
+  Server only; the page follows.
+  - `GET /api/campaigns/{id}/planning` reads the whole page at once, and writes nothing:
+    the sessions ahead with what each sheet holds ("3 beats · the plan drafted · 5 cards on
+    the shelf", counting pins that ride a shelf nobody has opened), everything pinned and
+    whether it rides the shelves too (P3), the last few pins to end, the scene library
+    (which sessions' cards are filed in each scene, how many, and the session it was made
+    for), the arcs, the open quests and For later.
+  - **Unpin from Planning** (`POST /api/campaigns/{id}/pins/{pin}/unpin`, P8) stops a
+    pin at the last session played or being played, so the played sessions keep it and
+    every upcoming sheet and shelf drops it, and names that session for the undo banner;
+    `…/pin-again` is the Undo.
+  - **Arcs**: Delete is now a soft delete, undone with
+    `POST /api/campaigns/{id}/planning/arcs/{arc}/restore` rather than confirmed first,
+    and `PUT /api/campaigns/{id}/planning/arcs/order` moves an arc either way. A deleted
+    arc is in no list and not in the arc suggester's prompt.
+  - A scene can be made **for a session** (`session_id` on `POST …/scenes`).
+  - The campaign list gains `prep_session`, the Contents' "Prep · Session n", by the same
+    rule that orders Sessions ahead; This week's prep line gains `beats`, `plan_drafted`
+    and `has_sheet`, counted as Planning counts them.
+  - Migration `a7b9c1d3e5f6` adds `campaign_arcs.deleted_at` and `scenes.session_id`.
+    Its downgrade deletes an arc deleted since for good.
+- **[webapp] What goes into a prep sheet, its pins, and its plan** (lane 6 PR 1b, #732,
+  D38, D39). Server only; the page follows. No migration.
+  - **Insert into sheet** (`POST /api/sessions/{id}/prep/items`) keeps a finished run, a
+    wiki article, a content pack's record or a note in the sheet for good: a run under
+    Generated, a record under Rules & bestiary, an article under its own **Wiki** section
+    (P10). One item per source per sheet. **Remove** has an undo
+    (`DELETE /api/prep-items/{id}`, `…/restore`); a pinned item leaves only this sheet.
+  - **Keep for later** (`POST /api/campaigns/{id}/prep/later`, P11) keeps something for
+    no session yet; `PATCH /api/prep-items/{id} {session_id}` moves it onto a sheet.
+  - **Pin** (`POST /api/prep-items/{id}/pin`) makes one pin shared with the shelf (D39):
+    it rides every later sheet, and the shelves only from where the item reached one
+    (P3). **Add to shelf**, into a scene, from an item or a Carried forward block, starts
+    the pin's shelves there; **Unpin** and **Pin again** work on the same pin, from the
+    item or from a later sheet (`/api/sessions/{id}/prep/pins/{pin}/…`).
+  - **The plan** (`POST /api/sessions/{id}/prep/plan`) queues `session_prep` steered by
+    "What I want", and **the worker writes the plan into the sheet**, so closing the tab
+    loses nothing; a redraft replaces the run the sheet names. `…/plan/use` is "Use this
+    draft", and `…/plan/shelf` puts one scene, secret or NPC on the shelf (an NPC in the
+    wiki as its wiki card, anything else as a note). The sheet now reads `plan_run`,
+    `items`, and each plan part's `on_shelf`.
+  - A change to what the GM wants or the beats **while the plan is drafting** now leaves
+    it stale when it lands: the plan is dated by when the worker began.
+- **[webapp] A prep sheet for each session** (lane 6, #732, D38–D40). Server only; the
+  page follows. `GET` and `PATCH /api/sessions/{id}/prep`, for every GM of the campaign
+  (P7), read and save "What I want from this session" and the beats under the sheet's own
+  `version`: a save made on an older version is a `409` carrying the sheet as it now is,
+  so autosave can offer "Keep mine" or "Use the other window's". The beats stay in
+  `sessions.beat_notes`, and the old beat-notes endpoint and the sheet each move the
+  other's token. The sheet also reads "Where we left it" (the cold open's recap) and what
+  is **carried forward**: every pin, onto every later sheet. Migration `b8c0d2e4f6a7`
+  adds `prep_sheets`, `prep_items` (written from lane 6 PR 1b) and
+  `shelf_pins.shelf_start_session_id`.
+- **[webapp] A pin rides the shelves only from its shelf start** (D39, P3). A pin made at
+  the table starts there on both the sheets and the shelves, as before; the migration
+  backfills every existing pin that way. A pin made on a prep sheet will reach no shelf
+  until the GM puts it on one, and then only from that session on, so earlier shelves,
+  played ones included, never gain a card. Its downgrade deletes sheet-only pins and
+  starts a later-shelved pin at its shelf start, so no shelf changes.
+- **[webapp] Instance backups snapshot uploaded media too, on by default (#795, IS-396, A6,
+  lane 9 B2).** `include_media` on `GET/PUT /api/admin/backup/config` — additive, defaulting
+  to **true**, unlike `include_audio`: uploaded media (a scene's image, a handout) is content
+  someone put there deliberately, not an incidental recording, so losing it silently to an
+  unbacked-up volume is a worse surprise than the disk a snapshot costs. The worker now mounts
+  `media:/app/media:ro` in `docker-compose.yml` (and the dev/e2e overlays) to make the
+  snapshot. Migration `b3d5f7a9c1e4` adds `backup_logs.media_archive_path`, recorded the same
+  way as the audio archive's, and `POST /api/admin/backup/verify` reads it back the same way
+  (never derived for an older row — there is no naming scheme predating the column). The legacy
+  Admin backup form gets an "Include uploaded media" checkbox. **Self-hosters:** the next
+  `docker compose up` remounts the `worker` service; nothing else to do.
+- **[webapp] Tests on what is typed, not just what is saved (A10, D147, lane 9 B2).**
+  `POST /api/admin/settings/llm/test`, `…/whisper/test` and
+  `…/notifications/test-email` all take an optional body with the form's own values
+  and probe those, unsaved — the same URL policy and SSRF guard the save endpoints
+  enforce apply here too. The saved secret goes only to the saved address: with a
+  different typed address, a blank key sends **no key at all** rather than
+  reusing the stored one — the probe still runs, keyless, since that is what a
+  self-hosted Ollama, llama.cpp or mail relay usually is — and the answer
+  carries an extra `"detail": "No key was sent — type it to test this
+  address."` on success and on failure alike, rather than refusing the test
+  outright. The email test now runs **inline**, with a short timeout, and answers
+  `{sent, error}` with the SMTP server's own reply — it no longer queues a Celery task
+  whose outcome nobody ever saw again (#380's failure mode, on the one button that
+  exists to catch it early). An absent body still tests the stored config, as before.
+- **[webapp] The instance retention cap has a preview, before it is saved (IS-311,
+  §3.2, lane 9 B2).** `GET /api/admin/settings/retention/preview` takes a proposed
+  `max_audio_mode`/`max_audio_days`/`max_transcript_mode`/`max_transcript_months` and
+  lists every live campaign the change would newly catch — name, owner, the owner's
+  last sign-in, and how many sessions' audio or transcript would go — by diffing the
+  sweep's own selection under today's cap against the proposed one. A campaign in the
+  trash is never listed: nothing may touch its audio while it can still be restored
+  whole (#405).
+- **[webapp] The AI queue says when a provider last finished something, and a
+  computed verdict (ADMIN-14, §3.2, lane 9 B2).** `GET /api/admin/ai/queue` rows gain
+  `last_finished_at` and `verdict` (`free`/`busy`/`stuck`): stuck means something is in
+  use or waiting and the last finish was more than 40 minutes ago, never a provider
+  that has simply never finished anything yet — its first-ever request in flight must
+  not read as an alarm for lack of history.
+- **[webapp] Plan pricing has a setter (A7, D144, IS-398, lane 9 B2).**
+  `GET/PUT /api/admin/settings/plan-pricing` over `PlanPricing`'s four fields — the
+  slot price, the credit block's price and size, and credits per hour. The GET answers
+  on every instance, with D49's provisional defaults for anything unset; the PUT is
+  hosted only (`501`, the `NotHostedError` convention) and audited.
+- **[webapp] The rightsholder-notice contact can be unpublished without losing it
+  (§3.2, lane 9 B2).** `published: bool` (default true) on the contact JSON.
+  `GET /api/content-packs/notice-contact` — the public read a licences page uses —
+  answers as fully withdrawn while it is false; the address itself is kept, and the
+  new admin-only `GET /api/admin/content-notices/contact` (alongside the existing
+  `PUT`) always sees it, published or not.
+- **[webapp] The server has an owner (D68, IS-397, lane 9 A).** Exactly one
+  account (or none) may hold `is_server_owner` — narrower than being an
+  administrator: the owner cannot be demoted, deleted, or delete their own
+  account without first handing the server on. Migration `f1a3c5e7b9d2`
+  backfills it from the earliest `admin.setup.finished` actor if still an
+  administrator, otherwise the earliest-created administrator, otherwise
+  nobody. Handing it on works like a campaign's own offer —
+  `POST/DELETE /api/admin/server-owner/offers`, `…/{id}/accept|decline`, a
+  bell notification, and the previous owner told of the outcome — and the CLI
+  `set_owner` is the only way to move it without one, for an owner who has
+  vanished (see `docs/OPERATIONS.md`). No UI yet — lane 9's pages PR draws it.
+  - `GET|PUT /api/admin/settings/about` (ADMIN-15, IS-389): the front door's
+    name, operator, contact (an email or a link, split on save), blurb,
+    privacy words and numbers toggle, all previously stored but unwritable.
+  - `PUT /api/admin/settings/member-search-scope` (D56, IS-382): who a GM's
+    member search can find.
+  - The campaign list (`GET /api/admin/campaigns`) gains
+    `delivery_failing_since`, `owner_last_seen_at` and `uses_own_ai`, and
+    `GET /api/admin/campaigns/{id}/members` supports the hand-on picker.
+    Reassigning a campaign's owner without an offer now tells both the
+    previous and new owner (`campaign_handed_on`).
+  - The audit log gains name filters (`actor`, `campaign`, `category`) beside
+    the id ones, and every entry's `actor_name`, `campaign_name` and
+    `target_label` are resolved per page rather than left as bare ids.
+  - `GET /api/admin/overview`: one cheap request for everything Admin's future
+    index will show a status line for, including the bot's own status, cached
+    60 seconds behind a 2-second timeout so the index never waits on a dead
+    bot.
+- **[docs] Owner decisions D131–D178 recorded.**
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
@@ -1398,8 +1601,65 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about how sessions are summarised changes — this is the harness that checks
   the summariser, not the summariser.
 
+**Security**
+
+- **[webapp] The backup off-site remote's credentials are write-only (#795).**
+  `GET /api/admin/backup/config` used to return the configured rclone remote
+  verbatim, so an inline connection string
+  (`:s3,access_key_id=…,secret_access_key=…:bucket`) reached the admin's
+  browser on every page load. It now comes back with its parameter block
+  redacted, the same pattern the per-campaign AI keys already use, plus a
+  `credentials_set` flag. Saving the form again without touching the field
+  keeps the stored value — including its credentials — rather than
+  overwriting it with the redacted placeholder; `remote: ""` still clears it.
+  The audit log for this endpoint no longer carries the remote's value at all,
+  redacted or not — only whether it changed or was cleared.
+- **[webapp] rclone output is scrubbed by value, not just by shape (#795).**
+  The existing redaction only caught rclone echoing the configured remote back
+  verbatim. rclone can print a credential quoted on its own, with parameters
+  re-ordered or re-quoted — none of which matched the old shape check. Each
+  parameter's value is now pulled out and scrubbed independently, on top of
+  the shape match, before it can reach a log row, an error message, or the
+  logger.
+
 **Changed**
 
+- **[webapp] No instance-wide Discord fallback (D67, lane 9 B1).** A campaign
+  with no webhook of its own and no bot guild gets no Discord post — the
+  stored admin "global fallback webhook" and the `DEFAULT_DISCORD_WEBHOOK_URL`
+  environment variable are both gone, along with `discord_webhook_url` on
+  `GET/PUT /api/admin/settings/notifications` and the "Send test message"
+  button on the Discord bot settings page. **Self-hosters:** if you relied on
+  `DEFAULT_DISCORD_WEBHOOK_URL` (or the admin-configured fallback) to deliver
+  for campaigns that never set their own webhook, those posts stop; set a
+  webhook on each campaign that needs one. Migration `c4e6a8b0d2f1` deletes the
+  stored fallback row on upgrade.
+- **[bot][webapp] The bot can say whether it is actually signed in to Discord
+  (IS-394).** Admin's old "Connected" check only proved the bot's
+  unauthenticated `/health` answered — a bot still holding a rotated-out key
+  showed "Connected" while every real call it made was refused. The bot's new
+  internal `GET /identity` (`X-Bot-Key`, like `/notify`) reports
+  `{discord: "ready", user, user_id, guild_count}`,
+  `{discord: "disabled", reason: "no token" | "token refused"}`, or
+  `{discord: "starting"}`; the backend's new
+  `GET /api/admin/settings/bot/identity` calls through to it and tells a wrong
+  key, an older bot with no `/identity` route, and unreachable apart. No UI
+  yet — lane 9's Admin rebuild draws it. `/api/bot/*` is untouched;
+  `BOT_CONTRACT_VERSION` stays 2.
+- **[webapp] Admin's Discord token field is gone; the bot was never reading it
+  (D139, A2, lane 9 B2).** The bot signs in with its own environment's
+  `DISCORD_BOT_TOKEN` and never fetched anything from Quest Board — the token
+  Admin stored only ever settled the setup "Discord" step and coloured an
+  invite preview's "records sessions", both of which now read the bot's own
+  identity check instead (`GET /api/admin/settings/bot/identity`, above):
+  the setup step settles on `key_ok && discord === "ready"`, and an invite
+  preview's "records sessions" is now "a bot URL is set and the campaign has
+  a guild". `bot_token` is dropped from `PUT /api/admin/settings/bot`'s
+  request and `bot_token_configured` from its response; the setup wizard's
+  Discord step (`Setup.jsx`) and the legacy Admin page's own Discord section
+  both drop the token input to match — an input that saved nothing contradicts
+  D20/D36. Migration `b3d5f7a9c1e4` deletes the stored token row on upgrade —
+  there was nothing to restore it into.
 - **[webapp] Starting the recording starts the session, and only a confirmed or live
   session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
   is a 409 ("Recording is only for a session that is confirmed or being played.") for a
@@ -1615,8 +1875,85 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now tells "never set up here" apart from "set up, then switched off" and
   names what is kept (the address and model of each side, never a key's
   value) instead of showing one panel worded to cover both (`IS-314`).
+- **[webapp] A backup run now records where its audio archive went (#795,
+  IS-396).** The dump's row already carried its own local path and, since
+  #753, its shipped remote — the audio snapshot alongside it (`include_audio`)
+  could only be found by deriving its name from the dump's timestamp.
+  `backup_logs.audio_archive_path` (migration `a2c4e6f8b0d1`) records it the
+  moment it is written, and `POST /api/admin/backup/verify` reads it back the
+  same way it reads the dump, falling back to the derived name for a row from
+  before this column existed.
+- **[webapp] Four admin actions that changed the server now say so in the
+  audit log (#795).** The audio trash retention and instance retention policy
+  PUTs, restoring or retrying a session's audio from the admin console, the
+  wiki suggestion pipeline and summarisation mode PUTs, "Back up now", and the
+  test email were previously silent — the audit log's own description promises
+  every change to the server "is recorded here and nowhere else", which these
+  were the exceptions to.
 
 **Fixed**
+- **[webapp] A route's write is committed before it answers** (#851). The request's
+  database session committed when FastAPI closed its dependencies, and FastAPI closes a
+  yield-dependency at its default scope *after* the response has been sent. So a route
+  that left its commit to the session answered 200 before its write was durable: the
+  client's next request could miss it (lane 6's vote grid, pressed twice 100 ms apart,
+  found no vote the second time), and a commit that failed was logged after the client
+  had been told it succeeded. Every `Depends(get_db)` is now `scope="function"`, which
+  commits when the route returns and before a byte is sent, so a failed commit is a 500
+  and rolled back; a test fails the build on one that is not. Casting a vote also no
+  longer fails when its Discord "Vote Update" can't be queued — the broker fails fast on
+  the promise that a request-path enqueue is non-fatal, and this one wasn't — and the
+  vote is committed before that notification is queued, since the bot reads the tally
+  back when it gets one.
+- **[webapp] A slow or unreachable Redis no longer freezes a backend worker** (#841).
+  Queuing background work (`.delay()`) is blocking network I/O, and 47 call sites
+  in 12 modules made it on the event loop — among them every in-app notification,
+  so confirming a session did it once per member. While it waited,
+  nothing else in that worker ran. Measured: a stopped Redis held the loop 19 s per
+  call, and a paused one indefinitely, because the result backend had no socket
+  timeout. Publishes now run on one dedicated thread per process (`app/enqueue.py`),
+  with the same ordering and error handling as before, and the result backend is
+  bounded like the broker already was (2 s timeouts, two retries), so a paused Redis
+  costs a request about 8 s and a stopped one well under a second. A test fails the
+  build if a publish is written on an async path again.
+- **[bot][webapp] A recording is never started without being announced** (#839). The
+  announcement is the one thing the group's standing consent asks for, and a recording
+  started from the web page could run without one: a campaign with no Discord channel
+  sent the bot channel `"0"`, which it could not find and so recorded silently, and an
+  announcement that failed to post (no Send Messages, a deleted channel) came *after*
+  capture had started, so the bot kept recording while the page said it had failed. The
+  bot now announces first and records only once somebody has been told — in the
+  campaign's channel (or, for `/record start`, the channel the command was run in), else
+  in the voice channel's own chat, where the people being recorded are. If it can post in
+  neither it leaves the voice channel, captures nothing, and says why: on the web page as
+  a 409 in the recording panel, and to the GM privately in Discord. The backend no longer
+  sends a channel the campaign doesn't have; `/record/start`'s answer gains
+  `announced_in` (`"channel"` or `"voice_chat"`). Additive, so no contract bump: a bot
+  from before this still reads a start with a channel as before, and refuses one without
+  (which the page words plainly), and this bot treats an older backend's `"0"` as no
+  channel. The "Recording uploaded" post and `/record stop`'s reply no longer promise
+  the summary in the channel: under D96 the GMs find it in Quest Board, and Discord
+  hears only once one of them approves it.
+- **[webapp] A pending wiki proposal is no longer readable before a GM has seen it**
+  (#836). `GET /api/campaigns/{id}/lore/{entry_id}` and its `/versions` history only
+  excluded trashed entries, not unaccepted bot proposals, so any campaign member who
+  knew or guessed a proposal's id could read its full body — and confirm it
+  exists — before a GM ever reviewed it. Both endpoints, and the approved-relationships
+  list filtered by an entry id, now treat a pending proposal as not found for anyone
+  but a GM, with the same 404 body as a missing id.
+- **[webapp] The last administrator can no longer be demoted or deleted** (#835).
+  `PATCH /admin/users/{id}/admin` refused a revoke, and both account-deletion paths
+  (self-service and admin-initiated) refused a delete, if it would leave the site
+  with zero administrators — whether the target was the caller or someone else. Both
+  now return 409 with a plain explanation instead of leaving a server nobody can
+  administer.
+- **[webapp] Two quick votes on the same slot no longer race into a 500** (#844).
+  `PUT …/timeslots/{id}/vote` read the existing vote and then inserted or updated,
+  so two requests for the same slot and user could both see no row and both try to
+  insert, and the loser hit `uq_votes_slot_user` as a real `IntegrityError`.
+  `vote_service.upsert_vote` now does one `INSERT … ON CONFLICT DO UPDATE` on that
+  constraint, so the second writer updates the row the first just created instead
+  of colliding with it.
 - **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
   pinned card off a later session's shelf deleted it, and the next read of the shelf —
   the page polls every 20 seconds — found the pin with no card and made the card again;

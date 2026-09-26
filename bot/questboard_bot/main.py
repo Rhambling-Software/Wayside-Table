@@ -161,6 +161,12 @@ class QuestBoardBot(commands.Bot):
         # four-hour session repeatedly would be pointless work at best.
         self._recovery_started = False
         self._recovery_task: asyncio.Task | None = None
+        # Set by `_main` when Discord connectivity never gets past the
+        # obvious, non-retryable failures (IS-394): "no token" if it was never
+        # attempted, "token refused" if discord.py rejected it. `/identity`
+        # reads this to explain "disabled" rather than just leaving the
+        # backend to time out guessing why.
+        self.discord_disabled_reason: str | None = None
 
         # MEMBERS is the only privileged intent this bot needs, and it needs it:
         # voice-recv resolves an SSRC to a user through the member cache, so
@@ -289,6 +295,36 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
     async def health(_: web.Request) -> web.Response:
         return web.json_response({"status": "ok"})
 
+    async def identity(request: web.Request) -> web.Response:
+        """Report whether this bot is actually signed in to Discord (IS-394).
+
+        Authenticated exactly as /notify is — `/health` answers anyone, which
+        is how Admin's old "Connected" check could say so for a bot whose key
+        had already been rotated out from under it (headline 3). Never logs
+        the key, on the failure path or any other.
+        """
+        key = request.headers.get("X-Bot-Key", "")
+        stored = bot.settings.bot_api_key
+        if not stored or not secrets.compare_digest(key, stored):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
+
+        if bot.is_ready():
+            user = bot.user
+            return web.json_response(
+                {
+                    "discord": "ready",
+                    "user": str(user) if user is not None else "",
+                    "user_id": str(user.id) if user is not None else "",
+                    "guild_count": len(bot.guilds),
+                }
+            )
+
+        reason = bot.discord_disabled_reason
+        if reason is not None:
+            return web.json_response({"discord": "disabled", "reason": reason})
+
+        return web.json_response({"discord": "starting"})
+
     async def notify(request: web.Request) -> web.Response:
         """Receive a notification event from Quest Board's Celery tasks.
 
@@ -345,14 +381,19 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
         session_id_str = body.get("session_id", "")
         guild_id_str = body.get("guild_id", "")
-        channel_id_str = body.get("channel_id", "")
+        # The campaign's channel, for the announcement. A backend since #839
+        # leaves it out when the campaign has none, and an older one sends
+        # "0": both mean no channel, and start_from_api announces in the voice
+        # channel's chat instead.
+        channel_id_raw = body.get("channel_id")
 
         try:
             session_id = uuid.UUID(session_id_str)
             guild_id = int(guild_id_str)
-            channel_id = int(channel_id_str)
+            channel_id = int(channel_id_raw) if channel_id_raw not in (None, "") else None
         except (ValueError, TypeError):
             return web.json_response({"detail": "Invalid session_id, guild_id, or channel_id"}, status=400)
+        channel_id = channel_id or None
 
         recording_cog = bot.get_cog("Recording")
         if recording_cog is None:
@@ -465,6 +506,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         return web.json_response({"ok": True, "reason": None, "message": ""})
 
     app.router.add_get("/health", health)
+    app.router.add_get("/identity", identity)
     app.router.add_post("/notify", notify)
     app.router.add_post("/test-channel", test_channel)
     app.router.add_get("/record/status", record_status)
@@ -748,6 +790,7 @@ async def _main() -> None:
             log.warning(
                 "Discord bot disabled because DISCORD_BOT_TOKEN is not configured."
             )
+            bot.discord_disabled_reason = "no token"
             await asyncio.Event().wait()
             return
 
@@ -755,6 +798,7 @@ async def _main() -> None:
             # Keep the HTTP server up so /health still answers and the one
             # useful log line stays at the tail of the log, rather than exiting
             # into Compose's restart policy and a loop of identical tracebacks.
+            bot.discord_disabled_reason = "token refused"
             await asyncio.Event().wait()
     finally:
         await runner.cleanup()

@@ -11,6 +11,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.enqueue import enqueue, off_loop
 from app.models.campaign import Campaign
 from app.models.lore_entry import (
     LoreEntry,
@@ -865,8 +866,10 @@ async def schedule_relationship_proposals(
             first = await r.set(key, "1", nx=True, ex=_RELATIONSHIP_DEBOUNCE_SECONDS)
         if not first:
             return  # a pass is already scheduled and will see this approval too
-        propose_lore_relationships.apply_async(
-            args=[str(campaign_id)], countdown=_RELATIONSHIP_DEBOUNCE_SECONDS
+        await off_loop(
+            propose_lore_relationships.apply_async,
+            args=[str(campaign_id)],
+            countdown=_RELATIONSHIP_DEBOUNCE_SECONDS,
         )
     except Exception as exc:
         logging.getLogger(__name__).warning(
@@ -876,7 +879,7 @@ async def schedule_relationship_proposals(
         )
 
 
-def enqueue_lore_entry_summary(entry: LoreEntry) -> None:
+async def enqueue_lore_entry_summary(entry: LoreEntry) -> None:
     """Queue the one-line summary for an entry whose body has just become canon.
 
     ``generate_lore_entry_summary`` used to have exactly one caller — the manual
@@ -902,7 +905,7 @@ def enqueue_lore_entry_summary(entry: LoreEntry) -> None:
     try:
         from app.tasks.reminder_tasks import generate_lore_entry_summary
 
-        generate_lore_entry_summary.delay(str(entry.id))
+        await enqueue(generate_lore_entry_summary, str(entry.id))
     except Exception as exc:
         logging.getLogger(__name__).warning(
             "could not enqueue lore entry summary for %s: %s", entry.id, exc
@@ -952,7 +955,7 @@ async def create_lore_entry(
         )
         .where(LoreEntry.id == entry.id)
     )
-    enqueue_lore_entry_summary(entry)
+    await enqueue_lore_entry_summary(entry)
     return entry
 
 
@@ -1201,7 +1204,7 @@ async def approve_lore_proposal(
     # The common approval path: the body is unchanged, but the entry has only
     # now become canon, so this is its first eligible moment for a summary
     # (#285). The merge branch above goes through update_lore_entry instead.
-    enqueue_lore_entry_summary(entry)
+    await enqueue_lore_entry_summary(entry)
     await schedule_relationship_proposals(entry.campaign_id, entry.id)
     return await get_lore_entry(db, entry.id, entry.campaign_id) or entry
 
@@ -1317,7 +1320,7 @@ async def update_lore_entry(
             )
     await db.commit()
     if body_changed:
-        enqueue_lore_entry_summary(entry)
+        await enqueue_lore_entry_summary(entry)
     # Expire relationship collections so the reload query fetches fresh rows
     # rather than returning the already-initialized (possibly stale) list from
     # the SQLAlchemy identity map.

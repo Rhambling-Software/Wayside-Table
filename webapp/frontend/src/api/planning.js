@@ -5,14 +5,47 @@ import { request } from "./client.js";
 export const triggerNamePrefetch = (campaignId) =>
   request(`/api/campaigns/${campaignId}/planning/prefetch-names`, { method: "POST" });
 
-export const getCachedNameOptions = (campaignId, category) =>
-  request(`/api/campaigns/${campaignId}/planning/names/${category}`);
+// A ready-made set is a `names` run too (#693): `result_id` names it, and
+// `sessionId` is the sheet it was made for. Never from the cache, so each
+// press is its own run.
+export const getCachedNameOptions = (campaignId, category, sessionId = null) =>
+  request(
+    `/api/campaigns/${campaignId}/planning/names/${category}${
+      sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ""
+    }`,
+    { cache: false },
+  );
 
 export const saveCanonicalName = (sessionId, data) =>
   request(`/api/sessions/${sessionId}/canonical-names`, {
     method: "POST",
     body: JSON.stringify(data),
   });
+
+// ── Planning (PREP-4, lane 6) ─────────────────────────────────────────────────
+
+/** The page in one read: sessions ahead, pins, scenes, arcs, quests, For later. */
+export const fetchPlanning = (campaignId) =>
+  request(`/api/campaigns/${campaignId}/planning`, { cache: false });
+
+/** P8(a): stops at the last session played. Answers `{ stopped_at, pin }`. */
+export const unpinFromPlanning = (campaignId, pinId) =>
+  request(`/api/campaigns/${campaignId}/pins/${pinId}/unpin`, { method: "POST" });
+
+/** Its undo: the same pin, carried forward again. */
+export const pinAgainFromPlanning = (campaignId, pinId) =>
+  request(`/api/campaigns/${campaignId}/pins/${pinId}/pin-again`, { method: "POST" });
+
+/** Put the arcs in this order, either way (PR-053, IS-351). */
+export const reorderArcs = (campaignId, ids) =>
+  request(`/api/campaigns/${campaignId}/planning/arcs/order`, {
+    method: "PUT",
+    body: JSON.stringify({ ids }),
+  });
+
+/** Delete's undo: the arc comes back where it was, with its notes. */
+export const restoreArc = (campaignId, arcId) =>
+  request(`/api/campaigns/${campaignId}/planning/arcs/${arcId}/restore`, { method: "POST" });
 
 // ── Arc board ─────────────────────────────────────────────────────────────────
 

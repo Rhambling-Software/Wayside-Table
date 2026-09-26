@@ -20,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 VERSIONS = BACKEND_ROOT / "alembic" / "versions"
 MIGRATION = VERSIONS / "7f2d0c1a3b4e_discussion_notifications.py"
-BEFORE = VERSIONS / "7e5afe7a1b2c_table_rules_and_safety.py"
+BEFORE = VERSIONS / "f1a3c5e7b9d2_server_owner.py"
 
 
 def _load(path: Path, name: str):
@@ -42,9 +42,11 @@ def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (see test_notifications).
 
     It moved here from ``test_discussions_migration`` when this landed on top
-    of ``7d15c0a1b2e3`` (lane 7 PR 1). A second head is how a deploy ends up
-    with half a schema, and Alembic reports it as a warning rather than an
-    error.
+    of ``7d15c0a1b2e3`` (lane 7 PR 1), and came back here from lane 6's
+    ``test_drop_generation_pinned_migration`` when ``7d15c0a1b2e3`` was
+    re-chained onto ``d6f8b0c2e4a7`` in the merge train. A second head is how a
+    deploy ends up with half a schema, and Alembic reports it as a warning
+    rather than an error.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
@@ -69,9 +71,12 @@ def test_the_lists_are_the_models():
     module = _module()
     assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
     assert _values(module.KINDS_SQL_BEFORE) == _values(
-        _load(BEFORE, "7e5afe7a1b2c").KINDS_SQL
+        _load(BEFORE, "f1a3c5e7b9d2").KINDS_SQL
     )
     assert _values(module.SUBJECT_TYPES_SQL) == SUBJECT_TYPES
+    assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(
+        _load(BEFORE, "f1a3c5e7b9d2").SUBJECT_TYPES_SQL
+    )
     assert set(_values(module.KINDS_SQL)) - set(
         _values(module.KINDS_SQL_BEFORE)
     ) == set(module.DISCUSSION_KINDS)
@@ -85,7 +90,7 @@ async def _in_scratch(engine, check) -> None:
     from alembic.operations import Operations
 
     module = _module()
-    before = _load(BEFORE, "7e5afe7a1b2c")
+    before = _load(BEFORE, "f1a3c5e7b9d2")
     schema = f"migl7p2_{uuid.uuid4().hex[:8]}"
     async with engine.connect() as conn:
         transaction = await conn.begin()
@@ -132,6 +137,9 @@ async def test_up_down_and_up_again(engine):
         await run("upgrade")
         await _insert(conn, "thread_reply", "discussion_post")
         await _insert(conn, "safety_waiting", "campaign")
+        # Lane 9 A's kinds and subject type sit below this in the chain, so
+        # both the upgrade and the downgrade must keep allowing them.
+        await _insert(conn, "server_ownership_offer", "server_ownership_offer")
         await conn.execute(
             text(
                 "INSERT INTO discussion_posts (id, imported_author) VALUES (:p, 'Ade')"
@@ -140,8 +148,10 @@ async def test_up_down_and_up_again(engine):
         )
         await run("downgrade")
         # The discussion rows the old CHECK can't hold are gone; the rest stay.
-        kinds = (await conn.execute(text("SELECT kind FROM notifications"))).scalars()
-        assert list(kinds) == ["safety_waiting"]
+        kinds = (
+            await conn.execute(text("SELECT kind FROM notifications ORDER BY kind"))
+        ).scalars()
+        assert list(kinds) == ["safety_waiting", "server_ownership_offer"]
         with pytest.raises(IntegrityError):
             async with conn.begin_nested():
                 await _insert(conn, "thread_started", "discussion_thread")

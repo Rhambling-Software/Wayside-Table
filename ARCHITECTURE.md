@@ -417,7 +417,9 @@ Every Celery notification task follows this pattern:
        └── error → log warning, fall through to webhook (never silently drop)
 
 2. Otherwise (or on bot failure):
-   └── POST campaign.discord_webhook_url  (or DEFAULT_DISCORD_WEBHOOK_URL)
+   └── POST campaign.discord_webhook_url  (or nothing — no instance-wide
+       fallback since D67; a campaign with neither a bot guild nor its own
+       webhook gets no Discord post)
 ```
 
 ### Celery tasks

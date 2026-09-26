@@ -99,6 +99,12 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.thread_reply: NotificationCategory.discussions,
     NotificationKind.rumour_decided: NotificationCategory.discussions,
     NotificationKind.thread_widened: NotificationCategory.discussions,
+    # The server itself being offered or handed on (D68) is the same shape as
+    # a campaign's ownership changing hands — something to act on, addressed
+    # to one person — so it shares campaign ownership's row rather than
+    # getting one of its own.
+    NotificationKind.server_ownership_offer: NotificationCategory.gm_tasks,
+    NotificationKind.campaign_handed_on: NotificationCategory.gm_tasks,
 }
 
 CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)

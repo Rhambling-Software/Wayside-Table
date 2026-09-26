@@ -35,7 +35,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Awaitable, Callable
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -186,12 +186,13 @@ async def threads_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:
 
 
 async def arcs_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:
-    """Return a text block of the campaign's existing named story arcs."""
+    """Return a text block of the campaign's existing named story arcs (a
+    deleted one is not an arc the campaign has)."""
     from app.models.campaign_arc import CampaignArc
 
     result = await db.execute(
         select(CampaignArc)
-        .where(CampaignArc.campaign_id == campaign_id)
+        .where(CampaignArc.campaign_id == campaign_id, CampaignArc.deleted_at.is_(None))
         .order_by(CampaignArc.sort_order, CampaignArc.created_at)
     )
     arcs = list(result.scalars().all())
@@ -298,6 +299,12 @@ class ToolDef:
     prefetchable: bool = False
     json_mode: bool = True
     pool_field: str | None = None
+    # The JSON the tool answers with (lane 6), passed to the transport as
+    # ``json_schema``: a decoding grammar on llama.cpp and Ollama, so a small
+    # local model can't answer with prose, and what the e2e fake AI answers
+    # from. Strict-mode shaped (closed objects, every property required). The
+    # parsers stay tolerant; a provider that ignores the schema still works.
+    output_schema: dict | None = None
 
 
 # ── Generic execution ─────────────────────────────────────────────────────────
@@ -353,6 +360,7 @@ async def run_tool(
         llm_cfg,
         system_prompt=system_prompt,
         json_mode=tool.json_mode,
+        json_schema=tool.output_schema,
     )
     output = (
         tool.parse_output(raw)
@@ -1603,6 +1611,197 @@ def _parse_series_titles_output(raw: str) -> dict:
     return {"suggestions": suggestions}
 
 
+# ── Tool: next_beat ("Suggest the next beat", lane 6, P5) ────────────────────
+#
+# One small tool: from what the GM wants from the session, the beats so far,
+# the end of the last recap, and the open arcs and quests, propose ONE beat
+# with a reason. The page shows it under Beats with Add and Another; nothing
+# is written into the beats until the GM presses Add (a sheet save).
+
+_NEXT_BEAT_SYSTEM_PROMPT = (
+    "You are a Game Master's prep assistant for a tabletop RPG. From the "
+    "supplied context — what the GM wants from the coming session, the beats "
+    "they have planned so far, where the last session ended, and the open "
+    "story arcs and quests — propose exactly ONE next beat: the single most "
+    "useful thing to plan next. It must move the story on from the beats "
+    "already listed rather than repeat one, and stay grounded in what the "
+    "context establishes. Return ONLY a JSON object shaped exactly like "
+    '{"beat": "...", "why": "..."}. "beat" is one short, playable line in the '
+    'GM\'s own voice. "why" is one sentence on what it sets up. No markdown, '
+    "no other keys."
+)
+
+
+class NextBeatParams(BaseModel):
+    """Params for ``next_beat`` (lane 6, P5): the session whose sheet it reads."""
+
+    session_id: str = Field(min_length=1, max_length=64)
+
+    @field_validator("session_id")
+    @classmethod
+    def _validate_session_id(cls, v: str) -> str:
+        v = (v or "").strip()
+        try:
+            uuid.UUID(v)
+        except (ValueError, TypeError):
+            raise ValueError("session_id must be a valid UUID")
+        return v
+
+
+async def _next_beat_sheet_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    """What the GM wants and the beats so far, from the session's sheet."""
+    from app.models.prep_sheet import PrepSheet
+
+    session = await _session_prep_session(db, campaign, params)
+    if session is None:
+        return ""
+    want = await db.scalar(
+        select(PrepSheet.want).where(PrepSheet.session_id == session.id)
+    )
+    blocks = []
+    if (want or "").strip():
+        blocks.append(
+            "What the GM wants from this session (the strongest signal here):\n"
+            f"{_truncate(want, 2000)}"
+        )
+    if (session.beat_notes or "").strip():
+        blocks.append(f"The beats so far:\n{_truncate(session.beat_notes, 2000)}")
+    else:
+        blocks.append("No beats are planned yet.")
+    return "\n\n".join(blocks)
+
+
+async def _next_beat_recap_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    """Where the last session ended: the end of its recap."""
+    from app.services import shelf_service
+
+    session = await _session_prep_session(db, campaign, params)
+    if session is None:
+        return ""
+    recap = await shelf_service.previously_on(db, session)
+    if not recap or not recap.get("closing_paragraphs"):
+        return ""
+    return "Where the last session ended:\n" + "\n\n".join(recap["closing_paragraphs"])
+
+
+async def _next_beat_arcs_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    return await arcs_context(db, campaign.id) if campaign is not None else ""
+
+
+async def _next_beat_threads_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    return await threads_context(db, campaign.id) if campaign is not None else ""
+
+
+def _build_next_beat_prompt(params: dict, context_text: str) -> str:
+    lines = ["Propose the one next beat for the coming session."]
+    if context_text:
+        lines += ["", "Campaign context:", context_text]
+    lines += ["", 'Return it now as {"beat": "...", "why": "..."}.']
+    return "\n".join(lines)
+
+
+def _parse_next_beat_output(raw: str) -> dict:
+    """``{beat, why}``: one beat, however many the model offered. Never raises."""
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+    if isinstance(data, dict) and isinstance(data.get("beats"), list):
+        data = next((b for b in data["beats"] if isinstance(b, dict)), {})
+    elif isinstance(data, list):
+        data = next((b for b in data if isinstance(b, dict)), {})
+    if not isinstance(data, dict):
+        data = {}
+    return {
+        "beat": str(data.get("beat") or "").strip(),
+        "why": str(data.get("why") or "").strip(),
+    }
+
+
+# ── Output schemas (lane 6) ──────────────────────────────────────────────────
+#
+# Strict-mode shaped: every object closed and every property required, using
+# only type/properties/required/additionalProperties/items/enum, which every
+# provider here accepts (see ``llm_service._apply_json_schema``).
+
+
+def _obj(**properties: dict) -> dict:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(properties),
+        "properties": properties,
+    }
+
+
+def _list(items: dict) -> dict:
+    return {"type": "array", "items": items}
+
+
+_STR = {"type": "string"}
+_INT = {"type": "integer"}
+
+_OUTPUT_SCHEMAS: dict[str, dict] = {
+    "names": audio_service.NAME_OPTIONS_SCHEMA,
+    "description": _obj(one_liner=_STR, paragraph=_STR),
+    "rumor": _obj(
+        rumors=_list(
+            _obj(
+                text=_STR,
+                truth={"type": "string", "enum": ["true", "false", "distorted"]},
+            )
+        )
+    ),
+    "random_table": _obj(die_size=_INT, entries=_list(_obj(roll=_INT, text=_STR))),
+    "loot_parcel": _obj(
+        items=_list(
+            _obj(name=_STR, qty=_INT, est_value=_STR, currency=_STR, notes=_STR)
+        ),
+        flavor=_STR,
+    ),
+    "session_prep": _obj(
+        strong_start=_STR,
+        scenes=_list(_STR),
+        secrets_and_clues=_list(_STR),
+        npcs=_list(_obj(name=_STR, note=_STR)),
+        loose_ends=_list(_STR),
+    ),
+    "instant_npc": _obj(
+        npcs=_list(
+            _obj(
+                name=_STR,
+                pronouns=_STR,
+                occupation=_STR,
+                want=_STR,
+                secret=_STR,
+                voice_cue=_STR,
+            )
+        )
+    ),
+    "npc_voice": _obj(cues=_list(_STR)),
+    "series_titles": _obj(suggestions=_list(_obj(title=_STR, description=_STR))),
+    "arc_suggester": _obj(
+        arcs=_list(
+            _obj(
+                title=_STR,
+                premise=_STR,
+                hooks=_list(_STR),
+                related_threads=_list(_STR),
+            )
+        )
+    ),
+    "next_beat": _obj(beat=_STR, why=_STR),
+}
+
+
 GENERATOR_TOOLS: dict[str, ToolDef] = {
     "names": ToolDef(
         tool_id="names",
@@ -1740,4 +1939,29 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
         prefetchable=False,
         json_mode=True,
     ),
+    "next_beat": ToolDef(
+        tool_id="next_beat",
+        input_model=NextBeatParams,
+        system_prompt=_NEXT_BEAT_SYSTEM_PROMPT,
+        context_builders=(
+            campaign_context,
+            _next_beat_recap_context,
+            _next_beat_arcs_context,
+            _next_beat_threads_context,
+            # Last, so what the GM wants sits closest to the instruction (#305).
+            _next_beat_sheet_context,
+        ),
+        build_prompt=_build_next_beat_prompt,
+        parse_output=_parse_next_beat_output,
+        # One short line out: inline, like the other small tools.
+        sync_allowed=True,
+        prefetchable=False,
+        json_mode=True,
+    ),
 }
+
+# Each tool's output schema, attached once here so the registry above reads as
+# it always has.
+for _tool_id, _tool in list(GENERATOR_TOOLS.items()):
+    GENERATOR_TOOLS[_tool_id] = replace(_tool, output_schema=_OUTPUT_SCHEMAS[_tool_id])
+del _tool_id, _tool

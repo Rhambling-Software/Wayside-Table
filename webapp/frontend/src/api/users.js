@@ -109,6 +109,19 @@ export const pingBot = () =>
   request("/api/admin/settings/bot/ping");
 
 /**
+ * Whether the bot is actually signed in to Discord (IS-394), not just
+ * answering HTTP. `pingBot`'s "Connected" only proves the bot's unauthenticated
+ * `/health` responds; this calls through to the bot's authenticated
+ * `/identity` and can tell "reachable but the wrong key" and "an older bot
+ * with no `/identity` route" apart from "actually ready".
+ *
+ * `{reachable, key_ok, discord, user, guild_count, detail}`. No UI reads this
+ * yet — lane 9's page draws it.
+ */
+export const getBotIdentity = () =>
+  request("/api/admin/settings/bot/identity");
+
+/**
  * Which encrypted settings are readable at rest (#428, #430).
  *
  * `{ encrypted, plaintext, undecryptable, needs_attention }` — three lists of
@@ -119,12 +132,6 @@ export const pingBot = () =>
  */
 export const fetchSecretsHealth = () =>
   request("/api/admin/settings/secrets-health");
-
-export const sendTestNotify = (guildId, channelId) =>
-  request("/api/admin/settings/bot/test-notify", {
-    method: "POST",
-    body: JSON.stringify({ guild_id: guildId, channel_id: channelId }),
-  });
 
 // What the configured ASR and LLM providers can and cannot do (#358).
 // Describes configuration, so an unconfigured side comes back as data

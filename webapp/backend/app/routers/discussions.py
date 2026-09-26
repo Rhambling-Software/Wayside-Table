@@ -80,7 +80,7 @@ async def list_discussions(
     cursor: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=talk.PAGE_SIZE, ge=1, le=talk.PAGE_MAX),
     user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """The threads this member can see, newest activity first. The Talk tabs
     are this list with ``session_id`` or ``lore_entry_id``."""
@@ -110,7 +110,7 @@ async def start_discussion(
     campaign_id: uuid.UUID,
     payload: ThreadCreate,
     user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Start a question, a discussion or a rumour, with its opening post."""
     try:
@@ -126,7 +126,7 @@ async def talk_counts(
     session_id: uuid.UUID | None = Query(default=None),
     lore_entry_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """The Contents count, and one session's or article's Talk tab counts."""
     if session_id and lore_entry_id:
@@ -146,7 +146,7 @@ async def talk_counts(
 async def read_discussion(
     thread_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """The thread and the posts this reader can see, oldest first. Reading it
     marks it read."""
@@ -161,7 +161,7 @@ async def update_discussion(
     thread_id: uuid.UUID,
     payload: ThreadUpdate,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Retitle it (its starter or a GM), or change who can see it (a GM either
     way; its starter only wider)."""
@@ -180,7 +180,7 @@ async def preview_audience_change(
     thread_id: uuid.UUID,
     payload: AudienceBody,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Who a change would let in and shut out. Changes nothing."""
     ctx = await _thread(db, thread_id, user)
@@ -195,7 +195,7 @@ async def check_note_audience(
     thread_id: uuid.UUID,
     payload: AudienceBody,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Whether a GM's note for this audience fits inside the thread (IS-145),
     so the page can say "Refused" before posting."""
@@ -215,7 +215,7 @@ async def reply_to_discussion(
     thread_id: uuid.UUID,
     payload: PostCreate,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Reply. A GM's ``audience`` makes it a note for fewer people. 409 when
     the thread is locked; 422 when the note would reach outside it."""
@@ -232,7 +232,7 @@ async def mark_answer(
     thread_id: uuid.UUID,
     payload: AnswerIn,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Mark a question's answer (the asker or a GM), or reopen it (``null``)."""
     ctx = await _thread(db, thread_id, user)
@@ -248,7 +248,7 @@ async def rumour_verdict(
     thread_id: uuid.UUID,
     payload: VerdictIn,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Confirm or deny a rumour (a GM), or take the verdict back (``null``)."""
     ctx = await _thread(db, thread_id, user)
@@ -272,7 +272,7 @@ async def _locked(db, thread_id, user, locked: bool):
 async def lock_discussion(
     thread_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Lock it (a GM): still readable, and nobody posts, a GM included."""
     return await _locked(db, thread_id, user, True)
@@ -282,7 +282,7 @@ async def lock_discussion(
 async def unlock_discussion(
     thread_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     return await _locked(db, thread_id, user, False)
 
@@ -291,7 +291,7 @@ async def unlock_discussion(
 async def delete_discussion(
     thread_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Delete it (a GM), with an undo: ``POST …/restore``."""
     ctx = await _thread(db, thread_id, user)
@@ -306,7 +306,7 @@ async def delete_discussion(
 async def restore_discussion(
     thread_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     ctx = await _thread(db, thread_id, user, deleted=True)
     try:
@@ -321,7 +321,7 @@ async def follow_discussion(
     thread_id: uuid.UUID,
     payload: FollowIn,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Follow or unfollow. Stored only as an explicit choice; the starter,
     everyone who has posted and the GMs follow unless they say otherwise."""
@@ -345,7 +345,7 @@ async def edit_discussion_post(
     post_id: uuid.UUID,
     payload: PostUpdate,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Edit a post: its writer, or a GM (T9). Marked as edited; no history."""
     ctx, post = await _post(db, post_id, user)
@@ -369,7 +369,7 @@ async def _hidden(db, post_id, user, hidden: bool):
 async def hide_discussion_post(
     post_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Hide a post (a GM). Its body is withheld from everyone else."""
     return await _hidden(db, post_id, user, True)
@@ -379,7 +379,7 @@ async def hide_discussion_post(
 async def unhide_discussion_post(
     post_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     return await _hidden(db, post_id, user, False)
 
@@ -388,7 +388,7 @@ async def unhide_discussion_post(
 async def delete_discussion_post(
     post_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Delete a post for good (a GM), never the opening post."""
     ctx, post = await _post(db, post_id, user)
@@ -408,7 +408,7 @@ async def make_discussion_post_canon(
     post_id: uuid.UUID,
     payload: CanonIn,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Make a marked answer, or a confirmed rumour, canon (a GM; IS-146): a new
     article, or a section of one. T7(a): only what the table or the party can

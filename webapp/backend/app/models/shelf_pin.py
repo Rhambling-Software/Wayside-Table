@@ -2,7 +2,9 @@
 
 A ``ShelfPin`` is a campaign-level "carry-forward" record: content the GM has
 pinned from one session so it rides forward onto every later session's shelf
-automatically. It is an **interval over the campaign's session timeline** —
+automatically — and, since lane 6, onto every later prep sheet (D39: a sheet's
+item and its shelf card share one pin). The shelves are reached only from
+``shelf_start_session`` (P3). It is an **interval over the campaign's session timeline** —
 ``start_session`` (where it was pinned) with an optional ``end_session`` (where
 it was unpinned; null means still carried). Coverage of a given session is
 computed live by scheduled-date order, so rescheduling a boundary session moves
@@ -82,6 +84,19 @@ class ShelfPin(Base):
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="CASCADE"),
         nullable=False,
+        index=True,
+    )
+    # Where the pin reaches the shelves (lane 6, D39, P3). A pin always rides
+    # the later prep *sheets* from ``start_session``, but the later *shelves*
+    # only from here: a pin made at the table sets both to its session; one
+    # made on a sheet leaves this null (it is on the sheets only) until the GM
+    # puts it on a shelf. SET NULL: losing that session takes the pin off the
+    # shelves still to come, never onto earlier ones. See
+    # ``shelf_service.shelf_start_id``.
+    shelf_start_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     # Interval end: the session it was unpinned from (inclusive). Null while the

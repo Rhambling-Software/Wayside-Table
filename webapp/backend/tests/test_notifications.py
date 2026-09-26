@@ -148,14 +148,18 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
     """``transcript_failed`` exists in both places or in neither (D96).
 
     ``d6e7f8a9b1c2``'s list was the one in force until ``7e5afe7a1b2c`` widened
-    it again with ``safety_waiting`` (lane 7); ``test_safety_migration`` holds
-    that one to the model now. This one is a historical fact: the model's list
-    as it was, without the kinds added since.
+    it again with ``safety_waiting`` (lane 7), then ``f1a3c5e7b9d2`` (lane 9 A)
+    with the server-owner kinds, then ``7f2d0c1a3b4e`` (lane 7 PR 2) with the
+    discussion kinds; ``test_discussion_notifications_migration`` holds that
+    last one, the union, to the model. This one is a historical fact: the
+    model's list as it was, without any kind added since.
     """
     widened = _failed_kind_migration_module()
 
     later = {
         "safety_waiting",
+        "server_ownership_offer",
+        "campaign_handed_on",
         "thread_started",
         "thread_reply",
         "rumour_decided",
@@ -200,10 +204,24 @@ def test_this_migration_is_still_in_the_chain():
     and on to ``test_started_at_quick_note_migration`` with ``d4e6f8a0b2c3``
     (D116, #731), and on to ``test_safety_migration`` with ``7e5afe7a1b2c``
     (lane 7), and on to ``test_drop_scene_text_migration`` with ``e5f7a9b1c3d4``
-    (lane 5 PR 4b, re-chained at merge), and on to ``test_discussions_migration``
-    with ``7d15c0a1b2e3`` (lane 7, re-chained onto the scene-text migration at
-    merge), and on to ``test_discussion_notifications_migration`` with
-    ``7f2d0c1a3b4e`` (lane 7).
+    (lane 5 PR 4b, re-chained at merge), and on to
+    ``test_backup_archive_paths_migration`` with ``a2c4e6f8b0d1`` (#795), and on
+    to ``test_discord_webhook_fallback_removal_migration`` with ``c4e6a8b0d2f1``
+    (lane 9 B1, D67, re-chained at merge), and on to
+    ``test_server_owner_migration`` with ``f1a3c5e7b9d2`` (lane 9 A, D68), and
+    on to ``test_media_archive_path_and_bot_token_removal_migration`` with
+    ``b3d5f7a9c1e4`` (lane 9 B2, #795, IS-396, D139, A2, re-chained at merge),
+    and on to ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6,
+    re-chained onto ``e5f7a9b1c3d4``, then ``c4e6a8b0d2f1`` and then
+    ``b3d5f7a9c1e4`` at merges), and on to
+    ``test_generation_history_migration`` with ``f6a8b0c2d4e5`` (lane 6 PR 2),
+    and on to ``test_planning_migration`` with ``a7b9c1d3e5f6`` (lane 6 PR 3),
+    and on to ``test_drop_generation_pinned_migration`` with ``d6f8b0c2e4a7``
+    (lane 6, P12), and on to ``test_discussions_migration`` with
+    ``7d15c0a1b2e3`` (lane 7, re-chained onto ``e5f7a9b1c3d4`` and then onto
+    ``d6f8b0c2e4a7`` at merges), and on to
+    ``test_discussion_notifications_migration`` with ``7f2d0c1a3b4e`` (lane 7
+    PR 2, whose kind CHECK is the union of everything before it).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

@@ -22,7 +22,7 @@ second server PR, which widens ``ck_notifications_kind`` itself.
 nothing older held them.
 
 Revision ID: 7d15c0a1b2e3
-Revises: e5f7a9b1c3d4
+Revises: d6f8b0c2e4a7
 Create Date: 2026-09-26
 
 """
@@ -31,7 +31,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "7d15c0a1b2e3"
-down_revision = "e5f7a9b1c3d4"
+down_revision = "d6f8b0c2e4a7"
 branch_labels = None
 depends_on = None
 

@@ -37,7 +37,7 @@ router = APIRouter()
 async def get_series_for_gm(
     series_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionSeries:
     """Return the series if the current user is GM of its campaign, else 403/404."""
     series = await series_service.get_series(db, series_id)
@@ -63,7 +63,7 @@ async def get_series_for_gm(
 async def get_series_for_member(
     series_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionSeries:
     """Return the series if the caller is a member of its campaign, else 403/404.
 
@@ -101,7 +101,7 @@ async def create_series(
     campaign_id: uuid.UUID,
     data: SeriesCreate,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SeriesResponse:
     series = await series_service.create_series(db, campaign_id, current_user, data)
     return SeriesResponse.model_validate(series)
@@ -114,7 +114,7 @@ async def create_series(
 async def list_series(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SeriesResponse]:
     series = await series_service.list_series(db, campaign_id)
     return [SeriesResponse.model_validate(s) for s in series]
@@ -123,7 +123,7 @@ async def list_series(
 @router.get("/series/{series_id}/sessions", response_model=list[SeriesSessionItem])
 async def list_series_sessions(
     series: SessionSeries = Depends(get_series_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SeriesSessionItem]:
     """The sessions this series has made, newest first (``IS-368``).
 
@@ -140,7 +140,7 @@ async def list_series_sessions(
 async def update_series(
     data: SeriesUpdate,
     series: SessionSeries = Depends(get_series_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SeriesResponse:
     updated = await series_service.update_series(db, series, data, data.scope)
     return SeriesResponse.model_validate(updated)
@@ -150,7 +150,7 @@ async def update_series(
 async def deactivate_series(
     cancel_future: bool = Query(default=False),
     series: SessionSeries = Depends(get_series_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     await series_service.deactivate_series(db, series, cancel_future)
 
@@ -158,7 +158,7 @@ async def deactivate_series(
 @router.post("/sessions/{session_id}/detach-series", response_model=None)
 async def detach_series(
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict[str, str]:
     await series_service.detach_session_from_series(db, session)
     return {"detail": "Session detached from series"}

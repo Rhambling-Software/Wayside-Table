@@ -136,37 +136,42 @@ def rclone_available() -> bool:
     return shutil.which("rclone") is not None
 
 
-def snapshot_audio_volume(
-    audio_dir: Path,
+def snapshot_directory(
+    source_dir: Path,
     dest_path: Path,
     *,
     timeout: int = DEFAULT_ARCHIVE_TIMEOUT_SECONDS,
 ) -> int:
-    """Tar *audio_dir* to *dest_path*. Returns the archive size in bytes.
+    """Tar *source_dir* to *dest_path*. Returns the archive size in bytes.
 
-    The DB dump cannot contain this: the recordings are files on a volume, and
+    Shared by the audio and media snapshots (#795, IS-396, A6) — same volume
+    shape, same caveats, different directory. Originally written for audio
+    alone (as ``snapshot_audio_volume``); the DB dump cannot contain either:
+    the recordings and the uploaded media are files on their own volumes, and
     only their metadata is in Postgres. `docs/OPERATIONS.md` used to call the
-    volume "transient scratch … nothing here needs to survive a restore", and
-    that stopped being true some time ago — `process_audio` never deletes a
-    session directory (it waits for a GM to approve it), `retain_indefinitely`
-    is a supported retention mode, and a session whose transcription *failed*
-    has its audio as the only copy of anything at all.
+    audio volume "transient scratch … nothing here needs to survive a
+    restore", and that stopped being true some time ago — `process_audio`
+    never deletes a session directory (it waits for a GM to approve it),
+    `retain_indefinitely` is a supported retention mode, and a session whose
+    transcription *failed* has its audio as the only copy of anything at all.
+    Uploaded media (a scene's image, a handout) is content someone put there
+    on purpose and was never "scratch" in the first place.
 
-    Consistency caveat, which the docs also carry: a recording being written
-    while this runs is captured mid-write. Nothing is locked, because the
-    alternative is blocking a live session's capture to take a backup. A torn
-    tail on one in-progress file is an acceptable price; every completed
-    recording in the same archive is intact.
+    Consistency caveat, which the docs also carry: a file being written while
+    this runs is captured mid-write. Nothing is locked, because the
+    alternative is blocking a live session's capture (or an upload) to take a
+    backup. A torn tail on one in-progress file is an acceptable price; every
+    completed file in the same archive is intact.
     """
-    if not audio_dir.is_dir():
-        log.info("Audio volume %s does not exist; skipping snapshot.", audio_dir)
+    if not source_dir.is_dir():
+        log.info("Volume %s does not exist; skipping snapshot.", source_dir)
         return 0
 
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     # tarfile rather than shelling out to tar: no extra binary to depend on,
     # and the errors come back as exceptions rather than a return code.
     with tarfile.open(dest_path, "w:gz") as tar:
-        tar.add(audio_dir, arcname=".")
+        tar.add(source_dir, arcname=".")
     return dest_path.stat().st_size
 
 
@@ -247,10 +252,70 @@ def ship_to_remote(
     return safe_remote
 
 
+def _remote_secret_values(remote: str) -> list[str]:
+    """Every parameter *value* configured on ``remote``, worth scrubbing on sight.
+
+    Matching the remote's own shape (as ``_redact_text`` did before #795)
+    only catches rclone echoing the remote back **exactly** as configured.
+    rclone is just as happy to print an error that quotes one parameter on
+    its own, or with the parameters re-ordered, or re-quoted — none of which
+    match the shape check. So this pulls each parameter's value out on its
+    own, and the caller scrubs every occurrence of each one independently, on
+    top of the shape match.
+
+    Values of 4 characters or fewer are skipped: short, common strings like
+    ``s3`` or ``true`` turn up in rclone's own routine output constantly, and
+    scrubbing them on sight would turn an ordinary log line into a wall of
+    ``<redacted>`` for no privacy gained. (The cutoff is "longer than 4", not
+    "4 or more" — ``true``, the flag value named as an example of what must
+    stay readable, is itself 4 characters.)
+    """
+    match = re.match(r"^(:?)([A-Za-z0-9_][A-Za-z0-9_-]*),", remote)
+    if not match:
+        return []
+    rest = remote[match.end() :]
+    params = rest.rpartition(":")[0] if ":" in rest else rest
+
+    values: list[str] = []
+    for token in params.split(","):
+        token = token.strip()
+        if not token or "=" not in token:
+            continue
+        _, _, value = token.partition("=")
+        value = value.strip().strip("'\"")
+        if len(value) > 4:
+            values.append(value)
+    return values
+
+
 def _redact_text(text: str, remote: str) -> str:
-    """Strip a verbatim remote spec out of captured output."""
-    if remote:
-        safe = redact_remote(remote)
-        if safe != remote:
-            return text.replace(remote, safe)
+    """Strip a verbatim remote spec out of captured output, by shape and by value."""
+    if not remote:
+        return text
+    safe = redact_remote(remote)
+    if safe != remote:
+        text = text.replace(remote, safe)
+    for value in _remote_secret_values(remote):
+        text = text.replace(value, "<redacted>")
     return text
+
+
+# Every scheduled dump is named on this scheme
+# (``reminder_tasks._SCHEDULED_BACKUP_NAMES``); keep the two in step.
+_DUMP_TIMESTAMP_RE = re.compile(r"^questboard_(\d{8}T\d{6}Z)\.dump$")
+
+
+def derive_audio_archive_path(dump_path: Path) -> Path | None:
+    """Where the audio snapshot would sit beside a dump named the old way (#795).
+
+    A backup row only started recording the audio archive's own path once
+    ``backup_logs.audio_archive_path`` existed. A row from before that has no
+    other way to find it: this rebuilds the same name
+    (``questboard_audio_<timestamp>.tar.gz``) from the dump's, rather than
+    leave it unrecoverable. A dump not named on this scheme — most often a
+    manual backup — returns ``None`` instead of guessing at a path.
+    """
+    match = _DUMP_TIMESTAMP_RE.match(dump_path.name)
+    if not match:
+        return None
+    return dump_path.with_name(f"questboard_audio_{match.group(1)}.tar.gz")
