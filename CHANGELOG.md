@@ -1538,6 +1538,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   were the exceptions to.
 
 **Fixed**
+- **[webapp] A slow or unreachable Redis no longer freezes a backend worker** (#841).
+  Queuing background work (`.delay()`) is blocking network I/O, and 47 call sites
+  in 12 modules made it on the event loop — among them every in-app notification,
+  so confirming a session did it once per member. While it waited,
+  nothing else in that worker ran. Measured: a stopped Redis held the loop 19 s per
+  call, and a paused one indefinitely, because the result backend had no socket
+  timeout. Publishes now run on one dedicated thread per process (`app/enqueue.py`),
+  with the same ordering and error handling as before, and the result backend is
+  bounded like the broker already was (2 s timeouts, two retries), so a paused Redis
+  costs a request about 8 s and a stopped one well under a second. A test fails the
+  build if a publish is written on an async path again.
 - **[bot][webapp] A recording is never started without being announced** (#839). The
   announcement is the one thing the group's standing consent asks for, and a recording
   started from the web page could run without one: a campaign with no Discord channel

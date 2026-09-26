@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.auth.dependencies import require_admin
 from app.database import get_db
 from app.retention import permanent_deletion_at
@@ -254,7 +255,8 @@ async def admin_retry_audio(
             session_id,
         )
 
-    process_audio.delay(
+    await enqueue(
+        process_audio,
         str(session_id),
         str(audio_path),
         guild_id,
@@ -690,7 +692,7 @@ async def trigger_backup(
     from app.services import audit_service
     from app.tasks.reminder_tasks import run_scheduled_backup
 
-    run_scheduled_backup.delay(force=True)
+    await enqueue(run_scheduled_backup, force=True)
     await audit_service.log_event(
         db,
         event="admin.backup.run_queued",

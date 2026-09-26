@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import off_loop
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
 
@@ -90,7 +91,7 @@ async def start_rephrase_draft(
     await db.commit()
     await db.refresh(draft)
 
-    _enqueue_llm_task(draft.id)
+    await off_loop(_enqueue_llm_task, draft.id)
     return draft
 
 
@@ -129,7 +130,7 @@ async def start_expand_backstory_draft(
     await db.commit()
     await db.refresh(draft)
 
-    _enqueue_llm_task(draft.id)
+    await off_loop(_enqueue_llm_task, draft.id)
     return draft
 
 
@@ -168,7 +169,7 @@ async def start_promote_draft(
     await db.commit()
     await db.refresh(draft)
 
-    _enqueue_llm_task(draft.id)
+    await off_loop(_enqueue_llm_task, draft.id)
     return draft
 
 
@@ -207,7 +208,7 @@ async def start_generate_statblock_draft(
     await db.commit()
     await db.refresh(draft)
 
-    _enqueue_llm_task(draft.id)
+    await off_loop(_enqueue_llm_task, draft.id)
     return draft
 
 
@@ -255,7 +256,7 @@ async def start_convert_stats_draft(
     await db.commit()
     await db.refresh(draft)
 
-    _enqueue_llm_task(draft.id)
+    await off_loop(_enqueue_llm_task, draft.id)
     return draft
 
 
@@ -295,7 +296,7 @@ async def start_merge_draft(
     await db.commit()
     await db.refresh(draft)
 
-    _enqueue_llm_task(draft.id)
+    await off_loop(_enqueue_llm_task, draft.id)
     return draft
 
 
@@ -366,7 +367,7 @@ async def iterate_draft(
     await db.commit()
     await db.refresh(draft)
 
-    _enqueue_llm_task(draft.id)
+    await off_loop(_enqueue_llm_task, draft.id)
     return draft
 
 
@@ -637,6 +638,8 @@ def _staged_sidebar_rows(rows: list[dict] | None) -> list[dict]:
 
 def _enqueue_llm_task(draft_id: uuid.UUID) -> None:
     """Queue the Celery task that runs the LLM and updates the draft.
+
+    Blocking (a Celery publish): from async code, go through ``off_loop``.
 
     Imported lazily to avoid a circular import at module load time
     (reminder_tasks imports services indirectly).

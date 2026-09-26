@@ -48,6 +48,7 @@ import httpx
 from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.config import settings
 from app.models.content_pack import ContentPack, utcnow
 from app.models.game_system import GameSystem
@@ -870,7 +871,8 @@ async def import_pack(
     pack_id = str(pack.id)
     await db.commit()
     try:
-        content_pack_tasks.import_content_pack.delay(
+        await enqueue(
+            content_pack_tasks.import_content_pack,
             pack_id=pack_id,
             staged_path=str(staged),
             filename=filename,

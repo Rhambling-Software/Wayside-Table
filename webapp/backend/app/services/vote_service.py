@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.models.timeslot import TimeSlot
 from app.models.vote import Availability, Vote
 
@@ -147,7 +148,8 @@ async def notify_vote_cast(
     )
 
     if mode == "each_vote":
-        send_vote_notification.delay(
+        await enqueue(
+            send_vote_notification,
             campaign_name=campaign.name,
             session_title=session.title or "Untitled Session",
             webhook_url=webhook_url,
@@ -169,7 +171,8 @@ async def notify_vote_cast(
             )
         )
         if voter_count and member_count and voter_count >= member_count:
-            send_vote_notification.delay(
+            await enqueue(
+                send_vote_notification,
                 campaign_name=campaign.name,
                 session_title=session.title or "Untitled Session",
                 webhook_url=webhook_url,
