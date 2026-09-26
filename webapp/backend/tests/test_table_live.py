@@ -1144,7 +1144,7 @@ async def test_the_stream_carries_here_and_other(
         return_value=ours,
     ), patch(
         "app.services.bot_pubsub.subscribe_recording_status", fake_subscribe
-    ), patch("app.database.AsyncSessionLocal", own_connection):
+    ), patch("app.database.task_session", own_connection):
         response = await asyncio.wait_for(
             gm_client.get(f"/api/sessions/{confirmed_session.id}/record/stream"),
             timeout=5.0,

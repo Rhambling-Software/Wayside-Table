@@ -165,11 +165,13 @@ async def describe_other(db: AsyncSession, payload: dict) -> dict:
 async def describe_other_detached(payload: dict) -> dict:
     """:func:`describe_other` on a connection of its own, for the SSE stream,
     which has given its request's connection back before it starts (#96).
-    Borrowed for one query and returned, only when the other session changes.
+    Opened for one query and closed, only when the other session changes.
+    ``task_session`` rather than the pool: nothing in ``app/`` outside the
+    entry points takes a pooled session (test_task_session_hygiene, #814).
     """
     from app import database
 
-    async with database.AsyncSessionLocal() as db:
+    async with database.task_session() as db:
         return await describe_other(db, payload)
 
 
