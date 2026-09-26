@@ -485,6 +485,20 @@ class NPCResponse(BaseModel):
 router = APIRouter()
 
 
+def _hide_pending_proposal(entry, is_gm: bool):
+    """Treat a still-pending bot proposal as absent for a non-GM reader (#836).
+
+    ``proposed_by_bot`` stays ``True`` until a GM approves or discards it —
+    that is the one flag that marks unreviewed wiki content. Every id-keyed
+    read path must run its fetched entry through this before deciding whether
+    it exists for the caller, or a player who merely knows/guesses an id can
+    read a proposal (and confirm it exists) before any GM has seen it.
+    """
+    if entry is not None and entry.proposed_by_bot and not is_gm:
+        return None
+    return entry
+
+
 def _lore_owner_role(entry, user_id: uuid.UUID | None) -> str | None:
     if user_id is None:
         return None
@@ -3392,10 +3406,25 @@ async def create_lore_entry(
 async def list_lore_relationships(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID | None = Query(default=None),
-    _: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[LoreRelationshipResponse]:
     """Return approved relationships for a campaign, optionally filtered to a single entry."""
+    if entry_id is not None:
+        from app.models.campaign import CampaignMember
+
+        member = await db.scalar(
+            sel(CampaignMember).where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id == current_user.id,
+            )
+        )
+        is_gm = member is not None and member.role == "gm"
+        entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+        if _hide_pending_proposal(entry, is_gm) is None:
+            # A pending proposal, or an id that does not exist at all — either
+            # way a non-GM gets the same empty list a truly unrelated id would.
+            return []
     return await relationship_service.list_relationships(
         db, campaign_id, entry_id=entry_id
     )
@@ -3637,6 +3666,7 @@ async def get_lore_entry(
     is_gm = member is not None and member.role == "gm"
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    entry = _hide_pending_proposal(entry, is_gm)
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
@@ -3716,11 +3746,6 @@ async def list_lore_versions(
     """Return edit history for a lore entry, newest first."""
     from app.models.campaign import CampaignMember
 
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
-        )
     member = await db.scalar(
         sel(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -3728,6 +3753,13 @@ async def list_lore_versions(
         )
     )
     is_gm = member is not None and member.role == "gm"
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    entry = _hide_pending_proposal(entry, is_gm)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     owner_role = _lore_owner_role(entry, current_user.id)
     if not is_gm and owner_role != "primary":
         raise HTTPException(
