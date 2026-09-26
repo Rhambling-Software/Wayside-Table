@@ -182,7 +182,8 @@ def test_this_migration_is_still_in_the_chain():
     ``test_audio_deleted_at_migration`` with ``a9b0c1d2e3f5`` (SESS-3, #730),
     and on to ``test_scenes_migration`` with ``b2c4d6e8f0a1`` (#689, lane 5),
     and on to ``test_shelf_cards_migration`` with ``c3d5e7f9a1b2`` (lane 5),
-    and on to ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6).
+    and on to ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6),
+    and on to ``test_planning_migration`` with ``a7b9c1d3e5f6`` (lane 6).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
