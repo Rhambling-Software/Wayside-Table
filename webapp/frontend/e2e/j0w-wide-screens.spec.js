@@ -18,6 +18,8 @@
 // nothing (README, "Things that will bite"). Storyline's chapter list is
 // checked where a journey already reads the story (J6).
 
+/* global document, getComputedStyle -- the browser's, inside page.evaluate() */
+
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "./fixtures.js";
 
