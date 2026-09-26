@@ -14,17 +14,19 @@ import { Margin } from "./Margin.jsx";
 export function ToolsSheet({ open, onClose, tools, onTools, onBeat }) {
   return (
     <Modal
-        open={open}
-        onClose={onClose}
-        title="Tools"
-        className="tools-sheet"
-        actions={
-          <Button variant="ghost" onClick={onClose}>
-            Close
-          </Button>
-        }
-      >
-        {open && <Margin inSheet tools={tools} onTools={onTools} onBeat={onBeat} />}
+      open={open}
+      onClose={onClose}
+      title="Tools"
+      className="tools-sheet"
+      // Beside the title, not at the foot of seven drawers: on a phone the
+      // foot is a long scroll away (the drawing puts Close in the head).
+      actions={
+        <Button variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {open && <Margin inSheet tools={tools} onTools={onTools} onBeat={onBeat} />}
     </Modal>
   );
 }

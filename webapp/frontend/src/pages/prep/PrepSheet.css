@@ -56,6 +56,11 @@
 
 /* The heading, with Suggest a title beside it; below it on a phone rather
    than squeezed into two lines (the lane 5 drawing's render check). */
+/* The header spans the sheet and the margin, and no further: at 2560 it
+   would otherwise end at the frame's far edge, a column beyond the tools. */
+.qb-prep > .doc__meta {
+  max-width: calc(var(--measure) + var(--aside) + var(--sp-7));
+}
 .qb-prep .titlerow {
   display: flex;
   flex-wrap: wrap;
@@ -349,6 +354,41 @@
 
 /* The Tools sheet (D42): the same margin, over the page. On a phone it rises
    from the foot of the screen, a sheet; wider, it is a dialog. */
+.qb-prep .tools-sheet[open] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.qb-prep .tools-sheet > h3 {
+  grid-column: 1;
+  grid-row: 1;
+}
+.qb-prep .tools-sheet > .modal__acts {
+  grid-column: 2;
+  grid-row: 1;
+  padding-top: 0;
+}
+.qb-prep .tools-sheet > .margin {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+/* "Add to the shelf, in", opened in place under its button. */
+.qb-prep .shelfpick {
+  display: contents;
+}
+.qb-prep .shelfpick__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+  flex-basis: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  background: var(--paper);
+}
+.qb-prep .shelfpick__list .drawer__sub {
+  flex-basis: 100%;
+}
 .qb-prep .tools-sheet {
   max-width: min(28rem, calc(100vw - 2 * var(--sp-4)));
   max-height: calc(100dvh - 2 * var(--sp-4));

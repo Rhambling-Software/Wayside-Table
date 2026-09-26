@@ -219,6 +219,7 @@ export function KeepIt({ runId, what, insertLabel = "Insert into sheet", shelfLa
         <Failed onRetry={() => doShelve()}>Not added to the shelf.</Failed>
       ) : (
         <AddToShelf
+          inline
           what={what}
           label={shelfLabel}
           scenes={scenes}

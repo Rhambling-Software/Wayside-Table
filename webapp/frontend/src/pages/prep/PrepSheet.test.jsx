@@ -30,7 +30,17 @@ vi.mock("../../api/prep.js", () => ({
   shelveCarried: vi.fn(),
 }));
 vi.mock("../../api/sessions.js", () => ({ fetchRsvps: vi.fn(), fetchSession: vi.fn() }));
-vi.mock("../../api/shelf.js", () => ({ fetchShelf: vi.fn(), updateShelfCard: vi.fn() }));
+vi.mock("../../api/shelf.js", () => ({ fetchShelf: vi.fn(), updateShelfCard: vi.fn(), addShelfCard: vi.fn() }));
+// The margin (4b) reads what is open and how many articles there are; the
+// sheet's own tests only need it to be quiet.
+vi.mock("../../api/planning.js", () => ({
+  fetchArcs: vi.fn(() => Promise.resolve([])),
+  fetchThreads: vi.fn(() => Promise.resolve([])),
+  triggerNamePrefetch: vi.fn(() => Promise.resolve({})),
+}));
+vi.mock("../../api/campaigns.js", () => ({
+  fetchLoreEntriesPage: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
+}));
 vi.mock("../../api/scenes.js", () => ({
   fetchScenes: vi.fn(),
   createScene: vi.fn(),
@@ -495,11 +505,19 @@ describe("the Shelf section (D43)", () => {
     prepApi.fetchPrepSheet.mockResolvedValue(sheet({ carried: [PIKE] }));
     renderAt();
     const shelf = (await screen.findByRole("heading", { name: "Shelf" })).closest("section");
-    expect(await within(shelf).findByText("2 cards")).toBeInTheDocument();
-    expect(within(shelf).getByText("Kettlebridge")).toBeInTheDocument();
-    expect(within(shelf).getByText("Nothing in it yet.")).toBeInTheDocument();
-    expect(within(shelf).getByText("No scene yet")).toBeInTheDocument();
-    expect(within(shelf).getByText("Carried from Session 11")).toBeInTheDocument();
+    // The shelf and the scenes are their own reads, after the sheet: waited for.
+    // All in one wait: under a loaded runner the groups can land a render
+    // after the count (a flake seen once in the full suite).
+    await waitFor(
+      () => {
+        expect(within(shelf).getByText("2 cards")).toBeInTheDocument();
+        expect(within(shelf).getByText("Kettlebridge")).toBeInTheDocument();
+        expect(within(shelf).getByText("Nothing in it yet.")).toBeInTheDocument();
+        expect(within(shelf).getByText("No scene yet")).toBeInTheDocument();
+        expect(within(shelf).getByText("Carried from Session 11")).toBeInTheDocument();
+      },
+      { timeout: 4000 },
+    );
     // P6: the row says what the card is, never whether it "shows at the start".
     expect(within(shelf).queryByText(/Shows at the start|Hidden until/)).not.toBeInTheDocument();
     // P2: no Foundry.

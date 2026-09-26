@@ -13,9 +13,66 @@
 import { useState } from "react";
 import { Button, Field, Menu, MenuGroup, MenuItem, Modal } from "../../ui/index.js";
 
-export function AddToShelf({ what, scenes, busy = false, link = false, label = "Add to shelf", onAdd, onNewScene }) {
+export function AddToShelf({
+  what,
+  scenes,
+  busy = false,
+  link = false,
+  inline = false,
+  label = "Add to shelf",
+  onAdd,
+  onNewScene,
+}) {
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
+
+  const newScene = naming && (
+    <NewSceneModal
+      action="Make it, and add"
+      onClose={() => setNaming(false)}
+      onMake={async (name) => {
+        const scene = await onNewScene(name);
+        setNaming(false);
+        await onAdd(scene.id);
+      }}
+    />
+  );
+
+  /* In the margin the choice opens in place, under the button: the margin
+     scrolls on its own, and a popover hung off it would be cut off at its
+     edge (the render check). The same choices, as a disclosure. */
+  if (inline) {
+    return (
+      <span className="shelfpick">
+        <Button
+          size="sm"
+          busy={busy}
+          aria-expanded={open}
+          aria-label={`${label}: ${what}`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {label}
+        </Button>
+        {open && (
+          <span className="shelfpick__list" role="group" aria-label="Add to the shelf, in">
+            <span className="drawer__sub">Add to the shelf, in</span>
+            <button type="button" className="linkish" onClick={() => { setOpen(false); onAdd(null); }}>
+              No scene
+            </button>
+            {(scenes ?? []).map((s) => (
+              <button key={s.id} type="button" className="linkish" onClick={() => { setOpen(false); onAdd(s.id); }}>
+                {s.name}
+              </button>
+            ))}
+            <button type="button" className="linkish" onClick={() => { setOpen(false); setNaming(true); }}>
+              New scene…
+            </button>
+          </span>
+        )}
+        {newScene}
+      </span>
+    );
+  }
 
   return (
     <>
@@ -60,17 +117,7 @@ export function AddToShelf({ what, scenes, busy = false, link = false, label = "
           </MenuItem>
         </MenuGroup>
       </Menu>
-      {naming && (
-        <NewSceneModal
-          action="Make it, and add"
-          onClose={() => setNaming(false)}
-          onMake={async (name) => {
-            const scene = await onNewScene(name);
-            setNaming(false);
-            await onAdd(scene.id);
-          }}
-        />
-      )}
+      {newScene}
     </>
   );
 }
