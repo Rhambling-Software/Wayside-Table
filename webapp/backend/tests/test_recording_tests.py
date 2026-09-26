@@ -86,7 +86,11 @@ async def _user(db: AsyncSession, name: str) -> User:
 
 
 async def _member(
-    db: AsyncSession, campaign: Campaign, user: User, discord_id: str, role=MemberRole.player
+    db: AsyncSession,
+    campaign: Campaign,
+    user: User,
+    discord_id: str,
+    role=MemberRole.player,
 ) -> None:
     if role is not None:
         db.add(CampaignMember(campaign_id=campaign.id, user_id=user.id, role=role))
@@ -142,7 +146,9 @@ def _wav(path: Path, seconds: float = 1.0, *, loud: bool = True) -> None:
         out.writeframes(bytes(frames))
 
 
-def _handed_over(audio_root: Path, test: RecordingTest, speakers: dict[str, str]) -> Path:
+def _handed_over(
+    audio_root: Path, test: RecordingTest, speakers: dict[str, str]
+) -> Path:
     folder = audio_root / "tests" / str(test.id)
     folder.mkdir(parents=True)
     for discord_id in speakers:
@@ -181,7 +187,7 @@ async def test_a_gm_starts_a_test_and_the_bot_is_asked_for_thirty_seconds(
     assert body["started_by_name"] == gm_user.effective_display_name
     assert "started_at" in body["stages"]["recording"]
 
-    url, = bot.post.await_args.args
+    (url,) = bot.post.await_args.args
     assert url == "http://bot:8080/record/test"
     sent = bot.post.await_args.kwargs["json"]
     assert sent == {
@@ -208,7 +214,9 @@ async def test_a_campaign_with_no_channel_sends_none(
     with patch(CACHED, AsyncMock(return_value=None)), patch(
         "httpx.AsyncClient", return_value=bot
     ):
-        resp = await gm_client.post(f"/api/campaigns/{campaign.id}/recording-tests", json={})
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/recording-tests", json={}
+        )
 
     assert resp.status_code == 202
     assert "channel_id" not in bot.post.await_args.kwargs["json"]
@@ -220,9 +228,13 @@ async def test_a_campaign_with_no_channel_sends_none(
 async def test_no_discord_server_is_a_400(
     gm_client: AsyncClient, db: AsyncSession, campaign: Campaign
 ):
-    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/recording-tests", json={})
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/recording-tests", json={}
+    )
     assert resp.status_code == 400
-    assert resp.json() == {"detail": "This campaign isn't connected to a Discord server."}
+    assert resp.json() == {
+        "detail": "This campaign isn't connected to a Discord server."
+    }
 
 
 async def test_a_bot_that_is_not_set_up_names_the_administrator(
@@ -234,7 +246,9 @@ async def test_a_bot_that_is_not_set_up_names_the_administrator(
     db.add(AppSetting(key="site_about", value={"operator_name": "Sam Reyes"}))
     await db.flush()
 
-    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/recording-tests", json={})
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/recording-tests", json={}
+    )
 
     assert resp.status_code == 503
     assert resp.json()["detail"] == (
@@ -260,7 +274,12 @@ async def test_a_bot_that_is_not_set_up_names_the_administrator(
     ids=["too-old", "nobody-in-voice"],
 )
 async def test_a_refusal_is_said_in_words_and_leaves_nothing_behind(
-    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, status_code, body, detail
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    status_code,
+    body,
+    detail,
 ):
     await _bot_ready(db, campaign)
     bot = _bot_answers(status_code, body)
@@ -268,7 +287,9 @@ async def test_a_refusal_is_said_in_words_and_leaves_nothing_behind(
     with patch(CACHED, AsyncMock(return_value=None)), patch(
         "httpx.AsyncClient", return_value=bot
     ):
-        resp = await gm_client.post(f"/api/campaigns/{campaign.id}/recording-tests", json={})
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/recording-tests", json={}
+        )
 
     assert resp.status_code == 409
     assert resp.json() == {"detail": detail}
@@ -285,7 +306,9 @@ async def test_an_unreachable_bot_is_a_503_and_leaves_nothing_behind(
     with patch(CACHED, AsyncMock(return_value=None)), patch(
         "httpx.AsyncClient", return_value=bot
     ):
-        resp = await gm_client.post(f"/api/campaigns/{campaign.id}/recording-tests", json={})
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/recording-tests", json={}
+        )
 
     assert resp.status_code == 503
     assert resp.json()["detail"].startswith("Couldn't reach the bot.")
@@ -315,11 +338,17 @@ async def test_a_session_already_recording_in_the_server_is_named(
     await db.flush()
     bot = _bot_answers(200, {})
 
-    busy = {"active": True, "session_id": str(session.id), "session_title": "The Salt Stair"}
+    busy = {
+        "active": True,
+        "session_id": str(session.id),
+        "session_title": "The Salt Stair",
+    }
     with patch(CACHED, AsyncMock(return_value=busy)), patch(
         "httpx.AsyncClient", return_value=bot
     ):
-        resp = await gm_client.post(f"/api/campaigns/{campaign.id}/recording-tests", json={})
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/recording-tests", json={}
+        )
 
     assert resp.status_code == 409
     assert resp.json() == {"detail": "Already recording Hollow & Ash in this server."}
@@ -341,7 +370,9 @@ async def test_a_test_already_running_in_the_server_is_named(
     with patch(CACHED, AsyncMock(return_value=busy)), patch(
         "httpx.AsyncClient", return_value=bot
     ):
-        resp = await gm_client.post(f"/api/campaigns/{campaign.id}/recording-tests", json={})
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/recording-tests", json={}
+        )
 
     assert resp.status_code == 409
     assert resp.json() == {
@@ -360,7 +391,9 @@ async def test_redis_down_still_refuses_a_second_test_of_this_campaign(
     with patch(CACHED, AsyncMock(side_effect=ConnectionError("redis"))), patch(
         "httpx.AsyncClient", return_value=bot
     ):
-        resp = await gm_client.post(f"/api/campaigns/{campaign.id}/recording-tests", json={})
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/recording-tests", json={}
+        )
 
     assert resp.status_code == 409
     assert "already testing the bot for this campaign" in resp.json()["detail"]
@@ -382,7 +415,7 @@ async def test_a_player_cannot_start_one(
 async def test_while_it_records_the_page_hears_who_the_bot_hears(
     gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
 ):
-    """"Hears Dana, Priya · Marcus is in the channel but silent · someone not
+    """ "Hears Dana, Priya · Marcus is in the channel but silent · someone not
     linked to Quest Board": members by their Quest Board names, the rest
     counted and never named."""
     await _bot_ready(db, campaign)
@@ -405,7 +438,9 @@ async def test_while_it_records_the_page_hears_who_the_bot_hears(
     }
 
     with patch(CACHED, AsyncMock(return_value=live)):
-        resp = await gm_client.get(f"/api/campaigns/{campaign.id}/recording-tests/{test.id}")
+        resp = await gm_client.get(
+            f"/api/campaigns/{campaign.id}/recording-tests/{test.id}"
+        )
 
     assert resp.status_code == 200
     body = resp.json()
@@ -426,11 +461,16 @@ async def test_once_the_bot_stops_saying_so_it_reads_as_handing_over(
 ):
     await _bot_ready(db, campaign)
     test = await _test(
-        db, campaign, gm_user, created_at=datetime.now(timezone.utc) - timedelta(seconds=40)
+        db,
+        campaign,
+        gm_user,
+        created_at=datetime.now(timezone.utc) - timedelta(seconds=40),
     )
 
     with patch(CACHED, AsyncMock(return_value={"active": False})):
-        resp = await gm_client.get(f"/api/campaigns/{campaign.id}/recording-tests/{test.id}")
+        resp = await gm_client.get(
+            f"/api/campaigns/{campaign.id}/recording-tests/{test.id}"
+        )
 
     assert resp.json()["status"] == "handing_over"
     assert resp.json()["live"] is None
@@ -441,11 +481,16 @@ async def test_redis_down_is_not_mistaken_for_the_handoff(
 ):
     await _bot_ready(db, campaign)
     test = await _test(
-        db, campaign, gm_user, created_at=datetime.now(timezone.utc) - timedelta(seconds=40)
+        db,
+        campaign,
+        gm_user,
+        created_at=datetime.now(timezone.utc) - timedelta(seconds=40),
     )
 
     with patch(CACHED, AsyncMock(side_effect=ConnectionError("redis"))):
-        resp = await gm_client.get(f"/api/campaigns/{campaign.id}/recording-tests/{test.id}")
+        resp = await gm_client.get(
+            f"/api/campaigns/{campaign.id}/recording-tests/{test.id}"
+        )
 
     assert resp.json()["status"] == "recording"
 
@@ -467,7 +512,10 @@ async def test_stop_early_asks_the_bot_to_stop_only_this_test(
     assert resp.status_code == 200
     assert resp.json()["status"] == "handing_over"
     assert bot.post.await_args.args == ("http://bot:8080/record/stop",)
-    assert bot.post.await_args.kwargs["json"] == {"guild_id": GUILD, "test_id": str(test.id)}
+    assert bot.post.await_args.kwargs["json"] == {
+        "guild_id": GUILD,
+        "test_id": str(test.id),
+    }
     assert test.stages["recording"]["stopped_early"] is True
 
 
@@ -494,7 +542,9 @@ async def test_delete_takes_the_row_and_any_audio(
     test = await _test(db, campaign, gm_user, status="transcribing")
     folder = _handed_over(audio_root, test, {"d-dana": "Dana"})
 
-    resp = await gm_client.delete(f"/api/campaigns/{campaign.id}/recording-tests/{test.id}")
+    resp = await gm_client.delete(
+        f"/api/campaigns/{campaign.id}/recording-tests/{test.id}"
+    )
 
     assert resp.status_code == 204
     assert not folder.exists()
@@ -509,7 +559,9 @@ async def test_another_campaigns_test_is_a_404(
     await db.flush()
     theirs = await _test(db, other, gm_user)
 
-    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/recording-tests/{theirs.id}")
+    resp = await gm_client.get(
+        f"/api/campaigns/{campaign.id}/recording-tests/{theirs.id}"
+    )
     assert resp.status_code == 404
 
 
@@ -522,7 +574,9 @@ def _handoff_body(folder: Path, **extra) -> dict:
         "guild_id": GUILD,
         "duration_seconds": 30,
         "heard": {
-            "speakers": [{"discord_user_id": "d-dana", "name": "Dana", "seconds": 11.5}],
+            "speakers": [
+                {"discord_user_id": "d-dana", "name": "Dana", "seconds": 11.5}
+            ],
             "silent": [],
         },
         **extra,
@@ -642,7 +696,10 @@ async def test_nobody_heard_fails_at_recording_and_deletes_the_audio(
             f"/api/bot/recording-tests/{test.id}/audio",
             json=_handoff_body(
                 folder,
-                heard={"speakers": [], "silent": [{"discord_user_id": "d-x", "name": "x"}]},
+                heard={
+                    "speakers": [],
+                    "silent": [{"discord_user_id": "d-x", "name": "x"}],
+                },
             ),
         )
 
@@ -688,7 +745,11 @@ def _configs(whisper=True, llm=True):
         endpoint_url="http://whisper:9000", api_key="", provider="", model=""
     )
     llm_cfg = SimpleNamespace(
-        endpoint_url="http://llm:8080", api_key="", model="m", provider="", context_tokens=8192
+        endpoint_url="http://llm:8080",
+        api_key="",
+        model="m",
+        provider="",
+        context_tokens=8192,
     )
     return (
         patch(
@@ -699,7 +760,10 @@ def _configs(whisper=True, llm=True):
             "app.services.settings_service.get_llm_config",
             AsyncMock(return_value=llm_cfg if llm else None),
         ),
-        patch("app.tasks.reminder_tasks.resolve_asr_vocabulary", AsyncMock(return_value=())),
+        patch(
+            "app.tasks.reminder_tasks.resolve_asr_vocabulary",
+            AsyncMock(return_value=()),
+        ),
         patch(
             "app.tasks.reminder_tasks.resolve_person_names",
             AsyncMock(return_value=frozenset()),
@@ -710,8 +774,13 @@ def _configs(whisper=True, llm=True):
 def _segments(*lines):
     return (
         [
-            {"start": float(i * 3), "end": float(i * 3 + 2), "text": text, "speaker": who,
-             "track_owner_id": owner}
+            {
+                "start": float(i * 3),
+                "end": float(i * 3 + 2),
+                "text": text,
+                "speaker": who,
+                "track_owner_id": owner,
+            }
             for i, (owner, who, text) in enumerate(lines)
         ],
         None,
@@ -726,7 +795,9 @@ async def _run(db, test, *, transcribe, summary="Dana checked the bot could hear
         AsyncMock(**transcribe),
     ) as asr, patch(
         "app.services.llm_service.generate_structured_text",
-        AsyncMock(**summary) if isinstance(summary, dict) else AsyncMock(return_value=summary),
+        AsyncMock(**summary)
+        if isinstance(summary, dict)
+        else AsyncMock(return_value=summary),
     ) as llm, patch(
         "app.services.notification_service.notify", AsyncMock()
     ) as notify, patch(
@@ -747,7 +818,9 @@ async def test_a_run_transcribes_deletes_the_audio_summarises_and_tells_nobody(
         db,
         test,
         transcribe={
-            "return_value": _segments(("d-dana", "GM", "Testing, one, two, can you hear me?"))
+            "return_value": _segments(
+                ("d-dana", "GM", "Testing, one, two, can you hear me?")
+            )
         },
     )
 
@@ -849,7 +922,8 @@ async def test_a_campaigns_own_model_is_the_gms_to_fix(
     db: AsyncSession, campaign: Campaign
 ):
     with patch(
-        "app.services.settings_service._campaign_override", AsyncMock(return_value=object())
+        "app.services.settings_service._campaign_override",
+        AsyncMock(return_value=object()),
     ):
         said = await recording_test_service.did_not_answer(db, campaign.id, "asr")
     assert said.startswith("This campaign's own transcription model")
@@ -871,21 +945,25 @@ async def test_a_test_closed_while_it_ran_just_loses_its_audio(
 
 
 async def test_the_celery_task_runs_on_a_task_session(
-    db: AsyncSession, campaign: Campaign, gm_user: User, audio_root: Path, same_task_session
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    audio_root: Path,
+    same_task_session,
 ):
     from app.tasks.reminder_tasks import process_recording_test
 
     test = await _test(db, campaign, gm_user, status="transcribing")
     _handed_over(audio_root, test, {"d-dana": "Dana"})
 
-    with patch(
-        "app.services.recording_test_service.run", AsyncMock()
-    ) as run:
+    with patch("app.services.recording_test_service.run", AsyncMock()) as run:
         await recording_test_service.run_in_task(str(test.id))
 
     run.assert_awaited_once()
     assert run.await_args.args[1] == test.id
-    assert process_recording_test.name == "app.tasks.reminder_tasks.process_recording_test"
+    assert (
+        process_recording_test.name == "app.tasks.reminder_tasks.process_recording_test"
+    )
 
 
 # ── The sweep ────────────────────────────────────────────────────────────────
@@ -898,14 +976,25 @@ async def test_the_sweep_settles_lost_tests_and_forgets_unkept_results(
     lost = await _test(db, campaign, gm_user, created_at=now - timedelta(minutes=10))
     fresh = await _test(db, campaign, gm_user, created_at=now - timedelta(seconds=20))
     stalled = await _test(
-        db, campaign, gm_user, status="transcribing", created_at=now - timedelta(hours=2)
+        db,
+        campaign,
+        gm_user,
+        status="transcribing",
+        created_at=now - timedelta(hours=2),
     )
-    recording_test_service.stamp(stalled, "transcribing", started=now - timedelta(hours=2))
+    recording_test_service.stamp(
+        stalled, "transcribing", started=now - timedelta(hours=2)
+    )
     old_unkept = await _test(
         db, campaign, gm_user, status="done", created_at=now - timedelta(days=2)
     )
     old_kept = await _test(
-        db, campaign, gm_user, status="done", keep=True, created_at=now - timedelta(days=2)
+        db,
+        campaign,
+        gm_user,
+        status="done",
+        keep=True,
+        created_at=now - timedelta(days=2),
     )
     lost_folder = _handed_over(audio_root, lost, {"d-dana": "Dana"})
     orphan = audio_root / "tests" / str(uuid.uuid4())
@@ -963,7 +1052,12 @@ def test_a_tests_status_is_never_this_session_and_counts_nobody_here():
 async def test_describe_other_never_looks_a_test_up_as_a_session(db: AsyncSession):
     from app.services import recording_presence
 
-    payload = {"active": True, "test_id": "t", "started_by": "Dana", "campaign_name": "A"}
+    payload = {
+        "active": True,
+        "test_id": "t",
+        "started_by": "Dana",
+        "campaign_name": "A",
+    }
     other = await recording_presence.describe_other(db, payload)
     assert other["test"]["started_by"] == "Dana"
     assert other["title"] is None and other["number"] is None
@@ -984,3 +1078,42 @@ async def test_a_test_never_makes_the_live_bar_say_recording(
 
     assert resp.status_code == 200
     assert resp.json()["recording"]["state"] == "none"
+
+
+async def test_the_session_page_says_who_is_testing_rather_than_going_live(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """SE-033's panel, for a test: "Dana is testing the bot for …" (D124), and
+    no "here" count, because a test is not this session."""
+    from app.models.session import SchedulingMode, Session, SessionStatus
+
+    await _bot_ready(db, campaign)
+    session = Session(
+        campaign_id=campaign.id,
+        title="The Salt Stair",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        created_by=gm_user.id,
+    )
+    db.add(session)
+    await db.flush()
+    payload = {
+        "active": True,
+        "test_id": str(uuid.uuid4()),
+        "started_by": "Dana Whitlock",
+        "campaign_name": "The Amberwake Accord",
+        "elapsed_seconds": 9,
+        "speakers": [],
+        "uncaptured_members": [],
+    }
+
+    with patch(CACHED, AsyncMock(return_value=payload)):
+        resp = await gm_client.get(f"/api/sessions/{session.id}/record/live")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["other"]["test"] == {
+        "started_by": "Dana Whitlock",
+        "campaign_name": "The Amberwake Accord",
+    }
+    assert "here" not in body

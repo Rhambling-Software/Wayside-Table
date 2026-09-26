@@ -90,7 +90,9 @@ async def _in_scratch(engine, steps, check) -> None:
             await conn.execute(text("CREATE TABLE users (id UUID PRIMARY KEY)"))
             await conn.execute(text("CREATE TABLE campaigns (id UUID PRIMARY KEY)"))
             await conn.execute(text("INSERT INTO users VALUES (:u)"), {"u": USER})
-            await conn.execute(text("INSERT INTO campaigns VALUES (:c)"), {"c": CAMPAIGN})
+            await conn.execute(
+                text("INSERT INTO campaigns VALUES (:c)"), {"c": CAMPAIGN}
+            )
             for step in steps:
 
                 def apply(sync_conn, step=step):
