@@ -23,7 +23,7 @@ router = APIRouter()
 async def get_calendar_feed(
     request: Request,
     token: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Return the iCal feed for the user identified by their feed token.
 

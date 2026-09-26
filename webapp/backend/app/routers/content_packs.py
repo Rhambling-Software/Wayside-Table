@@ -527,7 +527,7 @@ async def list_content_packs(
     scope: str = Query(default="instance", pattern="^(instance|campaign)$"),
     campaign_id: uuid.UUID | None = Query(default=None),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ContentPackResponse]:
     """List packs. Read-only; importing and removing live on the scoped routes."""
     stmt = select(ContentPack).where(ContentPack.scope == scope)
@@ -559,7 +559,7 @@ async def search_reference(
     campaign_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=search_service.DEFAULT_LIMIT, ge=1, le=100),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ReferenceSearchResult]:
     """Search the reference content visible to this caller for this system."""
     if campaign_id is not None:
@@ -587,7 +587,7 @@ async def get_reference_entry(
     entry_id: uuid.UUID,
     campaign_id: uuid.UUID | None = Query(default=None),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ReferenceEntryResponse:
     """One full record, if the caller may see it.
 
@@ -630,7 +630,7 @@ async def import_starter(
     starter_key: str,
     request: Request,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ImportResponse | JSONResponse:
     """Fetch and import a starter pack. The affirmation is still required."""
     starter = next((s for s in STARTERS if s["key"] == starter_key), None)
@@ -661,7 +661,7 @@ async def import_starter(
 async def import_instance_pack(
     request: Request,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ImportResponse | JSONResponse:
     """Import an instance-scope pack: visible to every campaign of its system."""
     payload = await _read_import_request(request)
@@ -683,7 +683,7 @@ async def import_instance_pack(
 async def get_pack_admin(
     pack_id: uuid.UUID,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentPackResponse:
     """One pack of any scope, including its ``status`` while it is importing."""
     return await _pack_response(db, await _get_pack_or_404(db, pack_id))
@@ -697,7 +697,7 @@ async def get_pack_admin(
 async def remove_pack_admin(
     pack_id: uuid.UUID,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Remove a pack of any scope, and every record in it."""
     await _remove(db, await _get_pack_or_404(db, pack_id), user=current_user)
@@ -713,7 +713,7 @@ async def disable_pack_admin(
     pack_id: uuid.UUID,
     body: DisableRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentPackResponse:
     """Take a pack out of every search result without deleting it."""
     pack = await _disable(
@@ -733,7 +733,7 @@ async def disable_pack_admin(
 async def enable_pack_admin(
     pack_id: uuid.UUID,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentPackResponse:
     """Put a disabled pack back into search results."""
     pack = await _enable(db, await _get_pack_or_404(db, pack_id), user=current_user)
@@ -744,7 +744,7 @@ async def enable_pack_admin(
 async def export_pack_admin(
     pack_id: uuid.UUID,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Export a pack as a native ``.qbpack``. Non-redistributable records are
     withheld and listed in the manifest."""
@@ -776,7 +776,7 @@ async def import_campaign_pack(
     campaign_id: uuid.UUID,
     request: Request,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ImportResponse | JSONResponse:
     """Import a pack visible only in this campaign. GM-only by default."""
     payload = await _read_import_request(request)
@@ -799,7 +799,7 @@ async def get_campaign_pack(
     campaign_id: uuid.UUID,
     pack_id: uuid.UUID,
     _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentPackResponse:
     """One of this campaign's packs, including ``status`` while it imports."""
     pack = await _campaign_pack_or_404(db, campaign_id, pack_id)
@@ -815,7 +815,7 @@ async def remove_campaign_pack(
     campaign_id: uuid.UUID,
     pack_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Remove one of this campaign's packs, and every record in it."""
     pack = await _campaign_pack_or_404(db, campaign_id, pack_id)
@@ -831,7 +831,7 @@ async def export_campaign_pack(
     campaign_id: uuid.UUID,
     pack_id: uuid.UUID,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Export one of this campaign's packs as a native ``.qbpack``."""
     pack = await _campaign_pack_or_404(db, campaign_id, pack_id)

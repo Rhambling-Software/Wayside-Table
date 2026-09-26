@@ -92,7 +92,7 @@ async def list_my_notifications(
         description="Return rows older than this, for the next page.",
     ),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationPage:
     """A page of the reader's notifications, newest first.
 
@@ -124,7 +124,7 @@ async def list_my_notifications(
 @router.get("/me/notifications/unread", response_model=UnreadCount)
 async def my_unread_count(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UnreadCount:
     """Just the badge number. Polled, so it stays one indexed count."""
     return UnreadCount(unread=await db.scalar(_unread_query(current_user)) or 0)
@@ -133,7 +133,7 @@ async def my_unread_count(
 @router.post("/me/notifications/read-all", response_model=MarkedResponse)
 async def mark_all_read(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MarkedResponse:
     """Mark every unread row read, including ones the badge does not count.
 
@@ -157,7 +157,7 @@ async def mark_all_read(
 async def mark_read(
     notification_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Mark one row read. Idempotent; 404 for somebody else's row."""
     notification = await db.get(Notification, notification_id)
@@ -189,7 +189,7 @@ async def _settings_payload(db: AsyncSession, user: User) -> NotificationSetting
 @router.get("/me/notification-settings", response_model=NotificationSettings)
 async def get_my_notification_settings(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettings:
     """The whole page: the categories, what this instance can send, the grid
     with every default resolved, and the campaigns this person has muted."""
@@ -200,7 +200,7 @@ async def get_my_notification_settings(
 async def update_my_notification_settings(
     data: NotificationSettingsUpdate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettings:
     """Change part of the grid. Only the cells present in the body are touched.
 
@@ -262,7 +262,7 @@ async def mute_campaign(
     campaign_id: uuid.UUID,
     _member: User = Depends(require_campaign_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Go quiet on one campaign. Members only, and idempotent."""
     await notification_settings_service.mute_campaign(db, current_user.id, campaign_id)
@@ -274,7 +274,7 @@ async def mute_campaign(
 async def unmute_campaign(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Un-mute. Deliberately **not** membership-gated: somebody who has left a
     campaign should still be able to tidy up a setting they left behind."""

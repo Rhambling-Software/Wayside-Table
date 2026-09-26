@@ -79,10 +79,10 @@
 - **In Design A:** not drawn; entirely new, proposed by #439.
 - **States to mock:** every step is speculative — confirm admin account; backups (destination, schedule, retention, off-host, verify-restore); `SECRET_KEY` custody notice; retention posture with consequences; AI endpoints with a live connectivity test; Discord setup (token, guild, channel, bot API key); completion summary listing anything skipped.
 - **Opens:** nothing confirmed — this is itself a multi-step wizard.
-- **Watch for:** whether an incomplete setup leaves a dismissible or blocking banner afterward (SH-8's IS-258) is still an open question tied to this flow.
-- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** seven steps, each skippable, with every skip remembered and listed in Admin afterwards rather than nagging (`IS-258`, still open). Taking a backup is not enough: the step reads it back. The connection tests are Instance health's (ADMIN-14), not a second set (#439).
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** seven steps, each skippable, with every skip remembered and listed in Admin afterwards rather than nagging (`IS-258`, drawn on ADMIN-1, D142). Taking a backup is not enough: the step reads it back. The connection tests are Instance health's (ADMIN-14), not a second set (#439).
 - **Decided (D68, 2026-09-21):** the first administrator becomes the server's owner, who cannot be removed or deleted while they own it and hands the server on deliberately (`IS-397`, drawn on ADMIN-1).
 - **Decided (D70, 2026-09-21):** an unfinished setup **reminds, and never blocks** — the skipped steps wait as a list in Admin (`IS-258`).
+- **Decided (D142, 2026-09-26):** what was skipped is not a banner here at all — it is a quiet box at the top of Admin's index (ADMIN-1), one line per skipped step, linking to its section.
 
 ### PUB-9
 - **Who:** anyone opening a Discord-link URL — typically not mid-session in the SPA, often from a stale bot DM.
@@ -202,7 +202,7 @@
 - **Devices:** not distinguished in the rows; sits atop the campaign page on both.
 - **Reached from:** shown automatically at the top of campaign pages whenever the underlying condition applies — not navigated to.
 - **In Design A:** not confirmed among the drawn screens; still implied campaign-page chrome pending a mockup.
-- **States to mock:** no GM ("Make GM" fix); ownership offer received (busy state disables both buttons) and pending (for the current owner, "Cancel offer"); Discord notifications failing (visible to all, fix button GM-only); archived campaign (viewer without restore rights told who can restore; owner/admin gets "Restore Campaign", busy "Restoring…"); planned: lapsed-campaign (active/lapsed) and a persistent setup-incomplete banner (dismissible-vs-blocking still open, see PUB-8).
+- **States to mock:** no GM ("Make GM" fix); ownership offer received (busy state disables both buttons) and pending (for the current owner, "Cancel offer"); Discord notifications failing (visible to all, fix button GM-only); archived campaign (viewer without restore rights told who can restore; owner/admin gets "Restore Campaign", busy "Restoring…"); planned: lapsed-campaign (active/lapsed).
 - **Opens:** no dialogs — each is a direct inline action (Make GM, Accept/Decline, Cancel offer, Fix the channel ID, Restore Campaign).
 - **Watch for:** up to five of these can independently apply to the same campaign at once; the rows don't say how multiple banners stack or prioritise.
 - **Decided (lane 2, 2026-09-16):** they stack **worst-first, one at a time**, with the rest folded into a line that names them rather than counts them ("Also: nobody is GM; Discord is not receiving notices"). Ranked by what it costs to miss: campaign read-only (archived, lapsed) → a decision addressed to you (an ownership offer) → something silently broken (no GM, then Discord) → something merely pending (an offer you made).
@@ -299,6 +299,7 @@
 - **Watch for:** deleting a user who owns a campaign is blocked outright — the modal just tells the admin to run `PUT /api/admin/campaigns/{id}/owner` by hand; there's no button for it here (see ledger-AD notes).
 - **Decided (D56, 2026-09-18):** this surface gains the instance setting for **who a GM’s name search can find** — anyone on this server, or only people they have played with. `IS-382`.
 - **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** Admin is a place in Home's Contents that opens into its sections (D21's shape), with an index saying how each stands; the ten tabs go. A non-administrator who opens it is told so (`IS-377`) rather than sent away. Making someone an administrator asks and says what they will be able to do; taking it away is undone (D12). Deleting an account that owns a campaign sends the administrator to hand each campaign on, from Campaigns, instead of to the API.
+- **Decided (D142, 2026-09-26):** the index gains a quiet box, above the section list, naming each setup step that was skipped, with a link to its section ("Set up backups"); the section's own line also reads "Skipped in setup." It isn't a warning colour, doesn't nag, and disappears once each step is done there (D70). `IS-258`, re-homed here from SH-8/PUB-8, where it was drawn as a persistent campaign-page or first-run banner.
 - **Reviewed (2026-09-20):** the table's padding was too tight — cells had no left padding, rows too little height, and the narrow stills wrapped the expander away from the name; fixed.
 - **Decided (D68, 2026-09-21):** one account **owns the server**: the first administrator from setup. Nobody can remove it as an administrator or delete it while it owns the server, itself included, and only it can hand the server on, to another administrator, by an offer they accept (`IS-397`). Why: a server can never be left with no administrator, and rightsholder notices, the contact address and, on the hosted service, billing need one accountable account.
 

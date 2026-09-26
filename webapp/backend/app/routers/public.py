@@ -63,7 +63,7 @@ class PublicAnalyticsResponse(BaseModel):
 async def get_public_analytics(
     request: Request,
     share_token: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PublicAnalyticsResponse:
     """Return analytics for a campaign identified by its public share token.
 
@@ -205,7 +205,7 @@ async def _get_site_numbers(db: AsyncSession) -> _SiteNumbers:
 @limiter.limit("30/minute")
 async def get_public_site(
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PublicSiteResponse:
     """The front door: who runs this server, and a few of its own numbers.
 
@@ -281,7 +281,7 @@ class PublicPoliciesResponse(BaseModel):
 @limiter.limit("30/minute")
 async def get_public_policies(
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PublicPoliciesResponse:
     """Privacy and licences: the administrator's own words, plus what this
     server actually does.

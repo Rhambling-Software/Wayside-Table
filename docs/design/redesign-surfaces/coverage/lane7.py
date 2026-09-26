@@ -1,4 +1,4 @@
-"""Lane 7: every placement on the instance's Admin surfaces (ADMIN-1 to ADMIN-14), classified.
+"""Lane 7: every placement on the instance's Admin surfaces (ADMIN-1 to ADMIN-15), classified.
 
 ADMIN-12 (Plans & entitlements) has no rows yet; it is drawn as a placeholder and checked for staying empty.
 """
@@ -37,6 +37,7 @@ A = {
     'AD-016': (D, 'Cancel'), 'AD-017': (D, 'Deleting…'),
     'IS-397': (D, 'Owner on Dana’s row; The owner’s row, as Tomás sees it; Handing the server on (proposed)'),
     'IS-382': (D, 'Who a GM can find by name (D56)'),
+    'IS-258': (D, 'A quiet box at the top of the index, listing each skipped setup step with a link to its section (D70, D108, D142)'),
   },
   'ADMIN-2': {
     'API-014': (D, 'owner, GMs, members · sessions, Discord, keeps its own, started, archived or binned'),
