@@ -3,6 +3,8 @@
 * ``GET /sessions/{id}/notes`` — every note the reader may read.
 * ``PUT /sessions/{id}/notes/{audience}`` — replace one, with the ``updated_at``
   the page loaded; a 409 carries the note as someone else left it.
+* ``POST /sessions/{id}/notes/quick`` — Table mode's quick note: one line,
+  stamped by the server with the recording's time (IS-381, D112).
 * ``GET /sessions/{id}/notes/{audience}/versions`` and
   ``POST …/versions/{version_id}/put-back`` — the history of the table's note
   and the GMs' note, which #808's summaries share.
@@ -24,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, get_session_for_member
 from app.database import get_db
+from app.models.campaign import Campaign
 from app.models.session import Session
 from app.models.session_note import SHARED_AUDIENCES, SessionNote
 from app.models.user import User
@@ -36,6 +39,8 @@ from app.schemas.session_note import (
     NotePutBackResponse,
     NoteVersionItem,
     PlayerNoteOut,
+    QuickNoteIn,
+    QuickNoteOut,
     SessionNotesResponse,
 )
 from app.services import session_note_service, text_versions
@@ -170,6 +175,55 @@ async def put_note(
     except session_note_service.NoteConflict as exc:
         return await conflict(db, exc.current, current_user)
     return await note_out(db, note)
+
+
+@router.post(
+    "/sessions/{session_id}/notes/quick",
+    response_model=QuickNoteOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_quick_note(
+    session_id: uuid.UUID,
+    body: QuickNoteIn,
+    session: Session = Depends(get_session_for_member),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> QuickNoteOut:
+    """Table mode's quick note (IS-381): one line, added to the end of a note.
+
+    A GM's goes into the GMs' note (D112: D54 as amended by D97, the same place
+    the bot's ``/note`` sends a GM's line); a player's into their own.
+
+    **The server stamps it.** While the bot is recording this session, the line
+    is prefixed ``[h:mm:ss] `` with the time into the recording, read from the
+    bot's status; otherwise it has no stamp. Needs no concurrency token:
+    nothing already written is replaced.
+
+    * ``422`` — the line is blank.
+    """
+    line = " ".join(body.text.split())
+    if not line:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Write something to note first.",
+        )
+    gm = await session_note_service.is_gm(db, session.campaign_id, current_user.id)
+    audience = session_note_service.quick_note_audience(gm=gm)
+    campaign = await db.get(Campaign, session.campaign_id)
+    seconds = await session_note_service.recording_stamp(
+        session, campaign.guild_id if campaign else None
+    )
+    if seconds is not None:
+        line = f"[{session_note_service.format_stamp(seconds)}] {line}"
+    note = await session_note_service.append_quick(
+        db, session, audience, line, actor_id=current_user.id
+    )
+    return QuickNoteOut(
+        line=line,
+        stamped_at_seconds=seconds,
+        audience=NoteAudience(audience),
+        note=await note_out(db, note),
+    )
 
 
 async def _versions(db: AsyncSession, versions) -> list[NoteVersionItem]:

@@ -2790,10 +2790,10 @@ async def get_campaign_live(
             number=session.number,
             title=session.title,
             status=session.status.value,
-            # A session becomes in_progress when its confirmed time passes
-            # (``poll_session_lifecycle``), so the confirmed time *is* when it
-            # started.
-            started_at=session.confirmed_time,
+            # When it began (D116): stamped by the recording's start or by the
+            # poller at the confirmed time. The confirmed time is the fallback
+            # for a row the stamp never reached, which is what it was before.
+            started_at=session.started_at or session.confirmed_time,
         )
         if session is not None
         else None

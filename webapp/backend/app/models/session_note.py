@@ -132,14 +132,17 @@ SOURCE_EDIT = "edit"
 SOURCE_LEGACY = "legacy"
 SOURCE_MIGRATED = "migrated"
 SOURCE_MOVED = "moved"
+SOURCE_QUICK_NOTE = "quick_note"
 
 #: The CHECK's list. The migration spells the same values; a test compares them.
+#: ``quick_note`` arrived with ``d4e6f8a0b2c3`` (lane 5, #731).
 NOTE_VERSION_SOURCES = (
     SOURCE_EDIT,
     SOURCE_PUT_BACK,
     SOURCE_LEGACY,
     SOURCE_MIGRATED,
     SOURCE_MOVED,
+    SOURCE_QUICK_NOTE,
 )
 
 
@@ -149,7 +152,9 @@ class SessionNoteVersion(TextVersionMixin, Base):
     ``edit`` is a save; ``put_back`` a version shown again; ``moved`` the notes
     of a cancelled session moved into this one (SESS-5); ``legacy`` a text from
     before versions were kept (the old ``sessions.session_notes``, or an
-    import); ``migrated`` the text the D97 upgrade assembled.
+    import); ``migrated`` the text the D97 upgrade assembled; ``quick_note``
+    lines added from Table mode's quick note (IS-381), where a run of them by
+    one person shares one version rather than writing one per line.
     """
 
     __tablename__ = "session_note_versions"

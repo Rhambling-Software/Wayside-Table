@@ -153,6 +153,17 @@ class Session(Base):
     end_time: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # When the session began to be played (D116, lane 5, #731). Stamped once,
+    # by whichever comes first: the GM starting the recording on a confirmed
+    # session (``now``, and the session goes ``in_progress`` with it), or the
+    # lifecycle poller flipping it at its confirmed time (the confirmed time,
+    # which is when it was due, not the minute the poller happened to run).
+    # Cleared only when the session goes back to a vote. NULL for a session
+    # never played, and for sessions played before the column existed that
+    # were not in progress when it arrived.
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # The table note's text (D97), read-only. Every reader that knew the old
     # column — the session response, the bot's recap, the export — gets the
     # note anyone at the table can edit, without a query of its own. The column

@@ -892,7 +892,8 @@ nothing else does:
 > `narrative_style`, `transcription_language`, `players_can_add_loot`,
 > `highlights_max_quotes`, `highlights_in_discord`, `attendance_autofill`,
 > `audio_retention_mode`, `audio_retention_days`,
-> `transcript_retention_mode`, `transcript_retention_months`
+> `transcript_retention_mode`, `transcript_retention_months`,
+> `recording_start_window_minutes`
 
 Not copied, deliberately: the name, description and game system (the form asks
 for those); every piece of content — sessions, wiki, arcs, threads, NPCs, loot,
@@ -981,8 +982,19 @@ Updates campaign fields. Requires GM role. Only supplied fields are changed (par
 
 **Request body:** Same settings as `POST /api/campaigns`, all optional, plus:
 ```json
-{ "quorum_min_players": "integer >= 1 | null" }
+{
+  "quorum_min_players": "integer >= 1 | null",
+  "recording_start_window_minutes": "integer 0–1440"
+}
 ```
+
+`recording_start_window_minutes` (D123, #731) is how many minutes before a
+session's confirmed start a recording may begin — see
+[`POST /api/sessions/{session_id}/record/start`](#post-apisessionssession_idrecordstart).
+Default `30`; `0` means not before the start; at most a day. Outside 0–1440, or
+`null`, is a `422`. It comes back on `CampaignResponse` as
+`recording_start_window_minutes` (always an integer), and copies with
+`{"from_campaign_id": …}`.
 
 `template` and `one_shot` are creation-time choices and are not accepted here —
 a campaign is started from something once. `default_scheduling_mode` is not
@@ -1287,7 +1299,7 @@ Redis and **never** by calling the bot.
 {
   "session": {
     "id": "uuid",
-    "number": null,
+    "number": 14,
     "title": "string | null",
     "status": "in_progress",
     "started_at": "datetime | null"
@@ -1301,11 +1313,12 @@ Redis and **never** by calling the bot.
 ```
 
 `session` is the campaign's session with status `in_progress`, or `null`.
-`started_at` is its confirmed time — a session becomes `in_progress` when that
-time passes. `number` is always `null`: Quest Board has no per-campaign session
-numbering, and an ordinal computed here would be a second identity that changed
-whenever a session was cancelled. The field is in the shape so real numbering
-can be added without one.
+`started_at` is when it began (D116, #731): the moment the GM started the
+recording, or its confirmed time when the lifecycle poller put it in progress —
+and the confirmed time for a session live before the stamp existed. `number` is
+the session's own number, "Session 14" (#760, D86): given when the session is
+created, never changed or reused, so it is not an ordinal and a cancelled
+session leaves a gap rather than shifting the rest.
 
 `recording` is:
 
@@ -2852,7 +2865,7 @@ Every save, newest — the one showing — first; `[]` when there is no note.
 [
   {
     "id": "uuid",
-    "source": "edit | put_back | moved | legacy | migrated",
+    "source": "edit | put_back | moved | legacy | migrated | quick_note",
     "created_at": "datetime",
     "created_by": { "id": "uuid", "name": "string" },
     "restored_from_id": "uuid | null",
@@ -2863,7 +2876,39 @@ Every save, newest — the one showing — first; `[]` when there is no note.
 ]
 ```
 `legacy` is a text from before versions were kept (the old session notes, or
-an import); `migrated` is what the D97 upgrade assembled from older notes.
+an import); `migrated` is what the D97 upgrade assembled from older notes;
+`quick_note` is lines added by the quick note (below) — a run of them by one
+person, each within 30 minutes of the last, is one version.
+
+---
+
+### `POST /api/sessions/{session_id}/notes/quick`
+
+Table mode's quick note (IS-381, D112, #731). Any member. Adds one line to the
+end of a note: a GM's to the GMs' note (`gm`), a player's to their own
+(`mine`). No concurrency token — nothing already written is replaced.
+
+**The server stamps it.** While the bot's status says it is recording *this*
+session, the line is prefixed `[h:mm:ss] ` (hours always shown) with the time
+into the recording; otherwise there is no stamp.
+
+**Request body:** `{ "text": "string (max 2000)" }`. Line breaks and runs of
+spaces become single spaces, so each quick note is one line of the note.
+
+**Response `201`:**
+```json
+{
+  "line": "[1:12:40] Wren wants a word after the ferry scene",
+  "stamped_at_seconds": 4360,
+  "audience": "gm | mine",
+  "note": "Note"
+}
+```
+`stamped_at_seconds` is null when the line has no stamp. `note` is the whole
+note now (`{content, updated_at, updated_by}`), whose lines are the aside's
+running log.
+
+**Errors:** `403` — not a member; `422` — blank: `"Write something to note first."`
 
 ---
 
@@ -3942,10 +3987,28 @@ or, when a recording is running:
   "session_title": "string",
   "elapsed_seconds": 142,
   "speakers": [
-    { "display_name": "Alice", "seconds_captured": 98 }
-  ]
+    { "user_id": "discord-id", "display_name": "Alice", "seconds_captured": 98, "track_seconds": 140, "in_channel": true }
+  ],
+  "uncaptured_members": [ { "user_id": "discord-id", "display_name": "Bryn" } ],
+  "here": { "players_present": 4, "players_total": 5 },
+  "other": { "number": 7, "title": "string | null", "campaign_name": "string | null", "owner_name": "string | null" }
 }
 ```
+The bot's payload is passed through, with two keys the backend adds (#731):
+
+- `here` (D120) — while *this* session is being recorded: how many of the
+  campaign's players are in the voice channel, out of how many players it has.
+  Discord ids are matched to players through verified Discord links; the GMs
+  are not counted. Absent (never "0 of N" for want of data) when no player has
+  a linked account. A speaker the bot marks `"in_channel": false` has left and
+  is not counted; a speaker without the key (an older bot) is.
+- `other` (SE-033) — while the bot is recording a *different* session in the
+  same Discord server: that session's number, title, campaign name and the
+  campaign owner's name (only the bot's `session_title` when the session is not
+  found). No `here` then.
+
+`GET /api/sessions/{session_id}/record/stream` (SSE, event `recording`) sends
+the same shape.
 
 ---
 
@@ -3955,14 +4018,42 @@ Tells the bot to start recording for this session. The bot joins the most-popula
 
 At least one person must be in a voice channel when this is called.
 
+Only a **confirmed** or **in-progress** session can be recorded (D10), and a
+confirmed one only from the campaign's `recording_start_window_minutes`
+(default 30) before its confirmed time (D123): from exactly that minute on, it
+may. An in-progress session can always record. A successful start makes a
+confirmed session **in progress**, stamped `started_at` now (D116); an
+in-progress session keeps its start. A start the bot refuses changes nothing.
+
 **Request body:** _(empty)_
 
 **Response `200`:**
 ```json
-{ "started": true, "voice_channel": "General" }
+{
+  "started": true,
+  "voice_channel": "General",
+  "session": { "status": "in_progress", "started_at": "datetime" }
+}
 ```
 
+**The refusal (`409`, checked first; the bot is not asked):**
+```json
+{
+  "detail": "Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT.",
+  "starts_at": "2026-10-02T00:00:00+00:00",
+  "opens_at": "2026-10-01T23:30:00+00:00"
+}
+```
+`detail` says the times in the campaign's timezone (UTC when it has none), with
+the zone's abbreviation, and the day as well when it is not today there ("7:00
+PM CDT on Thu 1 Oct"). `starts_at` and `opens_at` are the same moments in ISO,
+for a page that wants to count down or say them in the reader's own zone; both
+are `null` for the other refusals:
+- not confirmed or in progress — `"Recording is only for a session that is confirmed or being played."`
+- confirmed with no time — `"Session 14 has no start time yet, so recording has not opened. Set its time first."`
+
 **Error responses:**
+- `409` — Refused as above
 - `400` — Campaign has no Discord guild configured
 - `409` — A recording is already in progress, or no one is in a voice channel
 - `503` — Bot URL not configured or bot unreachable
@@ -4956,6 +5047,31 @@ Despite the endpoint's name this is the Discord **RSVP** path, so it writes both
 
 **Error responses:**
 - `404` — Discord user has no linked account
+
+---
+
+### `POST /api/bot/sessions/{session_id}/recording-started`
+
+Discord's `/record start` is about to capture this session (#731). Called
+before the bot joins the voice channel. The same rules as the web page's
+`POST /api/sessions/{session_id}/record/start`: only a confirmed or in-progress
+session can be recorded (D10), a confirmed one only from the campaign's
+recording window before its start (D123), and a confirmed one becomes
+`in_progress`, stamped `started_at` (D116); an in-progress one keeps its start.
+Additive — an
+older backend answers FastAPI's bare `404 {"detail": "Not Found"}`, which the
+bot reads as "record as before".
+
+**Request body:** `{ "guild_id": "string" }`
+
+**Response `200`:**
+```json
+{ "session_id": "uuid", "status": "in_progress", "started_at": "datetime | null" }
+```
+
+**Error responses:**
+- `404` — `"Session not found"`: no such session, or its campaign is not bound to `guild_id`
+- `409` — the same body as the web path's refusal (`detail`, `starts_at`, `opens_at`), for example `"Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."`; the bot shows `detail` to the GM as it is
 
 ---
 
