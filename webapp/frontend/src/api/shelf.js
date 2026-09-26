@@ -21,8 +21,15 @@ export const updateShelfCard = (sessionId, cardId, patch) =>
     body: JSON.stringify(patch),
   });
 
+// Taking a card off is a soft delete (lane 5, #731): the card keeps its place,
+// notes, scene, pin and reveal, and `restore` puts it back — D12's undo, for
+// removal and for the sweep's "let it go". A removed card no longer comes
+// back on the next read of the shelf.
 export const deleteShelfCard = (sessionId, cardId) =>
   request(`/api/sessions/${sessionId}/shelf/${cardId}`, { method: "DELETE" });
+
+export const restoreShelfCard = (sessionId, cardId) =>
+  request(`/api/sessions/${sessionId}/shelf/${cardId}/restore`, { method: "POST" });
 
 // ── Carry-forward pins (#254) ────────────────────────────────────────────────
 //

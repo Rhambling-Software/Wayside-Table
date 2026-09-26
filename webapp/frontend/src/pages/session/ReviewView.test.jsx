@@ -111,7 +111,7 @@ function renderReview(path = "/sessions/s-13/review") {
       { path: "/sessions/:id", element: <SessionPage /> },
       { path: "/sessions/:id/review", element: <SessionPage tab="review" /> },
       { path: "/campaigns/:id/wiki/proposals", element: <div>The wiki suggestions</div> },
-      { path: "/sessions/:id/shelf", element: <div>The shelf</div> },
+      { path: "/sessions/:id/table", element: <div>The shelf</div> },
     ],
     { initialEntries: [path] },
   );
@@ -242,7 +242,7 @@ describe("still to do", () => {
     expect(await within(todo).findByText(/Six cards from this session are still on the shelf\./)).toBeInTheDocument();
     expect(within(todo).getByRole("link", { name: /Sweep the shelf/ })).toHaveAttribute(
       "href",
-      "/sessions/s-13/shelf",
+      "/sessions/s-13/table?sweep=1",
     );
   });
 
