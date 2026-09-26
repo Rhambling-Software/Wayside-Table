@@ -13,6 +13,7 @@ import * as shelfApi from "../../api/shelf.js";
 import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as scenesApi from "../../api/scenes.js";
+import * as searchApi from "../../api/search.js";
 import { ApiError } from "../../api/client.js";
 
 vi.mock("../../api/shelf.js", () => ({
@@ -39,7 +40,7 @@ vi.mock("../../api/sessions.js", () => ({
 vi.mock("../../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
-  fetchLoreEntries: vi.fn(),
+  fetchLoreEntry: vi.fn(),
 }));
 vi.mock("../../api/scenes.js", () => ({
   fetchScenes: vi.fn(),
@@ -48,6 +49,8 @@ vi.mock("../../api/scenes.js", () => ({
   deleteScene: vi.fn(),
   restoreScene: vi.fn(),
 }));
+vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
+vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
 
 const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress", my_role: "gm" };
 
@@ -143,7 +146,7 @@ beforeEach(() => {
   sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: null, players: null, mine: null, table: null });
   shelfApi.fetchShelfColdOpen.mockResolvedValue({ previously_on: null, open_loops: [], carried_count: 0 });
   campaignsApi.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
-  campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+  searchApi.searchCampaign.mockResolvedValue({ items: [] });
 });
 
 /* ── The cards ─────────────────────────────────────────────────────────── */
@@ -414,7 +417,7 @@ describe("the keys", () => {
     renderBoard();
     await loaded();
     await userEvent.keyboard("{Control>}k{/Control}");
-    expect(await screen.findByRole("textbox", { name: "Search shelf and wiki" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Find" })).toBeInTheDocument();
   });
 
   it("are written down behind the ?", async () => {
@@ -762,7 +765,7 @@ describe("Add a card", () => {
     await loaded();
     await userEvent.click(screen.getByRole("button", { name: /Add a card/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Find something…" }));
-    expect(await screen.findByRole("textbox", { name: "Search shelf and wiki" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Find" })).toBeInTheDocument();
   });
 });
 

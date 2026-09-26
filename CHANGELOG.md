@@ -77,6 +77,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     on a phone (D122).
   - The notes history has a word for each version's source, `quick_note` included
     ("Quick notes at the table"), in `vocabulary.js`.
+- **[frontend] Find, with a preview beside the table (D53, IS-380, lane 5, #731).** Ctrl K
+  from anywhere in Table mode, and the bar's and the shelf head's Find, open one combobox
+  over three sections: tonight's shelf, matched locally and at once; then the wiki and the
+  rules, from `GET /campaigns/{id}/search-all?kinds=wiki,rule` once two letters are typed.
+  Arrows move, Enter opens the highlighted row, Escape closes. A shelf hit goes straight to
+  the stage; a wiki or a rules hit opens its whole face beside the table instead — the
+  article, or the rules card — with **Spotlight**, **Show the table** and **Add to the
+  shelf**. All three add-then-act: the first one used turns the source into a card, filed
+  into the scene being shown (D130), and the panel says "On the shelf" from then on; a
+  rule newly added says its players will see only what you write for it (IS-177). Replaces
+  the `ShelfPalette` stub, and 4a's "Add a card → Find something…" opens it. The preview
+  sits at the top of the aside, above what is shown and the quick note; a card added from
+  it and a note written both file by one rule (`sceneToAddInto`).
 - **[webapp] The frozen `shelf_cards.scene` text column is dropped** (#689, #731,
   migration `e5f7a9b1c3d4`). Nothing has read it since scenes became rows; the page that
   wrote it is gone. A downgrade puts it back holding each card's live scene's name.

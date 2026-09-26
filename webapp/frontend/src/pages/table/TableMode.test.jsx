@@ -37,9 +37,11 @@ vi.mock("../../api/sessions.js", () => ({
 vi.mock("../../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
-  fetchLoreEntries: vi.fn(),
+  fetchLoreEntry: vi.fn(),
 }));
 vi.mock("../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn() }));
+vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
+vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
 
 /** The first draw of the board, which a loaded runner can take a while over. */
 const FIRST = { timeout: 10_000 };

@@ -6,8 +6,8 @@
  * frame. Top to bottom: Previously on, the stage, the shelf's head, the scene
  * bar (with Scenes…, the campaign's scenes: make, rename, reorder, delete with
  * Undo), and the board — a canvas that scrolls within itself (D37), so on a
- * desktop the page never does; beside them, what is shown to the table and
- * the quick note (IS-381, D112).
+ * desktop the page never does; beside them, a wiki or rules entry opened from
+ * Find (D53), what is shown to the table, and the quick note (IS-381, D112).
  *
  * **Keys (D117, WCAG 2.1.4).** 1–9 put a card on stage, → ] and ← [ step
  * through the scene, Escape clears the stage — and they are heard **only
@@ -30,7 +30,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Banner, Busy, Button, Icon, SectionBoundary } from "../../ui/index.js";
-import ShelfPalette from "../../components/ShelfPalette.jsx";
 import { statFieldLabel } from "../../components/StatBlockEditor.jsx";
 import {
   addShelfCard,
@@ -52,9 +51,11 @@ import { fetchGameSystemSchema } from "../../api/gameSystems.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { Board } from "./Board.jsx";
 import { ColdOpen } from "./ColdOpen.jsx";
+import { Find } from "./Find.jsx";
+import { Preview } from "./Preview.jsx";
 import { RevealModal } from "./RevealModal.jsx";
 import { QuickNote } from "./QuickNote.jsx";
-import { EVERYTHING, SceneBar, UNFILED, matchesScene, sceneCounts } from "./SceneBar.jsx";
+import { EVERYTHING, SceneBar, UNFILED, matchesScene, sceneCounts, sceneToAddInto } from "./SceneBar.jsx";
 import { ScenesPanel } from "./ScenesPanel.jsx";
 import { AddCardMenu, ShelfHead } from "./ShelfHead.jsx";
 import { ShownStrip } from "./ShownStrip.jsx";
@@ -100,6 +101,9 @@ export function GmTable({ session, live, routed, title }) {
   const [active, setActive] = useState(EVERYTHING);
   const [dialog, setDialog] = useState(() => (params.get("sweep") === "1" ? { kind: "sweep" } : null));
   const [palette, setPalette] = useState(false);
+  // A wiki or rules hit from Find, opened beside the table (TB-078, D53):
+  // { kind: "wiki" | "rule", id }.
+  const [preview, setPreview] = useState(null);
   const [emptyMenu, setEmptyMenu] = useState(false);
   const [takingId, setTakingId] = useState(null);
   const [pinBusyId, setPinBusyId] = useState(null);
@@ -250,6 +254,9 @@ export function GmTable({ session, live, routed, title }) {
   const liveIds = useMemo(() => new Set(scenes.map((s) => s.id)), [scenes]);
   // A scene that has gone (deleted elsewhere) is Everything again.
   const scene = active === EVERYTHING || active === UNFILED || liveIds.has(active) ? active : EVERYTHING;
+  // Where a card added now is filed (D130), whether a note written or a Find
+  // result added from the preview: the scene being shown, else none.
+  const addInto = sceneToAddInto(scene);
   const visible = useMemo(() => cards.filter((c) => matchesScene(c, scene, liveIds)), [cards, scene, liveIds]);
   const shown = useMemo(() => new Set(visible.map((c) => c.id)), [visible]);
   const numbers = useMemo(() => new Map(visible.map((c, i) => [c.id, i + 1])), [visible]);
@@ -509,7 +516,7 @@ export function GmTable({ session, live, routed, title }) {
         card_kind: "note",
         ...(noteTitle ? { title: noteTitle } : {}),
         ...(text ? { text } : {}),
-        ...(scene && scene !== UNFILED ? { scene_id: scene } : {}),
+        ...(addInto ? { scene_id: addInto } : {}),
       });
       setCards((prev) => [...prev, card]);
       return null;
@@ -537,6 +544,19 @@ export function GmTable({ session, live, routed, title }) {
   const positionCard = positionError ? cards.find((c) => c.id === positionError.cardId) : null;
   const writeNote = () => setDialog({ kind: "note" });
   const find = () => setPalette(true);
+
+  // A Find hit, on stage: it can be in a scene that is not on screen, so its
+  // scene is shown too (Find and Preview's Spotlight both search or add
+  // beyond the current filter).
+  const pickOnStage = (id) => {
+    const picked = cards.find((c) => c.id === id);
+    if (picked && !matchesScene(picked, scene, liveIds)) setActive(EVERYTHING);
+    setSpotlightId(id);
+  };
+
+  const onCardAdded = (added) => {
+    setCards((prev) => (prev.some((c) => c.id === added.id) ? prev : [...prev, added]));
+  };
 
   let body;
   if (shelf === "loading" && !cards.length) {
@@ -756,7 +776,25 @@ export function GmTable({ session, live, routed, title }) {
           </SectionBoundary>
         </div>
 
+        {/* The drawing's order (TABLE-1): the preview when one is open, what
+            is shown to the table, then the quick note. */}
         <aside className="tm__aside" aria-label="Beside the table">
+          {preview && (
+            <SectionBoundary name="The preview">
+              <Preview
+                target={preview}
+                cards={cards}
+                campaignId={campaignId}
+                sessionId={sessionId}
+                sceneId={addInto}
+                statLabel={statLabel}
+                onAdded={onCardAdded}
+                onStage={pickOnStage}
+                onShowTable={(card) => setDialog({ kind: "reveal", card })}
+                onClose={() => setPreview(null)}
+              />
+            </SectionBoundary>
+          )}
           {(revealsFailed || reveals.length > 0) && (
             <SectionBoundary name="What is shown">
               <ShownStrip
@@ -776,16 +814,12 @@ export function GmTable({ session, live, routed, title }) {
       </div>
 
       {palette && (
-        <ShelfPalette
+        <Find
           cards={cards}
+          numbers={numbers}
           campaignId={campaignId}
-          onPickCard={(id) => {
-            // Find searches the whole shelf, so a hit can be in a scene that
-            // is not on screen: show its scene, so the stage has its card.
-            const picked = cards.find((c) => c.id === id);
-            if (picked && !matchesScene(picked, scene, liveIds)) setActive(EVERYTHING);
-            setSpotlightId(id);
-          }}
+          onPickCard={pickOnStage}
+          onOpenEntry={(entry) => setPreview(entry)}
           onClose={() => setPalette(false)}
         />
       )}
@@ -802,7 +836,7 @@ export function GmTable({ session, live, routed, title }) {
         />
       )}
       {dialog?.kind === "note" && (
-        <NoteModal sceneName={scene && scene !== UNFILED ? sceneName : null} onAdd={addNote} onClose={() => setDialog(null)} />
+        <NoteModal sceneName={addInto ? sceneName : null} onAdd={addNote} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "copy" && others.length > 0 && (
         <CopyFromModal sessions={others} onCopy={copyFrom} onClose={() => setDialog(null)} />

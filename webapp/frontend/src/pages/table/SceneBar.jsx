@@ -28,6 +28,15 @@ export function matchesScene(card, active, liveIds) {
   return filed === active;
 }
 
+/**
+ * Where a card added now is filed (D130): into the scene being shown, or into
+ * none when that is Everything or Unfiled. The one rule for every way a card
+ * is added at the table — a note written, and Find's "Add to the shelf".
+ */
+export function sceneToAddInto(active) {
+  return active !== EVERYTHING && active !== UNFILED ? active : null;
+}
+
 /** Tonight's cards in each live scene, by id. */
 export function sceneCounts(scenes, cards) {
   const counts = new Map(scenes.map((s) => [s.id, 0]));
