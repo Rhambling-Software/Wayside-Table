@@ -297,8 +297,9 @@ async def delete_my_account(
 
     Personal data is removed and authored/historical contributions are
     anonymized to the reserved "Deleted user". Refused with 409 while the caller
-    owns any campaign (#644). On success returns 204 — the session cookie
-    is now invalid because the user no longer exists.
+    owns any campaign (#644), or is the only administrator (#835). On success
+    returns 204 — the session cookie is now invalid because the user no longer
+    exists.
     """
     try:
         await account_deletion_service.delete_user_account(
@@ -306,6 +307,10 @@ async def delete_my_account(
         )
     except account_deletion_service.CampaignOwnerError as exc:
         return _campaign_owner_conflict_response(exc)
+    except account_deletion_service.LastAdminError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -556,7 +561,11 @@ async def admin_set_admin(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    """Grant or revoke admin status for a user (admin only)."""
+    """Grant or revoke admin status for a user (admin only).
+
+    Refused with 409 if this would leave zero administrators (#835) — whether
+    the target is the caller or someone else.
+    """
     from sqlalchemy import select
 
     result = await db.execute(select(User).where(User.id == user_id))
@@ -565,6 +574,16 @@ async def admin_set_admin(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
+    if not is_admin and target.is_admin:
+        admin_count = await user_service.count_admins(db)
+        if admin_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This is the only administrator. Make someone else an "
+                    "administrator first."
+                ),
+            )
     updated = await user_service.set_admin(db, target, is_admin)
     action = "granted" if is_admin else "revoked"
     await audit_service.log_event(
@@ -588,7 +607,8 @@ async def admin_delete_user(
 
     404 if unknown, 400 for the reserved system/tombstone user, 409 if the user
     owns any campaign (#644) — the admin can reassign each one with
-    ``PUT /api/admin/campaigns/{id}/owner`` first.
+    ``PUT /api/admin/campaigns/{id}/owner`` first — or if the user is the only
+    administrator (#835).
     """
     from sqlalchemy import select
 
@@ -609,6 +629,10 @@ async def admin_delete_user(
         )
     except account_deletion_service.CampaignOwnerError as exc:
         return _campaign_owner_conflict_response(exc)
+    except account_deletion_service.LastAdminError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

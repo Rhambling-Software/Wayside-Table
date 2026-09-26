@@ -1502,6 +1502,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] The last administrator can no longer be demoted or deleted** (#835).
+  `PATCH /admin/users/{id}/admin` refused a revoke, and both account-deletion paths
+  (self-service and admin-initiated) refused a delete, if it would leave the site
+  with zero administrators — whether the target was the caller or someone else. Both
+  now return 409 with a plain explanation instead of leaving a server nobody can
+  administer.
 - **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
   pinned card off a later session's shelf deleted it, and the next read of the shelf —
   the page polls every 20 seconds — found the pin with no card and made the card again;

@@ -42,6 +42,26 @@ async def get_all_users(db: AsyncSession) -> list[User]:
     return list(result.scalars().all())
 
 
+async def count_admins(db: AsyncSession) -> int:
+    """Return the number of administrators (#835).
+
+    Excludes the reserved "Deleted user" tombstone (``is_system``) — it is
+    never an administrator, but this mirrors the same exclusion used
+    everywhere else admins are counted or listed. Deleted users don't need a
+    separate exclusion: deletion removes the row outright (see
+    ``account_deletion_service``), so there is no lingering "deleted" admin
+    row to count.
+    """
+    from sqlalchemy import func, select
+
+    result = await db.scalar(
+        select(func.count())
+        .select_from(User)
+        .where(User.is_system.is_(False), User.is_admin.is_(True))
+    )
+    return result or 0
+
+
 async def set_admin(db: AsyncSession, user: User, is_admin: bool) -> User:
     """Grant or revoke admin status for a user."""
     user.is_admin = is_admin
