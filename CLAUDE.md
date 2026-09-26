@@ -129,6 +129,14 @@ The bot records **per-speaker** audio rather than mixing to a single track:
 The per-session audio directory is **not** deleted automatically — it is kept
 until a GM approves it, so it can be re-processed if transcription fails.
 
+**"Test the bot" (D124, #824)** uses the same capture path and the same invariants
+(one t0, absolute placement, streamed to disk), but writes under
+`{audio_temp}/tests/{test_id}/` and hands off to `POST /api/bot/recording-tests/{id}/audio`.
+A test is attached to no session, its audio is deleted as soon as it is transcribed
+(D150), and nothing it produces reaches players. Crash recovery and the bot's startup
+sweep must **never** look inside `tests/` — the sweep once would have deleted handed-off
+test directories as empty sessions.
+
 **Crash recovery (#399).** Steps 2–4 all happen at stop, so a bot that dies
 mid-session leaves only the raw per-speaker capture tracks
 (`{audio_temp}/{session_id}_{user_id}_raw.16k-mono.s16le`) — no session dir, no
