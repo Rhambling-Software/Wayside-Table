@@ -211,6 +211,11 @@ def _check_merge(seed: int, text: str, name: str, edited: str) -> None:
     try:
         merged = wt.merge_edit(text, edited, v, ROSTER, writer=writer)
     except wt.WikiTextError as exc:
+        if exc.reason == "nested":
+            # A hidden block inside one the writer sees: refused, whatever
+            # the edit. Only a raw text can hold one.
+            assert exc.status == 409 and not _valid(text), (seed, name, text)
+            return
         assert exc.status == 422, (seed, name, text, edited, exc.detail)
         assert not writable, (seed, name, text, edited, exc.detail)
         return
@@ -218,13 +223,13 @@ def _check_merge(seed: int, text: str, name: str, edited: str) -> None:
 
     case = (seed, name, text, edited, merged)
     # 3. The reader reads back what was saved: exactly, when they are the
-    # writer; up to a blank line when a GM added, to the table's view, a
+    # writer; up to blank lines when a GM added, to the table's view, a
     # block the table can't read (two hidden runs side by side share one).
     back = wt.render_for(merged, v, ROSTER)
     if writer is v:
         assert back == wt.render_for(edited, v, ROSTER), case
     else:
-        assert wt._spacing(back) == wt._spacing(wt.render_for(edited, v, ROSTER)), case
+        assert wt._prose(back) == wt._prose(wt.render_for(edited, v, ROSTER)), case
     after = _readers_of_each_token(merged)
     for token in hidden:
         # 4. Nothing hidden is lost…

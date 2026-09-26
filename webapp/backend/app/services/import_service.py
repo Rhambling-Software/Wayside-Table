@@ -20,6 +20,10 @@ Design invariants:
   safety queue is never exported, so there is nothing of it to import (#121).
 - Discussions (v13) come back with every audience but the table's and the
   party's narrowed to the GMs, and writers as names (``discussion_archive``).
+- Wiki pages (v14, lane 8) carry their notes as blocks in the body and their
+  audience; a ``chosen`` page comes back as the GMs'. Older archives' notes are
+  moved into the text as blocks, their private notes as the GMs' (the owners
+  are placeholders), and their bodies' ``:::`` lines escaped.
 """
 
 import io
@@ -57,6 +61,7 @@ from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.schemas.safety import SAFETY_ENTRY_TEXT_MAX
+from app.services import wiki_text
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
 from app.services.session_note_service import combine
@@ -75,6 +80,7 @@ SUPPORTED_SCHEMA_VERSIONS = {
     "11",
     "12",
     "13",
+    "14",
 }
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
@@ -288,6 +294,8 @@ async def import_campaign(
             f"Unsupported export schema version '{schema_version}'. "
             f"Supported versions: {', '.join(sorted(SUPPORTED_SCHEMA_VERSIONS))}."
         )
+    # v14 (lane 8): a wiki page's notes are blocks in its body.
+    blocks_in_body = int(schema_version) >= 14
 
     campaign_data = _require(data, "campaign", "root")
     members_data: list[dict] = data.get("members", [])
@@ -528,15 +536,37 @@ async def import_campaign(
             raise ImportError(
                 f"Invalid lore entry_type '{type_str}' for entry '{title}'."
             )
+        # Lane 8 (v14): an export from before carries the notes beside the
+        # body, and its body's ":::" lines were plain text, so they are
+        # escaped; one from v14 on carries its notes as blocks already, and
+        # its audience. Private notes from an old file go in as the GMs' own:
+        # the owners they were for are placeholders until they join, and a
+        # name could match somebody else first.
+        audience_in = e.get("audience")
+        body_text = str(e.get("body") or "")
+        if blocks_in_body:
+            body_text = wiki_text.compose_legacy(
+                e.get("gm_notes"), body_text, e.get("player_private_notes"), ":::gm"
+            )
+        else:
+            body_text = wiki_text.compose_legacy(
+                e.get("gm_notes"),
+                wiki_text.escape_markers(body_text),
+                e.get("player_private_notes"),
+                ":::gm",
+            )
+        page_kind = audience_in.get("kind") if isinstance(audience_in, dict) else None
         entry = LoreEntry(
             id=uuid.uuid4(),
             campaign_id=campaign.id,
             entry_type=entry_type,
             title=str(title),
             pronouns=e.get("pronouns"),
-            body=str(e.get("body") or ""),
-            gm_notes=e.get("gm_notes"),
-            player_private_notes=e.get("player_private_notes"),
+            body=body_text,
+            # A chosen page's people don't travel: it comes in as the GMs'.
+            audience_kind=page_kind
+            if page_kind in ("table", "party", "gm")
+            else ("table" if page_kind is None else "gm"),
             sidebar_fields=[],
             timeline_events=[],
             # #139 structured stat envelope. Restored VERBATIM: the envelope

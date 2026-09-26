@@ -1701,20 +1701,26 @@ async def bot_ask_question(
     # answer_question will actually use so it has something to rank (#340) —
     # but capped, because this used to load an entire campaign wiki into memory
     # to build one prompt, and a wiki has no upper bound.
+    #
+    # An answer is posted to a channel, so only what everyone at the table
+    # reads goes in (lane 8): pages whose audience is the table, and of each
+    # only the table's view of the text, with every block removed.
+    from app.services import wiki_audience
+
     lore_rows = await db.execute(
         select(LoreEntry)
         .where(
             LoreEntry.campaign_id == campaign.id,
             LoreEntry.proposed_by_bot == False,  # noqa: E712
-            LoreEntry.body.isnot(None),
             # A trashed entry must not answer a player's question (#408).
             LoreEntry.deleted_at.is_(None),
+            wiki_audience.sql_table_pages(),
         )
         .order_by(LoreEntry.entry_type, LoreEntry.title)
         .limit(_ASK_LORE_FETCH_LIMIT)
     )
     lore_entries = [
-        {"type": e.entry_type, "title": e.title, "body": e.body}
+        {"type": e.entry_type, "title": e.title, "body": wiki_audience.table_text(e)}
         for e in lore_rows.scalars().all()
     ]
 

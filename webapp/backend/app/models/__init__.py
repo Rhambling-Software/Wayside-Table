@@ -26,6 +26,7 @@ from app.models.transcript_feedback import TranscriptFeedback as TranscriptFeedb
 from app.models.lore_entry import (
     LoreEntry as LoreEntry,
     LoreEntryAlias as LoreEntryAlias,
+    LoreEntryAudiencePerson as LoreEntryAudiencePerson,
     LoreEntryOwner as LoreEntryOwner,
     LoreSessionAppearance as LoreSessionAppearance,
     LoreRelationship as LoreRelationship,

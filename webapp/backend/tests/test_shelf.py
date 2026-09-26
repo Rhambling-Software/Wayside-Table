@@ -30,7 +30,13 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.shelf_card import SHELF_CARD_KIND_LORE, ShelfCard
 from app.models.user import User
 from app.services import generation_result_service as results_svc
-from app.services import shelf_service
+from app.services import shelf_service, wiki_text
+
+
+def _gm_notes(entry: LoreEntry) -> str | None:
+    """The page's GM notes: the ``:::gm`` block at the top of its text since
+    lane 8, where the harvest writes."""
+    return wiki_text.split_legacy(entry.body, foot=False).gm_notes
 
 _NAMES = [
     {"name": "Blackwake", "description": "A drowned smuggler's cove."},
@@ -535,9 +541,9 @@ async def test_unpin_truncates_forward_and_migrates_notes(
 
     # The dropped card's note migrated to gm_notes; the boundary card's did not.
     refreshed_entry = await db.get(LoreEntry, entry_id)
-    assert refreshed_entry.gm_notes is not None
-    assert c_note in refreshed_entry.gm_notes
-    assert b_note not in refreshed_entry.gm_notes
+    assert _gm_notes(refreshed_entry) is not None
+    assert c_note in _gm_notes(refreshed_entry)
+    assert b_note not in _gm_notes(refreshed_entry)
 
 
 async def test_carried_lore_card_renders_live_content(
@@ -731,13 +737,13 @@ async def test_complete_session_harvests_wiki_notes(
     assert complete_resp.json()["status"] == "completed"
 
     entry_row = await db.get(LoreEntry, entry_id)
-    assert entry_row.gm_notes is not None
-    assert note in entry_row.gm_notes
-    assert "[Shelf notes" in entry_row.gm_notes
+    assert _gm_notes(entry_row) is not None
+    assert note in _gm_notes(entry_row)
+    assert "[Shelf notes" in _gm_notes(entry_row)
     # The block names the session by its number (D86), not its title.
     session_row = await db.get(Session, confirmed_session.id)
-    assert f"[Shelf notes — Session {session_row.number}]" in entry_row.gm_notes
-    assert "Confirmed Session" not in entry_row.gm_notes
+    assert f"[Shelf notes — Session {session_row.number}]" in _gm_notes(entry_row)
+    assert "Confirmed Session" not in _gm_notes(entry_row)
 
     card = await db.get(ShelfCard, uuid.UUID(card_id))
     assert card.notes_harvested_at is not None
@@ -747,7 +753,7 @@ async def test_complete_session_harvests_wiki_notes(
     await shelf_service.harvest_notes_on_complete(db, session_row)
     await db.commit()
     entry_after = await db.get(LoreEntry, entry_id)
-    assert entry_after.gm_notes.count("[Shelf notes") == 1
+    assert _gm_notes(entry_after).count("[Shelf notes") == 1
 
 
 async def test_complete_session_harvest_skips_generation_and_empty_notes(
@@ -797,7 +803,7 @@ async def test_complete_session_harvest_skips_generation_and_empty_notes(
     assert complete_resp.status_code == 200
 
     entry_row = await db.get(LoreEntry, entry_id)
-    assert entry_row.gm_notes is None
+    assert _gm_notes(entry_row) is None
 
 
 # ── Lifecycle: cancellation prune (#254 PR 2) ────────────────────────────────

@@ -116,17 +116,28 @@ KIND_UNKNOWN = "unknown"
 #: not a GM. What an AI prompt, a summary, a shelf card's face, ``/ask`` and
 #: Whisper's vocabulary are given (headline 2's readers).
 TABLE_VIEWER = Viewer(user_id=uuid.UUID(int=0), is_member=True)
+#: The server reading as a GM does: its own tasks, and the GM's own tools.
+GM_VIEWER = Viewer(user_id=uuid.UUID(int=0), is_member=True, is_gm=True)
 
 
 class WikiTextError(Exception):
     """A text a writer may not save. ``status`` is 422 (or 409, when the
     blocks they can't see could not be kept, which should never happen)."""
 
-    def __init__(self, detail: str, status: int = 422, line: int | None = None):
+    def __init__(
+        self,
+        detail: str,
+        status: int = 422,
+        line: int | None = None,
+        reason: str | None = None,
+    ):
         super().__init__(detail)
         self.detail = detail
         self.status = status
         self.line = line
+        self.reason = reason
+        """For a 409: ``nested`` (a hidden block sits inside a block the
+        writer can see) or ``kept`` (the guard)."""
 
 
 # ── Headers ──────────────────────────────────────────────────────────────────
@@ -287,10 +298,14 @@ def _scan(lines: list[str]) -> _Scan:
     return _Scan(lines, blocks, stacks, problems)
 
 
-def _visibility(scan: _Scan, viewer: Viewer, roster: Roster | None) -> list[bool]:
+def _block_seen(scan: _Scan, viewer: Viewer, roster: Roster | None) -> list[bool]:
     if viewer.is_gm and viewer.is_member:
-        return [True] * len(scan.lines)
-    seen = [viewer.can_see(_resolve(b.header, roster)[0]) for b in scan.blocks]
+        return [True] * len(scan.blocks)
+    return [viewer.can_see(_resolve(b.header, roster)[0]) for b in scan.blocks]
+
+
+def _visibility(scan: _Scan, viewer: Viewer, roster: Roster | None) -> list[bool]:
+    seen = _block_seen(scan, viewer, roster)
     return [all(seen[b] for b in stack) for stack in scan.stacks]
 
 
@@ -450,6 +465,10 @@ def _position_map(old: list[str], new: list[str]) -> list[int]:
             where[i1] = j1
             for p in range(i1 + 1, i2 + 1):
                 where[p] = j2
+    # What was at the very end stays at the very end: a block at a page's
+    # foot (a player's private notes) is not pushed up by text appended
+    # after it.
+    where[len(old)] = len(new)
     return where
 
 
@@ -498,7 +517,24 @@ def merge_edit(
     if viewer.is_gm and viewer.is_member:
         return edited_text
 
-    units = _units(stored_lines, _visibility(scan, viewer, roster))
+    seen = _block_seen(scan, viewer, roster)
+    visible = [all(seen[b] for b in stack) for stack in scan.stacks]
+    # A block the writer can't see, inside one they can (only an old or raw
+    # text holds one: saving refuses nesting), reads as the intersection of
+    # the two. Put back on its own it would read wider, and inside the
+    # writer's block it would read however the writer rescoped that — so the
+    # save is refused, and a GM untangles it.
+    for i, is_visible in enumerate(visible):
+        if not is_visible and (i == 0 or visible[i - 1]):
+            if any(seen[b] for b in scan.stacks[i]):
+                raise WikiTextError(
+                    "Part of this page is a block inside another block, which "
+                    "only a GM can untangle. Ask a GM to fix it, then save.",
+                    status=409,
+                    line=i + 1,
+                    reason="nested",
+                )
+    units = _units(stored_lines, visible)
     old_visible: list[str] = []
     hidden: list[tuple[int, list[str]]] = []
     for kind, payload in units:
@@ -537,8 +573,8 @@ def merge_edit(
     # renderer takes the block's blank line and never the writer's.
     #
     # Only when a writer adds a block the view itself can't show (a GM's
-    # block in a draft of the table's view) can the two runs sit together
-    # and share one blank line; then the spacing may differ by a blank line,
+    # block in a draft of the table's view) can two hidden runs sit together
+    # and share a blank line; then the spacing may differ by blank lines,
     # which is accepted, since no line of text moves in or out of view.
     target = render_for(edited_text, viewer, roster)
     layouts = [
@@ -549,7 +585,7 @@ def merge_edit(
         if render_for(merged, viewer, roster) == target and _all_kept(merged, placed):
             return merged
     for merged in layouts:
-        if _spacing(render_for(merged, viewer, roster)) == _spacing(
+        if _prose(render_for(merged, viewer, roster)) == _prose(
             target
         ) and _all_kept(merged, placed):
             return merged
@@ -557,21 +593,13 @@ def merge_edit(
         "Couldn't keep the parts of this page you can't see, so nothing "
         "was saved. Reload the page and try again.",
         status=409,
+        reason="kept",
     )
 
 
-def _spacing(text: str) -> list[str]:
-    """A text's lines with blank runs made one, and none at either end."""
-    out: list[str] = []
-    for line in text.split("\n"):
-        if _blank(line):
-            if out and out[-1] != "":
-                out.append("")
-        else:
-            out.append(line)
-    while out and out[-1] == "":
-        out.pop()
-    return out
+def _prose(text: str) -> list[str]:
+    """A text's lines that aren't blank."""
+    return [line for line in text.split("\n") if not _blank(line)]
 
 
 def _core(lines: list[str]) -> list[str]:
@@ -724,6 +752,35 @@ def compose_legacy(
     if private.strip() and private_header:
         parts.append(f"{private_header}\n{escape_markers(private)}\n:::")
     return "\n\n".join(parts)
+
+
+_UNSET = object()
+
+
+def replace_legacy(
+    text: str | None,
+    *,
+    body: object = _UNSET,
+    gm_notes: object = _UNSET,
+    private_notes: object = _UNSET,
+    private_header: str | None = None,
+    foot: bool = True,
+) -> str:
+    """*text* with some of the old page's boxes replaced (the rest kept).
+    A new private-notes block, where there was none, goes under
+    *private_header*."""
+    split = split_legacy(text, foot=foot)
+    return compose_legacy(
+        split.gm_notes if gm_notes is _UNSET else gm_notes,  # type: ignore[arg-type]
+        split.body if body is _UNSET else body,  # type: ignore[arg-type]
+        split.private_notes if private_notes is _UNSET else private_notes,  # type: ignore[arg-type]
+        split.private_header or private_header,
+    )
+
+
+def table_view(text: str | None) -> str:
+    """What everyone at the table reads of a text, without marker lines."""
+    return strip_markers(render_for(text, TABLE_VIEWER))
 
 
 def append_gm_note(text: str | None, note: str) -> str:

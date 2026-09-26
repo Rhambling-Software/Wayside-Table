@@ -100,6 +100,15 @@ from app.services import (
     settings_service,
     this_week_service,
     timeline_service,
+    wiki_audience,
+    wiki_text,
+)
+from app.services.audience_service import (
+    AudienceError,
+    AudienceIn,
+    Roster,
+    Viewer,
+    load_roster,
 )
 from app.services.url_policy_service import is_discord_webhook_url
 from app.schemas.loot import (
@@ -167,6 +176,9 @@ class LoreEntryCreate(BaseModel):
     title: str = Field(max_length=200)
     pronouns: str | None = Field(default=None, max_length=100)
     body: str = Field(max_length=100000)
+    # The old page's two boxes (before lane 8). They become blocks in the
+    # text: GM notes a ``:::gm`` block at the top, private notes one at the
+    # foot (app/services/wiki_text.py's legacy split).
     gm_notes: str | None = Field(default=None, max_length=100000)
     player_private_notes: str | None = Field(default=None, max_length=100000)
     sidebar_fields: list["LoreSidebarFieldInput"] = Field(default_factory=list)
@@ -174,6 +186,8 @@ class LoreEntryCreate(BaseModel):
     stats: "LoreStatsInput | None" = None
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
+    # Who sees the page (D166): everyone at the table unless the GM says.
+    audience: AudienceIn | None = None
 
 
 class LoreEntryUpdate(BaseModel):
@@ -181,6 +195,10 @@ class LoreEntryUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     pronouns: str | None = Field(default=None, max_length=100)
     body: str | None = Field(default=None, max_length=100000)
+    # The whole text as the writer reads it, blocks and all (lane 8). The
+    # server puts back every block the writer can't see. ``body`` is the old
+    # page's middle box; send one or the other.
+    text: str | None = Field(default=None, max_length=100000)
     gm_notes: str | None = Field(default=None, max_length=100000)
     player_private_notes: str | None = Field(default=None, max_length=100000)
     sidebar_fields: list["LoreSidebarFieldInput"] | None = None
@@ -189,6 +207,7 @@ class LoreEntryUpdate(BaseModel):
     image_url: str | None = Field(default=None, max_length=2048)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
+    audience: AudienceIn | None = None
 
 
 class LoreEntryResponse(BaseModel):
@@ -197,9 +216,16 @@ class LoreEntryResponse(BaseModel):
     entry_type: str
     title: str
     pronouns: str | None = None
+    # The old page's three boxes, read out of the text for this reader: the
+    # body without the top GM block and (on a character's page) the foot
+    # private block, and those two blocks' contents.
     body: str
     gm_notes: str | None = None
     player_private_notes: str | None = None
+    # The whole text as this reader may read it, blocks they are inside
+    # included with their markers (lane 8's pages read this).
+    text: str = ""
+    audience: dict | None = None
     sidebar_fields: list[dict] = Field(default_factory=list)
     timeline_events: list[dict] = Field(default_factory=list)
     stats: dict | None = None
@@ -250,6 +276,9 @@ class LoreArticleResponse(BaseModel):
     entry: LoreEntryResponse
     relationships: list[LoreRelationshipWithTitles]
     sessions: list[SessionStub]
+    # "See it as…" (IS-128): who the page was rendered for, when a GM asked
+    # with ?as_user= or ?as_character=.
+    viewing_as: dict | None = None
 
 
 class LoreOwnerAssignment(BaseModel):
@@ -270,6 +299,9 @@ class LoreSidebarFieldInput(BaseModel):
     label: str = Field(max_length=80)
     value: str = Field(max_length=300)
     visibility: str = Field(default="public", max_length=20)
+    # Lane 8: who sees this fact, in lane 7's audience shape. When given it
+    # wins over ``visibility``.
+    audience: AudienceIn | None = None
     related_entry_id: uuid.UUID | None = None
     start_session_id: uuid.UUID | None = None
     end_session_id: uuid.UUID | None = None
@@ -296,6 +328,7 @@ class LoreTimelineEventInput(BaseModel):
     title: str = Field(max_length=120)
     details: str | None = Field(default=None, max_length=2000)
     visibility: str = Field(default="public", max_length=20)
+    audience: AudienceIn | None = None
     related_entry_id: uuid.UUID | None = None
     session_id: uuid.UUID | None = None
     milestone_id: uuid.UUID | None = None
@@ -543,6 +576,9 @@ def _structured_visibility(item: dict) -> str:
 
 
 def _can_view_structured_item(item: dict, is_gm: bool, owner_role: str | None) -> bool:
+    """The stat block's own rule (#139, lane 11's to replace): its envelope
+    carries a ``visibility``. Facts and timeline rows read through
+    ``wiki_audience`` instead (lane 8)."""
     visibility = _structured_visibility(item)
     if visibility == "public":
         return True
@@ -551,16 +587,137 @@ def _can_view_structured_item(item: dict, is_gm: bool, owner_role: str | None) -
     return _can_view_private_notes(is_gm, owner_role)
 
 
-def _filter_structured_items(
-    items: list[dict] | None,
-    is_gm: bool,
+# ── Reading a page as someone (lane 8, #734) ────────────────────────────────
+
+
+class _PageReader:
+    """One reader of one campaign's wiki: who they are, and the roster that
+    resolves the text's ``:::for`` names. ``as_name`` is set when a GM is
+    seeing a page as someone else (IS-128)."""
+
+    def __init__(self, roster: Roster, viewer: Viewer, as_name: str | None = None):
+        self.roster = roster
+        self.viewer = viewer
+        self.as_name = as_name
+
+    @property
+    def is_gm(self) -> bool:
+        return self.viewer.is_gm
+
+
+async def _page_reader(
+    db: AsyncSession, campaign_id: uuid.UUID, user_id: uuid.UUID
+) -> _PageReader:
+    roster = await load_roster(db, campaign_id)
+    return _PageReader(roster, roster.viewer(user_id))
+
+
+def _gm_reader(user_id: uuid.UUID | None = None) -> _PageReader:
+    """A GM's own path (GM-only endpoints): a GM reads everything, so no
+    roster is needed to render."""
+    return _PageReader(
+        Roster(campaign_id=uuid.UUID(int=0)),
+        Viewer(user_id=user_id or uuid.UUID(int=0), is_member=True, is_gm=True),
+    )
+
+
+def _not_shared() -> HTTPException:
+    """D167: "This page isn't shared with you", and nothing about the page."""
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN, detail=wiki_audience.NOT_SHARED
+    )
+
+
+def _audience_error(exc: AudienceError) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+def _text_error(exc: wiki_text.WikiTextError) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+def _same_audience(wire: dict, stored: dict | None) -> bool:
+    """Whether an incoming item's audience is the one it already had (a
+    page sending back what it was given). ``mine`` names no one on the wire,
+    so it matches by kind."""
+    if not isinstance(stored, dict) or wire.get("kind") != stored.get("kind"):
+        return False
+
+    def people(value) -> set:
+        return {
+            (str(p.get("user_id") or ""), str(p.get("character_id") or ""))
+            for p in (value or [])
+            if isinstance(p, dict)
+        }
+
+    return people(wire.get("people")) == people(stored.get("people"))
+
+
+def _normalise_item_audiences(
+    items: list[dict],
+    reader: _PageReader,
+    *,
     owner_role: str | None,
+    existing: list[dict] | None = None,
 ) -> list[dict]:
-    return [
+    """Check and store each incoming fact's or timeline row's audience.
+
+    An item with an ``audience`` is checked by lane 7's rule (a player
+    chooses only audiences that include them; only a GM chooses GMs only)
+    and stored in its wire shape, replacing ``visibility`` — unless it is the
+    audience the item already had (*existing*, by id: pass only the items
+    the writer can see), which is kept as it was. An item with only a
+    ``visibility`` keeps the old page's rule: a player sets ``public``, or
+    ``player_private`` on a page they own.
+    """
+    before = {
+        str(item.get("id")): item.get("audience")
+        for item in (existing or [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    out = []
+    for item in items:
+        if item.get("audience") is not None:
+            kept = before.get(str(item.get("id")))
+            if _same_audience(item["audience"], kept):
+                stored = kept
+            else:
+                try:
+                    stored = wiki_audience.item_audience_from_request(
+                        item, reader.roster, reader.viewer
+                    )
+                except AudienceError as exc:
+                    raise _audience_error(exc) from None
+            item = {k: v for k, v in item.items() if k != "visibility"}
+            item["audience"] = stored
+        elif not reader.is_gm:
+            allowed = {"public"}
+            if owner_role == "primary":
+                allowed.add("player_private")
+            if _structured_visibility(item) not in allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You cannot set that structured item visibility",
+                )
+        out.append(item)
+    return out
+
+
+def _merge_hidden_items(
+    existing_items: list[dict] | None,
+    incoming_items: list[dict],
+    entry,
+    reader: _PageReader,
+) -> list[dict]:
+    """The writer's items, plus every existing one they couldn't see."""
+    if reader.is_gm:
+        return incoming_items
+    hidden = [
         item
-        for item in (items or [])
-        if _can_view_structured_item(item, is_gm, owner_role)
+        for item in (existing_items or [])
+        if not wiki_audience.item_visible(reader.viewer, item, entry)
     ]
+    return incoming_items + hidden
 
 
 def _filter_stats(
@@ -581,53 +738,42 @@ def _filter_stats(
     return None
 
 
-def _validate_structured_item_visibility(
-    items: list[dict],
-    *,
-    is_gm: bool,
-    owner_role: str | None,
-) -> None:
-    if is_gm:
-        return
-    allowed = {"public"}
-    if owner_role == "primary":
-        allowed.add("player_private")
-    disallowed = {
-        _structured_visibility(item)
-        for item in items
-        if _structured_visibility(item) not in allowed
-    }
-    if disallowed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You cannot set that structured item visibility",
-        )
-
-
-def _merge_hidden_structured_items(
-    existing_items: list[dict] | None,
-    incoming_items: list[dict],
-    *,
-    is_gm: bool,
-    owner_role: str | None,
-) -> list[dict]:
-    if is_gm:
-        return incoming_items
-    hidden_existing = [
-        item
-        for item in (existing_items or [])
-        if not _can_view_structured_item(item, is_gm, owner_role)
-    ]
-    return incoming_items + hidden_existing
+def _legacy_view(entry, reader: _PageReader, stored_text: str | None = None):
+    """``(text, split)``: the page's text as *reader* reads it, and the old
+    page's three boxes read out of it."""
+    rendered = wiki_text.render_for(
+        entry.body if stored_text is None else stored_text,
+        reader.viewer,
+        reader.roster,
+    )
+    split = wiki_text.split_legacy(
+        rendered, foot=wiki_audience.is_character_page(entry.entry_type)
+    )
+    return rendered, split
 
 
 def _lore_response(
-    entry, current_user_id: uuid.UUID | None = None, is_gm: bool = True
+    entry,
+    current_user_id: uuid.UUID | None = None,
+    is_gm: bool = True,
+    *,
+    reader: _PageReader | None = None,
 ) -> "LoreEntryResponse":
-    """Build a LoreEntryResponse with viewer-specific visibility and permissions."""
+    """Build a LoreEntryResponse with viewer-specific visibility and permissions.
+
+    *reader* is who is reading (lane 8); without one, a GM's own path. The
+    caller has already checked the reader may see the page at all.
+    """
+    if reader is None:
+        reader = _gm_reader(current_user_id)
+    is_gm = reader.is_gm
+    current_user_id = reader.viewer.user_id
     appearance_ids = [a.session_id for a in getattr(entry, "session_appearances", [])]
     owner_role = _lore_owner_role(entry, current_user_id)
-    can_view_private_notes = _can_view_private_notes(is_gm, owner_role)
+    rendered, split = _legacy_view(entry, reader)
+    can_view_private_notes = (
+        _can_view_private_notes(is_gm, owner_role) or split.private_notes is not None
+    )
     return LoreEntryResponse(
         id=entry.id,
         campaign_id=entry.campaign_id,
@@ -636,16 +782,16 @@ def _lore_response(
         else entry.entry_type,
         title=entry.title,
         pronouns=entry.pronouns,
-        body=entry.body,
-        gm_notes=entry.gm_notes if is_gm else None,
-        player_private_notes=entry.player_private_notes
-        if can_view_private_notes
-        else None,
-        sidebar_fields=_filter_structured_items(
-            getattr(entry, "sidebar_fields", []) or [], is_gm, owner_role
+        body=split.body,
+        gm_notes=split.gm_notes if is_gm else None,
+        player_private_notes=split.private_notes,
+        text=rendered,
+        audience=wiki_audience.audience_out(entry, reader.roster),
+        sidebar_fields=wiki_audience.visible_items(
+            reader.viewer, getattr(entry, "sidebar_fields", []) or [], entry
         ),
-        timeline_events=_filter_structured_items(
-            getattr(entry, "timeline_events", []) or [], is_gm, owner_role
+        timeline_events=wiki_audience.visible_items(
+            reader.viewer, getattr(entry, "timeline_events", []) or [], entry
         ),
         stats=_filter_stats(getattr(entry, "stats", None), is_gm, owner_role),
         summary=entry.summary,
@@ -744,6 +890,11 @@ async def _normalise_sidebar_fields(
             "end_session_id": str(field.end_session_id)
             if field.end_session_id
             else None,
+            **(
+                {"audience": field.audience.model_dump(mode="json")}
+                if field.audience is not None
+                else {}
+            ),
         }
         for field in fields
     ]
@@ -849,6 +1000,11 @@ async def _normalise_timeline_events(
             "end_session_id": str(event.end_session_id)
             if event.end_session_id
             else None,
+            **(
+                {"audience": event.audience.model_dump(mode="json")}
+                if event.audience is not None
+                else {}
+            ),
         }
         for event in events
     ]
@@ -3313,33 +3469,24 @@ async def list_lore_entries(
     """Return lore entries for a campaign, paginated (any member).
 
     Optional ?search= filters by title or body. Optional ?entry_type= filters by type.
-    gm_notes is stripped from responses for non-GM members. ``X-Total-Count`` is the
-    total after search/type filtering. Because ?search= is applied in Python (it spans
-    structured fields and aliases), pagination here slices the filtered result set.
+    Only the pages the reader may see are listed (lane 8: one query, the page's
+    audience in the WHERE), each with its text rendered for them. ``X-Total-Count``
+    is the total after search/type filtering. Because ?search= is applied in Python
+    (it spans structured fields and aliases), pagination here slices the filtered
+    result set.
     """
-    from app.models.campaign import CampaignMember
-    from sqlalchemy import select as sel
-
-    member = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-        )
-    )
-    is_gm = member is not None and member.role == "gm"
+    reader = await _page_reader(db, campaign_id, current_user.id)
     entries = await lore_service.list_lore_entries(
         db,
         campaign_id,
         search=search,
         entry_type=entry_type,
-        viewer_user_id=current_user.id,
-        include_gm_private_search=is_gm,
+        viewer=reader.viewer,
+        roster=reader.roster,
     )
     response.headers["X-Total-Count"] = str(len(entries))
     entries = entries[page.offset : page.offset + page.limit]
-    return [
-        _lore_response(e, current_user_id=current_user.id, is_gm=is_gm) for e in entries
-    ]
+    return [_lore_response(e, reader=reader) for e in entries]
 
 
 @router.post(
@@ -3363,11 +3510,25 @@ async def create_lore_entry(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
         )
-    sidebar_fields = await _normalise_sidebar_fields(
-        db, campaign_id, data.sidebar_fields
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    try:
+        wiki_text.check_writable(data.body, reader.roster, reader.viewer)
+        audience = wiki_audience.audience_from_request(
+            data.audience, reader.roster, current_user.id
+        )
+    except wiki_text.WikiTextError as exc:
+        raise _text_error(exc) from None
+    except AudienceError as exc:
+        raise _audience_error(exc) from None
+    sidebar_fields = _normalise_item_audiences(
+        await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields),
+        reader,
+        owner_role=None,
     )
-    timeline_events = await _normalise_timeline_events(
-        db, campaign_id, data.timeline_events
+    timeline_events = _normalise_item_audiences(
+        await _normalise_timeline_events(db, campaign_id, data.timeline_events),
+        reader,
+        owner_role=None,
     )
     stats_envelope = None
     if data.stats is not None:
@@ -3394,13 +3555,14 @@ async def create_lore_entry(
         timeline_events=timeline_events,
         stats=stats_envelope,
         linked_session_id=data.linked_session_id,
+        audience=audience,
     )
     if data.session_appearance_ids:
         await lore_service.set_session_appearances(
             db, entry.id, data.session_appearance_ids
         )
-        entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
-    return _lore_response(entry, current_user_id=current_user.id, is_gm=True)
+    entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
+    return _lore_response(entry, reader=reader)
 
 
 # ── Lore relationships (literal paths — must precede /{entry_id}) ──────────────
@@ -3415,25 +3577,29 @@ async def list_lore_relationships(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LoreRelationshipResponse]:
-    """Return approved relationships for a campaign, optionally filtered to a single entry."""
-    if entry_id is not None:
-        from app.models.campaign import CampaignMember
+    """Return approved relationships for a campaign, optionally filtered to a single entry.
 
-        member = await db.scalar(
-            sel(CampaignMember).where(
-                CampaignMember.campaign_id == campaign_id,
-                CampaignMember.user_id == current_user.id,
-            )
-        )
-        is_gm = member is not None and member.role == "gm"
+    Only relationships between two pages the reader may see (lane 8): a
+    relationship to a page they can't see would say the page exists.
+    """
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    if entry_id is not None:
         entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-        if _hide_pending_proposal(entry, is_gm) is None:
-            # A pending proposal, or an id that does not exist at all — either
-            # way a non-GM gets the same empty list a truly unrelated id would.
+        if entry is None or not wiki_audience.can_see_page(reader.viewer, entry):
+            # A pending proposal, a page they can't see, or an id that does
+            # not exist at all — the same empty list an unrelated id gets.
             return []
-    return await relationship_service.list_relationships(
+    rels = await relationship_service.list_relationships(
         db, campaign_id, entry_id=entry_id
     )
+    if reader.is_gm:
+        return rels
+    seen = await wiki_audience.visible_page_ids(
+        db,
+        reader.viewer,
+        {r.from_entry_id for r in rels} | {r.to_entry_id for r in rels},
+    )
+    return [r for r in rels if r.from_entry_id in seen and r.to_entry_id in seen]
 
 
 @router.get(
@@ -3463,9 +3629,15 @@ async def create_lore_relationship(
     """Create a directed relationship between two lore entries."""
     from app.models.campaign import CampaignMember
 
+    reader = await _page_reader(db, campaign_id, current_user.id)
     from_entry = await lore_service.get_lore_entry(db, data.from_entry_id, campaign_id)
     to_entry = await lore_service.get_lore_entry(db, data.to_entry_id, campaign_id)
-    if from_entry is None or to_entry is None:
+    if (
+        from_entry is None
+        or to_entry is None
+        or not wiki_audience.can_see_page(reader.viewer, from_entry)
+        or not wiki_audience.can_see_page(reader.viewer, to_entry)
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="One or both lore entries not found in this campaign",
@@ -3515,7 +3687,18 @@ async def update_lore_relationship(
     from app.models.campaign import CampaignMember
 
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
-    if rel is None:
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    if rel is None or (
+        not reader.is_gm
+        and len(
+            await wiki_audience.visible_page_ids(
+                db, reader.viewer, {rel.from_entry_id, rel.to_entry_id}
+            )
+        )
+        < 2
+    ):
+        # A relationship touching a page this reader can't see isn't theirs
+        # to know of (lane 8).
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
         )
@@ -3549,7 +3732,7 @@ async def update_lore_relationship(
         to_entry = await lore_service.get_lore_entry(
             db, updates["to_entry_id"], campaign_id
         )
-        if to_entry is None:
+        if to_entry is None or not wiki_audience.can_see_page(reader.viewer, to_entry):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Target lore entry not found in this campaign",
@@ -3580,7 +3763,18 @@ async def delete_lore_relationship(
     from app.models.campaign import CampaignMember
 
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
-    if rel is None:
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    if rel is None or (
+        not reader.is_gm
+        and len(
+            await wiki_audience.visible_page_ids(
+                db, reader.viewer, {rel.from_entry_id, rel.to_entry_id}
+            )
+        )
+        < 2
+    ):
+        # A relationship touching a page this reader can't see isn't theirs
+        # to know of (lane 8).
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
         )
@@ -3646,37 +3840,99 @@ async def list_lore_proposals(
     entries = await lore_service.list_bot_proposals(
         db, campaign_id, limit=page.limit, offset=page.offset
     )
-    return [_lore_response(e, is_gm=True) for e in entries]
+    reader = await _page_reader(db, campaign_id, _.id)
+    return [_lore_response(e, reader=reader) for e in entries]
+
+
+async def _readable_entry(
+    db: AsyncSession, campaign_id: uuid.UUID, entry_id: uuid.UUID, reader: _PageReader
+):
+    """The page, for a reader who may see it: 404 for one that isn't there
+    (or a pending proposal, to a player), 403 "This page isn't shared with
+    you" for one outside its audience (D167)."""
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    entry = _hide_pending_proposal(entry, reader.is_gm)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if not wiki_audience.can_see_page(reader.viewer, entry):
+        raise _not_shared()
+    return entry
+
+
+async def _as_someone(
+    reader: _PageReader,
+    as_user: uuid.UUID | None,
+    as_character: uuid.UUID | None,
+) -> _PageReader:
+    """"See it as…" (IS-128): a GM reading a page as a player reads it —
+    the player, or whoever plays the character now."""
+    if as_user is None and as_character is None:
+        return reader
+    if not reader.is_gm:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a GM can see a page as someone else.",
+        )
+    if as_user is not None and as_character is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="See it as one player or one character.",
+        )
+    if as_character is not None:
+        character = reader.roster.characters.get(as_character)
+        if character is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="That character isn't in this campaign.",
+            )
+        as_user = character.user_id
+    if as_user not in reader.roster.people:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That person isn't at this table.",
+        )
+    return _PageReader(
+        reader.roster, reader.roster.viewer(as_user), reader.roster.name(as_user)
+    )
 
 
 @router.get("/{campaign_id}/lore/{entry_id}", response_model=LoreArticleResponse)
 async def get_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
+    as_user: uuid.UUID | None = Query(default=None),
+    as_character: uuid.UUID | None = Query(default=None),
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreArticleResponse:
-    """Return a single lore entry with relationships (titles included) and session stubs."""
-    from app.models.campaign import CampaignMember
+    """Return a single lore entry with relationships (titles included) and session stubs.
+
+    The text is rendered for the reader (lane 8): every block they are
+    outside is gone without a trace. A page outside their audience answers
+    403 "This page isn't shared with you" and nothing else (D167).
+
+    ``?as_user=`` / ``?as_character=`` (GMs only) answer as that player — or
+    whoever plays that character now — would be answered (IS-128), including
+    the 403 when the page isn't shared with them.
+    """
     from app.models.lore_entry import LoreRelationship
     from app.models.session import Session as SessionModel
     from sqlalchemy import select as sel
     from sqlalchemy.orm import selectinload
 
-    member = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-        )
-    )
-    is_gm = member is not None and member.role == "gm"
-
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    entry = _hide_pending_proposal(entry, is_gm)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
-        )
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    reader = await _as_someone(reader, as_user, as_character)
+    try:
+        entry = await _readable_entry(db, campaign_id, entry_id, reader)
+    except HTTPException as exc:
+        if reader.as_name and exc.status_code == status.HTTP_403_FORBIDDEN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"This page isn't shared with {reader.as_name}.",
+            ) from None
+        raise
 
     # Fetch all approved relationships touching this entry, with both sides eagerly loaded
     rels_result = await db.execute(
@@ -3693,6 +3949,14 @@ async def get_lore_entry(
         )
     )
     rels = rels_result.scalars().all()
+    if not reader.is_gm:
+        # A relationship to a page this reader can't see says it exists.
+        seen = await wiki_audience.visible_page_ids(
+            db,
+            reader.viewer,
+            {r.from_entry_id for r in rels} | {r.to_entry_id for r in rels},
+        )
+        rels = [r for r in rels if r.from_entry_id in seen and r.to_entry_id in seen]
 
     rel_stubs = [
         LoreRelationshipWithTitles(
@@ -3736,9 +4000,14 @@ async def get_lore_entry(
         ]
 
     return LoreArticleResponse(
-        entry=_lore_response(entry, current_user_id=current_user.id, is_gm=is_gm),
+        entry=_lore_response(entry, reader=reader),
         relationships=rel_stubs,
         sessions=session_stubs,
+        viewing_as=(
+            {"user_id": reader.viewer.user_id, "name": reader.as_name}
+            if reader.as_name
+            else None
+        ),
     )
 
 
@@ -3749,52 +4018,44 @@ async def list_lore_versions(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list:
-    """Return edit history for a lore entry, newest first."""
-    from app.models.campaign import CampaignMember
+    """Return edit history for a lore entry, newest first.
 
-    member = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-        )
-    )
-    is_gm = member is not None and member.role == "gm"
-
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    entry = _hide_pending_proposal(entry, is_gm)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
-        )
+    Every version's text is rendered for the reader, as the page is: an old
+    version never shows a block the reader couldn't read today (lane 8).
+    """
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    entry = await _readable_entry(db, campaign_id, entry_id, reader)
     owner_role = _lore_owner_role(entry, current_user.id)
-    if not is_gm and owner_role != "primary":
+    if not reader.is_gm and owner_role != "primary":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot view edit history for this lore entry",
         )
     versions = await lore_service.list_lore_versions(db, entry_id)
-    return [
-        {
-            "id": str(v.id),
-            "entry_type": v.entry_type,
-            "title": v.title,
-            "pronouns": v.pronouns,
-            "body": v.body,
-            "gm_notes": v.gm_notes if is_gm else None,
-            "player_private_notes": v.player_private_notes
-            if (is_gm or owner_role == "primary")
-            else None,
-            "sidebar_fields": _filter_structured_items(
-                v.sidebar_fields or [], is_gm, owner_role
-            ),
-            "timeline_events": _filter_structured_items(
-                v.timeline_events or [], is_gm, owner_role
-            ),
-            "edited_by": str(v.edited_by) if v.edited_by else None,
-            "created_at": v.created_at.isoformat(),
-        }
-        for v in versions
-    ]
+    out = []
+    for v in versions:
+        rendered, split = _legacy_view(entry, reader, stored_text=v.body)
+        out.append(
+            {
+                "id": str(v.id),
+                "entry_type": v.entry_type,
+                "title": v.title,
+                "pronouns": v.pronouns,
+                "body": split.body,
+                "gm_notes": split.gm_notes if reader.is_gm else None,
+                "player_private_notes": split.private_notes,
+                "text": rendered,
+                "sidebar_fields": wiki_audience.visible_items(
+                    reader.viewer, v.sidebar_fields or [], entry
+                ),
+                "timeline_events": wiki_audience.visible_items(
+                    reader.viewer, v.timeline_events or [], entry
+                ),
+                "edited_by": str(v.edited_by) if v.edited_by else None,
+                "created_at": v.created_at.isoformat(),
+            }
+        )
+    return out
 
 
 @router.get(
@@ -3943,50 +4204,100 @@ async def update_lore_entry(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreEntryResponse:
-    """Update a lore entry."""
-    from app.models.lore_entry import LoreType
-    from app.models.campaign import CampaignMember
+    """Update a lore entry.
 
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
-        )
-    member = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-        )
-    )
-    is_gm = member is not None and member.role == "gm"
+    The text (lane 8): send ``text`` — the whole page as the writer reads
+    it — or the old page's boxes (``body``, ``gm_notes``,
+    ``player_private_notes``), which are read out of and written back into
+    the text. Either way every block the writer can't see is put back where
+    it was (``wiki_text.merge_edit``), and a block they may not write is a
+    422 with its line. ``audience`` is the GM's to set.
+    """
+    from app.models.lore_entry import LoreType
+
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    entry = await _readable_entry(db, campaign_id, entry_id, reader)
+    is_gm = reader.is_gm
     owner_role = _lore_owner_role(entry, current_user.id)
     updates = data.model_dump(exclude_unset=True)
     session_appearance_ids = updates.pop("session_appearance_ids", None)
+    audience_wire = updates.pop("audience", None) if "audience" in updates else None
+    wants_audience = "audience" in data.model_fields_set
+    if not is_gm:
+        if not _can_edit_lore_entry(entry, is_gm, owner_role):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot edit this lore entry",
+            )
+        allowed_fields = {
+            "title",
+            "pronouns",
+            "body",
+            "text",
+            "sidebar_fields",
+            "timeline_events",
+        }
+        if owner_role == "primary":
+            allowed_fields.add("player_private_notes")
+        disallowed = set(updates) - allowed_fields
+        if disallowed or session_appearance_ids is not None or wants_audience:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot edit those fields on this lore entry",
+            )
+
+    legacy_keys = {"body", "gm_notes", "player_private_notes"} & set(updates)
+    if "text" in updates and legacy_keys:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Send the page's text, or its old boxes, not both.",
+        )
+    if "text" in updates or legacy_keys:
+        if "text" in updates:
+            edited = updates.pop("text") or ""
+        else:
+            _rendered, split = _legacy_view(entry, reader)
+            edited = wiki_text.compose_legacy(
+                updates.pop("gm_notes") if "gm_notes" in updates else split.gm_notes,
+                (updates.pop("body") or "") if "body" in updates else split.body,
+                updates.pop("player_private_notes")
+                if "player_private_notes" in updates
+                else split.private_notes,
+                split.private_header
+                or await wiki_audience.private_notes_header(db, entry),
+            )
+        try:
+            updates["body"] = wiki_text.merge_edit(
+                entry.body, edited, reader.viewer, reader.roster
+            )
+        except wiki_text.WikiTextError as exc:
+            raise _text_error(exc) from None
+        if updates["body"] == entry.body:
+            updates.pop("body")
+
     if "sidebar_fields" in updates:
-        sidebar_fields = await _normalise_sidebar_fields(
-            db, campaign_id, data.sidebar_fields
-        )
-        _validate_structured_item_visibility(
-            sidebar_fields, is_gm=is_gm, owner_role=owner_role
-        )
-        updates["sidebar_fields"] = _merge_hidden_structured_items(
-            entry.sidebar_fields,
-            sidebar_fields,
-            is_gm=is_gm,
+        sidebar_fields = _normalise_item_audiences(
+            await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields),
+            reader,
             owner_role=owner_role,
+            existing=wiki_audience.visible_items(
+                reader.viewer, entry.sidebar_fields, entry
+            ),
+        )
+        updates["sidebar_fields"] = _merge_hidden_items(
+            entry.sidebar_fields, sidebar_fields, entry, reader
         )
     if "timeline_events" in updates:
-        timeline_events = await _normalise_timeline_events(
-            db, campaign_id, data.timeline_events
-        )
-        _validate_structured_item_visibility(
-            timeline_events, is_gm=is_gm, owner_role=owner_role
-        )
-        updates["timeline_events"] = _merge_hidden_structured_items(
-            entry.timeline_events,
-            timeline_events,
-            is_gm=is_gm,
+        timeline_events = _normalise_item_audiences(
+            await _normalise_timeline_events(db, campaign_id, data.timeline_events),
+            reader,
             owner_role=owner_role,
+            existing=wiki_audience.visible_items(
+                reader.viewer, entry.timeline_events, entry
+            ),
+        )
+        updates["timeline_events"] = _merge_hidden_items(
+            entry.timeline_events, timeline_events, entry, reader
         )
     if "stats" in updates:
         if data.stats is None:
@@ -4013,35 +4324,25 @@ async def update_lore_entry(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
             )
-    if not is_gm:
-        if not _can_edit_lore_entry(entry, is_gm, owner_role):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot edit this lore entry",
+    if wants_audience:
+        try:
+            audience = wiki_audience.audience_from_request(
+                audience_wire, reader.roster, current_user.id
             )
-        allowed_fields = {
-            "title",
-            "pronouns",
-            "body",
-            "sidebar_fields",
-            "timeline_events",
-        }
-        if owner_role == "primary":
-            allowed_fields.add("player_private_notes")
-        disallowed = set(updates) - allowed_fields
-        if disallowed or session_appearance_ids is not None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot edit those fields on this lore entry",
-            )
+        except AudienceError as exc:
+            raise _audience_error(exc) from None
+        await wiki_audience.set_page_audience(db, entry, audience)
+        if not updates:
+            await db.commit()
     if updates:
         entry = await lore_service.update_lore_entry(
             db, entry, updates, editor_id=current_user.id
         )
     if session_appearance_ids is not None:
         await lore_service.set_session_appearances(db, entry.id, session_appearance_ids)
-        entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
-    return _lore_response(entry, current_user_id=current_user.id, is_gm=is_gm)
+    db.expire(entry, ["audience_people"])
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
+    return _lore_response(entry, reader=reader)
 
 
 @router.post(
@@ -4104,7 +4405,9 @@ async def restore_lore_version(
     # a lazy load with no greenlet to run in. get_lore_entry eager-loads them.
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
 
-    return _lore_response(entry, current_user_id=current_user.id, is_gm=True)
+    return _lore_response(
+        entry, reader=await _page_reader(db, campaign_id, current_user.id)
+    )
 
 
 @router.delete(
@@ -4220,7 +4523,9 @@ async def restore_lore_entry(
     await db.commit()
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
-    return _lore_response(entry, current_user_id=current_user.id, is_gm=True)
+    return _lore_response(
+        entry, reader=await _page_reader(db, campaign_id, current_user.id)
+    )
 
 
 @router.post(
@@ -4364,7 +4669,10 @@ async def approve_lore_entry(
             status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found"
         )
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
-    approved = await lore_service.approve_lore_proposal(db, entry, llm_cfg=llm_cfg)
+    try:
+        approved = await lore_service.approve_lore_proposal(db, entry, llm_cfg=llm_cfg)
+    except wiki_text.WikiTextError as exc:
+        raise _text_error(exc) from None
     if (
         not hasattr(approved, "session_appearances")
         or approved.session_appearances is None
@@ -4372,7 +4680,7 @@ async def approve_lore_entry(
         approved = (
             await lore_service.get_lore_entry(db, approved.id, campaign_id) or approved
         )
-    return _lore_response(approved, is_gm=True)
+    return _lore_response(approved, reader=await _page_reader(db, campaign_id, _.id))
 
 
 # ── Wiki LLM drafts (rephrase / merge review pipeline) ─────────────────────────
@@ -4800,7 +5108,11 @@ async def approve_lore_draft(
         )
     except draft_service.DraftNotReadyError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
-    return _lore_response(updated_entry, current_user_id=current_user.id, is_gm=True)
+    except wiki_text.WikiTextError as exc:
+        raise _text_error(exc) from None
+    return _lore_response(
+        updated_entry, reader=await _page_reader(db, campaign_id, current_user.id)
+    )
 
 
 @router.post(
@@ -5174,7 +5486,14 @@ async def regenerate_session_title_suggestions(
 # their audiences and canon references. Additive; an import narrows every
 # audience but the table's and the party's to the GMs, since nobody it names
 # has an account in the new campaign.
-EXPORT_SCHEMA_VERSION = "13"
+#
+# 14 (lane 8, #734): a wiki page's ``body`` holds its GM notes and private
+# notes as blocks (``:::gm``, ``:::for``), ``gm_notes`` and
+# ``player_private_notes`` are empty, and each page carries its ``audience``.
+# Not additive: an older Quest Board would show the blocks to everyone as
+# text, so it must refuse the archive. The import still takes 2–13's notes,
+# and escapes their bodies' ``:::`` lines so nothing old becomes a block.
+EXPORT_SCHEMA_VERSION = "14"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -5586,9 +5905,14 @@ async def export_campaign(
                 "entry_type": e.entry_type.value,
                 "title": e.title,
                 "pronouns": e.pronouns,
+                # The whole text, blocks and all (lane 8): the notes are in it,
+                # so the two old keys are empty. An importer that predates
+                # blocks would show the blocks as text — to the GM who
+                # imports, since the import is theirs to review.
                 "body": e.body,
-                "gm_notes": e.gm_notes,
-                "player_private_notes": e.player_private_notes,
+                "gm_notes": None,
+                "player_private_notes": None,
+                "audience": {"kind": e.audience_kind},
                 "summary": e.summary,
                 "image_url": e.image_url,
                 "image_asset_path": (
@@ -5606,7 +5930,7 @@ async def export_campaign(
                         "id": field.get("id"),
                         "label": field.get("label"),
                         "value": field.get("value"),
-                        "visibility": field.get("visibility") or "public",
+                        "visibility": wiki_audience.legacy_visibility(field),
                         "related_entry_key": lore_key.get(
                             uuid.UUID(field["related_entry_id"])
                         )
@@ -5631,7 +5955,7 @@ async def export_campaign(
                         "id": event.get("id"),
                         "title": event.get("title"),
                         "details": event.get("details"),
-                        "visibility": event.get("visibility") or "public",
+                        "visibility": wiki_audience.legacy_visibility(event),
                         "related_entry_key": lore_key.get(
                             uuid.UUID(event["related_entry_id"])
                         )
@@ -5852,11 +6176,9 @@ async def export_campaign(
                 lines.append(
                     f"**Also known as:** {', '.join(alias['alias'] for alias in aliases)}"
                 )
+            # The GM's own export: the whole text, its blocks (the notes since
+            # lane 8) marked where they are.
             lines += ["", entry.body or ""]
-            if entry.gm_notes:
-                lines += ["", "## GM Notes", "", entry.gm_notes]
-            if entry.player_private_notes:
-                lines += ["", "## Player Private Notes", "", entry.player_private_notes]
             if entry.sidebar_fields:
                 lines += ["", "## Sidebar Fields", ""]
                 for field in entry.sidebar_fields:
@@ -5865,7 +6187,7 @@ async def export_campaign(
                     if not label or not value:
                         continue
                     lines.append(f"- **{label}:** {value}")
-                    if (field.get("visibility") or "public") != "public":
+                    if wiki_audience.legacy_visibility(field) != "public":
                         lines.append(f"  - Visibility: {field.get('visibility')}")
             if entry.timeline_events:
                 lines += ["", "## Character Timeline", ""]
@@ -5877,7 +6199,7 @@ async def export_campaign(
                     lines.append(f"- **{title}**")
                     if details:
                         lines.append(f"  - {details}")
-                    if (event.get("visibility") or "public") != "public":
+                    if wiki_audience.legacy_visibility(event) != "public":
                         lines.append(f"  - Visibility: {event.get('visibility')}")
             if entry.summary:
                 lines += ["", "## Summary", "", entry.summary]

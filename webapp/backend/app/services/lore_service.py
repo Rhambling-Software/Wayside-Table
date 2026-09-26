@@ -24,7 +24,8 @@ from app.models.lore_entry import (
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
-from app.services import audio_service
+from app.services import audio_service, wiki_audience, wiki_text
+from app.services.audience_service import Audience, Roster, Viewer
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
 _MAX_CONTEXT_BODY_CHARS = 1200
@@ -192,59 +193,20 @@ def _prepare_lore_proposals(
     return [prepared_by_key[key] for key in ordered_keys], stats
 
 
-def _structured_visibility(item: dict) -> str:
-    visibility = item.get("visibility") or "public"
-    return visibility if visibility in {"public", "gm", "player_private"} else "public"
-
-
-def _owner_role_for(
-    entry: LoreEntry, user_id: uuid.UUID | None
-) -> LoreEntryOwnerRole | None:
-    if user_id is None:
-        return None
-    for owner in getattr(entry, "owners", []):
-        if owner.user_id == user_id:
-            return owner.owner_role
-    return None
-
-
-def _can_view_structured_item(
-    item: dict,
-    *,
-    is_gm: bool,
-    owner_role: LoreEntryOwnerRole | None,
-) -> bool:
-    visibility = _structured_visibility(item)
-    if visibility == "public":
-        return True
-    if visibility == "gm":
-        return is_gm
-    return is_gm or owner_role == LoreEntryOwnerRole.primary
-
-
-def visible_timeline_events(
-    entry: LoreEntry,
-    *,
-    is_gm: bool,
-    viewer_user_id: uuid.UUID | None,
-) -> list[dict]:
+def visible_timeline_events(entry: LoreEntry, viewer: Viewer) -> list[dict]:
     """The timeline events on *entry* that this reader is allowed to see.
 
-    The public door onto :func:`_can_view_structured_item`, for the campaign
-    timeline (#729), which merges these events with sessions and milestones on
-    a page every member of the campaign reads. ``gm`` events must never reach a
-    player, and the only way to be sure of that is for both surfaces to ask the
-    same function rather than each implementing the three-way rule.
+    For the campaign timeline (#729), which merges these events with sessions
+    and milestones on a page every member of the campaign reads. The page's
+    own audience comes first — a page the reader can't see contributes
+    nothing — then each event's (``wiki_audience.item_audience``), the same
+    rule the article uses.
 
-    Requires ``entry.owners`` to be loaded: ``player_private`` turns on whether
-    this reader is the entry's *primary* owner.
+    Requires ``entry.owners`` and ``entry.audience_people`` to be loaded.
     """
-    owner_role = _owner_role_for(entry, viewer_user_id)
-    return [
-        event
-        for event in entry.timeline_events or []
-        if _can_view_structured_item(event, is_gm=is_gm, owner_role=owner_role)
-    ]
+    if not wiki_audience.can_see_page(viewer, entry):
+        return []
+    return wiki_audience.visible_items(viewer, entry.timeline_events, entry)
 
 
 #: Which chapter of the wiki each entry type sorts into. The grouping the wiki
@@ -277,19 +239,12 @@ def chapter_for(entry_type: LoreType) -> str:
     return WIKI_CHAPTERS.get(entry_type, "Lore")
 
 
-def _visible_structured_text(
-    entry: LoreEntry,
-    *,
-    is_gm: bool,
-    owner_role: LoreEntryOwnerRole | None,
-) -> str:
+def _visible_structured_text(entry: LoreEntry, viewer: Viewer) -> str:
     parts: list[str] = []
-    for item in entry.sidebar_fields or []:
-        if _can_view_structured_item(item, is_gm=is_gm, owner_role=owner_role):
-            parts.extend(str(item.get(key) or "") for key in ("label", "value"))
-    for item in entry.timeline_events or []:
-        if _can_view_structured_item(item, is_gm=is_gm, owner_role=owner_role):
-            parts.extend(str(item.get(key) or "") for key in ("title", "details"))
+    for item in wiki_audience.visible_items(viewer, entry.sidebar_fields, entry):
+        parts.extend(str(item.get(key) or "") for key in ("label", "value"))
+    for item in wiki_audience.visible_items(viewer, entry.timeline_events, entry):
+        parts.extend(str(item.get(key) or "") for key in ("title", "details"))
     return " ".join(parts)
 
 
@@ -655,12 +610,18 @@ async def list_lore_entries(
     campaign_id: uuid.UUID,
     search: str | None = None,
     entry_type: str | None = None,
-    viewer_user_id: uuid.UUID | None = None,
-    include_gm_private_search: bool = False,
+    viewer: Viewer | None = None,
+    roster: Roster | None = None,
 ) -> list[LoreEntry]:
     """Return approved (non-proposed) lore entries for a campaign, ordered by type then title.
 
-    Optional *search* filters by title or body (case-insensitive).
+    With *viewer*, only the pages they may see (one query: the page's
+    audience is in the WHERE), and *search* matches only what they can read
+    of each — the text rendered for them (*roster* resolves its blocks), the
+    facts and timeline rows they can see, and the aliases. Without a viewer
+    (the GM's own tools and the server's tasks) every page is returned and
+    *search* reads it as a GM would.
+
     Optional *entry_type* filters to a single LoreType value.
     """
     from sqlalchemy.orm import selectinload
@@ -671,6 +632,7 @@ async def list_lore_entries(
             selectinload(LoreEntry.session_appearances),
             selectinload(LoreEntry.owners),
             selectinload(LoreEntry.aliases),
+            selectinload(LoreEntry.audience_people),
         )
         .where(
             LoreEntry.campaign_id == campaign_id,
@@ -679,6 +641,8 @@ async def list_lore_entries(
             LoreEntry.deleted_at.is_(None),
         )
     )
+    if viewer is not None:
+        q = q.where(wiki_audience.sql_page_visible(viewer))
     if entry_type:
         try:
             q = q.where(LoreEntry.entry_type == LoreType(entry_type))
@@ -690,25 +654,16 @@ async def list_lore_entries(
     if not search:
         return entries
 
+    reader = viewer or wiki_text.GM_VIEWER
     needle = search.casefold()
     filtered: list[LoreEntry] = []
     for entry in entries:
-        owner_role = _owner_role_for(entry, viewer_user_id)
-        can_view_private = (
-            include_gm_private_search or owner_role == LoreEntryOwnerRole.primary
-        )
         haystack_parts = [
             entry.title,
-            entry.body,
-            _visible_structured_text(
-                entry,
-                is_gm=include_gm_private_search,
-                owner_role=owner_role,
-            ),
+            wiki_text.strip_markers(wiki_audience.render(entry, reader, roster)),
+            _visible_structured_text(entry, reader),
             " ".join(alias.alias for alias in getattr(entry, "aliases", [])),
         ]
-        if can_view_private:
-            haystack_parts.append(entry.player_private_notes or "")
         haystack = " ".join(part or "" for part in haystack_parts).casefold()
         if needle in haystack:
             filtered.append(entry)
@@ -734,6 +689,7 @@ async def list_bot_proposals(
             selectinload(LoreEntry.session_appearances),
             selectinload(LoreEntry.owners),
             selectinload(LoreEntry.aliases),
+            selectinload(LoreEntry.audience_people),
         )
         .where(
             LoreEntry.campaign_id == campaign_id,
@@ -898,7 +854,9 @@ async def enqueue_lore_entry_summary(entry: LoreEntry) -> None:
     """
     import logging
 
-    if entry is None or not (entry.body or "").strip():
+    # The summary is written from the table's view (lane 8): a page whose
+    # text is all GM blocks has nothing to summarise.
+    if entry is None or not wiki_text.table_view(entry.body).strip():
         return
     if getattr(entry, "proposed_by_bot", False):
         return
@@ -926,24 +884,41 @@ async def create_lore_entry(
     sidebar_fields: list[dict] | None = None,
     timeline_events: list[dict] | None = None,
     stats: dict | None = None,
+    audience: Audience | None = None,
 ) -> LoreEntry:
+    """A new page. *audience* defaults to everyone at the table (D166: a
+    page written by hand, or from a session's suggestions); the caller
+    decides otherwise (a page saved from a Prep tool starts at GMs only).
+
+    *gm_notes* and *player_private_notes* are the old page's boxes: they go
+    into the text as blocks (a new page has no owners yet, so private notes
+    start as the GMs' own, like the old box before anyone owned the page).
+    """
     from sqlalchemy.orm import selectinload
 
+    if (gm_notes or "").strip() or (player_private_notes or "").strip():
+        body = wiki_text.compose_legacy(gm_notes, body)
+        if (player_private_notes or "").strip():
+            body = wiki_text.compose_legacy(
+                None, body, player_private_notes, ":::gm"
+            )
     entry = LoreEntry(
+        id=uuid.uuid4(),
         campaign_id=campaign_id,
         created_by=creator_id,
         entry_type=entry_type,
         title=title,
         body=body,
         linked_session_id=linked_session_id,
-        gm_notes=gm_notes,
-        player_private_notes=player_private_notes,
         pronouns=pronouns,
         sidebar_fields=sidebar_fields or [],
         timeline_events=timeline_events or [],
         stats=stats,
     )
     db.add(entry)
+    if audience is not None and audience.kind != wiki_audience.TABLE.kind:
+        await db.flush()
+        await wiki_audience.set_page_audience(db, entry, audience)
     await db.commit()
     await db.refresh(entry)
     await db.execute(
@@ -952,6 +927,7 @@ async def create_lore_entry(
             selectinload(LoreEntry.session_appearances),
             selectinload(LoreEntry.owners),
             selectinload(LoreEntry.aliases),
+            selectinload(LoreEntry.audience_people),
         )
         .where(LoreEntry.id == entry.id)
     )
@@ -981,6 +957,7 @@ async def get_lore_entry(
             selectinload(LoreEntry.session_appearances),
             selectinload(LoreEntry.owners),
             selectinload(LoreEntry.aliases),
+            selectinload(LoreEntry.audience_people),
         )
         .where(LoreEntry.id == entry_id, LoreEntry.campaign_id == campaign_id)
     )
@@ -1153,8 +1130,14 @@ async def approve_lore_proposal(
     if entry.proposed_for_entry_id:
         target = await db.get(LoreEntry, entry.proposed_for_entry_id)
         if target and target.campaign_id == entry.campaign_id:
-            existing_body = (target.body or "").strip()
-            new_body = (entry.body or "").strip()
+            # The model reads, and rewrites, only the table's view; every
+            # block goes back where it was (wiki_text.merge_edit), and the
+            # proposal's text can't open or close one.
+            stored_body = target.body or ""
+            existing_body = wiki_text.render_for(
+                stored_body, wiki_text.TABLE_VIEWER
+            ).strip()
+            new_body = wiki_text.escape_markers(entry.body or "").strip()
 
             if existing_body and new_body and llm_cfg is not None:
                 from app.services.audio_service import merge_lore_entry_body
@@ -1182,6 +1165,12 @@ async def approve_lore_proposal(
             else:
                 merged_body = new_body or existing_body
 
+            merged_body = wiki_text.merge_edit(
+                stored_body,
+                wiki_text.escape_markers(merged_body),
+                wiki_text.TABLE_VIEWER,
+                None,
+            )
             updated = await update_lore_entry(
                 db,
                 target,
@@ -1234,20 +1223,42 @@ async def update_lore_entry(
     """
     from app.models.lore_entry_version import LoreEntryVersion
 
+    # The old page's boxes (lane 8): the notes are blocks in the text now, so
+    # a caller still passing them (a GM's own path) rewrites those blocks.
+    if "gm_notes" in updates or "player_private_notes" in updates:
+        updates = dict(updates)
+        legacy: dict = {}
+        if "gm_notes" in updates:
+            legacy["gm_notes"] = updates.pop("gm_notes")
+        if "player_private_notes" in updates:
+            legacy["private_notes"] = updates.pop("player_private_notes")
+        updates["body"] = wiki_text.replace_legacy(
+            updates.get("body", entry.body),
+            private_header=await wiki_audience.private_notes_header(db, entry),
+            foot=wiki_audience.is_character_page(
+                updates.get("entry_type", entry.entry_type)
+            ),
+            **legacy,
+        )
+
     old_title = entry.title
     # Captured before the update is applied so the summary is only regenerated
     # when the body genuinely changed (#285) — renaming an entry or editing its
     # GM notes should not spend an LLM call on a summary that would come out the
     # same.
-    body_changed = "body" in updates and (updates["body"] or "") != (entry.body or "")
+    #
+    # The summary is written from the table's view (lane 8), so only a change
+    # to what the table reads counts: a GM editing their own block doesn't
+    # spend an LLM call either.
+    body_changed = "body" in updates and wiki_text.table_view(
+        updates["body"]
+    ) != wiki_text.table_view(entry.body)
 
     snapshot_fields = {
         "body",
         "title",
         "entry_type",
         "pronouns",
-        "gm_notes",
-        "player_private_notes",
         "sidebar_fields",
         "timeline_events",
         "stats",
@@ -1265,8 +1276,6 @@ async def update_lore_entry(
                 title=entry.title,
                 pronouns=entry.pronouns,
                 body=entry.body,
-                gm_notes=entry.gm_notes,
-                player_private_notes=entry.player_private_notes,
                 sidebar_fields=entry.sidebar_fields or [],
                 timeline_events=entry.timeline_events or [],
                 stats=entry.stats,
@@ -1331,6 +1340,7 @@ async def update_lore_entry(
             selectinload(LoreEntry.session_appearances),
             selectinload(LoreEntry.owners),
             selectinload(LoreEntry.aliases),
+            selectinload(LoreEntry.audience_people),
         )
         .where(LoreEntry.id == entry.id)
     )
@@ -1384,9 +1394,9 @@ async def restore_lore_version(
             "entry_type": version.entry_type,
             "title": version.title,
             "pronouns": version.pronouns,
+            # The notes are in the text since lane 8 (the migration moved every
+            # version's too), so the body brings them back with it.
             "body": version.body,
-            "gm_notes": version.gm_notes,
-            "player_private_notes": version.player_private_notes,
             "sidebar_fields": version.sidebar_fields or [],
             "timeline_events": version.timeline_events or [],
             "stats": version.stats,
@@ -1506,7 +1516,12 @@ async def generate_session_lore_proposals(
                     f"ID: {entry.id}",
                     f"Type: {entry.entry_type.value}",
                     f"Title: {entry.title}",
-                    f"Body: {_truncate(entry.body, _MAX_CONTEXT_BODY_CHARS)}",
+                    # The table's view only: a GM block in the prompt could
+                    # come back as a public suggestion (lane 8).
+                    "Body: "
+                    + _truncate(
+                        wiki_audience.table_text(entry), _MAX_CONTEXT_BODY_CHARS
+                    ),
                 ]
             )
         )

@@ -15,6 +15,7 @@ from sqlalchemy import select
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
+from app.services import wiki_text
 
 
 async def _entry(db, campaign: Campaign, **overrides) -> LoreEntry:
@@ -23,7 +24,6 @@ async def _entry(db, campaign: Campaign, **overrides) -> LoreEntry:
         "entry_type": LoreType.npc,
         "title": "Marek the Gatekeeper",
         "body": "The original body, written over months.",
-        "gm_notes": "Secretly a dragon.",
         "sidebar_fields": [{"label": "Age", "value": "300"}],
         "timeline_events": [{"title": "Arrived", "details": "In the first winter."}],
     }
@@ -149,12 +149,22 @@ async def test_restore_brings_back_the_structured_fields_too(
 async def test_gm_notes_survive_a_restore(
     gm_client: AsyncClient, db, campaign: Campaign
 ):
-    entry = await _entry(db, campaign)
+    # The notes are a GM block in the text since lane 8, and the old page's
+    # notes box writes that block.
+    entry = await _entry(
+        db,
+        campaign,
+        body=wiki_text.compose_legacy(
+            "Secretly a dragon.", "The original body, written over months."
+        ),
+    )
 
     await gm_client.patch(
         f"/api/campaigns/{campaign.id}/lore/{entry.id}",
         json={"gm_notes": "Wrong notes."},
     )
+    await db.refresh(entry)
+    assert wiki_text.split_legacy(entry.body).gm_notes == "Wrong notes."
     version = (await _versions(db, entry.id))[0]
 
     await gm_client.post(
@@ -162,7 +172,7 @@ async def test_gm_notes_survive_a_restore(
     )
 
     await db.refresh(entry)
-    assert entry.gm_notes == "Secretly a dragon."
+    assert wiki_text.split_legacy(entry.body).gm_notes == "Secretly a dragon."
 
 
 # ── Scoping and authorisation ─────────────────────────────────────────────────

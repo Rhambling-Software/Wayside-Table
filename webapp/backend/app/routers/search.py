@@ -7,7 +7,8 @@ which of the four holds the answer.
 
 **Permissions are the search, not a filter on it.** Every source is queried
 through the same code that serves its own page: the wiki through
-``lore_service.list_lore_entries`` with the caller's ``include_gm_private_search``,
+``lore_service.list_lore_entries`` with the caller as ``viewer`` (lane 8: the
+page's audience and the text rendered for them),
 the rules through ``reference.search_service`` with the caller as ``user``. A
 search that reimplemented those rules would be the place they drift, and the
 direction they drift is always "a player sees a GM's note".
@@ -42,7 +43,8 @@ from app.models.lore_entry import LoreEntryAlias
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services import lore_service
+from app.services import lore_service, wiki_audience, wiki_text
+from app.services.audience_service import Roster, load_roster
 
 router = APIRouter()
 
@@ -204,8 +206,14 @@ async def _spoken(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[Sear
     return items
 
 
-async def _people(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[SearchItem]:
-    """Members and their characters, matched on any name either goes by."""
+async def _people(
+    db: AsyncSession, campaign_id: uuid.UUID, q: str, roster: Roster, user: User
+) -> list[SearchItem]:
+    """Members and their characters, matched on any name either goes by.
+
+    A character's page lends its aliases and its link only when the reader
+    may see that page (lane 8).
+    """
     rows = await db.execute(
         select(CampaignMember, User)
         .join(User, User.id == CampaignMember.user_id)
@@ -220,6 +228,9 @@ async def _people(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[Sear
         for character in member.characters
         if character.lore_entry_id
     }
+    entry_ids = await wiki_audience.visible_page_ids(
+        db, roster.viewer(user.id), entry_ids
+    )
     aliases: dict[uuid.UUID, list[str]] = {}
     if entry_ids:
         alias_rows = await db.execute(
@@ -252,7 +263,7 @@ async def _people(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[Sear
             line = _join(character.name, character.pronouns, f"played by {person_name}")
             href = (
                 f"/campaigns/{campaign_id}/wiki/{character.lore_entry_id}"
-                if character.lore_entry_id
+                if character.lore_entry_id in entry_ids
                 else f"/campaigns/{campaign_id}"
             )
         else:
@@ -269,24 +280,30 @@ async def _people(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[Sear
 
 
 async def _wiki(
-    db: AsyncSession, campaign_id: uuid.UUID, q: str, user: User, is_gm: bool
+    db: AsyncSession, campaign_id: uuid.UUID, q: str, user: User, roster: Roster
 ) -> list[SearchItem]:
-    """The wiki, searched through the same helper its own page uses."""
+    """The wiki, searched through the same helper its own page uses: only
+    pages the reader may see, and in each only the text rendered for them
+    (lane 8) — a player can't find a page by a word in a GM's block, and
+    the excerpt is cut from what they can read."""
+    viewer = roster.viewer(user.id)
+    is_gm = viewer.is_gm
     entries = await lore_service.list_lore_entries(
-        db,
-        campaign_id,
-        search=q,
-        viewer_user_id=user.id,
-        include_gm_private_search=is_gm,
+        db, campaign_id, search=q, viewer=viewer, roster=roster
     )
     items: list[SearchItem] = []
     for entry in entries:
         alias_text = " ".join(alias.alias for alias in entry.aliases)
-        public_hit = _matches(q, entry.title, entry.body, alias_text)
+        readable = wiki_text.strip_markers(wiki_audience.render(entry, viewer, roster))
+        # What everyone at the table could have matched: a GM's hit anywhere
+        # else (a block, a narrower page) is marked as theirs.
+        public_hit = wiki_audience.page_audience(entry).kind == "table" and _matches(
+            q, entry.title, wiki_audience.table_text(entry), alias_text
+        )
         phrase = (
             _excerpt(entry.title, q)
             if _matches(q, entry.title)
-            else _excerpt(entry.body, q)
+            else _excerpt(readable, q)
         )
         items.append(
             SearchItem(
@@ -416,10 +433,11 @@ async def search_campaign(
         if transcripts:
             sessions = sessions + await _spoken(db, campaign_id, query)
         found["session"] = sessions
+    roster = await load_roster(db, campaign_id)
     if "person" in wanted:
-        found["person"] = await _people(db, campaign_id, query)
+        found["person"] = await _people(db, campaign_id, query, roster, current_user)
     if "wiki" in wanted:
-        found["wiki"] = await _wiki(db, campaign_id, query, current_user, is_gm)
+        found["wiki"] = await _wiki(db, campaign_id, query, current_user, roster)
     if "rule" in wanted and campaign is not None:
         found["rule"] = await _rules(db, campaign, query, current_user)
 

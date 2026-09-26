@@ -13,6 +13,13 @@ In both cases the GM lands on a review surface before anything is persisted.
 The GM may iterate (send back to LLM with feedback), edit inline, then
 approve — at which point ``update_lore_entry`` is called (which snapshots a
 ``LoreEntryVersion``) and the draft row is deleted.
+
+**A draft is the table's view (lane 8).** The model never sees a block: a
+draft is seeded with what everyone at the table reads of the page
+(``wiki_text.TABLE_VIEWER``), the model's output is escaped so it can't open
+a block, and approving merges the draft back with ``wiki_text.merge_edit``,
+which puts every block where it was. The GM approving may add blocks of
+their own in the review.
 """
 
 import logging
@@ -26,8 +33,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enqueue import off_loop
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
+from app.services import wiki_text
 
 log = logging.getLogger(__name__)
+
+
+def _table_view(entry: LoreEntry) -> str:
+    """What a draft starts from: the page as everyone at the table reads it."""
+    return wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER)
 
 
 class DraftAlreadyExistsError(Exception):
@@ -80,7 +93,7 @@ async def start_rephrase_draft(
         mode=LoreDraftMode.rephrase,
         current_title=entry.title,
         current_pronouns=entry.pronouns,
-        current_body=entry.body or "",
+        current_body=_table_view(entry),
         current_linked_session_id=entry.linked_session_id,
         last_directive=(directives or None)
         if (directives and directives.strip())
@@ -119,7 +132,7 @@ async def start_expand_backstory_draft(
         mode=LoreDraftMode.expand_backstory,
         current_title=entry.title,
         current_pronouns=entry.pronouns,
-        current_body=entry.body or "",
+        current_body=_table_view(entry),
         current_linked_session_id=entry.linked_session_id,
         last_directive=(directives or None)
         if (directives and directives.strip())
@@ -160,7 +173,7 @@ async def start_promote_draft(
         mode=LoreDraftMode.promote,
         current_title=entry.title,
         current_pronouns=entry.pronouns,
-        current_body=entry.body or "",
+        current_body=_table_view(entry),
         current_linked_session_id=entry.linked_session_id,
         last_directive=source_text or None,
         requested_by=requested_by,
@@ -197,7 +210,7 @@ async def start_generate_statblock_draft(
         mode=LoreDraftMode.generate_statblock,
         current_title=entry.title,
         current_pronouns=entry.pronouns,
-        current_body=entry.body or "",
+        current_body=_table_view(entry),
         current_linked_session_id=entry.linked_session_id,
         last_directive=(directives or None)
         if (directives and directives.strip())
@@ -242,7 +255,7 @@ async def start_convert_stats_draft(
         current_pronouns=entry.pronouns,
         # Prose is NOT rewritten by this mode — seed the body unchanged so approve
         # re-writes the identical value (append-only: stats only).
-        current_body=entry.body or "",
+        current_body=_table_view(entry),
         current_linked_session_id=entry.linked_session_id,
         # This mode never proposes loose sidebar rows; it targets the structured
         # `stats` envelope only.
@@ -287,7 +300,7 @@ async def start_merge_draft(
         # Seed with target body — the worker will replace this with the merged
         # result, using proposal.body as the new content. If the worker fails
         # the GM still sees the target body unchanged (safe default).
-        current_body=target.body or "",
+        current_body=_table_view(target),
         current_linked_session_id=proposal.linked_session_id
         or target.linked_session_id,
         requested_by=requested_by,
@@ -325,8 +338,9 @@ async def start_append_draft(
     if await get_draft_for_entry(db, entry.id) is not None:
         raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
 
-    existing = (entry.body or "").rstrip()
-    appended = (appended_text or "").strip()
+    existing = _table_view(entry).rstrip()
+    # A generator's text: its ":::" lines are text, not blocks.
+    appended = wiki_text.escape_markers(appended_text or "").strip()
     new_body = f"{existing}\n\n{appended}" if existing else appended
 
     draft = LoreEntryDraft(
@@ -471,10 +485,23 @@ async def approve_draft(
         raise RuntimeError(f"Draft references missing lore entry {draft.lore_entry_id}")
 
     proposal_id = draft.source_proposal_id
+    from app.services.audience_service import load_roster
+
+    # The draft is the table's view; every block the table can't read goes
+    # back where it was, and a block the GM wrote in the review is checked
+    # as the GM's (a WikiTextError is the router's 422).
+    roster = await load_roster(db, target.campaign_id)
+    body = wiki_text.merge_edit(
+        target.body,
+        draft.current_body or "",
+        wiki_text.TABLE_VIEWER,
+        roster,
+        writer=wiki_text.GM_VIEWER,
+    )
     updates: dict[str, Any] = {
         "title": draft.current_title,
         "pronouns": draft.current_pronouns,
-        "body": draft.current_body or "",
+        "body": body,
     }
     if draft.current_linked_session_id is not None:
         updates["linked_session_id"] = draft.current_linked_session_id

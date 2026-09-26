@@ -410,7 +410,7 @@ async def test_completing_a_session_does_not_harvest_a_removed_cards_notes(
     await shelf_service.harvest_notes_on_complete(db, session)
 
     await db.refresh(entry)
-    assert not (entry.gm_notes or "").strip()
+    assert "Not canon after all." not in entry.body
 
 
 async def test_removal_keeps_the_row(
