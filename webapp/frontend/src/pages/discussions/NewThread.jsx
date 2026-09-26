@@ -185,7 +185,11 @@ function useStartedAbout(campaignId) {
     let live = true;
     const read = sessionId
       ? fetchSession(sessionId).then((s) => ({ kind: "session", id: sessionId, label: sessionLabel(s) }))
-      : fetchLoreEntry(campaignId, articleId).then((e) => ({ kind: "wiki", id: articleId, label: e?.name ?? e?.title ?? "This article" }));
+      : fetchLoreEntry(campaignId, articleId).then((art) => ({
+          kind: "wiki",
+          id: articleId,
+          label: art?.entry?.title ?? "This article",
+        }));
     read.then((a) => live && setAbout(a)).catch(() => {});
     return () => {
       live = false;

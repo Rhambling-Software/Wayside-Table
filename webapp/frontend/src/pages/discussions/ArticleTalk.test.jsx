@@ -37,7 +37,11 @@ function renderTalk() {
 
 beforeEach(() => {
   api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "player" }]);
-  api.fetchLoreEntry.mockResolvedValue({ id: "l1", title: "The Tidewatch Ledger", entry_type: "document" });
+  api.fetchLoreEntry.mockResolvedValue({
+    entry: { id: "l1", title: "The Tidewatch Ledger", entry_type: "document" },
+    relationships: [],
+    sessions: [],
+  });
   api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: { threads: 2, open: 1 }, safety_waiting: null });
   api.fetchThreads.mockResolvedValue({
     threads: [

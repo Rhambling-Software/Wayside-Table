@@ -2163,7 +2163,7 @@ export default function WikiArticle({ mode = "read" }) {
                   </div>
                   {/* Read · Talk · History (IS-201, T8(a)): the drawn bar, on
                       today's page until the wiki lane rebuilds it. */}
-                  <div className="qb">
+                  <div className="qb art-tabs-bed">
                     <ArticleTabs
                       campaignId={campaignId}
                       entryId={entry.id}

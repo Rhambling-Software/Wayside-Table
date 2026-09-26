@@ -79,7 +79,10 @@ export default function ArticleTalk() {
   useEffect(() => {
     const ctrl = new AbortController();
     fetchLoreEntry(campaignId, entryId, { signal: ctrl.signal })
-      .then((entry) => setState({ id: entryId, entry, error: null }))
+      // `{ entry, relationships, sessions }`: the article is `entry`.
+      .then((art) =>
+        setState({ id: entryId, entry: art?.entry ?? null, error: art?.entry ? null : { status: 404 } }),
+      )
       .catch((error) => {
         if (error?.name !== "AbortError") setState({ id: entryId, entry: null, error });
       });

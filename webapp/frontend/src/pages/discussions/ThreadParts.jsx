@@ -4,7 +4,7 @@
  * holds the state; these draw it.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   AudienceControl,
   AudiencePill,
@@ -262,6 +262,7 @@ export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
   const [refused, setRefused] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const errId = useId();
 
   // A note is checked against the thread each time its audience is settled,
   // so "Refused" is said before anybody presses Post.
@@ -283,7 +284,9 @@ export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
   };
 
   const noOne = note && note.kind === "chosen" && !(note.people ?? []).length;
-  const why = refused ? "This note cannot be posted as it is." : noOne ? "Choose who the note is for." : undefined;
+  // A refusal is said in full under the box, so the button only stops; an
+  // empty choice of people has nowhere else to be said, so the button says it.
+  const why = !refused && noOne ? "Choose who the note is for." : undefined;
 
   const send = async () => {
     if (!text.trim()) {
@@ -305,17 +308,27 @@ export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
 
   return (
     <div className="treply">
-      <Textarea
-        label={note ? "A note" : "Reply"}
-        className="treply__field"
+      {/* The drawing's box has no label above it, only its placeholder; the
+          name is still there for a screen reader, and so is the error. */}
+      <textarea
+        className="field treply__field"
         rows={3}
+        aria-label={note ? "A note" : "Reply"}
+        placeholder={note ? "A note" : "Reply"}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errId : undefined}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
           if (error) setError(null);
         }}
-        error={error}
       />
+      {error && (
+        <p className="form__err" id={errId}>
+          <Icon name="warning" />
+          {error}
+        </p>
+      )}
       <div className="treply__foot">
         {note ? (
           <span className="treply__seen">
@@ -343,7 +356,7 @@ export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
           </button>
         )}
         <span className="treply__send">
-          <Button size="sm" variant="primary" busy={busy} why={why} onClick={send}>
+          <Button size="sm" variant="primary" busy={busy} why={why} disabled={Boolean(refused)} onClick={send}>
             {busy ? "Posting…" : note ? "Post the note" : "Reply"}
           </Button>
         </span>

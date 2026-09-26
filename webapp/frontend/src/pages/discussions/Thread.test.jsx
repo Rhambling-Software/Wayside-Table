@@ -252,7 +252,7 @@ describe("the GM", () => {
       }),
     );
     expect(await screen.findByText(reason)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Post the note" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Post the note" })).toBeDisabled();
   });
 
   it("widens a private thread only once she has seen who it lets in (IS-142)", async () => {

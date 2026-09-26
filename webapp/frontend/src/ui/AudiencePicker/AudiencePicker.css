@@ -48,6 +48,9 @@ button.audpill {
 .audmenu {
   width: 23rem;
   max-width: calc(100vw - 2rem);
+  /* Taller than a menu's 32rem: four or five choices with a sentence each,
+     then the people, is the whole of this panel's job. */
+  max-height: 44rem;
 }
 /* Drawn in place (a still on /design): the popover's box without its
    position, as the prototype's `.panelbed .menu` does. */

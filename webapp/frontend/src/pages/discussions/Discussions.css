@@ -113,6 +113,16 @@
   margin: var(--sp-4) 0 var(--sp-3);
 }
 
+/* The article's bar on today's (pre-redesign) article page (T8(a)): `.qb` for
+   the kit's type, without the page colour `.qb` paints, which would draw a
+   band across the old page's own background. */
+.qb.art-tabs-bed {
+  background: none;
+}
+.art-tabs {
+  margin-bottom: 0;
+}
+
 /* ── One thread: forum style, oldest first (D59) ─────────────────────────── */
 .thread {
   display: grid;
@@ -130,8 +140,11 @@
 .thread__top .trow__on a {
   color: inherit;
 }
+/* The page's heading, at the drawing's size: the thread's title is an h2 in
+   the drawing, and a question's full sentence at the h1 step fills a phone. */
 .qb .thread__title {
   margin: var(--sp-2) 0 var(--sp-3);
+  font-size: var(--step-3);
 }
 .thread__meta {
   display: flex;
@@ -259,7 +272,10 @@
   align-items: center;
   gap: var(--sp-2) var(--sp-3);
 }
-.treply__seen {
+.treply__seen,
+.treply__foot .linkish,
+.post__acts .linkish,
+.post__answer .linkish {
   font-size: var(--step--1);
 }
 .treply__send {

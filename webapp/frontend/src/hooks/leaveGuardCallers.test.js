@@ -40,6 +40,7 @@ describe("the leave guard's callers", () => {
       'pages/Notifications.jsx: dirty, "your notifications"',
       'pages/Profile.jsx: dirty, "your profile"',
       'pages/SessionForm.jsx: dirty, editing ? "this session" : "the new session"',
+      'pages/discussions/NewThread.jsx: dirty, "your thread"',
       // The GM's Review tab (D22): the summary, the transcript, and a
       // rewording of an event still being typed — one guard for the page,
       // because the router consults only one.

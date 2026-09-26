@@ -130,6 +130,9 @@ function needWhen(item, now) {
   const when = whenText(item.when);
   if (item.kind === "vote") return `first option ${when}`;
   if (item.kind === "approve_transcript") return `transcribed ${dayText(item.when, now)}`;
+  // A question is a day, as the drawing has it ("yesterday", "Tuesday"), not
+  // a time to be at the table.
+  if (item.kind === "question_for_you" || item.kind === "question_for_party") return dayText(item.when, now);
   return when;
 }
 
