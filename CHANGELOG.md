@@ -1533,6 +1533,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with zero administrators — whether the target was the caller or someone else. Both
   now return 409 with a plain explanation instead of leaving a server nobody can
   administer.
+- **[webapp] Two quick votes on the same slot no longer race into a 500** (#844).
+  `PUT …/timeslots/{id}/vote` read the existing vote and then inserted or updated,
+  so two requests for the same slot and user could both see no row and both try to
+  insert, and the loser hit `uq_votes_slot_user` as a real `IntegrityError`.
+  `vote_service.upsert_vote` now does one `INSERT … ON CONFLICT DO UPDATE` on that
+  constraint, so the second writer updates the row the first just created instead
+  of colliding with it.
 - **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
   pinned card off a later session's shelf deleted it, and the next read of the shelf —
   the page polls every 20 seconds — found the pin with no card and made the card again;
