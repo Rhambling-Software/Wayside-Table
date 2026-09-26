@@ -1834,9 +1834,9 @@ async def test_api_start_records_anyway_when_nobody_could_be_told(
     assert result["voice_channel"] == "The Lantern Room"
     rec = cog._active[GUILD_ID]
     assert rec.announced_in is None
-    # Nothing captured is announced anywhere; still a channel to fall back to
-    # for "stopped" and the auto-stop later.
-    assert rec.text_channel is voice
+    # Nothing captured is announced anywhere; "stopped" and the auto-stop
+    # still have somewhere to try — the campaign's channel, since it exists.
+    assert rec.text_channel is campaign_channel
     # The session id and why each post failed are in the log, never the key.
     assert SESSION_ID_STR in caplog.text
     assert "Missing Permissions" in caplog.text

@@ -410,7 +410,8 @@ async def test_a_start_nobody_could_be_told_about_still_starts_and_warns(
     await _bot_ready(db, campaign)
     await _due_in(db, confirmed_session, minutes=10)
     bot = _bot_answers(
-        200, {"started": True, "voice_channel": "The Lantern Room", "announced_in": None}
+        200,
+        {"started": True, "voice_channel": "The Lantern Room", "announced_in": None},
     )
 
     with patch("httpx.AsyncClient", return_value=bot):
