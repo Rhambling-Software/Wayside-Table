@@ -1286,7 +1286,7 @@ Redis and **never** by calling the bot.
 {
   "session": {
     "id": "uuid",
-    "number": null,
+    "number": 14,
     "title": "string | null",
     "status": "in_progress",
     "started_at": "datetime | null"
@@ -1302,10 +1302,10 @@ Redis and **never** by calling the bot.
 `session` is the campaign's session with status `in_progress`, or `null`.
 `started_at` is when it began (D116, #731): the moment the GM started the
 recording, or its confirmed time when the lifecycle poller put it in progress —
-and the confirmed time for a session live before the stamp existed. `number` is always `null`: Quest Board has no per-campaign session
-numbering, and an ordinal computed here would be a second identity that changed
-whenever a session was cancelled. The field is in the shape so real numbering
-can be added without one.
+and the confirmed time for a session live before the stamp existed. `number` is
+the session's own number, "Session 14" (#760, D86): given when the session is
+created, never changed or reused, so it is not an ordinal and a cancelled
+session leaves a gap rather than shifting the rest.
 
 `recording` is:
 
