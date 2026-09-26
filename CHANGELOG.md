@@ -12,6 +12,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
+  concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
+  - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
+    with Remove and its undo (`/api/campaigns/{id}/safety`, `…/safety/entries`).
+  - **One anonymous queue.** Anyone in the campaign can suggest a line or a veil, say
+    they're not sure, or flag a concern about a session
+    (`POST …/safety/submissions`). The row has **no user column and no timestamp** —
+    only the day it was sent — and the request is kept out of uvicorn's, slowapi's and
+    the frontend nginx's logs. A GM adds it (in their own words) or dismisses it; it is
+    deleted either way, and nothing else ever deletes it.
+  - The GMs' bell gets `safety_waiting`, "Something is waiting in Table rules &
+    safety", with nothing of what was sent and no actor. `GET …/safety/waiting` is the
+    bare count for Table mode's GM screen.
+  - The campaign export (schema **12**) carries the lines and veils as `table_rules`,
+    and never the queue. Migration `7e5afe7a1b2c`.
+  - **Operators:** a reverse proxy of your own logs the anonymous request unless you
+    turn that off for its path. See `docs/OPERATIONS.md` → "Anonymous submissions and
+    your logs".
 - **[frontend] Table mode, and the GM's board in it** (lane 5, #731, TABLE-1).
   - **One address for the table (D111).** `/sessions/:id/table` is Table mode for
     everyone: a GM of the campaign gets the board, anyone else the players' face (redrawn

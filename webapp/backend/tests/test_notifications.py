@@ -145,10 +145,18 @@ def test_the_checks_in_the_migration_are_the_lists_in_the_model():
 
 
 def test_the_widened_kind_check_is_the_list_in_the_model():
-    """``transcript_failed`` exists in both places or in neither (D96)."""
+    """``transcript_failed`` exists in both places or in neither (D96).
+
+    ``d6e7f8a9b1c2``'s list was the one in force until ``7e5afe7a1b2c`` widened
+    it again with ``safety_waiting`` (lane 7); ``test_safety_migration`` holds
+    that one to the model now. This one is a historical fact: the model's list
+    as it was, without the kinds added since.
+    """
     widened = _failed_kind_migration_module()
 
-    assert _values(widened.KINDS_SQL) == NOTIFICATION_KINDS
+    assert _values(widened.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k != "safety_waiting"
+    )
     # What a downgrade narrows back to is exactly what the older one wrote.
     assert _values(widened.KINDS_SQL_BEFORE) == _values(_migration_module().KINDS_SQL)
 
@@ -183,8 +191,9 @@ def test_this_migration_is_still_in_the_chain():
     and on to ``test_scenes_migration`` with ``b2c4d6e8f0a1`` (#689, lane 5),
     and on to ``test_shelf_cards_migration`` with ``c3d5e7f9a1b2`` (lane 5),
     and on to ``test_started_at_quick_note_migration`` with ``d4e6f8a0b2c3``
-    (D116, #731), and on to ``test_drop_scene_text_migration`` with
-    ``e5f7a9b1c3d4`` (lane 5 PR 4b, #731).
+    (D116, #731), and on to ``test_safety_migration`` with ``7e5afe7a1b2c``
+    (lane 7), and on to ``test_drop_scene_text_migration`` with ``e5f7a9b1c3d4``
+    (lane 5 PR 4b, re-chained at merge).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -583,6 +592,7 @@ async def test_every_kind_renders_a_sentence(
         "ownership_offer": ("ownership_offer", offer.id),
         "ownership_answered": ("ownership_offer", offer.id),
         "member_joined": ("membership", player_user.id),
+        "safety_waiting": ("campaign", campaign_with_player.id),
     }
     sentences: dict[str, str] = {}
     hrefs: dict[str, str] = {}
@@ -635,6 +645,9 @@ async def test_every_kind_renders_a_sentence(
         == "2 wiki suggestions are waiting from Session 14"
     )
     assert sentences["calendar_invite"] == "A calendar invite for Session 14"
+    # Nothing of what was sent, nor by whom (#121).
+    assert sentences["safety_waiting"] == "Something is waiting in Table rules & safety"
+    assert hrefs["safety_waiting"] == f"/campaigns/{campaign_with_player.id}/safety"
     assert sentences["member_joined"] == (
         f"{player_user.effective_display_name} joined {campaign_with_player.name}"
     )

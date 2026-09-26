@@ -41,18 +41,16 @@ def _module():
 
 
 def test_this_migration_is_still_in_the_chain():
-    """The "one head" pin follows the newest migration (see test_notifications).
-
-    It moved here from ``test_shelf_cards_migration`` when this landed on top
-    of ``c3d5e7f9a1b2`` (lane 5, re-chained at merge: it was written on top of
-    ``a9b0c1d2e3f5`` beside scenes), and on to ``test_drop_scene_text_migration``
-    when ``e5f7a9b1c3d4`` (lane 5 PR 4b) landed on top of this.
+    """Where this revision sits. It landed on top of ``c3d5e7f9a1b2`` (lane 5,
+    re-chained at merge: it was written on top of ``a9b0c1d2e3f5`` beside
+    scenes). The "one head" pin was here until ``7e5afe7a1b2c`` (Table rules &
+    safety, lane 7) landed on top of it, and moved to
+    ``test_safety_migration``.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_revision("e5f7a9b1c3d4").down_revision == "d4e6f8a0b2c3"
     assert scripts.get_revision("d4e6f8a0b2c3").down_revision == "c3d5e7f9a1b2"
 
 

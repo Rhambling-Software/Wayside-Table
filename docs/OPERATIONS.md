@@ -79,6 +79,53 @@ This runs, against the currently-running stack:
 
 TLS termination happens externally. Point your reverse proxy at the frontend HTTP port exposed by the Quest Board stack.
 
+#### Anonymous submissions and your logs
+
+Table rules & safety lets anyone in a campaign send the GMs a suggestion or a
+concern **anonymously** (#121). Quest Board stores no sender and only the day it
+was sent, and keeps the one request that sends it out of every log it controls:
+
+- **uvicorn's access log** and **slowapi's rate-limit warning** drop it
+  (`UNLOGGED_PATHS` in `webapp/backend/app/logging_config.py`);
+- **the frontend image's nginx** turns `access_log` and `error_log` off for it
+  (`webapp/frontend/nginx.conf`).
+
+**Your own reverse proxy in front of the stack logs it unless you tell it not
+to**, and its line is the sender's address and the second they sent it. On a
+self-hosted server the GM is very often the person who can read those logs, so
+the page's promise — "Not even the GM can see who sent it" — depends on this.
+Turn logging off for exactly this path:
+
+```
+POST /api/campaigns/<campaign id>/safety/submissions
+```
+
+As a regex: `^/api/campaigns/[^/]+/safety/submissions/?$`. For example:
+
+```nginx
+# nginx
+location ~ ^/api/campaigns/[^/]+/safety/submissions/?$ {
+    access_log off;
+    error_log /dev/null;
+    proxy_pass http://questboard-frontend;   # your usual upstream
+}
+```
+
+```caddy
+# Caddy 2.8+ (older releases call the directive skip_log)
+@safety path_regexp ^/api/campaigns/[^/]+/safety/submissions/?$
+log_skip @safety
+```
+
+Traefik's access log can filter by status code and duration but not by path, so
+behind Traefik the only way to keep this request out of it is to leave the access
+log off.
+
+A load balancer, a CDN or a WAF in front of the server is one more log with the
+same line in it; check each of them. Error reporting (`SENTRY_DSN`) sends no
+client address unless you have turned on Sentry's `send_default_pii`, which
+Quest Board does not.
+
 ### 5. Finish admin setup
 
 After first sign-in:
