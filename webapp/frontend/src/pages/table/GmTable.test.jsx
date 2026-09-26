@@ -562,12 +562,15 @@ describe("the scenes panel", () => {
     expect(await within(panel).findByText("Sallow Reach ferry is deleted")).toBeInTheDocument();
     expect(within(panel).getByText("Its one card is in Unfiled.")).toBeInTheDocument();
     expect(within(panel).queryByRole("textbox", { name: /Sallow Reach ferry/ })).not.toBeInTheDocument();
+    // Its Delete has gone with it: focus is on the way back, not lost.
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Undo" })).toHaveFocus());
     // The card is where it was, now Unfiled.
     expect(screen.getByRole("tab", { name: "Unfiled 2", hidden: true })).toBeInTheDocument();
 
     await userEvent.click(within(panel).getByRole("button", { name: "Undo" }));
     expect(scenesApi.restoreScene).toHaveBeenCalledWith("camp-1", "sc-ferry");
-    expect(await within(panel).findByRole("textbox", { name: "Scene name: Sallow Reach ferry" })).toBeInTheDocument();
+    const back = await within(panel).findByRole("textbox", { name: "Scene name: Sallow Reach ferry" });
+    await waitFor(() => expect(back).toHaveFocus());
     expect(within(panel).queryByText("Sallow Reach ferry is deleted")).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Sallow Reach ferry 1", hidden: true })).toBeInTheDocument();
   });

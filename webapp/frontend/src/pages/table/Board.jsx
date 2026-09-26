@@ -489,7 +489,14 @@ export function Board({
   const grown = room && dragId && furthest > room.edge ? room.edge : null;
 
   const scale = boardScale();
-  const edges = overview ? { left: 0, right: 0 } : offEdges(boxes.filter((_, i) => shown.has(cards[i].id)), view, scale);
+  // The card in hand is not "further right": it is under the pointer.
+  const edges = overview
+    ? { left: 0, right: 0 }
+    : offEdges(
+        boxes.filter((_, i) => shown.has(cards[i].id) && cards[i].id !== dragId),
+        view,
+        scale,
+      );
 
   const scrollSide = (dir) => {
     const sc = scrollRef.current;

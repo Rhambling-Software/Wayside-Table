@@ -58,7 +58,7 @@ function SceneRow({ scene, n, first, last, busy, onRename, onMove, onDelete }) {
 
   const label = scene.name || "Untitled scene";
   return (
-    <li className="scn__row">
+    <li className="scn__row" data-scene-id={scene.id}>
       <div className="scn__main">
         <input
           className="field"
@@ -209,6 +209,22 @@ export function ScenesPanel({
 }) {
   const [adding, setAdding] = useState(false);
   const [moveError, setMoveError] = useState(null);
+  // A deleted scene's row, and its Delete button with it, is gone: focus goes
+  // to the Undo that brings it back rather than falling to the page.
+  // And once it is back, to its name.
+  const undoRef = useRef(null);
+  const listRef = useRef(null);
+  const lastDeleted = useRef(null);
+  const deletedId = notice?.undoScene?.id ?? null;
+  useEffect(() => {
+    if (deletedId) {
+      lastDeleted.current = deletedId;
+      undoRef.current?.focus();
+    } else if (lastDeleted.current) {
+      listRef.current?.querySelector(`[data-scene-id="${lastDeleted.current}"] input`)?.focus();
+      lastDeleted.current = null;
+    }
+  }, [deletedId]);
 
   const rename = async (scene, name) => {
     try {
@@ -276,7 +292,7 @@ export function ScenesPanel({
           title={notice.title}
           actions={
             notice.undoScene ? (
-              <Button size="sm" busy={undoing} onClick={onUndo}>
+              <Button ref={undoRef} size="sm" busy={undoing} onClick={onUndo}>
                 Undo
               </Button>
             ) : notice.retry ? (
@@ -295,7 +311,7 @@ export function ScenesPanel({
         </Banner>
       )}
       {scenes.length > 0 || adding ? (
-        <ul className="scn">
+        <ul className="scn" ref={listRef}>
           {scenes.map((s, i) => (
             <SceneRow
               key={s.id}

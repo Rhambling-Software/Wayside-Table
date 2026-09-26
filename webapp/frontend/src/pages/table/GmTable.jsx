@@ -4,7 +4,10 @@
  * What a GM keeps open through the evening, ported from the old shelf page
  * (`/sessions/:id/shelf`, which now brings you here) into Table mode's own
  * frame. Top to bottom: Previously on, the stage, the shelf's head, the scene
- * bar, and the board; beside them, what is shown to the table.
+ * bar (with Scenes…, the campaign's scenes: make, rename, reorder, delete with
+ * Undo), and the board — a canvas that scrolls within itself (D37), so on a
+ * desktop the page never does; beside them, what is shown to the table and
+ * the quick note (IS-381, D112).
  *
  * **Keys (D117, WCAG 2.1.4).** 1–9 put a card on stage, → ] and ← [ step
  * through the scene, Escape clears the stage — and they are heard **only
