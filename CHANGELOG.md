@@ -28,9 +28,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `…/notifications/test-email` all take an optional body with the form's own values
   and probe those, unsaved — the same URL policy and SSRF guard the save endpoints
   enforce apply here too. The saved secret goes only to the saved address: with a
-  different typed address, a blank key sends no key and the answer says
-  `"No key was sent — type it to test this address."` instead of a misleading probe.
-  The email test now runs **inline**, with a short timeout, and answers
+  different typed address, a blank key sends **no key at all** rather than
+  reusing the stored one — the probe still runs, keyless, since that is what a
+  self-hosted Ollama, llama.cpp or mail relay usually is — and the answer
+  carries an extra `"detail": "No key was sent — type it to test this
+  address."` on success and on failure alike, rather than refusing the test
+  outright. The email test now runs **inline**, with a short timeout, and answers
   `{sent, error}` with the SMTP server's own reply — it no longer queues a Celery task
   whose outcome nobody ever saw again (#380's failure mode, on the one button that
   exists to catch it early). An absent body still tests the stored config, as before.
@@ -1386,9 +1389,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   preview's "records sessions" is now "a bot URL is set and the campaign has
   a guild". `bot_token` is dropped from `PUT /api/admin/settings/bot`'s
   request and `bot_token_configured` from its response; the setup wizard's
-  Discord step (`Setup.jsx`) drops the token input to match. Migration
-  `b3d5f7a9c1e4` deletes the stored token row on upgrade — there was nothing
-  to restore it into.
+  Discord step (`Setup.jsx`) and the legacy Admin page's own Discord section
+  both drop the token input to match — an input that saved nothing contradicts
+  D20/D36. Migration `b3d5f7a9c1e4` deletes the stored token row on upgrade —
+  there was nothing to restore it into.
 - **[webapp] Starting the recording starts the session, and only a confirmed or live
   session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
   is a 409 ("Recording is only for a session that is confirmed or being played.") for a

@@ -786,7 +786,9 @@ async def admin_send_test_email(
     ``{sent, error}`` — the SMTP server's own answer, including its refusal —
     rather than queuing a Celery task whose outcome nobody sees again (#380's
     failure mode, on the button that exists to catch it before a real
-    reminder does).
+    reminder does). A different typed host never borrows the saved password —
+    it sends none at all, and probes that, keyless — and the response gains a
+    ``detail`` note saying so, on success and on failure alike.
     """
     import asyncio
 
@@ -796,6 +798,7 @@ async def admin_send_test_email(
             detail="No email address on file for your account",
         )
 
+    password_withheld = False
     if data is None:
         cfg = await settings_service.get_smtp_config(db)
         if cfg is None:
@@ -807,8 +810,13 @@ async def admin_send_test_email(
         stored_raw = await settings_service.get_setting(db, settings_service.KEY_SMTP)
         typed_host = data.host.strip()
         typed_password = data.password.strip()
+        if not typed_host:
+            return {"sent": False, "error": "No SMTP host was given."}
         # The saved password goes only to the saved host (A10) — the same
-        # rule the AI tests apply to their key, applied here to SMTP's.
+        # rule the AI tests apply to their key, applied here to SMTP's. A
+        # different host with a blank password sends no password at all —
+        # it never falls back to the stored one — and probes exactly that,
+        # keyless, the way a self-hosted relay with no auth actually is.
         password, password_withheld = _typed_api_key(
             typed_password,
             typed_host,
@@ -817,10 +825,6 @@ async def admin_send_test_email(
                 "api_key": (stored_raw or {}).get("password", ""),
             },
         )
-        if password_withheld:
-            return {"sent": False, "error": _NO_KEY_SENT_DETAIL}
-        if not typed_host:
-            return {"sent": False, "error": "No SMTP host was given."}
         cfg = settings_service.SmtpConfig(
             host=typed_host,
             port=data.port,
@@ -836,7 +840,10 @@ async def admin_send_test_email(
             timeout=10,
         )
     except Exception as exc:
-        return {"sent": False, "error": str(exc)}
+        result = {"sent": False, "error": str(exc)}
+        if password_withheld:
+            result["detail"] = _NO_KEY_SENT_DETAIL
+        return result
 
     await audit_service.log_event(
         db,
@@ -845,7 +852,10 @@ async def admin_send_test_email(
         actor_id=current_user.id,
     )
     await db.commit()
-    return {"sent": True, "error": None}
+    result = {"sent": True, "error": None}
+    if password_withheld:
+        result["detail"] = _NO_KEY_SENT_DETAIL
+    return result
 
 
 @router.put(
@@ -1443,14 +1453,18 @@ def _typed_api_key(
     wins; a blank one is filled from storage only when the typed address is
     exactly the stored one — the same "unchanged means keep" rule the save
     endpoint uses, applied to a value that is never written back. With a
-    different address a blank field means no key, full stop; it is never a
-    request to send the old provider's secret to a new one.
+    different address a blank field means no key is sent, full stop; it is
+    never a request to send the old provider's secret to a new one — the
+    probe still runs, keyless, because that is exactly what a self-hosted
+    Ollama or Whisper server actually is, and a GM testing a fresh address
+    must not be told the test cannot run at all.
 
     The second element is ``True`` only when there *is* a stored secret this
     could have been, and the typed address is why it wasn't used — the case
-    A10's message is for. A server with no stored key at all reports plain
-    "no key", which is the ordinary state for a keyless self-hosted endpoint,
-    not a warning.
+    A10's message is for. It is informational, attached to whatever the probe
+    actually reports (success or failure), never a reason to skip the probe.
+    A server with no stored key at all reports plain "no key", which is the
+    ordinary state for a keyless self-hosted endpoint, not a warning.
     """
     stored_url = (stored_raw or {}).get("endpoint_url", "")
     stored_key = (stored_raw or {}).get("api_key", "")
@@ -1472,7 +1486,11 @@ async def admin_test_llm(
     """Probe an LLM and report what it can and cannot do (admin only).
 
     With a body, probes exactly what is typed in the form — saved or not
-    (A10, D147). Without one, probes the stored config, as always.
+    (A10, D147). Without one, probes the stored config, as always. A
+    different typed address never borrows the stored key — it probes
+    keyless, since that is what a self-hosted Ollama or llama.cpp server
+    usually is — and the response gains a ``detail`` note saying so, on
+    success and on failure alike.
 
     Reachability was the whole answer here, and reachability is the easy half.
     An endpoint can answer in 300 ms and still be unable to enforce a JSON
@@ -1490,6 +1508,7 @@ async def admin_test_llm(
     # the instance's own endpoint. A campaign that brought its own provider
     # tests it from its own settings page, against its own config — testing it
     # from here would report on an endpoint the admin cannot fix.
+    key_withheld = False
     if data is None:
         llm = await settings_service.get_llm_config(db)
         if not llm:
@@ -1505,9 +1524,10 @@ async def admin_test_llm(
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
         stored_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
+        # `key` is "" when withheld — never the stored one — and the probe
+        # still runs with it, keyless, exactly as a self-hosted Ollama or
+        # llama.cpp server with no auth in front of it actually is (A10).
         key, key_withheld = _typed_api_key(data.api_key.strip(), typed_url, stored_raw)
-        if key_withheld:
-            return {"ok": False, "error": _NO_KEY_SENT_DETAIL, "gaps": []}
         provider = _resolve_provider_choice(
             data.provider, (stored_raw or {}).get("provider", ""), LLM_PROVIDERS, "LLM"
         )
@@ -1531,6 +1551,10 @@ async def admin_test_llm(
         "provider_pinned": declared.get("provider_pinned"),
         "gaps": declared.get("gaps", []),
     }
+    if key_withheld:
+        # Informational, not a refusal: attached to whatever the probe below
+        # actually reports, on success and on failure alike.
+        capabilities["detail"] = _NO_KEY_SENT_DETAIL
 
     start = time.monotonic()
     try:
@@ -1560,8 +1584,11 @@ async def admin_test_whisper(
 
     With a body, probes exactly what is typed in the form — saved or not
     (A10, D147). Without one, probes the stored config, as always. A
-    successful response (even an empty transcript) confirms the service is
-    reachable and accepting audio.
+    different typed address never borrows the stored key — it probes
+    keyless, since that is what a self-hosted transcriber usually is — and
+    the response gains a ``detail`` note saying so, on success and on
+    failure alike. A successful response (even an empty transcript) confirms
+    the service is reachable and accepting audio.
 
     ## Through the adapter, not around it
 
@@ -1582,6 +1609,7 @@ async def admin_test_whisper(
     from app.services.capability_service import describe_asr
 
     # Instance-scoped by design (#128) — see the LLM test above.
+    key_withheld = False
     if data is None:
         whisper = await settings_service.get_whisper_config(db)
         if not whisper:
@@ -1599,9 +1627,10 @@ async def admin_test_whisper(
         stored_raw = await settings_service.get_setting(
             db, settings_service.KEY_WHISPER
         )
+        # `key` is "" when withheld — never the stored one — and the probe
+        # still runs with it, keyless, exactly as a self-hosted transcriber
+        # with no auth in front of it actually is (A10).
         key, key_withheld = _typed_api_key(data.api_key.strip(), typed_url, stored_raw)
-        if key_withheld:
-            return {"ok": False, "error": _NO_KEY_SENT_DETAIL, "gaps": []}
         provider = _resolve_provider_choice(
             data.provider, (stored_raw or {}).get("provider", ""), ASR_PROVIDERS, "ASR"
         )
@@ -1620,4 +1649,7 @@ async def admin_test_whisper(
         "provider": declared.get("provider"),
         "gaps": declared.get("gaps", []),
     }
+    if key_withheld:
+        # Informational, not a refusal — see the LLM test above.
+        capabilities["detail"] = _NO_KEY_SENT_DETAIL
     return {**await probe_asr(whisper), **capabilities}

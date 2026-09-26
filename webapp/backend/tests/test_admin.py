@@ -514,10 +514,10 @@ async def test_admin_send_test_email_on_what_is_typed_not_saved(
     smtp_cls.assert_called_once_with("new.example.com", 2525, timeout=8)
 
 
-async def test_admin_send_test_email_withholds_the_saved_password_from_a_new_host(
+async def test_admin_send_test_email_reuses_the_saved_password_for_the_saved_host(
     admin_client: AsyncClient, db: AsyncSession
 ):
-    """A10: the saved password goes only to the saved address."""
+    """A10: the same address plus a blank password reuses the stored one."""
     db.add(
         AppSetting(
             key=settings_service.KEY_SMTP,
@@ -533,7 +533,56 @@ async def test_admin_send_test_email_withholds_the_saved_password_from_a_new_hos
     )
     await db.flush()
 
-    with patch("smtplib.SMTP") as smtp_cls:
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is True
+    assert "detail" not in body
+    mock_smtp.login.assert_called_once_with("someone", "stored-secret")
+
+
+async def test_admin_send_test_email_probes_keyless_when_a_different_host_withholds_the_saved_password(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A10: a different typed address never borrows the stored password — a
+    self-hosted relay with no auth in front of it is an ordinary setup, so
+    the probe still has to run, with none at all. The note is informational
+    and rides alongside whatever the probe actually reports."""
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "stored-secret-must-not-leak",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp) as smtp_cls:
         resp = await admin_client.post(
             "/api/admin/settings/notifications/test-email",
             json={
@@ -547,9 +596,51 @@ async def test_admin_send_test_email_withholds_the_saved_password_from_a_new_hos
         )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["sent"] is False
-    assert body["error"] == "No key was sent — type it to test this address."
-    smtp_cls.assert_not_called()
+    assert body["sent"] is True
+    assert body["detail"] == "No key was sent — type it to test this address."
+    smtp_cls.assert_called_once_with("new.example.com", 587, timeout=8)
+    # The stored password never reached the login call.
+    mock_smtp.login.assert_called_once_with("someone", "")
+
+
+async def test_admin_send_test_email_probes_keyless_with_no_stored_password_and_carries_no_note(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "new.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is True
+    assert "detail" not in body
 
 
 # ── Recordings ─────────────────────────────────────────────────────────────────

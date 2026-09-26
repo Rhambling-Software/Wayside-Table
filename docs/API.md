@@ -4505,12 +4505,16 @@ form, saved or not:
 ```
 
 The stored password is only reused when `host` is unchanged from what is
-stored; with a different host, a blank `password` sends no password and the
-response says so rather than reusing a secret against an address that never
-asked for it.
+stored; with a different host, a blank `password` sends **no password at
+all** rather than falling back to the stored one — the send is still
+attempted, keyless, the way a self-hosted relay with no auth in front of it
+actually is. The response then carries an extra
+`"detail": "No key was sent — type it to test this address."`, whether the
+send succeeds or fails.
 
 **Response `200`:** `{ "sent": true, "error": null }`, or
-`{ "sent": false, "error": "<reason, including the SMTP server's own reply>" }`.
+`{ "sent": false, "error": "<reason, including the SMTP server's own reply>" }`
+— either with `"detail"` added when a stored password was withheld.
 
 **Error responses:**
 - `400` — Admin has no email address, or (with no body) SMTP is not configured
@@ -4618,10 +4622,14 @@ in the form, saved or not (A10, D147):
 The saving URL policy and SSRF guard apply to `endpoint_url` the same way they
 do on `PUT /api/admin/settings/bot`. The stored key is only reused when
 `endpoint_url` is unchanged from what is stored; with a different address, a
-blank `api_key` sends no key and the response is
-`{ "ok": false, "error": "No key was sent — type it to test this address." }`.
+blank `api_key` sends **no key at all** rather than falling back to the stored
+one — the probe still runs, keyless, since that is what a self-hosted Ollama
+or llama.cpp server usually is. The response then carries an extra
+`"detail": "No key was sent — type it to test this address."`, on success and
+on failure alike, so a GM testing a fresh address is told why rather than
+being refused the test outright.
 
-**Response `200`:** `{ "ok": true, "response": "string", "elapsed_ms": integer, "provider": "string", "provider_pinned": boolean, "gaps": [...] }`, or `{ "ok": false, "error": "string", ...same capability fields }`.
+**Response `200`:** `{ "ok": true, "response": "string", "elapsed_ms": integer, "provider": "string", "provider_pinned": boolean, "gaps": [...], "detail": "string" }` (the last field only present when a stored key was withheld), or the same shape with `"error"` in place of `"response"`/`"elapsed_ms"` on failure.
 
 ---
 
@@ -4629,11 +4637,12 @@ blank `api_key` sends no key and the response is
 
 Sends a 1-second silent clip through an ASR adapter (#128, #488). Same shape
 and rules as `POST /api/admin/settings/llm/test` above — an absent body probes
-the stored config, a body probes what is typed, and the stored key is
-withheld from a different typed address the same way.
+the stored config, a body probes what is typed, and a different typed address
+withholds the stored key the same way (probed keyless, with the same `detail`
+note).
 
 **Response `200`:** the probe's own shape (`ok`, and either a transcript or an
-`error`) plus `provider` and `gaps`.
+`error`) plus `provider`, `gaps`, and `detail` when a stored key was withheld.
 
 ---
 

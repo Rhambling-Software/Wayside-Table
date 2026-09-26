@@ -700,7 +700,6 @@ describe("Admin", () => {
   function buildBotSettings(overrides = {}) {
     return {
       api_key_configured: true,
-      bot_token_configured: true,
       // Empty on purpose: a configured bot URL triggers an auto-ping, which is
       // not what these tests are about.
       bot_url: "",

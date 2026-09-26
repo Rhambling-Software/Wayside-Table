@@ -533,22 +533,94 @@ async def test_the_llm_test_reuses_the_stored_key_only_for_the_stored_address(
             json={"endpoint_url": "https://old.example.test/v1"},
         )
     assert resp.status_code == 200
-    assert resp.json()["ok"] is True
+    body = resp.json()
+    assert body["ok"] is True
+    assert "detail" not in body
     assert mock_test.call_args[0][0].api_key == "stored-key"
 
-    # A different address, key left blank: no key, and no call made at all.
-    with patch(
-        "app.services.audio_service.test_llm", new_callable=AsyncMock
-    ) as mock_test:
+
+async def test_the_llm_test_probes_keyless_when_a_different_address_withholds_the_stored_key(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A different typed address never borrows the stored key — self-hosted
+    Ollama and llama.cpp are usually keyless, so the probe still has to run,
+    with none, rather than refusing outright. The note is informational and
+    rides alongside whatever the probe actually reports.
+
+    Patches the *constructor* (``httpx.AsyncClient`` itself), not
+    ``AsyncClient.post`` — the latter is a class attribute, so patching it
+    would also replace the method on ``admin_client``, the test's own HTTP
+    client, and every request this test makes would be answered by the fake
+    instead of the app.
+    """
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]
+    }
+    client = MagicMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    client.post = AsyncMock(return_value=mock_response)
+
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_LLM,
+        {
+            "endpoint_url": "https://old.example.test/v1",
+            "api_key": "stored-key-must-not-leak",
+            "provider": "llamacpp",
+            "model": "qwen3.5",
+        },
+    )
+
+    with patch("httpx.AsyncClient", return_value=client):
         resp = await admin_client.post(
             "/api/admin/settings/llm/test",
-            json={"endpoint_url": "https://new.example.test/v1"},
+            json={"endpoint_url": "https://new.example.test"},
         )
+
     assert resp.status_code == 200
     body = resp.json()
-    assert body["ok"] is False
-    assert body["error"] == "No key was sent — type it to test this address."
-    mock_test.assert_not_called()
+    assert body["ok"] is True
+    assert body["response"] == "OK"
+    assert body["detail"] == "No key was sent — type it to test this address."
+    # llama.cpp only sends Authorization when api_key is truthy — the stored
+    # key never reached the request at all.
+    call_args, call_kwargs = client.post.call_args
+    assert "Authorization" not in (call_kwargs.get("headers") or {})
+    assert call_args[0] == "https://new.example.test/v1/chat/completions"
+
+
+async def test_the_llm_test_probes_keyless_with_no_stored_key_and_carries_no_note(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A fresh, never-configured address has nothing to withhold — this is
+    the ordinary state of a keyless self-hosted server, not a warning."""
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]
+    }
+    client = MagicMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    client.post = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=client):
+        resp = await admin_client.post(
+            "/api/admin/settings/llm/test",
+            json={
+                "endpoint_url": "https://new.example.test",
+                "provider": "llamacpp",
+                "model": "qwen3.5",
+            },
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert "detail" not in body
 
 
 async def test_an_absent_body_still_tests_the_stored_llm_config(
@@ -593,7 +665,7 @@ async def test_the_whisper_test_button_probes_a_typed_endpoint_too(
     assert called_config.endpoint_url == "https://typed.example.test"
 
 
-async def test_the_whisper_test_withholds_the_stored_key_from_a_new_address(
+async def test_the_whisper_test_reuses_the_stored_key_only_for_the_stored_address(
     admin_client: AsyncClient, db: AsyncSession
 ):
     await settings_service.set_setting(
@@ -605,15 +677,64 @@ async def test_the_whisper_test_withholds_the_stored_key_from_a_new_address(
     with patch(
         "app.services.ai_probe_service.probe_asr", new_callable=AsyncMock
     ) as mock_probe:
+        mock_probe.return_value = {"ok": True}
+        resp = await admin_client.post(
+            "/api/admin/settings/whisper/test",
+            json={"endpoint_url": "https://old.example.test"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert "detail" not in body
+    assert mock_probe.call_args[0][0].api_key == "stored-key"
+
+
+async def test_the_whisper_test_probes_keyless_when_a_different_address_withholds_the_stored_key(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A different typed address never borrows the stored key — a
+    self-hosted transcriber is usually keyless, so the probe still has to
+    run, with none. The note is informational and rides alongside whatever
+    the probe reports (A10)."""
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_WHISPER,
+        {"endpoint_url": "https://old.example.test", "api_key": "stored-key"},
+    )
+
+    with patch(
+        "app.services.ai_probe_service.probe_asr", new_callable=AsyncMock
+    ) as mock_probe:
+        mock_probe.return_value = {"ok": True}
         resp = await admin_client.post(
             "/api/admin/settings/whisper/test",
             json={"endpoint_url": "https://new.example.test"},
         )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["ok"] is False
-    assert body["error"] == "No key was sent — type it to test this address."
-    mock_probe.assert_not_called()
+    assert body["ok"] is True
+    assert body["detail"] == "No key was sent — type it to test this address."
+    mock_probe.assert_called_once()
+    # The stored key never reached the config the probe was given.
+    assert mock_probe.call_args[0][0].api_key == ""
+
+
+async def test_the_whisper_test_probes_keyless_with_no_stored_key_and_carries_no_note(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    with patch(
+        "app.services.ai_probe_service.probe_asr", new_callable=AsyncMock
+    ) as mock_probe:
+        mock_probe.return_value = {"ok": True}
+        resp = await admin_client.post(
+            "/api/admin/settings/whisper/test",
+            json={"endpoint_url": "https://new.example.test"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert "detail" not in body
+    mock_probe.assert_called_once()
 
 
 async def test_the_ai_test_saving_url_policy_rejects_a_private_target(
