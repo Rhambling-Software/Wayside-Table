@@ -125,6 +125,8 @@ export const NOTE_KIND = {
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;
+/** Which of Admin's sections an address is, if it is one (lane 9 page 4a). */
+const ADMIN_PATH = /^\/admin\/([^/]+)$/;
 /** The page's `<main>`, which the skip link names. One frame, so one id. */
 const MAIN_ID = "main";
 const UNREAD_EVERY = 60_000;
@@ -557,8 +559,9 @@ export default function AppFrame() {
   // A settings section is a page, not a place on one (`IS-310`), so which one
   // you are in is a fact about the address and never about a scroll position.
   const settingsSection = SETTINGS_PATH.exec(pathname)?.[1] ?? null;
+  const adminSectionId = ADMIN_PATH.exec(pathname)?.[1] ?? null;
   // A page that is one of those sections says which without being scrolled.
-  const section = settingsSection ?? SECTION_FOR_PATH[pathname] ?? inView;
+  const section = settingsSection ?? adminSectionId ?? SECTION_FOR_PATH[pathname] ?? inView;
 
   const { contents, bar } = useShellPlace({
     pathname,

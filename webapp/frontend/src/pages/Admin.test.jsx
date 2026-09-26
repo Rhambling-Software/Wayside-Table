@@ -168,11 +168,11 @@ describe("Admin", () => {
     expect(within(banner).queryByRole("link", { name: "Finish setting up" })).toBeNull();
     expect(within(banner).getByRole("link", { name: "Set up backups" })).toHaveAttribute(
       "href",
-      "/admin?tab=backup",
+      "/admin/backup",
     );
     expect(within(banner).getByRole("link", { name: "Set up the models" })).toHaveAttribute(
       "href",
-      "/admin?tab=bot",
+      "/admin/ai",
     );
     for (const link of within(banner).getAllByRole("link")) {
       expect(link.getAttribute("href")).not.toMatch(/^\/setup/);
