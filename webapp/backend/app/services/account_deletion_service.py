@@ -81,6 +81,10 @@ class SystemUserDeletionError(Exception):
     """Raised when a caller attempts to delete the reserved tombstone/system user."""
 
 
+class LastAdminError(Exception):
+    """Raised when deleting ``user`` would leave zero administrators (#835)."""
+
+
 async def _ensure_tombstone(db: AsyncSession) -> User:
     """Return the reserved tombstone user, creating it if absent (idempotent).
 
@@ -235,8 +239,10 @@ async def delete_user_account(
 
     Raises:
         SystemUserDeletionError: if ``user`` is the reserved tombstone/system user.
+        LastAdminError: if the user is the only administrator (#835).
         CampaignOwnerError: if the user owns any campaign (nothing mutated).
     """
+    from app.services import user_service
     from app.services.ownership_service import get_owned_campaigns
 
     if user.is_system or user.id == TOMBSTONE_USER_ID:
@@ -244,7 +250,16 @@ async def delete_user_account(
 
     uid = user.id
 
-    # ── Ownership gate FIRST (#644) — mutate nothing before this passes. ───────
+    # ── Last-administrator gate (#835) — before any mutation. ──────────────────
+    if user.is_admin:
+        admin_count = await user_service.count_admins(db)
+        if admin_count <= 1:
+            raise LastAdminError(
+                "This is the only administrator. Make someone else an "
+                "administrator before deleting this account."
+            )
+
+    # ── Ownership gate (#644) — mutate nothing before this passes. ─────────────
     blocking = await get_owned_campaigns(db, uid)
     if blocking:
         raise CampaignOwnerError(blocking)
