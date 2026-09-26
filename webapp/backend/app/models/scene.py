@@ -1,0 +1,84 @@
+"""ORM model for a campaign's scenes (#689, D33, lane 5).
+
+A scene is how a GM files the cards on a session's shelf: "The coast road",
+"Sallow Reach ferry". Until lane 5 it was a free-text tag on each card
+(``shelf_cards.scene``), so a scene could not exist without a card in it, could
+not be renamed in one place, and was re-typed on every session. Now it is a
+row of its own, **per campaign**, so the same scene files cards across
+sessions, can be made empty in prep ("Kettlebridge — made in prep"), renamed
+once, and deleted with an undo.
+
+* ``name`` is stored cleaned (surrounding space trimmed, inner runs of
+  whitespace collapsed to one space). Two live scenes of a campaign can't share
+  a name, ignoring case and spacing (D114) — the partial unique index below,
+  whose expression is :func:`app.services.scene_service.name_key`'s in SQL.
+* ``sort`` is the order of the scene bar.
+* ``deleted_at`` is a soft delete (IS-318). A card filed in a deleted scene
+  keeps pointing at it and reads as Unfiled, so the undo gives every card its
+  filing back. A deleted scene doesn't hold its name: a new scene may take it.
+
+A Foundry map pairing is deliberately **not** a column yet (D113): the pairing
+needs the v5.0.0 connection (#5, #6) to mean anything, and it adds one column
+when it does.
+"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Text, func, text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+#: The SQL a scene name is compared by (D114): case, surrounding space and
+#: inner runs of whitespace all ignored. The unique index and the migration's
+#: merge both use it, so the two can't disagree about "the same name".
+SCENE_NAME_KEY_SQL = r"lower(btrim(regexp_replace(name, '\s+', ' ', 'g')))"
+
+
+class Scene(Base):
+    """One scene of a campaign, which shelf cards are filed in (#689)."""
+
+    __tablename__ = "scenes"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    sort: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "uq_scenes_campaign_name",
+            "campaign_id",
+            text(SCENE_NAME_KEY_SQL),
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )

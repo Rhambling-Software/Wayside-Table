@@ -8,7 +8,7 @@ time. The source foreign keys are ``ON DELETE SET NULL`` (not CASCADE) so the
 card survives retention pruning of an unpinned ``GenerationResult`` or deletion
 of a ``LoreEntry`` — the snapshot keeps it renderable, the FK is a live link
 that degrades to null. The card owns its board ``position`` (never
-auto-reflowed), any ``tonight_notes``, and an optional ``scene`` tag.
+auto-reflowed), any ``tonight_notes``, and the ``Scene`` it is filed in (#689).
 
 Follows the JSONB/UUID conventions in ``models/generation_result.py``.
 ``card_kind`` is a TEXT column + CHECK (not a PG enum) so a new kind needs no
@@ -76,7 +76,17 @@ class ShelfCard(Base):
         server_default=text("'{}'::jsonb"),
     )
     tonight_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    scene: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The scene this card is filed in (#689). SET NULL: a scene is only ever
+    # soft-deleted by the app, and a card in a deleted scene reads as Unfiled.
+    # The old free-text ``scene`` column is still in the database until the
+    # page that wrote it goes (lane 5, PR 4b), but it is frozen at migration
+    # ``b2c4d6e8f0a1`` and deliberately not mapped, so nothing reads it.
+    scene_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("scenes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # The player-safe layer (#245): what the table may see, as against the rest
     # of the card, which is GM-only. Null means "never authored" — a reveal then
     # falls back to a conservative server-derived default (read-aloud fields

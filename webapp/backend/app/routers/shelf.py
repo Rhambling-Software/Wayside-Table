@@ -75,8 +75,14 @@ async def update_shelf_card(
     payload: ShelfCardUpdate,
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    card = await shelf_service.update_card(db, session.id, card_id, payload)
+    try:
+        card = await shelf_service.update_card(db, session, card_id, payload, user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
     if card is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"

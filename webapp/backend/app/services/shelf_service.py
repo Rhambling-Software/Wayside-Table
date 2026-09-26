@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.generation_result import GenerationResult
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.scene import Scene
 from app.models.session import Session, SessionStatus
 from app.models.shelf_card import (
     SHELF_CARD_KIND_GENERATION,
@@ -122,12 +123,19 @@ def _view(
     pin: ShelfPin | None,
     entry: LoreEntry | None,
     revealed: bool = False,
+    scene: Scene | None = None,
 ) -> dict:
-    """Build the API view for a card: live lore snapshot + carry-forward flags."""
+    """Build the API view for a card: live lore snapshot + carry-forward flags.
+
+    A card filed in a deleted scene reads as Unfiled (``scene_id`` and
+    ``scene`` both null) while it keeps the pointer, so the scene's undo files
+    it back (#689, IS-318).
+    """
     if card.card_kind == SHELF_CARD_KIND_LORE and entry is not None:
         snapshot = _lore_snapshot(entry)
     else:
         snapshot = card.snapshot
+    live_scene = scene if scene is not None and scene.deleted_at is None else None
     return {
         "id": card.id,
         "session_id": card.session_id,
@@ -137,7 +145,10 @@ def _view(
         "snapshot": snapshot,
         "position": card.position,
         "tonight_notes": card.tonight_notes,
-        "scene": card.scene,
+        "scene_id": live_scene.id if live_scene is not None else None,
+        # The scene's name, for the page that still files by name; it goes
+        # when that page does (lane 5, PR 4b).
+        "scene": live_scene.name if live_scene is not None else None,
         "player_text": card.player_text,
         "revealed": revealed,
         "pinned": pin is not None and pin.end_session_id is None,
@@ -168,7 +179,8 @@ async def card_view(db: AsyncSession, card: ShelfCard) -> dict:
     if card.card_kind == SHELF_CARD_KIND_LORE and card.lore_entry_id:
         entry = await db.get(LoreEntry, card.lore_entry_id)
     revealed = card.id in await _live_reveal_card_ids(db, card.session_id)
-    return _view(card, pin, entry, revealed)
+    scene = await db.get(Scene, card.scene_id) if card.scene_id else None
+    return _view(card, pin, entry, revealed, scene)
 
 
 async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
@@ -201,8 +213,20 @@ async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
 
     revealed = await _live_reveal_card_ids(db, session.id)
 
+    scene_ids = {c.scene_id for c in cards if c.scene_id}
+    scenes: dict[uuid.UUID, Scene] = {}
+    if scene_ids:
+        rows = await db.execute(select(Scene).where(Scene.id.in_(scene_ids)))
+        scenes = {s.id: s for s in rows.scalars()}
+
     return [
-        _view(c, pins.get(c.pin_id), entries.get(c.lore_entry_id), c.id in revealed)
+        _view(
+            c,
+            pins.get(c.pin_id),
+            entries.get(c.lore_entry_id),
+            c.id in revealed,
+            scenes.get(c.scene_id),
+        )
         for c in cards
     ]
 
@@ -275,6 +299,9 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
             lore_entry_id=pin.lore_entry_id,
             snapshot=pin.snapshot,
             position={},
+            # Filed where the pin says (#689). A manual card adopted above
+            # keeps its own filing: the GM put it there on this shelf.
+            scene_id=pin.scene_id,
             pin_id=pin.id,
             created_by=pin.created_by,
         )
@@ -347,25 +374,76 @@ async def add_card(
     return card
 
 
+async def _scene_to_file_in(
+    db: AsyncSession,
+    session: Session,
+    payload: ShelfCardUpdate,
+    user_id: uuid.UUID | None,
+) -> tuple[bool, uuid.UUID | None]:
+    """Whether *payload* files the card, and in which scene (``None`` = Unfiled).
+
+    ``scene_id`` is the way to file a card (#689): a live scene of this
+    campaign, or an explicit null to unfile it. The old page's ``scene`` (a
+    name) still works until that page goes: blank unfiles, and a name files the
+    card in the live scene of that name, made if there is none (matched as
+    D114 matches: case and spacing ignored). Raises ``ValueError`` (422) for a
+    scene that isn't this campaign's, or has been deleted.
+    """
+    from app.services import scene_service
+
+    if "scene_id" in payload.model_fields_set:
+        if payload.scene_id is None:
+            return True, None
+        scene = await scene_service.get_scene(
+            db, session.campaign_id, payload.scene_id, include_deleted=True
+        )
+        if scene is None:
+            raise ValueError("Scene not found for this campaign.")
+        if scene.deleted_at is not None:
+            raise ValueError(
+                "That scene has been deleted. Restore it before filing cards in it."
+            )
+        return True, scene.id
+    if payload.scene is not None:
+        # `None` already means "leave unchanged", so an empty/blank string is
+        # the only way to take a card out of its scene by name (#244).
+        if not payload.scene.strip():
+            return True, None
+        scene = await scene_service.find_or_create(
+            db, session.campaign_id, payload.scene, user_id
+        )
+        return True, scene.id
+    return False, None
+
+
 async def update_card(
     db: AsyncSession,
-    session_id: uuid.UUID,
+    session: Session,
     card_id: uuid.UUID,
     payload: ShelfCardUpdate,
+    user_id: uuid.UUID | None = None,
 ) -> ShelfCard | None:
-    """Patch a card's position / tonight-notes / scene. None if not on this shelf."""
+    """Patch a card's position / tonight-notes / scene. None if not on this shelf.
+
+    Raises ``ValueError`` for a scene the card can't be filed in.
+    """
     card = await db.get(ShelfCard, card_id)
-    if card is None or card.session_id != session_id:
+    if card is None or card.session_id != session.id:
         return None
+    files, scene_id = await _scene_to_file_in(db, session, payload, user_id)
     if payload.position is not None:
         card.position = payload.position
     if payload.tonight_notes is not None:
         card.tonight_notes = payload.tonight_notes
-    if payload.scene is not None:
-        # `None` already means "leave unchanged", so an empty/blank string is the
-        # only way to take a card back out of its scene (#244). Names are stored
-        # stripped so " Docks" and "Docks" are the same scene on the board.
-        card.scene = payload.scene.strip() or None
+    if files:
+        card.scene_id = scene_id
+        # A carried card's filing is its pin's too, so the cards the pin puts
+        # on later shelves arrive where the GM last filed it (#689). Shelves it
+        # has already reached keep their own filing.
+        if card.pin_id:
+            pin = await db.get(ShelfPin, card.pin_id)
+            if pin is not None and pin.end_session_id is None:
+                pin.scene_id = scene_id
     if payload.player_text is not None:
         # Same sentinel as scene: blank clears the player-safe layer (#245).
         card.player_text = payload.player_text.strip() or None
@@ -407,6 +485,7 @@ async def pin_card(
         generation_result_id=card.generation_result_id,
         lore_entry_id=card.lore_entry_id,
         snapshot=card.snapshot,
+        scene_id=card.scene_id,
         start_session_id=session.id,
         end_session_id=None,
         created_by=user_id,
@@ -585,7 +664,7 @@ async def copy_cards_from(
                 snapshot=sc.snapshot,
                 position=sc.position or {},
                 tonight_notes=sc.tonight_notes,
-                scene=sc.scene,
+                scene_id=sc.scene_id,
                 created_by=user_id,
             )
         )

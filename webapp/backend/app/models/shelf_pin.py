@@ -58,6 +58,15 @@ class ShelfPin(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+    # The scene the carried card is filed in (#689): each card the pin puts on
+    # a later shelf arrives there. Follows the GM's latest filing of any of the
+    # pin's cards while the pin is open. SET NULL, as on the card.
+    scene_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("scenes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # Interval start: the session the pin was created from. CASCADE — losing the
     # origin session removes the pin (materialized cards survive via SET NULL).
     start_session_id: Mapped[uuid.UUID] = mapped_column(

@@ -12,6 +12,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Scenes are things of the campaign now, not a tag on each card** (lane 5,
+  #731, #689, D33). A new `scenes` table (migration `b2c4d6e8f0a1`) files a session's
+  shelf cards: a scene is made once and files cards on every session, can exist empty
+  ("made in prep"), is renamed in one place, and is deleted with an undo that files its
+  cards back (a card in a deleted scene reads as Unfiled meanwhile). Names are unique in a
+  campaign ignoring case and spacing. The GM's endpoints are
+  `GET|POST /api/campaigns/{id}/scenes` (the list takes `?session_id=` for tonight's
+  counts), `PATCH|DELETE /api/campaigns/{id}/scenes/{scene}` and
+  `POST …/scenes/{scene}/restore`; a taken name is a 409 that carries the scene which has
+  it. A card is filed with `PATCH /api/sessions/{id}/shelf/{card} {scene_id}` (explicit
+  `null` unfiles), and `ShelfCard` gains `scene_id`. A pinned card carries its scene, so a
+  carried card arrives filed, and the pin follows the GM's latest filing; a copied card
+  keeps its scene. The old `{scene: "name"}` still works while the current shelf page
+  uses it. No Foundry map pairing yet (D113: it waits for the v5.0.0 connection).
+  **Upgrading:** each campaign's existing scene names become scenes, and names that
+  differ only in case or spacing ("The docks", "the  Docks") are **merged into one**
+  (D114) — lossless, since cards keep their session and position; rename one if you meant
+  two. The old `shelf_cards.scene` text column stays, frozen, until the new Table mode
+  replaces the shelf page. A downgrade writes each card's filing back as a name.
 - **[repo] The dev demo campaign seed** (#821): `webapp/backend/demo/`, run on dev with
   `python -m demo.seed --member-user-id <uuid> [--reset] [--dry-run]` in a one-off backend
   container (never in an image). It writes **The Amberwake Accord**, the prototype's fiction,

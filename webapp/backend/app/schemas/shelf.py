@@ -43,16 +43,28 @@ class ShelfCardCreate(BaseModel):
 
 
 class ShelfCardUpdate(BaseModel):
-    """Reposition a card, edit its tonight-notes, or set its scene.
+    """Reposition a card, edit its tonight-notes, or file it in a scene.
 
-    Every field is optional and ``None`` means "leave unchanged". Scene packs
-    (#244) therefore clear a card's scene by sending an empty string, not null.
+    Every field is optional and ``None`` means "leave unchanged" — except
+    ``scene_id``, where an explicit ``null`` takes the card out of its scene
+    (Unfiled) and leaving the key out leaves the filing alone (#689).
+
+    ``scene`` is the old way to file a card, by name, kept while the old page
+    uses it: a name files the card in the campaign's scene of that name (made
+    if there is none), and an empty string unfiles it (#244).
     """
 
     position: dict | None = None
     tonight_notes: str | None = None
+    scene_id: uuid.UUID | None = None
     scene: str | None = None
     player_text: str | None = None
+
+    @model_validator(mode="after")
+    def _one_way_to_file(self) -> "ShelfCardUpdate":
+        if "scene_id" in self.model_fields_set and self.scene is not None:
+            raise ValueError("Send scene_id or scene, not both.")
+        return self
 
 
 class ShelfPromoteOut(BaseModel):
@@ -161,7 +173,11 @@ class ShelfCardOut(BaseModel):
     snapshot: dict
     position: dict
     tonight_notes: str | None
-    scene: str | None
+    # The scene the card is filed in (#689); null when Unfiled, including when
+    # its scene has been deleted (the undo files it back).
+    scene_id: uuid.UUID | None = None
+    # That scene's name, for the old page, which files by name.
+    scene: str | None = None
     # The player-safe layer (#245); null until the GM authors one. `revealed` is
     # true while this card has a live (un-revoked) reveal on this session.
     player_text: str | None = None

@@ -21,6 +21,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Recurring Series](#recurring-series)
 - [Session Notes](#session-notes)
 - [Session Shelf](#session-shelf)
+- [Scenes](#scenes)
 - [Attendance](#attendance)
 - [RSVP](#rsvp)
 - [Time Slots](#time-slots)
@@ -3081,6 +3082,7 @@ any active carry-forward pins onto it (idempotent).
     "snapshot": {},
     "position": { "x": 0, "y": 0, "w": 240, "h": 220 },
     "tonight_notes": "string | null",
+    "scene_id": "uuid | null",
     "scene": "string | null",
     "player_text": "string | null",
     "revealed": false,
@@ -3097,6 +3099,11 @@ For `lore` cards `snapshot` is rendered **live** from the current wiki entry;
 `pinned` is true while an open-ended carry-forward pin is riding the card
 forward, and `pin_origin_session_id` differs from `session_id` when the card was
 carried in from an earlier session.
+
+`scene_id` is the [scene](#scenes) the card is filed in, and `scene` that
+scene's name; both are `null` for an Unfiled card, including one whose scene has
+been deleted (the scene's undo files it back). A carried card arrives in the
+scene its pin carries.
 
 ---
 
@@ -3132,23 +3139,30 @@ card is returned, since a session may hold at most one card per wiki entry.
 
 ### `PATCH /api/sessions/{session_id}/shelf/{card_id}`
 
-Repositions a card, edits its tonight-notes, sets its scene, or edits its
+Repositions a card, edits its tonight-notes, files it in a scene, or edits its
 player-safe layer. Every field is optional; **`null` means "leave unchanged"**,
-so `scene` and `player_text` are cleared by sending an empty string.
+so `player_text` is cleared by sending an empty string — except `scene_id`, where
+an explicit `null` unfiles the card and leaving the key out leaves it alone.
 
 **Request body:**
 ```json
 {
   "position": { "x": 0, "y": 0, "w": 240, "h": 220 },
   "tonight_notes": "string",
-  "scene": "string",
+  "scene_id": "uuid | null",
   "player_text": "string"
 }
 ```
 
-Scene names are stored stripped, so `" Docks"` and `"Docks"` are one scene.
+`scene_id` must be a live scene of this campaign. **`scene`** (a name) is the
+older way, kept while the current shelf page uses it: it files the card in the
+campaign's scene of that name, ignoring case and spacing, making the scene if
+there is none; an empty string unfiles. Send one or the other, not both.
 
 **Response `200`:** Updated `ShelfCard`.
+
+**Error responses:**
+- `422` — A scene of another campaign or a deleted one, or both `scene_id` and `scene`
 
 ---
 
@@ -3316,6 +3330,80 @@ Takes a reveal back down. The row stays as history of it having been shown.
 Idempotent — revoking again keeps the original timestamp. Requires GM role.
 
 **Response `200`:** Updated `ShelfReveal` with `revoked_at` set.
+
+---
+
+## Scenes
+
+A campaign's scenes file the cards on its sessions' shelves (#689, D33). A scene
+belongs to the campaign, so one scene files cards on every session, and it can
+exist with no cards in it. **Every endpoint here is the campaign GM's.** Cards
+are filed through `PATCH /api/sessions/{session_id}/shelf/{card_id}`
+(`scene_id`).
+
+Names are stored cleaned (trimmed, inner whitespace collapsed) and are unique
+among a campaign's live scenes **ignoring case and spacing**. A taken name is a
+`409` whose body carries the scene that has it, so a page can offer to use it:
+
+```json
+{ "detail": "There is already a scene called “The docks”.", "scene": { "...": "Scene" } }
+```
+
+**`Scene`:**
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "name": "The coast road",
+  "sort": 0,
+  "card_count": "integer | null",
+  "deleted_at": "datetime | null",
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+### `GET /api/campaigns/{campaign_id}/scenes`
+
+The live scenes, in the scene bar's order (`sort`, then when made).
+
+**Query:** `session_id` (optional) — each scene's `card_count` is then how many
+of that session's cards are filed in it; without it `card_count` is `null`. The
+count is of cards on the shelf now: carried cards are materialised by
+`GET /api/sessions/{session_id}/shelf`, not here.
+
+**Response `200`:** `Scene[]`. **`404`** if `session_id` is not this campaign's.
+
+### `POST /api/campaigns/{campaign_id}/scenes`
+
+**Request body:** `{ "name": "string", "sort": "integer | null" }` — without
+`sort` the scene goes at the end of the bar.
+
+**Response `201`:** `Scene`. **`409`** name taken; **`422`** blank, or longer
+than 120 characters.
+
+### `PATCH /api/campaigns/{campaign_id}/scenes/{scene_id}`
+
+Renames a scene or moves it in the bar. **Request body:**
+`{ "name": "string | null", "sort": "integer | null" }`; `null` leaves a field
+alone. The scene's own name in another case is a rename, not a clash.
+
+**Response `200`:** `Scene`. **`404`** another campaign's or a deleted scene;
+**`409`** name taken.
+
+### `DELETE /api/campaigns/{campaign_id}/scenes/{scene_id}`
+
+Deletes a scene and keeps its cards: they read as Unfiled until it is restored.
+A deleted scene gives up its name. Deleting again changes nothing.
+
+**Response `200`:** the deleted `Scene` (`deleted_at` set), for the undo.
+
+### `POST /api/campaigns/{campaign_id}/scenes/{scene_id}/restore`
+
+Undoes a delete: the scene comes back where it was in the bar, and every card
+still pointing at it is filed there again. Restoring a live scene is a no-op.
+
+**Response `200`:** `Scene`. **`409`** if a live scene has taken its name since.
 
 ---
 

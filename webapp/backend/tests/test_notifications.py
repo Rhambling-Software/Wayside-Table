@@ -179,7 +179,8 @@ def test_this_migration_is_still_in_the_chain():
     ``test_cancel_reason_migration`` with ``d7e8f9a0b1c3`` (D101), and on to
     ``test_summary_on_approval`` with ``d6e7f8a9b1c2`` (D96), and on to
     ``test_notes_migration`` with ``e9a0b1c2d3f4`` (D97), and on to
-    ``test_audio_deleted_at_migration`` with ``a9b0c1d2e3f5`` (SESS-3, #730).
+    ``test_audio_deleted_at_migration`` with ``a9b0c1d2e3f5`` (SESS-3, #730),
+    and on to ``test_scenes_migration`` with ``b2c4d6e8f0a1`` (#689, lane 5).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

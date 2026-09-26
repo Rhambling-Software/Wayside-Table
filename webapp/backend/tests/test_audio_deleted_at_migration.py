@@ -30,18 +30,19 @@ def _module():
     return module
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (see test_notifications).
+def test_this_migration_is_still_in_the_chain():
+    """Where this revision sits.
 
-    It moved here from ``test_notes_migration`` when this landed on top of
-    ``e9a0b1c2d3f4`` (D97). A second head is how a deploy ends up with half a
-    schema, and Alembic reports it as a warning rather than an error.
+    The "one head" pin follows the newest migration (see test_notifications):
+    it moved here from ``test_notes_migration`` when this landed on top of
+    ``e9a0b1c2d3f4`` (D97), and on to ``test_scenes_migration`` when
+    ``b2c4d6e8f0a1`` (#689, lane 5) landed on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a9b0c1d2e3f5"]
+    assert scripts.get_revision("b2c4d6e8f0a1").down_revision == "a9b0c1d2e3f5"
     assert scripts.get_revision("a9b0c1d2e3f5").down_revision == "e9a0b1c2d3f4"
 
 
