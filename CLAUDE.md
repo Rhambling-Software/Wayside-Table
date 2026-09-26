@@ -50,6 +50,11 @@ be set to the backend's `APP_VERSION` in every release commit.
 the "Bot/backend version sync" job). Run `make check-versions` locally before a
 release commit. See `docs/OPERATIONS.md` → "Cutting a Release".
 
+**Changelog.** New entries go in `changelog.d/` as a small fragment file, never
+directly into `CHANGELOG.md` — direct edits to `[Unreleased]` clash between PRs
+that merge close together. See `changelog.d/README.md`. `make changelog`
+gathers the fragments into `CHANGELOG.md` at release time.
+
 ## Shared infrastructure
 
 | Service | Purpose |
