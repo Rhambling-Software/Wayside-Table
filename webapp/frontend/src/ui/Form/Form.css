@@ -3,7 +3,7 @@
 .form {
   display: grid;
   gap: var(--sp-4);
-  max-width: 46rem;
+  max-width: var(--form);
 }
 .form__two {
   display: grid;

@@ -14,6 +14,12 @@
  *   <PublicPage>…</PublicPage>                         the wordmark
  *   <PublicPage head={<header className="pnav">…} wide>  the front door
  *
+ * **The word-heavy pages** — Help's guides, Privacy, Licences & notices and
+ * Accessibility — say `onThisPage` (D110). Their card reads at the long
+ * measure, and on a big screen "On this page" stands beside it, built from
+ * the page's own `h2`s. `strip` is a bar under the head and over the body and
+ * any side column: Help's list of guides.
+ *
  * `footer={false}` is for the screens that are only a wait — the session
  * probe on PUB-1 (SH-074) — where a list of links under a spinner is
  * furniture.
@@ -38,7 +44,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Footer, cx } from "../ui/index.js";
+import { Columns, Footer, OnThisPage, cx } from "../ui/index.js";
 import { fetchMeta } from "../api/meta.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { PUBLIC_LINKS } from "./publicLinks.js";
@@ -95,15 +101,27 @@ export function PublicFrame({
   footer = true,
   className,
   bodyRef,
+  strip,
+  onThisPage = false,
   children,
 }) {
   const version = useVersion(footer);
+  const main = useRef(null);
 
   return (
     <div className="qb pubpage" ref={bodyRef}>
-      <div className={cx("pub", wide && "pub--wide", className)}>
+      <div className={cx("pub", wide && "pub--wide", onThisPage && "pub--read", className)}>
         <Head head={head} />
-        <main className="pub__body">{children}</main>
+        {strip}
+        {onThisPage ? (
+          <Columns side={<OnThisPage of={main} />} sideWhen="beside">
+            <main className="pub__body" ref={main}>
+              {children}
+            </main>
+          </Columns>
+        ) : (
+          <main className="pub__body">{children}</main>
+        )}
         {footer && <Footer className="pfoot" version={version} links={PUBLIC_LINKS} />}
       </div>
     </div>

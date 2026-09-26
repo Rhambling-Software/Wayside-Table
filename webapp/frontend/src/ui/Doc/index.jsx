@@ -15,10 +15,14 @@ import "./Doc.css";
  * case it exists for (`IS-310`) — it has to be inside the document's padding,
  * and it has to be above the eyebrow, which is why it is a prop and not a
  * child.
+ *
+ * `full` is the combined wide-screen treatment (D110): the document takes the
+ * whole width the rail leaves, and its prose the long measure, rather than the
+ * centred 96rem frame every other page has. This week is the page it is for.
  */
-export function Doc({ before, label, title, lead, meta, children, className, ...rest }) {
+export function Doc({ before, label, title, lead, meta, full = false, children, className, ...rest }) {
   return (
-    <div className={cx("doc", className)} {...rest}>
+    <div className={cx("doc", full && "doc--full", className)} {...rest}>
       {before}
       {label && <span className="label">{label}</span>}
       {title && <h1>{title}</h1>}

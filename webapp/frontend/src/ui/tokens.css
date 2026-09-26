@@ -121,6 +121,74 @@
 
   /* The smallest thing a finger may be asked to hit (#367). */
   --touch: 44px;
+
+  /* ── Wide screens (D110) ──────────────────────────────────────────────────
+     The owner's layout for big monitors, chosen at 2560×1440 (a 4K screen at
+     150%) against today's, a much wider text and the two combined: scale the
+     whole page up and give it columns, rather than stretch the text.
+
+     The type is fluid. The root size is 16px (the browser's own 100%) up to a
+     1440px window and grows to 20px at 2560, clamped at both ends — so every
+     rem in the product, the type scale, the spacing, the rail and the frame
+     all grow with it, and nothing narrower than 1440 changes at all. A phone
+     is untouched by construction, not by a rule that remembers to exclude it.
+     It is a percentage, so a reader who has set a bigger default size in
+     their browser keeps it and gets the growth on top. */
+  --type-root: clamp(100%, calc(100% + (100vw - 1440px) / 280), 125%);
+  /* The frame. The Book's document is centred in what the rail leaves, up to
+     96rem (1920px at 2560); the public pages' room is the 1560px it was drawn
+     in, in rems so it grows with the type. */
+  --frame: 96rem;
+  --frame-public: 97.5rem;
+  /* The columns beside the page, in rems so they grow with the words in them
+     (236px, 340px and 224px at 16px). */
+  --rail: 14.75rem;
+  --aside: 21.25rem;
+  --side: 14rem;
+  /* The measure. Prose is capped at 78ch, which at 2560 is about 105-115
+     characters to a line in pixels' terms; the owner saw that and chose it.
+     The long measure is the combined treatment's, used where the owner picked
+     it: This week (`Doc full`) and the word-heavy public pages. */
+  --measure: 78ch;
+  --measure-long: 98ch;
+  --form: 46rem;
+  /* The narrowest a card in an auto-filling grid may be (330px at 16px). */
+  --card-min: 20.625rem;
+
+  /* Switches, set at the side-column breakpoint below. Each is the value a
+     property takes, read by the component that needs it, so a page never
+     writes the breakpoint itself. Stacked (under it) first:
+       --cols        a Columns layout: the side column above the page
+       --side-shown  a side column that exists only beside the page
+       --side-stick  where a side column stays as the page scrolls
+       --side-flow   a side column's own list: a strip, then a column
+       --side-room   what a card holding a side column adds to its measure
+       --two-up      a list that goes two to a line (Home's Needs you) */
+  --cols: block;
+  --side-shown: none;
+  --side-stick: static;
+  --side-flow: row;
+  --side-room: 0rem;
+  --two-up: minmax(0, 1fr);
+
+  /* The document itself: the fluid root size, and the paper to the window's
+     edges, so a page narrower than the window does not sit in a white band. */
+  font-size: var(--type-root);
+  background: var(--paper);
+}
+
+/* The side-column breakpoint (D110). Written once, here: everything that
+   changes at it reads one of the switches above. At 1800 the type is ~17.4px,
+   and a 78ch page, a 14rem column and the rail fit side by side with room. */
+@media (min-width: 1800px) {
+  :root {
+    --cols: grid;
+    --side-shown: block;
+    --side-stick: sticky;
+    --side-flow: column;
+    --side-room: calc(var(--side) + var(--sp-6));
+    --two-up: repeat(2, minmax(0, 1fr));
+  }
 }
 
 :root[data-mode="dark"] {
