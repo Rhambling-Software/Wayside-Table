@@ -35,6 +35,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   two commits, so a poll landing between them stopped asking and the sheet said "Nothing
   drafted yet" beside a plan that was already written. The run now turns ready in the
   commit that lands its plan.
+- **[repo] Lane 6's rows in the dev demo seed** (#732, #821): six prep sheets, one per
+  state — Session 24 complete (what the GM wants, beats, a drafted plan with two secrets
+  on the shelf), 25 stale, 26 with what she wants and beats only, 23 and 21 played and
+  kept as the record, and a blank one in The Tuesday Tide, with Session 27 left without
+  one; fourteen items across Generated, Rules & bestiary and Wiki, For later (and one
+  moved from it), and one removed; three pins made on sheets (sheets only, on the shelves
+  a session later, and ended after carrying Sessions 21 to 23); eleven more runs for
+  History (in a sheet, replaced, clearing in three days, failed, Names, two arc
+  suggestions), none pending; the old keep-pinned runs written as the items P4(a)'s
+  migration makes them; the arcs in the GM's order with one soft-deleted; and the empty
+  scene made for Session 24. The README's coverage table moves Planning to Seeded, and
+  says that the GM pages don't show to the owner's account, which plays.
 - **[webapp] Generation history keeps what a sheet keeps; the tools answer to a schema; Suggest
   the next beat; the plan is editable** (lane 6 PR 2, #732, D38, D39, P4, P5).
   Server only; the pages follow.
