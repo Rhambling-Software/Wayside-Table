@@ -12,6 +12,38 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The wide-screen layout the owner chose (D110, supersedes D90).** On a
+  big monitor the product scales up and gains columns rather than leaving 40% of the
+  window blank. The root type is fluid — 16px up to a 1440px window, growing to 20px at
+  2560, clamped — so every rem grows with it; the Book's document is a centred 96rem
+  frame; the rail and This week's aside are in rems and grow too; card grids auto-fill,
+  so a lone campaign card keeps a column's width; Home's Needs you goes two to a line
+  at 1800px; prose is capped at 78ch and forms at 46rem. This week takes the whole width
+  with its prose at 98ch, and Help, Privacy, Licences & notices and Accessibility read
+  in a 98ch card. All of it lives in the design system's tokens (`src/ui/tokens.css`):
+  the fluid type, the frame and column widths, the measures, and the side-column
+  breakpoint, which is written once and read everywhere through switch tokens, so no
+  page writes a media query for it. Phones are unchanged apart from the new strip and
+  chapter list below.
+- **[frontend] "On this page" beside the word-heavy pages** (D110). A new design-system
+  component, `OnThisPage`, builds the list from the page's own `h2`s, keeps the ids a
+  heading has (Help's sections now carry stable ones, `#invite-your-players`) and gives
+  the rest one from their words, follows the page as it changes, and marks the section
+  being read with `aria-current` as you scroll. It is a named `nav`, and it stands beside
+  Help's guides, Privacy, Licences & notices and Accessibility from 1800px wide. The
+  layout is `Columns`, a second new component: a page and a side column, stacked
+  under the breakpoint and side by side at it.
+- **[frontend] Help's guides along the top, and Storyline's chapters** (D110, asked for
+  in the owner's review). Every Help page, the index included, has the guides as a strip
+  over the card, with the one being read marked as the current page. Storyline lists its
+  chapters — each anchored by its own number, `#chapter-3` — with "Jump to the timeline",
+  as a strip over the story, and as a card beside it that stays in view at 1800px.
+- **[repo] J0w walks the wide-screen layout** on the public pages at 2560×1440 (the
+  guide's sections beside it, the root at 20px, a section followed from the keyboard and
+  marked current, nothing scrolling sideways, WCAG and landmark scans clean) and on a
+  phone (the strip kept, the side column gone, the root at 16px). J6 follows Storyline's
+  "Jump to the timeline" from the keyboard.
+
 - **[repo] J5, after the session; and J6 reaches the Read tab** (lane 4, #730, #726).
   J5 is executable on all three projects. Priya is told the recap is ready, reads the
   summary on Read before it is approved, and answers **Accurate** to "Does this look
@@ -1171,6 +1203,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[frontend] No white band beside a signed-in page** (D110). The frame's wrapper for
+  the pages not yet rebuilt painted `bg-white`, which showed to the right of every
+  rebuilt document narrower than the window — most of a 2560px screen. It is paper
+  around a rebuilt page now (the old pages keep their white), and the public pages'
+  paper reaches the window's edges.
 - **[webapp] Home tells the GM about a summary to review when the audio was binned on
   transcription** (#730, found by J5). "Needs you" listed "A transcript to review" only
   while a recording's audio was `ready`. "Bin once transcribed" — the instance default
