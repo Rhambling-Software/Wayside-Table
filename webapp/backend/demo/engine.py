@@ -50,6 +50,13 @@ from app.models.campaign_invite import (
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.campaign_storyline import CampaignStoryline
 from app.models.content_pack import ContentPack
+from app.models.discussion import (
+    DiscussionAudiencePerson,
+    DiscussionFollow,
+    DiscussionPost,
+    DiscussionRead,
+    DiscussionThread,
+)
 from app.models.game_system import GameSystem
 from app.models.generation_result import GenerationResult
 from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
@@ -69,6 +76,7 @@ from app.models.notification import CampaignMute, Notification, NotificationSett
 from app.models.npc import NPC, NPCAppearance
 from app.models.plot_thread import PlotThread, QuestStatus
 from app.models.reference_entry import ReferenceEntry
+from app.models.safety import SafetyEntry, SafetySubmission
 from app.models.scene import Scene
 from app.models.session import (
     AudioProcessingStatus,
@@ -455,6 +463,8 @@ class Builder:
         await self.quests_npcs_story()
         await self.shelf_and_workbench()
         await self.house_rules()
+        await self.talking()
+        await self.table_rules()
         await self.membership_paperwork()
         await self.notifications()
         await self.audit()
@@ -1989,6 +1999,265 @@ class Builder:
             "title": article.title,
             "summary": article.summary[:500],
         }
+
+    # — talking: discussions (lane 7, #733) —
+
+    def _thread_sees(self, thread: world.Thread, who: str) -> bool:
+        """Whether *who* (a Person key or MEMBER) can read *thread* — the
+        audience rule, simplified to this cast: Dana is the only GM, and every
+        current player has a character in play."""
+        if who == "dana":
+            return True
+        if thread.deleted:
+            return False
+        if thread.audience in ("table", "party"):
+            return True
+        if thread.audience == "mine":
+            return thread.by == who
+        if thread.audience == "chosen":
+            return who in thread.people
+        return False
+
+    async def talking(self) -> None:
+        """The board: questions, discussions and rumours across every kind,
+        state and audience, with their posts, follows, reads and bell rows.
+
+        Rows only, as everywhere else: no discussion service runs, so nobody
+        is told of anything and nothing is sent. The owner (Hollis's player)
+        can see eleven of the fifteen threads; the four they cannot — Priya's
+        and Tomás's own, the GMs', and the deleted one — show the audience
+        filter working on dev.
+        """
+        latest = self.now - timedelta(minutes=1)
+
+        def at(stamp: datetime) -> datetime:
+            return min(stamp, latest)
+
+        threads: dict[str, DiscussionThread] = {}
+        posts: dict[str, list[tuple[DiscussionPost, world.Post]]] = {}
+        for thread in world.THREADS:
+            end = self.start_of(thread.after) + timedelta(minutes=world.SESSION_MINUTES)
+            start = at(end + timedelta(minutes=thread.minutes))
+            stamps = [at(start + timedelta(minutes=p.minutes)) for p in thread.posts]
+            last = max(stamps)
+            thread_id = did(f"thread:{thread.key}")
+            row = DiscussionThread(
+                id=thread_id,
+                campaign_id=MAIN_ID,
+                kind=thread.kind,
+                title=thread.title,
+                started_by=self.uid(thread.by),
+                session_id=self.sid(thread.session) if thread.session else None,
+                lore_entry_id=(
+                    self.lore_ids.get(thread.article) if thread.article else None
+                ),
+                plot_thread_id=did(f"quest:{thread.quest}") if thread.quest else None,
+                audience_kind=thread.audience,
+                audience_user_id=(
+                    self.uid(thread.by) if thread.audience == "mine" else None
+                ),
+                verdict=thread.verdict,
+                verdict_by=self.dana if thread.verdict else None,
+                verdict_at=last if thread.verdict else None,
+                locked_at=at(last + timedelta(minutes=2)) if thread.locked else None,
+                locked_by=self.dana if thread.locked else None,
+                deleted_at=at(last + timedelta(days=1)) if thread.deleted else None,
+                created_at=start,
+                last_post_at=last,
+            )
+            self.add(row)
+            threads[thread.key] = row
+            for who in thread.people:
+                self.add(
+                    DiscussionAudiencePerson(
+                        id=did(f"thread-person:{thread.key}:{who}"),
+                        thread_id=thread_id,
+                        user_id=self.uid(who),
+                    )
+                )
+            posts[thread.key] = []
+            for index, (post, stamp) in enumerate(zip(thread.posts, stamps)):
+                post_id = did(f"post:{thread.key}:{index}")
+                canon = thread.canon if index == thread.answer else None
+                row_post = DiscussionPost(
+                    id=post_id,
+                    thread_id=thread_id,
+                    author_id=self.uid(post.who),
+                    body=post.body,
+                    audience_kind=post.note,
+                    hidden_at=at(stamp + timedelta(minutes=5)) if post.hidden else None,
+                    hidden_by=self.dana if post.hidden else None,
+                    edited_at=(
+                        at(stamp + timedelta(minutes=10)) if post.edited_by else None
+                    ),
+                    edited_by=self.uid(post.edited_by) if post.edited_by else None,
+                    canon_lore_entry_id=self.lore_ids.get(canon) if canon else None,
+                    canon_at=at(stamp + timedelta(days=1)) if canon else None,
+                    canon_by=self.dana if canon else None,
+                    created_at=stamp,
+                )
+                self.add(row_post)
+                posts[thread.key].append((row_post, post))
+                for who in post.people:
+                    self.add(
+                        DiscussionAudiencePerson(
+                            id=did(f"post-person:{thread.key}:{index}:{who}"),
+                            post_id=post_id,
+                            user_id=self.uid(who),
+                        )
+                    )
+        await self.flush()
+        # The answer points at a post, and the post at its thread: set once
+        # both are in.
+        for thread in world.THREADS:
+            if thread.answer is not None:
+                threads[thread.key].answer_post_id = posts[thread.key][thread.answer][
+                    0
+                ].id
+        await self.db.flush()
+
+        m = world.MEMBER
+        for key, following in world.MEMBER_FOLLOWS:
+            self.add(
+                DiscussionFollow(
+                    user_id=self.member_id,
+                    thread_id=threads[key].id,
+                    following=following,
+                    updated_at=threads[key].last_post_at,
+                )
+            )
+        # Read up to date on most of what they can see, so the Contents count
+        # is small and true: the question for them is new, and two replies
+        # in Marcus's question.
+        for thread in world.THREADS:
+            if not self._thread_sees(thread, m) or thread.key == "ferrymen":
+                continue
+            rows = posts[thread.key]
+            unread = world.MEMBER_UNREAD.get(thread.key, 0)
+            read_to = rows[len(rows) - 1 - unread][0].created_at
+            self.add(
+                DiscussionRead(
+                    user_id=self.member_id,
+                    thread_id=threads[thread.key].id,
+                    read_at=read_to,
+                )
+            )
+        # Dana has read all but the two newest.
+        for thread in world.THREADS:
+            if thread.key in ("provosts-door", "signatories-copy"):
+                continue
+            self.add(
+                DiscussionRead(
+                    user_id=self.dana,
+                    thread_id=threads[thread.key].id,
+                    read_at=threads[thread.key].last_post_at,
+                )
+            )
+
+        # The bell, as rows. The owner's: two replies in Marcus's question
+        # and the question for them (unread), a verdict (read). Dana's: the
+        # new question and the new rumour.
+        door = posts["provosts-door"]
+        bell = [
+            (m, "thread_reply", "discussion_post", door[-2][0], False),
+            (m, "thread_reply", "discussion_post", door[-1][0], False),
+            (m, "thread_started", "discussion_thread", threads["ferrymen"], False),
+            (m, "rumour_decided", "discussion_thread", threads["crate-bound"], True),
+            (
+                "dana",
+                "thread_started",
+                "discussion_thread",
+                threads["provosts-door"],
+                False,
+            ),
+            (
+                "dana",
+                "thread_started",
+                "discussion_thread",
+                threads["signatories-copy"],
+                False,
+            ),
+        ]
+        for index, (who, kind, subject_type, subject, read) in enumerate(bell):
+            stamp = getattr(subject, "created_at")
+            if kind == "rumour_decided":
+                stamp = subject.verdict_at
+            self.add(
+                Notification(
+                    id=did(f"notification:talk:{index}"),
+                    user_id=self.uid(who),
+                    campaign_id=MAIN_ID,
+                    kind=kind,
+                    subject_type=subject_type,
+                    subject_id=subject.id,
+                    created_at=stamp,
+                    read_at=at(stamp + timedelta(hours=1)) if read else None,
+                )
+            )
+
+    # — Table rules & safety (lane 7, #121) —
+
+    async def table_rules(self) -> None:
+        """Three lines and three veils (the drawing's), one line removed, and
+        three things waiting in the GMs' queue — with no author, because the
+        table has nowhere to put one — and Dana's one bell row about them."""
+        agreed = self.start_of(3) + timedelta(days=1)
+        for kind, texts in (("line", world.LINES), ("veil", world.VEILS)):
+            for index, text in enumerate(texts):
+                self.add(
+                    SafetyEntry(
+                        id=did(f"safety:{kind}:{index}"),
+                        campaign_id=MAIN_ID,
+                        kind=kind,
+                        text=text,
+                        sort=index,
+                        created_by=self.dana,
+                        created_at=agreed,
+                        updated_at=agreed,
+                    )
+                )
+        self.add(
+            SafetyEntry(
+                id=did("safety:line:removed"),
+                campaign_id=MAIN_ID,
+                kind="line",
+                text=world.REMOVED_LINE,
+                sort=len(world.LINES),
+                created_by=self.dana,
+                created_at=agreed,
+                updated_at=self.start_of(10),
+                removed_at=self.start_of(10),
+            )
+        )
+        today = self.now.astimezone(self.tz).date()
+        newest = None
+        for index, (kind, text, days, session) in enumerate(world.SUBMISSIONS):
+            day = today - timedelta(days=days)
+            newest = day if newest is None or day > newest else newest
+            self.add(
+                SafetySubmission(
+                    id=did(f"safety:submission:{index}"),
+                    campaign_id=MAIN_ID,
+                    kind=kind,
+                    text=text,
+                    session_id=self.sid(session) if session else None,
+                    submitted_on=day,
+                )
+            )
+        # "Something is waiting": one row however many wait, dated to the day
+        # rather than the moment, as the queue itself is.
+        self.add(
+            Notification(
+                id=did("notification:safety-waiting"),
+                user_id=self.dana,
+                campaign_id=MAIN_ID,
+                kind="safety_waiting",
+                subject_type="campaign",
+                subject_id=MAIN_ID,
+                created_at=datetime.combine(newest, time(0), tzinfo=self.tz),
+                read_at=None,
+            )
+        )
 
     # — the house rules pack —
 

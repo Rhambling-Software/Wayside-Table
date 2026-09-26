@@ -67,6 +67,9 @@ and session scripts still to write.
   poller never falls back to an instance webhook) and the at-risk session its warning; retention is "keep
   indefinitely"; the weekly series is complete (`count` reached), so it materialises nothing new; no session is
   left `processing`; the invented people have every external notification channel explicitly off.
+- **Discussions and Table rules & safety are rows, not events.** No discussion or safety service runs, so
+  nobody is told of a thread, a reply or a submission: the bell rows above are written directly, and no
+  delivery is queued for any of them. Neither feature has a beat task that could send anything later.
 - The invented people appear in admin user lists and member search on dev. That is the price of a realistic
   campaign; `--reset` removes them with it.
 
@@ -123,13 +126,22 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 | Reference entries | `content_packs`, `reference_entries` | 1 campaign pack (Amberwake house rules), 6 entries: rule, condition, action, item, hazard, feat |
 | Invites (#643) | `campaign_invites`, `invite_redemptions`, `campaign_join_requests` | 5 invites (**never expires**, D92; active; used up; expired; revoked), 7 redemptions, 2 join requests waiting |
 | Ownership offers (#644) | `campaign_ownership_offers` | 5: accepted, declined, cancelled, expired, one open |
-| The bell (#655) | `notifications` | 19 rows, 13 kinds; **yours**: confirmed, "are you in?" ×2, vote opened, scheduled, cancelled, recap ready, calendar invite (6 unread) |
+| The bell (#655) | `notifications` | 19 rows, 13 kinds; **yours**: confirmed, "are you in?" ×2, vote opened, scheduled, cancelled, recap ready, calendar invite (6 unread); and lane 7's 7 below |
+| Discussions (#733, #654) | `discussion_threads`, `discussion_posts` | 15 threads and 51 posts on the Amberwake Accord: questions (open with **2 unread for you**; answered and **made canon** into *The Tidewatch Ledger*; **Dana's question to you, Priya and Tomás**, which is Home's "A question for you"), discussions (table-wide, the party's, **yours with Dana**, Priya's and Tomás's own, the GMs'), rumours on quests (open, **confirmed**, **denied**); about Session 23 (its Talk tab has a count), Session 13, Session 4 and two articles; one **locked**, one **deleted**, one **hidden post**, a **GM note** for GMs only and one for you and Priya, an edited post, and a thread started by Jun, who has left. **You cannot see four**: Priya's and Tomás's own, the GMs', and the deleted one |
+| … audiences, follows, reads | `discussion_audience_people`, `discussion_follows`, `discussion_reads` | the chosen people; you follow one thread and have unfollowed one; you are read up to date on all but two, so the Contents says 2 |
+| … the bell | `notifications` | yours: 2 replies and "a question for you" (unread), a verdict (read); Dana's: a new question and a new rumour |
+| Lines and veils (#121) | `safety_entries` | 3 lines and 3 veils (the drawing's), and 1 line removed |
+| Anonymous submissions | `safety_submissions` | 3 waiting: a veil suggestion, a "not sure", and a concern about Session 22 — each with **only a day, and no sender** (the table has no column for one); Dana's one "Something is waiting" bell row, dated to the day |
 | Notification settings, mutes | `notification_settings`, `campaign_mutes` | 33 settings (all external channels off, invented people only), 1 mute |
 | Audit trail | `audit_logs` | 7 campaign-scoped events |
 | Title suggestions | `campaigns.next_session_title_suggestions` | 3 |
 
 **Things waiting on you** (the bell and Home's *Needs you*): Session 26's vote, "Are you in?" for Sessions 24
-and 25, Session 23's "Does this look right?" and its star and wish, and six unread bell rows.
+and 25, Session 23's "Does this look right?" and its star and wish, **Dana's question for you** ("What did you
+tell the Sallow Reach ferrymen?"), and nine unread bell rows.
+
+**The Tuesday Tide has no discussions and no lines or veils, on purpose**: it is where you see both empty states
+("Nothing yet. Ask Dana something…" and "Nothing agreed yet").
 
 ### Deliberately not seeded
 
@@ -149,8 +161,6 @@ one adds it here and to the seed.
 
 | Feature | Lane | Issue |
 |---|---|---|
-| Discussions (the board, threads, the Talk tabs) | lane 7, Talking | #733 (#654) |
-| Lines and veils, table rules and safety | lane 7, Talking | #733 (#121) |
 | Per-paragraph GM and player blocks in wiki bodies, GM-only articles | lane 8, The wiki | #734 |
 | The wiki map | lane 8, The wiki | #734 (#593) |
 | Handouts as their own page | lane 8, The wiki | #734 (#123) — seeded meanwhile as `document` articles |

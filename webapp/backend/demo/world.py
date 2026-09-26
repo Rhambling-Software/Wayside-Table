@@ -2711,6 +2711,486 @@ DRAFTS: tuple[tuple[str, str, str, str, str], ...] = (
 )
 
 
+# ── Talking: discussions, and Table rules & safety (lane 7, #733) ────────────
+#
+# Only the Amberwake Accord talks. The Tuesday Tide is left without a thread,
+# a line or a veil on purpose, so the owner sees both empty states there.
+
+
+@dataclass(frozen=True)
+class Post:
+    """One post. *who* is a Person key, :data:`MEMBER`, or ``"jun"`` (who has
+    left the campaign). *minutes* is after the thread was started."""
+
+    who: str
+    body: str
+    minutes: int
+    #: A GM's note for fewer people (IS-144): ``"gm"``, or ``"chosen"`` with
+    #: :attr:`people`. None reaches the whole thread.
+    note: str | None = None
+    people: tuple[str, ...] = ()
+    hidden: bool = False
+    #: Edited by this Person key (the writer, or a GM tidying it).
+    edited_by: str | None = None
+
+
+@dataclass(frozen=True)
+class Thread:
+    key: str
+    kind: str  # "question" | "discussion" | "rumour"
+    title: str
+    by: str
+    #: Started this many minutes after session *after* ended.
+    after: int
+    minutes: int
+    audience: str  # "table" | "party" | "mine" | "chosen" | "gm"
+    posts: tuple[Post, ...]
+    #: A ``chosen`` audience: Person keys or :data:`MEMBER`.
+    people: tuple[str, ...] = ()
+    session: int | None = None
+    article: str | None = None
+    quest: str | None = None
+    #: A question's answer: the index of the post in :attr:`posts`.
+    answer: int | None = None
+    #: The answer was made canon, into this article (IS-146).
+    canon: str | None = None
+    verdict: str | None = None  # "confirmed" | "denied"
+    locked: bool = False
+    deleted: bool = False
+
+
+#: Minutes in a day, for readability below.
+DAY = 24 * 60
+
+THREADS: tuple[Thread, ...] = (
+    # An open question about the most recent session, from Marcus; the owner
+    # has read all but the last two replies. No GM has answered yet, so it is
+    # Dana's "questions waiting" too. It gives Session 23's Talk tab a count.
+    Thread(
+        "provosts-door",
+        "question",
+        "Does the Provost's Door open from our side?",
+        "marcus",
+        after=23,
+        minutes=10,
+        audience="table",
+        session=23,
+        posts=(
+            Post(
+                "marcus",
+                "Wren wasn't there, so I'm asking for her: did anyone see a handle, a keyhole, anything on the sluice side of that door?",
+                0,
+            ),
+            Post(
+                MEMBER,
+                "Hollis wrote down the brass plate and nothing else. I don't remember a handle.",
+                3,
+            ),
+            Post(
+                "ines",
+                "Nix remembers two keyholes, an assay-scale apart. Which would mean it wants two keys.",
+                6,
+            ),
+            Post(
+                "tomas",
+                "Bastian would like to point out that doors also open when you hit them hard enough.",
+                9,
+            ),
+        ),
+    ),
+    # Answered, and made canon into the ledger's article.
+    Thread(
+        "ledger-scale",
+        "question",
+        "Is the ledger's map drawn to scale?",
+        "priya",
+        after=13,
+        minutes=2 * DAY,
+        audience="table",
+        session=13,
+        answer=1,
+        canon="the-tidewatch-ledger",
+        posts=(
+            Post(
+                "priya",
+                "Ossian wants to measure the distance between the twelve landings off the map. Is that honest, or is it a sketch?",
+                0,
+            ),
+            Post(
+                "dana",
+                "It is to scale: one thumb-width to the league, by the Survey Office's own rule. Whoever drew it had been trained.",
+                95,
+            ),
+            Post(
+                "dana",
+                "For Hollis and Ossian: the rule is the one you both saw on the survey rods in the crate.",
+                97,
+                note="chosen",
+                people=(MEMBER, "priya"),
+            ),
+            Post("priya", "Then we can walk it. Thank you.", 180),
+            Post(MEMBER, "Copied into Hollis's notebook, scale bar and all.", 240),
+        ),
+    ),
+    # Dana asks three players, the owner among them: Home's "A question for
+    # you". Nobody has answered.
+    Thread(
+        "ferrymen",
+        "question",
+        "What did you tell the Sallow Reach ferrymen?",
+        "dana",
+        after=22,
+        minutes=2 * DAY,
+        audience="chosen",
+        people=(MEMBER, "priya", "tomas"),
+        posts=(
+            Post(
+                "dana",
+                "Hollis, Ossian, Bastian: you were the three on the ferry back in Session 12. What story did you give them about the crate? It matters on Monday.",
+                0,
+            ),
+        ),
+    ),
+    # Table-wide, about an article.
+    Thread(
+        "who-is-adlam",
+        "discussion",
+        "Theories: who is Mercy Adlam?",
+        "ines",
+        after=22,
+        minutes=1 * DAY,
+        audience="table",
+        article="mercy-adlam",
+        posts=(
+            Post(
+                "ines",
+                "Provost of Tides. Signs orders nobody has seen her give. My money is on a Signatory who never left Cortal.",
+                0,
+            ),
+            Post(
+                "yusuf",
+                "Or nobody at all: a name the Company signs so nobody has to be accountable.",
+                40,
+            ),
+            Post(
+                "ade",
+                "Quill says the clerk's hand on that slate is not the hand of someone who signs a lot of orders.",
+                65,
+                edited_by="ade",
+            ),
+            Post(
+                "meilin",
+                "Keir is keeping a list. It is getting long.",
+                120,
+            ),
+            Post(
+                MEMBER, "Hollis has a list too. It is shorter and more worrying.", 130
+            ),
+            Post(
+                "priya",
+                "Ossian would like it noted that nobody has ever seen her and the Weigher in the same room.",
+                200,
+            ),
+            Post("marcus", "Wren has, once. Different rooms. Same week.", 260),
+        ),
+    ),
+    # The owner's own, with Dana.
+    Thread(
+        "hollis-survey",
+        "discussion",
+        "How much of the secret survey can Hollis read?",
+        MEMBER,
+        after=21,
+        minutes=1 * DAY,
+        audience="mine",
+        posts=(
+            Post(
+                MEMBER,
+                "Before next session: can Hollis read the Company's survey notation, or only copy it?",
+                0,
+            ),
+            Post(
+                "dana",
+                "Read it, slowly. Your chandlery kept the Company's books for two years; the notation was in them.",
+                55,
+            ),
+            Post(MEMBER, "Perfect. That's the scene I wanted.", 70),
+        ),
+    ),
+    # Two the owner never sees: Priya's own, and Tomás's.
+    Thread(
+        "ossians-letter",
+        "discussion",
+        "The letter at the customs house",
+        "priya",
+        after=20,
+        minutes=3 * DAY,
+        audience="mine",
+        posts=(
+            Post(
+                "priya",
+                "Is the letter addressed to the name Ossian used to go by? I'd like to play it as a surprise to the table.",
+                0,
+            ),
+            Post("dana", "It is. Nobody else knows yet.", 30),
+            Post("priya", "Perfect. I will open it at the table.", 45),
+        ),
+    ),
+    Thread(
+        "bastian-retrain",
+        "question",
+        "Can Bastian retrain his shield feat?",
+        "tomas",
+        after=21,
+        minutes=2 * DAY,
+        audience="mine",
+        answer=1,
+        posts=(
+            Post(
+                "tomas",
+                "The shield feat never comes up underwater. Could I swap it at the next rest?",
+                0,
+            ),
+            Post("dana", "Yes, at the next long rest in a town.", 25),
+            Post("tomas", "Kettlebridge it is.", 40),
+        ),
+    ),
+    # Rumours on quests: open, confirmed, denied.
+    Thread(
+        "signatories-copy",
+        "rumour",
+        "The Signatories already have a copy of the ledger",
+        "ade",
+        after=23,
+        minutes=4,
+        audience="table",
+        quest="the-tidewatch-ledger",
+        posts=(
+            Post(
+                "ade",
+                "A reading-room clerk in Cortal was heard asking for 'the twelve'. Quill thinks they have a copy.",
+                0,
+            ),
+            Post("yusuf", "Idra heard the same in the Brass Kettle.", 2),
+        ),
+    ),
+    Thread(
+        "crate-bound",
+        "rumour",
+        "The crate was bound for the bell-keepers",
+        "yusuf",
+        after=15,
+        minutes=1 * DAY,
+        audience="table",
+        quest="the-ferrymans-crate",
+        verdict="confirmed",
+        posts=(
+            Post(
+                "yusuf",
+                "The ferrymen kept looking north, towards Fogshore. I think the crate was never meant for Garrow.",
+                0,
+            ),
+            Post(
+                "ade",
+                "Quill agrees. Nobody ships survey rods to a man who cannot read a survey.",
+                90,
+            ),
+            Post(
+                MEMBER,
+                "Hollis weighed it at the landing. Too heavy for cloth, too light for tools.",
+                150,
+            ),
+            Post("dana", "Confirmed in Session 16, when you opened it.", 7 * DAY),
+        ),
+    ),
+    Thread(
+        "odile-forged",
+        "rumour",
+        "Odile forged the wren-and-key mark",
+        "marcus",
+        after=19,
+        minutes=1 * DAY,
+        audience="table",
+        quest="the-tidewatch-ledger",
+        verdict="denied",
+        posts=(
+            Post(
+                "marcus",
+                "Odile had a seal ring in Session 19. What if the mark on the ledger is hers?",
+                0,
+            ),
+            Post(
+                "dana",
+                "Denied: the assay office read the seal in Session 21, and it is the Company's own.",
+                15 * DAY,
+            ),
+        ),
+    ),
+    # Locked by Dana, with a hidden post and a GM note for GMs only.
+    Thread(
+        "holding-breath",
+        "discussion",
+        "Holding your breath in the Drowned Halls",
+        "priya",
+        after=13,
+        minutes=90,
+        audience="table",
+        session=13,
+        locked=True,
+        posts=(
+            Post(
+                "priya",
+                "Ossian tried the ledge and got hauled back slowed. How long can a character hold their breath, by the rules we use?",
+                0,
+            ),
+            Post(
+                "tomas",
+                "Rounds equal to five plus your Constitution modifier, I think.",
+                20,
+            ),
+            Post(
+                "yusuf",
+                "That's not the rule and everyone who says it is has never read the book.",
+                25,
+                hidden=True,
+            ),
+            Post(
+                "dana",
+                "The house rule is in the rules pack: five rounds plus Constitution, then checks. Locking this one; it's settled.",
+                40,
+            ),
+            Post(
+                "dana",
+                "Note to self: the ledge was always going to fail. The swim was the way through.",
+                42,
+                note="gm",
+            ),
+        ),
+    ),
+    # The party, about an article; the owner follows it explicitly.
+    Thread(
+        "slack-water",
+        "discussion",
+        "Slack water timings, for next time",
+        "meilin",
+        after=23,
+        minutes=15,
+        audience="party",
+        article="the-tide-gates",
+        posts=(
+            Post(
+                "meilin",
+                "Keir counted: slack water lasted about an hour. If we go back through the gate we have that long, not more.",
+                0,
+            ),
+            Post("ines", "Nix will bring a sand-glass.", 5),
+            Post(
+                MEMBER,
+                "Hollis will bring the survey, which says fifty-five minutes, not an hour.",
+                8,
+            ),
+            Post("tomas", "Then Bastian goes first and holds the gate.", 11),
+        ),
+    ),
+    # The GMs', which no player sees.
+    Thread(
+        "provost-pacing",
+        "discussion",
+        "Pacing the Provost's Door",
+        "dana",
+        after=23,
+        minutes=20,
+        audience="gm",
+        posts=(
+            Post(
+                "dana",
+                "If they open the door on Monday, Adlam is not behind it: her office is. Keep her off-screen until the Council.",
+                0,
+            ),
+            Post(
+                "dana", "And give Hollis the ledger room first: they have earned it.", 5
+            ),
+        ),
+    ),
+    # Deleted by Dana (soft; Undo would bring it back).
+    Thread(
+        "test-post",
+        "discussion",
+        "Testing, please ignore",
+        "yusuf",
+        after=18,
+        minutes=30,
+        audience="table",
+        deleted=True,
+        posts=(Post("yusuf", "Does this thing work?", 0),),
+    ),
+    # An old one, from before Jun moved to the Tuesday group.
+    Thread(
+        "two-weights",
+        "discussion",
+        "Two weights, one scale: who switched them?",
+        "jun",
+        after=4,
+        minutes=1 * DAY,
+        audience="table",
+        session=4,
+        posts=(
+            Post(
+                "jun",
+                "Hesper's theory: the assayer switched the weights while Bastian was arguing with him. Anyone else see it?",
+                0,
+            ),
+            Post("priya", "Ossian saw a thumb on the scale. Literally.", 60),
+            Post("dana", "Keep that thought. It comes back.", 90),
+            Post(
+                "tomas", "Bastian was not arguing. Bastian was negotiating loudly.", 120
+            ),
+            Post(
+                "ines",
+                "Nix wrote down both weights. They differ by a thumb's width of lead.",
+                150,
+            ),
+        ),
+    ),
+)
+
+#: The owner explicitly follows one and has unfollowed one.
+MEMBER_FOLLOWS: tuple[tuple[str, bool], ...] = (
+    ("slack-water", True),
+    ("who-is-adlam", False),
+)
+
+#: Threads the owner has not read to the end, and how many posts are new.
+MEMBER_UNREAD: dict[str, int] = {"provosts-door": 2}
+
+#: Agreed lines and veils (the drawing's, lane6.html), and one line removed.
+LINES: tuple[str, ...] = ("Harm to children", "Sexual violence", "Real-world slurs")
+VEILS: tuple[str, ...] = (
+    "Torture — it happens off-screen",
+    "Drowning, described closely",
+    "Romance between characters — fade to black",
+)
+REMOVED_LINE = "Spiders"
+
+#: Waiting in the GMs' queue: (kind, text, days ago, session it is about).
+#: No author, by construction: the table has no column for one.
+SUBMISSIONS: tuple[tuple[str, str, int, int | None], ...] = (
+    ("veil", "Bodies in the water, described closely", 1, None),
+    (
+        "unsure",
+        "The drowned sextons ringing for people who are not there. It lands a bit close to home.",
+        3,
+        None,
+    ),
+    (
+        "concern",
+        "The undercroft scene went on a long time for someone who doesn't like small spaces. Maybe a way out sooner next time?",
+        2,
+        22,
+    ),
+)
+
+
 # ── The second campaign: the owner owns it and plays in it (D93) ─────────────
 
 

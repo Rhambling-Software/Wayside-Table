@@ -26,11 +26,15 @@ import app.models  # noqa: F401
 from app.database import Base
 from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.discussion import DiscussionPost, DiscussionThread
+from app.models.notification import Notification
+from app.models.safety import SafetyEntry, SafetySubmission
 from app.models.session import Session, SessionStatus
 from app.models.session_feedback import SessionFeedback
 from app.models.transcript_feedback import TranscriptFeedback
 from app.models.user import User
 from app.models.vote import Vote
+from app.services import attention_service, discussion_service, notification_service
 from demo import content, engine, tripwires, world
 from demo.seed import run_seed
 
@@ -159,6 +163,86 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
             .select_from(model)
             .where(model.session_id == last.id, model.user_id == member.id)
         )
+
+    # Talking (lane 7): every kind, state and audience, on the Amberwake
+    # Accord only; the Tuesday Tide is left empty so both empty states show.
+    assert counts["discussion_threads"] == len(world.THREADS) >= 14
+    assert counts["discussion_posts"] >= 50
+    assert {t.kind for t in world.THREADS} == {"question", "discussion", "rumour"}
+    assert {t.audience for t in world.THREADS} == {
+        "table",
+        "party",
+        "mine",
+        "chosen",
+        "gm",
+    }
+    assert {t.verdict for t in world.THREADS} >= {"confirmed", "denied", None}
+    assert counts["discussion_audience_people"] >= 3
+    assert counts["discussion_follows"] == len(world.MEMBER_FOLLOWS)
+    assert counts["discussion_reads"] >= 10
+    assert counts["safety_entries"] == len(world.LINES) + len(world.VEILS) + 1
+    assert counts["safety_submissions"] == 3
+    for model in (DiscussionThread, SafetyEntry, SafetySubmission):
+        assert not await db.scalar(
+            select(func.count())
+            .select_from(model)
+            .where(model.campaign_id == engine.TUESDAY_ID)
+        )
+    threads = (await db.execute(select(DiscussionThread))).scalars().all()
+    assert any(t.answer_post_id for t in threads)
+    assert any(t.locked_at for t in threads) and any(t.deleted_at for t in threads)
+    posts = (await db.execute(select(DiscussionPost))).scalars().all()
+    assert any(p.canon_lore_entry_id for p in posts)
+    assert any(p.hidden_at for p in posts)
+    assert any(p.audience_kind == "gm" for p in posts)
+
+    # What the owner sees: eleven of the fifteen (not Priya's or Tomás's own,
+    # the GMs', or the deleted one), two with something new, and Dana's
+    # question to them in Needs you.
+    board = await discussion_service.list_threads(
+        db, engine.MAIN_ID, member.id, limit=50
+    )
+    assert len(board["threads"]) == len(world.THREADS) - 4
+    talk = await discussion_service.talk_counts(db, engine.MAIN_ID, member.id)
+    assert talk["discussions_unread"] == 2
+    assert talk["safety_waiting"] is None
+    needs = await attention_service.get_attention_items(db, member.id)
+    assert any(
+        item.kind == "question_for_you" and item.campaign_id == engine.MAIN_ID
+        for item in needs
+    )
+    dana = await attention_service.get_attention_items(db, engine.did("user:dana"))
+    assert {"rumours_to_decide", "questions_waiting"} <= {i.kind for i in dana}
+    gm_talk = await discussion_service.talk_counts(
+        db, engine.MAIN_ID, engine.did("user:dana")
+    )
+    assert gm_talk["safety_waiting"] == 3
+
+    # The bell rows render as the product words them: none is "no longer
+    # available", which is what a row pointing at the wrong thing would say.
+    for who in (member, await db.get(User, engine.did("user:dana"))):
+        rows = (
+            (
+                await db.execute(
+                    select(Notification).where(
+                        Notification.user_id == who.id,
+                        Notification.kind.in_(
+                            (
+                                "thread_started",
+                                "thread_reply",
+                                "rumour_decided",
+                                "safety_waiting",
+                            )
+                        ),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert rows
+        for line in await notification_service.render_many(db, rows, who):
+            assert not line.unavailable and line.href, line
 
     # Nothing points at anybody else.
     allowed = set(engine.demo_user_ids()) | {member.id}
