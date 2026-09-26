@@ -22,6 +22,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Session Notes](#session-notes)
 - [Session Shelf](#session-shelf)
 - [Scenes](#scenes)
+- [Prep Sheets](#prep-sheets)
 - [Attendance](#attendance)
 - [RSVP](#rsvp)
 - [Time Slots](#time-slots)
@@ -3260,6 +3261,13 @@ Carries the card forward from this session onto every later session
 automatically. A pin is an interval over the campaign's session timeline ordered
 by scheduled date, so sessions created later are covered too.
 
+A pin is shared with the [prep sheets](#prep-sheets) (D39), so it has two
+starts: it rides every later **sheet** from the session it was pinned on, and
+every later **shelf** only from its *shelf start* (P3). A pin made here, at the
+table, starts both at this session, so it behaves exactly as it always has. A
+pin made on a prep sheet (lane 6 PR 1b) reaches no shelf until the GM puts it
+on one, and then only from that session on: earlier shelves never change.
+
 **Response `200`:** Updated `ShelfCard` with `pinned: true`.
 
 ---
@@ -3489,6 +3497,130 @@ Undoes a delete: the scene comes back where it was in the bar, and every card
 still pointing at it is filed there again. Restoring a live scene is a no-op.
 
 **Response `200`:** `Scene`. **`409`** if a live scene has taken its name since.
+
+---
+
+## Prep Sheets
+
+A session's prep sheet (lane 6, #732, D38–D41) is the GM's document for that
+session. **Both endpoints are for the campaign's GMs**, every one of them, not
+only whoever wrote the sheet first (P7, "GMs only"): `404` if the session is
+missing, `403` for anyone who is not a GM of its campaign. Two GMs' saves meet
+through the sheet's version, as two windows do.
+
+A sheet is made on its first save. Until then it reads at `version` 0, with
+nothing on it but the session's beats. It is kept for good (D39): a played
+session's sheet stays readable and editable.
+
+The **beats** stay in `sessions.beat_notes` (the same field
+`GET /api/sessions/{id}` returns to a GM) and are saved here under the sheet's
+version. The old Prep page's
+`PATCH /api/campaigns/{campaign_id}/planning/sessions/{session_id}/beat-notes`
+still works until that page goes; a save through it moves the sheet's version,
+and a beats save here moves the session's `updated_at` (that endpoint's token),
+so each editor meets the other's save as a conflict.
+
+Lane 6 PR 1b adds the sheet's items, the plan's drafting and For later; PR 2
+its history.
+
+### `GET /api/sessions/{session_id}/prep`
+
+**Response `200`:**
+```json
+{
+  "session": {
+    "id": "uuid",
+    "campaign_id": "uuid",
+    "number": 14,
+    "title": "string | null",
+    "status": "proposed | confirmed | in_progress | completed | cancelled",
+    "confirmed_time": "datetime | null",
+    "series_id": "uuid | null"
+  },
+  "want": "string | null",
+  "beat_notes": "string | null",
+  "plan": "object | null",
+  "plan_drafted_at": "datetime | null",
+  "inputs_changed_at": "datetime | null",
+  "plan_stale": false,
+  "version": 3,
+  "updated_at": "datetime | null",
+  "updated_by": { "id": "uuid", "name": "string" },
+  "where_we_left": "ColdOpenRecap | null",
+  "carried": [
+    {
+      "pin_id": "uuid",
+      "card_kind": "generation | lore | note | rule",
+      "generation_result_id": "uuid | null",
+      "lore_entry_id": "uuid | null",
+      "reference_entry_id": "uuid | null",
+      "snapshot": {},
+      "scene_id": "uuid | null",
+      "start": { "session_id": "uuid", "number": 11, "title": "string | null" },
+      "end": "SessionRef | null",
+      "shelf_start": "SessionRef | null",
+      "pinned": true,
+      "on_shelf": false
+    }
+  ]
+}
+```
+
+- `want` is "What I want from this session", at most 2,000 characters.
+- `plan` is the drafted plan (D38), written from PR 1b. `plan_stale` is true when
+  `want` or the beats changed after the plan was drafted (IS-329); the time is
+  `inputs_changed_at`.
+- `updated_by` is `null` until someone saves the sheet.
+- `where_we_left` is the end of the last recap, the same object as the cold
+  open's `previously_on` ([`GET …/shelf/cold-open`](#get-apisessionssession_idshelfcold-open));
+  `null` before anything has been played and summarised.
+- `carried` is every pin riding onto this sheet from an earlier session's (D39,
+  IS-333–IS-335), oldest first. A pin rides every later sheet from its `start`
+  whether or not it ever reached a shelf; one pinned on this session is not
+  *carried* here. `end` is where it was unpinned (so `pinned` is false: "pinned
+  until Session 11"); `shelf_start` is where it reached the shelves (`null` for a
+  pin on the sheets only, P3). `on_shelf` is whether this session's shelf has it
+  now, as its carried card or a card of the same source; a card the GM took off
+  the shelf is not on it. A wiki pin's `snapshot` is live, as its card's is. A
+  cancelled session carries nothing.
+
+Reading the sheet materialises the shelf's pins onto this session, as reading
+the shelf does, so `on_shelf` is right even for a shelf nobody has opened.
+
+### `PATCH /api/sessions/{session_id}/prep`
+
+Autosave (D40). Only the fields sent are written; a field left out is left
+alone.
+
+**Request body:**
+```json
+{
+  "want": "string | null",
+  "beat_notes": "string | null",
+  "expected_version": 3
+}
+```
+
+`expected_version` is **required**: the `version` the page loaded (0 for a sheet
+nobody has saved). `want` is trimmed, and blank clears it. A save that changes
+nothing keeps the version, so autosaving what is already there cannot set off a
+conflict in another window.
+
+**Response `200`:** the sheet, as `GET` returns it, with the new `version`.
+
+**Response `409`** when the sheet has moved on from `expected_version` (another
+window, another GM, or the old beat-notes editor saved first). Nothing was saved,
+and the body carries the sheet as it now is, so the page can offer "Keep mine"
+(save again on `current.version`) or "Use the other window's":
+```json
+{
+  "detail": "This sheet changed in another window since you opened it. Nothing was saved over it.",
+  "current": { "...": "the sheet, as GET returns it" }
+}
+```
+
+**Response `422`** for a `want` over 2,000 characters or a missing
+`expected_version`.
 
 ---
 

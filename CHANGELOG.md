@@ -12,6 +12,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] A prep sheet for each session** (lane 6, #732, D38–D40). Server only; the
+  page follows. `GET` and `PATCH /api/sessions/{id}/prep`, for every GM of the campaign
+  (P7), read and save "What I want from this session" and the beats under the sheet's own
+  `version`: a save made on an older version is a `409` carrying the sheet as it now is,
+  so autosave can offer "Keep mine" or "Use the other window's". The beats stay in
+  `sessions.beat_notes`, and the old beat-notes endpoint and the sheet each move the
+  other's token. The sheet also reads "Where we left it" (the cold open's recap) and what
+  is **carried forward**: every pin, onto every later sheet. Migration `3b7e1d9c5a26`
+  adds `prep_sheets`, `prep_items` (written from lane 6 PR 1b) and
+  `shelf_pins.shelf_start_session_id`.
+- **[webapp] A pin rides the shelves only from its shelf start** (D39, P3). A pin made at
+  the table starts there on both the sheets and the shelves, as before; the migration
+  backfills every existing pin that way. A pin made on a prep sheet will reach no shelf
+  until the GM puts it on one, and then only from that session on, so earlier shelves,
+  played ones included, never gain a card. Its downgrade deletes sheet-only pins and
+  starts a later-shelved pin at its shelf start, so no shelf changes.
 - **[webapp] Rules cards, written notes, and pronouns and stat blocks on the shelf's
   cards** (lane 5, #731). Server only; the Table mode pages that use them follow.
   - A **rule card** (`card_kind: "rule"`, IS-177) holds a content pack's record (a rule,
