@@ -331,10 +331,19 @@ What it makes:
 - **The Amberwake Council**, a week ahead, confirmed. The three are made in that
   order into a fresh campaign, so the product numbers them Session 1, 2 and 3
   (#760, D86); `identities.json` carries those numbers and the seed checks the
-  server agrees;
+  server agrees. Session 3 is pencilled in when it is made and **confirmed as the
+  seed's last act**, so "Session 3 is on" is the newest row the seed puts in
+  Priya's bell: J2 reads it among her twenty latest in the third project too, after
+  the first two have told her of a dozen more things;
 - and what the campaign has *kept* — the `canon` block in `identities.json`,
   which J6 reads: the two recaps, four approved highlights over the two played
   sessions, a milestone, and one wiki entry carrying four timeline events;
+- and what the table said about Session 2 afterwards, `canon.talk` (lane 7,
+  #733): Priya's question to the table, answered by Dana and marked by Priya;
+  Dana's note for GMs only inside it, and a GMs-only thread about the same
+  session — both there to be *absent* for Priya in J6 — and one line and one
+  veil in Table rules & safety. Made as the people themselves, through the
+  discussions and safety APIs;
 - **Sessions 4, 5 and 6** — "The Customs House at Low Tide", "The Ledger Room
   at Low Tide" and "The Water Gate at Low Tide" — played ten to twelve days ago
   (between Sessions 1 and 2, so `Last time` and `Previously on` stay Session
@@ -438,7 +447,11 @@ unapproved, breaks every other spec — in an order-dependent way, because the
 three projects share one database and run one after another. J0 and J6 are
 deliberately read-only for that reason, and so is J2's first test; J2's lane 4
 half creates the sessions it votes on, and the campaign without Discord it
-schedules by email, under names unique to the run. J5 cannot create what it
+schedules by email, under names unique to the run. Its lane 7 half asks its
+question on the session it made, under a title unique to the run, and sends its
+anonymous suggestion into a campaign of its own: the GM's count of what waits is
+per campaign, and three projects sending into the seeded one would each count
+the others'. J5 cannot create what it
 reviews — a recording is the seed's to make — so the seed makes one per
 project, and J5 touches only its own.
 

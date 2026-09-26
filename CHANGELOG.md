@@ -12,6 +12,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] J2 and J6 talk, and the demo seed has discussions and lines and veils** (lane
+  7, #733, #726, #821).
+  - **J2's question:** on the session she has just said yes to, Priya opens **Talk**
+    (T1(a): a session not yet played has one too), starts a question that defaults to
+    "Just you and Dana" — asserted, since that default is the easy one to invert — opens
+    the picker (a dialog; Escape hands focus back to the pill), and asks. Dana is told in
+    the bell, sees who can see it, and replies; the reply box says exactly who reads it.
+    Priya is told, marks the reply as the answer, and the thread reads **Answered**.
+  - **J2's Table rules & safety (#121):** in a campaign of its own, Priya suggests a veil
+    with no name on it and is told **Sent**; Dana's Contents says **Table rules & safety
+    1**, the bell's generic row takes her to the queue, she adds it as a veil in her own
+    words, and Priya reads it.
+  - **J6's "discussed" act:** the board, the thread Priya asked about Session 2 (her
+    question, then Dana's answer, oldest first) and the session's Talk tab — with a
+    GMs-only thread and a GM's note, both seeded, absent on the page and in the answers
+    behind it — and the table's line and veil. J5 and J6 now expect a player's Read and
+    Talk tabs (IS-202) where they expected none.
+  - **The demo seed:** 15 threads and 51 posts on the Amberwake Accord across every kind,
+    state and audience, with an answer made canon, confirmed and denied rumours, a locked
+    thread, a hidden post, GM notes, Dana's question for the owner in Needs you, and four
+    threads the owner cannot see; three lines, three veils and one removed; three
+    anonymous submissions (day only, no sender). The Tuesday Tide is left empty on
+    purpose.
 - **[webapp] Discussions, on the page** (lane 7, #733, #654; CAMP-19, CAMP-20, WIKI-4,
   SESS-6).
   - **Who can see this, in the kit:** `AudienceControl`, a pill that opens a dialog with
