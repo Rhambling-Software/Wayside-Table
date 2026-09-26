@@ -118,6 +118,98 @@ def test_rclone_output_is_scrubbed_of_a_named_remote_with_parameters():
     assert "s3cr3t" not in scrubbed
 
 
+# ── #795 (2): redaction by known values, not just the remote's shape ──────────
+#
+# The shape match above only catches rclone echoing the remote back exactly
+# as configured. These cover the ways it does not: a parameter quoted on its
+# own, the parameters re-ordered or re-quoted, and a value that turns up
+# twice in the same message.
+
+
+def test_a_secret_quoted_on_its_own_is_still_scrubbed():
+    """rclone can print just the offending parameter, not the whole remote."""
+    from app.services.backup_offsite_service import _redact_text
+
+    raw = ":s3,access_key_id=AKIAEXAMPLE,secret_access_key=s3cr3tvalue:bucket"
+    scrubbed = _redact_text('auth error: secret_access_key="s3cr3tvalue" rejected', raw)
+
+    assert "s3cr3tvalue" not in scrubbed
+
+
+def test_reordered_and_requoted_parameters_are_still_scrubbed():
+    """rclone need not echo the parameters in the order they were configured."""
+    from app.services.backup_offsite_service import _redact_text
+
+    raw = ":s3,access_key_id=AKIAEXAMPLE,secret_access_key=s3cr3tvalue:bucket"
+    # Re-ordered, and single-quoted rather than the configured bare form.
+    scrubbed = _redact_text(
+        "failed with secret_access_key='s3cr3tvalue' access_key_id='AKIAEXAMPLE'",
+        raw,
+    )
+
+    assert "s3cr3tvalue" not in scrubbed
+    assert "AKIAEXAMPLE" not in scrubbed
+
+
+def test_a_value_appearing_twice_is_scrubbed_both_times():
+    from app.services.backup_offsite_service import _redact_text
+
+    raw = ":s3,secret_access_key=s3cr3tvalue:bucket"
+    scrubbed = _redact_text(
+        "s3cr3tvalue rejected: retrying with s3cr3tvalue failed too", raw
+    )
+
+    assert "s3cr3tvalue" not in scrubbed
+
+
+def test_short_common_values_are_not_scrubbed():
+    """Scrubbing every 2-3 character value would wall routine output in
+    ``<redacted>`` for no privacy gained — see the docstring on
+    ``_remote_secret_values``."""
+    from app.services.backup_offsite_service import _redact_text
+
+    raw = ":s3,env_auth=true,provider=AWS:bucket"
+    scrubbed = _redact_text("provider=AWS env_auth=true copied fine", raw)
+
+    # Neither "true" nor "AWS" is treated as a secret: both are under 4 chars
+    # or common enough that redacting them on sight would be noise, not safety.
+    assert scrubbed == "provider=AWS env_auth=true copied fine"
+
+
+def test_a_value_with_no_parameters_scrubs_nothing_extra():
+    """A named remote with no parameter block has nothing to scrub by value."""
+    from app.services.backup_offsite_service import _redact_text
+
+    raw = "s3-backups:my-bucket/questboard"
+    text = "copied to s3-backups:my-bucket/questboard successfully"
+
+    assert _redact_text(text, raw) == text
+
+
+# ── #795 (3): the audio archive's path, derived for a row that predates it ────
+
+
+def test_deriving_the_archive_path_from_a_dump_named_on_the_scheme():
+    from app.services.backup_offsite_service import derive_audio_archive_path
+
+    dump = Path("/app/backups/questboard_20260101T030000Z.dump")
+
+    assert derive_audio_archive_path(dump) == Path(
+        "/app/backups/questboard_audio_20260101T030000Z.tar.gz"
+    )
+
+
+def test_deriving_the_archive_path_from_a_manual_dump_finds_nothing():
+    """A manual backup (``make backup-now``) is not named on this scheme, and
+    guessing a path for it would be exactly the wrong answer a backup check
+    must not give."""
+    from app.services.backup_offsite_service import derive_audio_archive_path
+
+    dump = Path("/app/backups/questboard_manual_20260101T030000Z.dump")
+
+    assert derive_audio_archive_path(dump) is None
+
+
 # ── Validation ────────────────────────────────────────────────────────────────
 
 
@@ -467,6 +559,38 @@ async def test_the_audio_snapshot_is_shipped_alongside_the_dump(tmp_path):
     ), "the audio volume was not shipped; the DB dump cannot contain it"
     row = await _latest_log()
     assert row.status == BackupStatus.success
+
+
+async def test_the_audio_archive_s_path_is_recorded_on_the_row(tmp_path):
+    """#795 (3): a restore helper should not have to derive this name."""
+    await _configure(include_audio=True)
+    audio = tmp_path / "audio"
+    (audio / "s1").mkdir(parents=True)
+    (audio / "s1" / "1.wav").write_bytes(b"wav")
+
+    with patch("app.config.settings.audio_temp_dir", str(audio)):
+        with patch("subprocess.run", side_effect=_fake_pg_dump()):
+            await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+    assert row.audio_archive_path is not None
+    archive = Path(row.audio_archive_path)
+    assert archive.is_file()
+    assert archive.name.startswith("questboard_audio_")
+    assert archive.parent == Path(row.destination).parent
+
+
+async def test_no_audio_archive_path_is_recorded_when_no_archive_was_made():
+    """`include_audio` off by default (#414): the common case leaves it null."""
+    await _configure()
+
+    with patch("subprocess.run", side_effect=_fake_pg_dump()):
+        await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+    assert row.audio_archive_path is None
 
 
 async def test_the_stored_destination_never_contains_credentials():

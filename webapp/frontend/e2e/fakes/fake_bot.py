@@ -330,6 +330,22 @@ async def health(request: Request) -> Any:
     return {"status": "ok"}
 
 
+@app.get("/identity")
+async def identity(request: Request) -> Any:
+    """IS-394: the fake is always ready, under an invented name and guild
+    count — Discord itself is not modelled, so there is no "disabled" or
+    "starting" state to fake here."""
+    entry = await _record(request)
+    if not entry["authorised"]:
+        return _unauthorised()
+    return {
+        "discord": "ready",
+        "user": "QuestBoard Dev#0000",
+        "user_id": "000000000000000000",
+        "guild_count": 1,
+    }
+
+
 @app.post("/notify")
 async def notify(request: Request) -> Any:
     entry = await _record(request)
@@ -380,8 +396,10 @@ async def record_start(request: Request) -> Any:
     body = entry["body"] or {}
     session_id = str(body.get("session_id") or "")
     guild_id = str(body.get("guild_id") or "")
+    # Absent when the campaign has no channel (#839): the real bot announces
+    # in the voice channel's chat instead, and so says ``announced_in``.
     channel_id = str(body.get("channel_id") or "")
-    if not (session_id and guild_id and channel_id):
+    if not (session_id and guild_id):
         return JSONResponse(
             {"detail": "Invalid session_id, guild_id, or channel_id"}, status_code=400
         )
@@ -397,6 +415,7 @@ async def record_start(request: Request) -> Any:
         # What `start_from_api` adds: the channel it joined. The fake's is
         # invented, like its guild.
         "voice_channel": "The Lantern Room",
+        "announced_in": "channel" if channel_id else "voice_chat",
         "session_id": session_id,
         "guild_id": guild_id,
         "channel_id": channel_id,

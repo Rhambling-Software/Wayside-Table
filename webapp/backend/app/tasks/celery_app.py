@@ -75,8 +75,31 @@ celery_app.conf.update(
         "interval_step": 0.2,
         "interval_max": 0.5,
     },
+    # The same bound for the *result backend*, which the two settings above do
+    # not reach (#841). Every .delay() touches it before it touches the broker:
+    # Celery subscribes to the task's result channel (``on_task_call``) in the
+    # process that enqueues, so the web process opens a pub/sub connection to
+    # DB 2 on its first enqueue. With no socket timeout that connect waited
+    # forever on a Redis that accepted the TCP connection but did not answer (a
+    # paused container: measured, a .delay() still stuck after five minutes),
+    # and a refused connection retried twenty times a second apart (measured:
+    # 19 s per .delay()). Bounded like this, a paused Redis costs about 8 s and
+    # a refused one well under 1 s.
+    #
+    # The worker stores results through the same client, so a Redis outage now
+    # fails a result write after two retries instead of twenty. Nothing reads a
+    # task result — no AsyncResult, .get() or chord anywhere in the app — so
+    # that costs nothing but a logged error.
+    redis_socket_connect_timeout=2,
+    redis_socket_timeout=2,
     result_backend_transport_options={
         "visibility_timeout": 8 * 24 * 3600,
+        "retry_policy": {
+            "max_retries": 2,
+            "interval_start": 0,
+            "interval_step": 0.2,
+            "interval_max": 0.5,
+        },
     },
     # ── Surviving a lost worker (#398) ────────────────────────────────────────
     #

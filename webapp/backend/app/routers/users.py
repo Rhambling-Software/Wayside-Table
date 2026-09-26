@@ -6,9 +6,10 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.auth.dependencies import get_current_user, require_admin
 from app.config import settings
 from app.database import get_db
@@ -28,10 +29,7 @@ from app.schemas.calendar import CalendarFeedResponse
 from app.schemas.home import HomeResponse
 from app.schemas.session_feedback import StarWishResponse
 from app.schemas.user import UserResponse, UserUpdate
-from app.services.url_policy_service import (
-    normalize_service_url,
-    validate_discord_webhook_url as _validate_discord_webhook,
-)
+from app.services.url_policy_service import normalize_service_url
 from app.services import (
     account_deletion_service,
     admin_service,
@@ -84,16 +82,6 @@ class SmtpConfigRequest(BaseModel):
 
 class NotificationSettingsRequest(BaseModel):
     smtp: SmtpConfigRequest | None = None
-    discord_webhook_url: str | None = None
-
-    @field_validator("discord_webhook_url")
-    @classmethod
-    def validate_webhook_url(cls, v: str | None) -> str | None:
-        # An empty string is how the admin UI clears the fallback webhook; it
-        # must stay distinct from None (= field omitted, leave unchanged).
-        if v is None or not v.strip():
-            return v
-        return _validate_discord_webhook(v)
 
 
 class SmtpConfigResponse(BaseModel):
@@ -107,7 +95,6 @@ class SmtpConfigResponse(BaseModel):
 
 class NotificationSettingsResponse(BaseModel):
     smtp: SmtpConfigResponse
-    discord_webhook_url: str | None
 
 
 # ── Platform link schemas ──────────────────────────────────────────────────────
@@ -732,7 +719,6 @@ async def admin_get_notification_settings(
 ) -> NotificationSettingsResponse:
     """Return current notification settings (admin only). Password is never returned."""
     smtp_cfg = await settings_service.get_smtp_config(db)
-    webhook = await settings_service.get_discord_webhook_fallback(db)
 
     smtp_resp = SmtpConfigResponse(
         host=smtp_cfg.host if smtp_cfg else "",
@@ -742,7 +728,7 @@ async def admin_get_notification_settings(
         use_tls=smtp_cfg.use_tls if smtp_cfg else True,
         configured=bool(smtp_cfg and smtp_cfg.host),
     )
-    return NotificationSettingsResponse(smtp=smtp_resp, discord_webhook_url=webhook)
+    return NotificationSettingsResponse(smtp=smtp_resp)
 
 
 @router.post(
@@ -766,7 +752,14 @@ async def admin_send_test_email(
         )
     from app.tasks.reminder_tasks import send_test_email
 
-    send_test_email.delay(current_user.email)
+    await enqueue(send_test_email, current_user.email)
+    await audit_service.log_event(
+        db,
+        event="admin.settings.notifications.test_email_sent",
+        description="Test email queued from the admin console",
+        actor_id=current_user.id,
+    )
+    await db.commit()
     return {"detail": f"Test email queued for {current_user.email}"}
 
 
@@ -793,13 +786,6 @@ async def admin_set_notification_settings(
         }
         await settings_service.set_setting(db, settings_service.KEY_SMTP, smtp_dict)
 
-    if data.discord_webhook_url is not None:
-        await settings_service.set_setting(
-            db,
-            settings_service.KEY_DISCORD_WEBHOOK,
-            {"url": data.discord_webhook_url},
-        )
-
     await audit_service.log_event(
         db,
         event="admin.settings.notifications.updated",
@@ -810,7 +796,6 @@ async def admin_set_notification_settings(
 
     # Return fresh state
     smtp_cfg = await settings_service.get_smtp_config(db)
-    webhook = await settings_service.get_discord_webhook_fallback(db)
     smtp_resp = SmtpConfigResponse(
         host=smtp_cfg.host if smtp_cfg else "",
         port=smtp_cfg.port if smtp_cfg else 587,
@@ -819,7 +804,7 @@ async def admin_set_notification_settings(
         use_tls=smtp_cfg.use_tls if smtp_cfg else True,
         configured=bool(smtp_cfg and smtp_cfg.host),
     )
-    return NotificationSettingsResponse(smtp=smtp_resp, discord_webhook_url=webhook)
+    return NotificationSettingsResponse(smtp=smtp_resp)
 
 
 # ── Instance capabilities visible to ordinary users ───────────────────────────
@@ -1265,38 +1250,96 @@ async def admin_bot_ping(
         return {"reachable": False, "error": str(exc)}
 
 
-class TestNotifyRequest(BaseModel):
-    guild_id: str
-    channel_id: str
-
-
-@router.post("/admin/settings/bot/test-notify", response_model=dict)
+@router.get("/admin/settings/bot/identity", response_model=dict)
 @limiter.limit("10/minute")
-async def admin_bot_test_notify(
+async def admin_bot_identity(
     request: Request,
-    data: TestNotifyRequest,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Send a test notification embed to a Discord channel via the bot (admin only).
+    """Ask the bot whether it is actually signed in to Discord (IS-394).
 
-    Publishes event_type='test' to the Redis bot notification channel.
+    "Connected" from `/admin/settings/bot/ping` only proves the bot's HTTP
+    server answers — `/health` is unauthenticated, so it says nothing about
+    whether this server's key still works or whether the bot ever logged in
+    (headline 3). This calls the bot's own authenticated `/identity` instead.
+
+    Returns ``{reachable, key_ok, discord, user, guild_count, detail}``:
+    - unreachable or timed out: ``reachable: false``
+    - `401` from the bot (its stored key does not match ours): ``reachable:
+      true, key_ok: false``
+    - `404` (an older bot with no `/identity` route): ``reachable: true,
+      key_ok: null``
+    - `200`: ``key_ok: true`` plus whatever the bot reported
     """
-    from app.services.bot_pubsub import publish_bot_event_async
+    import httpx
 
-    payload = {
-        "event_type": "test",
-        "session_id": "",
-        "campaign_id": "",
-        "guild_id": data.guild_id,
-        "channel_id": data.channel_id,
-        "extra": {},
-    }
+    bot_url = await settings_service.get_bot_url(db)
+    if not bot_url:
+        return {
+            "reachable": False,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "No bot URL configured",
+        }
+
+    bot_key = await settings_service.get_bot_api_key(db) or ""
     try:
-        await publish_bot_event_async(payload)
-        return {"ok": True}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{bot_url.rstrip('/')}/identity",
+                headers={"X-Bot-Key": bot_key},
+                timeout=5.0,
+            )
+    except (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPError):
+        return {
+            "reachable": False,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "The bot didn't answer.",
+        }
+
+    if resp.status_code == 401:
+        return {
+            "reachable": True,
+            "key_ok": False,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "The bot answered but does not have this server's key.",
+        }
+    if resp.status_code == 404:
+        return {
+            "reachable": True,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "This bot is older than the server.",
+        }
+    if resp.status_code != 200:
+        return {
+            "reachable": False,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "The bot didn't answer.",
+        }
+
+    body = resp.json()
+    return {
+        "reachable": True,
+        "key_ok": True,
+        "discord": body.get("discord"),
+        "user": body.get("user"),
+        "guild_count": body.get("guild_count"),
+        "detail": None,
+    }
 
 
 @router.post("/admin/settings/llm/test", response_model=dict)

@@ -763,10 +763,11 @@ async def draft_plan(db: AsyncSession, session: Session, user_id: uuid.UUID) -> 
     sheet.plan_result_id = run.id
     await db.commit()
 
+    from app.enqueue import enqueue
     from app.tasks.reminder_tasks import run_workbench_generation
 
     try:
-        run_workbench_generation.delay(str(run.id))
+        await enqueue(run_workbench_generation, str(run.id))
     except Exception:
         # The broker fails fast (#413): say so, rather than leave a run that
         # would say "Drafting…" for ever.

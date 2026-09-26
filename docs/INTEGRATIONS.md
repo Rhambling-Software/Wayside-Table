@@ -181,17 +181,11 @@ vocabulary. An older bot simply logs and ignores an event type it does not know.
 
 If you do not want the full bot, Discord webhook notifications can still be used.
 
-### Global webhook fallback
-
-Set:
-
-```text
-DEFAULT_DISCORD_WEBHOOK_URL
-```
-
 ### Per-campaign webhook
 
-Set a webhook URL directly in that campaign's settings.
+Set a webhook URL directly in that campaign's settings. There is no
+instance-wide fallback (D67): a campaign with neither its own webhook nor a
+bot guild gets no Discord post.
 
 ---
 

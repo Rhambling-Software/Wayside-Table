@@ -1,38 +1,15 @@
 """Vote submission, update, and retrieval."""
 
-import logging
 import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.models.timeslot import TimeSlot
 from app.models.vote import Availability, Vote
-
-logger = logging.getLogger(__name__)
-
-
-def _enqueue_vote_notification(**kwargs) -> None:
-    """Queue the vote-update notification, and never fail the vote over it.
-
-    The broker is set to fail fast (``celery_app``: a two-second socket
-    timeout, two quick retries) on the promise that every enqueue on a request
-    path is non-fatal. This one was not: a broker slow to answer for three
-    seconds turned a player's vote into a 500 and rolled it back, and the grid
-    showed their earlier answer (the J2 journey met it on a loaded host, #732).
-    The vote is the thing asked for; the Discord tally is a courtesy.
-    """
-    from app.tasks.reminder_tasks import send_vote_notification
-
-    try:
-        send_vote_notification.delay(**kwargs)
-    except Exception as exc:
-        logger.warning(
-            "Vote notification not queued for session %s (%s); the vote stands",
-            kwargs.get("session_id"),
-            type(exc).__name__,
-        )
 
 
 async def get_session_votes(
@@ -77,36 +54,35 @@ async def upsert_vote(
     user_id: uuid.UUID,
     availability: Availability,
 ) -> Vote:
-    """Create or update a user's vote for a time slot. Commits.
+    """Create or update a user's vote for a time slot.
 
-    **Commits here, before the route answers.** ``get_db`` commits when the
-    request's dependencies close, and FastAPI closes them *after* the response
-    has been sent — so a voter's next press could reach the server before this
-    one was committed, find no vote, insert one, and meet this one's row in
-    the unique index: a 500, and the grid put the earlier answer back (J2 met
-    it, #732). Committing first means "saved" is only said once it is, and the
-    vote-update notification queued after it reads a vote that exists.
+    One statement rather than read-then-write: two quick votes for the same
+    slot and user used to race past a plain SELECT-then-INSERT, and the loser
+    hit ``uq_votes_slot_user`` as a real ``IntegrityError`` — a 500 at the
+    router (#844). ``INSERT ... ON CONFLICT DO UPDATE`` on that same
+    constraint makes the write atomic instead, so the second writer updates
+    the row the first just created rather than colliding with it.
     """
-    result = await db.execute(
-        select(Vote).where(
-            Vote.time_slot_id == slot.id,
-            Vote.user_id == user_id,
-        )
-    )
-    vote = result.scalar_one_or_none()
-    if vote:
-        vote.availability = availability
-        vote.updated_at = datetime.now(timezone.utc)
-    else:
-        vote = Vote(
+    now = datetime.now(timezone.utc)
+    stmt = (
+        pg_insert(Vote)
+        .values(
             time_slot_id=slot.id,
             user_id=user_id,
             availability=availability,
+            updated_at=now,
         )
-        db.add(vote)
-    await db.commit()
-    await db.refresh(vote)
-    return vote
+        .on_conflict_do_update(
+            constraint="uq_votes_slot_user",
+            set_={"availability": availability, "updated_at": now},
+        )
+        .returning(Vote.id)
+    )
+    vote_id = (await db.execute(stmt)).scalar_one()
+    result = await db.execute(
+        select(Vote).where(Vote.id == vote_id).execution_options(populate_existing=True)
+    )
+    return result.scalar_one()
 
 
 async def delete_vote(
@@ -114,8 +90,7 @@ async def delete_vote(
     slot: TimeSlot,
     user_id: uuid.UUID,
 ) -> None:
-    """Remove a user's vote for a time slot if it exists. Commits, before the
-    route answers, for the reason :func:`upsert_vote` gives."""
+    """Remove a user's vote for a time slot if it exists."""
     result = await db.execute(
         select(Vote).where(
             Vote.time_slot_id == slot.id,
@@ -125,7 +100,7 @@ async def delete_vote(
     vote = result.scalar_one_or_none()
     if vote:
         await db.delete(vote)
-        await db.commit()
+        await db.flush()
 
 
 async def notify_vote_cast(
@@ -154,11 +129,13 @@ async def notify_vote_cast(
     if campaign is None or not campaign.vote_notification_mode:
         return
 
-    webhook_url = (
-        campaign.discord_webhook_url or settings.default_discord_webhook_url or None
-    )
+    # No instance-wide fallback (D67): a campaign with no webhook of its own
+    # gets no post from this path.
+    webhook_url = campaign.discord_webhook_url or None
     if not webhook_url and not campaign.guild_id:
         return
+
+    from app.tasks.reminder_tasks import send_vote_notification
 
     mode = campaign.vote_notification_mode
     bot_kwargs = dict(
@@ -171,7 +148,8 @@ async def notify_vote_cast(
     )
 
     if mode == "each_vote":
-        _enqueue_vote_notification(
+        await enqueue(
+            send_vote_notification,
             campaign_name=campaign.name,
             session_title=session.title or "Untitled Session",
             webhook_url=webhook_url,
@@ -193,7 +171,8 @@ async def notify_vote_cast(
             )
         )
         if voter_count and member_count and voter_count >= member_count:
-            _enqueue_vote_notification(
+            await enqueue(
+                send_vote_notification,
                 campaign_name=campaign.name,
                 session_title=session.title or "Untitled Session",
                 webhook_url=webhook_url,

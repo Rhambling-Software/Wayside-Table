@@ -115,6 +115,182 @@ async def test_campaign_archive_still_logs_and_now_sets_campaign_id(
     assert rows[0].campaign_id == campaign.id
 
 
+# ── Headline 10 (#795): admin writes that recorded nothing until now ─────────
+#
+# The audit log's lead says changes to this server "are recorded here and
+# nowhere else" — these were the exceptions. One event, the right actor, per
+# endpoint.
+
+
+async def _one_event(db: AsyncSession, event: str) -> AuditLog:
+    rows = (
+        (await db.execute(select(AuditLog).where(AuditLog.event == event)))
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1, f"expected exactly one {event!r}, found {len(rows)}"
+    return rows[0]
+
+
+async def test_audio_retention_put_is_audited(
+    admin_client: AsyncClient, admin_user: User, db: AsyncSession
+):
+    resp = await admin_client.put(
+        "/api/admin/settings/audio-retention", json={"days": 14}
+    )
+    assert resp.status_code == 200
+
+    row = await _one_event(db, "admin.settings.audio_retention.updated")
+    assert row.actor_id == admin_user.id
+
+
+async def test_retention_policy_put_is_audited(
+    admin_client: AsyncClient, admin_user: User, db: AsyncSession
+):
+    resp = await admin_client.put(
+        "/api/admin/settings/retention",
+        json={
+            "audio_mode": "retain_days",
+            "audio_days": 30,
+            "transcript_mode": "retain_indefinitely",
+            "transcript_months": 0,
+        },
+    )
+    assert resp.status_code == 200
+
+    row = await _one_event(db, "admin.settings.retention.updated")
+    assert row.actor_id == admin_user.id
+
+
+async def test_audio_restore_is_audited(
+    admin_client: AsyncClient, admin_user: User, campaign: Campaign, db: AsyncSession
+):
+    from app.models.session import (
+        AudioProcessingStatus,
+        SchedulingMode,
+        Session,
+        SessionStatus,
+    )
+
+    s = Session(
+        campaign_id=campaign.id,
+        title="Trashed",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=admin_user.id,
+        audio_file_path="/tmp/questboard-audio-test/t.mp3",
+        audio_processing_status=AudioProcessingStatus.trashed,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await admin_client.post(f"/api/admin/sessions/{s.id}/audio/restore")
+    assert resp.status_code == 200
+
+    row = await _one_event(db, "admin.audio.restored")
+    assert row.actor_id == admin_user.id
+    assert row.target_type == "session"
+    assert row.target_id == str(s.id)
+
+
+async def test_audio_retry_is_audited(
+    admin_client: AsyncClient,
+    admin_user: User,
+    failed_audio_session,
+    db: AsyncSession,
+):
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from app.config import settings
+
+    audio_dir = Path(settings.audio_temp_dir) / str(failed_audio_session.id)
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    failed_audio_session.audio_file_path = str(audio_dir)
+    await db.flush()
+
+    with patch("app.tasks.reminder_tasks.process_audio") as mock_task:
+        mock_task.delay = lambda *a, **kw: None
+        resp = await admin_client.post(
+            f"/api/admin/sessions/{failed_audio_session.id}/audio/retry"
+        )
+    assert resp.status_code == 202
+
+    row = await _one_event(db, "admin.audio.retry_queued")
+    assert row.actor_id == admin_user.id
+    assert row.target_id == str(failed_audio_session.id)
+
+
+async def test_lore_pipeline_mode_put_is_audited(
+    admin_client: AsyncClient, admin_user: User, db: AsyncSession
+):
+    resp = await admin_client.put(
+        "/api/admin/settings/lore-pipeline", json={"mode": "single_pass"}
+    )
+    assert resp.status_code == 200
+
+    row = await _one_event(db, "admin.settings.lore_pipeline.updated")
+    assert row.actor_id == admin_user.id
+
+
+async def test_summarisation_mode_put_is_audited(
+    admin_client: AsyncClient, admin_user: User, db: AsyncSession
+):
+    resp = await admin_client.put(
+        "/api/admin/settings/summarisation", json={"mode": "prose"}
+    )
+    assert resp.status_code == 200
+
+    row = await _one_event(db, "admin.settings.summarisation.updated")
+    assert row.actor_id == admin_user.id
+
+
+async def test_backup_run_is_audited(
+    admin_client: AsyncClient, admin_user: User, db: AsyncSession
+):
+    from unittest.mock import patch
+
+    with patch("app.tasks.reminder_tasks.run_scheduled_backup") as mock_task:
+        mock_task.delay = lambda *a, **kw: None
+        resp = await admin_client.post("/api/admin/backup/run")
+    assert resp.status_code == 202
+
+    row = await _one_event(db, "admin.backup.run_queued")
+    assert row.actor_id == admin_user.id
+
+
+async def test_test_email_is_audited(
+    admin_client: AsyncClient, admin_user: User, db: AsyncSession
+):
+    from unittest.mock import patch
+
+    from app.models.app_setting import AppSetting
+    from app.services import settings_service
+
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "smtp.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "",
+                "use_tls": True,
+            },
+        )
+    )
+    await db.flush()
+
+    with patch("app.tasks.reminder_tasks.send_test_email") as mock_task:
+        mock_task.delay = lambda *a, **kw: None
+        resp = await admin_client.post("/api/admin/settings/notifications/test-email")
+    assert resp.status_code == 202
+
+    row = await _one_event(db, "admin.settings.notifications.test_email_sent")
+    assert row.actor_id == admin_user.id
+
+
 # ── Service: filters + pagination ───────────────────────────────────────────
 
 

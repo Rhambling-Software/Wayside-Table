@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.auth.dependencies import (
     get_current_user,
     get_session_for_gm,
@@ -552,7 +553,7 @@ async def generate_lore_proposals(
     # the same repair without the race, and it is immediate rather than waiting
     # on the staleness threshold (#416) or the watchdog (#398).
     try:
-        lore_task.delay(str(session_id))
+        await enqueue(lore_task, str(session_id))
     except Exception as exc:
         session.lore_generation_status = LoreGenerationStatus.failed
         session.lore_generation_error = (
@@ -1328,7 +1329,7 @@ async def approve_session_content(
         await db.commit()
 
         try:
-            lore_task.delay(str(session_id))
+            await enqueue(lore_task, str(session_id))
         except Exception as exc:
             # Unlike the manual endpoint below, a broker hiccup here must not
             # fail the approval — approving is the action the GM actually
@@ -1694,7 +1695,8 @@ async def retry_audio(
             session_id,
         )
 
-    process_audio.delay(
+    await enqueue(
+        process_audio,
         str(session_id),
         str(audio_path),
         guild_id,
@@ -1918,6 +1920,15 @@ async def session_record_stream(
     )
 
 
+# What the GM is told when a bot older than #839 refuses a start with no
+# channel: it can announce only in the campaign's channel, and there is none.
+NO_CHANNEL_FOR_AN_OLDER_BOT = (
+    "The recording wasn't started: this campaign has no Discord channel to "
+    "announce it in, and this version of Quest Board's bot can't announce it "
+    "anywhere else. Set the campaign's Discord channel, or update the bot."
+)
+
+
 @router.post("/sessions/{session_id}/record/start", status_code=status.HTTP_200_OK)
 async def session_record_start(
     session_id: uuid.UUID,
@@ -1966,21 +1977,30 @@ async def session_record_start(
             detail="Bot URL is not configured.",
         )
 
+    # The campaign's channel, only if it has one (#839). This used to send "0"
+    # for none, which the bot looked up, did not find, and then recorded with
+    # no announcement. The bot now announces before it records — here, or in
+    # the voice channel's chat — and refuses when it can do neither.
+    payload = {"session_id": str(session_id), "guild_id": campaign.guild_id}
+    if campaign.notification_channel_id:
+        payload["channel_id"] = campaign.notification_channel_id
+
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
                 f"{bot_url.rstrip('/')}/record/start",
-                json={
-                    "session_id": str(session_id),
-                    "guild_id": campaign.guild_id,
-                    "channel_id": campaign.notification_channel_id or "0",
-                },
+                json=payload,
                 headers={"X-Bot-Key": bot_key},
             )
         if resp.status_code == 200:
             started = resp.json()
         else:
             detail = resp.json().get("detail", "Bot returned an error.")
+            if resp.status_code == 400 and "channel_id" not in payload:
+                # A bot from before #839 cannot read a start with no channel.
+                # Its refusal is right (it would have recorded unannounced);
+                # its "Invalid … channel_id" is not words for a GM.
+                detail = NO_CHANNEL_FOR_AN_OLDER_BOT
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
     except HTTPException:
         raise
@@ -2368,7 +2388,8 @@ async def recompose_summary(
     # the lore generator's order, for its reason (#413): the other order races
     # the worker.
     try:
-        recompose_task.delay(
+        await enqueue(
+            recompose_task,
             str(session.id),
             str(run.id),
             [correction.as_payload() for correction in corrections],

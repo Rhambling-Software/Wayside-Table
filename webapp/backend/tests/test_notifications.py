@@ -194,8 +194,11 @@ def test_this_migration_is_still_in_the_chain():
     (D116, #731), and on to ``test_safety_migration`` with ``7e5afe7a1b2c``
     (lane 7), and on to ``test_drop_scene_text_migration`` with ``e5f7a9b1c3d4``
     (lane 5 PR 4b, re-chained at merge), and on to
+    ``test_backup_archive_paths_migration`` with ``a2c4e6f8b0d1`` (#795), and on
+    to ``test_discord_webhook_fallback_removal_migration`` with ``c4e6a8b0d2f1``
+    (lane 9 B1, D67, re-chained at merge), and on to
     ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6, re-chained
-    onto ``e5f7a9b1c3d4`` at merge), and on to
+    onto ``e5f7a9b1c3d4`` and then onto ``c4e6a8b0d2f1`` at merges), and on to
     ``test_generation_history_migration`` with ``f6a8b0c2d4e5`` (lane 6 PR 2),
     and on to ``test_planning_migration`` with ``a7b9c1d3e5f6`` (lane 6 PR 3).
     """

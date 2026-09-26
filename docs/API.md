@@ -5035,8 +5035,7 @@ Returns current notification settings. The SMTP password is never returned.
     "from_address": "string",
     "use_tls": true,
     "configured": false
-  },
-  "discord_webhook_url": "string | null"
+  }
 }
 ```
 
@@ -5056,8 +5055,7 @@ Updates notification settings. Blank SMTP password preserves the existing stored
     "password": "string",
     "from_address": "string",
     "use_tls": true
-  },
-  "discord_webhook_url": "string | null"
+  }
 }
 ```
 
@@ -5123,6 +5121,33 @@ Generates a new bot API key. The key is returned once in this response only — 
 
 ---
 
+### `GET /api/admin/settings/bot/identity`
+
+Whether the bot is actually signed in to Discord (IS-394), not just answering
+HTTP. `GET /api/admin/settings/bot/ping` only proves the bot's unauthenticated
+`/health` responds — it says nothing about whether *this server's* key still
+works or whether the bot ever logged in to Discord. This calls through to the
+bot's own authenticated internal `/identity` route (`X-Bot-Key`, 5 s timeout);
+`/api/bot/*` and `BOT_CONTRACT_VERSION` are untouched.
+
+**Response `200`:**
+```json
+{
+  "reachable": true,
+  "key_ok": true,
+  "discord": "ready | disabled | starting",
+  "user": "string | null",
+  "guild_count": "integer | null",
+  "detail": "string | null"
+}
+```
+
+- Unreachable or timed out: `{"reachable": false, "key_ok": null, "detail": "The bot didn't answer."}`
+- The bot answered `401` (it does not hold this server's key): `{"reachable": true, "key_ok": false, "detail": "The bot answered but does not have this server's key."}`
+- The bot answered `404` (an older bot with no `/identity` route): `{"reachable": true, "key_ok": null, "detail": "This bot is older than the server."}`
+
+---
+
 ### `GET /api/admin/ai/queue`
 
 What is running against each configured AI endpoint right now, and what is
@@ -5152,6 +5177,150 @@ Caps".
 
 **Error responses:**
 - `503` — Redis is unreachable, so the queue cannot be described
+
+---
+
+### `GET /api/admin/backup/config`
+
+Returns the current database backup configuration.
+
+**Response `200`:**
+```json
+{
+  "enabled": true,
+  "destination_path": "string",
+  "retention_count": 5,
+  "backup_root": "/app/backups",
+  "remote": "string",
+  "credentials_set": false,
+  "include_audio": false,
+  "rclone_available": true
+}
+```
+
+**`remote` is write-only for its credentials (#795), the same pattern as the
+per-campaign AI keys.** If the configured remote carries an inline connection
+string (`:s3,access_key_id=…,secret_access_key=…:bucket`, or a named remote
+with a parameter block), only the parameter block comes back redacted — see
+`redact_remote`. `credentials_set` is `true` only when the remote actually had
+a parameter block to redact; a named remote with no inline parameters (its
+credentials live in rclone's own config) reports `false` even though a remote
+*is* configured.
+
+---
+
+### `PUT /api/admin/backup/config`
+
+Updates the database backup configuration. `remote` and `include_audio` are
+**additive and optional** (#414): an older client that omits them leaves
+whatever is stored unchanged rather than clearing it.
+
+**`remote` write-only round-trip (#795):**
+- Omitted (`null`) — keep the stored value.
+- Sent back exactly as `GET` returned it (the redacted form) — keep the stored
+  value, credentials included. This is what a normal form save does when the
+  admin never touched the field.
+- `""` — clear it.
+- Anything else — validated (`redact_remote`'s shape rules) and stored as
+  typed.
+
+**Request body:**
+```json
+{
+  "enabled": true,
+  "destination_path": "string",
+  "retention_count": 5,
+  "remote": "string | null",
+  "include_audio": true
+}
+```
+
+**Response `200`:** Same shape as the `GET`, including the redacted `remote`
+and `credentials_set`.
+
+The audit log entry for this endpoint (`admin.settings.backup.updated`) never
+carries the remote's value, redacted or not — only whether it changed or was
+cleared (`remote_changed`, `remote_cleared`).
+
+**Error responses:**
+- `400` — Invalid `destination_path` or `remote`
+
+---
+
+### `GET /api/admin/backup/logs`
+
+The 20 most recent backup log entries, newest first.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "started_at": "datetime",
+    "completed_at": "datetime | null",
+    "status": "pending | success | failed",
+    "size_bytes": 123456,
+    "destination": "string | null",
+    "remote_destination": "string | null",
+    "audio_archive_path": "string | null",
+    "error_message": "string | null"
+  }
+]
+```
+
+| Field | Notes |
+|-------|-------|
+| `destination` | The dump's local path on this server, or `null` for a failed run, or a shipped backup recorded before #753 |
+| `remote_destination` | Where it was shipped, already redacted. Not a path |
+| `audio_archive_path` | Where the audio snapshot landed, if this run made one (#795, IS-396). `null` when `include_audio` was off, or for a row from before this column existed |
+
+---
+
+### `POST /api/admin/backup/run`
+
+Immediately queues a backup run, bypassing the schedule check.
+
+**Response `202`:** `{ "detail": "Backup queued." }`
+
+---
+
+### `POST /api/admin/backup/verify`
+
+Reads back the newest successful backup (or one by id) with `pg_restore
+--list`, and the audio archive beside it if there is one. Read-only — this
+does not restore.
+
+**Request body (optional):** `{ "log_id": "uuid | null" }` — `null`/omitted
+means the newest successful backup.
+
+**Response `200`:**
+```json
+{
+  "verified": true,
+  "path": "string | null",
+  "size_bytes": 123456,
+  "entries": 42,
+  "taken_at": "datetime | null",
+  "detail": "string | null",
+  "audio_archive_path": "string | null",
+  "audio_archive_size_bytes": 654321,
+  "audio_archive_files": 12,
+  "audio_archive_detail": "string | null"
+}
+```
+
+`path` is only populated when `verified: true`. `detail` is always a single
+sentence explaining a `false` — never `pg_restore`'s raw stderr or the
+archive's real filesystem path.
+
+**The audio archive fields are independent of the dump's own (#795):** a row
+can have a fine dump and a missing archive, or vice versa. All four are `null`
+when there is nothing to find — the common case, since `include_audio` is off
+by default — which is not itself an error. `audio_archive_path` is read from
+`audio_archive_path` on the row when present; a row from before that column
+existed has it derived from the dump's own name instead
+(`questboard_audio_<timestamp>.tar.gz`), and a dump not named on that scheme
+(a manual backup) resolves to nothing rather than guessing.
 
 ---
 

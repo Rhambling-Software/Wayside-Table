@@ -1688,3 +1688,285 @@ async def test_the_retry_advice_points_at_the_session_page_not_a_console(
     message = channel.send.call_args.args[0]
     assert "console" not in message
     assert f"/sessions/{SESSION_UUID}" in message
+
+
+# ── The announcement comes first (#839) ───────────────────────────────────────
+#
+# The group's standing consent has exactly one condition: the channel is told
+# when recording begins. A recording started from the web page used to record
+# with no announcement at all when the campaign had no channel ("0"), and to
+# keep recording when the post failed, because it posted only after capture had
+# started. Now the bot announces first — the campaign's channel, else the voice
+# channel's own chat, where the people being recorded are — and records only
+# once somebody has been told.
+
+
+GUILD_ID = 777666555444333222
+CAMPAIGN_CHANNEL_ID = 999888777666555444
+
+
+def _forbidden():
+    return discord.Forbidden(MagicMock(), "Missing Permissions")
+
+
+def _voice_channel(mock_voice_client, *, name="The Lantern Room"):
+    voice = MagicMock()
+    voice.id = 555444333222111000
+    voice.name = name
+    voice.members = [MagicMock()]
+    voice.connect = AsyncMock(return_value=mock_voice_client)
+    voice.send = AsyncMock()
+    return voice
+
+
+def _campaign_channel(*, name="the-accord"):
+    ch = AsyncMock(spec=discord.TextChannel)
+    ch.id = CAMPAIGN_CHANNEL_ID
+    ch.name = name
+    ch.send = AsyncMock()
+    return ch
+
+
+def _server(bot, voice, campaign_channel=None):
+    guild = MagicMock(spec=discord.Guild)
+    guild.id = GUILD_ID
+    guild.afk_channel = None
+    guild.voice_channels = [voice]
+    guild.get_channel = MagicMock(
+        side_effect=lambda cid: campaign_channel
+        if campaign_channel is not None and cid == campaign_channel.id
+        else None
+    )
+    bot.get_guild.return_value = guild
+    return guild
+
+
+async def _start_via_api(cog, text_channel_id):
+    with patch("questboard_bot.cogs.recording.asyncio.get_event_loop") as mock_loop:
+        mock_loop.return_value.call_later = MagicMock(return_value=MagicMock())
+        return await cog.start_from_api(SESSION_UUID, GUILD_ID, text_channel_id)
+
+
+def _announced(target) -> bool:
+    return any(
+        c.kwargs.get("embed") is not None
+        and "Recording started" in c.kwargs["embed"].title
+        for c in target.send.await_args_list
+    )
+
+
+async def test_api_start_announces_in_the_campaigns_channel(
+    cog, bot, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = _voice_channel(mock_voice_client)
+    campaign_channel = _campaign_channel()
+    _server(bot, voice, campaign_channel)
+
+    result = await _start_via_api(cog, CAMPAIGN_CHANNEL_ID)
+
+    assert _announced(campaign_channel)
+    voice.send.assert_not_awaited()
+    mock_voice_client.listen.assert_called_once()
+    assert result["announced_in"] == "channel"
+    assert result["voice_channel"] == "The Lantern Room"
+    assert cog._active[GUILD_ID].text_channel is campaign_channel
+
+
+@pytest.mark.parametrize("no_channel", [None, 0])
+async def test_api_start_without_a_campaign_channel_announces_in_the_voice_chat(
+    cog, bot, mock_voice_client, tmp_path, no_channel
+):
+    """None from a new backend, 0 from an older one that still sends "0"."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = _voice_channel(mock_voice_client)
+    _server(bot, voice)
+
+    result = await _start_via_api(cog, no_channel)
+
+    assert _announced(voice)
+    mock_voice_client.listen.assert_called_once()
+    assert result["announced_in"] == "voice_chat"
+    rec = cog._active[GUILD_ID]
+    # Where "stopped" and the auto-stop are said, and where a restart explains
+    # an interrupted recording (#393): the place the start was announced.
+    assert rec.text_channel is voice
+    assert rec.channel_id == str(voice.id)
+
+
+async def test_api_start_falls_back_to_the_voice_chat_when_the_channel_refuses(
+    cog, bot, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = _voice_channel(mock_voice_client)
+    campaign_channel = _campaign_channel()
+    campaign_channel.send.side_effect = _forbidden()
+    _server(bot, voice, campaign_channel)
+
+    result = await _start_via_api(cog, CAMPAIGN_CHANNEL_ID)
+
+    assert _announced(voice)
+    mock_voice_client.listen.assert_called_once()
+    assert result["announced_in"] == "voice_chat"
+    assert cog._active[GUILD_ID].text_channel is voice
+
+
+async def test_api_start_records_nothing_when_nobody_could_be_told(
+    cog, bot, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = _voice_channel(mock_voice_client)
+    voice.send.side_effect = _forbidden()
+    campaign_channel = _campaign_channel()
+    campaign_channel.send.side_effect = _forbidden()
+    _server(bot, voice, campaign_channel)
+
+    with pytest.raises(RuntimeError) as refused:
+        await _start_via_api(cog, CAMPAIGN_CHANNEL_ID)
+
+    mock_voice_client.listen.assert_not_called()
+    mock_voice_client.disconnect.assert_awaited()
+    assert GUILD_ID not in cog._active
+    assert GUILD_ID not in cog._starting
+    assert list(tmp_path.iterdir()) == []
+    message = str(refused.value)
+    assert "couldn't announce the recording" in message
+    assert "#the-accord" in message
+    assert "The Lantern Room" in message
+
+
+async def test_api_start_without_a_channel_or_voice_chat_says_to_set_a_channel(
+    cog, bot, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = _voice_channel(mock_voice_client)
+    voice.send.side_effect = _forbidden()
+    _server(bot, voice)
+
+    with pytest.raises(RuntimeError) as refused:
+        await _start_via_api(cog, None)
+
+    mock_voice_client.listen.assert_not_called()
+    assert GUILD_ID not in cog._active
+    assert "couldn't announce the recording" in str(refused.value)
+    assert "Discord channel" in str(refused.value)
+
+
+async def test_api_start_announces_before_it_listens(
+    cog, bot, mock_voice_client, tmp_path
+):
+    order = []
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = _voice_channel(mock_voice_client)
+    campaign_channel = _campaign_channel()
+    campaign_channel.send.side_effect = lambda *a, **k: order.append("announce")
+    mock_voice_client.listen.side_effect = lambda *a, **k: order.append("listen")
+    _server(bot, voice, campaign_channel)
+
+    await _start_via_api(cog, CAMPAIGN_CHANNEL_ID)
+
+    assert order == ["announce", "listen"]
+
+
+async def test_slash_start_announces_before_it_listens(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    order = []
+    bot.settings.audio_temp_dir = str(tmp_path)
+    member_in_voice.followup.send.side_effect = lambda *a, **k: order.append("announce")
+    mock_voice_client.listen.side_effect = lambda *a, **k: order.append("listen")
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    assert order == ["announce", "listen"]
+
+
+async def test_slash_start_falls_back_to_the_voice_chat(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = member_in_voice.user.voice.channel
+    voice.id = 555444333222111000
+    voice.send = AsyncMock()
+
+    async def followup(*args, **kwargs):
+        if kwargs.get("embed") is not None:
+            raise _forbidden()
+
+    member_in_voice.followup.send.side_effect = followup
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    assert _announced(voice)
+    mock_voice_client.listen.assert_called_once()
+    rec = cog._active[member_in_voice.guild.id]
+    assert rec.text_channel is voice
+    assert rec.channel_id == str(voice.id)
+
+
+async def test_slash_start_refuses_privately_when_nobody_could_be_told(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = member_in_voice.user.voice.channel
+    voice.send = AsyncMock(side_effect=_forbidden())
+    member_in_voice.channel.name = "general"
+
+    async def followup(*args, **kwargs):
+        if kwargs.get("embed") is not None:
+            raise _forbidden()
+
+    member_in_voice.followup.send.side_effect = followup
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    mock_voice_client.listen.assert_not_called()
+    mock_voice_client.disconnect.assert_awaited()
+    assert member_in_voice.guild.id not in cog._active
+    assert member_in_voice.guild.id not in cog._starting
+    assert list(tmp_path.iterdir()) == []
+    last = member_in_voice.followup.send.await_args
+    assert last.kwargs.get("ephemeral") is True
+    assert "couldn't announce the recording" in last.args[0]
+    assert "#general" in last.args[0]
+
+
+# ── After stop: D96's words (#839) ────────────────────────────────────────────
+
+
+def test_the_upload_embed_does_not_promise_the_summary_in_discord():
+    """D96: the GMs are told in Quest Board, and Discord hears only once a GM
+    approves the summary."""
+    from questboard_bot.cogs.recording import _uploaded_embed
+
+    embed = _uploaded_embed("The Sunken Tower", "Camp", 3600)
+
+    assert "notified here" not in embed.description
+    assert "Quest Board" in embed.description
+    assert "approve" in embed.description
+
+
+async def test_record_stop_does_not_promise_the_summary_in_this_channel(
+    cog, interaction, mock_voice_client, tmp_path, channel
+):
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="The Sunken Tower",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id=str(interaction.guild.id),
+        channel_id=str(interaction.channel_id),
+        voice_client=mock_voice_client,
+        sink=MagicMock(),
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+    cog._active[interaction.guild.id] = rec
+
+    with patch.object(cog, "_stop_recording", new_callable=AsyncMock):
+        await cog.record_stop(interaction)
+
+    message = interaction.followup.send.call_args.args[0]
+    assert "in this channel when it is ready" not in message
+    assert "approve" in message

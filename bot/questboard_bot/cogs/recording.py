@@ -388,6 +388,24 @@ DENIED_UNVERIFIABLE = (
 )
 
 
+def _unannounced_refusal(channel, voice_channel) -> str:
+    """Why a recording was not started: nobody could be told it had (#839).
+
+    *channel* is the one tried first — the campaign's, or the one
+    ``/record start`` was run in — and may be None when the campaign has none.
+    """
+    voice_chat = f"{voice_channel.name}'s chat"
+    name = getattr(channel, "name", None) if channel is not None else None
+    if name:
+        where = f"in #{name} or in {voice_chat}"
+    else:
+        where = f"in {voice_chat}, or give the campaign a Discord channel in Quest Board"
+    return (
+        "I couldn't announce the recording, so I haven't started it. "
+        f"Let me post {where}, then try again."
+    )
+
+
 # Refused at start rather than discovered at stop (#393). The metadata fetch
 # used to be best-effort, so a well-formed UUID for a session that does not
 # exist started a recording quite happily and the 404 only surfaced when the
@@ -1111,6 +1129,27 @@ class RecordingCog(commands.Cog, name="Recording"):
                 )
                 return
 
+            # Announce, then capture (#839): in the channel the command was
+            # run in, as it always was, and if that post fails, in the voice
+            # channel's own chat. Nobody told means nothing recorded, and the
+            # GM is told why.
+            announced = await self._announce(
+                [("command", interaction.followup), ("voice_chat", voice_channel)],
+                _recording_started_embed(session_title, campaign_name, voice_channel.name),
+            )
+            if announced is None:
+                await self._leave_unannounced(vc)
+                await self._tell_privately(
+                    interaction, _unannounced_refusal(interaction.channel, voice_channel)
+                )
+                return
+            if announced[0] == "voice_chat":
+                text_channel = voice_channel
+                channel_id = str(voice_channel.id)
+            else:
+                text_channel = interaction.channel
+                channel_id = str(interaction.channel_id)
+
             # Set up the sink and start listening.
             audio_dir = Path(self.bot.settings.audio_temp_dir)
             audio_dir.mkdir(parents=True, exist_ok=True)
@@ -1130,10 +1169,10 @@ class RecordingCog(commands.Cog, name="Recording"):
                 campaign_name=campaign_name,
                 game_system=game_system,
                 guild_id=str(guild.id),
-                channel_id=str(interaction.channel_id),
+                channel_id=channel_id,
                 voice_client=vc,
                 sink=sink,
-                text_channel=interaction.channel,
+                text_channel=text_channel,
                 audio_dir=audio_dir,
                 started_at=started_at,
             )
@@ -1146,14 +1185,19 @@ class RecordingCog(commands.Cog, name="Recording"):
             rec.auto_stop_handle = asyncio.get_event_loop().call_later(
                 max_seconds,
                 lambda: asyncio.create_task(
-                    self._auto_stop(guild.id, interaction.channel),
+                    self._auto_stop(guild.id, text_channel),
                     name=f"auto-stop-{guild.id}",
                 ),
             )
 
-            await interaction.followup.send(
-                embed=_recording_started_embed(session_title, campaign_name, voice_channel.name)
-            )
+            if announced[0] == "voice_chat":
+                # The deferred interaction still needs an answer, or Discord
+                # leaves "thinking…" on screen.
+                await self._tell_privately(
+                    interaction,
+                    f"🔴 Recording **{session_title}**. I couldn't post here, so "
+                    f"I announced it in {voice_channel.name}'s chat.",
+                )
             log.info(
                 "Recording started: session=%s guild=%s voice_channel=%s",
                 session_id, guild.id, voice_channel.name,
@@ -1167,14 +1211,19 @@ class RecordingCog(commands.Cog, name="Recording"):
         self,
         session_id: uuid.UUID,
         guild_id: int,
-        text_channel_id: int,
+        text_channel_id: int | None,
     ) -> dict:
         """Start a recording triggered by the webapp (no Discord interaction).
 
         Finds the most-populated non-AFK voice channel in the guild and joins
-        it.  The text channel (notification_channel_id) is used for announcements.
-        Returns a dict with ``voice_channel`` name on success, raises RuntimeError
-        on failure.
+        it, then announces the recording before capturing anything (#839): in
+        the campaign's channel (``text_channel_id``), or if there is none or
+        the post fails, in the voice channel's own chat. If neither takes the
+        post it leaves the channel and raises, and nothing is recorded.
+
+        Returns a dict with the ``voice_channel`` name and ``announced_in``
+        (``"channel"`` or ``"voice_chat"``) on success, raises RuntimeError
+        with the reason on failure.
         """
         guild = self.bot.get_guild(guild_id)
         if guild is None:
@@ -1185,7 +1234,9 @@ class RecordingCog(commands.Cog, name="Recording"):
 
         self._starting.add(guild.id)
         try:
-            text_channel = guild.get_channel(text_channel_id)
+            # None when the campaign has no channel, and 0 from a backend
+            # older than #839, which sent "0" for none: nothing to look up.
+            text_channel = guild.get_channel(text_channel_id) if text_channel_id else None
 
             # Pick the most-populated non-AFK voice channel.
             afk_id = guild.afk_channel.id if guild.afk_channel else None
@@ -1216,6 +1267,20 @@ class RecordingCog(commands.Cog, name="Recording"):
             except Exception as exc:
                 log.warning("Could not fetch session metadata for %s: %s", session_id, exc)
 
+            # Announce, then capture (#839). The announcement is the one thing
+            # the group's standing consent asks for, and this used to post it
+            # after capture had started: a campaign with no channel recorded
+            # with no announcement at all, and a post that failed left the
+            # recording running while the web page said it had failed.
+            announced = await self._announce(
+                [("channel", text_channel), ("voice_chat", voice_channel)],
+                _recording_started_embed(session_title, campaign_name, voice_channel.name),
+            )
+            if announced is None:
+                await self._leave_unannounced(vc)
+                raise RuntimeError(_unannounced_refusal(text_channel, voice_channel))
+            announced_in, text_channel = announced
+
             audio_dir = Path(self.bot.settings.audio_temp_dir)
             audio_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1230,7 +1295,9 @@ class RecordingCog(commands.Cog, name="Recording"):
                 campaign_name=campaign_name,
                 game_system=game_system,
                 guild_id=str(guild.id),
-                channel_id=str(text_channel_id),
+                # Where the start was announced, so that "stopped", the
+                # auto-stop and a restart's explanation (#393) are said there.
+                channel_id=str(text_channel.id),
                 voice_client=vc,
                 sink=sink,
                 text_channel=text_channel,
@@ -1250,18 +1317,59 @@ class RecordingCog(commands.Cog, name="Recording"):
                 ),
             )
 
-            if text_channel:
-                await text_channel.send(
-                    embed=_recording_started_embed(session_title, campaign_name, voice_channel.name)
-                )
-
             log.info(
-                "Recording started via API: session=%s guild=%s voice_channel=%s",
-                session_id, guild_id, voice_channel.name,
+                "Recording started via API: session=%s guild=%s voice_channel=%s announced_in=%s",
+                session_id, guild_id, voice_channel.name, announced_in,
             )
-            return {"voice_channel": voice_channel.name}
+            return {"voice_channel": voice_channel.name, "announced_in": announced_in}
         finally:
             self._starting.discard(guild.id)
+
+    # ── The announcement comes first (#839) ───────────────────────────────────
+
+    async def _announce(self, places, embed: discord.Embed):
+        """Post the recording announcement in the first of *places* that takes it.
+
+        *places* is ``(label, target)`` pairs in order of preference; a target
+        is anything with ``send(embed=...)`` — a channel, a voice channel's own
+        chat, an interaction's followup — or None to skip. Any failure to post
+        (no Send Messages, a deleted channel, a category where a channel was
+        expected) moves on to the next.
+
+        Returns ``(label, target)`` for the one that took it, or None when none
+        did — and then the caller must not record.
+        """
+        for label, target in places:
+            if target is None:
+                continue
+            try:
+                await target.send(embed=embed)
+            except Exception as exc:
+                log.warning("Could not announce the recording in %s: %s", label, exc)
+                continue
+            return label, target
+        return None
+
+    async def _leave_unannounced(self, vc) -> None:
+        """Leave the voice channel after a start nobody could be told about.
+
+        Nothing has been captured: the bot joined, but never listened.
+        """
+        try:
+            await vc.disconnect(force=True)
+        except Exception as exc:
+            log.warning("Error leaving voice after an unannounced start: %s", exc)
+
+    async def _tell_privately(self, interaction: discord.Interaction, message: str) -> None:
+        """Answer the GM's deferred ``/record start``, if Discord will take it.
+
+        Best-effort: when this is needed the interaction's own followup has
+        just failed once, and a second failure must not turn into a traceback.
+        """
+        try:
+            await interaction.followup.send(message, ephemeral=True)
+        except Exception as exc:
+            log.warning("Could not answer /record start: %s", exc)
 
     async def stop_from_api(self, guild_id: int) -> None:
         """Stop an active recording triggered by the webapp."""
@@ -1309,8 +1417,9 @@ class RecordingCog(commands.Cog, name="Recording"):
         # the channel, so the GM who ran the command was left looking at the
         # one thing on screen that reads like a failure (#393).
         await interaction.followup.send(
-            f"⏹️ Stopped recording **{title}**. The audio is being processed — "
-            "I'll post the summary in this channel when it is ready.",
+            f"⏹️ Stopped recording **{title}**. The audio is being processed. "
+            "You'll find the summary in Quest Board, and it is posted to "
+            "Discord once a GM approves it.",
             ephemeral=True,
         )
 
@@ -1836,8 +1945,11 @@ def _uploaded_embed(
 
     embed = discord.Embed(
         title=f"⏳ Recording uploaded — {session_title}",
-        description="The audio has been submitted for transcription and summarisation. "
-                    "You'll be notified here when the summary is ready.",
+        # D96: the GMs are told in Quest Board, and Discord hears nothing
+        # until one of them approves the summary.
+        description="The audio has been sent for transcription and summarising. "
+                    "The GMs will find the summary in Quest Board, and it is "
+                    "posted to Discord once one of them approves it.",
         color=_COLOR_UPLOADED,
     )
     embed.add_field(name="Duration", value=duration_label, inline=True)

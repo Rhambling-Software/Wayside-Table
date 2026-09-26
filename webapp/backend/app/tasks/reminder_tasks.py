@@ -1992,9 +1992,7 @@ async def _poll_session_reminders_async() -> None:
             final_offset_minutes = min(offsets_minutes)
 
             webhook_url = (
-                await _effective_webhook(db, campaign)
-                if not campaign.guild_id
-                else None
+                _effective_webhook(campaign) if not campaign.guild_id else None
             )
 
             confirmed_time = (
@@ -2072,7 +2070,7 @@ async def _poll_session_reminders_async() -> None:
                                 exc,
                             )
                             if webhook_url is None:
-                                webhook_url = await _effective_webhook(db, campaign)
+                                webhook_url = _effective_webhook(campaign)
                             if webhook_url:
                                 for backend in _BACKENDS:
                                     backend.send_reminder(
@@ -5761,6 +5759,10 @@ async def _run_backup_async(*, force: bool = False) -> None:
                 if audio_size:
                     artefacts.append(audio_archive)
                     size += audio_size
+                    # So a restore helper or the instance health check can find
+                    # it without deriving the name from the dump's timestamp
+                    # (#795, IS-396).
+                    log.audio_archive_path = str(audio_archive)
 
             # Enforce retention: keep only the N most recent backups. Applied
             # before shipping so a run that prunes then fails to ship still

@@ -127,7 +127,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   until the GM puts it on one, and then only from that session on, so earlier shelves,
   played ones included, never gain a card. Its downgrade deletes sheet-only pins and
   starts a later-shelved pin at its shelf start, so no shelf changes.
-=======
+- **[docs] Owner decisions D131–D178 recorded.**
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
@@ -1399,8 +1399,51 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about how sessions are summarised changes — this is the harness that checks
   the summariser, not the summariser.
 
+**Security**
+
+- **[webapp] The backup off-site remote's credentials are write-only (#795).**
+  `GET /api/admin/backup/config` used to return the configured rclone remote
+  verbatim, so an inline connection string
+  (`:s3,access_key_id=…,secret_access_key=…:bucket`) reached the admin's
+  browser on every page load. It now comes back with its parameter block
+  redacted, the same pattern the per-campaign AI keys already use, plus a
+  `credentials_set` flag. Saving the form again without touching the field
+  keeps the stored value — including its credentials — rather than
+  overwriting it with the redacted placeholder; `remote: ""` still clears it.
+  The audit log for this endpoint no longer carries the remote's value at all,
+  redacted or not — only whether it changed or was cleared.
+- **[webapp] rclone output is scrubbed by value, not just by shape (#795).**
+  The existing redaction only caught rclone echoing the configured remote back
+  verbatim. rclone can print a credential quoted on its own, with parameters
+  re-ordered or re-quoted — none of which matched the old shape check. Each
+  parameter's value is now pulled out and scrubbed independently, on top of
+  the shape match, before it can reach a log row, an error message, or the
+  logger.
+
 **Changed**
 
+- **[webapp] No instance-wide Discord fallback (D67, lane 9 B1).** A campaign
+  with no webhook of its own and no bot guild gets no Discord post — the
+  stored admin "global fallback webhook" and the `DEFAULT_DISCORD_WEBHOOK_URL`
+  environment variable are both gone, along with `discord_webhook_url` on
+  `GET/PUT /api/admin/settings/notifications` and the "Send test message"
+  button on the Discord bot settings page. **Self-hosters:** if you relied on
+  `DEFAULT_DISCORD_WEBHOOK_URL` (or the admin-configured fallback) to deliver
+  for campaigns that never set their own webhook, those posts stop; set a
+  webhook on each campaign that needs one. Migration `c4e6a8b0d2f1` deletes the
+  stored fallback row on upgrade.
+- **[bot][webapp] The bot can say whether it is actually signed in to Discord
+  (IS-394).** Admin's old "Connected" check only proved the bot's
+  unauthenticated `/health` answered — a bot still holding a rotated-out key
+  showed "Connected" while every real call it made was refused. The bot's new
+  internal `GET /identity` (`X-Bot-Key`, like `/notify`) reports
+  `{discord: "ready", user, user_id, guild_count}`,
+  `{discord: "disabled", reason: "no token" | "token refused"}`, or
+  `{discord: "starting"}`; the backend's new
+  `GET /api/admin/settings/bot/identity` calls through to it and tells a wrong
+  key, an older bot with no `/identity` route, and unreachable apart. No UI
+  yet — lane 9's Admin rebuild draws it. `/api/bot/*` is untouched;
+  `BOT_CONTRACT_VERSION` stays 2.
 - **[webapp] Starting the recording starts the session, and only a confirmed or live
   session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
   is a 409 ("Recording is only for a session that is confirmed or being played.") for a
@@ -1616,25 +1659,72 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now tells "never set up here" apart from "set up, then switched off" and
   names what is kept (the address and model of each side, never a key's
   value) instead of showing one panel worded to cover both (`IS-314`).
+- **[webapp] A backup run now records where its audio archive went (#795,
+  IS-396).** The dump's row already carried its own local path and, since
+  #753, its shipped remote — the audio snapshot alongside it (`include_audio`)
+  could only be found by deriving its name from the dump's timestamp.
+  `backup_logs.audio_archive_path` (migration `a2c4e6f8b0d1`) records it the
+  moment it is written, and `POST /api/admin/backup/verify` reads it back the
+  same way it reads the dump, falling back to the derived name for a row from
+  before this column existed.
+- **[webapp] Four admin actions that changed the server now say so in the
+  audit log (#795).** The audio trash retention and instance retention policy
+  PUTs, restoring or retrying a session's audio from the admin console, the
+  wiki suggestion pipeline and summarisation mode PUTs, "Back up now", and the
+  test email were previously silent — the audit log's own description promises
+  every change to the server "is recorded here and nowhere else", which these
+  were the exceptions to.
 
 **Fixed**
-- **[webapp] A vote is saved even when its Discord tally can't be queued** (#732). The
-  web and bot vote endpoints queued the "Vote Update" notification without catching a
-  failure, though the broker is set to fail fast on the promise that every request-path
-  enqueue is non-fatal: a broker slow for three seconds turned a player's vote into a 500,
-  rolled it back, and put their earlier answer back on the grid. The notification is now
-  best-effort and logged; the vote stands. And a vote now **commits before its route
-  answers**: `get_db` commits when the request's dependencies close, which FastAPI does
-  after the response has been sent, so a voter's quick second press could reach the
-  server first, find no vote, insert one and collide with the first in the unique index —
-  the same 500, the same answer put back. The notification is queued after the commit,
-  so the worker reads a vote that exists. J2 met both while lane 6's journeys ran.
+- **[webapp] A slow or unreachable Redis no longer freezes a backend worker** (#841).
+  Queuing background work (`.delay()`) is blocking network I/O, and 47 call sites
+  in 12 modules made it on the event loop — among them every in-app notification,
+  so confirming a session did it once per member. While it waited,
+  nothing else in that worker ran. Measured: a stopped Redis held the loop 19 s per
+  call, and a paused one indefinitely, because the result backend had no socket
+  timeout. Publishes now run on one dedicated thread per process (`app/enqueue.py`),
+  with the same ordering and error handling as before, and the result backend is
+  bounded like the broker already was (2 s timeouts, two retries), so a paused Redis
+  costs a request about 8 s and a stopped one well under a second. A test fails the
+  build if a publish is written on an async path again.
+- **[bot][webapp] A recording is never started without being announced** (#839). The
+  announcement is the one thing the group's standing consent asks for, and a recording
+  started from the web page could run without one: a campaign with no Discord channel
+  sent the bot channel `"0"`, which it could not find and so recorded silently, and an
+  announcement that failed to post (no Send Messages, a deleted channel) came *after*
+  capture had started, so the bot kept recording while the page said it had failed. The
+  bot now announces first and records only once somebody has been told — in the
+  campaign's channel (or, for `/record start`, the channel the command was run in), else
+  in the voice channel's own chat, where the people being recorded are. If it can post in
+  neither it leaves the voice channel, captures nothing, and says why: on the web page as
+  a 409 in the recording panel, and to the GM privately in Discord. The backend no longer
+  sends a channel the campaign doesn't have; `/record/start`'s answer gains
+  `announced_in` (`"channel"` or `"voice_chat"`). Additive, so no contract bump: a bot
+  from before this still reads a start with a channel as before, and refuses one without
+  (which the page words plainly), and this bot treats an older backend's `"0"` as no
+  channel. The "Recording uploaded" post and `/record stop`'s reply no longer promise
+  the summary in the channel: under D96 the GMs find it in Quest Board, and Discord
+  hears only once one of them approves it.
+- **[webapp] A pending wiki proposal is no longer readable before a GM has seen it**
+  (#836). `GET /api/campaigns/{id}/lore/{entry_id}` and its `/versions` history only
+  excluded trashed entries, not unaccepted bot proposals, so any campaign member who
+  knew or guessed a proposal's id could read its full body — and confirm it
+  exists — before a GM ever reviewed it. Both endpoints, and the approved-relationships
+  list filtered by an entry id, now treat a pending proposal as not found for anyone
+  but a GM, with the same 404 body as a missing id.
 - **[webapp] The last administrator can no longer be demoted or deleted** (#835).
   `PATCH /admin/users/{id}/admin` refused a revoke, and both account-deletion paths
   (self-service and admin-initiated) refused a delete, if it would leave the site
   with zero administrators — whether the target was the caller or someone else. Both
   now return 409 with a plain explanation instead of leaving a server nobody can
   administer.
+- **[webapp] Two quick votes on the same slot no longer race into a 500** (#844).
+  `PUT …/timeslots/{id}/vote` read the existing vote and then inserted or updated,
+  so two requests for the same slot and user could both see no row and both try to
+  insert, and the loser hit `uq_votes_slot_user` as a real `IntegrityError`.
+  `vote_service.upsert_vote` now does one `INSERT … ON CONFLICT DO UPDATE` on that
+  constraint, so the second writer updates the row the first just created instead
+  of colliding with it.
 - **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
   pinned card off a later session's shelf deleted it, and the next read of the shelf —
   the page polls every 20 seconds — found the pin with no card and made the card again;

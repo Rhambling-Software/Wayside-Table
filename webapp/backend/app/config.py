@@ -143,9 +143,6 @@ class Settings(BaseSettings):
     oidc_client_secret: str
     oidc_redirect_uri: str
 
-    # ── Notifications ──────────────────────────────────────────────────────────
-    default_discord_webhook_url: str = ""
-
     # ── Bot integration ────────────────────────────────────────────────────────
     # URL of the questboard-bot HTTP server. When set, campaigns with guild_id
     # configured will route notifications to the bot instead of the webhook.
