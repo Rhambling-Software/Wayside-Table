@@ -200,6 +200,18 @@ export function opensAt(session, campaign, now = Date.now()) {
   return Number.isFinite(opens) && opens > now ? opens : null;
 }
 
+/** Re-render once `at` (ms) has passed, so a Start held for the window lets go on time. */
+export function useWhenPassed(at) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (at == null) return undefined;
+    const wait = Math.max(0, at - Date.now()) + 250;
+    // setTimeout's ceiling is ~24.8 days; a window further off re-checks then.
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.min(wait, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [at]);
+}
+
 /** "6:30 PM CDT" today; "Sat, Sep 26, 6:30 PM" on another day. */
 export function whenWord(ms, now = Date.now()) {
   const at = new Date(ms);

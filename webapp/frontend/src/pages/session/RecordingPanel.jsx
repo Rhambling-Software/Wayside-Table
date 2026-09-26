@@ -29,7 +29,7 @@
 import { useEffect, useState } from "react";
 import { Banner, Button, Chip, Icon, PersonDisc, Toggle } from "../../ui/index.js";
 import { fetchCampaign } from "../../api/campaigns.js";
-import { hms, useSeconds } from "../../shell/usePoll.js";
+import { useSeconds } from "../../shell/usePoll.js";
 import {
   behindBy,
   minutesAgo,
@@ -40,7 +40,9 @@ import {
   tracksOf,
   useRecording,
   useRecordingActions,
+  useWhenPassed,
 } from "./recording.js";
+import { RecWord } from "./RecWord.jsx";
 import "./RecordingPanel.css";
 
 /** The campaign, for its Discord server and its start window; a failure is "not known". */
@@ -57,44 +59,6 @@ function useCampaign(campaignId) {
     };
   }, [campaignId]);
   return got.id === campaignId ? got.campaign : null;
-}
-
-/** Re-render once `at` has passed, so a held Start lets go on time. */
-function useWhenPassed(at) {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (at == null) return undefined;
-    const wait = Math.max(0, at - Date.now()) + 250;
-    // setTimeout's ceiling is ~24.8 days; a window further off re-checks then.
-    const timer = setTimeout(() => setTick((n) => n + 1), Math.min(wait, 2 ** 31 - 1));
-    return () => clearTimeout(timer);
-  }, [at]);
-}
-
-export function RecClock({ since }) {
-  const now = useSeconds();
-  return <span className="clock">{hms(now * 1000 - since)}</span>;
-}
-
-/** "● Recording 1:42:17", "Not recording", "Status unknown" — a dot, and always a word (SE-030). */
-export function RecWord({ rec }) {
-  if (rec.isLive) {
-    return (
-      <>
-        <span className="rec">
-          <span className="recdot recdot--live" aria-hidden="true" />
-          Recording
-        </span>
-        {rec.since != null && <RecClock since={rec.since} />}
-      </>
-    );
-  }
-  return (
-    <span className={rec.known ? "rec rec--idle" : "rec rec--unknown"}>
-      <span className="recdot" aria-hidden="true" />
-      {rec.known ? "Not recording" : "Status unknown"}
-    </span>
-  );
 }
 
 /** "Showing the last reading, from 2 minutes ago", its age in whole minutes. */

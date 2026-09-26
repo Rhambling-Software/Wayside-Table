@@ -187,7 +187,7 @@ describe("App routes", () => {
 
   // The recording controls are a panel on the session page now (#386). The old
   // address is bookmarked and has gone out in Discord embeds, so it keeps
-  // working and lands on the panel — the anchor is what RecordingPanel scrolls
+  // working and lands on the panel — the anchor is what the session page scrolls
   // to, so it has to survive the redirect.
   it("redirects the old recording page to the session page's recording panel", async () => {
     const router = renderAt("/sessions/session-1/recording");

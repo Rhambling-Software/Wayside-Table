@@ -6,7 +6,7 @@
  * - **A GM of the session's campaign gets the GM's face** — the stage, the
  *   board, what is shown (TABLE-1).
  * - **Anyone else in the campaign gets the players' face** (TABLE-2): what
- *   the GM has shown. It is today's page until PR 6 redraws it.
+ *   the GM has shown, and last session’s recap.
  * - **`?view=players` shows the players' face to a GM as well.** It is what
  *   the GM's "Players' view ↗" opens, in a new tab, so a GM can see exactly
  *   what the table sees without leaving the board.
@@ -29,14 +29,14 @@ import { fetchCampaign, fetchCampaignLive } from "../../api/campaigns.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { useRouted } from "../session/useRouted.js";
 import { TABLE_MODE, YOUR_CAMPAIGNS, pageTitle, sessionLabel } from "../../vocabulary.js";
-import SessionTable from "../SessionTable.jsx";
+import { PlayersTable } from "./PlayersTable.jsx";
 import { GmTable } from "./GmTable.jsx";
 import { TableBar } from "./TableBar.jsx";
 import { TableFrame } from "./TableFrame.jsx";
 
 const LIVE_EVERY = 30_000;
 
-/** Whether the bot is recording, for the bar; a failure is simply no answer. */
+/** Whether the bot is recording, for the players’ bar; a failure is simply no answer. */
 function useLive(campaignId) {
   const [state, setState] = useState({ id: null, data: null });
   const refresh = useCallback(() => {
@@ -81,7 +81,9 @@ export default function TableMode() {
     let gone = false;
     fetchSession(id)
       .then((s) => !gone && setAnswer({ id, session: s, error: null }))
-      .catch((e) => !gone && setAnswer({ id, session: null, error: e }));
+      // A re-read that fails keeps the session already on screen: the table
+      // stays up, and the next re-read will catch up.
+      .catch((e) => !gone && setAnswer((prev) => (prev.id === id && prev.session ? prev : { id, session: null, error: e })));
     return () => {
       gone = true;
     };
@@ -89,24 +91,26 @@ export default function TableMode() {
 
   const session = answer.id === id ? answer.session : null;
   const error = answer.id === id ? answer.error : null;
-  const live = useLive(session?.campaign_id ?? null);
+  const gmFace = session?.my_role === "gm" && params.get("view") !== "players";
+  // The member-readable live read is the players' face's; the GM's bar reads
+  // the recording's own stream (TB-008).
+  const live = useLive(session && !gmFace ? session.campaign_id : null);
   const campaignName = useCampaignName(session?.campaign_id ?? null);
   const name = session ? sessionLabel(session) : "Session";
   const title = pageTitle(name, TABLE_MODE, campaignName);
+  // Starting the recording starts the session (D116): read it again, so the
+  // board knows it is being played.
+  const reread = useCallback(() => setAttempt((n) => n + 1), []);
 
-  if (session && session.my_role === "gm" && params.get("view") !== "players") {
-    return <GmTable session={session} live={live} routed={routed} title={title} />;
+  if (session && gmFace) {
+    return <GmTable session={session} routed={routed} title={title} onSessionChanged={reread} />;
   }
-
-  const bar = <TableBar sessionId={id} name={name} live={live} routed={routed} />;
 
   if (session) {
-    return (
-      <TableFrame bar={bar} title={title} legacy>
-        <SessionTable framed />
-      </TableFrame>
-    );
+    return <PlayersTable session={session} name={name} live={live} routed={routed} title={title} />;
   }
+
+  const bar = <TableBar sessionId={id} name={name} routed={routed} />;
 
   if (error?.status === 404 || error?.status === 403) {
     return (

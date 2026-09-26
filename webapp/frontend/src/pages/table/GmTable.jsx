@@ -58,6 +58,12 @@ import { TableBar } from "./TableBar.jsx";
 import { TableFrame } from "./TableFrame.jsx";
 import { CopyFromModal, KeysSheet, NoteModal } from "./TableDialogs.jsx";
 import { displayTitle } from "./cardKinds.js";
+import { GmPhone } from "./GmPhone.jsx";
+import { RecordButton } from "./RecordButton.jsx";
+import { usePhone } from "./usePhone.js";
+import { nextSessionAfter } from "./SweepPanel.jsx";
+import { hereLine, useRecording, useRecordingActions } from "../session/recording.js";
+import { RecWord } from "../session/RecWord.jsx";
 
 const REFRESH_MS = 20_000;
 const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
@@ -71,11 +77,18 @@ function notOurs(e) {
   return Boolean(el.closest?.("[role='menu'], dialog"));
 }
 
-export function GmTable({ session, live, routed, title }) {
+export function GmTable({ session, routed, title, onSessionChanged }) {
   const sessionId = session.id;
   const campaignId = session.campaign_id;
   const name = sessionLabel(session);
   const [params] = useSearchParams();
+  const phone = usePhone();
+
+  // The recording, in the bar (TB-008, D35): its own stream, so the clock,
+  // Stop and "4 of 5 here" (D120) are live; a start or stop under the page
+  // moves the session on (D116), so it is read again.
+  const rec = useRecording(sessionId, { onFlip: onSessionChanged });
+  const recActions = useRecordingActions(sessionId, { onChanged: onSessionChanged });
 
   /* ── What the page knows ─────────────────────────────────────────────── */
 
@@ -557,12 +570,18 @@ export function GmTable({ session, live, routed, title }) {
     );
   }
 
+  const recordButton = (props) => (
+    <RecordButton rec={rec} session={session} campaign={campaign} actions={recActions} {...props} />
+  );
+
   const bar = (
     <TableBar
       gm
       sessionId={sessionId}
       name={name}
-      live={live}
+      sub={hereLine(rec.here)}
+      status={<RecWord rec={rec} />}
+      record={recordButton()}
       routed={routed}
       onFind={find}
       onSweep={() => setDialog({ kind: "sweep" })}
@@ -570,8 +589,89 @@ export function GmTable({ session, live, routed, title }) {
     />
   );
 
+  // A start or stop that did not work, above whatever the face is (SE-039).
+  const recProblem = recActions.problem && (
+    <Banner
+      kind="warn"
+      className="tm__recproblem"
+      title={recActions.problem.title}
+      actions={
+        <>
+          {recActions.problem.retry && (
+            <Button size="sm" onClick={recActions.retry}>
+              Try again
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" aria-label="Dismiss" onClick={recActions.dismiss}>
+            <Icon name="close" />
+          </Button>
+        </>
+      }
+    >
+      {recActions.problem.text}
+    </Banner>
+  );
+
+  const dialogs = (
+    <>
+      {dialog?.kind === "reveal" && (
+        <RevealModal
+          key={dialog.card.id}
+          card={dialog.card}
+          sessionId={sessionId}
+          campaign={campaign}
+          onRevealed={onRevealed}
+          onFailed={(message) => setNotice({ kind: "warn", title: message, text: "Nothing was shown." })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "sweep" && shelf === "done" && (
+        <SweepPanel
+          cards={cards}
+          sessionId={sessionId}
+          campaignId={campaignId}
+          next={nextSessionAfter(session, others)}
+          routed={routed}
+          setCards={setCards}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </>
+  );
+
+  // D34: on a phone, the four things a GM does without a desk.
+  if (phone) {
+    return (
+      <TableFrame bar={bar} title={title}>
+        {recProblem}
+        {notice && !notice.undo && (
+          <Banner kind={notice.kind} title={notice.title}>
+            {notice.text}
+          </Banner>
+        )}
+        <GmPhone
+          name={name}
+          cards={cards}
+          shelf={shelf}
+          onRetry={() => {
+            setShelf("loading");
+            loadShelf();
+          }}
+          spotlightId={spotlightId}
+          onSpotlight={setSpotlightId}
+          statLabel={statLabel}
+          onReveal={(card) => setDialog({ kind: "reveal", card })}
+          record={recordButton({ size: undefined, block: true })}
+          onSweep={() => setDialog({ kind: "sweep" })}
+        />
+        {dialogs}
+      </TableFrame>
+    );
+  }
+
   return (
     <TableFrame bar={bar} title={title}>
+      {recProblem}
       <div className={cx("tm__grid", aside && "tm__grid--aside")}>
         <div>
           <SectionBoundary name="Previously on">
@@ -691,17 +791,7 @@ export function GmTable({ session, live, routed, title }) {
         />
       )}
 
-      {dialog?.kind === "reveal" && (
-        <RevealModal
-          key={dialog.card.id}
-          card={dialog.card}
-          sessionId={sessionId}
-          campaign={campaign}
-          onRevealed={onRevealed}
-          onFailed={(message) => setNotice({ kind: "warn", title: message, text: "Nothing was shown." })}
-          onClose={() => setDialog(null)}
-        />
-      )}
+      {dialogs}
       {dialog?.kind === "note" && (
         <NoteModal sceneName={scene && scene !== UNFILED ? sceneName : null} onAdd={addNote} onClose={() => setDialog(null)} />
       )}
@@ -709,16 +799,6 @@ export function GmTable({ session, live, routed, title }) {
         <CopyFromModal sessions={others} onCopy={copyFrom} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "keys" && <KeysSheet onClose={() => setDialog(null)} />}
-      {dialog?.kind === "sweep" && shelf === "done" && (
-        <SweepPanel
-          cards={cards}
-          sessionId={sessionId}
-          campaignId={campaignId}
-          routed={routed}
-          setCards={setCards}
-          onClose={() => setDialog(null)}
-        />
-      )}
     </TableFrame>
   );
 }
