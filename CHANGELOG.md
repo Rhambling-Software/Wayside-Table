@@ -12,6 +12,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Discussions tell people, reach Needs you, and become canon** (lane 7,
+  #733, #654). Server only.
+  - **The bell:** `thread_started` to everyone who can see a new thread (T5(a)),
+    `thread_reply` to followers who can see that post, `rumour_decided` to a rumour's
+    followers, and `thread_widened` to a thread's starter. Each row is rendered through
+    the audience service, so a row about something the reader can no longer see reads
+    "No longer available". The settings grid's Discussions row has kinds at last (it
+    had none, D36) and reads "new threads, replies to you, and questions for you".
+  - **Needs you (IS-152):** "A question for you" and "A question for the party" for a
+    player; rumours to decide and players' unanswered questions for a GM.
+  - **Make it canon (IS-146, T7(a)):** a marked answer or a confirmed rumour becomes a
+    new article or a new section of one (with a version), for threads the table or the
+    party can read; narrower answers wait for the wiki lane.
+  - `talk-counts` carries `safety_waiting` for a GM.
+  - **Account deletion:** posts and threads stay as "Deleted user"; follows, reads and
+    audience rows naming the account go. **Export** schema 13 carries `discussions`;
+    **import** narrows every audience but the table's and the party's to the GMs and
+    keeps writers' names.
+  - Migration `7f2d0c1a3b4e` widens the notification kind and subject CHECKs (the union
+    with `safety_waiting`) and adds `imported_starter` / `imported_author`.
 - **[webapp] Discussions: questions, discussions and rumours, and one rule for who can
   see anything** (lane 7, #733, #654, #593). Server only; the pages follow.
   - **`app/services/audience_service.py`** is the one audience definition: everyone,

@@ -315,12 +315,18 @@ async def test_talk_counts(api):
         params={"session_id": str(w.played.id)},
     )
     assert response.status_code == 200
+    # ``safety_waiting`` is the GMs' only (lane 7 PR 2), so a player's is null.
     assert response.json() == {
         "discussions_unread": 2,
         "about": {"threads": 2, "open": 1},
+        "safety_waiting": None,
     }
     plain = await api("marcus", "GET", f"/api/campaigns/{w.campaign.id}/talk-counts")
-    assert plain.json() == {"discussions_unread": 2, "about": None}
+    assert plain.json() == {
+        "discussions_unread": 2,
+        "about": None,
+        "safety_waiting": None,
+    }
 
 
 # ── A thread ─────────────────────────────────────────────────────────────────

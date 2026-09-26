@@ -72,6 +72,20 @@ async def test_every_reader_of_every_audience(db, world):
         }, key
 
 
+async def test_a_reader_across_campaigns_is_the_same_reader(db, world):
+    """``viewers_for`` (Needs you, across campaigns) gives each campaign the
+    same Viewer the roster does."""
+    roster = await aud.load_roster(db, world.campaign.id)
+    for who in PEOPLE:
+        many = await aud.viewers_for(
+            db, world.id(who), [world.campaign.id, world.other_campaign.id]
+        )
+        assert many[world.campaign.id] == roster.viewer(world.id(who)), who
+    assert (await aud.viewers_for(db, world.id("kit"), [world.other_campaign.id]))[
+        world.other_campaign.id
+    ].is_gm
+
+
 async def test_someone_outside_the_campaign_is_inside_nothing(db, world):
     roster = await aud.load_roster(db, world.campaign.id)
     kit = roster.viewer(world.id("kit"))
