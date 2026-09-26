@@ -43,6 +43,18 @@ EXPECTED_KEYS = {
     "has_guild",
     "has_notification_channel",
     "discord_delivery_failing",
+    # Lane 9 A (IS-397). Each is a fact about the instance's plumbing or an
+    # account, never something written at the table:
+    # - when the bot's posts to the campaign's channel started failing — the
+    #   delivery status blob's own timestamp, routing health like the flag
+    #   above it;
+    "delivery_failing_since",
+    # - the owner's last sign-in (``users.last_login_at``) — an account fact,
+    #   what an operator needs before handing a campaign on;
+    "owner_last_seen_at",
+    # - whether the campaign has its own LLM/ASR endpoint — a yes/no about who
+    #   it bills; the endpoint URLs and keys themselves are not returned.
+    "uses_own_ai",
     "retention_overrides",
     "is_archived",
     "created_at",

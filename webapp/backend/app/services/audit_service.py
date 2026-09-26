@@ -1,12 +1,36 @@
 """Audit logging service — write and query audit_log entries."""
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit_log import AuditLog
+from app.models.campaign import Campaign
+from app.models.user import User
+
+#: "What happened" (AD-134), each a group of event-name prefixes. "Anything"
+#: is the absence of this filter, not a member of it.
+CATEGORY_EVENT_PREFIXES: dict[str, tuple[str, ...]] = {
+    "accounts": (
+        "admin.role.",
+        "admin.server_owner.",
+        "user.",
+        "campaign.owner.",
+        "campaign.ownership.",
+        "campaign.member.",
+    ),
+    "content": ("content_pack.", "content_notice."),
+    "retention_and_backup": ("retention.", "backup.", "admin.audio."),
+    "settings": (
+        "admin.settings.",
+        "admin.about.",
+        "admin.member_search_scope.",
+        "admin.setup.",
+    ),
+}
 
 
 async def log_event(
@@ -58,6 +82,9 @@ def _apply_filters(
     event_filter: str | None,
     actor_id: uuid.UUID | None,
     campaign_id: uuid.UUID | None,
+    actor_name: str | None = None,
+    campaign_name: str | None = None,
+    category: str | None = None,
     since: datetime | None,
     until: datetime | None,
 ):
@@ -67,6 +94,31 @@ def _apply_filters(
         stmt = stmt.where(AuditLog.actor_id == actor_id)
     if campaign_id:
         stmt = stmt.where(AuditLog.campaign_id == campaign_id)
+    if actor_name:
+        needle = f"%{actor_name.lower()}%"
+        stmt = stmt.where(
+            AuditLog.actor_id.in_(
+                select(User.id).where(
+                    func.lower(
+                        func.coalesce(User.display_name_override, User.display_name)
+                    ).like(needle)
+                )
+            )
+        )
+    if campaign_name:
+        needle = f"%{campaign_name.lower()}%"
+        stmt = stmt.where(
+            AuditLog.campaign_id.in_(
+                select(Campaign.id).where(func.lower(Campaign.name).like(needle))
+            )
+        )
+    if category:
+        prefixes = CATEGORY_EVENT_PREFIXES.get(category, ())
+        if prefixes:
+            stmt = stmt.where(or_(*[AuditLog.event.like(f"{p}%") for p in prefixes]))
+        else:
+            # An unknown category name matches nothing, rather than everything.
+            stmt = stmt.where(false())
     if since:
         stmt = stmt.where(AuditLog.created_at >= since)
     if until:
@@ -82,6 +134,9 @@ async def get_recent_events(
     event_filter: str | None = None,
     actor_id: uuid.UUID | None = None,
     campaign_id: uuid.UUID | None = None,
+    actor_name: str | None = None,
+    campaign_name: str | None = None,
+    category: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> list[AuditLog]:
@@ -92,6 +147,9 @@ async def get_recent_events(
         event_filter=event_filter,
         actor_id=actor_id,
         campaign_id=campaign_id,
+        actor_name=actor_name,
+        campaign_name=campaign_name,
+        category=category,
         since=since,
         until=until,
     )
@@ -106,6 +164,9 @@ async def count_events(
     event_filter: str | None = None,
     actor_id: uuid.UUID | None = None,
     campaign_id: uuid.UUID | None = None,
+    actor_name: str | None = None,
+    campaign_name: str | None = None,
+    category: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> int:
@@ -116,7 +177,108 @@ async def count_events(
         event_filter=event_filter,
         actor_id=actor_id,
         campaign_id=campaign_id,
+        actor_name=actor_name,
+        campaign_name=campaign_name,
+        category=category,
         since=since,
         until=until,
     )
     return int(await db.scalar(stmt) or 0)
+
+
+#: Shown for an event with no actor — a scheduled sweep, a beat task.
+SYSTEM_ACTOR_LABEL = "The system"
+#: Shown for an actor or target user id that no longer resolves — the row is
+#: not a FK, so a hard-deleted account leaves this rather than a dangling
+#: reference (see the model's own docstring for why that is deliberate).
+DELETED_ACTOR_LABEL = "Deleted user"
+
+
+@dataclass
+class ResolvedAuditEntry:
+    """One page row plus the names its ids alone cannot show (AD-139)."""
+
+    entry: AuditLog
+    actor_name: str
+    campaign_name: str | None
+    target_label: str | None
+
+
+async def resolve_names(
+    db: AsyncSession, entries: list[AuditLog]
+) -> list[ResolvedAuditEntry]:
+    """Attach ``actor_name``, ``campaign_name`` and ``target_label`` to a page.
+
+    Two keyed queries total, however many rows are on the page: one for every
+    user id the page mentions (as an actor, or as a ``target_type="user"``),
+    one for every campaign id it mentions (scoped, or as
+    ``target_type="campaign"``). A name that cannot be resolved (a row that
+    predates this feature and names something else, or a genuinely unknown
+    id) comes back ``None`` rather than raising — the id is still shown.
+    """
+    if not entries:
+        return []
+
+    user_ids: set[uuid.UUID] = set()
+    campaign_ids: set[uuid.UUID] = set()
+    for e in entries:
+        if e.actor_id:
+            user_ids.add(e.actor_id)
+        if e.campaign_id:
+            campaign_ids.add(e.campaign_id)
+        if e.target_id:
+            try:
+                target_uuid = uuid.UUID(e.target_id)
+            except ValueError:
+                continue
+            if e.target_type == "user":
+                user_ids.add(target_uuid)
+            elif e.target_type == "campaign":
+                campaign_ids.add(target_uuid)
+
+    names_by_user: dict[uuid.UUID, str] = {}
+    if user_ids:
+        rows = await db.execute(
+            select(User.id, User.display_name, User.display_name_override).where(
+                User.id.in_(user_ids)
+            )
+        )
+        names_by_user = {uid: (override or name) for uid, name, override in rows}
+
+    names_by_campaign: dict[uuid.UUID, str] = {}
+    if campaign_ids:
+        rows = await db.execute(
+            select(Campaign.id, Campaign.name).where(Campaign.id.in_(campaign_ids))
+        )
+        names_by_campaign = dict(rows.all())
+
+    resolved: list[ResolvedAuditEntry] = []
+    for e in entries:
+        if e.actor_id is None:
+            actor_name = SYSTEM_ACTOR_LABEL
+        else:
+            actor_name = names_by_user.get(e.actor_id, DELETED_ACTOR_LABEL)
+
+        campaign_name = names_by_campaign.get(e.campaign_id) if e.campaign_id else None
+
+        target_label = None
+        if e.target_id:
+            try:
+                target_uuid = uuid.UUID(e.target_id)
+            except ValueError:
+                target_uuid = None
+            if target_uuid is not None:
+                if e.target_type == "user":
+                    target_label = names_by_user.get(target_uuid)
+                elif e.target_type == "campaign":
+                    target_label = names_by_campaign.get(target_uuid)
+
+        resolved.append(
+            ResolvedAuditEntry(
+                entry=e,
+                actor_name=actor_name,
+                campaign_name=campaign_name,
+                target_label=target_label,
+            )
+        )
+    return resolved

@@ -12,9 +12,11 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Index,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -60,6 +62,16 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # The one account accountable for this server (D68, IS-397) — narrower
+    # than "an administrator": cannot be demoted, deleted, or delete
+    # themselves without first handing the server on (see
+    # ``app.services.account_deletion_service`` and
+    # ``PATCH /admin/users/{id}/admin``). At most one row may hold this, via
+    # the partial unique index ``uq_users_one_server_owner``; nobody holds it
+    # on a server with no administrators.
+    is_server_owner: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # True only for the reserved "Deleted user" tombstone row (issue #117).
     # Excluded from admin user listings and the first-user-admin bootstrap count.
     is_system: Mapped[bool] = mapped_column(
@@ -91,6 +103,15 @@ class User(Base):
         CheckConstraint(
             "pronouns IS NULL OR char_length(pronouns) <= 40",
             name="ck_users_pronouns_length",
+        ),
+        # At most one row may hold this (D68). Named as the migration names
+        # it, so a create_all schema (the test suite's) and a migrated one
+        # agree.
+        Index(
+            "uq_users_one_server_owner",
+            "is_server_owner",
+            unique=True,
+            postgresql_where=text("is_server_owner"),
         ),
     )
 
