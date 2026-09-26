@@ -546,6 +546,7 @@
 - **Decided (D20, 2026-09-16):** no explanatory callouts here. This is one of the most-opened pages in the app, so "shown in your timezone — change it in your profile", the `.ics` compatibility note (`SE-149`) and "change it any time before Monday" are all gone: each is read once and is clutter on every visit after. A statement that changes whether someone acts — "anything you raise here is anonymous" on the safety card — stays.
 - **Also from lane 2 (#659):** nine rows drawn on this page sat on SESS-2 alone until 2026-09-16 — the RSVP control, its counter, its roster and the whole Add-to-Calendar panel — and now sit here too, so This week can be drawn from its own rows. A brand-new campaign's empty state must not name a day: nothing is scheduled, so "what needs doing before Monday" names a Monday that does not exist.
 - **Decided (D45, 2026-09-18):** every member reads the campaign’s **name, system and description here**, rather than in Settings. `IS-355`.
+- **Decided (D121, 2026-09-25):** "Open it early to check your notes" and "opens by itself when recording starts" are **not true of Table mode as drawn** (TABLE-2 has no notes, and nothing auto-opens); both sentences are corrected to "It is here while the session is being played," and for players, "Open it to see what the GM shows."
 
 ### CAMP-2
 - **Who:** every member reads the list and searches; New Session, End session, Undo complete, Reuse, Merge notes and Reinstate are GM-only, and the Cancelled tab itself is GM-only.
@@ -703,6 +704,7 @@
 - **States to mock:** connection fields unset vs. set (server URL, API key, system selector); the stored API key is write-only and never returned by the API once set; "Test connection" pass vs. fail with an actionable error message.
 - **Opens:** nothing defined yet.
 - **Decided (D33, 2026-09-17):** a scene can be **paired with a Foundry map**, in both directions (#689): switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map. This is the argument that made scenes an entity rather than a string, and it is what #16’s speculative Phase 4 hooks attach to. `IS-321`.
+- **Decided (D113, 2026-09-25):** lane 5 builds scenes as entities (D33) but adds **no `foundry_map_ref` column yet**; v5.0.0's Foundry connection (#5, #6) adds it alongside the connection itself, once there is a use for it. `IS-321`'s map mark is deferred until then.
 
 ### CAMP-17
 - **Who:** GM can Export; Archive and Delete are owner-only.
@@ -855,10 +857,20 @@
 - **Decided (D39, 2026-09-18):** a card’s pin and its prep-sheet item’s pin are **one pin** — pinning either carries both forward. `IS-333`.
 - **Decided (D43, 2026-09-18):** scenes are built in the prep sheet’s Shelf section; this board is where their cards are arranged. `IS-339`.
 - **Decided (D53, 2026-09-18):** **one search** — Find and Ctrl-K cover tonight’s cards, the wiki and the rules; a result opens as a **preview card in the side panel** (article or stat block) with Spotlight, Show the table and Add to the shelf. `IS-380`.
-- **Decided (D54, 2026-09-18):** **both kinds of note** — per-card “Tonight’s notes” on the card and the stage, and a **quick note** stamped with the recording time that saves into the GM’s “just me” notes for the session. `IS-381`.
+- **Decided (D54, 2026-09-18):** **both kinds of note** — per-card “Tonight’s notes” on the card and the stage, and a **quick note** stamped with the recording time that saves into the GM’s “just me” notes for the session. `IS-381`. **Amended by D112 (2026-09-25):** a GM has no “just me” note under D97, so the quick note appends to the session's **GMs-only** note instead, and reads "Kept in the GMs' notes for Session 14."
 - **Decided (D55, 2026-09-18):** the **session switcher goes** from Table mode; **Copy from another session…** stays, in the shelf’s menu and the empty-shelf state.
 - **Also settled (2026-09-18, lane 4 backfill):** a card’s controls — spotlight, show the table, **Pin** (a word: the icon set has no pin) and a menu — are **always visible, on a row of their own**, because a tablet has no hover; the menu holds the card’s scene and **Take it off the shelf**, which is immediate **with an undo** (D12) rather than today’s unconfirmed ×. **“Leave” is the way back** to the session page (no separate ← Session link, no “Session Shelf” title), and the bar gains **Players’ view** and a **?** for the keys, whose sheet names each key’s phone equivalent.
 - **Decided (D84, D85, 2026-09-21):** the block is the card's face; HP and conditions change from the card as hot writes, and the player side carries what Show the table ticked (`IS-414`, `IS-420`, `IS-422`). The card has no roll buttons: rolling during play is Foundry's, not Quest Board's (D85).
+- **Decided (D111, 2026-09-25):** `/sessions/:id/table` is Table mode for **everyone** — a GM gets this face, any other member gets TABLE-2. `/sessions/:id/shelf` stays as an address and redirects here; the GM's "Players' view" opens `/table?view=players` in a new tab.
+- **Decided (D113, 2026-09-25):** scenes are built as entities now (D33 stands), but no map mark and no "Pair a Foundry map" are drawn until v5.0.0's Foundry connection exists — a link to nowhere breaks D36's "never a dead button." `IS-321` is deferred to v5.0.0.
+- **Decided (D114, 2026-09-25):** identical scene names are merged automatically, case- and space-insensitive, within a campaign, at the scenes migration — lossless, since a card keeps its position and session and only the filing is shared.
+- **Decided (D115, 2026-09-25):** `IS-205` ("Flag something quietly") and `IS-321` (the Foundry map mark, D113) are deferred, to lane 7 (#733) and v5.0.0 respectively; nothing is drawn in their place.
+- **Decided (D116, 2026-09-25):** a successful Start on a confirmed session makes it **in progress**, stamped `started_at`; the server itself now enforces D10's gate on `/record/start`, retiring the proposed-session test recording.
+- **Decided (D117, 2026-09-25):** each card's menu gains **Move** and **Resize**, for placing a card by keyboard or pointer without dragging (WCAG 2.5.7 Dragging Movements). The number-key shortcuts fire only while focus is on the board or the stage (2.1.4 Character Key Shortcuts); Ctrl K stays global.
+- **Decided (D118, 2026-09-25):** the board **scales as a whole** with D110's fluid type, at `scale = rootFontSize / 16`, so card positions and sizes stay unchanged (D37) and text never overflows a card on a larger screen.
+- **Decided (D119, 2026-09-25):** **"Add a card"** opens a small menu: "Find something…" opens Find; "Write a note" takes a title and text and creates a note card, filed into the current scene. `IS-439`.
+- **Decided (D120, 2026-09-25):** **"N of M here"** is players present in the campaign's Discord voice channel, mapped through linked accounts, computed on the server; shown only while recording, absent — not "0 of M" — otherwise.
+- **Decided (D122, 2026-09-25):** the phone face (D34) carries no quick note; the phone leg of J4 takes its note on the session page's Notes panel instead.
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.
@@ -869,6 +881,8 @@
 - **Opens:** nothing — there are no controls beyond reading.
 - **Watch for:** the stale-poll banner is a deliberate design choice so a connection stall isn't mistaken for "the GM hasn't revealed anything"; this page is open to any member, not gated to a "player" role the way its name might suggest.
 - **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
+- **Decided (D111, 2026-09-25):** this is Table mode's player face, at the same `/sessions/:id/table` address as the GM's (TABLE-1); a GM reaches it separately through "Players' view."
+- **Decided (D121, 2026-09-25):** built **as drawn, with no notes** — no look-up and no who's-here beyond what's shown and the recap. This week's promises are corrected to match (CAMP-1); the table does not open by itself.
 
 ### TABLE-3
 - **Who:** player/GM — a shared display driven from the GM's own device.
@@ -880,6 +894,7 @@
 - **Watch for:** #127 has no committed build even if greenlit next — treat it as fully out of scope for this mock, not a smaller version of a real feature.
 - **Decided (D7, 2026-09-15):** no voice, video or text chat surface unless #127's research says go; if it does, it gets its own.
 - **Decided (D36, 2026-09-18):** once paired, the shared screen is a reveal target; unpaired, it is absent from the reveal modal rather than offered and refused. Drawn in lane 4 as its three states only — pairing, paired, disconnected.
+- **Decided (D115, 2026-09-25):** `IS-016` and `IS-324`'s shared-screen target stay **deferred to #542** — drawn, not built, by lane 5's own scope. Nothing is drawn in their place (D36).
 
 ### TABLE-4
 - **Who:** GM only, via the web dashboard — not visible in Discord itself.
@@ -892,6 +907,8 @@
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
 - **Decided (D35, 2026-09-18):** **both places.** Start and stop in Table mode, where the GM is; the full panel stays on the session page. D10’s gate (confirmed or in progress only) applies to both.
 - **Also settled (2026-09-18, lane 4 backfill):** Start is off **for both** reasons — no Discord server, or the bot recording another session; the panel chooses **where to record from** (`IS-015`: Discord, this device’s microphone, a file), and without Discord the other two still work; a panel that has lost its connection says so and does not vouch for the recording.
+- **Decided (D115, 2026-09-25):** `IS-015` (a recording source other than Discord) and `IS-365` ("Out of AI credits") are **deferred**, to #542 and #642. A campaign with only Discord shows no "Record from" choice — a choice of one is not a choice.
+- **Decided (D116, 2026-09-25):** a successful Start on a confirmed session makes it **in progress**, stamped `started_at` (TABLE-1); the "no confirmed time yet" hint on a proposed session goes, since the server itself now enforces D10.
 
 ### TABLE-5
 - **Who:** GM only.
