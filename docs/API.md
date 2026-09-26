@@ -23,6 +23,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Session Shelf](#session-shelf)
 - [Scenes](#scenes)
 - [Prep Sheets](#prep-sheets)
+- [Planning](#planning)
 - [Attendance](#attendance)
 - [RSVP](#rsvp)
 - [Time Slots](#time-slots)
@@ -808,7 +809,8 @@ Lists all campaigns the authenticated user belongs to.
     "description": "string | null",
     "created_at": "datetime",
     "my_role": "gm | player",
-    "is_owner": "boolean"
+    "is_owner": "boolean",
+    "prep_session": { "id": "uuid", "number": "integer", "title": "string | null" }
   }
 ]
 ```
@@ -816,6 +818,12 @@ Lists all campaigns the authenticated user belongs to.
 `is_owner` is relative to the caller, as on the detail response. Ownership and the GM
 role are orthogonal (#644), so an owner may be a `player` here; the shell's Contents
 reads the pair to decide which Settings sections to list (D93).
+
+`prep_session` is the Contents' "Prep · Session n" (lane 6): the session a GM would
+prep next, which is always the first of
+[Planning](#get-apicampaignscampaign_idplanning)'s `sessions_ahead` (being played,
+else the soonest dated, else the oldest undated). `null` for a player, for an
+archived campaign, and when nothing is ahead.
 
 ---
 
@@ -1484,12 +1492,23 @@ which the page could draw without.
     "prep": {
       "has_beat_notes": "boolean",
       "generation_results": "integer",
-      "shelf_cards": "integer"
+      "shelf_cards": "integer",
+      "beats": "integer",
+      "plan_drafted": "boolean",
+      "has_sheet": "boolean"
     },
     "has_any_session": "boolean"
   }
 }
 ```
+
+- `gm.prep` is the session's prep sheet, counted exactly as Planning's Sessions
+  ahead counts it (lane 6): `beats` is the non-blank lines of the beat notes,
+  `plan_drafted` whether the sheet has a plan, `has_sheet` whether it has been
+  saved yet ("Continue" rather than "Start its sheet"; the sheet is
+  `/api/sessions/{session_id}/prep`, so it needs no id of its own).
+  `shelf_cards` leaves out cards taken off the shelf and counts a pin riding
+  the shelf even if nobody has opened it since.
 
 - `session` is chosen exactly as Home chooses it: being played now, then the
   next confirmed one, then an open vote. `null` when the campaign has none of
@@ -3450,11 +3469,16 @@ among a campaign's live scenes **ignoring case and spacing**. A taken name is a
   "name": "The coast road",
   "sort": 0,
   "card_count": "integer | null",
+  "made_for_session_id": "uuid | null",
   "deleted_at": "datetime | null",
   "created_at": "datetime",
   "updated_at": "datetime"
 }
 ```
+
+`made_for_session_id` is the session the scene was made for, from that session's prep
+sheet (lane 6: Planning's "Made for Session 14 · empty"). No Foundry map pairing is
+stored or returned (D113, and lane 6's P2) until the v5.0.0 connection exists.
 
 ### `GET /api/campaigns/{campaign_id}/scenes`
 
@@ -3469,11 +3493,13 @@ count is of cards on the shelf now: carried cards are materialised by
 
 ### `POST /api/campaigns/{campaign_id}/scenes`
 
-**Request body:** `{ "name": "string", "sort": "integer | null" }` — without
-`sort` the scene goes at the end of the bar.
+**Request body:** `{ "name": "string", "sort": "integer | null", "session_id":
+"uuid | null" }` — without `sort` the scene goes at the end of the bar.
+`session_id` is the session it is made for, when it is made from that session's
+prep sheet.
 
-**Response `201`:** `Scene`. **`409`** name taken; **`422`** blank, or longer
-than 120 characters.
+**Response `201`:** `Scene`. **`404`** `session_id` is not this campaign's;
+**`409`** name taken; **`422`** blank, or longer than 120 characters.
 
 ### `PATCH /api/campaigns/{campaign_id}/scenes/{scene_id}`
 
@@ -3914,6 +3940,154 @@ The parsers stay tolerant, so a provider that ignores a schema still works.
   /api/campaigns/{campaign_id}/workbench/instant_npc/draw`) take an optional
   `session_id` and answer `result_id`: every draw, warm or cold, is a one-NPC
   run. A cold draw's batch is still recorded as the run that spent the tokens.
+
+---
+
+## Planning
+
+The campaign-wide Planning page (lane 6, #732, PREP-4, D41). **Every endpoint
+here is for the campaign's GMs**, every one of them (P7): `403` for anyone
+else. Nothing about Foundry is stored or returned (P2): no map pairing, no
+"Foundry connected", until the v5.0.0 connection exists.
+
+### `GET /api/campaigns/{campaign_id}/planning`
+
+The page in one read. **Reading it writes nothing**: a pin riding a shelf
+nobody has opened is counted, not put there.
+
+**Response `200`:**
+```json
+{
+  "campaign": { "id": "uuid", "name": "string" },
+  "sessions_ahead": [
+    {
+      "id": "uuid", "number": 14, "title": "string | null",
+      "status": "in_progress | confirmed | proposed",
+      "scheduling_mode": "direct | vote | tentative",
+      "confirmed_time": "datetime | null",
+      "beats": 3, "plan_drafted": true, "has_sheet": true,
+      "items": 2, "shelf_cards": 5
+    }
+  ],
+  "pins": ["PlanningPin"],
+  "ended_pins": ["PlanningPin"],
+  "scenes": [
+    {
+      "id": "uuid", "name": "The coast road", "sort": 0,
+      "made_for": "SessionRef | null",
+      "sessions": ["SessionRef"],
+      "total_cards": 3,
+      "created_at": "datetime", "updated_at": "datetime"
+    }
+  ],
+  "arcs": ["Arc"],
+  "quests": [
+    {
+      "id": "uuid", "title": "string", "status": "rumored | active",
+      "notes": "string | null", "player_visible": false,
+      "introduced_session_id": "uuid | null", "linked_lore_entry_id": "uuid | null"
+    }
+  ],
+  "later": ["PrepItem"]
+}
+```
+
+`PlanningPin`:
+```json
+{
+  "pin_id": "uuid", "card_kind": "generation | lore | rule | note",
+  "title": "string | null", "snapshot": {},
+  "generation_result_id": "uuid | null", "lore_entry_id": "uuid | null",
+  "reference_entry_id": "uuid | null", "scene_id": "uuid | null",
+  "start": "SessionRef", "end": "SessionRef | null", "shelf_start": "SessionRef | null",
+  "pinned": true, "on_shelf": false
+}
+```
+
+`SessionRef` is `{"session_id": "uuid", "number": 14, "title": "string | null"}`.
+
+- **`sessions_ahead`**: the sessions being played, confirmed or proposed.
+  Being played first, then by date, soonest first, then the undated (a vote
+  still open), oldest first. The first one is the campaign list's
+  `prep_session`. `beats` counts the non-blank lines of the beat notes; `items`
+  what was put into the sheet; `has_sheet` whether it has been saved yet
+  ("Open the sheet" or "Start its sheet"). Every count nought is "Nothing yet".
+- **`pins`**: everything pinned now, oldest start first. A pin rides the sheets
+  from `start`; `on_shelf` is whether it rides the shelves too, from
+  `shelf_start` (P3): "on the sheets" or "on the sheets and the shelf". A wiki
+  pin's `title` and `snapshot` read live. **`ended_pins`** are the last five to
+  end, most recent first: "Ended: …, carried Sessions 8–11" is `start`–`end`.
+- **`scenes`**: the live scenes in the bar's order. `sessions` are the sessions
+  whose shelves have live cards filed in the scene (a called-off session's
+  aren't counted), in play order, and `total_cards` counts them. `made_for` is
+  the session whose sheet it was made on.
+- **`arcs`**: the live arcs, in their order. **`quests`**: the open quests
+  (rumoured or active). **`later`**: what is kept For later (the same
+  `PrepItem` as `GET /api/campaigns/{campaign_id}/prep/later`).
+
+### `POST /api/campaigns/{campaign_id}/pins/{pin_id}/unpin` — Unpin from Planning
+
+P8(a): the pin **stops at the last session played or being played**. The
+played sessions keep it; every upcoming sheet and shelf drops it (the dropped
+cards' wiki notes are swept into the article, as unpinning at the table does).
+A pin made on a sheet ahead of every played session stops at that sheet, where
+it was pinned: it rode nothing earlier, and what the GM put on that shelf stays.
+A pin that has already ended keeps its end.
+
+**Response `200`:**
+```json
+{ "stopped_at": "SessionRef", "pin": "PlanningPin" }
+```
+
+`stopped_at` is the session the undo banner names. **`404`** a pin that is not
+this campaign's.
+
+### `POST /api/campaigns/{campaign_id}/pins/{pin_id}/pin-again` — its Undo
+
+The same pin, carried forward again (D39's one pin). The later shelves get its
+cards back when they are next read. **Response `200`:** `PlanningPin`.
+**`404`** as above.
+
+### Story arcs
+
+`Arc`:
+```json
+{
+  "id": "uuid", "campaign_id": "uuid", "title": "string",
+  "status": "planned | active | concluded", "sort_order": 1,
+  "notes": "string | null", "deleted_at": "datetime | null",
+  "created_at": "datetime", "updated_at": "datetime"
+}
+```
+
+- `GET /api/campaigns/{campaign_id}/planning/arcs` — the live arcs in their
+  order (paginated). A deleted arc is left out, and so it is from the arc
+  suggester's prompt.
+- `POST /api/campaigns/{campaign_id}/planning/arcs` — `{title, status?, notes?}`;
+  a new arc goes after every arc, deleted ones included, so an Undo never lands
+  on top of it. **`201`:** `Arc`.
+- `PATCH /api/campaigns/{campaign_id}/planning/arcs/{arc_id}` —
+  `{title?, status?, notes?, sort_order?}`. **`404`** a deleted arc.
+- `DELETE /api/campaigns/{campaign_id}/planning/arcs/{arc_id}` — **a soft delete**
+  (IS-351: undone from a banner, not confirmed first, PR-019). Deleting again
+  changes nothing. **`204`**.
+
+#### `POST /api/campaigns/{campaign_id}/planning/arcs/{arc_id}/restore`
+
+Delete's Undo: the arc comes back where it was, with its notes. Restoring a live
+arc changes nothing. **Response `200`:** `Arc`. **`404`** not this campaign's.
+
+#### `PUT /api/campaigns/{campaign_id}/planning/arcs/order`
+
+```json
+{ "ids": ["uuid", "uuid", "..."] }
+```
+
+Puts the arcs in this order, either way (PR-053: the drag handle, and the
+keyboard's Move up and Move down). Tolerant of another window: an arc deleted
+since is skipped, and a live arc the list doesn't name keeps its place after
+the ones it does. **Response `200`:** `Arc[]`, the live arcs in their new order.
+**`422`** an id that is not this campaign's arc, or one named twice.
 
 ---
 

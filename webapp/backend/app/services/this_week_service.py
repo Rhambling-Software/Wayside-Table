@@ -17,8 +17,9 @@ that already existed:
                     evaluation the at-risk Discord warning is sent on
 ``last_time``       ``home_service.last_played_by_campaign`` +
                     ``first_sentence``
-``gm.prep``         ``sessions.beat_notes``, ``generation_results`` and
-                    ``shelf_cards`` for that session
+``gm.prep``         ``sessions.beat_notes``, ``generation_results``, and
+                    ``shelf_cards`` for that session, and its prep sheet
+                    (``planning_service.sheet_stats``, lane 6)
 ``gm``              ``campaigns.next_session_title_suggestions``, and
                     whether the campaign has any session at all
 ==================  ======================================================
@@ -38,7 +39,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign
 from app.models.generation_result import GenerationResult
 from app.models.session import Session, SessionStatus
-from app.models.shelf_card import ShelfCard
 from app.models.timeslot import TimeSlot
 from app.schemas.home import HomeLastTime, HomeVote
 from app.schemas.this_week import (
@@ -49,7 +49,12 @@ from app.schemas.this_week import (
     ThisWeekRsvp,
     ThisWeekSession,
 )
-from app.services import attendance_service, availability_service, home_service
+from app.services import (
+    attendance_service,
+    availability_service,
+    home_service,
+    planning_service,
+)
 
 
 async def _roster(
@@ -131,19 +136,19 @@ async def _gm(
             .select_from(GenerationResult)
             .where(GenerationResult.session_id == session.id)
         )
-        cards = await db.scalar(
-            select(func.count())
-            .select_from(ShelfCard)
-            .where(
-                ShelfCard.session_id == session.id,
-                # Taken off the shelf (D12): not part of the prep.
-                ShelfCard.removed_at.is_(None),
-            )
-        )
+        # Counted as Planning's Sessions ahead counts them (lane 6), so the two
+        # pages can't disagree: a card taken off the shelf (D12) is not part
+        # of the prep, and a pin riding a shelf nobody has opened yet is.
+        stats = (await planning_service.sheet_stats(db, campaign.id, [session]))[
+            session.id
+        ]
         prep = ThisWeekPrep(
             has_beat_notes=bool((session.beat_notes or "").strip()),
             generation_results=int(generated or 0),
-            shelf_cards=int(cards or 0),
+            shelf_cards=stats["shelf_cards"],
+            beats=stats["beats"],
+            plan_drafted=stats["plan_drafted"],
+            has_sheet=stats["has_sheet"],
         )
 
     any_session = await db.scalar(

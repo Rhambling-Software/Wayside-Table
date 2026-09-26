@@ -75,6 +75,7 @@ from app.schemas.campaign import (
 from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field, field_validator
+from app.schemas.planning import ArcOrderBody
 from app.schemas.session import CampaignNoteEntry, SessionListItem
 from app.services import (
     analytics_service,
@@ -90,6 +91,7 @@ from app.services import (
     milestone_service,
     npc_service,
     ownership_service,
+    planning_service,
     prep_service,
     relationship_service,
     session_note_service,
@@ -6066,6 +6068,8 @@ class ArcResponse(BaseModel):
     status: str
     sort_order: int
     notes: str | None
+    # Set on a deleted arc (lane 6): what restore's Undo is for.
+    deleted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     model_config = {"from_attributes": True}
@@ -6079,25 +6083,42 @@ async def list_arcs(
     _user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> list[ArcResponse]:
+    """The campaign's arcs in their order. A deleted arc is left out (lane 6:
+    Delete is a soft delete, undone with ``…/restore``)."""
     from app.models.campaign_arc import CampaignArc
 
+    live = (CampaignArc.campaign_id == campaign_id) & CampaignArc.deleted_at.is_(None)
     total = int(
-        await db.scalar(
-            sel(func.count())
-            .select_from(CampaignArc)
-            .where(CampaignArc.campaign_id == campaign_id)
-        )
-        or 0
+        await db.scalar(sel(func.count()).select_from(CampaignArc).where(live)) or 0
     )
     response.headers["X-Total-Count"] = str(total)
     rows = await db.scalars(
         sel(CampaignArc)
-        .where(CampaignArc.campaign_id == campaign_id)
+        .where(live)
         .order_by(CampaignArc.sort_order, CampaignArc.created_at, CampaignArc.id)
         .limit(page.limit)
         .offset(page.offset)
     )
     return [ArcResponse.model_validate(r) for r in rows]
+
+
+@router.put("/{campaign_id}/planning/arcs/order", response_model=list[ArcResponse])
+async def reorder_arcs(
+    campaign_id: uuid.UUID,
+    data: ArcOrderBody,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[ArcResponse]:
+    """Put the arcs in this order (PR-053: either way, by drag or by Move up
+    and Move down). An arc deleted since is skipped; a live arc not named
+    keeps its place after the rest. Returns the arcs in their new order."""
+    try:
+        arcs = await planning_service.reorder_arcs(db, campaign_id, data.ids)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+    return [ArcResponse.model_validate(a) for a in arcs]
 
 
 @router.post(
@@ -6151,7 +6172,9 @@ async def update_arc(
 
     arc = await db.scalar(
         sel(CampaignArc).where(
-            CampaignArc.id == arc_id, CampaignArc.campaign_id == campaign_id
+            CampaignArc.id == arc_id,
+            CampaignArc.campaign_id == campaign_id,
+            CampaignArc.deleted_at.is_(None),
         )
     )
     if arc is None:
@@ -6187,6 +6210,35 @@ async def delete_arc(
     _user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    """Delete an arc, with an Undo rather than a question first (IS-351,
+    PR-019): a soft delete, which ``…/restore`` undoes. Deleting a deleted
+    arc changes nothing."""
+    arc = await _arc_or_404(db, campaign_id, arc_id)
+    if arc.deleted_at is None:
+        arc.deleted_at = datetime.now(timezone.utc)
+        await db.commit()
+
+
+@router.post(
+    "/{campaign_id}/planning/arcs/{arc_id}/restore", response_model=ArcResponse
+)
+async def restore_arc(
+    campaign_id: uuid.UUID,
+    arc_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> ArcResponse:
+    """Delete's Undo: the arc comes back where it was, with its notes."""
+    arc = await _arc_or_404(db, campaign_id, arc_id)
+    if arc.deleted_at is not None:
+        arc.deleted_at = None
+        await db.commit()
+        await db.refresh(arc)
+    return ArcResponse.model_validate(arc)
+
+
+async def _arc_or_404(db: AsyncSession, campaign_id: uuid.UUID, arc_id: uuid.UUID):
+    """The campaign's arc, deleted or not; else a 404."""
     from app.models.campaign_arc import CampaignArc
 
     arc = await db.scalar(
@@ -6198,8 +6250,7 @@ async def delete_arc(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found."
         )
-    await db.delete(arc)
-    await db.commit()
+    return arc
 
 
 # ── Session beat notes ─────────────────────────────────────────────────────────

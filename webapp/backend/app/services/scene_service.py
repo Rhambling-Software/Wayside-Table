@@ -119,6 +119,7 @@ def view(scene: Scene, *, card_count: int | None = None) -> dict:
         "name": scene.name,
         "sort": scene.sort,
         "card_count": card_count,
+        "made_for_session_id": scene.session_id,
         "deleted_at": scene.deleted_at,
         "created_at": scene.created_at,
         "updated_at": scene.updated_at,
@@ -156,9 +157,12 @@ async def create_scene(
     user_id: uuid.UUID | None,
     *,
     sort: int | None = None,
+    session_id: uuid.UUID | None = None,
 ) -> Scene:
-    """Make a scene at the end of the bar (or at *sort*). Raises
-    :class:`SceneNameTaken` if a live scene already has the name."""
+    """Make a scene at the end of the bar (or at *sort*), made for
+    *session_id* if it is made from that session's prep sheet (the caller
+    checks the session is this campaign's). Raises :class:`SceneNameTaken` if
+    a live scene already has the name."""
     name = clean_scene_name(name)
     taken = await find_live_by_name(db, campaign_id, name)
     if taken is not None:
@@ -168,6 +172,7 @@ async def create_scene(
         campaign_id=campaign_id,
         name=name,
         sort=sort if sort is not None else await _next_sort(db, campaign_id),
+        session_id=session_id,
         created_by=user_id,
     )
     db.add(scene)

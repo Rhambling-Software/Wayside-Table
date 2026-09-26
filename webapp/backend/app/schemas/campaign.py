@@ -416,6 +416,14 @@ class GameSystemRef(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PrepSessionRef(BaseModel):
+    """The session a GM would prep next: the Contents' "Prep · Session 14"."""
+
+    id: uuid.UUID
+    number: int | None = None
+    title: str | None = None
+
+
 class CampaignSummary(BaseModel):
     """Returned in list views; includes the calling user's role."""
 
@@ -438,6 +446,11 @@ class CampaignSummary(BaseModel):
     # still theirs; the shell's Contents reads this row rather than the detail,
     # so without it an owner who only plays had no door to either.
     is_owner: bool = False
+    # "Prep · Session n" in the Contents (lane 6): the session a GM would prep
+    # next, by the rule that orders Planning's Sessions ahead
+    # (``planning_service.ahead_order``). Null for a player, for an archived
+    # campaign (which has no this week either), and when nothing is ahead.
+    prep_session: PrepSessionRef | None = None
 
 
 class RetentionCaps(BaseModel):

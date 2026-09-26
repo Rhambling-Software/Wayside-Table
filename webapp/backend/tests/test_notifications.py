@@ -184,7 +184,8 @@ def test_this_migration_is_still_in_the_chain():
     and on to ``test_shelf_cards_migration`` with ``c3d5e7f9a1b2`` (lane 5),
     and on to ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6),
     and on to ``test_generation_history_migration`` with ``f6a8b0c2d4e5``
-    (lane 6 PR 2).
+    (lane 6 PR 2), and on to ``test_planning_migration`` with ``a7b9c1d3e5f6``
+    (lane 6 PR 3, re-chained at merge).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
