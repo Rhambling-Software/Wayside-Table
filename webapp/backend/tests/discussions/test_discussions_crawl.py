@@ -41,6 +41,18 @@ SEES = {
     "secret-quest": PLAYERS,  # a table rumour about a quest players can't see
     "trashed-article": PLAYERS,  # a table thread whose article went to the trash
 }
+#: Who starts each thread in ``_seed`` (nobody is told of their own).
+STARTERS = {
+    "table": "marcus",
+    "party": "priya",
+    "mine": "priya",
+    "chosen-player": "tomas",
+    "chosen-character": "dana",
+    "gm": "joss",
+    "deleted": "priya",
+    "secret-quest": "dana",
+    "trashed-article": "ade",
+}
 #: Posts with an audience of their own, inside the "table" thread.
 NOTE_SEES = {
     "note-priya": {"priya"},  # chosen: Priya
@@ -296,13 +308,31 @@ async def test_nothing_leaks_to_anyone(api, db):
             # Only the GMs' thread is about the upcoming session.
             assert counts["about"]["threads"] == (1 if who in GMS else 0), who
 
-            # ── Search and the bell, which must not carry discussions ────
+            # ── Search, the bell and Needs you ───────────────────────────
             read(
                 await api(
                     who, "GET", f"/api/campaigns/{cid}/search-all", params={"q": "ZQX"}
                 )
             )
-            read(await api(who, "GET", "/api/me/notifications"))
+            # The bell carries discussions now (PR 2): each row is rendered
+            # at the reader's privilege, so its text is crawled like the rest.
+            bell = read(
+                await api(who, "GET", "/api/me/notifications", params={"limit": 50})
+            )
+            told = {
+                i["href"].rsplit("/", 1)[-1]
+                for i in bell["items"]
+                if i["kind"] == "thread_started" and not i["unavailable"]
+            }
+            # Told of every thread they can see and didn't start, and no other.
+            started = {
+                ids[k]
+                for k in SEES
+                if _can(who, SEES[k]) and k != "deleted" and STARTERS[k] != who
+            }
+            assert told == started, who
+            read(await api(who, "GET", "/api/me/attention"))
+            read(await api(who, "GET", "/api/me/notifications/unread"))
 
         # ── Every thread, directly ───────────────────────────────────────
         for key, tid in ids.items():
