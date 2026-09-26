@@ -41,6 +41,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     60 seconds behind a 2-second timeout so the index never waits on a dead
     bot.
 - **[docs] Owner decisions D131–D178 recorded.**
+- **[docs] Owner decisions D218–D220 recorded**: lane 5 PR 4b's departures accepted, private canon (W13), and the built-in sheets a pack may update (S4 (c)).
 - **[docs] Owner decisions D179–D217 recorded**, plus catalogue reclassifications from lanes 6, 8
   and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and
   WK-149's world column deferred to #126, two new IS rows for "Suggest the next beat" and "Make
