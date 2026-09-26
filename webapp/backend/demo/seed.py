@@ -55,9 +55,13 @@ async def run_seed(
     with tripwires.armed() as wires:
         member = await db.scalar(select(User).where(User.id == member_user_id))
         if member is None:
-            raise engine.SeedError(f"No user {member_user_id}: sign in once with that account first.")
+            raise engine.SeedError(
+                f"No user {member_user_id}: sign in once with that account first."
+            )
         if member.oidc_issuer == DEMO_ISSUER or member.is_system:
-            raise engine.SeedError("--member-user-id must be a real account, not a demo or system one.")
+            raise engine.SeedError(
+                "--member-user-id must be a real account, not a demo or system one."
+            )
         if await engine.demo_exists(db):
             if not reset:
                 return None
@@ -70,19 +74,33 @@ async def run_seed(
 
 
 def _print_report(report, dry_run: bool) -> None:
-    print("Demo seed:", "built and rolled back (--dry-run)" if dry_run else "built and committed")
-    print(f"  wiki articles written: {report.articles_written}; still to write: {len(report.missing_articles)}")
-    print(f"  session scripts written: {report.scripts_written}; still to write: {len(report.missing_scripts)}")
+    print(
+        "Demo seed:",
+        "built and rolled back (--dry-run)" if dry_run else "built and committed",
+    )
+    print(
+        f"  wiki articles written: {report.articles_written}; still to write: {len(report.missing_articles)}"
+    )
+    print(
+        f"  session scripts written: {report.scripts_written}; still to write: {len(report.missing_scripts)}"
+    )
     if report.missing_scripts:
-        print("  sessions without a script:", ", ".join(str(n) for n in report.missing_scripts))
-    print(f"  tripwires armed: {len(report.tripwires_armed)}; attempts: {len(report.tripwire_attempts)}")
+        print(
+            "  sessions without a script:",
+            ", ".join(str(n) for n in report.missing_scripts),
+        )
+    print(
+        f"  tripwires armed: {len(report.tripwires_armed)}; attempts: {len(report.tripwire_attempts)}"
+    )
     print("  rows by table:")
     for table, count in report.counts.items():
         print(f"    {table:34} {count}")
 
 
 async def _main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="python -m demo.seed", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        prog="python -m demo.seed", description=__doc__.split("\n\n")[0]
+    )
     parser.add_argument("--member-user-id", required=True, type=uuid.UUID)
     parser.add_argument("--reset", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -99,10 +117,14 @@ async def _main(argv: list[str]) -> int:
             transaction = await conn.begin()
             db = AsyncSession(bind=conn, expire_on_commit=False, autoflush=False)
             try:
-                report = await run_seed(db, member_user_id=args.member_user_id, reset=args.reset)
+                report = await run_seed(
+                    db, member_user_id=args.member_user_id, reset=args.reset
+                )
                 if report is None:
                     await transaction.rollback()
-                    print("The demo campaign already exists. Nothing written; use --reset to rebuild it.")
+                    print(
+                        "The demo campaign already exists. Nothing written; use --reset to rebuild it."
+                    )
                     return 0
                 if args.dry_run:
                     await transaction.rollback()

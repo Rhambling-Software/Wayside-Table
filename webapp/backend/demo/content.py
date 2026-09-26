@@ -33,7 +33,15 @@ VISIBILITIES = {"public": "public", "gm": "gm", "private": "player_private"}
 #: The beat kinds the pipeline itself uses (``beat_service.BEAT_TYPES``) plus
 #: ``table_admin``. Checked against the service at import time below, so a new
 #: kind there cannot silently be refused here.
-BEAT_KINDS = ("combat", "decision", "reveal", "travel", "social", "other", "table_admin")
+BEAT_KINDS = (
+    "combat",
+    "decision",
+    "reveal",
+    "travel",
+    "social",
+    "other",
+    "table_admin",
+)
 
 #: The pf2e stat schema kinds an article may carry stats for, and the file.
 _PF2E_SCHEMA = (
@@ -57,7 +65,9 @@ def _fail(path: Path, line: int | None, message: str) -> ContentError:
 # ── Shared pieces ─────────────────────────────────────────────────────────────
 
 
-def _split_front_matter(path: Path, text: str) -> tuple[dict[str, tuple[str, int]], list[tuple[int, str]]]:
+def _split_front_matter(
+    path: Path, text: str
+) -> tuple[dict[str, tuple[str, int]], list[tuple[int, str]]]:
     """``(front matter, body lines)``. Front matter values keep their line numbers."""
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
@@ -73,7 +83,9 @@ def _split_front_matter(path: Path, text: str) -> tuple[dict[str, tuple[str, int
             continue
         key, sep, value = raw.partition(":")
         if not sep:
-            raise _fail(path, index + 1, f"front matter line is not 'key: value': {raw!r}")
+            raise _fail(
+                path, index + 1, f"front matter line is not 'key: value': {raw!r}"
+            )
         key = key.strip()
         if key in front:
             raise _fail(path, index + 1, f"front matter repeats {key!r}")
@@ -84,13 +96,17 @@ def _split_front_matter(path: Path, text: str) -> tuple[dict[str, tuple[str, int
     return front, body
 
 
-def _require(path: Path, front: dict[str, tuple[str, int]], key: str) -> tuple[str, int]:
+def _require(
+    path: Path, front: dict[str, tuple[str, int]], key: str
+) -> tuple[str, int]:
     if key not in front or not front[key][0]:
         raise _fail(path, 1, f"front matter is missing {key!r}")
     return front[key]
 
 
-def _reject_unknown(path: Path, front: dict[str, tuple[str, int]], allowed: set[str]) -> None:
+def _reject_unknown(
+    path: Path, front: dict[str, tuple[str, int]], allowed: set[str]
+) -> None:
     for key, (_, line) in front.items():
         if key not in allowed:
             raise _fail(
@@ -100,7 +116,9 @@ def _reject_unknown(path: Path, front: dict[str, tuple[str, int]], allowed: set[
             )
 
 
-def _sections(body: list[tuple[int, str]], special: set[str]) -> tuple[list[tuple[int, str]], dict[str, tuple[int, list[tuple[int, str]]]]]:
+def _sections(
+    body: list[tuple[int, str]], special: set[str]
+) -> tuple[list[tuple[int, str]], dict[str, tuple[int, list[tuple[int, str]]]]]:
     """Split *body* at ``## Heading`` lines whose heading is in *special*.
 
     Everything else — including ``##`` headings that are not special — stays in
@@ -153,7 +171,9 @@ class _Titles:
             )
         return article
 
-    def check_links(self, path: Path, lines: list[tuple[int, str]]) -> list[world.Article]:
+    def check_links(
+        self, path: Path, lines: list[tuple[int, str]]
+    ) -> list[world.Article]:
         found = []
         for number, raw in lines:
             for match in LINK_RE.finditer(raw):
@@ -211,7 +231,14 @@ class WikiArticle:
 
 
 _WIKI_FRONT = {"title", "kind", "summary", "pronouns", "aliases", "sessions"}
-_WIKI_SECTIONS = {"Sidebar", "Timeline", "Relationships", "Stats", "GM notes", "Player notes"}
+_WIKI_SECTIONS = {
+    "Sidebar",
+    "Timeline",
+    "Relationships",
+    "Stats",
+    "GM notes",
+    "Player notes",
+}
 
 
 def _played_numbers() -> set[int]:
@@ -235,11 +262,15 @@ def _session_ref(path: Path, line: int, raw: str) -> int | None:
 def _visibility(path: Path, line: int, raw: str) -> str:
     value = VISIBILITIES.get(raw.strip())
     if value is None:
-        raise _fail(path, line, f"visibility {raw.strip()!r} must be public, gm or private")
+        raise _fail(
+            path, line, f"visibility {raw.strip()!r} must be public, gm or private"
+        )
     return value
 
 
-def _bullets(path: Path, lines: list[tuple[int, str]], what: str) -> list[tuple[int, str]]:
+def _bullets(
+    path: Path, lines: list[tuple[int, str]], what: str
+) -> list[tuple[int, str]]:
     out = []
     for number, raw in lines:
         if not raw.strip():
@@ -256,7 +287,11 @@ def _load_schema() -> dict:
 
 def _parse_stats(path: Path, kind: str, lines: list[tuple[int, str]]) -> dict:
     if kind not in _STAT_KINDS:
-        raise _fail(path, lines[0][0] if lines else None, f"only npc and creature articles may have ## Stats (this is {kind})")
+        raise _fail(
+            path,
+            lines[0][0] if lines else None,
+            f"only npc and creature articles may have ## Stats (this is {kind})",
+        )
     schema = _load_schema()[_STAT_KINDS[kind]]
     fields = {f["key"]: f for g in schema["groups"] for f in g["fields"]}
     values: dict = {}
@@ -264,19 +299,33 @@ def _parse_stats(path: Path, kind: str, lines: list[tuple[int, str]]) -> dict:
         key, sep, raw = item.partition(":")
         key = key.strip()
         if not sep or key not in fields:
-            raise _fail(path, number, f"stat {key!r} is not in the pf2e {kind} schema ({', '.join(fields)})")
+            raise _fail(
+                path,
+                number,
+                f"stat {key!r} is not in the pf2e {kind} schema ({', '.join(fields)})",
+            )
         spec = fields[key]
         raw = raw.strip()
         if spec["type"] == "int":
             try:
                 value = int(raw)
             except ValueError:
-                raise _fail(path, number, f"stat {key} must be a whole number") from None
+                raise _fail(
+                    path, number, f"stat {key} must be a whole number"
+                ) from None
             if not spec.get("min", value) <= value <= spec.get("max", value):
-                raise _fail(path, number, f"stat {key} must be between {spec['min']} and {spec['max']}")
+                raise _fail(
+                    path,
+                    number,
+                    f"stat {key} must be between {spec['min']} and {spec['max']}",
+                )
         elif spec["type"] == "enum":
             if raw not in spec["choices"]:
-                raise _fail(path, number, f"stat {key} must be one of {', '.join(spec['choices'])}")
+                raise _fail(
+                    path,
+                    number,
+                    f"stat {key} must be one of {', '.join(spec['choices'])}",
+                )
             value = raw
         else:
             value = raw
@@ -288,32 +337,46 @@ def load_wiki_article(path: Path) -> WikiArticle:
     slug = path.stem
     article = world.WIKI_BY_SLUG.get(slug)
     if article is None:
-        raise _fail(path, None, f"{slug!r} is not a slug in the article list (BIBLE.md, 'The wiki')")
+        raise _fail(
+            path,
+            None,
+            f"{slug!r} is not a slug in the article list (BIBLE.md, 'The wiki')",
+        )
     text = path.read_text(encoding="utf-8")
     front, body = _split_front_matter(path, text)
     _reject_unknown(path, front, _WIKI_FRONT)
     title, title_line = _require(path, front, "title")
     if title != article.title:
-        raise _fail(path, title_line, f"title must be {article.title!r}, as in the article list")
+        raise _fail(
+            path, title_line, f"title must be {article.title!r}, as in the article list"
+        )
     kind, kind_line = _require(path, front, "kind")
     if kind != article.kind:
-        raise _fail(path, kind_line, f"kind must be {article.kind!r}, as in the article list")
+        raise _fail(
+            path, kind_line, f"kind must be {article.kind!r}, as in the article list"
+        )
     summary, summary_line = _require(path, front, "summary")
     if len(summary) > 300:
         raise _fail(path, summary_line, "summary is longer than 300 characters")
 
-    out = WikiArticle(slug=slug, title=title, kind=kind, summary=summary, body="", path=path)
+    out = WikiArticle(
+        slug=slug, title=title, kind=kind, summary=summary, body="", path=path
+    )
     if "pronouns" in front:
         out.pronouns = front["pronouns"][0] or None
         if out.pronouns and len(out.pronouns) > 40:
-            raise _fail(path, front["pronouns"][1], "pronouns are longer than 40 characters")
+            raise _fail(
+                path, front["pronouns"][1], "pronouns are longer than 40 characters"
+            )
     if "aliases" in front:
         out.aliases = [a.strip() for a in front["aliases"][0].split(",") if a.strip()]
     if "sessions" in front:
         value, line = front["sessions"]
         for part in (p.strip() for p in value.split(",") if p.strip()):
             if not part.isdigit() or int(part) not in _played_numbers():
-                raise _fail(path, line, f"sessions: {part!r} is not a played session number")
+                raise _fail(
+                    path, line, f"sessions: {part!r} is not a played session number"
+                )
             out.sessions.append(int(part))
 
     main, sections = _sections(body, _WIKI_SECTIONS)
@@ -336,18 +399,36 @@ def load_wiki_article(path: Path) -> WikiArticle:
             for number, item in _bullets(path, lines, "## Sidebar"):
                 parts = [p.strip() for p in item.split("|")]
                 if len(parts) != 3 or not parts[1] or not parts[2]:
-                    raise _fail(path, number, "a sidebar line is '- <public|gm|private> | Label | Value'")
+                    raise _fail(
+                        path,
+                        number,
+                        "a sidebar line is '- <public|gm|private> | Label | Value'",
+                    )
                 if len(parts[1]) > 80 or len(parts[2]) > 300:
-                    raise _fail(path, number, "sidebar label is at most 80 characters, value 300")
+                    raise _fail(
+                        path,
+                        number,
+                        "sidebar label is at most 80 characters, value 300",
+                    )
                 links += _TITLES.check_links(path, [(number, parts[2])])
-                out.sidebar.append(SidebarField(_visibility(path, number, parts[0]), parts[1], parts[2]))
+                out.sidebar.append(
+                    SidebarField(
+                        _visibility(path, number, parts[0]), parts[1], parts[2]
+                    )
+                )
         elif name == "Timeline":
             for number, item in _bullets(path, lines, "## Timeline"):
                 parts = [p.strip() for p in item.split("|")]
                 if len(parts) not in (3, 4) or not parts[2]:
-                    raise _fail(path, number, "a timeline line is '- <sN or -> | <public|gm|private> | Title | details (optional)'")
+                    raise _fail(
+                        path,
+                        number,
+                        "a timeline line is '- <sN or -> | <public|gm|private> | Title | details (optional)'",
+                    )
                 if len(parts[2]) > 120:
-                    raise _fail(path, number, "timeline title is at most 120 characters")
+                    raise _fail(
+                        path, number, "timeline title is at most 120 characters"
+                    )
                 details = parts[3] if len(parts) == 4 and parts[3] else None
                 out.timeline.append(
                     TimelineEvent(
@@ -361,10 +442,18 @@ def load_wiki_article(path: Path) -> WikiArticle:
             for number, item in _bullets(path, lines, "## Relationships"):
                 parts = [p.strip() for p in item.split("|")]
                 if len(parts) not in (2, 3) or not parts[0]:
-                    raise _fail(path, number, "a relationship line is '- label | [[Target]] | inverse label (optional)'")
+                    raise _fail(
+                        path,
+                        number,
+                        "a relationship line is '- label | [[Target]] | inverse label (optional)'",
+                    )
                 match = LINK_RE.fullmatch(parts[1])
                 if not match:
-                    raise _fail(path, number, "the relationship target must be one [[wiki link]]")
+                    raise _fail(
+                        path,
+                        number,
+                        "the relationship target must be one [[wiki link]]",
+                    )
                 target = _TITLES.resolve(path, number, match.group(1))
                 if target.slug == slug:
                     raise _fail(path, number, "an article cannot be related to itself")
@@ -378,7 +467,11 @@ def load_wiki_article(path: Path) -> WikiArticle:
             links += _TITLES.check_links(path, lines)
         elif name == "Player notes":
             if kind != "player_character":
-                raise _fail(path, heading_line, "only player_character articles have '## Player notes'")
+                raise _fail(
+                    path,
+                    heading_line,
+                    "only player_character articles have '## Player notes'",
+                )
             out.player_notes = _text(lines) or None
     out.links = sorted({a.slug for a in links if a.slug != slug})
     return out
@@ -423,7 +516,13 @@ class SessionScript:
 
 
 _SCRIPT_FRONT = {"number", "title"}
-_SCRIPT_SECTIONS = {"Recap", "Table note", "GM note", "Private notes", "Stars and wishes"}
+_SCRIPT_SECTIONS = {
+    "Recap",
+    "Table note",
+    "GM note",
+    "Private notes",
+    "Stars and wishes",
+}
 
 
 def _speakers(number: int) -> dict[str, str | None]:
@@ -441,11 +540,15 @@ def _speakers(number: int) -> dict[str, str | None]:
 def load_session_script(path: Path) -> SessionScript:
     match = re.fullmatch(r"session-(\d{2})", path.stem)
     if not match:
-        raise _fail(path, None, "a session script is named session-NN.md (e.g. session-07.md)")
+        raise _fail(
+            path, None, "a session script is named session-NN.md (e.g. session-07.md)"
+        )
     number = int(match.group(1))
     played = world.PLAYED_BY_NUMBER.get(number)
     if played is None:
-        raise _fail(path, None, f"session {number} is not a played session in the bible")
+        raise _fail(
+            path, None, f"session {number} is not a played session in the bible"
+        )
     text = path.read_text(encoding="utf-8")
     front, body = _split_front_matter(path, text)
     _reject_unknown(path, front, _SCRIPT_FRONT)
@@ -470,18 +573,28 @@ def load_session_script(path: Path) -> SessionScript:
         if stripped.startswith("# "):
             heading = stripped[2:].strip()
             if not heading.startswith("Scene:") or not heading[6:].strip():
-                raise _fail(path, number_in_file, "a scene heading is '# Scene: <where>'")
+                raise _fail(
+                    path, number_in_file, "a scene heading is '# Scene: <where>'"
+                )
             scene = heading[6:].strip()
             scenes.append(scene)
             continue
         if raw.startswith("  + ") or raw.startswith("\t+ "):
             if not lines:
-                raise _fail(path, number_in_file, "an annotation must follow a spoken line")
-            _annotate(path, number_in_file, stripped[2:].strip(), lines[-1], present_names)
+                raise _fail(
+                    path, number_in_file, "an annotation must follow a spoken line"
+                )
+            _annotate(
+                path, number_in_file, stripped[2:].strip(), lines[-1], present_names
+            )
             continue
         speaker, sep, said = stripped.partition(":")
         if not sep or not said.strip():
-            raise _fail(path, number_in_file, f"expected 'Speaker: what they say', got {stripped!r}")
+            raise _fail(
+                path,
+                number_in_file,
+                f"expected 'Speaker: what they say', got {stripped!r}",
+            )
         speaker = speaker.strip()
         if speaker not in speakers:
             raise _fail(
@@ -491,7 +604,11 @@ def load_session_script(path: Path) -> SessionScript:
                 + ", ".join(sorted(k for k in speakers if " " not in k or k == "GM")),
             )
         if not scene:
-            raise _fail(path, number_in_file, "the first spoken line must come after a '# Scene: ...' heading")
+            raise _fail(
+                path,
+                number_in_file,
+                "the first spoken line must come after a '# Scene: ...' heading",
+            )
         lines.append(ScriptLine(number_in_file, speakers[speaker], said.strip(), scene))
 
     if not MIN_SCRIPT_LINES <= len(lines) <= MAX_SCRIPT_LINES:
@@ -503,9 +620,15 @@ def load_session_script(path: Path) -> SessionScript:
     events = [e for line_ in lines for e in line_.events]
     kinds = {e.kind for e in events}
     if "table_admin" not in kinds:
-        raise _fail(path, None, "needs at least one '+ event table_admin | ...' (the table running the game)")
+        raise _fail(
+            path,
+            None,
+            "needs at least one '+ event table_admin | ...' (the table running the game)",
+        )
     if not any(e.failed for e in events):
-        raise _fail(path, None, "needs one '+ event! ...' — an event that failed verification")
+        raise _fail(
+            path, None, "needs one '+ event! ...' — an event that failed verification"
+        )
     if len(kinds - {"table_admin"}) < 3:
         raise _fail(path, None, "needs events of at least three story kinds")
     if sum(1 for line_ in lines if line_.quote) < 2:
@@ -513,14 +636,18 @@ def load_session_script(path: Path) -> SessionScript:
     if not any(line_.moment for line_ in lines):
         raise _fail(path, None, "needs at least one '+ moment | ...'")
 
-    script = SessionScript(number=number, title=title, path=path, lines=lines, scenes=scenes, recap="")
+    script = SessionScript(
+        number=number, title=title, path=path, lines=lines, scenes=scenes, recap=""
+    )
     if "Recap" not in sections:
         raise _fail(path, None, "needs a '## Recap' section")
     for key, (heading_line, section) in sections.items():
         if key == "Recap":
             script.recap = _text(section)
             if len(_paragraphs(script.recap)) < 2:
-                raise _fail(path, heading_line, "the recap needs at least two paragraphs")
+                raise _fail(
+                    path, heading_line, "the recap needs at least two paragraphs"
+                )
             _TITLES.check_links(path, section)
         elif key == "Table note":
             script.table_note = _text(section) or None
@@ -531,16 +658,32 @@ def load_session_script(path: Path) -> SessionScript:
                 who, sep, note = item.partition(":")
                 key_ = speakers.get(who.strip())
                 if not sep or key_ is None or not note.strip():
-                    raise _fail(path, number_in_file, "a private note is '- <character present this session>: note'")
+                    raise _fail(
+                        path,
+                        number_in_file,
+                        "a private note is '- <character present this session>: note'",
+                    )
                 script.private_notes[key_] = note.strip()
         elif key == "Stars and wishes":
             for number_in_file, item in _bullets(path, section, "## Stars and wishes"):
                 parts = [p.strip() for p in item.split("|")]
-                if len(parts) != 4 or parts[3] not in ("signed", "unsigned", "dismissed"):
-                    raise _fail(path, number_in_file, "a star line is '- <character> | star | wish | signed, unsigned or dismissed'")
+                if len(parts) != 4 or parts[3] not in (
+                    "signed",
+                    "unsigned",
+                    "dismissed",
+                ):
+                    raise _fail(
+                        path,
+                        number_in_file,
+                        "a star line is '- <character> | star | wish | signed, unsigned or dismissed'",
+                    )
                 key_ = speakers.get(parts[0])
                 if key_ is None:
-                    raise _fail(path, number_in_file, f"{parts[0]!r} is not a character present this session")
+                    raise _fail(
+                        path,
+                        number_in_file,
+                        f"{parts[0]!r} is not a character present this session",
+                    )
                 if number == world.LAST_PLAYED and key_ == "hollis":
                     raise _fail(
                         path,
@@ -551,14 +694,20 @@ def load_session_script(path: Path) -> SessionScript:
                 star = parts[1] or None
                 wish = parts[2] or None
                 if parts[3] != "dismissed" and not (star or wish):
-                    raise _fail(path, number_in_file, "an answer needs a star or a wish")
+                    raise _fail(
+                        path, number_in_file, "an answer needs a star or a wish"
+                    )
                 if (star and len(star) > 500) or (wish and len(wish) > 500):
-                    raise _fail(path, number_in_file, "a star or wish is at most 500 characters")
+                    raise _fail(
+                        path, number_in_file, "a star or wish is at most 500 characters"
+                    )
                 script.stars.append((key_, star, wish, parts[3]))
     return script
 
 
-def _annotate(path: Path, number: int, text: str, line: ScriptLine, present: set[str]) -> None:
+def _annotate(
+    path: Path, number: int, text: str, line: ScriptLine, present: set[str]
+) -> None:
     if text == "quote":
         line.quote = True
         return
@@ -570,18 +719,32 @@ def _annotate(path: Path, number: int, text: str, line: ScriptLine, present: set
         return
     match = re.match(r"^event(!?)\s+(\S+)\s*\|(.*)$", text)
     if not match:
-        raise _fail(path, number, f"unknown annotation {text!r}: use '+ quote', '+ moment | ...' or '+ event <kind> | actors | summary'")
+        raise _fail(
+            path,
+            number,
+            f"unknown annotation {text!r}: use '+ quote', '+ moment | ...' or '+ event <kind> | actors | summary'",
+        )
     failed, kind, rest = match.group(1) == "!", match.group(2), match.group(3)
     if kind not in BEAT_KINDS:
-        raise _fail(path, number, f"event kind {kind!r} must be one of {', '.join(BEAT_KINDS)}")
+        raise _fail(
+            path, number, f"event kind {kind!r} must be one of {', '.join(BEAT_KINDS)}"
+        )
     parts = [p.strip() for p in rest.split("|")]
     if len(parts) != 2 or not parts[1]:
-        raise _fail(path, number, "an event is '+ event <kind> | actor, actor | one past-tense sentence'")
+        raise _fail(
+            path,
+            number,
+            "an event is '+ event <kind> | actor, actor | one past-tense sentence'",
+        )
     actors = [a.strip() for a in parts[0].split(",") if a.strip()]
     allowed = present | {"GM", "the party"}
     for actor in actors:
         if actor not in allowed:
-            raise _fail(path, number, f"event actor {actor!r} is not a character present this session, 'GM' or 'the party'")
+            raise _fail(
+                path,
+                number,
+                f"event actor {actor!r} is not a character present this session, 'GM' or 'the party'",
+            )
     line.events.append(ScriptEvent(kind, actors, parts[1], failed))
 
 

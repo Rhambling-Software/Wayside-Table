@@ -49,69 +49,167 @@ def _duration(text: str) -> float:
 _EXCHANGES: tuple[tuple[tuple[str, str], ...], ...] = (
     # Rules questions
     (("A", "Is that a {save} save or a check?"), ("GM", "{save} save. DC {dc}.")),
-    (("A", "Does flanking work if Pike is on the other side?"), ("GM", "Pike counts. You're flanking.")),
-    (("A", "Can I Step and then Strike, or is that my whole turn?"), ("GM", "That's two actions. You've got one left.")),
-    (("A", "How long does {cond} last again?"), ("GM", "Until the end of your next turn.")),
-    (("A", "Wait, does {cond} stack with frightened?"), ("GM", "No. Take the worse one.")),
-    (("A", "Am I still off-guard from last round?"), ("GM", "No, that ended when your turn started.")),
-    (("A", "What's the DC to Recall Knowledge on this?"), ("GM", "Call it {dc}. Roll {skill}.")),
-    (("A", "Is there cover behind the crates?"), ("GM", "Lesser cover. Plus one to AC.")),
+    (
+        ("A", "Does flanking work if Pike is on the other side?"),
+        ("GM", "Pike counts. You're flanking."),
+    ),
+    (
+        ("A", "Can I Step and then Strike, or is that my whole turn?"),
+        ("GM", "That's two actions. You've got one left."),
+    ),
+    (
+        ("A", "How long does {cond} last again?"),
+        ("GM", "Until the end of your next turn."),
+    ),
+    (
+        ("A", "Wait, does {cond} stack with frightened?"),
+        ("GM", "No. Take the worse one."),
+    ),
+    (
+        ("A", "Am I still off-guard from last round?"),
+        ("GM", "No, that ended when your turn started."),
+    ),
+    (
+        ("A", "What's the DC to Recall Knowledge on this?"),
+        ("GM", "Call it {dc}. Roll {skill}."),
+    ),
+    (
+        ("A", "Is there cover behind the crates?"),
+        ("GM", "Lesser cover. Plus one to AC."),
+    ),
     (("A", "Can I Aid {b}?"), ("GM", "Sure. You need a fifteen on the Aid check.")),
     (("A", "Do I get my reaction back at the top of my turn?"), ("GM", "You do.")),
-    (("A", "How many hero points do I have?"), ("GM", "Two."), ("A", "I'm spending one. Rerolling.")),
-    (("A", "Does the antidote give a bonus or a reroll?"), ("GM", "Plus two item bonus, for six hours.")),
-    (("A", "Can I use Thievery for that, or does it have to be Athletics?"), ("GM", "Thievery works. DC {dc}.")),
-    (("A", "What's the attack penalty with an agile weapon?"), ("GM", "Minus four, then minus eight.")),
-    (("A", "Is it dim light down here or proper dark?"), ("GM", "Dim, from the lamps. For now.")),
-    (("A", "If I Take Cover, does that stack with the shield?"), ("B", "It doesn't, I tried that last week."), ("GM", "{b} is right.")),
-    (("A", "Can I Seek for traps while we walk?"), ("GM", "At half speed, yes. Roll Perception."), ("A", "{d}.")),
-    (("A", "Does Pike get his own turn or does he go on mine?"), ("GM", "He acts on Keir's turn, one action a round.")),
+    (
+        ("A", "How many hero points do I have?"),
+        ("GM", "Two."),
+        ("A", "I'm spending one. Rerolling."),
+    ),
+    (
+        ("A", "Does the antidote give a bonus or a reroll?"),
+        ("GM", "Plus two item bonus, for six hours."),
+    ),
+    (
+        ("A", "Can I use Thievery for that, or does it have to be Athletics?"),
+        ("GM", "Thievery works. DC {dc}."),
+    ),
+    (
+        ("A", "What's the attack penalty with an agile weapon?"),
+        ("GM", "Minus four, then minus eight."),
+    ),
+    (
+        ("A", "Is it dim light down here or proper dark?"),
+        ("GM", "Dim, from the lamps. For now."),
+    ),
+    (
+        ("A", "If I Take Cover, does that stack with the shield?"),
+        ("B", "It doesn't, I tried that last week."),
+        ("GM", "{b} is right."),
+    ),
+    (
+        ("A", "Can I Seek for traps while we walk?"),
+        ("GM", "At half speed, yes. Roll Perception."),
+        ("A", "{d}."),
+    ),
+    (
+        ("A", "Does Pike get his own turn or does he go on mine?"),
+        ("GM", "He acts on Keir's turn, one action a round."),
+    ),
     # Dice
     (("A", "{d} to hit."), ("GM", "That hits.")),
     (("A", "Natural twenty!"), ("B", "Finally."), ("GM", "Double it.")),
     (("A", "Natural one. Of course."), ("B", "The dice remember everything.")),
     (("A", "Rolling {skill}. {d}."), ("GM", "That's enough. Just.")),
     (("A", "Can someone roll for me? My dice app froze."), ("B", "Got it. Fourteen.")),
-    (("A", "Is it plus seven or plus nine? I can never remember."), ("B", "Plus nine with the item bonus.")),
+    (
+        ("A", "Is it plus seven or plus nine? I can never remember."),
+        ("B", "Plus nine with the item bonus."),
+    ),
     (("A", "{d} damage, piercing."), ("GM", "It's still standing. Barely.")),
     (("A", "That's a crit!"), ("GM", "Okay. Roll it, all of it.")),
-    (("A", "Who has the good dice tonight?"), ("B", "Not me."), ("C", "Not me either.")),
-    (("A", "I'm rolling the purple one. The purple one likes me."), ("B", "The purple one betrayed you last week.")),
+    (
+        ("A", "Who has the good dice tonight?"),
+        ("B", "Not me."),
+        ("C", "Not me either."),
+    ),
+    (
+        ("A", "I'm rolling the purple one. The purple one likes me."),
+        ("B", "The purple one betrayed you last week."),
+    ),
     (("A", "Seventeen. Is that a success?"), ("GM", "It is.")),
     # Bookkeeping
     (("GM", "Mark off a ration, everyone."), ("A", "Done.")),
     (("A", "I'm writing that down."), ("B", "Write down the name, too.")),
     (("GM", "Give me a second, I need to find the map."),),
     (("A", "Who's got the rope?"), ("B", "{c} has the rope.")),
-    (("A", "How much is in the party fund?"), ("GM", "It's on the loot page. Check before you spend it.")),
+    (
+        ("A", "How much is in the party fund?"),
+        ("GM", "It's on the loot page. Check before you spend it."),
+    ),
     (("A", "Can someone put that in the notes?"), ("B", "On it.")),
     (("GM", "Hold on, I'm checking my notes."),),
-    (("A", "Sorry, what was the surveyor's name again?"), ("GM", "Odile. Odile Marsh.")),
+    (
+        ("A", "Sorry, what was the surveyor's name again?"),
+        ("GM", "Odile. Odile Marsh."),
+    ),
     (("A", "Is Pike still with us?"), ("GM", "Pike is always with you.")),
     (("A", "How much XP are we at?"), ("GM", "I'll put it in after.")),
-    (("A", "Who's carrying the ledger right now?"), ("B", "I think {c} is."), ("C", "I am. It's damp.")),
-    (("A", "Did we ever pay Tamsin back?"), ("B", "We carried a crate. That was the deal.")),
+    (
+        ("A", "Who's carrying the ledger right now?"),
+        ("B", "I think {c} is."),
+        ("C", "I am. It's damp."),
+    ),
+    (
+        ("A", "Did we ever pay Tamsin back?"),
+        ("B", "We carried a crate. That was the deal."),
+    ),
     # Cross-talk and the room
     (("A", "Wait, who has the lantern?"), ("~B", "Don't look at me.")),
     (("A", "Can someone pass the crisps?"), ("B", "Here.")),
     (("A", "Sorry, my cat is walking on the keyboard."), ("GM", "Say hi to the cat.")),
     (("A", "Sorry, I was muted."), ("GM", "We got most of it.")),
     (("A", "Your mic's echoing a bit."), ("B", "Better?"), ("A", "Better.")),
-    (("A", "I'm not saying it's a trap. I'm saying it's shaped like one."), ("~B", "Everything's shaped like a trap to you.")),
-    (("A", "Can we go back to talking to the dog?"), ("GM", "The dog has nothing further to add.")),
+    (
+        ("A", "I'm not saying it's a trap. I'm saying it's shaped like one."),
+        ("~B", "Everything's shaped like a trap to you."),
+    ),
+    (
+        ("A", "Can we go back to talking to the dog?"),
+        ("GM", "The dog has nothing further to add."),
+    ),
     (("A", "Hang on, doorbell."), ("GM", "Go, we'll wait."), ("A", "Back. Sorry.")),
-    (("A", "This is the best plan we've had, and it's a bad plan."), ("~B", "Agreed on both counts.")),
+    (
+        ("A", "This is the best plan we've had, and it's a bad plan."),
+        ("~B", "Agreed on both counts."),
+    ),
     (("A", "I have a terrible idea."), ("~B", "No."), ("~C", "Let him say it.")),
-    (("A", "Is it just me or is it really quiet down there?"), ("GM", "It is really quiet down there.")),
-    (("A", "Okay, but hypothetically, if we just left?"), ("B", "Then the ledger stays down here."), ("A", "Fine.")),
-    (("A", "Somebody remind me why we trust the ferryman."), ("B", "Because she didn't want our money.")),
+    (
+        ("A", "Is it just me or is it really quiet down there?"),
+        ("GM", "It is really quiet down there."),
+    ),
+    (
+        ("A", "Okay, but hypothetically, if we just left?"),
+        ("B", "Then the ledger stays down here."),
+        ("A", "Fine."),
+    ),
+    (
+        ("A", "Somebody remind me why we trust the ferryman."),
+        ("B", "Because she didn't want our money."),
+    ),
     (("A", "How is it already nine?"), ("~B", "Time flies when you're drowning.")),
     # Pacing
     (("GM", "Okay. What do you do?"),),
     (("GM", "Anyone else before we move on?"), ("A", "I'm good.")),
     (("GM", "Right. Let's keep moving."),),
-    (("GM", "Take a second, talk it over."), ("A", "I think we go in."), ("~B", "I think we wait."), ("C", "I think we eat first.")),
-    (("GM", "I'll give you a minute to plan."), ("A", "Thank you."),),
+    (
+        ("GM", "Take a second, talk it over."),
+        ("A", "I think we go in."),
+        ("~B", "I think we wait."),
+        ("C", "I think we eat first."),
+    ),
+    (
+        ("GM", "I'll give you a minute to plan."),
+        ("A", "Thank you."),
+    ),
     (("GM", "{a}, you've been quiet. Anything?"), ("A", "Just listening. For now.")),
 )
 
@@ -164,11 +262,24 @@ _CLOSING = (
 )
 
 
-def _slots(rng: random.Random, cast: dict[str, str | None], names: dict[str | None, str]) -> dict[str, str]:
+def _slots(
+    rng: random.Random, cast: dict[str, str | None], names: dict[str | None, str]
+) -> dict[str, str]:
     return {
         "save": rng.choice(("Reflex", "Fortitude", "Will")),
         "dc": str(rng.choice((15, 17, 18, 19, 20, 22, 24))),
-        "skill": rng.choice(("Athletics", "Stealth", "Perception", "Society", "Thievery", "Survival", "Nature", "Crafting")),
+        "skill": rng.choice(
+            (
+                "Athletics",
+                "Stealth",
+                "Perception",
+                "Society",
+                "Thievery",
+                "Survival",
+                "Nature",
+                "Crafting",
+            )
+        ),
         "cond": rng.choice(("slowed", "clumsy", "sickened", "enfeebled", "stupefied")),
         "d": str(rng.randint(8, 31)),
         "a": names[cast["A"]],
@@ -230,10 +341,14 @@ def expand(
             text = template.format(**slots)
             length = _duration(text)
             if overlap and previous is not None:
-                start = previous.start + (previous.end - previous.start) * rng.uniform(0.45, 0.8)
+                start = previous.start + (previous.end - previous.start) * rng.uniform(
+                    0.45, 0.8
+                )
             else:
                 start = t
-            segment = Segment(round(start, 2), round(start + length, 2), cast[role], text)
+            segment = Segment(
+                round(start, 2), round(start + length, 2), cast[role], text
+            )
             segments.append(segment)
             t = max(t, segment.end) + rng.uniform(0.8, 3.5)
             previous = segment
@@ -262,7 +377,11 @@ def expand(
         for index in block:
             line = script.lines[index]
             length = _duration(line.text)
-            segments.append(Segment(round(t, 2), round(t + length, 2), line.character, line.text, index))
+            segments.append(
+                Segment(
+                    round(t, 2), round(t + length, 2), line.character, line.text, index
+                )
+            )
             t += length + rng.uniform(1.2, 3.2)
         scene = script.lines[block[-1]].scene
         if number == break_after:

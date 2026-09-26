@@ -64,14 +64,20 @@ async def _user_references(db) -> set[uuid.UUID]:
     for table in Base.metadata.sorted_tables:
         for column in table.columns:
             if any(fk.column.table.name == "users" for fk in column.foreign_keys):
-                rows = await db.execute(select(column).where(column.is_not(None)).distinct())
+                rows = await db.execute(
+                    select(column).where(column.is_not(None)).distinct()
+                )
                 found.update(rows.scalars())
-    rows = await db.execute(select(AuditLog.actor_id).where(AuditLog.actor_id.is_not(None)).distinct())
+    rows = await db.execute(
+        select(AuditLog.actor_id).where(AuditLog.actor_id.is_not(None)).distinct()
+    )
     found.update(rows.scalars())
     return found
 
 
-async def test_the_seed_builds_quietly_and_rebuilds_identically(db, game_systems, member):
+async def test_the_seed_builds_quietly_and_rebuilds_identically(
+    db, game_systems, member
+):
     before = _row(member)
 
     report = await run_seed(db, member_user_id=member.id, now=NOW)
@@ -83,7 +89,9 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(db, game_systems
     played = len(world.PLAYED)
     assert played >= 20
     assert counts["campaigns"] == 2
-    assert counts["sessions"] == played + len(world.CANCELLED_PAST) + len(world.UPCOMING) + len(world.TUESDAY_SESSIONS)
+    assert counts["sessions"] == played + len(world.CANCELLED_PAST) + len(
+        world.UPCOMING
+    ) + len(world.TUESDAY_SESSIONS)
     assert counts["users"] == len(world.ALL_PEOPLE)
     assert counts["loot_entries"] >= 25
     assert counts["gold_ledger_entries"] >= played
@@ -96,8 +104,13 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(db, game_systems
     assert counts["campaign_invites"] == 5
     assert counts["session_notes"] >= played * 2
     assert counts["session_note_versions"] > counts["session_notes"] // 2
-    assert counts["lore_entries"] >= len(report.missing_articles) * 0 + report.articles_written
-    assert report.articles_written + len(report.missing_articles) == len(world.WIKI) >= 100
+    assert (
+        counts["lore_entries"]
+        >= len(report.missing_articles) * 0 + report.articles_written
+    )
+    assert (
+        report.articles_written + len(report.missing_articles) == len(world.WIKI) >= 100
+    )
     assert report.scripts_written + len(report.missing_scripts) == played
     if report.scripts_written:
         assert counts["transcript_segments"] >= 150 * report.scripts_written
@@ -107,21 +120,44 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(db, game_systems
     # The owner's account: a player here, the owner of the Tuesday campaign,
     # with things waiting on it.
     roles = dict(
-        (await db.execute(select(CampaignMember.campaign_id, CampaignMember.role).where(CampaignMember.user_id == member.id))).all()
+        (
+            await db.execute(
+                select(CampaignMember.campaign_id, CampaignMember.role).where(
+                    CampaignMember.user_id == member.id
+                )
+            )
+        ).all()
     )
-    assert roles == {engine.MAIN_ID: MemberRole.player, engine.TUESDAY_ID: MemberRole.player}
-    owners = dict((await db.execute(select(Campaign.id, Campaign.owner_id).where(Campaign.id.in_(engine.CAMPAIGN_IDS)))).all())
+    assert roles == {
+        engine.MAIN_ID: MemberRole.player,
+        engine.TUESDAY_ID: MemberRole.player,
+    }
+    owners = dict(
+        (
+            await db.execute(
+                select(Campaign.id, Campaign.owner_id).where(
+                    Campaign.id.in_(engine.CAMPAIGN_IDS)
+                )
+            )
+        ).all()
+    )
     assert owners[engine.MAIN_ID] != member.id
     assert owners[engine.TUESDAY_ID] == member.id
-    assert not await db.scalar(select(func.count()).select_from(Vote).where(Vote.user_id == member.id))
+    assert not await db.scalar(
+        select(func.count()).select_from(Vote).where(Vote.user_id == member.id)
+    )
     last = await db.scalar(
-        select(Session).where(Session.campaign_id == engine.MAIN_ID, Session.number == world.LAST_PLAYED)
+        select(Session).where(
+            Session.campaign_id == engine.MAIN_ID, Session.number == world.LAST_PLAYED
+        )
     )
     assert last.status == SessionStatus.completed and last.content_approved_at is None
     assert NOW - last.end_time <= timedelta(hours=36)  # the star-and-wish window
     for model in (SessionFeedback, TranscriptFeedback):
         assert not await db.scalar(
-            select(func.count()).select_from(model).where(model.session_id == last.id, model.user_id == member.id)
+            select(func.count())
+            .select_from(model)
+            .where(model.session_id == last.id, model.user_id == member.id)
         )
 
     # Nothing points at anybody else.
@@ -133,7 +169,9 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(db, game_systems
 
     # --reset twice, the second a month later: the same ids, every time.
     again = await run_seed(db, member_user_id=member.id, reset=True, now=NOW)
-    later = await run_seed(db, member_user_id=member.id, reset=True, now=NOW + timedelta(days=31))
+    later = await run_seed(
+        db, member_user_id=member.id, reset=True, now=NOW + timedelta(days=31)
+    )
     assert again.ids == report.ids
     assert later.ids == report.ids
     assert later.tripwire_attempts == []
@@ -158,7 +196,9 @@ async def test_the_tripwires_raise_and_are_removed_afterwards():
         with pytest.raises(tripwires.TripwireTripped):
             bot_pubsub.publish_bot_event({"event_type": "session_reminder"})
         with pytest.raises(tripwires.TripwireTripped):
-            celery_app.send_task("app.tasks.notifications.deliver_notification", args=["x"])
+            celery_app.send_task(
+                "app.tasks.notifications.deliver_notification", args=["x"]
+            )
     assert len(wires.attempts) == 4
     assert httpx.AsyncClient.send.__name__ == "send"
 
@@ -181,7 +221,9 @@ def test_a_bad_content_file_is_refused_by_name(tmp_path):
         "---\nnumber: 1\ntitle: Five Strangers, One Ledger\n---\n# Scene: The Brass Kettle\nGarrow: Evening.\n",
         encoding="utf-8",
     )
-    with pytest.raises(content.ContentError, match=r"session-01\.md:6: unknown speaker 'Garrow'"):
+    with pytest.raises(
+        content.ContentError, match=r"session-01\.md:6: unknown speaker 'Garrow'"
+    ):
         content.load(tmp_path)
 
 
@@ -193,9 +235,9 @@ def test_the_committed_content_is_valid():
 def test_the_bible_is_up_to_date_with_the_world():
     from demo import bible
 
-    assert bible.current_block() == bible.generate(), (
-        "BIBLE.md's generated block is stale: run `python -m demo.bible --write`"
-    )
+    assert (
+        bible.current_block() == bible.generate()
+    ), "BIBLE.md's generated block is stale: run `python -m demo.bible --write`"
     for article in world.WIKI:
         assert f"`{article.slug}`" in bible.current_block(), article.slug
 
@@ -206,18 +248,29 @@ async def test_the_sample_packs_read_as_the_readme_says(db, game_systems):
 
     pf2e = game_systems["pf2e"]
     _, meta, records = read_pack(
-        PACKS / "amberwake-bestiary.json", filename="amberwake-bestiary.json", format_hint=None, system_hint="pf2e"
+        PACKS / "amberwake-bestiary.json",
+        filename="amberwake-bestiary.json",
+        format_hint=None,
+        system_hint="pf2e",
     )
     good = await normalise(db, meta, records, system=pf2e, default_visibility="members")
     assert meta.key == "amberwake-bestiary"
     assert len(good.rows) >= 8 and good.warning_count == 0
 
     _, meta, records = read_pack(
-        PACKS / "amberwake-oddities.csv", filename="amberwake-oddities.csv", format_hint=None, system_hint="pf2e"
+        PACKS / "amberwake-oddities.csv",
+        filename="amberwake-oddities.csv",
+        format_hint=None,
+        system_hint="pf2e",
     )
     odd = await normalise(db, meta, records, system=pf2e, default_visibility="members")
     assert len(odd.rows) == 5 and odd.warning_count == 2
 
-    _, _, records = read_pack(PACKS / "broken-pack.json", filename="broken-pack.json", format_hint=None, system_hint="pf2e")
+    _, _, records = read_pack(
+        PACKS / "broken-pack.json",
+        filename="broken-pack.json",
+        format_hint=None,
+        system_hint="pf2e",
+    )
     with pytest.raises(AdapterError, match="has no name"):
         list(records)

@@ -34,10 +34,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.attendance_proposal import AttendanceProposal, AttendanceProposalSource
 from app.models.audit_log import AuditLog
-from app.models.campaign import AttendanceAutofillMode, Campaign, CampaignMember, MemberRole
+from app.models.campaign import (
+    AttendanceAutofillMode,
+    Campaign,
+    CampaignMember,
+    MemberRole,
+)
 from app.models.campaign_arc import ArcStatus, CampaignArc
 from app.models.campaign_character import CampaignCharacter, SessionCharacterOverride
-from app.models.campaign_invite import CampaignInvite, CampaignJoinRequest, InviteRedemption
+from app.models.campaign_invite import (
+    CampaignInvite,
+    CampaignJoinRequest,
+    InviteRedemption,
+)
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.campaign_storyline import CampaignStoryline
 from app.models.content_pack import ContentPack
@@ -146,7 +155,9 @@ class SeedReport:
 
 
 async def demo_exists(db: AsyncSession) -> bool:
-    found = await db.scalar(select(func.count()).select_from(Campaign).where(Campaign.id.in_(CAMPAIGN_IDS)))
+    found = await db.scalar(
+        select(func.count()).select_from(Campaign).where(Campaign.id.in_(CAMPAIGN_IDS))
+    )
     return bool(found)
 
 
@@ -161,7 +172,10 @@ async def delete_demo(db: AsyncSession) -> None:
     elsewhere = await db.scalar(
         select(func.count())
         .select_from(CampaignMember)
-        .where(CampaignMember.user_id.in_(people), CampaignMember.campaign_id.notin_(CAMPAIGN_IDS))
+        .where(
+            CampaignMember.user_id.in_(people),
+            CampaignMember.campaign_id.notin_(CAMPAIGN_IDS),
+        )
     )
     owned = await db.scalar(
         select(func.count())
@@ -177,7 +191,9 @@ async def delete_demo(db: AsyncSession) -> None:
     # Every child table cascades from campaigns (sessions, lore, loot, notes,
     # notifications, packs, invites, …) — the same cascade trash-purge uses.
     await db.execute(delete(Campaign).where(Campaign.id.in_(CAMPAIGN_IDS)))
-    await db.execute(delete(User).where(User.id.in_(people), User.oidc_issuer == DEMO_ISSUER))
+    await db.execute(
+        delete(User).where(User.id.in_(people), User.oidc_issuer == DEMO_ISSUER)
+    )
     await db.flush()
     # The cascade ran in the database; drop the session's now-stale copies so
     # the rebuild can reuse the same ids.
@@ -188,7 +204,9 @@ async def delete_demo(db: AsyncSession) -> None:
 
 
 class Builder:
-    def __init__(self, db: AsyncSession, member: User, now: datetime, content: Content) -> None:
+    def __init__(
+        self, db: AsyncSession, member: User, now: datetime, content: Content
+    ) -> None:
         self.db = db
         self.member = member
         self.member_id = member.id
@@ -223,7 +241,9 @@ class Builder:
         """
         from app.database import Base
 
-        order = {table.name: index for index, table in enumerate(Base.metadata.sorted_tables)}
+        order = {
+            table.name: index for index, table in enumerate(Base.metadata.sorted_tables)
+        }
         groups: dict[str, list] = defaultdict(list)
         for obj in self.pending:
             groups[sa_inspect(obj).mapper.local_table.name].append(obj)
@@ -250,18 +270,26 @@ class Builder:
         local = self.now.astimezone(self.tz)
         day = local.date()
         while True:
-            start = datetime.combine(day, time(world.SESSION_HOUR)).replace(tzinfo=self.tz)
-            if start + timedelta(minutes=world.SESSION_MINUTES) <= self.now - timedelta(minutes=30):
+            start = datetime.combine(day, time(world.SESSION_HOUR)).replace(
+                tzinfo=self.tz
+            )
+            if start + timedelta(minutes=world.SESSION_MINUTES) <= self.now - timedelta(
+                minutes=30
+            ):
                 return day
             day -= timedelta(days=1)
 
     def session_date(self, number: int) -> date:
         return self.last_date - timedelta(days=7 * (world.LAST_PLAYED - number))
 
-    def times(self, day: date, hour: int = world.SESSION_HOUR) -> tuple[datetime, datetime]:
+    def times(
+        self, day: date, hour: int = world.SESSION_HOUR
+    ) -> tuple[datetime, datetime]:
         from app.services.series_service import compute_occurrence_times
 
-        return compute_occurrence_times(day, time(hour), world.CAMPAIGN_TZ, world.SESSION_MINUTES)
+        return compute_occurrence_times(
+            day, time(hour), world.CAMPAIGN_TZ, world.SESSION_MINUTES
+        )
 
     def start_of(self, number: int) -> datetime:
         return self.times(self.session_date(number))[0]
@@ -269,7 +297,9 @@ class Builder:
     # — entry point —
 
     async def build(self) -> SeedReport:
-        self.pf2e = await self.db.scalar(select(GameSystem).where(GameSystem.key == "pf2e"))
+        self.pf2e = await self.db.scalar(
+            select(GameSystem).where(GameSystem.key == "pf2e")
+        )
         await self.people()
         await self.main_campaign()
         await self.tuesday_campaign()
@@ -322,8 +352,19 @@ class Builder:
             # Every external channel explicitly off. The default is off too;
             # these rows say so, so a later change of default cannot make an
             # invented person start receiving (undeliverable) email.
-            for category, channel in (("sessions", "email"), ("recaps", "email"), ("sessions", "discord_dm")):
-                self.add(NotificationSetting(user_id=user_id, category=category, channel=channel, enabled=False))
+            for category, channel in (
+                ("sessions", "email"),
+                ("recaps", "email"),
+                ("sessions", "discord_dm"),
+            ):
+                self.add(
+                    NotificationSetting(
+                        user_id=user_id,
+                        category=category,
+                        channel=channel,
+                        enabled=False,
+                    )
+                )
         await self.flush()
 
     # ── The Amberwake Accord ─────────────────────────────────────────────────
@@ -353,16 +394,35 @@ class Builder:
                 transcript_retention_mode="retain_indefinitely",
                 next_session_number=29,
                 next_session_title_suggestions=[
-                    {"title": "The Provost's Door", "description": "Through the door, or back up the stair."},
-                    {"title": "Slack Water", "description": "One hour, and the sluice refills."},
-                    {"title": "A Room With No Windows", "description": "Where Mercy Adlam keeps what she keeps dry."},
+                    {
+                        "title": "The Provost's Door",
+                        "description": "Through the door, or back up the stair.",
+                    },
+                    {
+                        "title": "Slack Water",
+                        "description": "One hour, and the sluice refills.",
+                    },
+                    {
+                        "title": "A Room With No Windows",
+                        "description": "Where Mercy Adlam keeps what she keeps dry.",
+                    },
                 ],
-                next_session_title_suggestions_generated_at=self.start_of(world.LAST_PLAYED) + timedelta(hours=2),
+                next_session_title_suggestions_generated_at=self.start_of(
+                    world.LAST_PLAYED
+                )
+                + timedelta(hours=2),
                 created_at=created,
             )
         )
         await self.flush()
-        self.add(CampaignMember(campaign_id=MAIN_ID, user_id=self.dana, role=MemberRole.gm, joined_at=created))
+        self.add(
+            CampaignMember(
+                campaign_id=MAIN_ID,
+                user_id=self.dana,
+                role=MemberRole.gm,
+                joined_at=created,
+            )
+        )
         for index, person in enumerate(world.PLAYERS):
             self.add(
                 CampaignMember(
@@ -455,7 +515,13 @@ class Builder:
         for played in world.PLAYED:
             self._played_session(played)
 
-    def _slot(self, number: int, when: datetime, index: int = 0, campaign: str = world.CAMPAIGN_KEY) -> uuid.UUID:
+    def _slot(
+        self,
+        number: int,
+        when: datetime,
+        index: int = 0,
+        campaign: str = world.CAMPAIGN_KEY,
+    ) -> uuid.UUID:
         slot_id = did(f"slot:{campaign}:{number}:{index}")
         self.add(
             TimeSlot(
@@ -482,10 +548,26 @@ class Builder:
             content_approved_at=approved_at,
             content_approved_by_id=self.dana,
             post_session_tasks={
-                "campaign_storyline": {"status": "succeeded", "error": None, "at": processed.isoformat()},
-                "journal_entry": {"status": "skipped", "error": None, "at": processed.isoformat()},
-                "title_suggestions": {"status": "succeeded", "error": None, "at": processed.isoformat()},
-                "recap_email": {"status": "skipped", "error": None, "at": processed.isoformat()},
+                "campaign_storyline": {
+                    "status": "succeeded",
+                    "error": None,
+                    "at": processed.isoformat(),
+                },
+                "journal_entry": {
+                    "status": "skipped",
+                    "error": None,
+                    "at": processed.isoformat(),
+                },
+                "title_suggestions": {
+                    "status": "succeeded",
+                    "error": None,
+                    "at": processed.isoformat(),
+                },
+                "recap_email": {
+                    "status": "skipped",
+                    "error": None,
+                    "at": processed.isoformat(),
+                },
             },
         )
         if played.after == world.AFTER_AUDIO_IN_BIN:
@@ -515,7 +597,11 @@ class Builder:
                     "erased_at": (self.start_of(7) + timedelta(days=2)).isoformat(),
                 }
             ]
-        present = [c.name for c in world.characters_at(played.number) if c.key not in played.absent]
+        present = [
+            c.name
+            for c in world.characters_at(played.number)
+            if c.key not in played.absent
+        ]
         session = Session(
             id=self.sid(played.number),
             campaign_id=MAIN_ID,
@@ -603,10 +689,22 @@ class Builder:
                         **base,
                     )
                 )
-                for index, (days, hour) in enumerate(((0, 19), (1, 19), (2, 19), (5, 13))):
-                    self._slot(upcoming.number, self.times(day + timedelta(days=days), hour)[0], index)
+                for index, (days, hour) in enumerate(
+                    ((0, 19), (1, 19), (2, 19), (5, 13))
+                ):
+                    self._slot(
+                        upcoming.number,
+                        self.times(day + timedelta(days=days), hour)[0],
+                        index,
+                    )
             elif upcoming.state == "pencilled":
-                self.add(Session(scheduling_mode=SchedulingMode.tentative, status=SessionStatus.proposed, **base))
+                self.add(
+                    Session(
+                        scheduling_mode=SchedulingMode.tentative,
+                        status=SessionStatus.proposed,
+                        **base,
+                    )
+                )
                 self._slot(upcoming.number, start)
             elif upcoming.state == "cancelled":
                 self.add(
@@ -629,9 +727,27 @@ class Builder:
         players = [p.key for p in world.PLAYERS]
         # RSVPs. The owner's account answers nothing: "Are you in?" waits on it.
         rsvps = {
-            24: dict(priya="yes", marcus="yes", tomas="yes", ines="maybe", ade="yes", yusuf="yes", meilin="yes"),
-            25: dict(priya="yes", marcus="no", tomas="yes", ines="no", ade="yes", yusuf="maybe", meilin="no"),
-            27: dict(priya="maybe", marcus="yes", tomas="maybe", ade="maybe", yusuf="yes"),
+            24: dict(
+                priya="yes",
+                marcus="yes",
+                tomas="yes",
+                ines="maybe",
+                ade="yes",
+                yusuf="yes",
+                meilin="yes",
+            ),
+            25: dict(
+                priya="yes",
+                marcus="no",
+                tomas="yes",
+                ines="no",
+                ade="yes",
+                yusuf="maybe",
+                meilin="no",
+            ),
+            27: dict(
+                priya="maybe", marcus="yes", tomas="maybe", ade="maybe", yusuf="yes"
+            ),
         }
         for number, answers in rsvps.items():
             for key in players:
@@ -689,7 +805,9 @@ class Builder:
         await self.flush()
         # The rest of the article's rows, now every entry exists.
         for slug, article in self.content.articles.items():
-            self._article_extras(article, sorted(appearances[slug] | set(article.sessions)))
+            self._article_extras(
+                article, sorted(appearances[slug] | set(article.sessions))
+            )
         self._trashed_entry()
         self._proposals()
         await self.flush()
@@ -697,7 +815,14 @@ class Builder:
 
     def _author(self, article: WikiArticle) -> uuid.UUID:
         if article.kind == "player_character":
-            character = next((c for c in (*world.CHARACTERS, world.HESPER) if c.slug == article.slug), None)
+            character = next(
+                (
+                    c
+                    for c in (*world.CHARACTERS, world.HESPER)
+                    if c.slug == article.slug
+                ),
+                None,
+            )
             if character is not None:
                 return self.uid(character.player)
         return self.dana
@@ -733,11 +858,20 @@ class Builder:
 
     def _article(self, article: WikiArticle, sessions: list[int]) -> None:
         first = sessions[0] if sessions else None
-        created = self.start_of(first) + timedelta(days=1) if first else self.start_of(1) - timedelta(days=7)
+        created = (
+            self.start_of(first) + timedelta(days=1)
+            if first
+            else self.start_of(1) - timedelta(days=7)
+        )
         sidebar, timeline = self._structured(article)
         stats = None
         if article.stats is not None and self.pf2e is not None:
-            stats = {"system": "pf2e", "schema_version": 1, "values": article.stats, "visibility": article.stats_visibility}
+            stats = {
+                "system": "pf2e",
+                "schema_version": 1,
+                "values": article.stats,
+                "visibility": article.stats_visibility,
+            }
         self.add(
             LoreEntry(
                 id=self.lore_ids[article.slug],
@@ -750,7 +884,9 @@ class Builder:
                 linked_session_id=self.sid(first) if first else None,
                 created_by=self._author(article),
                 created_at=created,
-                updated_at=self.start_of(sessions[-1]) + timedelta(days=1) if sessions else created,
+                updated_at=self.start_of(sessions[-1]) + timedelta(days=1)
+                if sessions
+                else created,
                 gm_notes=article.gm_notes,
                 player_private_notes=article.player_notes,
                 sidebar_fields=sidebar,
@@ -762,9 +898,19 @@ class Builder:
     def _article_extras(self, article: WikiArticle, sessions: list[int]) -> None:
         entry_id = self.lore_ids[article.slug]
         for alias in article.aliases:
-            self.add(LoreEntryAlias(id=did(f"alias:{article.slug}:{alias}"), lore_entry_id=entry_id, alias=alias))
+            self.add(
+                LoreEntryAlias(
+                    id=did(f"alias:{article.slug}:{alias}"),
+                    lore_entry_id=entry_id,
+                    alias=alias,
+                )
+            )
         for number in sessions:
-            self.add(LoreSessionAppearance(lore_entry_id=entry_id, session_id=self.sid(number)))
+            self.add(
+                LoreSessionAppearance(
+                    lore_entry_id=entry_id, session_id=self.sid(number)
+                )
+            )
         for index, rel in enumerate(article.relationships):
             target = self.lore_ids.get(rel.target)
             if target is None:
@@ -783,7 +929,13 @@ class Builder:
         if article.kind == "player_character":
             player = self._author(article)
             if player != self.dana:
-                self.add(LoreEntryOwner(lore_entry_id=entry_id, user_id=player, owner_role=LoreEntryOwnerRole.primary))
+                self.add(
+                    LoreEntryOwner(
+                        lore_entry_id=entry_id,
+                        user_id=player,
+                        owner_role=LoreEntryOwnerRole.primary,
+                    )
+                )
         # Earlier versions: the article as it stood, a paragraph shorter each
         # time, going back. How a wiki page actually grows.
         paragraphs = [p for p in article.body.split("\n\n") if p.strip()]
@@ -791,7 +943,11 @@ class Builder:
         editors = [self.dana, self.uid("priya"), self.uid("marcus"), self.dana]
         for step in range(versions):
             keep = max(1, len(paragraphs) - (versions - step))
-            anchor = self.start_of(sessions[min(step, len(sessions) - 1)]) if sessions else self.start_of(1)
+            anchor = (
+                self.start_of(sessions[min(step, len(sessions) - 1)])
+                if sessions
+                else self.start_of(1)
+            )
             self.add(
                 LoreEntryVersion(
                     id=did(f"lore-version:{article.slug}:{step}"),
@@ -861,7 +1017,9 @@ class Builder:
                     current_body=body,
                     iteration_count=1 if status != "generating" else 0,
                     last_directive=directive,
-                    last_error="The model did not answer in time." if status == "failed" else None,
+                    last_error="The model did not answer in time."
+                    if status == "failed"
+                    else None,
                     requested_by=self.dana,
                     requested_at=self.now - timedelta(days=1),
                 )
@@ -953,14 +1111,19 @@ class Builder:
             )
         if played.after == world.AFTER_AWAITING_REVIEW:
             for character in self._present(played.number):
-                source = AttendanceProposalSource.spoke if character.key != "idra" else AttendanceProposalSource.in_channel_silent
+                source = (
+                    AttendanceProposalSource.spoke
+                    if character.key != "idra"
+                    else AttendanceProposalSource.in_channel_silent
+                )
                 self.add(
                     AttendanceProposal(
                         id=did(f"attendance-proposal:{played.number}:{character.key}"),
                         session_id=self.sid(played.number),
                         user_id=self.uid(character.player),
                         source=source,
-                        created_at=self.start_of(played.number) + timedelta(hours=1, minutes=20),
+                        created_at=self.start_of(played.number)
+                        + timedelta(hours=1, minutes=20),
                     )
                 )
 
@@ -970,7 +1133,9 @@ class Builder:
     def _track(self, key: str | None) -> str:
         return TRACKS["dana"] if key is None else TRACKS[world.CHAR_BY_KEY[key].player]
 
-    def _transcript(self, played: world.Played, script: SessionScript) -> list[tuple[Segment, TranscriptSegment]]:
+    def _transcript(
+        self, played: world.Played, script: SessionScript
+    ) -> list[tuple[Segment, TranscriptSegment]]:
         from app.services.audio_service import render_transcript_from_rows
 
         present = [c.key for c in self._present(played.number)]
@@ -998,7 +1163,15 @@ class Builder:
         return self.sessions[number]
 
     def _legend(self, played: world.Played) -> list[dict]:
-        legend = [{"owner_id": TRACKS["dana"], "label": "GM", "role": "gm", "display_name": "Dana Whitlock", "characters": []}]
+        legend = [
+            {
+                "owner_id": TRACKS["dana"],
+                "label": "GM",
+                "role": "gm",
+                "display_name": "Dana Whitlock",
+                "characters": [],
+            }
+        ]
         for character in self._present(played.number):
             person = next((p for p in world.PLAYERS if p.key == character.player), None)
             legend.append(
@@ -1006,13 +1179,17 @@ class Builder:
                     "owner_id": TRACKS[character.player],
                     "label": character.name,
                     "role": "player",
-                    "display_name": person.name if person else self.member.effective_display_name,
+                    "display_name": person.name
+                    if person
+                    else self.member.effective_display_name,
                     "characters": [character.name],
                 }
             )
         return legend
 
-    def _summary(self, played: world.Played, script: SessionScript | None, rows) -> None:
+    def _summary(
+        self, played: world.Played, script: SessionScript | None, rows
+    ) -> None:
         number = played.number
         session = self._session_obj(number)
         end = self.start_of(number) + timedelta(minutes=world.SESSION_MINUTES)
@@ -1053,15 +1230,20 @@ class Builder:
                 SessionSummaryVersion(
                     id=did(f"summary-version:{number}:1"),
                     session_id=session.id,
-                    text=final + "\n\n(Edited by Dana: names checked against the wiki.)",
+                    text=final
+                    + "\n\n(Edited by Dana: names checked against the wiki.)",
                     source="gm_edit",
                     created_by=self.dana,
                     created_at=end + timedelta(days=1),
                 )
             )
-            session.summary = final + "\n\n(Edited by Dana: names checked against the wiki.)"
+            session.summary = (
+                final + "\n\n(Edited by Dana: names checked against the wiki.)"
+            )
 
-    def _run(self, played: world.Played, rows, run_id: uuid.UUID, at: datetime) -> list[SessionBeat]:
+    def _run(
+        self, played: world.Played, rows, run_id: uuid.UUID, at: datetime
+    ) -> list[SessionBeat]:
         number = played.number
         starts = {int(row.start_seconds) for _, row in rows}
         beats: list[SessionBeat] = []
@@ -1093,10 +1275,14 @@ class Builder:
                     evidence_seconds=evidence,
                     narrated=event.kind != "table_admin" and not event.failed,
                     problems=problems,
-                    repairs=["range re-anchored onto its citation"] if index == 0 and row.seq % 5 == 0 and not problems else [],
+                    repairs=["range re-anchored onto its citation"]
+                    if index == 0 and row.seq % 5 == 0 and not problems
+                    else [],
                 )
                 beats.append(beat)
-        heard = {c.name: 1 + len(c.heard_as) for c in self._present(number) if c.heard_as}
+        heard = {
+            c.name: 1 + len(c.heard_as) for c in self._present(number) if c.heard_as
+        }
         self.add(
             SummarisationRun(
                 id=run_id,
@@ -1109,7 +1295,10 @@ class Builder:
                 used_beats=True,
                 unsupported_sentences=0,
                 capability_gaps=[],
-                hallucination_drops={"artefact": 3 + number % 4, "repetition": number % 3},
+                hallucination_drops={
+                    "artefact": 3 + number % 4,
+                    "repetition": number % 3,
+                },
                 windows_failed=[],
                 name_snaps=heard,
                 vocabulary_style="initial_prompt",
@@ -1151,14 +1340,23 @@ class Builder:
             )
         )
 
-    def _rewrite(self, played: world.Played, script: SessionScript, run_id, beats: list[SessionBeat], end: datetime) -> None:
+    def _rewrite(
+        self,
+        played: world.Played,
+        script: SessionScript,
+        run_id,
+        beats: list[SessionBeat],
+        end: datetime,
+    ) -> None:
         """Session 2's history: a draft with a mistake, a hand edit, then the
         GM corrected the events (D31) and had the summary rewritten."""
         number = played.number
         session = self._session_obj(number)
         absent = [world.CHAR_BY_KEY[k].name for k in played.absent] or ["Pike"]
         draft = f"{script.recap}\n\n{absent[0]} kept watch at the door all night."
-        edited = draft.replace(f"{absent[0]} kept watch at the door all night.", "Nobody kept watch.")
+        edited = draft.replace(
+            f"{absent[0]} kept watch at the door all night.", "Nobody kept watch."
+        )
         run2 = did(f"run:{number}:1")
         rewritten_at = end + timedelta(days=1, hours=2)
         self.add(
@@ -1228,9 +1426,19 @@ class Builder:
         session.summary_recompose_requested_at = rewritten_at - timedelta(minutes=3)
         session.summary_recompose_run_id = run2
 
-    def _pending_corrections(self, played: world.Played, run_id, beats: list[SessionBeat]) -> None:
+    def _pending_corrections(
+        self, played: world.Played, run_id, beats: list[SessionBeat]
+    ) -> None:
         story = [b for b in beats if b.kind != "table_admin" and not b.problems]
-        plan = [("strike", None, None), ("rewrite", "Rewritten by Dana: the timing was Nix's, not the ledger's.", None), ("relabel", None, "decision")]
+        plan = [
+            ("strike", None, None),
+            (
+                "rewrite",
+                "Rewritten by Dana: the timing was Nix's, not the ledger's.",
+                None,
+            ),
+            ("relabel", None, "decision"),
+        ]
         for (action, summary, kind), beat in zip(plan, story[1:4]):
             self.add(
                 SessionPendingCorrection(
@@ -1253,7 +1461,11 @@ class Builder:
         number = played.number
         start = self.start_of(number)
         present = self._present(number)
-        loot = [item.name for item in world.LOOT if item.session == number and not item.deleted]
+        loot = [
+            item.name
+            for item in world.LOOT
+            if item.session == number and not item.deleted
+        ]
         table_text = (script.table_note if script and script.table_note else None) or (
             f"Loot: {', '.join(loot) if loot else 'nothing worth writing down'}. "
             f"XP {played.xp} each. Next time: pick up from {played.title.lower()}."
@@ -1261,7 +1473,11 @@ class Builder:
         first_author = self.uid(present[number % len(present)].player)
         second_author = self.uid(present[(number + 3) % len(present)].player)
         table_versions = [
-            (table_text.split(". ")[0] + ".", first_author, start + timedelta(hours=1, minutes=5)),
+            (
+                table_text.split(". ")[0] + ".",
+                first_author,
+                start + timedelta(hours=1, minutes=5),
+            ),
             (table_text, second_author, start + timedelta(days=1)),
         ]
         self._shared_note(number, "table", first_author, table_versions)
@@ -1271,15 +1487,25 @@ class Builder:
         )
         gm_versions = [(gm_text, self.dana, start - timedelta(days=2))]
         if number % 3 == 0:
-            gm_versions.append((gm_text + " Remember the tideline clause.", self.dana, start + timedelta(hours=2)))
+            gm_versions.append(
+                (
+                    gm_text + " Remember the tideline clause.",
+                    self.dana,
+                    start + timedelta(hours=2),
+                )
+            )
         self._shared_note(number, "gm", self.dana, gm_versions)
         private = dict(script.private_notes) if script else {}
         if not private:
             pick = rng(f"private-notes:{number}")
             for character in pick.sample(present, min(2, len(present))):
-                private[character.key] = pick.choice(_PRIVATE_NOTES).format(title=played.title)
+                private[character.key] = pick.choice(_PRIVATE_NOTES).format(
+                    title=played.title
+                )
             if number % 4 == 1:
-                private.setdefault("hollis", f"{played.title}: ask Petronella about the half-mark.")
+                private.setdefault(
+                    "hollis", f"{played.title}: ask Petronella about the half-mark."
+                )
         for key, text in private.items():
             if key not in {c.key for c in present}:
                 continue
@@ -1297,7 +1523,14 @@ class Builder:
                 )
             )
 
-    def _shared_note(self, number: int, audience: str, creator: uuid.UUID, versions, campaign: str = world.CAMPAIGN_KEY) -> None:
+    def _shared_note(
+        self,
+        number: int,
+        audience: str,
+        creator: uuid.UUID,
+        versions,
+        campaign: str = world.CAMPAIGN_KEY,
+    ) -> None:
         note_id = did(f"note:{campaign}:{number}:{audience}")
         last_text, last_author, last_at = versions[-1]
         self.add(
@@ -1324,16 +1557,24 @@ class Builder:
                 )
             )
 
-    def _highlight_rows(self, played: world.Played, script: SessionScript, rows) -> None:
+    def _highlight_rows(
+        self, played: world.Played, script: SessionScript, rows
+    ) -> None:
         number = played.number
         approved = played.after != world.AFTER_AWAITING_REVIEW
-        by_line = {segment.scripted: row for segment, row in rows if segment.scripted is not None}
+        by_line = {
+            segment.scripted: row
+            for segment, row in rows
+            if segment.scripted is not None
+        }
         for index, line in enumerate(script.lines):
             row = by_line.get(index)
             stamp = None
             if row is not None:
                 total = int(row.start_seconds)
-                stamp = f"[{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}]"
+                stamp = (
+                    f"[{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}]"
+                )
             if line.quote:
                 self.add(
                     SessionHighlight(
@@ -1345,7 +1586,8 @@ class Builder:
                         text=line.text,
                         timestamp_ref=stamp,
                         approved=approved,
-                        created_at=self.start_of(number) + timedelta(hours=1, minutes=30),
+                        created_at=self.start_of(number)
+                        + timedelta(hours=1, minutes=30),
                     )
                 )
             if line.moment:
@@ -1359,7 +1601,8 @@ class Builder:
                         timestamp_ref=stamp,
                         approved=approved,
                         edited_by_id=self.dana if approved else None,
-                        created_at=self.start_of(number) + timedelta(hours=1, minutes=30),
+                        created_at=self.start_of(number)
+                        + timedelta(hours=1, minutes=30),
                     )
                 )
 
@@ -1395,7 +1638,13 @@ class Builder:
         """'Does this look right?' — answered by most of the table on the
         session awaiting review, never by the owner's account; and the older
         reaction-era answers on the two sessions before it."""
-        ratings = [TranscriptRating.accurate, TranscriptRating.issues, TranscriptRating.accurate, TranscriptRating.wrong, TranscriptRating.accurate]
+        ratings = [
+            TranscriptRating.accurate,
+            TranscriptRating.issues,
+            TranscriptRating.accurate,
+            TranscriptRating.wrong,
+            TranscriptRating.accurate,
+        ]
         for number in (world.LAST_PLAYED - 2, world.LAST_PLAYED - 1, world.LAST_PLAYED):
             people = [c for c in self._present(number) if c.player != world.MEMBER]
             for index, character in enumerate(people[:5]):
@@ -1414,7 +1663,9 @@ class Builder:
     async def party_ledgers(self) -> None:
         for item in world.LOOT:
             at = self.start_of(item.session) + timedelta(minutes=50)
-            holder = self.uid(world.CHAR_BY_KEY[item.holder].player) if item.holder else None
+            holder = (
+                self.uid(world.CHAR_BY_KEY[item.holder].player) if item.holder else None
+            )
             self.add(
                 LootEntry(
                     id=did(f"loot:{item.key}"),
@@ -1433,7 +1684,9 @@ class Builder:
                 )
             )
         for index, gold in enumerate(world.GOLD):
-            member = self.uid(world.CHAR_BY_KEY[gold.holder].player) if gold.holder else None
+            member = (
+                self.uid(world.CHAR_BY_KEY[gold.holder].player) if gold.holder else None
+            )
             self.add(
                 GoldLedgerEntry(
                     id=did(f"gold:{index}"),
@@ -1444,7 +1697,8 @@ class Builder:
                     description=gold.description,
                     member_user_id=member,
                     created_by_id=member or self.dana,
-                    created_at=self.start_of(gold.session) + timedelta(minutes=55, seconds=index),
+                    created_at=self.start_of(gold.session)
+                    + timedelta(minutes=55, seconds=index),
                 )
             )
         for played in world.PLAYED:
@@ -1471,7 +1725,8 @@ class Builder:
                     member_user_id=self.uid(world.CHAR_BY_KEY[bonus.character].player),
                     note=bonus.note,
                     created_by_id=self.dana,
-                    created_at=self.start_of(bonus.session) + timedelta(hours=1, minutes=1),
+                    created_at=self.start_of(bonus.session)
+                    + timedelta(hours=1, minutes=1),
                 )
             )
         await self.flush()
@@ -1488,8 +1743,16 @@ class Builder:
                 closed[key] = played.number
         for quest in world.QUESTS:
             intro = opened.get(quest.key)
-            resolved = closed.get(quest.key) if quest.status in ("completed", "failed", "abandoned") else None
-            anchor = self.start_of(intro) if intro else self.start_of(world.LAST_PLAYED) - timedelta(days=3)
+            resolved = (
+                closed.get(quest.key)
+                if quest.status in ("completed", "failed", "abandoned")
+                else None
+            )
+            anchor = (
+                self.start_of(intro)
+                if intro
+                else self.start_of(world.LAST_PLAYED) - timedelta(days=3)
+            )
             self.add(
                 PlotThread(
                     id=did(f"quest:{quest.key}"),
@@ -1501,9 +1764,12 @@ class Builder:
                     player_summary=quest.summary or None,
                     introduced_session_id=self.sid(intro) if intro else None,
                     resolved_session_id=self.sid(resolved) if resolved else None,
-                    linked_lore_entry_id=self.lore_ids.get(quest.lore) if quest.lore else None,
+                    linked_lore_entry_id=self.lore_ids.get(quest.lore)
+                    if quest.lore
+                    else None,
                     created_at=anchor + timedelta(hours=2),
-                    updated_at=(self.start_of(resolved) if resolved else anchor) + timedelta(hours=2),
+                    updated_at=(self.start_of(resolved) if resolved else anchor)
+                    + timedelta(hours=2),
                 )
             )
         appearances: dict[str, list[int]] = defaultdict(list)
@@ -1528,7 +1794,13 @@ class Builder:
         await self.flush()
         for card in world.NPC_CARDS:
             for number in appearances.get(card.key, []):
-                self.add(NPCAppearance(npc_id=did(f"npc:{card.key}"), session_id=self.sid(number), created_at=self.start_of(number)))
+                self.add(
+                    NPCAppearance(
+                        npc_id=did(f"npc:{card.key}"),
+                        session_id=self.sid(number),
+                        created_at=self.start_of(number),
+                    )
+                )
         for milestone in world.MILESTONES:
             self.add(
                 Milestone(
@@ -1596,7 +1868,9 @@ class Builder:
                     campaign_id=MAIN_ID,
                     card_kind="lore" if slug else "note",
                     lore_entry_id=lore_id,
-                    snapshot=self._lore_snapshot(slug) if slug else {"kind": "note", "title": "Tide rule", "summary": note},
+                    snapshot=self._lore_snapshot(slug)
+                    if slug
+                    else {"kind": "note", "title": "Tide rule", "summary": note},
                     start_session_id=self.sid(start),
                     end_session_id=self.sid(end) if end else None,
                     created_by=self.dana,
@@ -1606,7 +1880,15 @@ class Builder:
             if end is None and slug:
                 open_pins[slug] = pin_id
         await self.flush()
-        for index, (key, kind, slug, generation, scene, tonight, player_text) in enumerate(world.SHELF_CARDS):
+        for index, (
+            key,
+            kind,
+            slug,
+            generation,
+            scene,
+            tonight,
+            player_text,
+        ) in enumerate(world.SHELF_CARDS):
             lore_id = self.lore_ids.get(slug) if slug else None
             if kind == "lore" and lore_id is None:
                 continue
@@ -1615,8 +1897,17 @@ class Builder:
             elif kind == "generation":
                 gen = next(g for g in world.GENERATIONS if g[0] == generation)
                 output = gen[3]
-                title = output.get("title") or output.get("name") or gen[1].replace("_", " ").title()
-                snapshot = {"kind": "generation", "tool_id": gen[1], "title": title, "output": output}
+                title = (
+                    output.get("title")
+                    or output.get("name")
+                    or gen[1].replace("_", " ").title()
+                )
+                snapshot = {
+                    "kind": "generation",
+                    "tool_id": gen[1],
+                    "title": title,
+                    "output": output,
+                }
             else:
                 snapshot = {"kind": "note", "title": "Slack water", "summary": tonight}
             self.add(
@@ -1624,7 +1915,9 @@ class Builder:
                     id=did(f"card:24:{key}"),
                     session_id=self.sid(24),
                     card_kind=kind,
-                    generation_result_id=did(f"generation:{generation}") if generation else None,
+                    generation_result_id=did(f"generation:{generation}")
+                    if generation
+                    else None,
                     lore_entry_id=lore_id,
                     snapshot=snapshot,
                     position={},
@@ -1673,7 +1966,12 @@ class Builder:
 
     def _lore_snapshot(self, slug: str) -> dict:
         article = self.content.articles[slug]
-        return {"kind": "lore", "entry_type": article.kind, "title": article.title, "summary": article.summary[:500]}
+        return {
+            "kind": "lore",
+            "entry_type": article.kind,
+            "title": article.title,
+            "summary": article.summary[:500],
+        }
 
     # — the house rules pack —
 
@@ -1700,9 +1998,23 @@ class Builder:
                 description="Tide-gates, name-debts and the rules the table made up along the way.",
                 language="en",
                 format="questboard",
-                source={"filename": "amberwake-house-rules.json", "bytes": 4210, "sha256": did("pack-bytes").hex * 2},
-                licence={"id": "custom", "name": "Table use only", "url": None, "notice": "Written by Dana Whitlock for this table.", "redistributable": False},
-                counts={"records": len(world.HOUSE_RULES), "by_kind": dict(sorted(by_kind.items())), "warnings": 0},
+                source={
+                    "filename": "amberwake-house-rules.json",
+                    "bytes": 4210,
+                    "sha256": did("pack-bytes").hex * 2,
+                },
+                licence={
+                    "id": "custom",
+                    "name": "Table use only",
+                    "url": None,
+                    "notice": "Written by Dana Whitlock for this table.",
+                    "redistributable": False,
+                },
+                counts={
+                    "records": len(world.HOUSE_RULES),
+                    "by_kind": dict(sorted(by_kind.items())),
+                    "warnings": 0,
+                },
                 status="active",
                 default_visibility="members",
                 affirmation={
@@ -1732,7 +2044,11 @@ class Builder:
                     body_md=body,
                     traits=["homebrew"],
                     visibility="members",
-                    source_ref={"format": "questboard", "id": slug, "path": "amberwake-house-rules.json"},
+                    source_ref={
+                        "format": "questboard",
+                        "id": slug,
+                        "path": "amberwake-house-rules.json",
+                    },
                     created_at=imported,
                     updated_at=imported,
                 )
@@ -1743,7 +2059,11 @@ class Builder:
     async def membership_paperwork(self) -> None:
         created = self.start_of(1) - timedelta(days=14)
         for key, label, state, max_uses, uses in world.INVITES:
-            at = {"old": created, "autumn": created + timedelta(days=2), "table": created + timedelta(days=3)}.get(key, self.now - timedelta(days=3))
+            at = {
+                "old": created,
+                "autumn": created + timedelta(days=2),
+                "table": created + timedelta(days=3),
+            }.get(key, self.now - timedelta(days=3))
             expires = {
                 "never_expires": None,
                 "active": self.now + timedelta(days=4),
@@ -1762,7 +2082,9 @@ class Builder:
                     expires_at=expires,
                     max_uses=max_uses,
                     use_count=uses,
-                    revoked_at=created + timedelta(days=4) if state == "revoked" else None,
+                    revoked_at=created + timedelta(days=4)
+                    if state == "revoked"
+                    else None,
                 )
             )
         await self.flush()
@@ -1827,16 +2149,58 @@ class Builder:
             (m, "summary_ready", "session", self.sid(world.LAST_PLAYED - 2), 13, True),
             (m, "calendar_invite", "session", self.sid(24), 3, True),
             # The GM's queue.
-            ("dana", "transcript_ready", "session", self.sid(world.LAST_PLAYED), 0.1, False),
-            ("dana", "wiki_suggestions", "session", self.sid(world.LAST_PLAYED), 0.1, False),
+            (
+                "dana",
+                "transcript_ready",
+                "session",
+                self.sid(world.LAST_PLAYED),
+                0.1,
+                False,
+            ),
+            (
+                "dana",
+                "wiki_suggestions",
+                "session",
+                self.sid(world.LAST_PLAYED),
+                0.1,
+                False,
+            ),
             ("dana", "member_joined", "membership", did("user:meilin"), 150, True),
-            ("dana", "ownership_answered", "ownership_offer", did("offer:marcus-1"), 59, True),
-            ("dana", "transcript_failed", "session", self.sid(world.LAST_PLAYED - 3), 20, True),
+            (
+                "dana",
+                "ownership_answered",
+                "ownership_offer",
+                did("offer:marcus-1"),
+                59,
+                True,
+            ),
+            (
+                "dana",
+                "transcript_failed",
+                "session",
+                self.sid(world.LAST_PLAYED - 3),
+                20,
+                True,
+            ),
             # The rest of the table.
-            ("marcus", "ownership_offer", "ownership_offer", did("offer:marcus-2"), 2, False),
+            (
+                "marcus",
+                "ownership_offer",
+                "ownership_offer",
+                did("offer:marcus-2"),
+                2,
+                False,
+            ),
             ("priya", "vote_opened", "session", self.sid(26), 1, True),
             ("ines", "session_confirmed", "session", self.sid(24), 3, False),
-            ("ade", "summary_ready", "session", self.sid(world.LAST_PLAYED - 1), 6, False),
+            (
+                "ade",
+                "summary_ready",
+                "session",
+                self.sid(world.LAST_PLAYED - 1),
+                6,
+                False,
+            ),
         ]
         for index, (who, kind, subject_type, subject_id, days, read) in enumerate(rows):
             at = self.now - timedelta(days=days)
@@ -1855,13 +2219,62 @@ class Builder:
 
     async def audit(self) -> None:
         events = [
-            ("campaign.ownership.transferred", "ines", "Ownership moved to Dana Whitlock", "campaign", MAIN_ID, 169),
-            ("campaign.invite.created", "dana", "Invite link created: The table's standing link", "invite", did("invite:table"), 150),
-            ("campaign.invite.revoked", "dana", "Invite link revoked: Old link from the first poster", "invite", did("invite:old"), 148),
-            ("campaign.ownership.offer_declined", "marcus", "Marcus Vane declined ownership", "offer", did("offer:marcus-1"), 59),
-            ("campaign.ownership.offer_cancelled", "dana", "Ownership offer to Tomás Ferreira withdrawn", "offer", did("offer:tomas"), 44),
-            ("lore.entry_trashed", "dana", "Wiki entry moved to the bin: Quill (duplicate)", "lore_entry", did("lore:amberwake:trashed-quill-duplicate"), 60),
-            ("campaign.ownership.offered", "dana", "Ownership offered to Marcus Vane", "offer", did("offer:marcus-2"), 2),
+            (
+                "campaign.ownership.transferred",
+                "ines",
+                "Ownership moved to Dana Whitlock",
+                "campaign",
+                MAIN_ID,
+                169,
+            ),
+            (
+                "campaign.invite.created",
+                "dana",
+                "Invite link created: The table's standing link",
+                "invite",
+                did("invite:table"),
+                150,
+            ),
+            (
+                "campaign.invite.revoked",
+                "dana",
+                "Invite link revoked: Old link from the first poster",
+                "invite",
+                did("invite:old"),
+                148,
+            ),
+            (
+                "campaign.ownership.offer_declined",
+                "marcus",
+                "Marcus Vane declined ownership",
+                "offer",
+                did("offer:marcus-1"),
+                59,
+            ),
+            (
+                "campaign.ownership.offer_cancelled",
+                "dana",
+                "Ownership offer to Tomás Ferreira withdrawn",
+                "offer",
+                did("offer:tomas"),
+                44,
+            ),
+            (
+                "lore.entry_trashed",
+                "dana",
+                "Wiki entry moved to the bin: Quill (duplicate)",
+                "lore_entry",
+                did("lore:amberwake:trashed-quill-duplicate"),
+                60,
+            ),
+            (
+                "campaign.ownership.offered",
+                "dana",
+                "Ownership offered to Marcus Vane",
+                "offer",
+                did("offer:marcus-2"),
+                2,
+            ),
         ]
         for index, (event, actor, text, target_type, target, days) in enumerate(events):
             self.add(
@@ -1903,10 +2316,31 @@ class Builder:
             )
         )
         await self.flush()
-        self.add(CampaignMember(campaign_id=TUESDAY_ID, user_id=self.dana, role=MemberRole.gm, joined_at=created))
-        self.add(CampaignMember(campaign_id=TUESDAY_ID, user_id=self.member_id, role=MemberRole.player, joined_at=created))
+        self.add(
+            CampaignMember(
+                campaign_id=TUESDAY_ID,
+                user_id=self.dana,
+                role=MemberRole.gm,
+                joined_at=created,
+            )
+        )
+        self.add(
+            CampaignMember(
+                campaign_id=TUESDAY_ID,
+                user_id=self.member_id,
+                role=MemberRole.player,
+                joined_at=created,
+            )
+        )
         for person in ("jun", "ines"):
-            self.add(CampaignMember(campaign_id=TUESDAY_ID, user_id=did(f"user:{person}"), role=MemberRole.player, joined_at=created + timedelta(days=1)))
+            self.add(
+                CampaignMember(
+                    campaign_id=TUESDAY_ID,
+                    user_id=did(f"user:{person}"),
+                    role=MemberRole.player,
+                    joined_at=created + timedelta(days=1),
+                )
+            )
         await self.flush()
         lore: dict[str, uuid.UUID] = {}
         for slug, title, kind, body in world.TUESDAY_WIKI:
@@ -1940,7 +2374,13 @@ class Builder:
                 )
             )
             if slug in lore and player != "dana":
-                self.add(LoreEntryOwner(lore_entry_id=lore[slug], user_id=self.uid(player), owner_role=LoreEntryOwnerRole.primary))
+                self.add(
+                    LoreEntryOwner(
+                        lore_entry_id=lore[slug],
+                        user_id=self.uid(player),
+                        owner_role=LoreEntryOwnerRole.primary,
+                    )
+                )
         for session in world.TUESDAY_SESSIONS:
             start, end = self.times(local - timedelta(days=session.days_ago))
             sid = self.sid(session.number, key)
@@ -2000,7 +2440,13 @@ class Builder:
                     session.number,
                     "table",
                     self.member_id,
-                    [(f"Tuesday, session {session.number}: {session.title}. Jory owes us for the last run.", self.member_id, end)],
+                    [
+                        (
+                            f"Tuesday, session {session.number}: {session.title}. Jory owes us for the last run.",
+                            self.member_id,
+                            end,
+                        )
+                    ],
                     campaign=key,
                 )
             else:
@@ -2035,9 +2481,27 @@ class Builder:
                     )
                 )
         loot = (
-            ("tuesday-cutlass", "Borrowed cutlass", 1, "Weapon · Jory's. He wants it back.", self.member_id),
-            ("tuesday-rods", "Two survey rods", 2, "Custom · tide-gate keys, unmanifested cargo", None),
-            ("tuesday-archive-key", "Archive stair key", 3, "Treasure · iron, heavy, warm", did("user:jun")),
+            (
+                "tuesday-cutlass",
+                "Borrowed cutlass",
+                1,
+                "Weapon · Jory's. He wants it back.",
+                self.member_id,
+            ),
+            (
+                "tuesday-rods",
+                "Two survey rods",
+                2,
+                "Custom · tide-gate keys, unmanifested cargo",
+                None,
+            ),
+            (
+                "tuesday-archive-key",
+                "Archive stair key",
+                3,
+                "Treasure · iron, heavy, warm",
+                did("user:jun"),
+            ),
         )
         for loot_key, name, number, notes, holder in loot:
             self.add(
@@ -2067,7 +2531,13 @@ class Builder:
                     resolved_session_id=self.sid(resolved, key) if resolved else None,
                 )
             )
-        self.add(CampaignMute(user_id=did("user:ines"), campaign_id=TUESDAY_ID, muted_at=created + timedelta(days=3)))
+        self.add(
+            CampaignMute(
+                user_id=did("user:ines"),
+                campaign_id=TUESDAY_ID,
+                muted_at=created + timedelta(days=3),
+            )
+        )
 
 
 _PRIVATE_NOTES = (

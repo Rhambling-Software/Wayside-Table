@@ -44,7 +44,9 @@ def _names(keys) -> str:
 
 
 def _loot(number: int) -> str:
-    items = [item.name for item in world.LOOT if item.session == number and not item.deleted]
+    items = [
+        item.name for item in world.LOOT if item.session == number and not item.deleted
+    ]
     return "; ".join(items) or "none"
 
 
@@ -91,7 +93,9 @@ def generate() -> str:
     out.append("### Upcoming\n")
     for u in world.UPCOMING:
         title = u.title or "(no title yet)"
-        out.append(f"- **Session {u.number} · {title}** — {u.state.replace('_', ' ')}, {u.weeks} week(s) after the last played session. {u.line}".rstrip())
+        out.append(
+            f"- **Session {u.number} · {title}** — {u.state.replace('_', ' ')}, {u.weeks} week(s) after the last played session. {u.line}".rstrip()
+        )
     out.append("")
     out.append("## The wiki: every article, fixed\n")
     out.append(
@@ -120,7 +124,9 @@ def write() -> None:
     text = BIBLE.read_text(encoding="utf-8")
     start = text.index(START) + len(START)
     end = text.index(END)
-    BIBLE.write_text(text[:start] + "\n" + generate() + text[end:], encoding="utf-8", newline="\n")
+    BIBLE.write_text(
+        text[:start] + "\n" + generate() + text[end:], encoding="utf-8", newline="\n"
+    )
 
 
 if __name__ == "__main__":
