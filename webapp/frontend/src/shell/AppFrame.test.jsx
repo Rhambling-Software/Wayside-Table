@@ -779,17 +779,10 @@ describe("the live bar", () => {
     expect(liveBar()).toBeNull();
   });
 
-  it("is never drawn in Table mode, and never asked for either (SH-6)", async () => {
-    api.fetchCampaignLive.mockResolvedValue({
-      session: { id: "s1", number: 14, status: "in_progress" },
-      recording: { state: "recording", since: new Date().toISOString() },
-    });
-    renderAt("/sessions/s1/table");
-
-    expect(await screen.findByText("Table page")).toBeInTheDocument();
-    expect(liveBar()).toBeNull();
-    expect(api.fetchCampaignLive).not.toHaveBeenCalled();
-  });
+  // Never in Table mode (SH-6, IS-309): Table mode is a frame of its own now
+  // (D111, lane 5) and never renders inside this one, so there is nothing
+  // here to hide. `pages/table/TableMode.test.jsx` holds it: no live bar, no
+  // Contents, no footer.
 
   it("does not fail the frame when /live is not there", async () => {
     api.fetchCampaignLive.mockImplementation(notFound);

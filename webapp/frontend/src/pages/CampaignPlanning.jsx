@@ -1049,7 +1049,7 @@ export default function CampaignPlanning() {
         <div className="flex items-center gap-3">
           {shelfTargetId && (
             <Link
-              to={`/sessions/${shelfTargetId}/shelf`}
+              to={`/sessions/${shelfTargetId}/table`}
               className="hidden sm:flex items-center gap-1.5 rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
             >
               {THE_SHELF}

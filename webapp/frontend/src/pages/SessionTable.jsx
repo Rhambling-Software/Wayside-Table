@@ -41,7 +41,7 @@ function revealedAtLabel(iso) {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString();
 }
 
-export default function SessionTable() {
+export default function SessionTable({ framed = false }) {
   const { id: sessionId } = useParams();
   const [reveals, setReveals] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -113,34 +113,27 @@ export default function SessionTable() {
     };
   }, [load]);
 
-  return (
-    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      <header className="flex items-center justify-between gap-4 border-b border-gray-200 dark:border-gray-800 px-6 py-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link
-            to={`/sessions/${sessionId}`}
-            className="truncate text-sm text-gray-500 transition hover:text-gray-900 dark:hover:text-white"
-          >
-            ← Session
-          </Link>
-          <span className="shrink-0 text-gray-400 dark:text-gray-700">/</span>
-          <h1 className="shrink-0 text-sm font-semibold">At the table</h1>
-        </div>
+  // Inside Table mode's frame (D111, lane 5) the bar is the frame's — it names
+  // the session and has Leave — and so is the one `<main>`. Until PR 6 redraws
+  // this face, only the connection line is kept from the page's own header.
+  const Body = framed ? "div" : "main";
+  if (framed) {
+    return (
+      <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
         {stale && (
-          <p
-            role="status"
-            className="shrink-0 text-xs text-amber-600 dark:text-amber-400"
-          >
+          <p role="status" className="px-6 pt-4 text-xs text-amber-600 dark:text-amber-400">
             Connection lost, retrying…
           </p>
         )}
-      </header>
+        <ColdOpenPanel sessionId={sessionId} collapsible />
+        {list()}
+      </div>
+    );
+  }
 
-      {/* Folds away rather than dismissing: a player who puts the recap aside
-          before the game should be able to get it back during it. */}
-      <ColdOpenPanel sessionId={sessionId} collapsible />
-
-      <main className="mx-auto max-w-3xl px-4 py-6">
+  function list() {
+    return (
+      <Body className="mx-auto max-w-3xl px-4 py-6">
         {loading && <p className="text-sm text-gray-500">Loading…</p>}
         {error && (
           <p className="mb-4 rounded-lg border border-red-800 bg-red-900/40 px-3 py-2 text-xs text-red-300">
@@ -175,7 +168,38 @@ export default function SessionTable() {
             </li>
           ))}
         </ul>
-      </main>
+      </Body>
+    );
+  }
+
+  return (
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+      <header className="flex items-center justify-between gap-4 border-b border-gray-200 dark:border-gray-800 px-6 py-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            to={`/sessions/${sessionId}`}
+            className="truncate text-sm text-gray-500 transition hover:text-gray-900 dark:hover:text-white"
+          >
+            ← Session
+          </Link>
+          <span className="shrink-0 text-gray-400 dark:text-gray-700">/</span>
+          <h1 className="shrink-0 text-sm font-semibold">At the table</h1>
+        </div>
+        {stale && (
+          <p
+            role="status"
+            className="shrink-0 text-xs text-amber-600 dark:text-amber-400"
+          >
+            Connection lost, retrying…
+          </p>
+        )}
+      </header>
+
+      {/* Folds away rather than dismissing: a player who puts the recap aside
+          before the game should be able to get it back during it. */}
+      <ColdOpenPanel sessionId={sessionId} collapsible />
+
+      {list()}
     </div>
   );
 }
