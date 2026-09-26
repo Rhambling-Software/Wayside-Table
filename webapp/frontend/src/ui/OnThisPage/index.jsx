@@ -26,9 +26,8 @@
  *
  * It is a `nav` named by its visible label, so it is a landmark a screen
  * reader can jump to and distinct from the page's other navs, and every entry
- * is an
- * ordinary link: reachable with Tab, followed with Enter, and the browser's
- * own scroll to the fragment, in whichever element scrolls.
+ * is an ordinary link: reachable with Tab, followed with Enter, and the
+ * browser's own scroll to the fragment, in whichever element scrolls.
  */
 
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";

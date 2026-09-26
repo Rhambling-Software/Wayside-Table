@@ -81,6 +81,15 @@
   font-weight: 600;
   color: var(--accent-ink);
 }
+/* A finger's worth of link on a phone (#367). */
+@container app (max-width: 640px) {
+  .qb .qb-story__nav a {
+    min-height: var(--touch);
+  }
+  .qb-story__nav ol {
+    row-gap: 0;
+  }
+}
 /* A chapter or the timeline, jumped to, lands a little under the top. */
 .qb-story__prose h3 {
   scroll-margin-top: var(--sp-4);
