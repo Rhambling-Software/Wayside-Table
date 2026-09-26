@@ -54,6 +54,8 @@ A = {
     'CA-056': (D, 'Leave it blank to post by webhook only; Webhook only'), 'CA-057': (D, 'ends in a letter'),
     'IS-395': (D, 'Webhook only: without a webhook either, nothing is posted anywhere — no server-wide fallback (D67)'),
     'IS-455': (E, 'lane8.html ?only=voice, lane 10: the Voice channel setting (D159)'),
+    'IS-457': (E, 'lane8.html ?only=voice, lane 10: the server and channel pickers (D226)'),
+    'IS-458': (E, 'lane8.html ?only=voice, lane 10: the pickers’ states and the typed fallback (D226)'),
     'CA-058': (D, 'Testing the channel; The bot cannot see the channel'), 'CA-061': (D, 'Post when someone votes'),
     'EX-038': (B, 'the delivery status behind the SH-8 banner'),
     'CA-008': (E, 'SH-8, lane 2'), 'CA-013': (E, 'CAMP-1, lane 2'), 'CA-060': (E, 'CAMP-9'), 'CA-068': (E, 'CAMP-13'),

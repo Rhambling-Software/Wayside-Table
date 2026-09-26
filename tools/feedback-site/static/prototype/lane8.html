@@ -242,6 +242,21 @@
 .mail__un { margin-left: var(--sp-2); font-size: var(--step--1); }
 .ngrid__sub th { padding-left: var(--sp-6); }
 .ngrid__sub th, .ngrid__sub td { border-top: 0; }
+.ngrid__sub th { position: relative; }
+.ngrid__arrow { position: absolute; left: var(--sp-3); color: var(--ink-faint); }
+.ngrid tr:has(+ tr.ngrid__sub) > * { border-bottom-color: transparent; }
+/* D226's pickers: a field-shaped button, and its list drawn open beneath it. */
+.pk { display: flex; align-items: center; gap: var(--sp-2); text-align: left; cursor: pointer; }
+.pk__mk { width: 1.4rem; height: 1.4rem; flex: none; display: grid; place-items: center; border-radius: var(--r-1); background: var(--paper-sunk); color: var(--ink-soft); font: 700 var(--step--1)/1 var(--sans); }
+.pk__v { flex: 1 1 auto; min-width: 0; }
+.pk__caret { margin-left: auto; color: var(--ink-faint); }
+.pk--gone { border-color: var(--warn); }
+.pk__list { list-style: none; margin: 0; padding: var(--sp-1); display: grid; gap: 1px; border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); box-shadow: var(--shadow); }
+.pk__list li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-1); font-size: var(--step--1); }
+.pk__list li.is-on { background: var(--accent-soft); color: var(--accent-ink); }
+.pk__list li .faint { margin-left: auto; }
+.pk__tick { color: var(--accent-ink); }
+.pk__list .pk__foot { color: var(--ink-faint); border-top: 1px solid var(--rule); border-radius: 0; margin-top: var(--sp-1); }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -264,11 +279,11 @@
     channel</b>, its <b>slash commands</b>, <b>reactions</b> and <b>direct messages</b>; <b>email</b>; <b>calendars</b>;
     and <b>the installed app</b>. Seventy-one placements across eight surfaces, none of them drawn before; reviewed 20
     September.</p>
-  <p class="intro"><b>New on 26 September, and waiting for review:</b> what the build of this lane added (#736) &mdash;
-    <b>Test the bot</b>, <b>the two pages an email opens</b>, <b>Discord DMs on the notification grid</b>, <b>the voice
-    channel</b>, and <b>a recording announcement nobody could post</b> &mdash; drawn first, below. The older stills are
-    brought into line with the decisions since (D96, D97, D123, D151&ndash;D163); the questions the drawing raised are at the
-    foot.</p>
+  <p class="intro"><b>New on 26 September:</b> what the build of this lane added (#736) &mdash;
+    <b>Test the bot</b>, <b>the two pages an email opens</b>, <b>Discord DMs on the notification grid</b>, <b>choosing the
+    Discord server and channels, and the voice channel</b>, and <b>a recording announcement nobody could post</b> &mdash;
+    drawn first, below. The older stills are brought into line with the decisions since (D96, D97, D123, D151&ndash;D163);
+    the questions the drawing raised were answered the same day as D221 to D232, and the pickers redrawn for D226.</p>
   <p class="intro">The chat, mail and calendar frames here are plain stand-ins for somebody else&rsquo;s client. What is
     Quest Board&rsquo;s to choose is what the message says and how it is laid out, and that is what these draw.</p>
 
@@ -350,28 +365,24 @@
         announcement can&rsquo;t be posted, and the GM is told.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Still open: questions the new drawings raised</h3>
-    <p class="prose">Each is drawn the first way; say if you want the other.</p>
+    <h3 style="margin-top: var(--sp-5)">Settled 26 September: the questions lane 10&rsquo;s drawings and build raised</h3>
     <ul class="prose">
-      <li><b>O18 &middot; Stop early.</b> Drawn: it ends the recording, and what was heard is still transcribed and
-        summarised. The other way: it abandons the test and nothing is processed. <i>Recommend as drawn</i> &mdash; the
-        point of the test is the whole pipeline, and the audio goes either way.</li>
-      <li><b>O19 &middot; Test the bot on the session page.</b> Drawn: the button opens the section in Settings. The
-        other way: it runs right there on the session page. <i>Recommend as drawn</i> &mdash; the result and the kept runs
-        live in one place.</li>
-      <li><b>O20 &middot; A GM who runs the server.</b> D146 has a failure name the server&rsquo;s administrators, which
-        for Dana names herself. <i>Recommend</i>: an administrator reads &ldquo;you run this server&rdquo; with a link to
-        the right part of Admin; everyone else reads the names, as drawn.</li>
-      <li><b>O21 &middot; What &ldquo;Stop these emails&rdquo; stops.</b> D154&rsquo;s example said &ldquo;emails about
-        sessions in The Amberwake Accord&rdquo;, but the Notifications grid has one Email switch per kind, for every
-        campaign. Drawn: it stops that kind everywhere, and says so. <i>Recommend as drawn</i>; muting one campaign
-        stays the grid&rsquo;s per-campaign Mute.</li>
-      <li><b>O22 &middot; The star and wish in the grid.</b> Its In Quest Board cell reads &ldquo;On Home&rdquo;, not
-        &ldquo;Always&rdquo;, because Home asks and the bell leaves it out. <i>Recommend as drawn</i>.</li>
-      <li><b>O23 &middot; Choosing the voice channel.</b> Drawn: a channel ID, like the server and the channel beside it,
-        which the bot confirms by name. The other way: a list of the server&rsquo;s voice channels to pick from.
-        <i>Recommend as drawn</i> for now, and a picker for all three later.</li>
+      <li><b>D221</b> (O18): Stop early ends a test&rsquo;s recording, and what was heard is still transcribed and summarised.</li>
+      <li><b>D222</b> (O19): Test the bot on the session page opens the section in Settings.</li>
+      <li><b>D223</b> (O20): an administrator reads &ldquo;you run this server&rdquo; with a way into Admin; everyone else reads the administrators&rsquo; names.</li>
+      <li><b>D224</b> (O21): &ldquo;Stop these emails&rdquo; stops that kind from every campaign.</li>
+      <li><b>D225</b> (O22): the star and wish&rsquo;s In Quest Board cell reads &ldquo;On Home&rdquo;.</li>
+      <li><b>D226</b> (O23, the owner&rsquo;s choice over the recommendation): <b>pickers now for the server, the channel and the
+        voice channel</b>, listing only the GM&rsquo;s own Discord servers and the channels the bot can see; a GM who
+        hasn&rsquo;t linked Discord types the IDs. Redrawn in <a href="#voice">the voice channel section</a>.</li>
+      <li><b>D227</b> (O24): a test&rsquo;s AI use counts in the campaign&rsquo;s usage and credits, marked as a test.</li>
+      <li><b>D228</b> (O25): no recording bar during a test.</li>
+      <li><b>D229</b> (O26): nothing in Discord when a test dies with the bot.</li>
+      <li><b>D230</b> (O27): a campaign with its own webhook counts as having Discord, so no default email.</li>
+      <li><b>D231</b> (O28): a summary that couldn&rsquo;t be written never reaches the channel.</li>
+      <li><b>D232</b> (O29): the star and wish is its own sub-row under Sessions on the grid.</li>
     </ul>
+    <p class="prose">Nothing is open on this page.</p>
 
     <p class="prose"><b>The coverage check: none missing.</b> Of 71 placements at the first review: 55 drawn, 3 replaced by a proposal here,
       7 belonging to another surface, 1 behaviour with nothing to see, and 5 deferred: the speculative Matrix and
@@ -1530,7 +1541,7 @@ SECTIONS.push(`<section class="screen" id="ext2">
   </div>
   <div class="grid">
     ${shot('The summary is ready', 'EX-033: retired by D96.', docBed('<p class="muted" style="margin: 0">Retired. Nothing reaches Discord before the GM has looked: the summary is posted once, approved (below), and the table&rsquo;s accuracy check is in Quest Board (D96).</p>'))}
-    ${shot('It could not be written', 'EX-034: for the GM: her bell (D96), and a DM where her settings say so (D151).', chat(bot({ embed: emb({ tone: 'live', t: 'No summary yet &middot; Session 14', d: 'The summariser stopped answering. The transcript is kept; Dana can try again from the session.' }) }), { dm: true }))}
+    ${shot('It could not be written', 'EX-034: for the GM: her bell (D96), and a DM where her settings say so (D151); never the channel (D231).', chat(bot({ embed: emb({ tone: 'live', t: 'No summary yet &middot; Session 14', d: 'The summariser stopped answering. The transcript is kept; Dana can try again from the session.' }) }), { dm: true }))}
     ${shot('Approved', 'EX-035: the only summary post since D96, so it carries the summary.', chat(bot({ embed: emb({ tone: 'good', t: 'The summary &middot; Session 14', d: 'The party reached Kettlebridge, had the split-key mark read, and learned the twelve landings are old Company moorings. Odile Marsh followed them in.', foot: 'Approved by Dana.' }) })))}
   </div>
   <div class="grid">
@@ -1569,7 +1580,7 @@ SECTIONS.push(`<section class="screen" id="ext5">
     top), and a campaign with no Discord emails its sessions to everyone who hasn&rsquo;t turned that off (D153).</p>
   <div class="grid grid--pair">
     ${shot('The recap', 'EX-039: for those who asked for it, on a campaign that sends them, once Dana has approved the summary (D162).', mail({ subject: 'Session 13: The Drowned Halls', when: 'Tuesday 9 September, 10:00 AM', body: `<p>The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board.</p><blockquote>&ldquo;I roped myself to you so this would not happen.&rdquo; &mdash; Ossian</blockquote><p>${mbtn('Read it in Quest Board')}</p>` }))}
-    ${shot('On: a campaign with no bot', 'EX-040: to every member with an address unless they have turned Sessions email off (D153). Each button opens the answer page (D155, above).', mail({ subject: 'Session 14 is on: Monday at 8:00 PM', body: `<p><b>Session 14 of The Amberwake Accord</b> is on <b>Monday 22 September, 8:00 PM</b> (your time, Central).</p><p>Are you in?</p><p>${mbtn('I&rsquo;m in')} ${mbtn('Maybe', { ghost: true })} ${mbtn('I can&rsquo;t', { ghost: true })}</p>` }))}
+    ${shot('On: a campaign with no bot', 'EX-040: to every member with an address unless they have turned Sessions email off (D153); a campaign with its own webhook counts as having Discord and gets none (D230). Each button opens the answer page (D155, above).', mail({ subject: 'Session 14 is on: Monday at 8:00 PM', body: `<p><b>Session 14 of The Amberwake Accord</b> is on <b>Monday 22 September, 8:00 PM</b> (your time, Central).</p><p>Are you in?</p><p>${mbtn('I&rsquo;m in')} ${mbtn('Maybe', { ghost: true })} ${mbtn('I can&rsquo;t', { ghost: true })}</p>` }))}
   </div>
   <div class="grid grid--pair">
     ${shot('A reminder: a campaign with no bot', 'EX-041', mail({ subject: 'Tomorrow: Session 14 at 8:00 PM', when: 'Sunday, 8:00 PM', body: `<p>Session 14 is <b>tomorrow at 8:00 PM</b> (your time, Central). You said you&rsquo;re in.</p><p>${mbtn('Open it')}</p>` }))}
@@ -1729,8 +1740,8 @@ function testRun(o) {
   const s = k => (o.fail === k ? 'fail' : o.fail && order.indexOf(k) > order.indexOf(o.fail) ? 'skip' : order.indexOf(k) < i ? 'done' : order.indexOf(k) === i ? 'now' : 'wait');
   const rec = at === 'recording' && !o.fail
     ? stage('now', 'Recording &middot; <span class="tabnum">0:18</span> of 0:30', `Hears Dana, Priya &middot; Marcus is in the channel, nothing heard yet &middot; someone not linked to Quest Board`, '', b('Stop early'))
-    : stage(s('recording'), 'Recording', o.fail === 'recording' ? `Nobody spoke while I was in ${VOICE}. Marcus was in the channel, but nothing was heard from him.`
-      : o.early ? 'Stopped early by Dana. Heard Dana and Priya.' : HEARD, o.early ? '0:12' : '0:30');
+    : stage(s('recording'), 'Recording', o.fail === 'recording' ? (o.crash ? 'The bot stopped answering at 0:14.' : `Nobody spoke while I was in ${VOICE}. Marcus was in the channel, but nothing was heard from him.`)
+      : o.early ? 'Stopped early by Dana. Heard Dana and Priya.' : HEARD, o.early ? '0:12' : o.crash ? '0:14' : '0:30');
   const hand = stage(s('handing'), 'Handing over', '', i > 1 ? '2 s' : '');
   const tr = stage(s('transcribing'), at === 'transcribing' && !o.fail ? 'Transcribing &middot; 2 of 3 voices' : 'Transcribing',
     o.fail === 'transcribing' ? 'This server&rsquo;s transcriber didn&rsquo;t answer within 60 seconds.' : '', o.fail === 'transcribing' ? '1 min' : i > 2 ? '14 s' : '');
@@ -1739,10 +1750,13 @@ function testRun(o) {
   const head = `<div class="spread tbx__head"><h3>${ic('record')} ${over ? (o.fail ? 'The test stopped' : 'The test worked') : 'Testing the bot'}</h3>
       <span class="chip">${o.keep ? 'Kept' : 'Deleted when closed'}</span></div>
     <p class="tbx__by">Started by Dana at 7:12 PM${over ? '' : ` &middot; <span class="faint">You can leave this page; it carries on.</span>`}</p>`;
-  const why = o.fail === 'transcribing'
+  const why = o.fail === 'transcribing' && o.admin
+    ? warn('Stopped at transcription', 'It&rsquo;s this server&rsquo;s transcriber, and you run this server. The audio was deleted.', b('Admin &rarr; Transcription'))
+    : o.fail === 'transcribing'
     ? warn('Stopped at transcription', 'It&rsquo;s this server&rsquo;s transcriber, not one of this campaign&rsquo;s own, so the people who run the server can fix it: Dana and Tom&aacute;s. The audio was deleted.')
     : o.fail === 'summarising'
     ? warn('Stopped at the summary', 'The summariser is this campaign&rsquo;s own, set below in The models that do the work. Test it there, then run this again.')
+    : o.fail === 'recording' && o.crash ? warn('The bot stopped answering', 'It may have restarted. Nothing it captured was kept, and nothing was posted in Discord about it. Run the test again.')
     : o.fail === 'recording' ? warn('Nothing to transcribe', 'Check that people are unmuted in Discord, then run it again.') : '';
   const unposted = o.unposted ? warn('Testing &mdash; but I couldn&rsquo;t post the announcement.', `Tell the people in ${VOICE} it&rsquo;s being recorded.`) : '';
   const out = !over ? '' : `${o.fail === 'recording' || o.fail === 'transcribing' ? '' : tlines(o.early ? 2 : 4)}${o.fail ? '' : tsum}`;
@@ -1785,7 +1799,8 @@ NEW10.push(`<section class="screen" id="testbot">
     belongs to no session. It sits in Settings &rarr; Recording, retention &amp; AI, under the start window (D123) that
     made an early practice recording impossible. <b>Thirty seconds</b>, stoppable early; <b>the audio is always deleted once
     it&rsquo;s transcribed</b>; the results are deleted when the GM closes them, or kept as a test run (D150). Not in Table
-    mode, and not in Admin (D146). This is a settings form, so it explains itself (D20).</p>
+    mode, and not in Admin (D146). Its AI use counts in the campaign&rsquo;s usage and credits, marked as a test (D227).
+    This is a settings form, so it explains itself (D20).</p>
   <div class="grid grid--wide">
     ${shot('The section, in its page', 'IS-443: under the start window, with the kept runs beneath.',
       appPage({ viewer: 'gm', set: 'recording', setName: 'Recording, retention & AI' }, recTestPage({})), 'shot--page')}
@@ -1831,12 +1846,16 @@ NEW10.push(`<section class="screen" id="testbot">
     ${shot('It worked, and is kept', '', testBed(testRun({ at: 'done', keep: true })))}
   </div>
   <div class="grid">
-    ${shot('Stopped at transcription', 'The server&rsquo;s transcriber: its administrators fix it.', testBed(testRun({ at: 'transcribing', fail: 'transcribing' })))}
+    ${shot('Stopped at transcription', 'The server&rsquo;s transcriber: its administrators fix it, named for a GM who isn&rsquo;t one (D146).', testBed(testRun({ at: 'transcribing', fail: 'transcribing' })))}
     ${shot('Stopped at the summary', 'The campaign&rsquo;s own summariser: the GM fixes it.', testBed(testRun({ at: 'summarising', fail: 'summarising' })))}
     ${shot('Nothing heard', '', testBed(testRun({ at: 'recording', fail: 'recording' })))}
   </div>
   <div class="grid grid--pair">
-    ${shot('Stopped early', 'Stop early ends the recording; what was heard is still transcribed and summarised.', testBed(testRun({ at: 'done', early: true })))}
+    ${shot('Stopped early', 'D221: Stop early ends the recording; what was heard is still transcribed and summarised.', testBed(testRun({ at: 'done', early: true })))}
+    ${shot('Stopped at transcription, read by an administrator', 'D223: Dana runs this server, so she reads &ldquo;you run this server&rdquo; and a way into Admin.', testBed(testRun({ at: 'transcribing', fail: 'transcribing', admin: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The bot died during the test', 'D229: marked stopped here once its status goes stale, and nothing is posted in Discord.', testBed(testRun({ at: 'recording', fail: 'recording', crash: true })))}
     <div></div>
   </div>
   <h3 style="margin-top: var(--sp-6)">Test runs</h3>
@@ -1901,7 +1920,7 @@ NEW10.push(`<section class="screen" id="testelse">
   <div class="grid">
     ${shot('Before the window opens', 'IS-449', recBed10('early'))}
     ${shot('Once it has opened', 'Start is on, and the test is no longer offered here.', recBed10('open'))}
-    ${shot('While a test runs', 'IS-449: after 7:30, a test started from Settings holds the bot, and the panel says for how long.', recBed10('testing'))}
+    ${shot('While a test runs', 'IS-449: after 7:30, a test started from Settings holds the bot, and the panel says for how long. No recording bar and no &ldquo;Being played now&rdquo;: those are for sessions (D228).', recBed10('testing'))}
   </div>
   <h3 style="margin-top: var(--sp-6)">In Discord</h3>
   <div class="grid grid--pair">
@@ -2040,18 +2059,20 @@ function grid10(o) {
     : o.fail === 'noserver' ? warn('Discord can&rsquo;t reach you', 'You&rsquo;re no longer in a Discord server with Quest Board&rsquo;s bot, so it can&rsquo;t message you. Rejoin Amberwake &amp; Friends, and the next one gets through.') : '';
   return `${bad ? `<div style="margin-bottom: var(--sp-3)">${bad}</div>` : ''}<div class="nbox"><p class="ngrid__note">${ic('bell')} Everything also comes to the bell in Quest Board, except the star and wish, which Home asks for.</p>
     <table class="ngrid"><thead><tr><th><span class="vh">What happened</span></th><th>In Quest Board</th><th>Email</th><th>${bad ? `${ic('warning')} ` : ''}Discord DM</th></tr></thead>
-    <tbody>${rows.map(([t, d, app, e, x, sub]) => `<tr${sub ? ' class="ngrid__sub"' : ''}><th>${t}<span class="sub">${d}</span></th><td class="ngrid__app">${app}</td><td>${email(e)}</td><td>${x === null ? '<span class="faint">&mdash;</span>' : sw(x)}</td></tr>`).join('')}</tbody></table></div>`;
+    <tbody>${rows.map(([t, d, app, e, x, sub]) => `<tr${sub ? ' class="ngrid__sub"' : ''}><th>${sub ? `<span class="ngrid__arrow" aria-hidden="true">&#8627;</span>` : ""}${t}<span class="sub">${d}</span></th><td class="ngrid__app">${app}</td><td>${email(e)}</td><td>${x === null ? '<span class="faint">&mdash;</span>' : sw(x)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 const youPage = (o, doc) => `<div class="app">${appbar2(Object.assign({ pane: 'home' }, o), o.phone ? 'Notifications' : '<b>You</b><span>&rsaquo;</span><span>Notifications</span>')}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
 NEW10.push(`<section class="screen" id="dmgrid">
-  <div class="screen__head"><span class="sid">HOME-6</span><h2>Notifications, with Discord DMs (D151, D161)</h2></div>
+  <div class="screen__head"><span class="sid">HOME-6</span><h2>Notifications, with Discord DMs (D151, D161, D232)</h2></div>
   <p class="screen__cap">The DM column appears once the bot can send direct messages and your Discord is linked (D36,
     D48). <b>GM tasks &times; Discord DM starts on</b> for a GM who links Discord, since at risk, audio about to go and a
-    summary that couldn&rsquo;t be written now come to the GM rather than the channel (D151). <b>The star and wish is the
-    player&rsquo;s own line under Sessions</b> (D161): Home asks as it does today, so the bell leaves it out. When Discord
+    summary that couldn&rsquo;t be written now come to the GM rather than the channel (D151; a failed summary never
+    reaches the channel, D231). <b>The star and wish is the player&rsquo;s own sub-row under Sessions</b> (D161, D232),
+    with its own Email and Discord DM; Home asks as it does today, so its In Quest Board cell reads &ldquo;On Home&rdquo;
+    (D225). When Discord
     refuses a message the switches stay as they are and the page says why, until the next one gets through.</p>
   <div class="grid grid--pair">
-    ${shot('The DM column', 'IS-453: Dana&rsquo;s, linked. She runs The Amberwake Accord and plays in Hollow &amp; Ash, so GM tasks by DM started on, and the star and wish is hers to choose.', docBed(grid10({})))}
+    ${shot('The DM column', 'IS-453: Dana&rsquo;s, linked. She runs The Amberwake Accord and plays in Hollow &amp; Ash, so GM tasks by DM started on, and the star and wish is a sub-row of Sessions for her to set (D232).', docBed(grid10({})))}
     ${shot('Discord can&rsquo;t reach you: DMs closed', 'IS-454', docBed(grid10({ fail: 'closed' })))}
   </div>
   <div class="grid">
@@ -2060,32 +2081,104 @@ NEW10.push(`<section class="screen" id="dmgrid">
   </div>
 </section>`);
 
-/* ── CAMP-12 · the voice channel, and "Where" (D159) ─────────────────────── */
-/* An ID like the server and the channel above it: the backend never calls
-   Discord, so the bot is what turns it into a name. In Discord, Where is a
-   channel mention, which each reader's client draws and joins on a click. */
+/* ── CAMP-12 · choosing the server and channels (D226), the voice channel and "Where" (D159) ── */
+/* D226: pickers for all three. The lists come from the bot -- the backend never
+   calls Discord -- and hold only servers the GM belongs to, through their linked
+   Discord account, with only the channels the bot can see. A GM who hasn't
+   linked Discord types IDs, as before. In Discord, Where is a channel mention,
+   which each reader's client draws and joins on a click. */
+const PICK = {
+  server: { lab: 'Server', mk: 'A', v: 'Amberwake &amp; Friends', hint: 'Your Discord servers that the bot is in. The recording bot joins voice channels here.',
+    list: [['A', 'Amberwake &amp; Friends', '6 members'], ['H', 'Hollow &amp; Ash table', '4 members']],
+    foot: 'Only servers you&rsquo;re in, and only those the bot has joined.' },
+  channel: { lab: 'Channel', mk: '#', v: 'the-accord', hint: 'Where reminders, votes and recaps are posted. Only channels the bot can see.',
+    list: [['#', 'the-accord', 'in Sessions'], ['#', 'general', ''], ['#', 'dice-and-rules', 'in Sessions']],
+    foot: 'Missing one? Give the Quest Board role access to it in Discord.' },
+  voice: { lab: 'Voice channel', mk: '&#128266;', v: 'The Accord (voice)', hint: 'Where you play. Posts, DMs and calendar events name it, and a recording started from Quest Board joins it.',
+    list: [['&#128266;', 'The Accord (voice)', 'in Sessions'], ['&#128266;', 'Lounge', ''], ['&#8212;', 'None', 'no Where, and the bot joins the busiest channel']],
+    foot: 'Only voice channels the bot can see.' },
+};
+function chooser(kind, o) {
+  o = o || {};
+  const p = PICK[kind];
+  const id = `pk-${kind}-${o.id || 'a'}`;
+  const val = o.none ? '<span class="faint">None to choose yet</span>'
+    : o.loading ? `<span class="spin" aria-hidden="true"></span><span class="faint">Asking the bot&hellip;</span>`
+    : o.gone ? `<span class="pk__mk">#</span><span class="pk__v">old-accord</span><span class="chip chip--warn">Can&rsquo;t see it</span>`
+    : `<span class="pk__mk">${p.mk}</span><span class="pk__v">${p.v}</span>`;
+  const list = !o.open ? '' : `<ul class="pk__list" role="listbox" aria-label="${plain(p.lab)}">${p.list.map(([m, n, d], i) =>
+      `<li role="option" aria-selected="${i === 0}" class="${i === 0 ? 'is-on' : ''}"><span class="pk__mk">${m}</span><span class="pk__v">${n}</span>${d ? `<span class="faint">${d}</span>` : ''}${i === 0 ? `<span class="pk__tick">${ic('yes')}</span>` : ''}</li>`).join('')}
+      <li class="pk__foot">${p.foot}</li></ul>`;
+  return `<div class="form__row"><label class="form__lab" id="${id}-l">${p.lab}</label>
+      <button type="button" class="field pk${o.gone ? ' pk--gone' : ''}" aria-haspopup="listbox" aria-expanded="${!!o.open}" aria-labelledby="${id}-l"${o.loading || o.none ? ' disabled' : ''}>${val}<span class="pk__caret" aria-hidden="true">&#9662;</span></button>
+      ${list}
+      ${o.gone ? `<p class="form__err" style="margin: 0">${ic('warning')} <span>The bot can&rsquo;t see <b>#old-accord</b> any more, so nothing is being posted. Choose another, or give the Quest Board role access to it again.</span></p>`
+        : `<div class="form__hint">${p.hint}</div>`}
+    </div>`;
+}
+const typeIt = `<button type="button" class="linkish" style="justify-self: start; font-size: var(--step--1)">Type IDs instead</button>`;
+/* The three pickers, as the top of the form. `st`: set, loading, gone. */
+function pickers(st) {
+  return `${chooser('server', { loading: st === 'loading', id: st })}${chooser('channel', { loading: st === 'loading', gone: st === 'gone', id: st })}
+    ${st === 'loading' ? '' : `<div class="row-wrap">${b('Send a test message', { disabled: st === 'gone' })}${st === 'gone' ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #the-accord.</span>`}</div>`}
+    ${chooser('voice', { loading: st === 'loading', id: st })}${typeIt}`;
+}
+/* The typed fallback (D226): the server and channel rows the page always had,
+   plus the voice channel's, for a GM who hasn't linked Discord. */
 function voiceRow(st) {
   const verdict = st === 'blank' ? ''
-    : st === 'wrong' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} The bot can&rsquo;t see a voice channel with that ID in Amberwake &amp; Friends. Check it&rsquo;s a voice channel, and the Quest Board role can see it.</span>`
+    : st === 'wrong' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} The bot can&rsquo;t see a voice channel with that ID in that server. Check it&rsquo;s a voice channel, and the Quest Board role can see it.</span>`
     : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} The bot sees &#128266; ${VOICE}.</span>`;
   return `<div class="form__row"><label class="form__lab" for="dv-${st || 'set'}">Voice channel</label>
         <input class="field" id="dv-${st || 'set'}" value="${st === 'blank' ? '' : '812774039285462417'}" placeholder="None"${st === 'wrong' ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
         <div class="form__hint">${st === 'blank' ? 'Blank: a recording started from Quest Board joins whichever voice channel has the most people in it, and posts and calendar events leave out Where.'
-          : 'Where you play. Posts, direct messages and calendar events name it, and a recording started from Quest Board joins it. Copy Channel ID, the same as above.'}</div>
+          : 'Where you play. Copy Channel ID, the same as above.'}</div>
         ${verdict ? `<div class="row-wrap">${verdict}</div>` : ''}</div>`;
 }
-const discordDoc10 = (st) => discordDoc({}).replace(/(<div class="form__row"><label class="form__lab" for="dw)/, `${voiceRow(st)}$1`);
+/* The top of the form in each state; the webhook and vote rows beneath are
+   unchanged, so a whole page is drawn once and the states as the top. */
+function discordTop(st) {
+  if (st === 'unlinked') return `${quiet('Link your Discord to choose', 'Run <code>/link</code> in any server with the Quest Board bot, and this page can list your servers and their channels. Until then, type the IDs.', '', 'discussions')}
+    <div class="form__row"><label class="form__lab" for="dg-u">Server</label><input class="field" id="dg-u" value="781230984412561409" inputmode="numeric">
+      <div class="form__hint">Turn on Developer Mode in Discord, right-click the server, and Copy Server ID. Leave it blank to post by webhook only.</div></div>
+    ${channelRow({ id: 'u' })}${voiceRow()}`;
+  if (st === 'nobot') return `${warn('The bot isn&rsquo;t in any of your Discord servers', 'Add it to the server you play in, then choose it here. Help &rarr; Setting up Discord says how.', b('Look again'))}
+    ${chooser('server', { none: true, id: 'nb' })}${typeIt}`;
+  return pickers(st);
+}
+const discordDoc10 = (st) => discordDoc({}).replace(/<div class="form__row"><label class="form__lab" for="dg[\s\S]*?(<div class="form__row"><label class="form__lab" for="dw)/, `${pickers(st)}$1`);
+const topBed = inner => formBed(inner);
 NEW10.push(`<section class="screen" id="voice">
-  <div class="screen__head"><span class="sid">CAMP-12 &middot; EXT-2 &middot; EXT-6</span><h2>The voice channel, and &ldquo;Where&rdquo; (D159)</h2></div>
-  <p class="screen__cap">A <b>Voice channel</b> setting in Settings &rarr; Discord, beside the server and the channel. It
-    gives posts, direct messages and calendar events their &ldquo;Where&rdquo;, and it is the channel a recording started
-    from Quest Board joins. Left blank, Where is left out rather than guessed, and the bot joins the busiest channel as it
-    does today.</p>
+  <div class="screen__head"><span class="sid">CAMP-12 &middot; EXT-2 &middot; EXT-6</span><h2>Choosing the channels, and &ldquo;Where&rdquo; (D226, D159)</h2></div>
+  <p class="screen__cap">Settings &rarr; Discord chooses its <b>server, channel and voice channel from pickers</b> (D226).
+    They list only the Discord servers <b>the GM belongs to</b>, through their linked Discord account &mdash; never another
+    group&rsquo;s &mdash; and only the channels the bot can see; the bot supplies both, since Quest Board never calls
+    Discord itself. A GM who hasn&rsquo;t linked Discord types the IDs, as before. The <b>voice channel</b> gives posts, DMs
+    and calendar events their &ldquo;Where&rdquo; and is the channel a recording started from Quest Board joins; left at
+    None, Where is left out rather than guessed, and the bot joins the busiest channel as it does today (D159).</p>
   <div class="grid grid--wide">
-    ${shot('Settings &rarr; Discord', 'IS-455: under the channel posts go to.', appPage({ viewer: 'gm', set: 'discord', setName: 'Discord' }, discordDoc10()), 'shot--page')}
+    ${shot('Settings &rarr; Discord', 'IS-457, IS-455: the three pickers, set.', appPage({ viewer: 'gm', set: 'discord', setName: 'Discord' }, discordDoc10('set')), 'shot--page')}
   </div>
+  <h3 style="margin-top: var(--sp-6)">Choosing</h3>
   <div class="grid">
-    ${shot('Set, and seen by the bot', 'IS-455', formBed(voiceRow()))}
+    ${shot('The server, open', 'IS-457: Dana&rsquo;s own servers the bot is in, and nobody else&rsquo;s.', topBed(chooser('server', { open: true, id: 'o1' })))}
+    ${shot('The channel, open', 'IS-457: text channels in that server the bot can see.', topBed(chooser('channel', { open: true, id: 'o2' })))}
+    ${shot('The voice channel, open', 'IS-455, IS-457: None is a choice.', topBed(chooser('voice', { open: true, id: 'o3' })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">When it can&rsquo;t list them</h3>
+  <p class="screen__cap">IS-458. Each changes only the top of the form, so each is drawn as the top.</p>
+  <div class="grid grid--pair">
+    ${shot('Loading', 'The bot is asked what it can see when the page opens.', topBed(discordTop('loading')))}
+    ${shot('The saved channel is gone', 'Deleted in Discord, or hidden from the bot since it was chosen.', topBed(discordTop('gone')))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Discord not linked', 'IS-458: the typed IDs, as the page had them, and a way to link.', topBed(discordTop('unlinked')))}
+    ${shot('The bot is in none of your servers', 'IS-458: nothing to choose yet, and typing an ID still works.', topBed(discordTop('nobot')))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Typing the voice channel</h3>
+  <p class="screen__cap">The typed fallback&rsquo;s own states, beside the server and channel rows lane 2b drew.</p>
+  <div class="grid">
+    ${shot('Typed, and seen by the bot', 'IS-455', formBed(voiceRow()))}
     ${shot('Left blank', 'IS-455', formBed(voiceRow('blank')))}
     ${shot('Not a voice channel it can see', 'IS-455', formBed(voiceRow('wrong')))}
   </div>

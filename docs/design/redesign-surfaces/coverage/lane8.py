@@ -103,7 +103,8 @@ A = {
 # surfaces: it checks only that each row is still placed where this page draws it.
 HERE = {
   'CAMP-13': {k: 'Test the bot (?only=testbot)' for k in ['IS-443', 'IS-444', 'IS-445', 'IS-446', 'IS-447']},
-  'CAMP-12': {'IS-455': 'the Voice channel setting (?only=voice)'},
+  'CAMP-12': {'IS-455': 'the Voice channel setting (?only=voice)', 'IS-457': 'the pickers (D226, ?only=voice)',
+              'IS-458': 'the pickers’ states (D226, ?only=voice)'},
   'SESS-2': {'IS-449': 'Test the bot while the window is shut (?only=testelse)'},
   'TABLE-4': {'IS-449': 'a test holding the bot (?only=testelse)', 'IS-450': 'the warning on the panel (?only=unannounced)'},
   'HOME-6': {'IS-453': 'the DM column, the star and wish (?only=dmgrid)', 'IS-454': 'Discord can’t reach you (?only=dmgrid)'},
