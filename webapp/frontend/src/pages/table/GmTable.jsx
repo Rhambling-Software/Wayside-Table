@@ -720,6 +720,14 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     </Banner>
   );
 
+  // Recording, but nobody at the table has been told (D171): the announcement
+  // couldn't be posted anywhere, and the bot recorded anyway rather than refuse.
+  const recUnannounced = rec.isLive && rec.unannounced && (
+    <Banner kind="warn" className="tm__recproblem" title="Recording — but I couldn't post the announcement.">
+      Tell the table it's being recorded.
+    </Banner>
+  );
+
   const dialogs = (
     <>
       {dialog?.kind === "reveal" && (
@@ -752,6 +760,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     return (
       <TableFrame bar={bar} title={title}>
         {recProblem}
+        {recUnannounced}
         {notice && !notice.undo && !notice.undoScene && (
           <Banner kind={notice.kind} title={notice.title}>
             {notice.text}
@@ -780,6 +789,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   return (
     <TableFrame bar={bar} title={title}>
       {recProblem}
+      {recUnannounced}
       <div className="tm__grid tm__grid--aside">
         <div className="tm__main">
           <SectionBoundary name="Previously on">

@@ -397,6 +397,35 @@ async def test_a_campaign_without_a_channel_sends_no_channel(
     assert "0" not in sent.values()
 
 
+async def test_a_start_nobody_could_be_told_about_still_starts_and_warns(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """D171: the owner decided against #839's refusal. A start where neither
+    post landed is a 200 that carries the recording on, not a 409 — the
+    backend passes ``announced_in: null`` straight through for the recording
+    panel to warn on."""
+    await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
+    bot = _bot_answers(
+        200, {"started": True, "voice_channel": "The Lantern Room", "announced_in": None}
+    )
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/record/start"
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["announced_in"] is None
+    fresh = await _fresh(db, confirmed_session)
+    assert fresh.status == SessionStatus.in_progress
+    assert fresh.started_at is not None
+
+
 async def test_a_campaigns_channel_is_sent_as_it_is(
     gm_client: AsyncClient,
     db: AsyncSession,

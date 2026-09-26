@@ -1811,9 +1811,11 @@ async def test_api_start_falls_back_to_the_voice_chat_when_the_channel_refuses(
     assert cog._active[GUILD_ID].text_channel is voice
 
 
-async def test_api_start_records_nothing_when_nobody_could_be_told(
-    cog, bot, mock_voice_client, tmp_path
+async def test_api_start_records_anyway_when_nobody_could_be_told(
+    cog, bot, mock_voice_client, tmp_path, caplog
 ):
+    """D171: the owner decided against #839's refusal — record anyway, and
+    say so through ``announced_in`` rather than a 409."""
     bot.settings.audio_temp_dir = str(tmp_path)
     voice = _voice_channel(mock_voice_client)
     voice.send.side_effect = _forbidden()
@@ -1821,21 +1823,26 @@ async def test_api_start_records_nothing_when_nobody_could_be_told(
     campaign_channel.send.side_effect = _forbidden()
     _server(bot, voice, campaign_channel)
 
-    with pytest.raises(RuntimeError) as refused:
-        await _start_via_api(cog, CAMPAIGN_CHANNEL_ID)
+    with caplog.at_level("WARNING"):
+        result = await _start_via_api(cog, CAMPAIGN_CHANNEL_ID)
 
-    mock_voice_client.listen.assert_not_called()
-    mock_voice_client.disconnect.assert_awaited()
-    assert GUILD_ID not in cog._active
+    mock_voice_client.listen.assert_called_once()
+    mock_voice_client.disconnect.assert_not_awaited()
+    assert GUILD_ID in cog._active
     assert GUILD_ID not in cog._starting
-    assert list(tmp_path.iterdir()) == []
-    message = str(refused.value)
-    assert "couldn't announce the recording" in message
-    assert "#the-accord" in message
-    assert "The Lantern Room" in message
+    assert result["announced_in"] is None
+    assert result["voice_channel"] == "The Lantern Room"
+    rec = cog._active[GUILD_ID]
+    assert rec.announced_in is None
+    # Nothing captured is announced anywhere; still a channel to fall back to
+    # for "stopped" and the auto-stop later.
+    assert rec.text_channel is voice
+    # The session id and why each post failed are in the log, never the key.
+    assert SESSION_ID_STR in caplog.text
+    assert "Missing Permissions" in caplog.text
 
 
-async def test_api_start_without_a_channel_or_voice_chat_says_to_set_a_channel(
+async def test_api_start_without_a_channel_or_voice_chat_records_anyway(
     cog, bot, mock_voice_client, tmp_path
 ):
     bot.settings.audio_temp_dir = str(tmp_path)
@@ -1843,13 +1850,14 @@ async def test_api_start_without_a_channel_or_voice_chat_says_to_set_a_channel(
     voice.send.side_effect = _forbidden()
     _server(bot, voice)
 
-    with pytest.raises(RuntimeError) as refused:
-        await _start_via_api(cog, None)
+    result = await _start_via_api(cog, None)
 
-    mock_voice_client.listen.assert_not_called()
-    assert GUILD_ID not in cog._active
-    assert "couldn't announce the recording" in str(refused.value)
-    assert "Discord channel" in str(refused.value)
+    mock_voice_client.listen.assert_called_once()
+    assert GUILD_ID in cog._active
+    assert result["announced_in"] is None
+    rec = cog._active[GUILD_ID]
+    assert rec.text_channel is voice
+    assert rec.channel_id == str(voice.id)
 
 
 async def test_api_start_announces_before_it_listens(
@@ -1904,9 +1912,11 @@ async def test_slash_start_falls_back_to_the_voice_chat(
     assert rec.channel_id == str(voice.id)
 
 
-async def test_slash_start_refuses_privately_when_nobody_could_be_told(
-    cog, bot, member_in_voice, mock_voice_client, tmp_path
+async def test_slash_start_records_anyway_and_warns_privately_when_nobody_could_be_told(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path, caplog
 ):
+    """D171: `/record start` records rather than refusing, and warns the GM
+    ephemerally with the same meaning the web path's warning line has."""
     bot.settings.audio_temp_dir = str(tmp_path)
     voice = member_in_voice.user.voice.channel
     voice.send = AsyncMock(side_effect=_forbidden())
@@ -1918,17 +1928,20 @@ async def test_slash_start_refuses_privately_when_nobody_could_be_told(
 
     member_in_voice.followup.send.side_effect = followup
 
-    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+    with caplog.at_level("WARNING"):
+        await _start_via_slash(cog, member_in_voice, mock_voice_client)
 
-    mock_voice_client.listen.assert_not_called()
-    mock_voice_client.disconnect.assert_awaited()
-    assert member_in_voice.guild.id not in cog._active
+    mock_voice_client.listen.assert_called_once()
+    mock_voice_client.disconnect.assert_not_awaited()
+    assert member_in_voice.guild.id in cog._active
     assert member_in_voice.guild.id not in cog._starting
-    assert list(tmp_path.iterdir()) == []
+    rec = cog._active[member_in_voice.guild.id]
+    assert rec.announced_in is None
     last = member_in_voice.followup.send.await_args
     assert last.kwargs.get("ephemeral") is True
-    assert "couldn't announce the recording" in last.args[0]
-    assert "#general" in last.args[0]
+    assert "couldn't post the announcement" in last.args[0]
+    assert "tell the table it's being recorded" in last.args[0].lower()
+    assert SESSION_ID_STR in caplog.text
 
 
 # ── After stop: D96's words (#839) ────────────────────────────────────────────

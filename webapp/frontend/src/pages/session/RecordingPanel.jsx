@@ -13,7 +13,8 @@
  *   Not recording              [Start recording]
  *   Status unknown             [Start recording, off] until the recorder answers (SE-031)
  *   the warnings: the connection lost (SE-032, IS-001), a start that failed
- *   (SE-039), the bot busy elsewhere (SE-033), a track behind (SE-035)
+ *   (SE-039), the bot busy elsewhere (SE-033), a track behind (SE-035), the
+ *   announcement nobody heard (D171)
  *   what to do first: join a voice channel; or that there is no Discord server
  *   who is speaking, and for how long (SE-036, SE-037), or nobody yet (SE-038)
  *   End the session when I stop   on by default (SE-040)
@@ -151,6 +152,12 @@ export default function RecordingPanel({ session, onChanged }) {
       {rec.other && (
         <Banner kind="warn" title={otherSentence(rec.other, campaign?.name ?? null)}>
           It can only record one at a time.
+        </Banner>
+      )}
+
+      {rec.unannounced && (
+        <Banner kind="warn" title="Recording — but I couldn't post the announcement.">
+          Tell the table it's being recorded.
         </Banner>
       )}
 

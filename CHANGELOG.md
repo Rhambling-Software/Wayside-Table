@@ -1558,6 +1558,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   test email were previously silent — the audit log's own description promises
   every change to the server "is recorded here and nowhere else", which these
   were the exceptions to.
+- **[bot][webapp] A recording starts even when its announcement can't be
+  posted (D171); the GM is told to announce it at the table.** #839 made a
+  start refuse outright when neither the campaign's channel nor the voice
+  channel's own chat would take the post; the owner has since decided
+  otherwise (D171, option (c)) — the group's standing consent does not depend
+  on the post landing, only on the table being told, and a GM standing right
+  there can do that themselves. The announcement is still tried in the same
+  order first. `/record/start`'s `announced_in` gains a third value, `None`,
+  for "recorded, but nobody could be told"; the recording panel on the
+  session and table pages shows a warning line while it records, and
+  `/record start` gets the same warning as a private follow-up. Additive, so
+  no contract bump.
 
 **Fixed**
 - **[webapp] A slow or unreachable Redis no longer freezes a backend worker** (#841).
