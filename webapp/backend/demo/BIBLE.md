@@ -133,7 +133,8 @@ session below says who was there.
 
 A small side table in the same world, **owned by the owner's account**, which plays **Brannock Tull** (he/him,
 Swashbuckler) in it; Dana runs it. Jun Takahashi plays Hesper Doyle there and Ines Okonkwo plays Coral Ashby
-(she/her, Oracle). Three played sessions and one upcoming, aboard the Gull's Wake and up the Salt Archive stairs.
+(she/her, Oracle). Three played sessions, one being played right now (Session 4, "The Reading Room") and one
+upcoming, aboard the Gull's Wake and up the Salt Archive stairs.
 It is written entirely in `world.py`; writers do not touch it.
 
 ## Rules for writers

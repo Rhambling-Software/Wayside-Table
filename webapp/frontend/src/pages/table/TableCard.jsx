@@ -16,11 +16,30 @@
  * keyboard (WCAG 2.5.7), which the board drives.
  */
 
-import { forwardRef, useId, useState } from "react";
+import { forwardRef, useEffect, useId, useRef, useState } from "react";
 import { Icon, Menu, MenuGroup, MenuItem, cx } from "../../ui/index.js";
 import { CardFace, hasMore } from "./CardFace.jsx";
 import { TonightNotes } from "./TonightNotes.jsx";
 import { displayTitle, kindOf, positionFor, pronounsOf, rem, sourceOf, titleOf } from "./cardKinds.js";
+
+/**
+ * Whether a card's body holds more than its box, and so scrolls. Watched, not
+ * measured once: a card is resized, opened with Show more, and given a new
+ * face by a refresh, and each can start or stop the scroll. Without
+ * ResizeObserver (jsdom) it never scrolls, which is the body's resting state.
+ */
+export function useScrolls(ref, watch) {
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => setScrolls(el.scrollHeight > el.clientHeight + 1));
+    ro.observe(el);
+    for (const child of el.children) ro.observe(child);
+    return () => ro.disconnect();
+  }, [ref, watch]);
+  return scrolls;
+}
 
 /** Typing a new scene's name, in the card's menu (TB-017). */
 function NewSceneInput({ onDone, onCancel, busy, error }) {
@@ -93,6 +112,9 @@ export const TableCard = forwardRef(function TableCard(
 ) {
   const titleId = useId();
   const [open, setOpen] = useState(false);
+  const bodyRef = useRef(null);
+  // What changes the body's children: opening it, or the card changing.
+  const scrolls = useScrolls(bodyRef, `${open}|${card.updated_at}`);
   const [creating, setCreating] = useState(false);
   const [sceneBusy, setSceneBusy] = useState(false);
   const [sceneError, setSceneError] = useState(null);
@@ -290,7 +312,15 @@ export const TableCard = forwardRef(function TableCard(
         )}
       </h3>
 
-      <div className="tc__body">
+      <div
+        ref={bodyRef}
+        className="tc__body"
+        // A body taller than its card scrolls, and a scroll the keyboard
+        // cannot reach hides what is below it (WCAG 2.1.1; axe's
+        // scrollable-region-focusable). While it scrolls it is a stop of its
+        // own, named by the card; while it fits it adds nothing to Tab.
+        {...(scrolls ? { tabIndex: 0, role: "region", "aria-labelledby": titleId } : {})}
+      >
         <CardFace card={card} open={open} statLabel={statLabel} />
         {open && (
           <label className="spot__notes" htmlFor={`${titleId}-notes`}>
