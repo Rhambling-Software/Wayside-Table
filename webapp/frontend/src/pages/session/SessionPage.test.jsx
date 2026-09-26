@@ -92,7 +92,7 @@ vi.mock("../../api/loot.js", () => ({
 }));
 /* The recording panel is lane 5's, mounted unchanged; here it only has to be
    there or not. */
-vi.mock("../../components/RecordingPanel.jsx", () => ({
+vi.mock("./RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
 

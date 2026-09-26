@@ -27,7 +27,7 @@ vi.mock("../../api/sessions.js", () => ({
   saveSessionNote: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
-vi.mock("../../components/RecordingPanel.jsx", () => ({
+vi.mock("./RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
 
