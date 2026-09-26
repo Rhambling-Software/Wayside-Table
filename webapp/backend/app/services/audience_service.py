@@ -90,6 +90,7 @@ __all__ = [
     "audience_of",
     "from_wire",
     "load_roster",
+    "names",
     "sql_can_see",
     "to_wire",
 ]
@@ -118,9 +119,6 @@ class Audience:
     def __post_init__(self) -> None:
         if self.kind not in AUDIENCE_KINDS:
             raise ValueError(f"Unknown audience kind {self.kind!r}")
-
-
-TABLE = Audience(AUDIENCE_TABLE)
 
 
 class AudienceError(Exception):
