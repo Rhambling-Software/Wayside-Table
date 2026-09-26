@@ -23,6 +23,7 @@ import {
   Banner,
   Button,
   Choices,
+  DateTime,
   Doc,
   Field,
   Form,
@@ -35,6 +36,7 @@ import {
 import { createCampaign, fetchCampaigns, importCampaign } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 import { HOME, NEW_CAMPAIGN } from "../vocabulary.js";
+import { browserZone, formatSessionTime, zonedNaiveToUtcIso } from "../utils/datetime.js";
 import "./NewCampaign.css";
 
 /** The four ways in, each with the one line that says what it means. */
@@ -156,6 +158,39 @@ function GameSystemPicker({ systems, loading, systemId, onSystemId, freeText, on
   );
 }
 
+/** Whether a picker value carries a time, not only a day. */
+const hasTime = (value) => typeof value === "string" && value.length >= 16;
+
+/**
+ * A one-shot's "when": a day, and a time if there is one (R1-7, D107).
+ *
+ * It was a free-text "When, roughly", which anchored nothing: the point of
+ * pencilling a one-shot in is that everybody is thinking of the same evening.
+ * It is lane 0's picker now, under the session form's zone rules — the time is
+ * a wall clock in the campaign's zone, the row says which zone that is, and a
+ * chosen time is read back with its abbreviation (D17). A brand-new campaign
+ * has no zone yet, so it is given the GM's own, which Settings → General can
+ * change like any other.
+ */
+function OneShotWhen({ value, onChange, zone }) {
+  const instant = hasTime(value) ? zonedNaiveToUtcIso(value, zone) : null;
+  return (
+    <DateTime
+      label="When"
+      value={value}
+      onChange={onChange}
+      hint={
+        <>
+          {zone}, the campaign’s own clock
+          {instant ? ` · ${formatSessionTime(instant, zone)}` : ""}.
+          <br />
+          Pencilled in, not fixed: the table can still move it.
+        </>
+      }
+    />
+  );
+}
+
 export default function NewCampaign() {
   const navigate = useNavigate();
   const [start, setStart] = useState("blank");
@@ -163,7 +198,10 @@ export default function NewCampaign() {
   const [systemId, setSystemId] = useState(FREE_TEXT);
   const [freeText, setFreeText] = useState("");
   const [about, setAbout] = useState("");
-  const [whenText, setWhenText] = useState("");
+  // `YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` once a time is chosen: a wall clock
+  // in the zone the one-shot will keep, which is the GM's own.
+  const [oneShotWhen, setOneShotWhen] = useState(null);
+  const [oneShotZone] = useState(browserZone);
   const [template, setTemplate] = useState("weekly");
   const [fromCampaign, setFromCampaign] = useState("");
   const [file, setFile] = useState(null);
@@ -221,13 +259,16 @@ export default function NewCampaign() {
           : template;
     }
     if (start === "oneshot") {
-      // What a person types is not a date. It is kept verbatim, and sent as a
-      // real time as well only when it is unambiguously one — otherwise a
-      // guess would put a reminder on the calendar for a moment nobody chose.
-      const parsed = Date.parse(whenText);
+      // A day, and a time if one was chosen (R1-7, D107). The campaign takes
+      // the GM's own zone, and the time is the wall clock in it, converted
+      // exactly as the session form converts one. A day with no time is sent
+      // as a day: the server pencils the session in with no slot rather than
+      // guess an hour, which would put a reminder on the calendar for a
+      // moment nobody chose.
+      body.timezone = oneShotZone;
       body.one_shot = {
-        when_text: whenText || null,
-        when: Number.isNaN(parsed) ? null : new Date(parsed).toISOString(),
+        day: oneShotWhen ? oneShotWhen.slice(0, 10) : null,
+        when: hasTime(oneShotWhen) ? zonedNaiveToUtcIso(oneShotWhen, oneShotZone) : null,
       };
     }
     create.run(body);
@@ -292,13 +333,7 @@ export default function NewCampaign() {
               onChange={(e) => setAbout(e.target.value)}
             />
             {start === "oneshot" && (
-              <Field
-                label="When, roughly"
-                value={whenText}
-                onChange={(e) => setWhenText(e.target.value)}
-                hint="Pencilled in, not fixed: the table can still move it."
-                className="qb-new__when"
-              />
+              <OneShotWhen value={oneShotWhen} onChange={setOneShotWhen} zone={oneShotZone} />
             )}
           </>
         )}
