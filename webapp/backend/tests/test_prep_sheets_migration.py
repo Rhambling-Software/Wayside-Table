@@ -1,4 +1,4 @@
-"""``3b7e1d9c5a26``: prep sheets, their items, and a pin's shelf start (lane 6
+"""``b8c0d2e4f6a7``: prep sheets, their items, and a pin's shelf start (lane 6
 PR 1a, #732, D38–D41, P3).
 
 The suite builds its schema with ``create_all``, so nothing else runs this
@@ -19,7 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
-REVISION = "3b7e1d9c5a26"
+REVISION = "b8c0d2e4f6a7"
 MIGRATION = BACKEND_ROOT / "alembic" / "versions" / f"{REVISION}_prep_sheets.py"
 
 
@@ -84,7 +84,7 @@ LATE_PIN = uuid.UUID(int=33)
 
 
 async def _in_scratch(engine, steps, check) -> None:
-    """The pre-3b7e1d9c5a26 tables in a scratch schema, one table pin seeded,
+    """The pre-b8c0d2e4f6a7 tables in a scratch schema, one table pin seeded,
     *steps* applied, then *check* run on the connection.
 
     One transaction, always rolled back, so the shared test schema (already

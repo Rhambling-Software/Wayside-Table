@@ -39,13 +39,13 @@ def test_this_migration_is_still_in_the_chain():
     The "one head" pin follows the newest migration (see test_notifications):
     it moved here from ``test_scenes_migration`` when this landed on top of
     ``b2c4d6e8f0a1`` (#689), and on to ``test_prep_sheets_migration`` when
-    ``3b7e1d9c5a26`` (lane 6 PR 1a) landed on top of this.
+    ``b8c0d2e4f6a7`` (lane 6 PR 1a) landed on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_revision("3b7e1d9c5a26").down_revision == "c3d5e7f9a1b2"
+    assert scripts.get_revision("b8c0d2e4f6a7").down_revision == "c3d5e7f9a1b2"
     assert scripts.get_revision("c3d5e7f9a1b2").down_revision == "b2c4d6e8f0a1"
 
 

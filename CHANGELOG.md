@@ -19,7 +19,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   so autosave can offer "Keep mine" or "Use the other window's". The beats stay in
   `sessions.beat_notes`, and the old beat-notes endpoint and the sheet each move the
   other's token. The sheet also reads "Where we left it" (the cold open's recap) and what
-  is **carried forward**: every pin, onto every later sheet. Migration `3b7e1d9c5a26`
+  is **carried forward**: every pin, onto every later sheet. Migration `b8c0d2e4f6a7`
   adds `prep_sheets`, `prep_items` (written from lane 6 PR 1b) and
   `shelf_pins.shelf_start_session_id`.
 - **[webapp] A pin rides the shelves only from its shelf start** (D39, P3). A pin made at

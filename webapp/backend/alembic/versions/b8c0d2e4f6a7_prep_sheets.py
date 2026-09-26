@@ -32,7 +32,7 @@ wanted, and the plan), their items, sheet-only pins, and the sessions a pin
 rode on the sheets before it reached a shelf. The beats are on the session and
 are untouched.
 
-Revision ID: 3b7e1d9c5a26
+Revision ID: b8c0d2e4f6a7
 Revises: c3d5e7f9a1b2
 Create Date: 2026-09-26
 
@@ -41,7 +41,7 @@ Create Date: 2026-09-26
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "3b7e1d9c5a26"
+revision = "b8c0d2e4f6a7"
 down_revision = "c3d5e7f9a1b2"
 branch_labels = None
 depends_on = None
