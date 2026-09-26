@@ -372,7 +372,7 @@ async def search_campaign(
     transcripts: int = Query(default=0, ge=0, le=1),
     limit: int = Query(default=20, ge=1, le=50),
     current_user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SearchResponse:
     """Search one campaign. Members only; transcripts GM-only.
 

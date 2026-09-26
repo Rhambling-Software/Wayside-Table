@@ -1567,6 +1567,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   separate, server-composed field that carried the kind alone. `search.py`'s
   rules line now shows "creature 2 · …", the same shape, so a hit reads the same
   word as the card it opens into.
+- **[webapp] A route's write is committed before it answers** (#851). The request's
+  database session committed when FastAPI closed its dependencies, and FastAPI closes a
+  yield-dependency at its default scope *after* the response has been sent. So a route
+  that left its commit to the session answered 200 before its write was durable: the
+  client's next request could miss it (lane 6's vote grid, pressed twice 100 ms apart,
+  found no vote the second time), and a commit that failed was logged after the client
+  had been told it succeeded. Every `Depends(get_db)` is now `scope="function"`, which
+  commits when the route returns and before a byte is sent, so a failed commit is a 500
+  and rolled back; a test fails the build on one that is not. Casting a vote also no
+  longer fails when its Discord "Vote Update" can't be queued — the broker fails fast on
+  the promise that a request-path enqueue is non-fatal, and this one wasn't — and the
+  vote is committed before that notification is queued, since the bot reads the tally
+  back when it gets one.
 - **[webapp] A slow or unreachable Redis no longer freezes a backend worker** (#841).
   Queuing background work (`.delay()`) is blocking network I/O, and 47 call sites
   in 12 modules made it on the event loop — among them every in-app notification,

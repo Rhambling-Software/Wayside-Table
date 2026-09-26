@@ -112,7 +112,7 @@ async def get_notes(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> JSONResponse:
     """Every note on the session the reader may read (D97, D106).
 
@@ -148,7 +148,7 @@ async def put_note(
     body: NotePut,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Replace one note. Empty content clears it.
 
@@ -187,7 +187,7 @@ async def add_quick_note(
     body: QuickNoteIn,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> QuickNoteOut:
     """Table mode's quick note (IS-381): one line, added to the end of a note.
 
@@ -256,7 +256,7 @@ async def list_note_versions(
     audience: NoteAudience,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[NoteVersionItem]:
     """Every save of the table's note, or of the GMs' note (GMs only), newest
     — the one showing — first. Empty when there is no note yet."""
@@ -280,7 +280,7 @@ async def put_back_note_version(
     body: NotePutBackRequest,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Show an earlier version of the table's note, or the GMs', again.
 
