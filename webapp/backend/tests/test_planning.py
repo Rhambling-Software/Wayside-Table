@@ -82,10 +82,20 @@ async def _four(db: AsyncSession, campaign: Campaign, gm_user: User):
     """Two evenings played, one confirmed ahead, one proposed after it."""
     return (
         await _session(
-            db, campaign, gm_user, "The salt stair", status=SessionStatus.completed, days=-14
+            db,
+            campaign,
+            gm_user,
+            "The salt stair",
+            status=SessionStatus.completed,
+            days=-14,
         ),
         await _session(
-            db, campaign, gm_user, "Brine and lantern", status=SessionStatus.completed, days=-7
+            db,
+            campaign,
+            gm_user,
+            "Brine and lantern",
+            status=SessionStatus.completed,
+            days=-7,
         ),
         await _session(db, campaign, gm_user, "The weir-keeper", days=7),
         await _session(
@@ -178,7 +188,12 @@ async def test_sessions_ahead_are_the_ones_to_come_soonest_first(
     )
     later = await _session(db, campaign, gm_user, "The weir-keeper", days=14)
     sooner = await _session(
-        db, campaign, gm_user, "Brine and lantern", status=SessionStatus.proposed, days=5
+        db,
+        campaign,
+        gm_user,
+        "Brine and lantern",
+        status=SessionStatus.proposed,
+        days=5,
     )
     live = await _session(
         db, campaign, gm_user, "Tonight", status=SessionStatus.in_progress, days=0
@@ -202,7 +217,7 @@ async def test_sessions_ahead_are_the_ones_to_come_soonest_first(
 async def test_a_session_ahead_says_what_its_sheet_holds(
     gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
 ):
-    """"3 beats · the plan drafted · 5 cards on the shelf", or "Nothing yet".
+    """ "3 beats · the plan drafted · 5 cards on the shelf", or "Nothing yet".
     A pin riding the shelf is counted before anyone has opened it, and the
     read puts nothing on a shelf."""
     played = await _session(
@@ -350,9 +365,7 @@ async def test_scenes_say_where_their_cards_are_and_what_they_were_made_for(
     """ "Sessions 13–14 · 3 cards", "Made for Session 14 · empty"."""
     s1, s2, s3, _ = await _four(db, campaign, gm_user)
     weir = Scene(campaign_id=campaign.id, name="The eel-weir", sort=0)
-    gone = Scene(
-        campaign_id=campaign.id, name="The old ferry", sort=2, deleted_at=NOW
-    )
+    gone = Scene(campaign_id=campaign.id, name="The old ferry", sort=2, deleted_at=NOW)
     db.add_all([weir, gone])
     await db.flush()
     for session, removed in ((s2, None), (s3, None), (s3, None), (s1, NOW)):
@@ -504,7 +517,9 @@ async def test_planning_is_every_gms(
 ):
     """P7: every GM of the campaign, not only whoever made it."""
     db.add(
-        CampaignMember(campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.gm)
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.gm
+        )
     )
     await db.flush()
     assert (await player_client.get(_planning(campaign))).status_code == 200
@@ -625,9 +640,7 @@ async def test_unpinning_twice_changes_nothing_and_undo_pins_again(
     assert undo.json()["pinned"] is True
     assert undo.json()["end"] is None
     assert _has(await _shelf(gm_client, s4), weir)
-    assert [p["pin_id"] for p in (await _read(gm_client, campaign))["pins"]] == [
-        pin_id
-    ]
+    assert [p["pin_id"] for p in (await _read(gm_client, campaign))["pins"]] == [pin_id]
 
 
 async def test_another_campaigns_pin_is_not_found(

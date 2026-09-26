@@ -82,7 +82,9 @@ async def _in_scratch(engine, steps, check) -> None:
                 " name TEXT NOT NULL)",
             ):
                 await conn.execute(text(ddl))
-            await conn.execute(text("INSERT INTO campaigns VALUES (:c)"), {"c": CAMPAIGN})
+            await conn.execute(
+                text("INSERT INTO campaigns VALUES (:c)"), {"c": CAMPAIGN}
+            )
             await conn.execute(text("INSERT INTO sessions VALUES (:s)"), {"s": S1})
             for arc_id, title in (
                 (LIVE_ARC, "The counted boats"),

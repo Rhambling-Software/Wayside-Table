@@ -399,37 +399,11 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
         return
 
     cards = await list_cards(db, session.id, include_removed=True)
-    have_pin = {c.pin_id for c in cards if c.pin_id}
-    by_lore = {c.lore_entry_id: c for c in cards if c.lore_entry_id}
-    by_rule = {c.reference_entry_id: c for c in cards if c.reference_entry_id}
-    by_gen = {c.generation_result_id: c for c in cards if c.generation_result_id}
-
-    changed = False
-    for pin in pins:
-        shelf_start = shelf_start_id(pin)
-        start_key = smap.get(shelf_start) if shelf_start else None
-        end_key = smap.get(pin.end_session_id) if pin.end_session_id else None
-        if not _covers(start_key, end_key, key_here) or pin.id in have_pin:
-            continue
-
-        # Dedupe against a manual card for the same source, else insert.
-        if pin.lore_entry_id and pin.lore_entry_id in by_lore:
-            card = by_lore[pin.lore_entry_id]
-            if card.pin_id is None:
-                card.pin_id = pin.id
-                changed = True
-            continue
-        if pin.reference_entry_id and pin.reference_entry_id in by_rule:
-            card = by_rule[pin.reference_entry_id]
-            if card.pin_id is None:
-                card.pin_id = pin.id
-                changed = True
-            continue
-        if pin.generation_result_id and pin.generation_result_id in by_gen:
-            card = by_gen[pin.generation_result_id]
-            if card.pin_id is None:
-                card.pin_id = pin.id
-                changed = True
+    arriving = _pins_arriving(pins, smap, key_here, cards)
+    for pin, card in arriving:
+        if card is not None:
+            # Dedupe: a manual card for the same source becomes the pin's.
+            card.pin_id = pin.id
             continue
 
         new_card = ShelfCard(
@@ -447,17 +421,108 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
             created_by=pin.created_by,
         )
         db.add(new_card)
-        have_pin.add(pin.id)
-        if pin.lore_entry_id:
-            by_lore[pin.lore_entry_id] = new_card
-        if pin.reference_entry_id:
-            by_rule[pin.reference_entry_id] = new_card
-        if pin.generation_result_id:
-            by_gen[pin.generation_result_id] = new_card
-        changed = True
 
-    if changed:
+    if arriving:
         await db.commit()
+
+
+#: A card :func:`_pins_arriving` would make, standing in for it while the rest
+#: of the pins are matched.
+_ARRIVING = object()
+
+
+def _pins_arriving(
+    pins, smap: dict, key_here: tuple, cards: list[ShelfCard]
+) -> list[tuple[ShelfPin, ShelfCard | None]]:
+    """What :func:`reconcile_pins` would do to a shelf, without doing it.
+
+    *cards* is the shelf's cards, removed ones included. Each ``(pin, card)``
+    is a pin that rides this shelf and has no card here yet: *card* is the
+    GM's own card of the same source, which the pin adopts, or ``None`` for a
+    new card. A removed card counts, so the pin never puts back what the GM
+    took off. Pure, so Planning can count a shelf nobody has opened (lane 6).
+    """
+    have_pin = {c.pin_id for c in cards if c.pin_id}
+    by_lore = {c.lore_entry_id: c for c in cards if c.lore_entry_id}
+    by_rule = {c.reference_entry_id: c for c in cards if c.reference_entry_id}
+    by_gen = {c.generation_result_id: c for c in cards if c.generation_result_id}
+    adopted: set[uuid.UUID] = set()
+
+    arriving: list[tuple[ShelfPin, ShelfCard | None]] = []
+    for pin in pins:
+        shelf_start = shelf_start_id(pin)
+        start_key = smap.get(shelf_start) if shelf_start else None
+        end_key = smap.get(pin.end_session_id) if pin.end_session_id else None
+        if not _covers(start_key, end_key, key_here) or pin.id in have_pin:
+            continue
+
+        # Dedupe against a manual card for the same source, else insert.
+        held = None
+        for source, index in (
+            (pin.lore_entry_id, by_lore),
+            (pin.reference_entry_id, by_rule),
+            (pin.generation_result_id, by_gen),
+        ):
+            if source and source in index:
+                held = index[source]
+                break
+        if held is not None:
+            if held is not _ARRIVING and held.pin_id is None and held.id not in adopted:
+                adopted.add(held.id)
+                arriving.append((pin, held))
+            continue
+
+        arriving.append((pin, None))
+        have_pin.add(pin.id)
+        for source, index in (
+            (pin.lore_entry_id, by_lore),
+            (pin.reference_entry_id, by_rule),
+            (pin.generation_result_id, by_gen),
+        ):
+            if source:
+                index[source] = _ARRIVING
+    return arriving
+
+
+async def shelf_counts(
+    db: AsyncSession, campaign_id: uuid.UUID, session_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """How many cards each of these shelves has on it, counting the pins that
+    ride it but haven't arrived because nobody has opened it since (lane 6,
+    Planning's "5 cards on the shelf"). Writes nothing. A cancelled session's
+    shelf is only what is on it."""
+    if not session_ids:
+        return {}
+    sessions = await _campaign_sessions(db, campaign_id)
+    smap = {s.id: _sort_key(s) for s in sessions}
+    by_id = {s.id: s for s in sessions}
+    pins = list(
+        (
+            await db.scalars(
+                select(ShelfPin).where(ShelfPin.campaign_id == campaign_id)
+            )
+        ).all()
+    )
+    rows = await db.scalars(
+        select(ShelfCard)
+        .where(ShelfCard.session_id.in_(session_ids))
+        .order_by(ShelfCard.created_at)
+    )
+    cards_by_session: dict[uuid.UUID, list[ShelfCard]] = {}
+    for card in rows:
+        cards_by_session.setdefault(card.session_id, []).append(card)
+
+    counts = {}
+    for session_id in session_ids:
+        cards = cards_by_session.get(session_id, [])
+        live = sum(1 for c in cards if c.removed_at is None)
+        session = by_id.get(session_id)
+        if session is None or session.status == SessionStatus.cancelled or not pins:
+            counts[session_id] = live
+            continue
+        arriving = _pins_arriving(pins, smap, smap[session_id], cards)
+        counts[session_id] = live + sum(1 for _, card in arriving if card is None)
+    return counts
 
 
 def _session_ref(session: Session | None) -> dict | None:

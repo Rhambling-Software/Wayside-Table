@@ -186,12 +186,13 @@ async def threads_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:
 
 
 async def arcs_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:
-    """Return a text block of the campaign's existing named story arcs."""
+    """Return a text block of the campaign's existing named story arcs (a
+    deleted one is not an arc the campaign has)."""
     from app.models.campaign_arc import CampaignArc
 
     result = await db.execute(
         select(CampaignArc)
-        .where(CampaignArc.campaign_id == campaign_id)
+        .where(CampaignArc.campaign_id == campaign_id, CampaignArc.deleted_at.is_(None))
         .order_by(CampaignArc.sort_order, CampaignArc.created_at)
     )
     arcs = list(result.scalars().all())

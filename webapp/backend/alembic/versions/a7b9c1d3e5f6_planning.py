@@ -1,5 +1,4 @@
-"""Planning: an arc's soft delete, and the session a scene was made for (lane 6,
-#732, PREP-4)
+"""Planning: an arc's soft delete, a scene's session (lane 6, #732, PREP-4)
 
 * **``campaign_arcs.deleted_at``**. Deleting an arc on Planning is undone from
   a banner ("Deleted “The Drowned Halls” [Undo]", IS-351), not confirmed with a
@@ -31,7 +30,9 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE campaign_arcs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ")
+    op.execute(
+        "ALTER TABLE campaign_arcs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ"
+    )
     op.execute(
         "ALTER TABLE scenes ADD COLUMN IF NOT EXISTS session_id UUID "
         "REFERENCES sessions (id) ON DELETE SET NULL"

@@ -57,7 +57,10 @@ async def test_delete_leaves_the_arc_out_of_every_list(
     resp = await gm_client.delete(f"{_arcs(campaign)}/{bell.id}")
 
     assert resp.status_code == 204
-    assert await _titles(gm_client, campaign) == ["The counted boats", "The weir-stones"]
+    assert await _titles(gm_client, campaign) == [
+        "The counted boats",
+        "The weir-stones",
+    ]
     listed = await gm_client.get(_arcs(campaign))
     assert listed.headers["X-Total-Count"] == "2"
     planning = (await gm_client.get(f"/api/campaigns/{campaign.id}/planning")).json()

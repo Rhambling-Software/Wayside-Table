@@ -26,6 +26,7 @@ from app.schemas.campaign import (
     MemberResponse,
     MemberUpdate,
     OneShotSpec,
+    PrepSessionRef,
     RetentionCaps,
 )
 from app.services import (
@@ -590,6 +591,17 @@ async def list_user_campaigns(
         )
         .order_by(Campaign.created_at.desc())
     )
+    rows = result.all()
+    from app.services import planning_service
+
+    prep = await planning_service.prep_sessions(
+        db,
+        [
+            campaign.id
+            for campaign, role in rows
+            if role == MemberRole.gm and not campaign.is_archived
+        ],
+    )
     return [
         CampaignSummary(
             id=campaign.id,
@@ -603,8 +615,17 @@ async def list_user_campaigns(
             created_at=campaign.created_at,
             my_role=role,
             is_owner=campaign.owner_id == user_id,
+            prep_session=(
+                PrepSessionRef(
+                    id=prep[campaign.id].id,
+                    number=prep[campaign.id].number,
+                    title=prep[campaign.id].title,
+                )
+                if campaign.id in prep
+                else None
+            ),
         )
-        for campaign, role in result.all()
+        for campaign, role in rows
     ]
 
 
