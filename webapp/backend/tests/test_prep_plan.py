@@ -498,3 +498,156 @@ async def test_the_plan_is_the_gms(
     assert (await player_client.post(_plan_url(session))).status_code == 403
     llm["delay"].assert_not_called()
     assert await db.scalar(select(PrepSheet)) is None
+
+
+# ── Editing the plan (D38; lane 6 PR 2) ──────────────────────────────────────
+#
+# The plan is the GM's to edit once it lands, and an edit is the GM's typing,
+# so it saves under the sheet's version like what they want and the beats. It
+# also names the draft it was made on (``plan_drafted_at``): a draft that lands
+# while the GM is editing the one before does not move the version (it is not
+# the GM's typing), so without that token the edit would write over it.
+
+
+def _edited(plan: dict) -> dict:
+    return {
+        **plan,
+        "strong_start": "The bridge is ash by the time they arrive.",
+        "scenes": plan["scenes"][:1],
+    }
+
+
+async def test_editing_the_plan_saves_under_the_version(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    llm,
+):
+    session = await _session(db, campaign, gm_user)
+    sheet = await _drafted(gm_client, db, session)
+
+    resp = await gm_client.patch(
+        f"/api/sessions/{session.id}/prep",
+        json={
+            "plan": _edited(sheet["plan"]),
+            "plan_drafted_at": sheet["plan_drafted_at"],
+            "expected_version": sheet["version"],
+        },
+    )
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["version"] == sheet["version"] + 1
+    assert body["plan"]["strong_start"] == "The bridge is ash by the time they arrive."
+    assert len(body["plan"]["scenes"]) == 1
+    # Editing the plan is not a change to what it was drafted from.
+    assert body["plan_stale"] is False
+    assert body["plan_drafted_at"] == sheet["plan_drafted_at"]
+
+
+async def test_a_plan_edit_keeps_what_went_to_the_shelf(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    llm,
+):
+    session = await _session(db, campaign, gm_user)
+    await _drafted(gm_client, db, session)
+    sheet = (
+        await gm_client.post(
+            f"{_plan_url(session)}/shelf", json={"part": "scenes", "index": 0}
+        )
+    ).json()
+
+    body = (
+        await gm_client.patch(
+            f"/api/sessions/{session.id}/prep",
+            json={
+                "plan": _edited(sheet["plan"]),
+                "plan_drafted_at": sheet["plan_drafted_at"],
+                "expected_version": sheet["version"],
+            },
+        )
+    ).json()
+    assert body["plan"]["scenes"][0]["on_shelf"] is True
+
+
+async def test_a_draft_that_lands_while_editing_is_not_written_over(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    llm,
+):
+    session = await _session(db, campaign, gm_user)
+    opened = await _drafted(gm_client, db, session)
+    llm["generate"].return_value = json.dumps(
+        {**_PLAN, "strong_start": "The barge is already sinking."}
+    )
+    await _drafted(gm_client, db, session)
+
+    stale = await gm_client.patch(
+        f"/api/sessions/{session.id}/prep",
+        json={
+            "plan": _edited(opened["plan"]),
+            "plan_drafted_at": opened["plan_drafted_at"],
+            "expected_version": opened["version"],
+        },
+    )
+
+    assert stale.status_code == 409
+    body = stale.json()
+    assert "new draft" in body["detail"]
+    assert body["current"]["plan"]["strong_start"] == "The barge is already sinking."
+
+    # Keep mine: the same edit, on the draft that is there now.
+    kept = await gm_client.patch(
+        f"/api/sessions/{session.id}/prep",
+        json={
+            "plan": _edited(opened["plan"]),
+            "plan_drafted_at": body["current"]["plan_drafted_at"],
+            "expected_version": body["current"]["version"],
+        },
+    )
+    assert kept.status_code == 200
+    assert kept.json()["plan"]["strong_start"].startswith("The bridge is ash")
+
+
+async def test_a_plan_edit_must_name_its_draft(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    llm,
+):
+    session = await _session(db, campaign, gm_user)
+    sheet = await _drafted(gm_client, db, session)
+    resp = await gm_client.patch(
+        f"/api/sessions/{session.id}/prep",
+        json={"plan": sheet["plan"], "expected_version": sheet["version"]},
+    )
+    assert resp.status_code == 422
+
+
+async def test_a_plan_can_be_written_by_hand(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    session = await _session(db, campaign, gm_user)
+    resp = await gm_client.patch(
+        f"/api/sessions/{session.id}/prep",
+        json={
+            "plan": {"strong_start": "Rain on the ferry roof.", "scenes": []},
+            "plan_drafted_at": None,
+            "expected_version": 0,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["plan"]["strong_start"] == "Rain on the ferry roof."
+    assert body["plan_drafted_at"] is None
+    assert body["version"] == 1
