@@ -83,6 +83,17 @@ class NotificationKind(str, enum.Enum):
     # GM-only, and never written with an actor: see ``app.routers.safety``.
     # Widened into the CHECK by ``7e5afe7a1b2c``.
     safety_waiting = "safety_waiting"
+    # Discussions (#654, lane 7), widened into the CHECK by ``7f2d0c1a3b4e``.
+    # Every one is rendered through the audience service, so a row about a
+    # thread or post the reader can no longer see reads "No longer available".
+    # A new thread, to everyone who can see it (T5(a)).
+    thread_started = "thread_started"
+    # A reply, to the thread's followers who can see that post.
+    thread_reply = "thread_reply"
+    # A rumour confirmed or denied, to its followers.
+    rumour_decided = "rumour_decided"
+    # A GM let more people see a thread, to the one who started it.
+    thread_widened = "thread_widened"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -97,7 +108,7 @@ class NotificationCategory(str, enum.Enum):
 
     sessions = "sessions"
     recaps = "recaps"
-    discussions = "discussions"  # #654 fills this in; no kind maps here yet
+    discussions = "discussions"  # new threads, replies, verdicts (#654, T5)
     wiki = "wiki"
     gm_tasks = "gm_tasks"
 
@@ -116,7 +127,7 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``b8c9d0e1f2a3``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``7e5afe7a1b2c``'s, the ones in force.
+#: and ``NOTIFICATION_KINDS`` matches ``7f2d0c1a3b4e``'s, the ones in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
@@ -130,6 +141,9 @@ SUBJECT_TYPES: tuple[str, ...] = (
     "wiki_proposal_batch",
     "ownership_offer",
     "membership",
+    # Lane 7's discussions (``7f2d0c1a3b4e``).
+    "discussion_thread",
+    "discussion_post",
 )
 
 

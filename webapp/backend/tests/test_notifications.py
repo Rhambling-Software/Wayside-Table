@@ -154,8 +154,15 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
     """
     widened = _failed_kind_migration_module()
 
+    later = {
+        "safety_waiting",
+        "thread_started",
+        "thread_reply",
+        "rumour_decided",
+        "thread_widened",
+    }
     assert _values(widened.KINDS_SQL) == tuple(
-        k for k in NOTIFICATION_KINDS if k != "safety_waiting"
+        k for k in NOTIFICATION_KINDS if k not in later
     )
     # What a downgrade narrows back to is exactly what the older one wrote.
     assert _values(widened.KINDS_SQL_BEFORE) == _values(_migration_module().KINDS_SQL)
@@ -193,7 +200,10 @@ def test_this_migration_is_still_in_the_chain():
     and on to ``test_started_at_quick_note_migration`` with ``d4e6f8a0b2c3``
     (D116, #731), and on to ``test_safety_migration`` with ``7e5afe7a1b2c``
     (lane 7), and on to ``test_drop_scene_text_migration`` with ``e5f7a9b1c3d4``
-    (lane 5 PR 4b, re-chained at merge).
+    (lane 5 PR 4b, re-chained at merge), and on to ``test_discussions_migration``
+    with ``7d15c0a1b2e3`` (lane 7, re-chained onto the scene-text migration at
+    merge), and on to ``test_discussion_notifications_migration`` with
+    ``7f2d0c1a3b4e`` (lane 7).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -587,12 +597,46 @@ async def test_every_kind_renders_a_sentence(
     )
     db.add(offer)
     await db.flush()
+    # Lane 7's discussions: a question the player asked the table, a reply to
+    # it, and a rumour the GM confirmed.
+    from app.models.discussion import DiscussionPost, DiscussionThread
+
+    question = DiscussionThread(
+        campaign_id=campaign_with_player.id,
+        kind="question",
+        title="Can I bring a guest?",
+        started_by=player_user.id,
+        audience_kind="table",
+        created_at=now,
+        last_post_at=now,
+    )
+    rumour = DiscussionThread(
+        campaign_id=campaign_with_player.id,
+        kind="rumour",
+        title="Quill was in Kettlebridge",
+        started_by=player_user.id,
+        audience_kind="table",
+        verdict="confirmed",
+        created_at=now,
+        last_post_at=now,
+    )
+    db.add_all([question, rumour])
+    await db.flush()
+    reply = DiscussionPost(
+        thread_id=question.id, author_id=player_user.id, body="Please?", created_at=now
+    )
+    db.add(reply)
+    await db.flush()
 
     subjects = {
         "ownership_offer": ("ownership_offer", offer.id),
         "ownership_answered": ("ownership_offer", offer.id),
         "member_joined": ("membership", player_user.id),
         "safety_waiting": ("campaign", campaign_with_player.id),
+        "thread_started": ("discussion_thread", question.id),
+        "thread_widened": ("discussion_thread", question.id),
+        "rumour_decided": ("discussion_thread", rumour.id),
+        "thread_reply": ("discussion_post", reply.id),
     }
     sentences: dict[str, str] = {}
     hrefs: dict[str, str] = {}
@@ -655,6 +699,17 @@ async def test_every_kind_renders_a_sentence(
         f"{gm_user.effective_display_name} has offered you this campaign"
     )
     assert sentences["ownership_answered"].endswith("was withdrawn")
+    # Discussions (lane 7): the person is the thread's or the post's own.
+    thread_href = f"/campaigns/{campaign_with_player.id}/discussions/{question.id}"
+    name = player_user.effective_display_name
+    assert (
+        sentences["thread_started"] == f"{name} asked a question: Can I bring a guest?"
+    )
+    assert hrefs["thread_started"] == thread_href
+    assert sentences["thread_reply"] == f"{name} replied to Can I bring a guest?"
+    assert hrefs["thread_reply"] == f"{thread_href}#post-{reply.id}"
+    assert sentences["rumour_decided"] == "Confirmed: Quill was in Kettlebridge"
+    assert sentences["thread_widened"] == "More people can see Can I bring a guest? now"
 
 
 async def test_the_sentence_is_in_the_readers_own_time(

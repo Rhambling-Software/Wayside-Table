@@ -19,7 +19,7 @@ const ROWS = [
   {
     id: "discussions",
     title: "Discussions",
-    sub: "replies to you, and questions for you",
+    sub: "new threads, replies to you, and questions for you",
     email: "off",
     dm: true,
   },

@@ -64,6 +64,18 @@ GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
     }
 )
 
+#: Lane 7's discussion kinds. Their audience is the thread's (and the post's),
+#: not the campaign's, so they are sent and rendered by
+#: ``app.services.discussion_telling`` through the audience service.
+DISCUSSION_KINDS: frozenset[NotificationKind] = frozenset(
+    {
+        NotificationKind.thread_started,
+        NotificationKind.thread_reply,
+        NotificationKind.rumour_decided,
+        NotificationKind.thread_widened,
+    }
+)
+
 
 @dataclass(frozen=True)
 class RenderedNotification:
@@ -591,6 +603,11 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
             f"{campaign_href}/safety"
         )
 
+    if kind in DISCUSSION_KINDS:
+        # Worked out by ``discussion_telling.bell_lines`` in ``render_many``;
+        # reaching here means a discussion row whose subject type is wrong.
+        return "No longer available", None
+
     # Unreachable while every kind is handled; a new kind lands here loudly
     # rather than silently rendering nothing.
     raise KeyError(f"No sentence is defined for notification kind {kind.value!r}")
@@ -608,6 +625,13 @@ async def render_many(
     if not notifications:
         return []
     ctx = await _build_context(db, notifications, reader)
+    # Discussions (lane 7) are worked out by their own module, through the
+    # audience service: whether this reader can still see the thread and the
+    # post, and the sentence. Imported here, not at the top: it notifies
+    # through this module.
+    from app.services import discussion_telling
+
+    lines = await discussion_telling.bell_lines(db, notifications, reader)
     rendered: list[RenderedNotification] = []
     for notification in notifications:
         campaign = (
@@ -618,7 +642,10 @@ async def render_many(
         campaign_name = (
             campaign.name if campaign and campaign.deleted_at is None else None
         )
-        if not _still_visible(notification, ctx):
+        line = lines.get(notification.id)
+        if not _still_visible(notification, ctx) or (
+            line is not None and line.what is None
+        ):
             rendered.append(
                 RenderedNotification(
                     id=notification.id,
@@ -633,7 +660,10 @@ async def render_many(
                 )
             )
             continue
-        what, href = _sentence(notification, ctx)
+        if line is not None:
+            what, href = line.what, line.href
+        else:
+            what, href = _sentence(notification, ctx)
         when = _ago(notification.created_at, ctx.now)
         meta = f"{campaign_name} · {when}" if campaign_name else when
         about = (
