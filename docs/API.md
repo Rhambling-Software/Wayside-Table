@@ -22,6 +22,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Session Notes](#session-notes)
 - [Session Shelf](#session-shelf)
 - [Scenes](#scenes)
+- [Table rules & safety](#table-rules--safety)
 - [Attendance](#attendance)
 - [RSVP](#rsvp)
 - [Time Slots](#time-slots)
@@ -483,7 +484,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -555,7 +556,13 @@ badge does not count.
 Kind → category: **sessions** = `session_*`, `vote_opened`, `rsvp_requested`,
 `calendar_invite`; **recaps** = `summary_ready`; **wiki** = `wiki_suggestions`;
 **gm_tasks** = `transcript_ready`, `transcript_failed`, `member_joined`,
-`ownership_*`; **discussions** is reserved for #654.
+`ownership_*`, `safety_waiting`; **discussions** is reserved for #654.
+
+`safety_waiting` (#121) is "Something is waiting in Table rules & safety",
+about the campaign (`subject_type: "campaign"`), to every GM of it and nobody
+else. It carries nothing of what was sent or who sent it — see
+[Table rules & safety](#table-rules--safety). A GM with an unread one is not
+sent another, and every GM's unread row is marked read once the queue is empty.
 
 `transcript_failed` (D96) is a recording that could not be transcribed or
 summarised, or never got a turn on the transcriber. It goes to the campaign's
@@ -3537,6 +3544,134 @@ still pointing at it is filed there again. Restoring a live scene is a no-op.
 
 ---
 
+## Table rules & safety
+
+A campaign's **lines** ("not in this game at all") and **veils** ("can happen,
+off-screen"), and the one queue of things sent to its GMs anonymously (CAMP-18,
+#121). Everyone in the campaign reads the lists; only a GM changes them or works
+the queue. Anyone in the campaign, a GM included, can send something.
+
+**What "anonymous" means here, and what makes it true:**
+- A submission is stored with **no user column and no request metadata** — not
+  the sender, not an address, not a session id — so nothing can be recovered
+  later by any query, export or backup.
+- It is dated with a **day** in the campaign's timezone (`submitted_on`), never
+  a time. Inside a day, rows are listed by their random id.
+- The `POST` is **kept out of the access logs**: uvicorn's and slowapi's in the
+  backend, and nginx's in the frontend image. An operator's own reverse proxy
+  needs the same (see `docs/OPERATIONS.md` → "Anonymous submissions and your
+  logs"). The request's own log context carries no user id.
+- The GMs' bell row, `safety_waiting`, is written with **no actor**, to **every**
+  GM (a co-GM who sent it is told like the others), and says only "Something is
+  waiting in Table rules & safety".
+- The response is `{"sent": true}` — not even the row's id.
+- Nothing expires a submission; it waits until a GM adds it or dismisses it
+  (T11). Account deletion leaves the queue untouched, since nothing in it could
+  find the account. Export never includes it.
+
+**`SafetyEntry`:**
+```json
+{
+  "id": "uuid",
+  "kind": "line | veil",
+  "text": "Harm to children",
+  "sort": 0,
+  "created_at": "datetime",
+  "updated_at": "datetime",
+  "removed_at": "datetime | null"
+}
+```
+There is no field saying whether an entry began as a suggestion, by design.
+
+**`SafetySubmission`** (a GM's view of one waiting):
+```json
+{
+  "id": "uuid",
+  "kind": "line | veil | unsure | concern",
+  "text": "string",
+  "session": { "id": "uuid", "number": 13, "title": "string | null" },
+  "submitted_on": "2026-09-22"
+}
+```
+`session` is `null` except for a concern about a session.
+
+### `GET /api/campaigns/{campaign_id}/safety`
+
+Any member. **Response `200`:**
+```json
+{
+  "lines": ["SafetyEntry"],
+  "veils": ["SafetyEntry"],
+  "can_edit": "boolean — a GM of this campaign",
+  "waiting": ["SafetySubmission"]
+}
+```
+Each list in its order (`sort`). `waiting` is newest day first for a GM and
+**`null` for a player**, who sees neither the queue nor its size. **`403`** not a
+member.
+
+### `GET /api/campaigns/{campaign_id}/safety/waiting`
+
+A GM's. Table mode's quiet count (T4): **Response `200`:** `{ "waiting": 2 }` —
+a number, with no text, kind or day. **`403`** for a player.
+
+### `POST /api/campaigns/{campaign_id}/safety/entries`
+
+A GM's. **Request body:** `{ "kind": "line | veil", "text": "string", "sort":
+"integer | null" }` — without `sort`, the end of its list. Text is trimmed.
+
+**Response `201`:** `SafetyEntry`. **`422`** blank, longer than 500 characters,
+or an unknown kind.
+
+### `PATCH /api/campaigns/{campaign_id}/safety/entries/{entry_id}`
+
+A GM's. **Request body:** `{ "kind": "line | veil | null", "text": "string |
+null", "sort": "integer | null" }`; `null` leaves a field alone. Changing `kind`
+without `sort` puts it at the end of its new list.
+
+**Response `200`:** `SafetyEntry`. **`404`** another campaign's, or removed
+(restore it first).
+
+### `DELETE /api/campaigns/{campaign_id}/safety/entries/{entry_id}`
+
+A GM's. Removes it with an undo (D12). **Response `200`:** the `SafetyEntry`
+with `removed_at` set.
+
+### `POST /api/campaigns/{campaign_id}/safety/entries/{entry_id}/restore`
+
+A GM's. Undoes a remove; the entry comes back where it was. Restoring a standing
+entry is a no-op. **Response `200`:** `SafetyEntry`.
+
+### `POST /api/campaigns/{campaign_id}/safety/submissions`
+
+Any member, anonymously. **Request body:**
+`{ "kind": "line | veil | unsure | concern", "text": "string", "session_id":
+"uuid | null" }`. `session_id` is only for a concern ("About Session 13") and
+must be one of the campaign's sessions.
+
+**Response `201`:** `{ "sent": true }`. **`422`** blank, longer than 2000
+characters, an unknown kind, or a `session_id` on anything but a concern;
+**`404`** a session not in this campaign; **`403`** not a member; **`429`** more
+than 30 an hour from one address (the limiter is in memory and keeps nothing
+past the hour).
+
+### `POST /api/campaigns/{campaign_id}/safety/submissions/{submission_id}/accept`
+
+A GM's. Adds it to the lists and deletes it, in one transaction. **Request
+body:** `{ "kind": "line | veil", "text": "string | null" }` — `text` is the
+GM's wording; `null` uses the submission's own.
+
+**Response `201`:** the new `SafetyEntry`, which carries nothing of where it came
+from. **`404`** no longer waiting; **`422`** the wording is over 500 characters
+(a long concern needs the GM's own words).
+
+### `DELETE /api/campaigns/{campaign_id}/safety/submissions/{submission_id}`
+
+A GM's. Dismisses it: the row is deleted, with no undo. **Response `204`.**
+**`404`** no longer waiting.
+
+---
+
 ## Attendance
 
 ### `GET /api/sessions/{session_id}/attendance`
@@ -3951,7 +4086,7 @@ Returns the edit history for a lore entry, newest first. Requires GM role.
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `data.json` — everything, for `POST /api/campaigns/import` (schema version 11: a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–10's `private`/`public` notes and `session_notes`)
+- `data.json` — everything, for `POST /api/campaigns/import` (schema version 12: `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–11, including 2–10's `private`/`public` notes and `session_notes`)
 - `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
 - `wiki/<type>_<title>.md` — one file per approved lore entry
 - `milestones.md` — all milestones in chronological order

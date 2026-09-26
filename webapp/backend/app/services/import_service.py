@@ -16,6 +16,8 @@ Design invariants:
   to the importing user as a placeholder (kept consistent with session notes).
 - Discord IDs, invite codes, and analytics tokens are deliberately NOT imported.
 - Bot-proposed lore entries and relationships are not exported, so not imported.
+- The table's lines and veils (v12) come in as the importer's. The anonymous
+  safety queue is never exported, so there is nothing of it to import (#121).
 """
 
 import io
@@ -40,6 +42,7 @@ from app.models.lore_entry import (
 from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
 from app.models.milestone import Milestone
 from app.models.npc import NPC, NPCAppearance
+from app.models.safety import SAFETY_ENTRY_KINDS, SafetyEntry
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
 from app.models.session_note import (
@@ -51,12 +54,13 @@ from app.models.session_note import (
 from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
+from app.schemas.safety import SAFETY_ENTRY_TEXT_MAX
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
 from app.services.session_note_service import combine
 from app.services.session_numbering import allocate_session_number
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
 #: shared a note with others (migration ``e9a0b1c2d3f4``).
@@ -814,6 +818,31 @@ async def import_campaign(
                 description=gold.get("description"),
                 member_user_id=None,
                 created_by_id=importing_user.id,
+            )
+        )
+
+    # The table's lines and veils (v12, #121), written by the importer, who is
+    # the GM. A kind this version doesn't know, or an empty line, is skipped
+    # rather than failing the whole import.
+    for position, rule in enumerate(data.get("table_rules", [])):
+        if not isinstance(rule, dict):
+            continue
+        kind = rule.get("kind")
+        text = rule.get("text")
+        if kind not in SAFETY_ENTRY_KINDS or not isinstance(text, str):
+            continue
+        text = text.strip()[:SAFETY_ENTRY_TEXT_MAX]
+        if not text:
+            continue
+        sort = rule.get("sort")
+        db.add(
+            SafetyEntry(
+                id=uuid.uuid4(),
+                campaign_id=campaign.id,
+                kind=kind,
+                text=text,
+                sort=sort if isinstance(sort, int) and sort >= 0 else position,
+                created_by=importing_user.id,
             )
         )
 
