@@ -1,21 +1,19 @@
 /**
- * `## Recording`, the GM's (SE-094; D10, D35; #730, lane 4).
+ * `## Recording`, the GM's (SE-094; D10, D35; #730, lane 4; redrawn in lane 5).
  *
  * Only on a session being confirmed or played (D10), only for the GM (every
- * endpoint behind the panel is theirs), and here rather than only in Table
- * mode, because the full panel — speakers, the timeline warning, another
+ * endpoint behind the panel is theirs), and here as well as in Table mode's
+ * bar, because the full panel — speakers, a track falling behind, another
  * session already live — needs the room (D35).
  *
- * **The panel is the existing `RecordingPanel`, unchanged**: lane 5 redraws
- * it. What this adds is the section it sits in, with `id="recording"`, so the
- * old recording page's redirect (SH-007) and the shelf's link still land on
- * it; and, before anything has been recorded, the drawing's lead — "Not
- * recorded yet." and the way to the table, where recording starts.
+ * The section carries `id="recording"`, so the old recording page's redirect
+ * (SH-007) still lands on it; and, before anything has been recorded, the
+ * drawing's lead — "Not recorded yet." and the way to the table.
  */
 
 import { Button, Icon, Section } from "../../ui/index.js";
-import RecordingPanel from "../../components/RecordingPanel.jsx";
 import { RECORDING } from "../../vocabulary.js";
+import RecordingPanel from "./RecordingPanel.jsx";
 
 /** Nothing has reached the backend: no audio, no status, no running time. */
 export const nothingRecorded = (session) =>
@@ -40,13 +38,7 @@ export default function RecordingSection({ session, lead = true, first, routed, 
           </Button>
         </div>
       )}
-      <RecordingPanel
-        session={session}
-        isGm
-        campaign={null}
-        onSessionChange={onChanged}
-        anchorId={null}
-      />
+      <RecordingPanel session={session} onChanged={onChanged} />
     </Section>
   );
 }

@@ -14,15 +14,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **[frontend] Table mode, and the GM's board in it** (lane 5, #731, TABLE-1).
   - **One address for the table (D111).** `/sessions/:id/table` is Table mode for
-    everyone: a GM of the campaign gets the board, anyone else the players' face (today's
-    page until its redraw). The GM's **Players' view ↗** opens `?view=players` in a new
+    everyone: a GM of the campaign gets the board, anyone else the players' face (redrawn
+    below). The GM's **Players' view ↗** opens `?view=players` in a new
     tab, which shows the players' face even to a GM. `/sessions/:id/shelf` redirects there,
     keeping its query, and "Sweep the shelf" opens the sweep with `?sweep=1`. Every "Open
     the table" and "Back to the table" built in lanes 1–4 now lands a GM on the board
     rather than on the players' read-only list.
   - **Table mode replaces the Book.** No Contents, footer or live bar; its own bar says
     whether the bot is recording (in a word beside the dot), names the session, and has
-    Find (Ctrl K), Players' view, the recording panel, End of session…, the keys (?) and
+    Find (Ctrl K), Players' view, Start or Stop recording, End of session…, the keys (?) and
     Leave. It keeps the skip link, and coming here from another page puts focus on the
     bar's heading (#780) — as does coming back out.
   - **The board, as drawn.** Previously on; the stage with ‹ › ×, Show the table and Next
@@ -93,6 +93,38 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **[webapp] The frozen `shelf_cards.scene` text column is dropped** (#689, #731,
   migration `e5f7a9b1c3d4`). Nothing has read it since scenes became rows; the page that
   wrote it is gone. A downgrade puts it back holding each card's live scene's name.
+- **[frontend] Table mode's other faces, the sweep and the recording** (lane 5, #731,
+  TABLE-2, TABLE-4, TABLE-5).
+  - **The players' face, as drawn (TABLE-2, D121).** What the GM has shown, newest first,
+    each with when; Previously on, which folds away and comes back (remembered on the
+    device, apart from the GM's ×); whether the session is being recorded; and, when the
+    connection drops, the list kept with how old it is. One column at every width.
+    Nothing it did not draw: no notes, no look-up. It replaces the old players' page.
+  - **The GM on a phone (D34, IS-322).** The stage with ‹ and ›, tonight's cards to tap
+    onto it, Start or Stop, and End of session…. No board, Find, notes or scenes.
+  - **Start and Stop in Table mode's bar (TB-008, IS-323, D35),** read from the
+    recording's own stream, with the clock and "4 of 5 here" (D120, never "0 of 5" for
+    want of data). Start is there only on a confirmed session or one being played (D10);
+    it waits for the campaign's start window, saying "Recording opens at 6:30 PM" (D123),
+    and while the bot is recording another session, saying which. Starting makes the
+    session in progress, and the table reads it again (D116). The bar's "Recording…"
+    link to the session page is gone.
+  - **The sweep, redrawn (TB-057 to TB-063).** What to keep from tonight: Keep in the
+    wiki ("Writing the draft…", then "Draft made — review it"), Next time ("Carried to
+    Session 15"), or Let it go, with Undo. A refusal stays on its row with Open it and
+    Next time; any other failure is said once at the top with Try again. On a phone the
+    rows stack.
+  - **The recording panel on the session page, redrawn (TABLE-4).** A dot and a word for
+    the state — "Status unknown" until the recorder answers — the clock, who is speaking
+    and for how long, who is in the channel and silent, a track falling behind, the other
+    session the bot is busy with, named ("The bot is recording Session 9 for Tomás's
+    campaign"), and "End the session when I stop", now on by default. Start waits for
+    the start window as the bar's does; a refusal shows the server's sentence.
+  - **How early recording can start (IS-440, D123)** is a field in Settings → Recording,
+    retention & AI: minutes before a session's start, 30 by default, 0 to 1440.
+  - This week no longer promises what is not true (D121): the table "is here while the
+    session is being played", and a player is told to "open it to see what the GM
+    shows". A session being played says when it actually began (D116).
 - **[webapp] Promote's 422 says which entry is in the way** (`{detail, entry_id}`), and
   the sweep's row offers to open it. The shelf's notes harvested into the wiki name their
   session "Session 14" (D86).

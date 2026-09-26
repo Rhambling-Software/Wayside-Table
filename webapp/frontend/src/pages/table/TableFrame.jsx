@@ -16,18 +16,15 @@
 
 import { useRef } from "react";
 import { useLocation } from "react-router";
-import { AppShell, SkipLink } from "../../ui/index.js";
+import { AppShell, SkipLink, cx } from "../../ui/index.js";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle.js";
 import { useRouteFocus } from "../../shell/useRouteFocus.js";
 import "./TableMode.css";
 
 export const TABLE_MAIN = "table-main";
 
-/**
- * `legacy`: the page inside is one not yet rebuilt (the players' face until
- * PR 6), written against its own type rules, so the main is not `.qb`.
- */
-export function TableFrame({ bar, title, legacy = false, children }) {
+/** `bodyClass`: a face's own layout on the main (the players' single column). */
+export function TableFrame({ bar, title, bodyClass, children }) {
   const { pathname, hash, key } = useLocation();
   const frameRef = useRef(null);
   useDocumentTitle(title);
@@ -38,7 +35,7 @@ export function TableFrame({ bar, title, legacy = false, children }) {
     <AppShell className="tm tablemode" ref={frameRef} tabIndex={-1}>
       <SkipLink className="qb" target={TABLE_MAIN} />
       {bar}
-      <main className={legacy ? "tm__body tm__body--legacy" : "tm__body qb"} id={TABLE_MAIN} tabIndex={-1}>
+      <main className={cx("tm__body qb", bodyClass)} id={TABLE_MAIN} tabIndex={-1}>
         {children}
       </main>
     </AppShell>

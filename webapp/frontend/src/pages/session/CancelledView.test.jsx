@@ -32,7 +32,7 @@ vi.mock("../../api/sessions.js", () => ({
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
 vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
-vi.mock("../../components/RecordingPanel.jsx", () => ({
+vi.mock("./RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
 
