@@ -12,6 +12,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Planning, the campaign-wide page's server** (lane 6 PR 3, #732, PREP-4).
+  Server only; the page follows.
+  - `GET /api/campaigns/{id}/planning` reads the whole page at once, and writes nothing:
+    the sessions ahead with what each sheet holds ("3 beats · the plan drafted · 5 cards on
+    the shelf", counting pins that ride a shelf nobody has opened), everything pinned and
+    whether it rides the shelves too (P3), the last few pins to end, the scene library
+    (which sessions' cards are filed in each scene, how many, and the session it was made
+    for), the arcs, the open quests and For later.
+  - **Unpin from Planning** (`POST /api/campaigns/{id}/pins/{pin}/unpin`, P8) stops a
+    pin at the last session played or being played, so the played sessions keep it and
+    every upcoming sheet and shelf drops it, and names that session for the undo banner;
+    `…/pin-again` is the Undo.
+  - **Arcs**: Delete is now a soft delete, undone with
+    `POST /api/campaigns/{id}/planning/arcs/{arc}/restore` rather than confirmed first,
+    and `PUT /api/campaigns/{id}/planning/arcs/order` moves an arc either way. A deleted
+    arc is in no list and not in the arc suggester's prompt.
+  - A scene can be made **for a session** (`session_id` on `POST …/scenes`).
+  - The campaign list gains `prep_session`, the Contents' "Prep · Session n", by the same
+    rule that orders Sessions ahead; This week's prep line gains `beats`, `plan_drafted`
+    and `has_sheet`, counted as Planning counts them.
+  - Migration `a7b9c1d3e5f6` adds `campaign_arcs.deleted_at` and `scenes.session_id`.
+    Its downgrade deletes an arc deleted since for good.
 - **[webapp] What goes into a prep sheet, its pins, and its plan** (lane 6 PR 1b, #732,
   D38, D39). Server only; the page follows. No migration.
   - **Insert into sheet** (`POST /api/sessions/{id}/prep/items`) keeps a finished run, a
