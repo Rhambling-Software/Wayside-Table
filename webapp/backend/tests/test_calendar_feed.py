@@ -229,3 +229,68 @@ async def test_cancelled_session_appears_with_cancelled_status(
     body = resp.text
     assert f"UID:{session.id}@questboard" in body
     assert "STATUS:CANCELLED" in body
+
+
+# ── The calendar's own name (R1-2, #727) ──────────────────────────────────────────
+#
+# Without a calendar-level name a client has nothing to call a subscription but
+# the address it was given: the owner imported the feed into Google Calendar by
+# URL and got a calendar called "https://…/calendar/feed/<token>.ics".
+
+
+def _unfold(body: str) -> str:
+    """Undo RFC 5545 §3.1 line folding: CRLF followed by one space or tab."""
+    return re.sub(r"\r\n[ \t]", "", body)
+
+
+async def test_feed_names_itself(gm_client: AsyncClient):
+    gen_resp = await gm_client.post("/api/me/calendar-feed")
+    body = (await gm_client.get(_feed_path(gen_resp.json()["feed_url"]))).text
+
+    lines = _unfold(body).split("\r\n")
+    # RFC 7986's NAME, and the X-WR-CALNAME that Google and Apple read.
+    assert "NAME:Quest Board" in lines
+    assert "X-WR-CALNAME:Quest Board" in lines
+    assert any(line.startswith("X-WR-CALDESC:") for line in lines)
+    # Calendar properties, not event ones: before the first VEVENT, if any.
+    head = body.split("BEGIN:VEVENT", 1)[0]
+    assert "X-WR-CALNAME:" in head
+
+
+async def test_session_download_is_named_for_its_campaign(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """A one-session file names the calendar after its campaign, escaped."""
+    campaign.name = "Salt, Sand; and\nSea" + "\\" + "Shore"
+    session = Session(
+        campaign_id=campaign.id,
+        title="Landfall",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=3),
+        created_by=gm_user.id,
+    )
+    db.add(session)
+    await db.flush()
+
+    body = (await gm_client.get(f"/api/sessions/{session.id}/calendar.ics")).text
+    lines = _unfold(body).split("\r\n")
+    # Backslash first, then comma, semicolon and newline (RFC 5545 §3.3.11).
+    name = r"Salt\, Sand\; and\nSea\\Shore · Quest Board"
+    assert f"NAME:{name}" in lines
+    assert f"X-WR-CALNAME:{name}" in lines
+
+
+def test_a_long_name_is_folded_and_unfolds_whole():
+    """RFC 5545 §3.1: no content line longer than 75 octets, folded on a
+    character boundary so a multi-byte name survives."""
+    from app.services.calendar_service import build_ics_document
+
+    long_name = "Ære " * 40
+    body = build_ics_document([], name=long_name)
+    for line in body.split("\r\n"):
+        assert len(line.encode("utf-8")) <= 75
+    assert f"X-WR-CALNAME:{long_name}" in _unfold(body).split("\r\n")
