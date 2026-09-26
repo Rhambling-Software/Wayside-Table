@@ -55,6 +55,15 @@ vi.mock("../api/policies.js", () => policiesApi);
 
 const CAMPAIGN = "c1";
 
+/** `GET /api/campaigns/transcription-languages`, as `list_transcription_languages` answers. */
+const LANGUAGES = {
+  detect: { value: null, label: "Detect automatically", description: "Established once per session." },
+  languages: [
+    { code: "en", name: "English" },
+    { code: "fr", name: "Français" },
+  ],
+};
+
 /** An instance that caps: 30 days / 12 months by default, 180 / 24 at most. */
 const CAPS = {
   audio_mode: "retain_days",
@@ -173,10 +182,10 @@ beforeEach(() => {
   api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
   api.fetchCampaign.mockResolvedValue(campaign());
   api.updateCampaign.mockImplementation(async (_id, body) => campaign(body));
-  api.fetchTranscriptionLanguages.mockResolvedValue([
-    { code: "en", name: "English" },
-    { code: "fr", name: "Français" },
-  ]);
+  // The server's own shape (`GET /api/campaigns/transcription-languages`):
+  // an object with the list under `languages`, never a bare array. This stub
+  // used to be a bare array, which is how R1-5 reached dev.
+  api.fetchTranscriptionLanguages.mockResolvedValue(LANGUAGES);
   api.fetchCampaignAiSettings.mockResolvedValue(aiSettings());
   api.saveCampaignAiSettings.mockImplementation(async () => aiSettings());
   api.clearCampaignAiSettings.mockResolvedValue(undefined);
@@ -273,6 +282,45 @@ describe("Recording · whose section it is", () => {
 });
 
 /* ── After a session ──────────────────────────────────────────────────────── */
+
+/* ── R1-5: the page crashed on dev (#729) ─────────────────────────────────── */
+
+describe("Recording · the language list, as the server sends it (R1-5)", () => {
+  // "K.map is not a function": the page mapped over the whole response, an
+  // object, and the throw took the route down rather than one section.
+  it("offers the server's languages, read from under `languages`", async () => {
+    renderPage();
+    await settled();
+    const select = screen.getByLabelText("Spoken at the table");
+    await waitFor(() =>
+      expect(within(select).getByRole("option", { name: "Français" })).toBeInTheDocument(),
+    );
+    expect(within(select).getByRole("option", { name: "Work it out" })).toBeInTheDocument();
+  });
+
+  it("offers only “Work it out” when the answer holds no list", async () => {
+    api.fetchTranscriptionLanguages.mockResolvedValue({ detail: "Upstream said no" });
+    renderPage();
+    await settled();
+    const select = screen.getByLabelText("Spoken at the table");
+    expect(within(select).getAllByRole("option")).toHaveLength(1);
+    expect(screen.getByRole("radiogroup", { name: "How long recordings are kept" })).toBeInTheDocument();
+  });
+
+  // The second bug: the section's boundary was there, but the section's
+  // contents were drawn by the form above it, so a throw in them was the
+  // form's throw and went past the boundary to the route.
+  it("fails one section alone when something inside it cannot be drawn", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.fetchTranscriptionLanguages.mockResolvedValue({ languages: [null] });
+    renderPage();
+
+    expect(await screen.findByText("After a session could not be shown")).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "How long recordings are kept" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    quiet.mockRestore();
+  });
+});
 
 describe("Recording · after a session", () => {
   it("is the three switches, who was there, the language and the quotes", async () => {
