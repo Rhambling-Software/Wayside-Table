@@ -1,0 +1,218 @@
+"""The dev demo seed (#821) still builds against the current schema.
+
+This is the guard that a migration or model change which breaks the seed fails
+CI, rather than the next person who runs it on dev. It runs the whole seed
+against the test database (built with ``create_all``) and checks:
+
+* it completes with every tripwire armed, and nothing tried to leave;
+* the counts, for whatever content is written so far;
+* ``--reset`` twice writes exactly the same row ids, a month apart;
+* no row references a user other than the invented people and the member;
+* the member's own row is untouched;
+* the content validator refuses a bad file by name, and the sample content
+  packs read (or fail) the way the README says.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from sqlalchemy import func, select
+
+import app.models  # noqa: F401
+from app.database import Base
+from app.models.audit_log import AuditLog
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.session import Session, SessionStatus
+from app.models.session_feedback import SessionFeedback
+from app.models.transcript_feedback import TranscriptFeedback
+from app.models.user import User
+from app.models.vote import Vote
+from demo import content, engine, tripwires, world
+from demo.seed import run_seed
+
+NOW = datetime(2026, 9, 25, 15, 0, tzinfo=timezone.utc)
+PACKS = Path(__file__).resolve().parents[1] / "demo" / "packs"
+
+
+@pytest.fixture
+async def member(db) -> User:
+    user = User(
+        id=uuid.uuid4(),
+        oidc_sub="the-owner",
+        oidc_issuer="https://idp.example.test",
+        display_name="The Owner",
+        email="owner@example.test",
+        pronouns="xe/xem",
+        timezone="Europe/Paris",
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+def _row(user: User) -> dict:
+    return {c.key: getattr(user, c.key) for c in User.__table__.columns}
+
+
+async def _user_references(db) -> set[uuid.UUID]:
+    """Every user id any row in the database points at."""
+    found: set[uuid.UUID] = set()
+    for table in Base.metadata.sorted_tables:
+        for column in table.columns:
+            if any(fk.column.table.name == "users" for fk in column.foreign_keys):
+                rows = await db.execute(select(column).where(column.is_not(None)).distinct())
+                found.update(rows.scalars())
+    rows = await db.execute(select(AuditLog.actor_id).where(AuditLog.actor_id.is_not(None)).distinct())
+    found.update(rows.scalars())
+    return found
+
+
+async def test_the_seed_builds_quietly_and_rebuilds_identically(db, game_systems, member):
+    before = _row(member)
+
+    report = await run_seed(db, member_user_id=member.id, now=NOW)
+    assert report is not None
+    assert report.tripwire_attempts == []
+    assert len(report.tripwires_armed) >= 10
+
+    counts = report.counts
+    played = len(world.PLAYED)
+    assert played >= 20
+    assert counts["campaigns"] == 2
+    assert counts["sessions"] == played + len(world.CANCELLED_PAST) + len(world.UPCOMING) + len(world.TUESDAY_SESSIONS)
+    assert counts["users"] == len(world.ALL_PEOPLE)
+    assert counts["loot_entries"] >= 25
+    assert counts["gold_ledger_entries"] >= played
+    assert counts["xp_awards"] >= played + 5
+    assert counts["plot_threads"] >= 20
+    assert counts["npcs"] >= 5
+    assert counts["milestones"] >= 5
+    assert counts["campaign_arcs"] == 5
+    assert counts["notifications"] >= 10
+    assert counts["campaign_invites"] == 5
+    assert counts["session_notes"] >= played * 2
+    assert counts["session_note_versions"] > counts["session_notes"] // 2
+    assert counts["lore_entries"] >= len(report.missing_articles) * 0 + report.articles_written
+    assert report.articles_written + len(report.missing_articles) == len(world.WIKI) >= 100
+    assert report.scripts_written + len(report.missing_scripts) == played
+    if report.scripts_written:
+        assert counts["transcript_segments"] >= 150 * report.scripts_written
+        assert counts["session_beats"] >= 5 * report.scripts_written
+        assert counts["session_highlights"] >= 3 * report.scripts_written
+
+    # The owner's account: a player here, the owner of the Tuesday campaign,
+    # with things waiting on it.
+    roles = dict(
+        (await db.execute(select(CampaignMember.campaign_id, CampaignMember.role).where(CampaignMember.user_id == member.id))).all()
+    )
+    assert roles == {engine.MAIN_ID: MemberRole.player, engine.TUESDAY_ID: MemberRole.player}
+    owners = dict((await db.execute(select(Campaign.id, Campaign.owner_id).where(Campaign.id.in_(engine.CAMPAIGN_IDS)))).all())
+    assert owners[engine.MAIN_ID] != member.id
+    assert owners[engine.TUESDAY_ID] == member.id
+    assert not await db.scalar(select(func.count()).select_from(Vote).where(Vote.user_id == member.id))
+    last = await db.scalar(
+        select(Session).where(Session.campaign_id == engine.MAIN_ID, Session.number == world.LAST_PLAYED)
+    )
+    assert last.status == SessionStatus.completed and last.content_approved_at is None
+    assert NOW - last.end_time <= timedelta(hours=36)  # the star-and-wish window
+    for model in (SessionFeedback, TranscriptFeedback):
+        assert not await db.scalar(
+            select(func.count()).select_from(model).where(model.session_id == last.id, model.user_id == member.id)
+        )
+
+    # Nothing points at anybody else.
+    allowed = set(engine.demo_user_ids()) | {member.id}
+    assert await _user_references(db) <= allowed
+
+    # A second run without --reset writes nothing.
+    assert await run_seed(db, member_user_id=member.id, now=NOW) is None
+
+    # --reset twice, the second a month later: the same ids, every time.
+    again = await run_seed(db, member_user_id=member.id, reset=True, now=NOW)
+    later = await run_seed(db, member_user_id=member.id, reset=True, now=NOW + timedelta(days=31))
+    assert again.ids == report.ids
+    assert later.ids == report.ids
+    assert later.tripwire_attempts == []
+
+    refreshed = await db.scalar(select(User).where(User.id == member.id))
+    assert _row(refreshed) == before
+
+
+async def test_the_tripwires_raise_and_are_removed_afterwards():
+    import smtplib
+
+    import httpx
+
+    from app.services import bot_pubsub
+    from app.tasks.celery_app import celery_app
+
+    with tripwires.armed() as wires:
+        with pytest.raises(tripwires.TripwireTripped):
+            smtplib.SMTP("mail.example.test")
+        with pytest.raises(tripwires.TripwireTripped):
+            await httpx.AsyncClient().get("http://llm.example.test/v1/models")
+        with pytest.raises(tripwires.TripwireTripped):
+            bot_pubsub.publish_bot_event({"event_type": "session_reminder"})
+        with pytest.raises(tripwires.TripwireTripped):
+            celery_app.send_task("app.tasks.notifications.deliver_notification", args=["x"])
+    assert len(wires.attempts) == 4
+    assert httpx.AsyncClient.send.__name__ == "send"
+
+
+def test_a_bad_content_file_is_refused_by_name(tmp_path):
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    (wiki / "odile-marsh.md").write_text(
+        "---\ntitle: Odile Marsh\nkind: npc\nsummary: A surveyor.\n---\n"
+        "She works for [[The Tidewatch Conspiracy]].\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(content.ContentError, match=r"odile-marsh\.md:6: wiki link"):
+        content.load(tmp_path)
+
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    (wiki / "odile-marsh.md").unlink()
+    (sessions / "session-01.md").write_text(
+        "---\nnumber: 1\ntitle: Five Strangers, One Ledger\n---\n# Scene: The Brass Kettle\nGarrow: Evening.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(content.ContentError, match=r"session-01\.md:6: unknown speaker 'Garrow'"):
+        content.load(tmp_path)
+
+
+def test_the_committed_content_is_valid():
+    loaded = content.load()
+    assert set(loaded.articles) <= {a.slug for a in world.WIKI}
+
+
+def test_the_bible_lists_every_article_and_session():
+    bible = (Path(__file__).resolve().parents[1] / "demo" / "BIBLE.md").read_text(encoding="utf-8")
+    for article in world.WIKI:
+        assert f"`{article.slug}`" in bible, article.slug
+    for played in world.PLAYED:
+        assert played.title in bible, played.title
+
+
+def test_the_sample_packs_read_as_the_readme_says():
+    from app.reference.adapters.base import AdapterError
+    from app.reference.import_service import read_pack
+
+    _, meta, records = read_pack(
+        PACKS / "amberwake-bestiary.json", filename="amberwake-bestiary.json", format_hint=None, system_hint="pf2e"
+    )
+    good = list(records)
+    assert meta.key == "amberwake-bestiary" and len(good) >= 8
+
+    _, _, records = read_pack(
+        PACKS / "amberwake-oddities.csv", filename="amberwake-oddities.csv", format_hint=None, system_hint="pf2e"
+    )
+    assert len(list(records)) >= 4
+
+    _, _, records = read_pack(PACKS / "broken-pack.json", filename="broken-pack.json", format_hint=None, system_hint="pf2e")
+    with pytest.raises(AdapterError, match="has no name"):
+        list(records)
