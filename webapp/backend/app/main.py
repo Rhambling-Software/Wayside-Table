@@ -24,7 +24,7 @@ from slowapi.errors import RateLimitExceeded
 from app.config import settings
 from app.limiter import limiter
 from app.version import APP_VERSION
-from app.logging_config import configure_logging
+from app.logging_config import configure_logging, install_unlogged_filters
 from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.request_scope import RequestScopeMiddleware
@@ -43,6 +43,7 @@ from app.routers import (
     notifications,
     plan,
     public,
+    safety,
     scenes,
     search,
     series,
@@ -57,6 +58,10 @@ from app.routers import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Keep the anonymous submission path out of the access logs (#121, T3) from the
+# first request, before the lifespan's configure_logging has run.
+install_unlogged_filters()
 
 # ── Optional error reporting ─────────────────────────────────────────────────
 # Only imports/initializes sentry-sdk when SENTRY_DSN is configured, so the app
@@ -198,6 +203,8 @@ app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 app.include_router(scenes.router, prefix="/api", tags=["scenes"])
 # A campaign's discussions (lane 7, #733): threads, posts and their audiences.
 app.include_router(discussions.router, prefix="/api", tags=["discussions"])
+# Table rules & safety (CAMP-18, #121): lines, veils and the anonymous queue.
+app.include_router(safety.router, prefix="/api", tags=["safety"])
 app.include_router(series.router, prefix="/api", tags=["series"])
 app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])
 app.include_router(votes.router, prefix="/api", tags=["votes"])

@@ -286,6 +286,18 @@ class RecordableSession(BaseModel):
     status: str
 
 
+class RecordingStarted(BaseModel):
+    """Returned by POST /api/bot/sessions/{session_id}/recording-started (#731).
+
+    The session as it is once the recording has started it: ``in_progress``,
+    with when it began (D116).
+    """
+
+    session_id: uuid.UUID
+    status: str
+    started_at: datetime | None
+
+
 class SessionHistoryItem(BaseModel):
     """One item in the list returned by GET /api/bot/guilds/{guild_id}/sessions/history."""
 
@@ -695,6 +707,29 @@ class QuestBoardClient:
         )
         _raise_for_status(resp)
         return [RecordableSession.model_validate(item) for item in resp.json()]
+
+    async def post_recording_started(
+        self, session_id: uuid.UUID, guild_id: str
+    ) -> RecordingStarted | None:
+        """Tell Quest Board a recording of this session is about to start (#731).
+
+        The backend refuses (409, its own sentence in ``detail``) a session
+        that is not confirmed or being played (D10), and makes a confirmed one
+        live (D116). A session that is not this guild's is a 404 "Session not
+        found", raised like any error.
+
+        Returns None for a backend older than this endpoint, whose 404 is
+        FastAPI's bare "Not Found" for a route it does not have: the caller
+        records as it did before. Additive, so no contract bump.
+        """
+        resp = await self._http.post(
+            f"/api/bot/sessions/{session_id}/recording-started",
+            json={"guild_id": guild_id},
+        )
+        if resp.status_code == 404 and _detail_of(resp) == "Not Found":
+            return None
+        _raise_for_status(resp)
+        return RecordingStarted.model_validate(resp.json())
 
     async def get_session_history(
         self, guild_id: str, limit: int = 10

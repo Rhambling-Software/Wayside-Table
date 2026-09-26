@@ -14,6 +14,12 @@ ones included: a campaign always has an owner, so the caller must transfer
 ownership first. The check runs before any mutation. Being a campaign's only GM
 no longer blocks — the campaign is simply left with no GM, which is allowed.
 
+Table rules & safety (#121) needs nothing here. A line or veil is the table's,
+not its writer's: ``safety_entries.created_by`` is ``SET NULL`` by the foreign
+key and the entry stands unchanged. An anonymous submission has no user column
+at all, so a departing member's suggestions and concerns stay in the GMs' queue
+exactly as before — there is nothing that could find them.
+
 Deletion is local only — the OIDC provider identity is untouched. Logging in
 again with the same (oidc_sub, oidc_issuer) creates a brand-new empty user.
 """

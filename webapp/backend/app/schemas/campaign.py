@@ -4,7 +4,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.models.campaign import AttendanceAutofillMode, MemberRole
+from app.models.campaign import (
+    RECORDING_START_WINDOW_DEFAULT_MINUTES,
+    RECORDING_START_WINDOW_MAX_MINUTES,
+    AttendanceAutofillMode,
+    MemberRole,
+)
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.settings_service import (
     AUDIO_RETENTION_MODES,
@@ -224,6 +229,23 @@ class CampaignUpdate(BaseModel):
     audio_retention_days: int | None = Field(default=None, ge=1)
     transcript_retention_mode: str | None = None
     transcript_retention_months: int | None = Field(default=None, ge=1)
+    # D123: minutes before the confirmed start a recording may begin. Absent
+    # leaves it alone; null is refused (the column has no "unset").
+    recording_start_window_minutes: int | None = Field(
+        default=None, ge=0, le=RECORDING_START_WINDOW_MAX_MINUTES
+    )
+
+    @field_validator("recording_start_window_minutes")
+    @classmethod
+    def validate_recording_start_window(cls, v: int | None) -> int:
+        # Runs only for a value the request sent, so None here is an explicit
+        # null rather than "not given".
+        if v is None:
+            raise ValueError(
+                "Say how many minutes before the start a recording may begin "
+                f"(0 to {RECORDING_START_WINDOW_MAX_MINUTES})."
+            )
+        return v
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -520,6 +542,9 @@ class CampaignResponse(BaseModel):
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose
     narrative_style: str | None
     recap_in_reminder: bool = True
+    # D123: how many minutes before a session's confirmed start a recording
+    # may begin (Settings → Recording, retention & AI).
+    recording_start_window_minutes: int = RECORDING_START_WINDOW_DEFAULT_MINUTES
     audio_retention_mode: str | None = None
     audio_retention_days: int | None = None
     transcript_retention_mode: str | None = None

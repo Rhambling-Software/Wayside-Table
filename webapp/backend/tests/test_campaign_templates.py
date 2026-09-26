@@ -331,6 +331,7 @@ async def furnished_campaign(
     campaign.highlights_in_discord = False
     campaign.audio_retention_mode = "retain_days"
     campaign.audio_retention_days = 14
+    campaign.recording_start_window_minutes = 45
     # …and the things that must stay behind.
     campaign.description = "A drowned city and the people who sold it"
     campaign.discord_webhook_url = "https://discord.com/api/webhooks/1/abc"

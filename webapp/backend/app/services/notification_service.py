@@ -60,6 +60,7 @@ GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
         NotificationKind.transcript_failed,
         NotificationKind.wiki_suggestions,
         NotificationKind.member_joined,
+        NotificationKind.safety_waiting,
     }
 )
 
@@ -582,6 +583,13 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
 
     if kind is NotificationKind.calendar_invite:
         return f"A calendar invite for {title}", session_href
+
+    if kind is NotificationKind.safety_waiting:
+        # Nothing from the submission: not its words, not its kind, not the
+        # session it is about (#121). The page is where it is read.
+        return "Something is waiting in Table rules & safety", (
+            f"{campaign_href}/safety"
+        )
 
     # Unreachable while every kind is handled; a new kind lands here loudly
     # rather than silently rendering nothing.

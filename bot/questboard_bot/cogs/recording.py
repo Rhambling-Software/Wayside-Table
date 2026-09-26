@@ -41,7 +41,11 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext import voice_recv
 
-from questboard_bot.api_client import AudioAlreadySubmittedError, QuestBoardApiError
+from questboard_bot.api_client import (
+    AudioAlreadySubmittedError,
+    QuestBoardApiError,
+    user_message_for,
+)
 from questboard_bot.services.recording_state import (
     clear_active_recording,
     load_active_recording,
@@ -909,6 +913,46 @@ class RecordingCog(commands.Cog, name="Recording"):
         self._starting: set[int] = set()
         self._publish_tasks: dict[int, asyncio.Task] = {}
 
+    # ── Telling the backend a recording is starting (D10, D116, #731) ────────
+
+    # Whether this process has already said the backend predates
+    # recording-started. Said once, not on every /record start.
+    _told_old_backend = False
+
+    async def _refusal_from_backend(self, session_id: uuid.UUID, guild_id: int) -> str | None:
+        """Ask the backend whether this session may be recorded, and start it.
+
+        The web page's Start goes through the backend, which refuses a session
+        that is not confirmed or being played (D10) and makes a confirmed one
+        live (D116). ``/record start`` in Discord used to go straight to the
+        voice channel and did neither. Returns the backend's sentence when it
+        refuses, else None — including when it cannot be asked: an older
+        backend without the endpoint, or one that is down. Capture is the part
+        that cannot be redone later, so only a definite "no" stops it.
+        """
+        try:
+            started = await self.bot.api.post_recording_started(session_id, str(guild_id))
+        except QuestBoardApiError as exc:
+            if exc.status_code == 404:
+                # Not this server's session (the backend says so the same way
+                # as for no session at all). An older backend's missing route
+                # never gets here: the client returns None for that.
+                return SESSION_NOT_FOUND
+            if exc.status_code == 409:
+                return user_message_for(exc)
+            log.warning("Could not tell Quest Board recording started for %s: %s", session_id, exc)
+            return None
+        except Exception as exc:
+            log.warning("Could not tell Quest Board recording started for %s: %s", session_id, exc)
+            return None
+        if started is None and not RecordingCog._told_old_backend:
+            RecordingCog._told_old_backend = True
+            log.info(
+                "Quest Board has no recording-started endpoint (an older backend): "
+                "/record start will not mark sessions as being played."
+            )
+        return None
+
     # ── Authorization ─────────────────────────────────────────────────────────
 
     async def _denial_reason(self, interaction: discord.Interaction) -> str | None:
@@ -1041,6 +1085,15 @@ class RecordingCog(commands.Cog, name="Recording"):
                 session_title = timeslots.title or session_title
                 campaign_name = timeslots.campaign_name or campaign_name
                 game_system = timeslots.game_system
+
+            # Through the backend before capture starts, as the web page's
+            # Start does: a session that is not confirmed or being played is
+            # refused in the backend's words (D10), and a confirmed one becomes
+            # live (D116).
+            refusal = await self._refusal_from_backend(session_uuid, guild.id)
+            if refusal is not None:
+                await interaction.followup.send(refusal, ephemeral=True)
+                return
 
             # Join the voice channel using VoiceRecvClient for audio receiving.
             try:

@@ -677,6 +677,42 @@ async def test_live_status_does_not_trip_the_lag_warning_on_a_healthy_track(bot)
     assert speaker["seconds_captured"] == 12 * 60
 
 
+async def test_live_status_says_which_speakers_are_still_in_the_channel(bot):
+    """A speaker is everyone heard this recording, so the payload says who is
+    still there (#731, D120), or "4 of 5 here" counts someone who went home."""
+    bot.get_user = MagicMock(return_value=None)
+    rate = PerUserPCMSink.BYTES_PER_SECOND
+    wren = SimpleNamespace(id=111, display_name="Wren", bot=False)
+    rec = SimpleNamespace(
+        started_at=0.0,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        sink=_status_sink({111: 60 * rate, 222: 60 * rate}, {111: 30 * rate, 222: 20 * rate}),
+        voice_client=SimpleNamespace(channel=SimpleNamespace(members=[wren])),
+    )
+
+    speakers = {s["user_id"]: s for s in build_recording_status(bot, rec)["speakers"]}
+    assert speakers["111"]["in_channel"] is True
+    assert speakers["222"]["in_channel"] is False
+
+
+async def test_live_status_does_not_guess_who_left_without_a_channel(bot):
+    """A voice client with no channel (mid-reconnect) is not evidence that
+    everyone walked out: the key is left off, which the backend reads as here."""
+    bot.get_user = MagicMock(return_value=None)
+    rate = PerUserPCMSink.BYTES_PER_SECOND
+    rec = SimpleNamespace(
+        started_at=0.0,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        sink=_status_sink({111: 60 * rate}, {111: 30 * rate}),
+        voice_client=SimpleNamespace(channel=None),
+    )
+
+    speaker = build_recording_status(bot, rec)["speakers"][0]
+    assert "in_channel" not in speaker
+
+
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
     raw_wav.write_bytes(b"fake headerless 48k stereo s16le")
@@ -1380,6 +1416,99 @@ async def test_record_start_defers_before_the_metadata_lookup(
     await _start_via_slash(cog, member_in_voice, mock_voice_client)
 
     assert order[:2] == ["defer", "fetch"]
+
+
+# ── /record start goes through the backend (D10, D116, #731) ──────────────────
+
+
+async def test_record_start_tells_the_backend_before_it_joins_the_channel(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """The backend makes a confirmed session live (D116) before capture starts."""
+    order = []
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.post_recording_started.side_effect = lambda *a, **k: order.append("backend")
+    voice_channel = member_in_voice.user.voice.channel
+
+    async def connect(*args, **kwargs):
+        order.append("connect")
+        return mock_voice_client
+
+    with patch("questboard_bot.cogs.recording.asyncio.get_event_loop") as mock_loop:
+        mock_loop.return_value.call_later = MagicMock(return_value=MagicMock())
+        voice_channel.connect = AsyncMock(side_effect=connect)
+        await cog.record_start(member_in_voice, SESSION_ID_STR)
+
+    bot.api.post_recording_started.assert_awaited_once_with(
+        SESSION_UUID, str(member_in_voice.guild.id)
+    )
+    assert order == ["backend", "connect"]
+    assert member_in_voice.guild.id in cog._active
+
+
+async def test_record_start_shows_the_backends_refusal_and_records_nothing(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """D10: a session not confirmed or being played is refused in the
+    backend's own words, and the bot never joins the channel."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+    refusal = "Recording is only for a session that is confirmed or being played."
+    bot.api.post_recording_started.side_effect = _api_error(409, refusal)
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    member_in_voice.user.voice.channel.connect.assert_not_called()
+    assert member_in_voice.guild.id not in cog._active
+    assert member_in_voice.guild.id not in cog._starting
+    member_in_voice.followup.send.assert_called_once_with(refusal, ephemeral=True)
+
+
+async def test_record_start_refuses_another_servers_session(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """The backend's 404 for a session not bound to this server."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.post_recording_started.side_effect = _api_error(404, "Session not found")
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    member_in_voice.user.voice.channel.connect.assert_not_called()
+    message = member_in_voice.followup.send.call_args.args[0]
+    assert "could not find that session" in message.lower()
+
+
+async def test_record_start_on_an_older_backend_records_as_before_and_says_so_once(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path, monkeypatch, caplog
+):
+    """A new bot beside a backend without recording-started (the client's
+    None) records, and says once — not on every start — why sessions are not
+    being marked live."""
+    monkeypatch.setattr(RecordingCog, "_told_old_backend", False)
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.post_recording_started.return_value = None
+
+    with caplog.at_level("INFO", logger="questboard_bot.cogs.recording"):
+        await _start_via_slash(cog, member_in_voice, mock_voice_client)
+        assert member_in_voice.guild.id in cog._active
+        cog._active.clear()
+        await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    assert member_in_voice.guild.id in cog._active
+    told = [r for r in caplog.records if "recording-started" in r.getMessage()]
+    assert len(told) == 1
+    assert told[0].levelname == "INFO"
+
+
+async def test_record_start_survives_a_backend_that_cannot_be_told(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """Only a definite no stops capture, which cannot be redone later."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.post_recording_started.side_effect = _api_error(503, "upstream down")
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    assert member_in_voice.guild.id in cog._active
 
 
 async def test_record_start_persists_the_recording(
