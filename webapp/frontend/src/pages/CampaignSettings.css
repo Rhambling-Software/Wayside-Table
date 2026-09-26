@@ -347,6 +347,8 @@
    looking at the built page rather than at the markup. */
 .qb-set .qb-set__rows {
   display: grid;
+  /* As `.form`'s: the column is the rows', not their widest child's. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-4);
   max-width: var(--form);
 }
@@ -379,6 +381,18 @@
   align-items: center;
   gap: var(--sp-3);
   flex-wrap: wrap;
+}
+/* On a phone the three choices do not fit on one line unbroken ("Bin it once
+   transcribed" alone is most of it), and the strip clips what overflows — so
+   there the strip takes the line and its labels wrap inside their buttons. */
+@container app (max-width: 640px) {
+  .qb-set .ret__pick .seg {
+    flex: 1 1 100%;
+  }
+  .qb-set .ret__pick .seg__btn {
+    flex: 1 1 0;
+    white-space: normal;
+  }
 }
 /* The number belongs to "Keep for" and follows the strip rather than sitting
    inside it: the strip is one radio group, and an input in the middle of one

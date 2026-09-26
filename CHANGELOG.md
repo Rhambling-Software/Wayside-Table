@@ -1208,6 +1208,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rebuilt document narrower than the window — most of a 2560px screen. It is paper
   around a rebuilt page now (the old pages keep their white), and the public pages'
   paper reaches the window's edges.
+- **[frontend] Settings → Recording, retention & AI no longer crashes** (#729, found by
+  the D110 render sweep). The transcription-languages endpoint answers
+  `{ detect, languages: [...] }` and the page mapped over the whole object, so every
+  real server showed the crash screen; its unit test mocked a bare list and now mocks
+  the server's shape. With the page drawing again, a phone showed its retention choices
+  pushing every switch off the screen: a form's column is now never wider than the
+  form (`minmax(0, 1fr)`), and the retention strip's labels wrap on a phone.
+- **[frontend] A toggle row is no wider than a form's column** (D110): on a big screen
+  Invites' approval switch sat a monitor's width from its words.
 - **[webapp] Home tells the GM about a summary to review when the audio was binned on
   transcription** (#730, found by J5). "Needs you" listed "A transcript to review" only
   while a recording's audio was `ready`. "Bin once transcribed" — the instance default
