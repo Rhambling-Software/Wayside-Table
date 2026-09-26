@@ -30,7 +30,8 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .book--rail {
-  grid-template-columns: 236px minmax(0, 1fr);
+  /* In rems, so the rail grows with the type on a big screen (D110). */
+  grid-template-columns: var(--rail) minmax(0, 1fr);
 }
 .book__main {
   overflow-y: auto;

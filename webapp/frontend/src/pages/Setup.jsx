@@ -76,6 +76,7 @@ import { pageTitle } from "../vocabulary.js";
 import {
   READY,
   SETUP_STEPS,
+  adminStepHref,
   setupStep,
   setupStepHref,
 } from "../firstRun.js";
@@ -158,6 +159,12 @@ export function ago(iso, now = Date.now()) {
 function Strip({ current, state }) {
   const done = state?.done ?? [];
   const skipped = state?.skipped ?? [];
+  /* Once this visit has finished setup the steps are no longer places to go
+     (D108): the server refuses their writes, so the strip becomes a record of
+     what happened rather than a row of links into a closed wizard. The pill
+     is a `span` then, styled as the links are (`Setup.css`), and the state
+     words are text rather than a label, since a name is a link's to state. */
+  const closed = Boolean(state?.completed_at);
   return (
     <ol className="wiz" aria-label="The steps of setting up">
       {[...SETUP_STEPS, READY].map((s) => {
@@ -167,13 +174,20 @@ function Strip({ current, state }) {
         const said = isDone ? `${s.chip}, done` : isSkipped ? `${s.chip}, skipped` : undefined;
         return (
           <li key={s.id} className={cx(on && "is-on", isDone && "is-done", isSkipped && "is-skip")}>
-            <a
-              href={setupStepHref(s.id)}
-              aria-current={on ? "step" : undefined}
-              aria-label={said}
-            >
-              {s.chip}
-            </a>
+            {closed ? (
+              <span className="wiz__step" aria-current={on ? "step" : undefined}>
+                {s.chip}
+                {said && <span className="sr-only">{isDone ? ", done" : ", skipped"}</span>}
+              </span>
+            ) : (
+              <a
+                href={setupStepHref(s.id)}
+                aria-current={on ? "step" : undefined}
+                aria-label={said}
+              >
+                {s.chip}
+              </a>
+            )}
           </li>
         );
       })}
@@ -900,7 +914,10 @@ function ReadyStep({ state, finish }) {
               <span>
                 <b>{s.waiting[0]}</b> {s.waiting[1]}
               </span>
-              <a href={setupStepHref(s.id)}>{s.fix}</a>
+              {/* In Admin, not back in here: this visit has just finished
+                  setup, and a finished setup is closed (D108). A step nothing
+                  in Admin does — the key — is said, with nowhere to go. */}
+              {adminStepHref(s.id) && <a href={adminStepHref(s.id)}>{s.fix}</a>}
             </li>
           ))}
         </ul>
@@ -945,6 +962,17 @@ export default function Setup() {
      moment where the page and the server disagree about what is done. */
   const load = useAsync(fetchSetupState, { immediate: true });
   const [recorded, setRecorded] = useState(null);
+
+  /* D108 (R1-8): a server that is already set up has no setup page. Every
+     address of it goes to Admin, where anything that was skipped is waiting —
+     and the server refuses the wizard's writes too, so this is the courtesy
+     half, not the lock. Judged on the state as it was on *arrival*: the visit
+     that reaches Ready is the one that finishes it, and it stays on Ready to
+     say what was left. */
+  const alreadySetUp = load.status === "done" && Boolean(load.result?.completed_at);
+  useEffect(() => {
+    if (alreadySetUp) navigate("/admin", { replace: true });
+  }, [alreadySetUp, navigate]);
   const state = recorded ?? (load.status === "done" ? load.result : null) ?? null;
 
   const asked = params.get("step");
@@ -1070,7 +1098,7 @@ export default function Setup() {
       {load.failed && !state && <Failed title="Setting up could not be started" run={load} />}
       {leave.failed && <Failed title="That step was not recorded" run={leave} />}
 
-      {state && (current === READY.id ? <ReadyStep state={state} finish={finish} /> : body)}
+      {state && !alreadySetUp && (current === READY.id ? <ReadyStep state={state} finish={finish} /> : body)}
     </PublicPage>
   );
 }

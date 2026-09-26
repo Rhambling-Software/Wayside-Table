@@ -42,6 +42,7 @@ from app.routers import (
     notifications,
     plan,
     public,
+    scenes,
     search,
     series,
     session_notes,
@@ -192,6 +193,8 @@ app.include_router(session_review.router, prefix="/api", tags=["sessions"])
 # A session's notes: one panel with an audience switch (D30, D97).
 app.include_router(session_notes.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])
+# A campaign's scenes, which file the shelf's cards (#689, D33).
+app.include_router(scenes.router, prefix="/api", tags=["scenes"])
 app.include_router(series.router, prefix="/api", tags=["series"])
 app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])
 app.include_router(votes.router, prefix="/api", tags=["votes"])

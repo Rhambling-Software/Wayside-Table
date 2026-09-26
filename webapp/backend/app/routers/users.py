@@ -1147,6 +1147,14 @@ async def admin_set_bot_settings(
     )
     await db.commit()
 
+    # A skipped setup step done here leaves Admin's list (D108): a transcriber
+    # is what "the models" step was missing, and the bot's token is what
+    # "Discord" was. A bot URL alone is neither.
+    if data.whisper_endpoint_url.strip():
+        await settings_service.settle_setup_step(db, "ai")
+    if data.bot_token.strip():
+        await settings_service.settle_setup_step(db, "discord")
+
     bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
     llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)

@@ -25,6 +25,22 @@ it("says attendance was never taken rather than calling everybody not there", ()
   expect(screen.queryByText("There")).not.toBeInTheDocument();
 });
 
+// R1-6: the owner saw the sentence *and* every member listed under it, which
+// reads as "these people were there" beneath "nobody has said". Until
+// somebody marks it there is no list to draw.
+it("lists nobody under the sentence when attendance was never taken (R1-6)", () => {
+  render(<WhoWasThere read={done(NO_ATTENDANCE)} members={MEMBERS} />);
+  expect(screen.getByText("Nobody has said who was there yet.")).toBeInTheDocument();
+  expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  expect(screen.queryByText("Dana Whitlock", { exact: false })).not.toBeInTheDocument();
+});
+
+it("draws the list, and not the sentence, once anybody is marked there", () => {
+  render(<WhoWasThere read={done(ATTENDANCE)} members={MEMBERS} />);
+  expect(screen.queryByText("Nobody has said who was there yet.")).not.toBeInTheDocument();
+  expect(screen.getByRole("list")).toBeInTheDocument();
+});
+
 it("says it is loading, and when it would not load", () => {
   const { rerender } = render(<WhoWasThere read={{ status: "busy" }} members={MEMBERS} />);
   expect(screen.getByText("Loading who was there…")).toBeInTheDocument();

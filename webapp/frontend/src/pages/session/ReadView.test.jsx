@@ -564,7 +564,9 @@ describe("who was there", () => {
   it("reads attendance, not who said they would come", async () => {
     renderPage();
     await section("Who was there");
-    expect(sessionsApi.fetchAttendance).toHaveBeenCalledWith("s-13");
+    // The section's heading draws before its fetch effect runs; asserting the
+    // call synchronously raced under CI load (main, run 1402).
+    await waitFor(() => expect(sessionsApi.fetchAttendance).toHaveBeenCalledWith("s-13"));
   });
 
   it("does not call everybody “not there” when attendance was never taken", async () => {
@@ -573,6 +575,8 @@ describe("who was there", () => {
     const who = await section("Who was there");
     expect(await within(who).findByText("Nobody has said who was there yet.")).toBeInTheDocument();
     expect(within(who).queryByText("Not there")).not.toBeInTheDocument();
+    // Nor lists them under it, which read as the opposite (R1-6).
+    expect(within(who).queryAllByRole("listitem")).toHaveLength(0);
     // And the lead does not count them either.
     expect(screen.getByText("Mon, Sep 7, 8:00 PM CDT · ran 3h 42m.")).toBeInTheDocument();
   });

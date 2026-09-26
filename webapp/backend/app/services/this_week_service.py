@@ -134,7 +134,11 @@ async def _gm(
         cards = await db.scalar(
             select(func.count())
             .select_from(ShelfCard)
-            .where(ShelfCard.session_id == session.id)
+            .where(
+                ShelfCard.session_id == session.id,
+                # Taken off the shelf (D12): not part of the prep.
+                ShelfCard.removed_at.is_(None),
+            )
         )
         prep = ThisWeekPrep(
             has_beat_notes=bool((session.beat_notes or "").strip()),

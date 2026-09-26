@@ -107,7 +107,7 @@ export default function Licences() {
   useDocumentTitle(pageTitle(LICENCES_AND_NOTICES));
 
   return (
-    <PublicPage>
+    <PublicPage onThisPage>
       <span className="label">{LICENCES_AND_NOTICES}</span>
       <h1>Licences and notices</h1>
       <p className="pub__lead">

@@ -35,14 +35,14 @@ def test_this_migration_is_still_in_the_chain():
 
     The "one head" pin follows the newest migration (see test_notifications):
     it moved here from ``test_notes_migration`` when this landed on top of
-    ``e9a0b1c2d3f4`` (D97), and on to ``test_started_at_quick_note_migration``
-    when ``d4e6f8a0b2c3`` (D116, #731) landed on top of this.
+    ``e9a0b1c2d3f4`` (D97), and on to ``test_scenes_migration`` when
+    ``b2c4d6e8f0a1`` (#689, lane 5) landed on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_revision("d4e6f8a0b2c3").down_revision == "a9b0c1d2e3f5"
+    assert scripts.get_revision("b2c4d6e8f0a1").down_revision == "a9b0c1d2e3f5"
     assert scripts.get_revision("a9b0c1d2e3f5").down_revision == "e9a0b1c2d3f4"
 
 

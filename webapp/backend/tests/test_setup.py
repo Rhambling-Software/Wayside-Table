@@ -164,3 +164,129 @@ async def test_finish_sets_completed_at_which_then_persists(admin_client: AsyncC
 
     after = await admin_client.get("/api/setup/state")
     assert after.json()["completed_at"] is not None
+
+
+# ── Setup closes once it is set up (R1-8, D108) ─────────────────────────────────
+#
+# The owner: "probably shouldn't be accessible once a server has been set up."
+# The page redirects; this is the half that matters, because a page is only a
+# page. Once `completed_at` is set the wizard's writes refuse — and what the
+# wizard left skipped is finished in Admin, whose own saves take it off the
+# list (D70: that list has to be able to empty).
+
+
+async def _finished_with(admin_client: AsyncClient, *skipped: str) -> None:
+    for step in skipped:
+        await admin_client.post(f"/api/setup/steps/{step}", json={"outcome": "skipped"})
+    resp = await admin_client.post("/api/setup/finish")
+    assert resp.status_code == 200
+
+
+async def test_a_step_cannot_be_recorded_once_set_up(admin_client: AsyncClient):
+    await _finished_with(admin_client, "backups")
+
+    for outcome in ("done", "skipped"):
+        resp = await admin_client.post(
+            "/api/setup/steps/key", json={"outcome": outcome}
+        )
+        assert resp.status_code == 409
+        assert "already set up" in resp.json()["detail"]
+
+    state = (await admin_client.get("/api/setup/state")).json()
+    assert "key" not in state["done"] and "key" not in state["skipped"]
+
+
+async def test_finishing_again_is_refused_and_keeps_the_first_date(
+    admin_client: AsyncClient,
+):
+    await _finished_with(admin_client)
+    first = (await admin_client.get("/api/setup/state")).json()["completed_at"]
+
+    resp = await admin_client.post("/api/setup/finish")
+    assert resp.status_code == 409
+    assert set(resp.json()) == {"detail"}
+    assert (await admin_client.get("/api/setup/state")).json()["completed_at"] == first
+
+
+async def test_the_state_is_still_readable_once_set_up(admin_client: AsyncClient):
+    """Admin reads it for its list of what was skipped."""
+    await _finished_with(admin_client, "backups")
+    resp = await admin_client.get("/api/setup/state")
+    assert resp.status_code == 200
+    assert resp.json()["skipped"] == ["backups"]
+
+
+async def test_setting_backups_up_in_admin_takes_them_off_the_list(
+    admin_client: AsyncClient,
+):
+    await _finished_with(admin_client, "backups", "retention")
+
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={"enabled": True, "destination_path": ".", "retention_count": 3},
+    )
+    assert resp.status_code == 200
+
+    state = (await admin_client.get("/api/setup/state")).json()
+    assert state["skipped"] == ["retention"]
+    assert "backups" in state["done"]
+
+
+async def test_saying_what_is_kept_in_admin_takes_it_off_the_list(
+    admin_client: AsyncClient,
+):
+    await _finished_with(admin_client, "retention")
+
+    resp = await admin_client.put(
+        "/api/admin/settings/retention",
+        json={
+            "audio_mode": "trash_after_processing",
+            "audio_days": 7,
+            "transcript_mode": "retain_indefinitely",
+            "transcript_months": 12,
+            "max_audio_mode": "retain_indefinitely",
+            "max_audio_days": None,
+            "max_transcript_mode": "retain_indefinitely",
+            "max_transcript_months": None,
+        },
+    )
+    assert resp.status_code == 200
+    assert (await admin_client.get("/api/setup/state")).json()["skipped"] == []
+
+
+async def test_the_models_and_discord_leave_the_list_from_bot_settings(
+    admin_client: AsyncClient,
+):
+    await _finished_with(admin_client, "ai", "discord")
+
+    # A URL for the bot is neither a transcriber nor Discord connected, so
+    # neither step leaves the list for it.
+    await admin_client.put(
+        "/api/admin/settings/bot", json={"bot_url": "http://bot:8080"}
+    )
+    assert set((await admin_client.get("/api/setup/state")).json()["skipped"]) == {
+        "ai",
+        "discord",
+    }
+
+    await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"whisper_endpoint_url": "http://whisper:9000"},
+    )
+    assert (await admin_client.get("/api/setup/state")).json()["skipped"] == ["discord"]
+
+    await admin_client.put("/api/admin/settings/bot", json={"bot_token": "a-token"})
+    assert (await admin_client.get("/api/setup/state")).json()["skipped"] == []
+
+
+async def test_a_save_in_admin_does_not_make_a_pristine_server_look_set_up(
+    admin_client: AsyncClient,
+):
+    """Only a *skipped* step is settled: an untouched state stays untouched, so
+    the first-run offer still reads it as a server nobody has set up."""
+    await admin_client.put(
+        "/api/admin/backup/config",
+        json={"enabled": True, "destination_path": ".", "retention_count": 3},
+    )
+    state = (await admin_client.get("/api/setup/state")).json()
+    assert state == {**state, "done": [], "skipped": [], "completed_at": None}

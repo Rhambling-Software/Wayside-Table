@@ -30,9 +30,10 @@
  *   says so in one line rather than leaving a self-hoster hunting.
  *
  * The body is react-markdown with the frame's own type (`PublicPage.css`
- * styles `h1`, `h2`, `p`, `ul` and `blockquote` inside the card), so the only
- * element with a component of its own is the anchor — internal links stay in
- * the app, everything else opens in a new tab (SH-095). It does not reuse the
+ * styles `h1`, `h2`, `p`, `ul` and `blockquote` inside the card), so only two
+ * elements have a component of their own: the anchor — internal links stay in
+ * the app, everything else opens in a new tab (SH-095) — and the `##` section
+ * heading, which carries a stable id for "On this page" (D110). It does not reuse the
  * wiki article's `BodyWithLinks`: that one is built around `[[wiki link]]`
  * resolution inside a campaign, needs a campaign id and an entry lookup, and
  * importing it here would pull the whole wiki page into this chunk.
@@ -41,6 +42,7 @@
 import { useParams } from "react-router";
 import ReactMarkdown from "react-markdown";
 import { PublicPage } from "../shell/PublicPage.jsx";
+import { slug } from "../ui/index.js";
 import { PROJECT_WIKI_URL } from "../shell/publicLinks.js";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { HELP, pageTitle } from "../vocabulary.js";
@@ -96,7 +98,27 @@ function midSentence(title) {
 
 /* ── The markdown's links (SH-095) ────────────────────────────────────────── */
 
+/** The words of a heading react-markdown hands over, however it is split up. */
+function textOf(node) {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  return textOf(node.props?.children);
+}
+
+/**
+ * A section's anchor (D110): its words without its number, so
+ * `/help/gm#invite-your-players` still lands when a section is added above it
+ * and the numbers move. "On this page" links to these.
+ */
+export function sectionId(title) {
+  return slug(String(title).replace(/^\s*\d+[.)]\s*/, ""));
+}
+
 export const MARKDOWN_COMPONENTS = {
+  h2({ children }) {
+    return <h2 id={sectionId(textOf(children))}>{children}</h2>;
+  },
   a({ href, children }) {
     // An in-app address is a real anchor: the frame hands it to the router
     // (`useChromeLinks`), so it can still be opened in a new tab or copied.
@@ -108,6 +130,35 @@ export const MARKDOWN_COMPONENTS = {
     );
   },
 };
+
+/* ── The guides, along the top ────────────────────────────────────────────── */
+
+/**
+ * Every guide, as a strip over the card (D110): the owner asked for "a
+ * navigation section along the top that somebody could click on to jump to
+ * what they need". On every Help page, the index included, with the one being
+ * read marked as the current page. Real links, which the frame routes.
+ */
+export function GuideStrip({ current }) {
+  return (
+    <nav className="pubhelp__strip" aria-label="Guides">
+      <ul>
+        <li>
+          <a href="/help" aria-current={current ? undefined : "page"}>
+            All guides
+          </a>
+        </li>
+        {ORDER.map((key) => (
+          <li key={key}>
+            <a href={`/help/${key}`} aria-current={current === key ? "page" : undefined}>
+              {GUIDES[key].title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
 
 /* ── The page ─────────────────────────────────────────────────────────────── */
 
@@ -157,7 +208,7 @@ export default function HelpPage() {
 
   if (!entry) {
     return (
-      <PublicPage head={HELP} className="pubhelp">
+      <PublicPage head={HELP} className="pubhelp" strip={<GuideStrip current={null} />}>
         <Index unknown={Boolean(name)} />
       </PublicPage>
     );
@@ -165,7 +216,7 @@ export default function HelpPage() {
 
   const other = GUIDES[OTHER[name]];
   return (
-    <PublicPage head={HELP} className="pubhelp">
+    <PublicPage head={HELP} className="pubhelp" strip={<GuideStrip current={name} />} onThisPage>
       <span className="label">{HELP}</span>
       <div className="pubhelp__guide">
         <ReactMarkdown components={MARKDOWN_COMPONENTS}>{entry.body}</ReactMarkdown>

@@ -27,7 +27,7 @@ version is relabelled ``edit`` first — it *is* a save of the note by that
 person — so no history is lost and the old CHECK holds.
 
 Revision ID: d4e6f8a0b2c3
-Revises: a9b0c1d2e3f5
+Revises: c3d5e7f9a1b2
 Create Date: 2026-09-25
 
 """
@@ -36,7 +36,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "d4e6f8a0b2c3"
-down_revision = "a9b0c1d2e3f5"
+down_revision = "c3d5e7f9a1b2"
 branch_labels = None
 depends_on = None
 

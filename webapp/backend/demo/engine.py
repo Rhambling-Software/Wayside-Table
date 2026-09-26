@@ -69,6 +69,7 @@ from app.models.notification import CampaignMute, Notification, NotificationSett
 from app.models.npc import NPC, NPCAppearance
 from app.models.plot_thread import PlotThread, QuestStatus
 from app.models.reference_entry import ReferenceEntry
+from app.models.scene import Scene
 from app.models.session import (
     AudioProcessingStatus,
     LoreGenerationStatus,
@@ -1879,6 +1880,23 @@ class Builder:
             )
             if end is None and slug:
                 open_pins[slug] = pin_id
+        # The scenes the cards are filed in (#689): one row per name, in the
+        # order the cards first use them.
+        scene_ids: dict[str, uuid.UUID] = {}
+        for card in world.SHELF_CARDS:
+            name = card[4]
+            if name and name not in scene_ids:
+                scene_ids[name] = did(f"scene:{name}")
+                self.add(
+                    Scene(
+                        id=scene_ids[name],
+                        campaign_id=MAIN_ID,
+                        name=name,
+                        sort=len(scene_ids) - 1,
+                        created_by=self.dana,
+                        created_at=self.now - timedelta(days=2),
+                    )
+                )
         await self.flush()
         for index, (
             key,
@@ -1922,7 +1940,7 @@ class Builder:
                     snapshot=snapshot,
                     position={},
                     tonight_notes=tonight or None,
-                    scene=scene,
+                    scene_id=scene_ids.get(scene),
                     player_text=player_text or None,
                     pin_id=open_pins.get(slug) if slug else None,
                     created_by=self.dana,
@@ -1941,7 +1959,6 @@ class Builder:
                     snapshot={"kind": "note", "title": title, "summary": text},
                     position={},
                     player_text=text,
-                    scene=title,
                     created_by=self.dana,
                     created_at=at - timedelta(days=1),
                 )

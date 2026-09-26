@@ -39,6 +39,8 @@ describe("PublicPage", () => {
     // The wordmark is two weights of one name, so it is read off the element
     // rather than matched as one text node.
     expect(document.querySelector(".pbrand")).toHaveTextContent("Quest Board");
+    // And a way home, on every public page (D109): nobody is signed in here.
+    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("main")).toHaveTextContent("The page");
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
     await screen.findByText("Quest Board 4.5.0");
@@ -50,14 +52,14 @@ describe("PublicPage", () => {
     const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(crumb).toHaveTextContent("Quest Board");
     expect(crumb).toHaveTextContent("Sign in");
-    expect(screen.getByRole("link", { name: "Quest Board" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
     await screen.findByText("Quest Board 4.5.0");
   });
 
   it("hands an in-app link to the router rather than reloading", async () => {
     renderPage({ head: "Sign in" });
 
-    await userEvent.click(screen.getByRole("link", { name: "Quest Board" }));
+    await userEvent.click(screen.getByRole("link", { name: "Quest Board, home" }));
 
     expect(await screen.findByText("The front door")).toBeInTheDocument();
   });
@@ -114,5 +116,50 @@ describe("PublicPage", () => {
 
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
     expect(api.fetchMeta).not.toHaveBeenCalled();
+  });
+});
+
+describe("PublicPage · the word-heavy pages (D110)", () => {
+  const policy = (
+    <>
+      <h1>What this server keeps</h1>
+      <h2>What is kept</h2>
+      <p>Words.</p>
+      <h2>Who can see it</h2>
+      <p>More words.</p>
+    </>
+  );
+
+  it("sets the card at the long measure, with On this page built from its h2s", async () => {
+    renderPage({ onThisPage: true }, policy);
+
+    expect(document.querySelector(".pub")).toHaveClass("pub--read");
+    const nav = screen.getByRole("navigation", { name: "On this page" });
+    expect(within(nav).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "#what-is-kept",
+      "#who-can-see-it",
+    ]);
+    // Beside the page, not inside it, and only on a big screen.
+    expect(screen.getByRole("main")).not.toContainElement(nav);
+    expect(nav.closest(".cols__side")).toHaveClass("cols__side--beside");
+    await screen.findByText("Quest Board 4.5.0");
+  });
+
+  it("keeps the narrow reading card, and no side column, on every other page", async () => {
+    renderPage({}, policy);
+
+    expect(document.querySelector(".pub")).not.toHaveClass("pub--read");
+    expect(screen.queryByRole("navigation", { name: "On this page" })).not.toBeInTheDocument();
+    await screen.findByText("Quest Board 4.5.0");
+  });
+
+  it("draws a strip between the head and the page", async () => {
+    renderPage({ head: "Help", strip: <nav aria-label="Guides">the guides</nav> });
+
+    const strip = screen.getByRole("navigation", { name: "Guides" });
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(crumb.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("main")).not.toContainElement(strip);
+    await screen.findByText("Quest Board 4.5.0");
   });
 });

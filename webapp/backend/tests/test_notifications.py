@@ -180,6 +180,8 @@ def test_this_migration_is_still_in_the_chain():
     ``test_summary_on_approval`` with ``d6e7f8a9b1c2`` (D96), and on to
     ``test_notes_migration`` with ``e9a0b1c2d3f4`` (D97), and on to
     ``test_audio_deleted_at_migration`` with ``a9b0c1d2e3f5`` (SESS-3, #730),
+    and on to ``test_scenes_migration`` with ``b2c4d6e8f0a1`` (#689, lane 5),
+    and on to ``test_shelf_cards_migration`` with ``c3d5e7f9a1b2`` (lane 5),
     and on to ``test_started_at_quick_note_migration`` with ``d4e6f8a0b2c3``
     (D116, #731).
     """

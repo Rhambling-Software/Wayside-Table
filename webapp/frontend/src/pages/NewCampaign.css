@@ -18,11 +18,6 @@
   font-weight: 400;
 }
 
-/* A rough date is short. A field as wide as the form invites a long one. */
-.qb-new__when .field {
-  max-width: 16rem;
-}
-
 /* The free-text game name sits under the registry select it belongs with. */
 .qb-new__freetext {
   margin-top: calc(var(--sp-4) * -1 + var(--sp-2));
@@ -30,5 +25,5 @@
 
 .qb-new__lead {
   margin: 0;
-  max-width: 60ch;
+  max-width: var(--measure);
 }

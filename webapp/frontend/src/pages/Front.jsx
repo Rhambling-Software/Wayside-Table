@@ -37,7 +37,7 @@ import { useNavigate } from "react-router";
 import { Button, Icon, useAsync } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
-import { PublicPage } from "../shell/PublicPage.jsx";
+import { PublicPage, Wordmark } from "../shell/PublicPage.jsx";
 import { PROJECT_URL } from "../shell/publicLinks.js";
 import { fetchPublicSite } from "../api/site.js";
 import { HELP, SIGN_IN, pageTitle } from "../vocabulary.js";
@@ -213,9 +213,10 @@ export default function Front() {
 
   const nav = (
     <header className="pnav">
-      <div className="pbrand">
-        Quest <b>Board</b>
-      </div>
+      {/* A link even here, where it leads to the page it is on (D109): the
+          wordmark is the way home on every public page, and one that is a
+          link on eleven of them and not on the twelfth is one to learn. */}
+      <Wordmark />
       <div className="pnav__links">
         <a href="/help">{HELP}</a>
         {/* Sign in is the *page* behind this one, not the provider (D62:

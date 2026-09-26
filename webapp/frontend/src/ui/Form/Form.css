@@ -2,8 +2,12 @@
    of actions at its foot. The rows themselves are Field's (`.form__row`). */
 .form {
   display: grid;
+  /* One column no wider than the form: an implicit `auto` track grows to its
+     widest child's content, and one unbreakable row (a strip of choices) then
+     pushed every field and switch in the form off a phone's screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-4);
-  max-width: 46rem;
+  max-width: var(--form);
 }
 .form__two {
   display: grid;

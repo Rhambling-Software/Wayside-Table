@@ -243,7 +243,7 @@ export default function Privacy() {
   useDocumentTitle(pageTitle(PRIVACY));
 
   return (
-    <PublicPage>
+    <PublicPage onThisPage>
       <span className="label">{PRIVACY}</span>
       <h1>What this server keeps, and who can see it</h1>
       <p className="pub__lead">

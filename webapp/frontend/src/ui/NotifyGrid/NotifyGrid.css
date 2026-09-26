@@ -6,12 +6,12 @@
    room the grid has, not how wide the phone is. */
 .nbox {
   container: nbox / inline-size;
-  max-width: 46rem;
+  max-width: var(--form);
 }
 .ngrid {
   border-collapse: collapse;
   width: 100%;
-  max-width: 46rem;
+  max-width: var(--form);
 }
 .ngrid th,
 .ngrid td {

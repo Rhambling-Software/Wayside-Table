@@ -388,7 +388,9 @@ async def test_reveal_survives_discarding_its_card(
     ).json()
     assert len(listed) == 1
     assert listed[0]["title"] == "The Whispering Lantern"
-    assert listed[0]["shelf_card_id"] is None
+    # Taking a card off the shelf keeps the card (D12, lane 5), so the reveal
+    # still names it, and the undo brings the card back still marked shown.
+    assert listed[0]["shelf_card_id"] == card_id
 
 
 async def test_reveal_text_is_frozen_against_later_card_edits(

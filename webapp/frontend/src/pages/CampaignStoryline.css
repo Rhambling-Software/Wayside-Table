@@ -19,11 +19,87 @@
   flex: 1;
 }
 
+/* ── The chapters, and "Jump to the timeline" (D110) ───────────────────── */
+/* A card either way. Under the side-column breakpoint it is a strip over the
+   story, its chapters running along it; at the breakpoint `Columns` moves it
+   beside the story, and `--side-flow` (a token, so this page never writes the
+   breakpoint) turns its list to run down. It carries a card's padding, so its
+   column is wider than a bare list of links. */
+.qb-story__cols {
+  --side: 18rem;
+}
+.qb-story__nav {
+  display: flex;
+  flex-direction: var(--side-flow);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-4);
+  margin: var(--sp-3) 0 var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  background: var(--paper-raised);
+}
+.qb-story__nav ol {
+  display: flex;
+  flex-direction: var(--side-flow);
+  flex-wrap: wrap;
+  /* Along the strip it takes the room, which puts the jump at the far end. */
+  flex: 1 1 auto;
+  gap: var(--sp-2) var(--sp-4);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* Past `.qb a`, which would otherwise tie with these and leave the answer to
+   the order the bundler links the stylesheets in. */
+.qb .qb-story__nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  color: var(--ink);
+  font-size: var(--step--1);
+  text-decoration: none;
+}
+.qb .qb-story__nav a:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+.qb-story__num {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  font: 600 var(--step--2) / 1 var(--sans);
+  color: var(--ink-soft);
+}
+.qb .qb-story__nav a.qb-story__jump {
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+/* A finger's worth of link on a phone (#367). */
+@container app (max-width: 640px) {
+  .qb .qb-story__nav a {
+    min-height: var(--touch);
+  }
+  .qb-story__nav ol {
+    row-gap: 0;
+  }
+}
+/* A chapter or the timeline, jumped to, lands a little under the top. */
+.qb-story__prose h3 {
+  scroll-margin-top: var(--sp-4);
+}
+
 /* The story reads at the document's measure, and is edited at the same one:
    writing in a box the width of the page and reading it back at sixty
    characters is how a paragraph comes out a different shape than it looked. */
 .qb-story__prose {
-  max-width: 64ch;
+  max-width: var(--measure);
 }
 .qb-story__prose h3 {
   margin: var(--sp-4) 0 var(--sp-2);
@@ -35,10 +111,10 @@
   margin: 0;
 }
 .qb-story .form {
-  max-width: 64ch;
+  max-width: var(--measure);
 }
 .qb-story__none {
-  max-width: 60ch;
+  max-width: var(--measure);
 }
 .qb-story__foot {
   font-size: var(--step--1);
