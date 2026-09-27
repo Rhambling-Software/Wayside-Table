@@ -2,15 +2,20 @@
 
 **Attachments.** A new table, ``lore_attachments``: one row per file on a
 page (``image | pdf | text``), stored under
-``media_root/campaigns/{cid}/files/{uuid}.{ext}`` — a random name, unlike a
-page's public picture. A handout is simply a ``document`` page with an
-attachment; no new ``LoreType`` value is needed.
+``media_root/private/campaigns/{cid}/files/{uuid}.{ext}`` — a random name,
+unlike a page's public picture, **and** one level below the public media
+root, which is what stops the name being the only thing standing between the
+file and nginx's public, cache-forever ``/media/`` location (W7 — see
+``app.services.files_service`` and ``nginx.conf``). A handout is simply a
+``document`` page with an attachment; no new ``LoreType`` value is needed.
 
 **Private files (W7).** Nothing here serves a file: the files route
 (``app.services.files_service``, ``app.routers.campaigns``) decides on every
 request whether the caller may read it, then answers with
-``X-Accel-Redirect`` to nginx's ``internal`` location. This migration only
-gives that route something to check against.
+``X-Accel-Redirect`` to nginx's ``internal`` location, which is aliased into
+the same ``private/`` subtree — refused a second, independent way by a
+``return 404`` on ``/media/private/`` itself. This migration only gives that
+route something to check against.
 
 **Reveals (W8), on ``shelf_reveals``.** Every column here is additive:
 

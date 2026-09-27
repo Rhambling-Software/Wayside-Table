@@ -2,9 +2,23 @@
 
 An attachment is a file on a wiki page — a handout's PDF, or any other
 document a GM wants to keep with an entry. It is stored under a **random**
-name (``media_root/campaigns/{cid}/files/{uuid}.{ext}``), unlike a page's
-public picture (``.../lore/{entry_id}/image.<ext>``), so the address itself
-carries no information about which page it belongs to.
+name (``media_root/private/campaigns/{cid}/files/{uuid}.{ext}``), unlike a
+page's public picture (``.../lore/{entry_id}/image.<ext>``), so the address
+itself carries no information about which page it belongs to.
+
+**The ``private/`` subtree is load-bearing, not decorative.** nginx's public
+``location /media/`` (``nginx.conf``) serves ``media_root`` with no auth and
+a year-long ``Cache-Control``. A file that only ever lived under
+``media_root`` directly — even at a random, unguessable name — would be one
+``GET /media/<the same path>`` away from bypassing every check below: a
+revoked reveal's old link would keep working forever, and the "private" file
+would carry public, cache-forever headers. Storing it one level down, at
+``media_root/private/...``, and refusing ``/media/private/`` in nginx
+(a `return 404`, independent of and in addition to the `internal` location
+below) is what makes "unguessable" not have to also mean "safe" — see the
+nginx proof in this PR's description, and
+``tests/wiki/test_files_service.py``'s ``test_*_the_public_media_location``
+tests, which fail if either half of that regresses.
 
 **Nothing here serves a file to a browser.** :func:`resolve_download` decides
 whether *this* caller may have *this* attachment right now — the page's
@@ -62,8 +76,19 @@ class AttachmentError(ValueError):
     """Raised for an invalid or disallowed attachment."""
 
 
-def _files_dir(campaign_id: uuid.UUID) -> Path:
-    return Path(settings.media_root) / "campaigns" / str(campaign_id) / "files"
+#: The subtree nginx's public ``/media/`` location must never reach (see the
+#: module docstring). Every attachment lives under here; nothing else does.
+_PRIVATE_ROOT = "private"
+
+
+def _private_dir(campaign_id: uuid.UUID) -> Path:
+    return (
+        Path(settings.media_root)
+        / _PRIVATE_ROOT
+        / "campaigns"
+        / str(campaign_id)
+        / "files"
+    )
 
 
 def save_attachment(
@@ -71,9 +96,12 @@ def save_attachment(
 ) -> tuple[str, str, int, int | None]:
     """Validate and store *data*. Returns ``(kind, relative_path, bytes, pages)``.
 
-    *relative_path* is relative to ``settings.media_root`` — what
-    ``LoreAttachment.path`` stores — never a public URL: this file is never
-    served except through :func:`resolve_download`.
+    *relative_path* is ``campaigns/{cid}/files/{name}`` — relative to
+    ``media_root/private`` (**not** ``media_root`` itself), which is what
+    ``LoreAttachment.path`` stores. Every reader of that column
+    (:func:`absolute_path`, :func:`internal_redirect_path`) adds the
+    ``private/`` prefix back on, so there is exactly one place, this
+    function, that decides where on disk an attachment actually lives.
     """
     if len(data) > settings.media_max_upload_bytes:
         raise AttachmentError(
@@ -107,7 +135,7 @@ def save_attachment(
             f"Unsupported file type: {mime}. Allowed: an image, a PDF or plain text."
         )
 
-    dest_dir = _files_dir(campaign_id)
+    dest_dir = _private_dir(campaign_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_path = dest_dir / filename
     dest_path.write_bytes(data)
@@ -135,18 +163,28 @@ def _pdf_page_count(data: bytes) -> int:
 def absolute_path(campaign_id: uuid.UUID, relative_path: str) -> Path:
     """The real filesystem path for a stored attachment's ``relative_path``.
 
+    *campaign_id* is unused today (the path is already campaign-scoped by
+    *relative_path* itself) but kept in the signature so a future per-campaign
+    storage split doesn't have to change every caller.
+
     Never built from caller input directly: *relative_path* only ever comes
     from a :class:`~app.models.lore_entry.LoreAttachment` row this service
     itself wrote, so there is nothing here for a path-traversal string to
-    reach into.
+    reach into. Always under ``media_root/private`` (module docstring) —
+    never bare ``media_root``, which nginx's public ``/media/`` also serves.
     """
-    return Path(settings.media_root) / relative_path
+    return Path(settings.media_root) / _PRIVATE_ROOT / relative_path
 
 
 def internal_redirect_path(relative_path: str) -> str:
     """The nginx ``internal`` location's URI for *relative_path* (W7).
 
-    Kept in one place so the backend and ``nginx.conf`` cannot drift apart —
-    a test asserts this prefix matches the ``location`` block.
+    ``relative_path`` does **not** carry the ``private/`` prefix (see
+    :func:`save_attachment`); nginx's own ``alias`` for ``/internal-files/``
+    adds it back (``nginx.conf``), so this and :func:`absolute_path` reach
+    the same file through two different routes without either hard-coding
+    the other's mount point. Kept in one place so the backend and
+    ``nginx.conf`` cannot drift apart — a test asserts this prefix matches
+    the ``location`` block.
     """
     return f"/internal-files/{relative_path}"

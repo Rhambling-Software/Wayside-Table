@@ -320,8 +320,11 @@ class LoreAttachment(Base):
     """A file on a page (lane 8 PR 5, §3.8): a handout's PDF, or any other
     campaign document.
 
-    ``path`` is relative to ``settings.media_root`` (``campaigns/{cid}/files/
-    {uuid}.{ext}``, a random name — unlike a page's public picture) and is
+    ``path`` is ``campaigns/{cid}/files/{uuid}.{ext}`` (a random name, unlike
+    a page's public picture) — relative to ``settings.media_root/private``,
+    **not** ``media_root`` itself, which nginx's public ``/media/`` location
+    also serves; ``app.services.files_service.absolute_path`` and
+    ``internal_redirect_path`` both add the ``private/`` prefix back. It is
     never handed to a client directly: it is read only by
     ``app.services.files_service``, which decides on every request whether
     the caller may have it and answers through nginx's ``internal`` location
