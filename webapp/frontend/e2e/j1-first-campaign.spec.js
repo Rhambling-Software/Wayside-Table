@@ -246,11 +246,11 @@ test.describe("J1 a GM's first campaign", () => {
 
       if (testInfo.project.name === "desktop") {
         // Settle the step for real, from the section that does its job
-        // (D108) — today's actual page 4b has not rebuilt yet, so this is
-        // the legacy `BackupSection`'s own field and button text.
-        await page.getByLabel("Enable scheduled backups").check();
-        await page.getByRole("button", { name: "Save Settings" }).click();
-        await expect(page.getByText("Backup settings saved.")).toBeVisible();
+        // (D108) — page 4b's own switch and button, not the legacy
+        // `BackupSection`'s checkbox.
+        await page.getByRole("switch", { name: "Back up every night" }).click();
+        await page.getByRole("button", { name: "Save" }).click();
+        await expect(page.getByText("Saved")).toBeVisible();
         await page.getByRole("link", { name: "Admin", exact: true }).first().click();
         await page.waitForURL(/\/admin$/);
         await expect(page.getByText(/Setting this server up skipped/)).toHaveCount(0);

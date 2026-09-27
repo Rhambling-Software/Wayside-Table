@@ -194,6 +194,14 @@
   padding-bottom: var(--sp-3);
 }
 
+/* ADMIN-10's Earlier/Later pager (AD-141). */
+.qb-adm .pager {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
 /* The name a campaign or account owns, in the "cannot be deleted" dialog. */
 .qb-adm .ownlist {
   list-style: none;
