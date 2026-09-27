@@ -139,6 +139,9 @@ def mock_api():
     api.post_delivery_status = AsyncMock(return_value=None)
     # Whether Discord let the bot DM someone (#736).
     api.post_dm_status = AsyncMock(return_value=None)
+    # A handout's file (lane 8 PR 5, #734, §3.8): default "gone" (404), same
+    # as an older backend that has never heard of this endpoint.
+    api.get_file = AsyncMock(return_value=None)
     api.ask_question = AsyncMock(return_value={"answer": "", "sessions_searched": 0})
     api.close = AsyncMock()
     return api

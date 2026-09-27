@@ -413,3 +413,46 @@ async def test_post_recording_started_raises_the_d10_refusal(client, http):
         await client.post_recording_started(SESSION_UUID, "guild-1")
     assert caught.value.status_code == 409
     assert caught.value.detail.startswith("Recording is only for")
+
+
+# ── get_file (lane 8 PR 5, #734, §3.8, D61) ─────────────────────────────────
+
+FILE_UUID = uuid.UUID("aaaaaaaa-0000-0000-0000-0000000000ff")
+
+
+def _file_resp(status_code: int, content: bytes = b"", filename: str | None = None):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.content = content
+    resp.headers = (
+        {"content-disposition": f'attachment; filename="{filename}"'}
+        if filename
+        else {}
+    )
+    resp.raise_for_status = MagicMock()
+    return resp
+
+
+async def test_get_file_returns_bytes_and_filename(client, http):
+    http.get.return_value = _file_resp(200, b"%PDF-1.4 ...", filename="letter.pdf")
+    result = await client.get_file(FILE_UUID)
+    http.get.assert_called_once_with(f"/api/bot/files/{FILE_UUID}")
+    assert result == (b"%PDF-1.4 ...", "letter.pdf")
+
+
+async def test_get_file_without_a_content_disposition_falls_back(client, http):
+    http.get.return_value = _file_resp(200, b"hello")
+    result = await client.get_file(FILE_UUID)
+    assert result == (b"hello", "handout")
+
+
+async def test_get_file_returns_none_on_404(client, http):
+    """A revoked or deleted handout, or a bad id — not a transient failure."""
+    http.get.return_value = _file_resp(404)
+    assert await client.get_file(FILE_UUID) is None
+
+
+async def test_get_file_raises_on_a_server_error(client, http):
+    http.get.return_value = _mock_resp(500, {"detail": "boom"})
+    with pytest.raises(QuestBoardApiError):
+        await client.get_file(FILE_UUID)
