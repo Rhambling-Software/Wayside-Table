@@ -302,3 +302,16 @@
 .qb-adm .htbl td.bad {
   font-weight: 600;
 }
+
+/* ── ADMIN-13 (lane 9 page 4d): a notice, expanded ────────────────────────── */
+.qb-adm .notice-detail {
+  padding: var(--sp-2) 0 var(--sp-3);
+}
+.qb-adm .nhist {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+}
