@@ -132,7 +132,9 @@ async def _cleanup(session_id, campaign_id, user_id):
         await db.execute(sa_delete(Session).where(Session.id == session_id))
         await db.execute(sa_delete(Campaign).where(Campaign.id == campaign_id))
         await db.execute(sa_delete(User).where(User.id == user_id))
-        await db.execute(sa_delete(AppSetting).where(AppSetting.key == settings_service.KEY_SMTP))
+        await db.execute(
+            sa_delete(AppSetting).where(AppSetting.key == settings_service.KEY_SMTP)
+        )
         await db.commit()
 
 
