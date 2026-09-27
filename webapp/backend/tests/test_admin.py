@@ -294,7 +294,64 @@ async def test_admin_bot_identity_ready(admin_client: AsyncClient, db: AsyncSess
         "user": "QuestBoard Dev#0420",
         "guild_count": 2,
         "detail": None,
+        "reason": None,
     }
+
+
+async def test_admin_bot_identity_disabled_passes_through_the_bots_reason(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """#879 item 1: the bot's own "no token"/"token refused" survives the
+    admin identity call, so AdminDiscord can tell them apart instead of
+    showing one generic "not signed in" message."""
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "discord": "disabled",
+        "reason": "token refused",
+    }
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["discord"] == "disabled"
+    assert data["reason"] == "token refused"
+
+
+async def test_admin_bot_identity_older_bot_has_no_reason(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """An older bot's /identity has no "reason" key at all — .get() leaves it
+    None rather than raising, same as the "starting" state."""
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {"discord": "disabled"}
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    assert resp.json()["reason"] is None
 
 
 async def test_admin_bot_identity_wrong_key(
@@ -374,6 +431,30 @@ async def test_admin_bot_identity_connect_error(
 async def test_admin_bot_identity_non_admin_forbidden(gm_client: AsyncClient):
     resp = await gm_client.get("/api/admin/settings/bot/identity")
     assert resp.status_code == 403
+
+
+# ── Secrets health (#428/#430, #879 item 2) ────────────────────────────────────
+
+
+async def test_secrets_health_reports_campaign_key_counts(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    from app.crypto import encrypt_secret
+    from app.models.campaign_ai_settings import CampaignAiSettings
+
+    db.add(
+        CampaignAiSettings(
+            campaign_id=campaign.id, llm_api_key=encrypt_secret("sk-llm-secret")
+        )
+    )
+    await db.flush()
+
+    resp = await admin_client.get("/api/admin/settings/secrets-health")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["campaign_keys_total"] == 1
+    assert data["campaign_keys_undecryptable"] == 0
 
 
 # ── Test email ─────────────────────────────────────────────────────────────────

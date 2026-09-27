@@ -254,7 +254,10 @@ async def get_overview(db: AsyncSession) -> OverviewCounts:
     from app.services.settings_service import audit_encrypted_settings
 
     secrets_audit = await audit_encrypted_settings(db, reencrypt=False)
-    any_secret_unreadable = bool(secrets_audit.undecryptable)
+    # #879 item 2: a campaign's own key that this SECRET_KEY can no longer
+    # read is exactly the same failure as an instance secret being unreadable
+    # — the dashboard banner should say so either way.
+    any_secret_unreadable = secrets_audit.needs_attention
 
     from app.services import provider_slots
 
