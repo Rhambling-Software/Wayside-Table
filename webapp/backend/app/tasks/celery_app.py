@@ -246,8 +246,8 @@ celery_app.conf.update(
             "schedule": 2592000.0,  # every 30 days
         },
         "prune-generation-results": {
-            # GM Workbench scratchpad retention (#138): sweeps UNPINNED generation
-            # results older than 30 days; pinned rows are kept. Idempotent.
+            # GM Workbench scratchpad retention (#138): sweeps generation results
+            # older than 30 days that no prep sheet keeps (D39). Idempotent.
             "task": "app.tasks.reminder_tasks.prune_generation_results",
             "schedule": 86400.0,  # every 24 hours
         },

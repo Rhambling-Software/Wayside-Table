@@ -144,7 +144,7 @@ describe("the head", () => {
     );
     expect(screen.getByRole("link", { name: /Prep this session/ })).toHaveAttribute(
       "href",
-      "/campaigns/c-1/planning?tool=session_prep&session=s-14",
+      "/sessions/s-14/prep",
     );
   });
 

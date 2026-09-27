@@ -102,7 +102,7 @@ export default function ConfirmedView({
   const [moving, setMoving] = useState(false);
   const toCome = at && Date.parse(at) > now;
 
-  const prep = `/campaigns/${session.campaign_id}/planning?tool=session_prep&session=${session.id}`;
+  const prep = `/sessions/${session.id}/prep`;
   const manageSeries = series
     ? `/campaigns/${session.campaign_id}/sessions?series=${series.id}`
     : null;

@@ -402,7 +402,7 @@ async def test_export_import_round_trip_preserves_ledgers(
     # Schema version bumped to 11 (D97 notes; 10 was #580's per-character
     # heard_as, 9 #330's per-member characters).
     data = json.loads(zipfile.ZipFile(io.BytesIO(zip_bytes)).read("data.json"))
-    assert data["schema_version"] == "12"
+    assert data["schema_version"] == "14"
     assert len(data["loot_entries"]) == 1
     assert len(data["xp_awards"]) == 1
     assert len(data["gold_entries"]) == 1

@@ -18,7 +18,7 @@ from app.models.session import Session
 from app.models.user import User
 from app.schemas.shelf import ShelfCardCreate, ShelfRevealCreate
 from app.services import generation_result_service as results_svc
-from app.services import shelf_service
+from app.services import shelf_service, wiki_text
 
 _PUBLISH = "app.services.bot_pubsub.publish_bot_event_async"
 
@@ -40,8 +40,7 @@ async def _lore_card(
         entry_type=LoreType.business,
         title=title,
         summary=summary,
-        body=summary,
-        gm_notes=gm_notes,
+        body=wiki_text.compose_legacy(gm_notes, summary),
         created_by=gm_user.id,
     )
     db.add(entry)
@@ -121,6 +120,39 @@ async def test_lore_default_uses_summary_never_gm_notes(
     shown = resp.json()["player_text"]
     assert shown == "A supply store on the harbour road."
     assert "informant" not in shown
+
+
+async def test_a_page_with_no_summary_seeds_the_tables_view_of_its_text(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """With no summary yet the card's face is the text — as the table reads
+    it, with the GM block gone (lane 8)."""
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.business,
+        title="The Whispering Lantern",
+        body=wiki_text.compose_legacy(
+            "The owner is an informant for the Crown.",
+            "A supply store on the harbour road.",
+        ),
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+    added = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry.id)},
+    )
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/{added.json()['id']}/reveal",
+        json={"targets": ["players"]},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["player_text"] == "A supply store on the harbour road."
 
 
 async def test_generation_default_takes_read_aloud_fields_only(
@@ -268,8 +300,10 @@ async def _seed_reveal(
         entry_type=LoreType.business,
         title="The Whispering Lantern",
         summary="A supply store on the harbour road.",
-        body="A supply store on the harbour road.",
-        gm_notes="The owner is an informant for the Crown.",
+        body=wiki_text.compose_legacy(
+            "The owner is an informant for the Crown.",
+            "A supply store on the harbour road.",
+        ),
         created_by=gm_user.id,
     )
     db.add(entry)

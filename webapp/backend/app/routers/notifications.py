@@ -77,6 +77,7 @@ def _unread_query(user: User):
         .select_from(Notification)
         .where(
             Notification.user_id == user.id,
+            Notification.in_bell.is_(True),
             Notification.read_at.is_(None),
             ~muted,
             or_(Notification.campaign_id.is_(None), still_in),
@@ -99,8 +100,13 @@ async def list_my_notifications(
     Keyset pagination on ``created_at`` rather than an offset: the list grows
     at the head while somebody scrolls it, and an offset would show them the
     same row twice.
+
+    Rows written only to be delivered (``in_bell`` false, #736) are not the
+    bell's: the earlier reminders before a session, and the star-and-wish ask.
     """
-    query = select(Notification).where(Notification.user_id == current_user.id)
+    query = select(Notification).where(
+        Notification.user_id == current_user.id, Notification.in_bell.is_(True)
+    )
     if before is not None:
         query = query.where(Notification.created_at < before)
     rows = await db.execute(
@@ -219,6 +225,11 @@ async def update_my_notification_settings(
     )
     available = {c["id"] for c in channels if c["available"]}
     reasons = {channel["id"]: channel["why"] for channel in channels}
+    # What the grid says now, defaults included. A cell sent back unchanged is
+    # not a request to turn anything on: GM tasks × Discord DM is on by
+    # default (D151) whether or not DMs are available yet, and the page echoes
+    # the whole grid on every save (#736).
+    current = await notification_settings_service.get_grid(db, current_user.id)
 
     for category, channels in data.grid.items():
         if category not in notification_settings_service.CATEGORIES:
@@ -232,7 +243,8 @@ async def update_my_notification_settings(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"'{channel}' is not a notification channel",
                 )
-            if enabled and channel not in available:
+            unchanged = current.get(category, {}).get(channel) == bool(enabled)
+            if enabled and channel not in available and not unchanged:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=reasons.get(channel) or "That channel is unavailable",

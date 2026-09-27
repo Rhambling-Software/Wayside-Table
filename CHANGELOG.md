@@ -12,7 +12,403 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **Notifications leave the instance properly: Discord DMs, the GM's warnings, and
+  email that reaches people** (lane 10 PR 2, #736, #840). Server and bot; no pages yet.
+  - **[bot] Discord DMs.** Anyone with a verified Discord link can have any row of their
+    notifications sent as a DM: the bell's line, a link, and for session news the time,
+    never campaign content (D152). A `notification_dm` event on the durable stream,
+    claimed before it is sent; offered only to a bot whose `GET /identity` lists `dm` in
+    its new `features`. When Discord refuses (DMs closed, no server in common) the bot
+    reports it to the new `POST /api/bot/users/discord/{id}/dm-status`, and the settings
+    say "Discord couldn't deliver your last message" until the next DM lands.
+  - **[webapp] The GM's warnings are the GM's** (D151). "Session at risk" and "audio about
+    to be deleted" are GM-only bell rows (`session_at_risk`, `audio_deletion_pending`),
+    DM'd per the GM's settings — GM tasks × Discord DM is on by default — and posted to
+    the campaign's channel only when no GM can get a DM. The at-risk warning now runs for
+    campaigns without Discord too.
+  - **[webapp] A group without Discord hears about its sessions by email** (D153, #840).
+    Its session news — a time vote, confirmed, reminders, cancelled — is emailed to every
+    member unless they've turned Sessions email off. The old fallback, which mailed the
+    server's own from-address rather than anyone in the group, is gone. Reminders are
+    notifications (`session_reminder`), so they go by email or DM like the rest, and say
+    what you answered ("You said you're in") or ask only if you haven't; only the last one
+    before a session goes in the bell.
+  - **[webapp] Times in emails are the reader's**: their zone, else the campaign's, else
+    UTC, with the abbreviation — in notification emails and calendar invites.
+  - **[webapp] One star, one wish by DM or email** (D161): a line under Sessions, the
+    player's own choice, sent once when the session completes and never in the bell.
+  - **[webapp] A campaign's Discord voice channel** (D159) can be stored and read by its
+    GMs (`voice_channel_id`); what it drives follows in later PRs.
+  - Migration `10a1b2c3d4e5`. Bot contract unchanged (additive).
+- **[webapp] The wiki's secrets live in its text, and every page has an audience**
+  (lane 8 wave 1 PR 1, #734; IS-028, IS-127, IS-128; D166, D167).
+  - **Blocks.** A page's text can hold `:::gm`, `:::party` and `:::for Ossian Vale,
+    @Priya` blocks (`app/services/wiki_text.py`). Each reader gets the text with every
+    block they are outside removed without a trace; a GM reads it as stored. Reading
+    fails closed (a name nobody has, or two characters share, is the GMs'; an unclosed
+    block runs to the end); saving is strict, with the line of every refusal.
+  - **Saving what you can see.** A player's save, an AI draft, a proposal's merge and
+    "Make it canon" all go through one merge that puts back every block the writer
+    couldn't see, where it was, and never lets their `:::` lines open, close or re-scope
+    one. Property tests and a seeded fuzzer hold it.
+  - **Page audiences.** A page is for everyone at the table (the default, and every
+    existing page), the party, chosen people or characters, or the GMs; the list is one
+    query, and a page outside your audience says "This page isn't shared with you" and
+    nothing else (D167). Facts and timeline rows read as audiences too. A page the
+    shelf saves starts at GMs only (D166). GMs can see a page as a player
+    (`?as_user=`, `?as_character=`).
+  - **The notes move in.** Migration `8a1b2c3d4e5f` moves every page's and every
+    version's GM notes into a `:::gm` block at the top and a character page's private
+    notes into a block at the foot, for exactly who read them before; old bodies'
+    `:::` lines are escaped first. The old article page keeps working on top of it.
+  - **Everything made from a page reads the table's view:** search and its excerpts,
+    Discord's `/ask`, the one-line summary, a shelf card's face, Whisper's vocabulary,
+    the campaign timeline, Talk's "about" chip, AI drafts and the lore pipeline's
+    context. A test lists every raw read of a page's text.
+  - **Export schema 14:** notes travel inside the body, with the page's audience; older
+    archives still import, their notes moved into the text.
+- **[webapp] Admin becomes a place with sections, not a page of ten tabs** (lane 9 page
+  4a, D21, #735).
+  - **The frame:** Home's Contents grows a "This instance" group for an administrator,
+    the crumb reads "Admin › the section", `/admin?tab=…` redirects to the new
+    addresses (paths are contracts, R1-8), and a non-administrator who types `/admin`
+    gets "You have strayed from the path" (IS-377) instead of a silent bounce.
+  - **The index:** every section's status in one read, grouped by what it is for, with
+    D142's quiet box naming what setting up skipped and D141's banner offering the
+    server to whoever it was handed to.
+  - **About this server (ADMIN-15):** the name, who runs it and how to reach them, the
+    privacy words, and the numbers switch, all writable for the first time.
+  - **Users (ADMIN-1):** the owner's chip, "Hand the server on…", Make/Remove
+    administrator as a dialog and an undo, deleting with the typed name, and D56's
+    "who a GM can find by name" radio cards.
+  - **Campaigns (ADMIN-2):** every campaign's owner, GMs, Discord status and retention
+    override, with an immediate (never an offer) hand-on for a campaign whose owner has
+    moved on or vanished.
+  - **D141's server-scoped Needs you item:** `AttentionItem.campaign_id` is now optional,
+    for the one kind — an offered server — that is not about a campaign.
+  - Every other section not yet rebuilt keeps working at its new address, mounting
+    `pages/Admin.jsx`'s existing legacy component rather than a dead tab bar; three with
+    no legacy screen at all (Content notices, Instance health, Plans & entitlements)
+    wait for their own PR.
+- **[repo] J2 and J6 talk, and the demo seed has discussions and lines and veils** (lane
+  7, #733, #726, #821).
+  - **J2's question:** on the session she has just said yes to, Priya opens **Talk**
+    (T1(a): a session not yet played has one too), starts a question that defaults to
+    "Just you and the GM" (T10(b), D174: never a GM's name) — asserted, since that
+    default is the easy one to invert — opens the picker (a dialog; Escape hands focus
+    back to the pill), and asks. Dana is told in the bell, sees who can see it, and
+    replies; the reply box says exactly who reads it.
+    Priya is told, marks the reply as the answer, and the thread reads **Answered**.
+  - **J2's Table rules & safety (#121):** in a campaign of its own, Priya suggests a veil
+    with no name on it and is told **Sent**; Dana's Contents says **Table rules & safety
+    1**, the bell's generic row takes her to the queue, she adds it as a veil in her own
+    words, and Priya reads it.
+  - **J6's "discussed" act:** the board, the thread Priya asked about Session 2 (her
+    question, then Dana's answer, oldest first) and the session's Talk tab — with a
+    GMs-only thread and a GM's note, both seeded, absent on the page and in the answers
+    behind it — and the table's line and veil. J5 and J6 now expect a player's Read and
+    Talk tabs (IS-202) where they expected none.
+  - **The demo seed:** 15 threads and 51 posts on the Amberwake Accord across every kind,
+    state and audience, with an answer made canon, confirmed and denied rumours, a locked
+    thread, a hidden post, GM notes, Dana's question for the owner in Needs you, and four
+    threads the owner cannot see; three lines, three veils and one removed; three
+    anonymous submissions (day only, no sender). The Tuesday Tide is left empty on
+    purpose.
+- **[webapp] Discussions, on the page** (lane 7, #733, #654; CAMP-19, CAMP-20, WIKI-4,
+  SESS-6).
+  - **Who can see this, in the kit:** `AudienceControl`, a pill that opens a dialog with
+    a sentence per choice, a Players | Characters switch and a checklist, and "The GM is
+    always included" at its foot. No GM is ever named (T10(b), D174) — always "the GM"
+    or "the GMs", so an added co-GM never makes an old sentence wrong; the dialog keeps
+    Tab inside it, and Enter or Escape gives focus back to the pill. Lanes 8 and 11
+    reuse it.
+  - **The board** (`/campaigns/:id/discussions`): questions, discussions and rumours,
+    filtered by the address, with "N new" on unread rows and the audience on anything
+    narrower than the party. Its opening sentence shows only while it is empty, in
+    place of a separate empty line (T12(a), D176). **Starting a thread**: a player
+    starts at "Just you and the GM", a GM at the table; a rumour hangs on a quest;
+    anything else may be about a session or an article.
+  - **A thread**: posts oldest first with each person's pronouns and character; mark
+    the answer (whoever asked, or a GM); Confirm it / Deny it; Follow; a GM's note for
+    fewer people, refused before posting when it would reach outside the thread;
+    edits marked "Edited" or "Edited by Dana" (T9(a)); hide, delete with "Hide it
+    instead", lock, widen and narrow with who gains and loses, delete the thread with
+    Undo, and make a table-wide answer canon (T7(a)).
+  - **Talk tabs** on every session that is not cancelled (T1(a)) and on an article,
+    whose Read · Talk · History bar is on today's article page too (T8(a)).
+  - The Contents' **Discussions** entry with its unread count, Home's **Needs you** rows
+    for questions and rumours, and the bell's four discussion kinds and
+    `safety_waiting` — with a test that every kind the server sends has an entry.
+- **[frontend] Table rules & safety, and the flag's four doors** (lane 7, #733, #121,
+  CAMP-18).
+  - **The page** at `/campaigns/:id/safety`, with its Contents entry (IS-204): the
+    lines and the veils for everyone. A player gets "Suggest something, anonymously"
+    — a line, a veil or not sure — with the drawn promise, "Not even the GM can see who
+    sent it" (T3(a), T10(b)), and a Sent card that says a spoken word counts as much
+    (IS-017).
+  - **The GM's page** adds Edit, Remove (at once, with Undo) and "+ Add" on both
+    lists, and "Waiting for you": the one queue of suggestions and concerns, each with
+    what it is, which session and only the day it came. Adding one opens its wording
+    for the GM to adjust; a concern is quoted and the GM writes the veil. Dismissing
+    deletes it. The GM's Contents entry counts what waits (IS-212), from the same
+    `…/talk-counts` read as Discussions' count; a player is never shown, or sent, a
+    number.
+  - **"Flag something to the GM"**, one dialog behind the doors: This week's Table rules
+    & safety card (IS-205, about no session), a quiet "Flag a concern" at the foot of
+    a live or played session's page (T2(a), IS-210, "About Session 13"), and "Flag
+    something quietly" at the foot of Table mode's players' face (lane 5's redraw).
+    These are a player's; the flag goes to the GMs.
+  - **Table mode's GM face** shows a quiet "2 waiting in Table rules & safety ↗" where
+    the drawing had a flag button (T4(a)), polled while the tab is visible and opening
+    the page in a new tab. Nothing when none wait. On a phone, the same line sits under
+    the stage, since a phone GM has no side panel (T15).
+  - No GM is ever named (T10(b), D174): "the GM" with one, "the GMs" with more than one.
+- **[webapp] Discussions tell people, reach Needs you, and become canon** (lane 7,
+  #733, #654). Server only.
+  - **The bell:** `thread_started` to everyone who can see a new thread (T5(a)),
+    `thread_reply` to followers who can see that post, `rumour_decided` to a rumour's
+    followers, and `thread_widened` to a thread's starter. Each row is rendered through
+    the audience service, so a row about something the reader can no longer see reads
+    "No longer available". The settings grid's Discussions row has kinds at last (it
+    had none, D36) and reads "new threads, replies to you, and questions for you".
+  - **Needs you (IS-152):** "A question for you" and "A question for the party" for a
+    player; rumours to decide and players' unanswered questions for a GM.
+  - **Make it canon (IS-146, T7(a)):** a marked answer or a confirmed rumour becomes a
+    new article or a new section of one (with a version), for threads everyone at the
+    table can read. The party's answers wait for the wiki lane with the narrower ones:
+    the article is read by the whole table, so a party answer made canon would reach
+    members outside the party (found by the lane 8 survey; lane 8's blocks widen it).
+  - `talk-counts` carries `safety_waiting` for a GM.
+  - **Account deletion:** posts and threads stay as "Deleted user"; follows, reads and
+    audience rows naming the account go. **Export** schema 13 carries `discussions`;
+    **import** narrows every audience but the table's and the party's to the GMs and
+    keeps writers' names.
+  - Migration `7f2d0c1a3b4e` widens the notification kind and subject CHECKs (the union
+    with `safety_waiting` and lane 9 A's server-owner kinds) and adds `imported_starter` / `imported_author`.
+- **[webapp] Discussions: questions, discussions and rumours, and one rule for who can
+  see anything** (lane 7, #733, #654, #593). Server only; the pages follow.
+  - **`app/services/audience_service.py`** is the one audience definition: everyone,
+    the party (members with an active character), one player, chosen players and
+    characters (whoever plays them now), or GMs only — every GM always included,
+    worked out when read. It answers for one reader, for everyone, and as a SQL
+    predicate, and a test holds the three equal. Lanes 8 and 11 reuse it.
+  - **Threads** can be about a session that isn't cancelled, a wiki article, or (a
+    rumour) a quest. A player's new thread defaults to "just you and the GMs". A GM's
+    reply can be a note for fewer people, refused when it would reach outside its
+    thread; a reader sees a post only inside both audiences. Questions take an answer
+    (the asker or a GM), rumours a verdict (a GM). Own and GM edits are marked; only
+    GMs hide, delete, lock, delete a thread (with undo) or narrow who can see one.
+    Follows, read markers, the board's unread counts and the Talk tabs' counts.
+  - **A thread or post you can't see is a 404**, never a 403. A crawl test walks
+    every read endpoint as every kind of reader and finds nothing leaked.
+  - **Never AI context**: a test pins which modules may read the tables.
+  - Migration `7d15c0a1b2e3` adds `discussion_threads`, `discussion_posts`,
+    `discussion_audience_people`, `discussion_follows` and `discussion_reads`.
+    Notifications, Needs you, canon and export are the next PR.
+- **[repo] J3, a GM preps the next session** (lane 6, #732, #726): the sheet, the tools,
+  the shelf, Planning and History — on all three projects, WCAG 2.2 AA scans clean. Dana
+  finds her session under Planning's Sessions ahead and starts its sheet (IS-347); "Where
+  we left it" is the last recap's close. She writes what she wants and two beats (Enter
+  starts the next), and the sheet saves itself — "Saving…", then "Saved", and still there
+  after a reload (D40). She drafts the plan and waits for the worker to write it in (D38),
+  and puts a secret on the shelf (IS-330). From the margin — the Tools sheet on the phone
+  (D42) — an empty Read-aloud says what it needs and sends nothing to the model (PR-119);
+  a written one goes into the sheet, a creature from the campaign's rules pack goes under
+  Rules & bestiary, and a quest is added from the Quests drawer. She pins the read-aloud
+  ("Pinned · carries to Session n and on"), makes a scene for the evening and files the
+  creature in it (D43), and the next session's sheet carries the pin forward (IS-333).
+  Planning unpins it and Undo takes it back (P8); Generation history says which sheet
+  keeps the read-aloud, and deletes a run nothing keeps, with an Undo (IS-344). It runs
+  in a campaign of its own, **The Saltglass Survey**, with no players and no Discord, so
+  the sessions each project makes tell nobody; the e2e seed makes it with a recapped
+  session, two open quests and a rules pack. **The fake AI scripts the plan, the
+  read-aloud and names** from `identities.json`, recognised by each tool's output schema,
+  and a new **`aiRequests()`** fixture (with `aiNow()`) reads what it was asked. J3 found
+  one fault in lane 6, fixed: the worker marked the plan's run ready and wrote the plan in
+  two commits, so a poll landing between them stopped asking and the sheet said "Nothing
+  drafted yet" beside a plan that was already written. The run now turns ready in the
+  commit that lands its plan.
+- **[repo] Lane 6's rows in the dev demo seed** (#732, #821): six prep sheets, one per
+  state — Session 24 complete (what the GM wants, beats, a drafted plan with two secrets
+  on the shelf), 25 stale, 26 with what she wants and beats only, 23 and 21 played and
+  kept as the record, and a blank one in The Tuesday Tide, with Session 27 left without
+  one; fourteen items across Generated, Rules & bestiary and Wiki, For later (and one
+  moved from it), and one removed; three pins made on sheets (sheets only, on the shelves
+  a session later, and ended after carrying Sessions 21 to 23); eleven more runs for
+  History (in a sheet, replaced, clearing in three days, failed, Names, two arc
+  suggestions), none pending; the old keep-pinned runs written as the items P4(a)'s
+  migration makes them; the arcs in the GM's order with one soft-deleted; and the empty
+  scene made for Session 24. The README's coverage table moves Planning to Seeded, and
+  says that the GM pages don't show to the owner's account, which plays.
+- **[webapp] History's old keep-pin is gone** (lane 6, #732, D39, P12). Migration
+  `d6f8b0c2e4a7` drops `generation_results.pinned`, and with it the daily sweep's
+  exemption, `POST …/workbench/history/{id}/pin` and `…/unpin`, and the `pinned` field
+  and filter on History's rows. P4's migration had already moved every pinned run that
+  finished into a sheet; the ones it left pinned are runs that failed or never finished,
+  and they are now ordinary runs that clear 30 days after they were made, like any other
+  (one already older goes at the next sweep). Its downgrade puts the column back as
+  `NOT NULL DEFAULT false`.
+- **[webapp] Generation history keeps what a sheet keeps; the tools answer to a schema; Suggest
+  the next beat; the plan is editable** (lane 6 PR 2, #732, D38, D39, P4, P5).
+  Server only; the pages follow.
+  - **A run is kept by being in a sheet.** History's rows say where each run lives and when
+    it clears (`label`, `kept_by`, `clears_at`, `replaced`), take several tools at once and
+    a session, and Delete is soft with `…/restore` (a run a sheet keeps is removed from the
+    sheet instead). The daily sweep spares anything a sheet, For later or a plan keeps, and
+    counts 30 days from a removal. The sheet reads its own History section.
+  - **Migration `f6a8b0c2d4e5`** adds the soft delete and moves each pinned run into the
+    prep sheet of the session it was made for, under Generated (For later with no
+    session): kept, not carried forward, no pin (P4). A pinned run that never finished
+    has nothing to keep, and clears like any other once the pin is dropped (P12, below).
+    Nothing is deleted.
+  - **Every Workbench tool sends its output JSON schema**, a decoding grammar on llama.cpp
+    and Ollama.
+  - **Suggest the next beat** (`next_beat`, P5) proposes one beat from what the GM wants,
+    the beats, the last recap and the open arcs and quests.
+  - **Names and Instant NPC draws leave runs** (`result_id`), even from the cache or the
+    warm pool, so they can be inserted, pinned and found in History (#693).
+  - **The plan is editable** through `PATCH /api/sessions/{id}/prep {plan, plan_drafted_at}`
+    under the sheet's version; a draft that lands mid-edit is a 409, never overwritten.
+- **[webapp] Planning, the campaign-wide page's server** (lane 6 PR 3, #732, PREP-4).
+  Server only; the page follows.
+  - `GET /api/campaigns/{id}/planning` reads the whole page at once, and writes nothing:
+    the sessions ahead with what each sheet holds ("3 beats · the plan drafted · 5 cards on
+    the shelf", counting pins that ride a shelf nobody has opened), everything pinned and
+    whether it rides the shelves too (P3), the last few pins to end, the scene library
+    (which sessions' cards are filed in each scene, how many, and the session it was made
+    for), the arcs, the open quests and For later.
+  - **Unpin from Planning** (`POST /api/campaigns/{id}/pins/{pin}/unpin`, P8) stops a
+    pin at the last session played or being played, so the played sessions keep it and
+    every upcoming sheet and shelf drops it, and names that session for the undo banner;
+    `…/pin-again` is the Undo.
+  - **Arcs**: Delete is now a soft delete, undone with
+    `POST /api/campaigns/{id}/planning/arcs/{arc}/restore` rather than confirmed first,
+    and `PUT /api/campaigns/{id}/planning/arcs/order` moves an arc either way. A deleted
+    arc is in no list and not in the arc suggester's prompt.
+  - A scene can be made **for a session** (`session_id` on `POST …/scenes`).
+  - The campaign list gains `prep_session`, the Contents' "Prep · Session n", by the same
+    rule that orders Sessions ahead; This week's prep line gains `beats`, `plan_drafted`
+    and `has_sheet`, counted as Planning counts them.
+  - Migration `a7b9c1d3e5f6` adds `campaign_arcs.deleted_at` and `scenes.session_id`.
+    Its downgrade deletes an arc deleted since for good.
+- **[webapp] What goes into a prep sheet, its pins, and its plan** (lane 6 PR 1b, #732,
+  D38, D39). Server only; the page follows. No migration.
+  - **Insert into sheet** (`POST /api/sessions/{id}/prep/items`) keeps a finished run, a
+    wiki article, a content pack's record or a note in the sheet for good: a run under
+    Generated, a record under Rules & bestiary, an article under its own **Wiki** section
+    (P10). One item per source per sheet. **Remove** has an undo
+    (`DELETE /api/prep-items/{id}`, `…/restore`); a pinned item leaves only this sheet.
+  - **Keep for later** (`POST /api/campaigns/{id}/prep/later`, P11) keeps something for
+    no session yet; `PATCH /api/prep-items/{id} {session_id}` moves it onto a sheet.
+  - **Pin** (`POST /api/prep-items/{id}/pin`) makes one pin shared with the shelf (D39):
+    it rides every later sheet, and the shelves only from where the item reached one
+    (P3). **Add to shelf**, into a scene, from an item or a Carried forward block, starts
+    the pin's shelves there; **Unpin** and **Pin again** work on the same pin, from the
+    item or from a later sheet (`/api/sessions/{id}/prep/pins/{pin}/…`).
+  - **The plan** (`POST /api/sessions/{id}/prep/plan`) queues `session_prep` steered by
+    "What I want", and **the worker writes the plan into the sheet**, so closing the tab
+    loses nothing; a redraft replaces the run the sheet names. `…/plan/use` is "Use this
+    draft", and `…/plan/shelf` puts one scene, secret or NPC on the shelf (an NPC in the
+    wiki as its wiki card, anything else as a note). The sheet now reads `plan_run`,
+    `items`, and each plan part's `on_shelf`.
+  - A change to what the GM wants or the beats **while the plan is drafting** now leaves
+    it stale when it lands: the plan is dated by when the worker began.
+- **[webapp] A prep sheet for each session** (lane 6, #732, D38–D40). Server only; the
+  page follows. `GET` and `PATCH /api/sessions/{id}/prep`, for every GM of the campaign
+  (P7), read and save "What I want from this session" and the beats under the sheet's own
+  `version`: a save made on an older version is a `409` carrying the sheet as it now is,
+  so autosave can offer "Keep mine" or "Use the other window's". The beats stay in
+  `sessions.beat_notes`, and the old beat-notes endpoint and the sheet each move the
+  other's token. The sheet also reads "Where we left it" (the cold open's recap) and what
+  is **carried forward**: every pin, onto every later sheet. Migration `b8c0d2e4f6a7`
+  adds `prep_sheets`, `prep_items` (written from lane 6 PR 1b) and
+  `shelf_pins.shelf_start_session_id`.
+- **[webapp] A pin rides the shelves only from its shelf start** (D39, P3). A pin made at
+  the table starts there on both the sheets and the shelves, as before; the migration
+  backfills every existing pin that way. A pin made on a prep sheet will reach no shelf
+  until the GM puts it on one, and then only from that session on, so earlier shelves,
+  played ones included, never gain a card. Its downgrade deletes sheet-only pins and
+  starts a later-shelved pin at its shelf start, so no shelf changes.
+- **[webapp] Instance backups snapshot uploaded media too, on by default (#795, IS-396, A6,
+  lane 9 B2).** `include_media` on `GET/PUT /api/admin/backup/config` — additive, defaulting
+  to **true**, unlike `include_audio`: uploaded media (a scene's image, a handout) is content
+  someone put there deliberately, not an incidental recording, so losing it silently to an
+  unbacked-up volume is a worse surprise than the disk a snapshot costs. The worker now mounts
+  `media:/app/media:ro` in `docker-compose.yml` (and the dev/e2e overlays) to make the
+  snapshot. Migration `b3d5f7a9c1e4` adds `backup_logs.media_archive_path`, recorded the same
+  way as the audio archive's, and `POST /api/admin/backup/verify` reads it back the same way
+  (never derived for an older row — there is no naming scheme predating the column). The legacy
+  Admin backup form gets an "Include uploaded media" checkbox. **Self-hosters:** the next
+  `docker compose up` remounts the `worker` service; nothing else to do.
+- **[webapp] Tests on what is typed, not just what is saved (A10, D147, lane 9 B2).**
+  `POST /api/admin/settings/llm/test`, `…/whisper/test` and
+  `…/notifications/test-email` all take an optional body with the form's own values
+  and probe those, unsaved — the same URL policy and SSRF guard the save endpoints
+  enforce apply here too. The saved secret goes only to the saved address: with a
+  different typed address, a blank key sends **no key at all** rather than
+  reusing the stored one — the probe still runs, keyless, since that is what a
+  self-hosted Ollama, llama.cpp or mail relay usually is — and the answer
+  carries an extra `"detail": "No key was sent — type it to test this
+  address."` on success and on failure alike, rather than refusing the test
+  outright. The email test now runs **inline**, with a short timeout, and answers
+  `{sent, error}` with the SMTP server's own reply — it no longer queues a Celery task
+  whose outcome nobody ever saw again (#380's failure mode, on the one button that
+  exists to catch it early). An absent body still tests the stored config, as before.
+- **[webapp] The instance retention cap has a preview, before it is saved (IS-311,
+  §3.2, lane 9 B2).** `GET /api/admin/settings/retention/preview` takes a proposed
+  `max_audio_mode`/`max_audio_days`/`max_transcript_mode`/`max_transcript_months` and
+  lists every live campaign the change would newly catch — name, owner, the owner's
+  last sign-in, and how many sessions' audio or transcript would go — by diffing the
+  sweep's own selection under today's cap against the proposed one. A campaign in the
+  trash is never listed: nothing may touch its audio while it can still be restored
+  whole (#405).
+- **[webapp] The AI queue says when a provider last finished something, and a
+  computed verdict (ADMIN-14, §3.2, lane 9 B2).** `GET /api/admin/ai/queue` rows gain
+  `last_finished_at` and `verdict` (`free`/`busy`/`stuck`): stuck means something is in
+  use or waiting and the last finish was more than 40 minutes ago, never a provider
+  that has simply never finished anything yet — its first-ever request in flight must
+  not read as an alarm for lack of history.
+- **[webapp] Plan pricing has a setter (A7, D144, IS-398, lane 9 B2).**
+  `GET/PUT /api/admin/settings/plan-pricing` over `PlanPricing`'s four fields — the
+  slot price, the credit block's price and size, and credits per hour. The GET answers
+  on every instance, with D49's provisional defaults for anything unset; the PUT is
+  hosted only (`501`, the `NotHostedError` convention) and audited.
+- **[webapp] The rightsholder-notice contact can be unpublished without losing it
+  (§3.2, lane 9 B2).** `published: bool` (default true) on the contact JSON.
+  `GET /api/content-packs/notice-contact` — the public read a licences page uses —
+  answers as fully withdrawn while it is false; the address itself is kept, and the
+  new admin-only `GET /api/admin/content-notices/contact` (alongside the existing
+  `PUT`) always sees it, published or not.
+- **[webapp] The server has an owner (D68, IS-397, lane 9 A).** Exactly one
+  account (or none) may hold `is_server_owner` — narrower than being an
+  administrator: the owner cannot be demoted, deleted, or delete their own
+  account without first handing the server on. Migration `f1a3c5e7b9d2`
+  backfills it from the earliest `admin.setup.finished` actor if still an
+  administrator, otherwise the earliest-created administrator, otherwise
+  nobody. Handing it on works like a campaign's own offer —
+  `POST/DELETE /api/admin/server-owner/offers`, `…/{id}/accept|decline`, a
+  bell notification, and the previous owner told of the outcome — and the CLI
+  `set_owner` is the only way to move it without one, for an owner who has
+  vanished (see `docs/OPERATIONS.md`). No UI yet — lane 9's pages PR draws it.
+  - `GET|PUT /api/admin/settings/about` (ADMIN-15, IS-389): the front door's
+    name, operator, contact (an email or a link, split on save), blurb,
+    privacy words and numbers toggle, all previously stored but unwritable.
+  - `PUT /api/admin/settings/member-search-scope` (D56, IS-382): who a GM's
+    member search can find.
+  - The campaign list (`GET /api/admin/campaigns`) gains
+    `delivery_failing_since`, `owner_last_seen_at` and `uses_own_ai`, and
+    `GET /api/admin/campaigns/{id}/members` supports the hand-on picker.
+    Reassigning a campaign's owner without an offer now tells both the
+    previous and new owner (`campaign_handed_on`).
+  - The audit log gains name filters (`actor`, `campaign`, `category`) beside
+    the id ones, and every entry's `actor_name`, `campaign_name` and
+    `target_label` are resolved per page rather than left as bare ids.
+  - `GET /api/admin/overview`: one cheap request for everything Admin's future
+    index will show a status line for, including the bot's own status, cached
+    60 seconds behind a 2-second timeout so the index never waits on a dead
+    bot.
 - **[docs] Owner decisions D131–D178 recorded.**
+- **[docs] Owner decisions D218–D220 recorded**: lane 5 PR 4b's departures accepted, private canon (W13), and the built-in sheets a pack may update (S4 (c)).
 - **[docs] Owner decisions D179–D217 recorded**, plus catalogue reclassifications from lanes 6, 8
   and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and
   WK-149's world column deferred to #126, two new IS rows for "Suggest the next beat" and "Make
@@ -1363,6 +1759,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   key, an older bot with no `/identity` route, and unreachable apart. No UI
   yet — lane 9's Admin rebuild draws it. `/api/bot/*` is untouched;
   `BOT_CONTRACT_VERSION` stays 2.
+- **[webapp] Admin's Discord token field is gone; the bot was never reading it
+  (D139, A2, lane 9 B2).** The bot signs in with its own environment's
+  `DISCORD_BOT_TOKEN` and never fetched anything from Quest Board — the token
+  Admin stored only ever settled the setup "Discord" step and coloured an
+  invite preview's "records sessions", both of which now read the bot's own
+  identity check instead (`GET /api/admin/settings/bot/identity`, above):
+  the setup step settles on `key_ok && discord === "ready"`, and an invite
+  preview's "records sessions" is now "a bot URL is set and the campaign has
+  a guild". `bot_token` is dropped from `PUT /api/admin/settings/bot`'s
+  request and `bot_token_configured` from its response; the setup wizard's
+  Discord step (`Setup.jsx`) and the legacy Admin page's own Discord section
+  both drop the token input to match — an input that saved nothing contradicts
+  D20/D36. Migration `b3d5f7a9c1e4` deletes the stored token row on upgrade —
+  there was nothing to restore it into.
 - **[webapp] Starting the recording starts the session, and only a confirmed or live
   session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
   is a 409 ("Recording is only for a session that is confirmed or being played.") for a

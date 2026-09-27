@@ -440,7 +440,7 @@ describe("CampaignDetail", () => {
     // Not "GM Workbench" and not "Quote Board" (#379).
     expect(await screen.findByRole("link", { name: "Prep" })).toHaveAttribute(
       "href",
-      "/campaigns/campaign-1/planning",
+      "/campaigns/campaign-1/prep",
     );
     expect(screen.getByRole("link", { name: "Highlights" })).toHaveAttribute(
       "href",

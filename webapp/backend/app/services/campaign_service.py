@@ -26,6 +26,7 @@ from app.schemas.campaign import (
     MemberResponse,
     MemberUpdate,
     OneShotSpec,
+    PrepSessionRef,
     RetentionCaps,
 )
 from app.services import (
@@ -118,7 +119,7 @@ ONE_SHOT_PRESET: dict[str, Any] = {
 #:   ``join_requires_approval`` (an invite-flow setting, and invites do not
 #:   come along).
 #: * *Credentials and wiring* — ``discord_webhook_url``, ``guild_id``,
-#:   ``notification_channel_id``, ``discord_delivery_status``,
+#:   ``notification_channel_id``, ``voice_channel_id``, ``discord_delivery_status``,
 #:   ``analytics_share_token``, and the campaign's ``CampaignAiSettings`` row.
 #:   The webhook and the share token are credentials (#671) and the AI row
 #:   holds encrypted third-party API keys; a "template" that silently pointed a
@@ -275,6 +276,7 @@ async def to_campaign_response(
         notification_channel_id=(
             campaign.notification_channel_id if viewer_is_gm else None
         ),
+        voice_channel_id=campaign.voice_channel_id if viewer_is_gm else None,
         # Deliberately not redacted. Do not "tidy" this into the block above.
         discord_delivery_status=campaign.discord_delivery_status,
         join_requires_approval=campaign.join_requires_approval,
@@ -592,6 +594,17 @@ async def list_user_campaigns(
         )
         .order_by(Campaign.created_at.desc())
     )
+    rows = result.all()
+    from app.services import planning_service
+
+    prep = await planning_service.prep_sessions(
+        db,
+        [
+            campaign.id
+            for campaign, role in rows
+            if role == MemberRole.gm and not campaign.is_archived
+        ],
+    )
     return [
         CampaignSummary(
             id=campaign.id,
@@ -605,8 +618,17 @@ async def list_user_campaigns(
             created_at=campaign.created_at,
             my_role=role,
             is_owner=campaign.owner_id == user_id,
+            prep_session=(
+                PrepSessionRef(
+                    id=prep[campaign.id].id,
+                    number=prep[campaign.id].number,
+                    title=prep[campaign.id].title,
+                )
+                if campaign.id in prep
+                else None
+            ),
         )
-        for campaign, role in result.all()
+        for campaign, role in rows
     ]
 
 

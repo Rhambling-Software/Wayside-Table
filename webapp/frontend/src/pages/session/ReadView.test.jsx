@@ -123,11 +123,13 @@ describe("the head", () => {
     ).toBeInTheDocument();
   });
 
-  it("gives a player no tabs (D27)", async () => {
+  it("gives a player Read and Talk, and no Review (D27, IS-202)", async () => {
     renderPage();
     await screen.findByRole("heading", { level: 1, name: "The Drowned Halls" });
     expect(screen.queryByRole("link", { name: /^Review/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "This session" })).not.toBeInTheDocument();
+    const tabs = screen.getByRole("navigation", { name: "This session" });
+    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: /^Talk/ })).toHaveAttribute("href", "/sessions/s-13/talk");
   });
 
   it("gives the GM Read and Review, with what is still to do on Review", async () => {

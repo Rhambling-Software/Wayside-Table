@@ -80,11 +80,25 @@ describe("a player", () => {
     expect(within(picker).queryByText("GMs only")).not.toBeInTheDocument();
   });
 
-  it("says in words who reads the note, naming the GM", async () => {
+  it("says in words who reads the note, never naming the GM (T10(b))", async () => {
     renderAs("u-priya");
     await waitFor(() => expect(box()).toHaveValue("Ask Dana about the split-key mark."));
-    expect(screen.getByText("You and Dana can read this. Nobody else at the table can.")).toBeInTheDocument();
+    expect(screen.getByText("You and the GM can read this. Nobody else at the table can.")).toBeInTheDocument();
     expect(box()).toHaveAttribute("placeholder", "Anything to remember before Monday");
+  });
+
+  it("says “the GMs” with two GMs, still never a name", async () => {
+    render(
+      <NotesPanel
+        sessionId="s-14"
+        isGm={false}
+        me="u-priya"
+        members={[...MEMBERS, { user_id: "u-tomas", display_name: "Tomás Ferreira", role: "gm" }]}
+        placeholder="Anything to remember before Monday"
+      />,
+    );
+    await waitFor(() => expect(box()).toHaveValue("Ask Dana about the split-key mark."));
+    expect(screen.getByText("You and the GMs can read this. Nobody else at the table can.")).toBeInTheDocument();
   });
 
   it("shows the table note with who changed it last and when", async () => {

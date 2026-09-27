@@ -16,7 +16,7 @@ schema has nowhere to keep them. Their audio is already gone (D150: always
 deleted once transcribed).
 
 Revision ID: 10c3d4e5f6a7
-Revises: c4e6a8b0d2f1
+Revises: 10a1b2c3d4e5
 Create Date: 2026-09-26
 
 """
@@ -25,7 +25,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "10c3d4e5f6a7"
-down_revision = "c4e6a8b0d2f1"
+down_revision = "10a1b2c3d4e5"
 branch_labels = None
 depends_on = None
 

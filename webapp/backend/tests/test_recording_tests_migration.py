@@ -36,17 +36,18 @@ def _values(sql: str) -> tuple[str, ...]:
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (see test_notifications).
 
-    It moved here from ``test_discord_webhook_fallback_removal_migration`` when
-    this landed on top of ``c4e6a8b0d2f1``. A second head is how a deploy ends
-    up with half a schema, and Alembic reports it as a warning rather than an
-    error.
+    Written on top of ``c4e6a8b0d2f1``, and re-chained at merge onto lane 10
+    PR 2's ``10a1b2c3d4e5``; the pin moved here from
+    ``test_outbound_notifications_migration``. A second head is how a deploy
+    ends up with half a schema, and Alembic reports it as a warning rather
+    than an error.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
     assert list(scripts.get_heads()) == ["10c3d4e5f6a7"]
-    assert scripts.get_revision("10c3d4e5f6a7").down_revision == "c4e6a8b0d2f1"
+    assert scripts.get_revision("10c3d4e5f6a7").down_revision == "10a1b2c3d4e5"
 
 
 def test_the_migration_follows_the_house_style():

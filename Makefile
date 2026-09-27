@@ -1,6 +1,6 @@
 # Quest Board — convenience targets for common operations
 
-.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions conformance conformance-live synthetic-session journeys journeys-up journeys-down
+.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions changelog changelog-check conformance conformance-live synthetic-session journeys journeys-up journeys-down
 
 help:
 	@echo ""
@@ -14,6 +14,8 @@ help:
 	@echo "  make migrate-safe            Preflight DB, take backup, then run migrations"
 	@echo "  make set-admin EMAIL=x@x.x   Grant admin status to a user by email"
 	@echo "  make check-versions          Verify bot/backend version constants agree"
+	@echo "  make changelog               Gather changelog.d/ fragments into CHANGELOG.md"
+	@echo "  make changelog-check         Validate changelog.d/ fragment files"
 	@echo "  make conformance             Run the provider conformance suite (fakes)"
 	@echo "  make conformance-live        Run it against the QB_CONFORMANCE_* providers"
 	@echo "  make synthetic-session       Run the transcription harness (#433, no GPU)"
@@ -36,6 +38,12 @@ migrate:
 
 check-versions:
 	python3 scripts/check_version_sync.py
+
+changelog:
+	python3 scripts/changelog.py assemble
+
+changelog-check:
+	python3 scripts/changelog.py check
 
 # Provider conformance (#359). The default run is what CI runs: deterministic
 # fakes, no network, no database.

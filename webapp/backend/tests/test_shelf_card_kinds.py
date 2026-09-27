@@ -81,6 +81,9 @@ async def test_a_rules_card_carries_the_record_it_was_made_from(
         # What finds the record again once a re-import has given it a new id.
         "pack_id": str(entry.pack_id),
         "slug": "slack-water",
+        # The pack's scope and whether the record is the GM's (lane 6).
+        "scope": "instance",
+        "gm": False,
     }
     assert [c["id"] for c in await _shelf(gm_client, confirmed_session)] == [body["id"]]
 
@@ -180,6 +183,9 @@ async def test_this_campaigns_own_pack_and_a_gm_only_rule_are_fine(
 
     resp = await gm_client.post(_shelf_url(confirmed_session), json=_add_rule(entry))
     assert resp.status_code == 201
+    # The snapshot says so, for the prep sheet's pack chip and "GM only".
+    assert resp.json()["snapshot"]["scope"] == "campaign"
+    assert resp.json()["snapshot"]["gm"] is True
 
 
 async def test_a_rule_from_a_disabled_pack_is_refused(

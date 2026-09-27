@@ -314,6 +314,10 @@ async def test_the_gm_gets_the_prep_sheet_and_the_ideas_waiting(
         "has_beat_notes": True,
         "generation_results": 0,
         "shelf_cards": 1,
+        # Lane 6 PR 3: the sheet's own words for the "Continue" line.
+        "beats": 1,
+        "plan_drafted": False,
+        "has_sheet": False,
     }
     assert body["gm"]["has_any_session"] is True
 

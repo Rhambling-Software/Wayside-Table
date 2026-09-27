@@ -299,7 +299,7 @@ describe("Sessions · the GM's row actions", () => {
 
     expect(
       await screen.findByRole("link", { name: "Prep Ninety Miles of Fog" }),
-    ).toHaveAttribute("href", "/campaigns/campaign-1/planning?tool=session_prep&session=s-17");
+    ).toHaveAttribute("href", "/sessions/s-17/prep");
   });
 
   it("offers a player no way into Prep", async () => {

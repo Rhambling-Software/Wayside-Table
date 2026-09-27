@@ -26,6 +26,17 @@ export { Chip, ChipButton } from "./Chip/index.jsx";
 export { Segmented } from "./Segmented/index.jsx";
 export { Tabs, TabPanel, tabId, panelId } from "./Tabs/index.jsx";
 export { AudiencePicker, AUDIENCES, audienceLabel } from "./AudiencePicker/index.jsx";
+export { AudienceControl, AudienceMenu, AudiencePill } from "./AudiencePicker/AudienceMenu.jsx";
+export {
+  AUDIENCE_ICONS,
+  alwaysIncluded,
+  audiencePhrase,
+  audienceText,
+  isNarrow,
+  listWords,
+  sameAudience,
+  toWire,
+} from "./AudiencePicker/audience.js";
 export { DateTime } from "./DateTime/index.jsx";
 
 // Feedback

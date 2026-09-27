@@ -1079,6 +1079,39 @@ async def test_the_queue_snapshot_describes_every_endpoint_seen(redis, clock):
     # must not look the same on an admin page.
     assert rows[(KIND_LLM, "llamacpp")]["in_use"] == 0
 
+    # The busy endpoint has never released a lease: no history, so "busy" not
+    # "stuck" (ADMIN-14, §3.2) — a first-ever request in flight must not read
+    # as an alarm.
+    assert rows[(KIND_ASR, "local_whisper")]["last_finished_at"] is None
+    assert rows[(KIND_ASR, "local_whisper")]["verdict"] == "busy"
+    # The idle one released cleanly and has nothing in use or waiting: free.
+    assert rows[(KIND_LLM, "llamacpp")]["last_finished_at"] is not None
+    assert rows[(KIND_LLM, "llamacpp")]["verdict"] == "free"
+
+
+async def test_a_provider_busy_since_its_last_finish_is_stuck_after_40_minutes(
+    redis, clock
+):
+    """ "Nothing has finished in 40 minutes" reads as stuck; "4 minutes ago"
+    reads as merely busy (ADMIN-14, §3.2's drawn example)."""
+    first = await provider_slots.acquire(
+        KIND_LLM, "llamacpp", "gpu:8080", limit=1, ttl=6000.0
+    )
+    await provider_slots.release(first)
+
+    still_held = await provider_slots.acquire(
+        KIND_LLM, "llamacpp", "gpu:8080", limit=1, ttl=6000.0
+    )
+    assert still_held is not None
+
+    clock.advance(4 * 60)
+    rows = {r["provider"]: r for r in await provider_slots.queue_snapshot()}
+    assert rows["llamacpp"]["verdict"] == "busy"
+
+    clock.advance(37 * 60)  # 41 minutes since the one release
+    rows = {r["provider"]: r for r in await provider_slots.queue_snapshot()}
+    assert rows["llamacpp"]["verdict"] == "stuck"
+
 
 async def test_admin_queue_endpoint_reports_the_declared_shape(
     admin_client, redis, clock
@@ -1102,10 +1135,16 @@ async def test_admin_queue_endpoint_reports_the_declared_shape(
         "in_use",
         "waiting",
         "estimated_wait_seconds",
+        "last_finished_at",
+        "verdict",
     }
     assert row["kind"] == KIND_ASR
     assert row["provider"] == "local_whisper"
     assert row["in_use"] == 1
+    # Nothing against this endpoint has been released yet — held, not stuck:
+    # there is no history yet to call the wait unusual (ADMIN-14, §3.2).
+    assert row["last_finished_at"] is None
+    assert row["verdict"] == "busy"
 
 
 async def test_the_queue_endpoint_is_admin_only(gm_client):

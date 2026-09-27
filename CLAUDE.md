@@ -50,6 +50,11 @@ be set to the backend's `APP_VERSION` in every release commit.
 the "Bot/backend version sync" job). Run `make check-versions` locally before a
 release commit. See `docs/OPERATIONS.md` → "Cutting a Release".
 
+**Changelog.** New entries go in `changelog.d/` as a small fragment file, never
+directly into `CHANGELOG.md` — direct edits to `[Unreleased]` clash between PRs
+that merge close together. See `changelog.d/README.md`. `make changelog`
+gathers the fragments into `CHANGELOG.md` at release time.
+
 ## Shared infrastructure
 
 | Service | Purpose |
@@ -175,8 +180,12 @@ The bot only owns capture, per-speaker WAV encoding, and the volume write.
 
 ## Consent model
 All members of each group have given standing consent to be recorded. There is no
-per-session individual opt-in flow. The only requirement is a channel announcement
-when recording begins. Do not add consent gates.
+per-session individual opt-in flow. When recording begins the bot announces it: in the
+campaign's channel (or, for `/record start`, the channel the command was run in), else
+in the voice channel's own chat. If neither post lands, it **records anyway** and tells
+the GM plainly — on the recording panel and privately in Discord — to tell the table
+(D171; the owner's choice over refusing to record). The announcement is always attempted
+first; it is not a gate. Do not add consent gates.
 
 ## What NOT to do
 - Do not call the Discord API from the backend — route all Discord actions through the bot

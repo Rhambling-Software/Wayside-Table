@@ -12,6 +12,17 @@ AttentionKind = Literal[
     "rsvp",
     "approve_transcript",
     "wiki_suggestions",
+    # Discussions (IS-152, lane 7). "A question for you" / "A question for the
+    # party" carry the thread's title; the GM's two are counted per campaign.
+    "question_for_you",
+    "question_for_party",
+    "rumours_to_decide",
+    "questions_waiting",
+    # The server itself is being offered to you (D141, lane 9's part of D68's
+    # acceptance). Not about a campaign, so it is the one kind whose
+    # `campaign_id`/`campaign_name` are absent rather than filled with
+    # something that isn't true.
+    "server_owner_offer",
 ]
 
 
@@ -23,11 +34,15 @@ class AttentionItem(BaseModel):
     for each kind lives in the frontend's vocabulary module, which is where the
     project keeps one name per concept; composing the sentence server-side
     would put a second copy of those names out of its reach.
+
+    ``campaign_id``/``campaign_name`` are optional rather than a server-scoped
+    subclass: every other kind is a campaign's, so a second shape would ripple
+    through every reader of this list for the sake of the one kind that isn't.
     """
 
     kind: AttentionKind
-    campaign_id: uuid.UUID
-    campaign_name: str
+    campaign_id: uuid.UUID | None = None
+    campaign_name: str | None = None
     session_id: uuid.UUID | None = None
     # "Session 14" (#760, D86), for an item about one session; null for one
     # that is about the campaign. Not ``number``: ``count`` below is the other

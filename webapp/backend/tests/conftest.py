@@ -209,6 +209,42 @@ def reset_site_numbers_cache():
     reset_site_numbers_cache()
 
 
+@pytest.fixture(autouse=True)
+def quiet_bot_features(monkeypatch):
+    """No test asks a real bot what it can do (#736).
+
+    ``bot_features`` caches the bot's ``/identity`` answer process-wide, the
+    same cross-test channel as the caches above, and asking means an HTTP call
+    to whatever bot URL a test configured. Every test starts with an empty
+    cache and a bot that does not answer; a test about DMs says what the bot
+    can do with the ``bot_can_dm`` fixture in ``test_notifications_out``.
+    """
+    from app.services import bot_features
+
+    async def _no_answer(*_args, **_kwargs):
+        return None
+
+    bot_features.reset_cache()
+    monkeypatch.setattr(bot_features, "_fetch", _no_answer)
+    yield
+    bot_features.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def reset_admin_overview_bot_status_cache():
+    """Forget ``GET /admin/overview``'s cached bot status between tests (lane 9 A).
+
+    Same reason as the front-door numbers cache above: it is process-wide and
+    keyed on nothing test-specific, so one test's mocked bot response must not
+    leak into the next test's assertions for 60 seconds of wall-clock time.
+    """
+    from app.services.admin_overview_service import reset_bot_status_cache
+
+    reset_bot_status_cache()
+    yield
+    reset_bot_status_cache()
+
+
 # ── Session-scoped engine + schema ────────────────────────────────────────────
 
 

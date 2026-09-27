@@ -42,6 +42,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.audience import AUDIENCE_TABLE
 from app.models.campaign_character import CampaignCharacter
 from app.models.lore_entry import (
     LoreEntry,
@@ -377,6 +378,9 @@ async def _lore_candidates(
                 LoreEntry.campaign_id == campaign_id,
                 LoreEntry.deleted_at.is_(None),
                 LoreEntry.proposed_by_bot.is_(False),
+                # Only pages everyone at the table reads (lane 8): a GM-only
+                # page's name must not be prompted into a transcript.
+                LoreEntry.audience_kind == AUDIENCE_TABLE,
                 LoreEntry.entry_type.in_(PROPER_NOUN_LORE_TYPES),
             )
             .order_by(mention_count.desc(), LoreEntry.updated_at.desc(), LoreEntry.id)
@@ -518,6 +522,7 @@ async def campaign_person_names(db: AsyncSession, campaign_id: uuid.UUID) -> set
                 # contains. It costs nothing here either way: a proposal is never
                 # sent to the ASR, so it can never be the term an echo matched.
                 LoreEntry.proposed_by_bot.is_(False),
+                LoreEntry.audience_kind == AUDIENCE_TABLE,
                 LoreEntry.entry_type.in_(PERSON_LORE_TYPES),
             )
             .limit(_PERSON_NAME_FETCH_LIMIT)

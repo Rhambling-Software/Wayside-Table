@@ -31,6 +31,7 @@ from app.services import (
     attendance_service,
     discord_delivery_service,
     game_system_service,
+    notification_settings_service,
     session_service,
 )
 from app.services.discord_summary import (
@@ -291,6 +292,45 @@ async def bot_report_delivery_status(
         )
         return {"detail": "Campaign not found", "recorded": False}
     return {"detail": "Delivery status recorded", "recorded": True}
+
+
+class BotDmStatusRequest(BaseModel):
+    """What happened to the last DM the bot tried to send someone (#736)."""
+
+    status: Literal["ok", "closed", "no_shared_server"]
+
+
+@router.post("/bot/users/discord/{discord_user_id}/dm-status")
+@limiter.limit("120/minute")
+async def bot_report_dm_status(
+    request: Request,
+    discord_user_id: str,
+    data: BotDmStatusRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Record whether Discord let the bot DM this person (lane 10, #736).
+
+    Additive: a new route, so the bot contract version is unchanged.
+
+    ``closed`` — they share a server with the bot but do not accept DMs from
+    its members; ``no_shared_server`` — they share none, so no bot can DM
+    them; ``ok`` — a DM landed, which clears either. The Notifications page
+    reads it and says "Discord couldn't deliver your last message" beside the
+    DM column, rather than leaving a switch on that Discord is refusing; and a
+    GM whose DMs are refused no longer counts as reachable, so the GM's
+    warnings go back to the campaign's channel (D151).
+
+    Like the delivery status, an unknown account is reported back rather than
+    raised: the bot cannot act on a 404, and it would only log a second
+    failure about the first.
+    """
+    recorded = await notification_settings_service.record_dm_status(
+        db, discord_user_id, data.status
+    )
+    if not recorded:
+        return {"detail": "No linked account", "recorded": False}
+    return {"detail": "DM status recorded", "recorded": True}
 
 
 @router.put("/bot/sessions/{session_id}/timeslots/{slot_id}/vote")
@@ -1698,6 +1738,41 @@ class AskResponse(BaseModel):
     reason: str | None = None
 
 
+async def ask_lore_context(db: AsyncSession, campaign_id) -> list[dict]:
+    """The wiki as ``/ask`` may use it (lane 8).
+
+    Capped well above what answer_question will actually use so it has
+    something to rank (#340) — but capped, because this used to load an
+    entire campaign wiki into memory to build one prompt, and a wiki has no
+    upper bound.
+
+    An answer is posted to a channel, so only what everyone at the table
+    reads goes in: pages whose audience is the table, and of each only the
+    table's view of the text, every block removed.
+    """
+    from sqlalchemy import select
+
+    from app.models.lore_entry import LoreEntry
+    from app.services import wiki_audience
+
+    rows = await db.execute(
+        select(LoreEntry)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.proposed_by_bot == False,  # noqa: E712
+            # A trashed entry must not answer a player's question (#408).
+            LoreEntry.deleted_at.is_(None),
+            wiki_audience.sql_table_pages(),
+        )
+        .order_by(LoreEntry.entry_type, LoreEntry.title)
+        .limit(_ASK_LORE_FETCH_LIMIT)
+    )
+    return [
+        {"type": e.entry_type, "title": e.title, "body": wiki_audience.table_text(e)}
+        for e in rows.scalars().all()
+    ]
+
+
 @router.post(
     "/bot/guilds/{guild_id}/sessions/ask",
     response_model=AskResponse,
@@ -1712,7 +1787,6 @@ async def bot_ask_question(
     from sqlalchemy import select
 
     from app.models.campaign import Campaign
-    from app.models.lore_entry import LoreEntry
     from app.models.session import Session, SessionStatus
     from app.services.audio_service import answer_question
     from app.services.settings_service import get_llm_config
@@ -1787,26 +1861,7 @@ async def bot_ask_question(
         for s in session_objs
     ]
 
-    # Fetch lore entries for additional context. Capped well above what
-    # answer_question will actually use so it has something to rank (#340) —
-    # but capped, because this used to load an entire campaign wiki into memory
-    # to build one prompt, and a wiki has no upper bound.
-    lore_rows = await db.execute(
-        select(LoreEntry)
-        .where(
-            LoreEntry.campaign_id == campaign.id,
-            LoreEntry.proposed_by_bot == False,  # noqa: E712
-            LoreEntry.body.isnot(None),
-            # A trashed entry must not answer a player's question (#408).
-            LoreEntry.deleted_at.is_(None),
-        )
-        .order_by(LoreEntry.entry_type, LoreEntry.title)
-        .limit(_ASK_LORE_FETCH_LIMIT)
-    )
-    lore_entries = [
-        {"type": e.entry_type, "title": e.title, "body": e.body}
-        for e in lore_rows.scalars().all()
-    ]
+    lore_entries = await ask_lore_context(db, campaign.id)
 
     try:
         result = await answer_question(

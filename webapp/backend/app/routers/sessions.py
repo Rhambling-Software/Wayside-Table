@@ -635,7 +635,9 @@ async def generate_name_options(
             detail=row.error or "Name generation failed.",
         )
 
-    return NameGenerationResponse(options=(row.output or {}).get("options", []))
+    return NameGenerationResponse(
+        options=(row.output or {}).get("options", []), result_id=row.id
+    )
 
 
 @router.post("/sessions/{session_id}/canonical-names", response_model=SessionResponse)

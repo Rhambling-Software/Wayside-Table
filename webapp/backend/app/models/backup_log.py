@@ -53,4 +53,10 @@ class BackupLog(Base):
     # existed has none, and its path is instead derived from ``destination``
     # by ``backup_offsite_service.derive_audio_archive_path``.
     audio_archive_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Where the uploaded-media snapshot landed, beside the dump (#795,
+    # IS-396). Only written when ``include_media`` produced one. Unlike
+    # ``audio_archive_path``, nothing derives this for an older row — a media
+    # snapshot did not exist before ``include_media`` did, so there is no
+    # naming scheme predating this column to reverse-engineer.
+    media_archive_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -1196,9 +1196,12 @@ async def complete_session(
             attended=attended_names,
             absent=absent_names,
         )
-    from app.services import shelf_service
+    from app.services import session_feedback_service, shelf_service
 
     await shelf_service.harvest_notes_on_complete(db, session)
+    # One star, one wish: by email or DM to the players who asked for it
+    # (D161, #736). Never the bell — Home asks.
+    await session_feedback_service.notify_asked(db, session)
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
