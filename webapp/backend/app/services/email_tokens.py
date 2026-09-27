@@ -44,10 +44,23 @@ def _b64_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + padding)
 
 
-def _sign(body_b64: str) -> str:
-    mac = hmac.new(
-        settings.secret_key.encode("utf-8"), body_b64.encode("ascii"), hashlib.sha256
+def _key() -> bytes:
+    """A key of these tokens' own, derived from ``SECRET_KEY``.
+
+    Never the secret itself: anything else in the app that HMACs data a
+    visitor chooses under the raw secret would otherwise be minting valid
+    email tokens. The label pins the purpose; bump its version to void every
+    outstanding link at once.
+    """
+    return hmac.new(
+        settings.secret_key.encode("utf-8"),
+        b"questboard/email-token/v1",
+        hashlib.sha256,
     ).digest()
+
+
+def _sign(body_b64: str) -> str:
+    mac = hmac.new(_key(), body_b64.encode("ascii"), hashlib.sha256).digest()
     return _b64_encode(mac)
 
 
