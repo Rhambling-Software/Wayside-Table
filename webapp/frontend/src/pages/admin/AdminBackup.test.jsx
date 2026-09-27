@@ -1,0 +1,114 @@
+/**
+ * ADMIN-7 · Backup — no confirm on "Back up now" (D12/AD-096), the write-only
+ * remote, and the last runs table.
+ */
+
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import AdminBackup from "./AdminBackup.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchBackupConfig: vi.fn(),
+  fetchBackupLogs: vi.fn(),
+  saveBackupConfig: vi.fn(),
+  triggerBackup: vi.fn(),
+}));
+vi.mock("../../api/sessions.js", () => api);
+vi.mock("../../hooks/useAuth.jsx", () => ({
+  useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
+}));
+
+const CONFIG = {
+  enabled: false,
+  destination_path: "/backups",
+  retention_count: 14,
+  remote: "",
+  credentials_set: false,
+  include_audio: false,
+  include_media: true,
+  rclone_available: true,
+};
+
+const LOGS = [
+  {
+    id: "log-1",
+    started_at: "2026-09-20T03:00:00Z",
+    completed_at: "2026-09-20T03:02:00Z",
+    status: "failed",
+    size_bytes: 1200000000,
+    destination: "/backups/db.dump",
+    remote_destination: "b2:qb-offsite",
+    error_message: "The remote refused the upload: 403 quota exceeded.",
+  },
+];
+
+function renderPage() {
+  render(
+    <MemoryRouter>
+      <AdminBackup />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.fetchBackupConfig.mockResolvedValue(CONFIG);
+  api.fetchBackupLogs.mockResolvedValue(LOGS);
+  api.saveBackupConfig.mockResolvedValue({ ...CONFIG, enabled: true });
+  api.triggerBackup.mockResolvedValue({ detail: "Backup queued." });
+});
+
+describe("AdminBackup", () => {
+  it("shows the loaded settings and the last runs, the failure in words", async () => {
+    renderPage();
+    expect(await screen.findByRole("switch", { name: "Back up every night" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(await screen.findByText(/403 quota exceeded/)).toBeVisible();
+    expect(screen.getByText("1.1 GB")).toBeVisible();
+  });
+
+  it("saves what was changed and says Saved", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("switch", { name: "Back up every night" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
+    expect(api.saveBackupConfig).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
+  });
+
+  // Moved from `pages/Admin.test.jsx`'s "defaults 'Include uploaded media' on,
+  // and saves it unchecked" (#795, IS-396, A6; deleted with the legacy page,
+  // lane 9 page 4d).
+  it("defaults Include uploaded media on, and saves it off when unticked", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const media = await screen.findByRole("switch", { name: "Include uploaded media" });
+    expect(media).toHaveAttribute("aria-checked", "true");
+
+    await user.click(media);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.saveBackupConfig).toHaveBeenCalledWith(expect.objectContaining({ include_media: false })));
+  });
+
+  it("runs a backup now with no confirmation dialog", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm");
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Back up now" }));
+
+    expect(confirmSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.triggerBackup).toHaveBeenCalled());
+    // The logs are re-read once it is queued, so the running row can appear —
+    // once from `handleRunNow`'s own `logs.retry()`, and however many more
+    // times `usePoll` ticks while the mocked log stays "pending" (it starts
+    // with an immediate tick of its own, not just the interval).
+    await waitFor(() => expect(api.fetchBackupLogs.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+});

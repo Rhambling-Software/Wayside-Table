@@ -91,6 +91,8 @@ def test_the_migration_and_the_models_agree_on_the_kinds():
         if k not in ("server_ownership_offer", "campaign_handed_on")
         and k not in discussions.DISCUSSION_KINDS
         and k not in lane_10.LANE_10_KINDS
+        # Added later still, by lane 10's 10b2c3d4e5f6.
+        and k != "reveal_taken_back"
         # Widened again since (lane 8 PR 5's ``8a7b8c9d0e1f``, ``handout_shown``).
         and k != "handout_shown"
     )

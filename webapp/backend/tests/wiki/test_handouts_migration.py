@@ -38,7 +38,8 @@ def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (see
     test_notifications). It moved here from
     ``tests/wiki/test_quest_migration`` when this landed on lane 8 PR 4's
-    ``8f6a7b8c9d0e``."""
+    ``8f6a7b8c9d0e``, and stayed here when lane 8 was re-chained onto lane
+    10's ``10b2c3d4e5f6`` at merge."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
@@ -53,6 +54,44 @@ def test_the_migration_follows_the_house_style():
     assert "op.add_column(" not in source
     assert "sa.Enum(" not in source
     assert "\nfrom app" not in source and "\nimport app" not in source
+
+
+def _values(sql: str) -> tuple[str, ...]:
+    return tuple(part.strip().strip("'") for part in sql.split(","))
+
+
+def _load(name: str):
+    path = next((BACKEND_ROOT / "alembic" / "versions").glob(f"{name}_*.py"))
+    spec = util.spec_from_file_location(f"m{name}", path)
+    module = util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_checks_are_the_union_and_the_models_lists():
+    """Both CHECKs this migration rewrites are the lists in force, so they
+    are the model's; and each downgrade narrows back to exactly what the
+    previous widen on the chain wrote — ``10b2c3d4e5f6`` for the kinds (lane
+    10 PR 4b, which lane 8 was re-chained onto at merge), ``7f2d0c1a3b4e`` for
+    the subject types."""
+    from app.models.notification import NOTIFICATION_KINDS, SUBJECT_TYPES
+
+    module = _module()
+    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
+    assert _values(module.KINDS_SQL_BEFORE) == _values(_load("10b2c3d4e5f6").KINDS_SQL)
+    assert _values(module.SUBJECT_TYPES_SQL) == SUBJECT_TYPES
+    assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(
+        _load("7f2d0c1a3b4e").SUBJECT_TYPES_SQL
+    )
+
+
+def test_it_leaves_lane_10s_shelf_reveals_columns_to_lane_10():
+    """``discord_message_id``/``discord_channel_id`` are ``10b2c3d4e5f6``'s,
+    which runs before this one: a downgrade through here must not drop
+    them, or ``10b2c3d4e5f6`` would find them gone."""
+    source = MIGRATION.read_text(encoding="utf-8")
+    assert "discord_message_id" not in source.split('"""', 2)[2]
+    assert "discord_channel_id" not in source.split('"""', 2)[2]
 
 
 def test_shelf_reveals_columns_are_add_column_if_not_exists():

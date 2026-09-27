@@ -129,6 +129,12 @@ class Settings(BaseSettings):
     app_url: str = "http://localhost:8000"
     secret_key: str
     invite_code: str = ""
+    # "development" unlocks the dev-only email preview (GET
+    # /api/dev/email-preview/{kind}, O17, lane 10 #736) — every drawn email,
+    # rendered from fixture data, with no send. Nothing else reads this today.
+    # Left unset (i.e. not "development") on every real deployment, including
+    # dev/staging hosts that carry real users' campaigns (docs/OPERATIONS.md).
+    environment: str = "production"
 
     # ── Database ───────────────────────────────────────────────────────────────
     database_url: str  # postgresql+asyncpg://... (used by the app)

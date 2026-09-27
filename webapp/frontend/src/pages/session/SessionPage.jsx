@@ -28,7 +28,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
-import { Banner, Busy, Button, Doc, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Doc, jumpTo, useAsync } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchMembers } from "../../api/campaigns.js";
@@ -380,8 +380,7 @@ export default function SessionPage({ tab = "read" }) {
     }
     const name = hash.replace(/^#/, "");
     if (!name) return;
-    const el = document.getElementById(SECTION_ALIASES[name] ?? name);
-    el?.scrollIntoView?.({ block: "start" });
+    jumpTo(document.getElementById(SECTION_ALIASES[name] ?? name));
   }, [hash]);
 
   /* ── The GM's actions ───────────────────────────────────────────────── */

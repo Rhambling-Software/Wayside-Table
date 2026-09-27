@@ -143,28 +143,31 @@ async def test_marking_never_raises_on_an_unknown_task(
 # ── The fan-out writes "queued" ───────────────────────────────────────────────
 
 
-async def test_the_fanout_queues_all_three_on_a_first_transcription(
+async def test_the_fanout_queues_the_always_tasks_on_a_first_transcription(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
-    """Three, not four: the journal entry is not queued any more (D98)."""
+    """Two: the journal entry is not queued any more (D98), and the recap
+    email is no longer part of this fan-out at all (D162) — it fires from
+    approval instead, so it is absent here rather than "queued"."""
     s = await _summarised_session(db, campaign, gm_user)
 
     await pst.record_fanout(db, s.id, first_time=True, failed=set())
 
     tasks = await _tasks(db, s.id)
-    assert set(tasks) == set(pst.TASK_KEYS) - {pst.JOURNAL_ENTRY}
+    assert set(tasks) == {pst.CAMPAIGN_STORYLINE, pst.TITLE_SUGGESTIONS}
     assert all(t["status"] == pst.QUEUED for t in tasks.values())
 
 
-async def test_the_fanout_leaves_the_recap_email_alone_on_a_summary_edit(
+async def test_the_fanout_never_touches_the_recap_email_key(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
-    """A GM fixing a typo must not re-send the recap, so the edit fan-out does
-    not fire it — and must not reset its record to "queued" for a send that
-    will never happen."""
+    """D162: the recap fires from approval, never from this fan-out, on
+    either branch — so whatever the approval flow already wrote there is
+    exactly what a fan-out call, first-time or edit, leaves behind."""
     s = await _summarised_session(db, campaign, gm_user)
     await pst.mark(db, s.id, pst.RECAP_EMAIL, pst.SUCCEEDED)
 
+    await pst.record_fanout(db, s.id, first_time=True, failed=set())
     await pst.record_fanout(db, s.id, first_time=False, failed=set())
 
     tasks = await _tasks(db, s.id)
@@ -181,11 +184,13 @@ async def test_a_refused_enqueue_is_recorded_as_failed_not_queued(
     failure #413 fixed for lore generation."""
     s = await _summarised_session(db, campaign, gm_user)
 
-    await pst.record_fanout(db, s.id, first_time=True, failed={"send_recap_email"})
+    await pst.record_fanout(
+        db, s.id, first_time=True, failed={"generate_session_title_suggestions"}
+    )
 
     tasks = await _tasks(db, s.id)
-    assert tasks[pst.RECAP_EMAIL]["status"] == pst.FAILED
-    assert "broker" in tasks[pst.RECAP_EMAIL]["error"]
+    assert tasks[pst.TITLE_SUGGESTIONS]["status"] == pst.FAILED
+    assert "broker" in tasks[pst.TITLE_SUGGESTIONS]["error"]
     assert tasks[pst.CAMPAIGN_STORYLINE]["status"] == pst.QUEUED
 
 
@@ -195,12 +200,12 @@ async def test_the_fanout_key_map_covers_every_task_the_fanout_fires(db: AsyncSe
 
     On first_time=True every tracked task fires and nothing else does — since
     #610, wiki-suggestion generation is queued from session approval rather
-    than from here, so there is no longer a fired-but-untracked task on this
-    branch. On first_time=False, send_recap_email is deliberately withheld
-    (tested above) and clear_wiki_suggestions — the one edit-only task —
-    fires instead; it is untracked here for the same reason
-    generate_lore_proposals used to be: it has its own status column
-    (lore_generation_status) rather than one in post_session_tasks.
+    than from here, and since D162 so is the recap email, so there is no
+    longer a fired-but-untracked task on this branch. On first_time=False,
+    clear_wiki_suggestions — the one edit-only task — fires instead; it is
+    untracked here for the same reason generate_lore_proposals used to be: it
+    has its own status column (lore_generation_status) rather than one in
+    post_session_tasks.
     """
     from app.services.summary_events import fanout_task_names
 
@@ -211,12 +216,15 @@ async def test_the_fanout_key_map_covers_every_task_the_fanout_fires(db: AsyncSe
 
     fired_edit = set(fanout_task_names(first_time=False))
     assert fired_edit - tracked == {"clear_wiki_suggestions"}
-    assert tracked - fired_edit == {"send_recap_email"}
+    assert tracked - fired_edit == set()
 
-    # Every key but the journal entry's, which nothing queues since D98 and
-    # which stays a known key only so old sessions' records still read.
+    # Every key but the journal entry's and the recap's: the journal stays a
+    # known key only so old sessions' records still read (D98), and the
+    # recap is written by its own task's bookkeeping rather than by this
+    # fan-out (D162).
     assert set(pst.CELERY_TASK_KEYS.values()) == set(pst.TASK_KEYS) - {
-        pst.JOURNAL_ENTRY
+        pst.JOURNAL_ENTRY,
+        pst.RECAP_EMAIL,
     }
 
 
@@ -378,15 +386,22 @@ async def test_the_session_response_carries_the_task_statuses(
     gm_user: User,
 ):
     s = await _summarised_session(db, campaign, gm_user)
-    await pst.record_fanout(db, s.id, first_time=True, failed={"send_recap_email"})
+    await pst.record_fanout(
+        db, s.id, first_time=True, failed={"generate_session_title_suggestions"}
+    )
 
     resp = await gm_client.get(f"/api/sessions/{s.id}")
 
     assert resp.status_code == 200
     body = resp.json()
-    # Three: the journal entry is not queued any more (D98).
-    assert set(body["post_session_tasks"]) == set(pst.TASK_KEYS) - {pst.JOURNAL_ENTRY}
-    assert body["post_session_tasks"][pst.RECAP_EMAIL]["status"] == pst.FAILED
+    # Two: the journal entry is not queued any more (D98), and the recap
+    # email is not part of this fan-out (D162) — it has no record until a GM
+    # approves the summary.
+    assert set(body["post_session_tasks"]) == {
+        pst.CAMPAIGN_STORYLINE,
+        pst.TITLE_SUGGESTIONS,
+    }
+    assert body["post_session_tasks"][pst.TITLE_SUGGESTIONS]["status"] == pst.FAILED
     assert body["post_session_tasks"][pst.CAMPAIGN_STORYLINE]["status"] == pst.QUEUED
 
 
@@ -401,3 +416,99 @@ async def test_the_session_response_reports_no_record_as_null(
     resp = await gm_client.get(f"/api/sessions/{s.id}")
 
     assert resp.json()["post_session_tasks"] is None
+
+
+# ── The recap email's pre-approval forecast (D162, #871) ───────────────────────
+
+
+async def test_recap_forecast_says_the_campaign_has_recaps_turned_off(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """The ``campaign`` fixture defaults to ``recap_email_enabled=False`` —
+    the checklist's "Recap email" row must say so before the GM ever
+    approves, not read as if nothing were known."""
+    s = await _summarised_session(db, campaign, gm_user)
+
+    resp = await gm_client.get(f"/api/sessions/{s.id}")
+
+    forecast = resp.json()["recap_email_forecast"]
+    assert forecast["skip_reason"] == "Recap emails are turned off for this campaign."
+    assert forecast["recipient_count"] is None
+
+
+async def test_recap_forecast_says_who_it_would_reach(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    from app.models.session_attendance import SessionAttendance
+
+    campaign.recap_email_enabled = True
+    gm_user.recap_email_opt_in = True
+    s = await _summarised_session(db, campaign, gm_user)
+    db.add(SessionAttendance(session_id=s.id, user_id=gm_user.id, attended=True))
+    await db.commit()
+
+    resp = await gm_client.get(f"/api/sessions/{s.id}")
+
+    forecast = resp.json()["recap_email_forecast"]
+    assert forecast["skip_reason"] is None
+    assert forecast["recipient_count"] == 1
+
+
+async def test_recap_forecast_says_nobody_has_opted_in(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """Recaps on, but nobody at the table wants one: still a truthful
+    "Skipped", not a false "on approval" promise."""
+    campaign.recap_email_enabled = True
+    s = await _summarised_session(db, campaign, gm_user)
+
+    resp = await gm_client.get(f"/api/sessions/{s.id}")
+
+    forecast = resp.json()["recap_email_forecast"]
+    assert forecast["skip_reason"] == (
+        "Nobody on the attendance list has opted in to recap emails."
+    )
+    assert forecast["recipient_count"] is None
+
+
+async def test_recap_forecast_goes_away_once_there_is_a_real_record(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """Once approval has queued the real task, its record is the truth and
+    the guess is not drawn beside it."""
+    s = await _summarised_session(db, campaign, gm_user)
+    await pst.mark(db, s.id, pst.RECAP_EMAIL, pst.QUEUED)
+
+    resp = await gm_client.get(f"/api/sessions/{s.id}")
+
+    assert resp.json()["recap_email_forecast"] is None
+    assert resp.json()["post_session_tasks"][pst.RECAP_EMAIL]["status"] == pst.QUEUED
+
+
+async def test_recap_forecast_is_null_for_a_player(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    gm_user: User,
+    campaign_with_player: Campaign,
+):
+    """SESS-4's checklist is the GM's tab (D28); a player never reads Review
+    at all, so the forecast — which would name who else is on the list —
+    stays GM-only like the rest of that section."""
+    s = await _summarised_session(db, campaign_with_player, gm_user)
+
+    resp = await player_client.get(f"/api/sessions/{s.id}")
+
+    assert resp.status_code == 200
+    assert resp.json()["recap_email_forecast"] is None

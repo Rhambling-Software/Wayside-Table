@@ -43,8 +43,17 @@ as an "Open in Quest Board" link. The backend omits the key when the instance
 has no APP_URL configured rather than sending one that goes nowhere, so every
 template must render without it.
 
+Every post is built by ``questboard_bot.faces`` in the one shape (lane 10,
+EXT-2): a tone, a title with the kind first and the session by number, the
+facts as fields, one link. Since lane 10 every session event may also carry,
+additively — an older backend omits them and every face renders without:
+``number`` (the session's number in its campaign, D86) and ``voice_channel_id``
+(the campaign's voice channel, for "Where", D159).
+
 extra fields by event_type:
-    session_proposed    — slot_ids: list[str], title: str, campaign_name: str
+    session_proposed    — slot_ids: list[str], title: str, campaign_name: str,
+                          closes_at: ISO-8601 str (optional; when the vote
+                          auto-closes, if the campaign closes votes itself)
     session_slate_changed — title: str, campaign_name: str. The GM added or
                           removed one time slot on an *open* vote (#371); the
                           existing poll message is rebuilt in place from the
@@ -52,28 +61,44 @@ extra fields by event_type:
                           already cast on it survive. No slot_ids: the current
                           slate is read from the API, and the previous mapping
                           supplies the order the surviving letters keep.
+                          Optional change: "added" | "removed", added_slot_id,
+                          added_by — an added time is also posted on its own
+                          (EX-020).
     session_confirmed   — confirmed_time: ISO-8601 str, title: str, campaign_name: str
     session_reminder    — confirmed_time: ISO-8601 str, hours_until: float,
                           title: str, campaign_name: str,
+                          rsvp: {yes: [names], maybe: [names], no: [names]}
+                          (optional, "Who's in"),
                           recap_excerpt: str (optional, final reminder only),
                           open_threads: list[str] (optional, final reminder only)
-    session_cancelled   — title: str, campaign_name: str
+    session_vote_reminder — title, campaign_name, discord_user_ids,
+                          unlinked_names, nonresponder_count
+    session_cancelled   — title: str, campaign_name: str, reason: str | None,
+                          cancelled_by: str (optional), confirmed_time (optional)
     session_completed   — title: str, campaign_name: str,
-                          attended: list[str], absent: list[str]
+                          attended: list[str], absent: list[str] (no longer
+                          shown), duration_s: int (optional, the recording's
+                          length)
     session_at_risk     — title: str, campaign_name: str,
                           confirmed_time: ISO-8601 str, likely_attendance: int,
                           quorum: int
-    session_summarised      — title: str, campaign_name: str, summary: str
-                              OR error: str — summarisation failed and there is
-                              no summary. The two are mutually exclusive and the
-                              handler must branch on `error` before reading
-                              `summary` (#372).
+    session_summarised      — retired (D96): dropped, never posted. Kept only so
+                              an event queued before the upgrade is not "unknown".
     session_summary_approved — title: str, campaign_name: str, summary: str,
-                               summary_discord_message_id: str | None
+                               summary_discord_message_id: str | None,
+                               top_quote: {speaker, text} | None,
+                               approved_by: str (optional)
     vote_update             — (no extra fields required; bot fetches from API)
     shelf_reveal            — title: str, campaign_name: str, player_text: str
                               (the card's player-safe layer only — the GM-only
-                              side of a shelf card never leaves Quest Board)
+                              side of a shelf card never leaves Quest Board),
+                              reveal_id: str (optional; echoed back on
+                              `POST /api/bot/reveals/{id}/message` once posted)
+    reveal_taken_back        — message_id: str (top-level channel_id is the
+                              message's own channel, not necessarily the
+                              campaign's current one). O10: the GM took a
+                              reveal back down in Quest Board; this deletes
+                              the bot's own post. No embed, nothing rendered.
     handout_shown           — title: str, file_id: str | None, url: str
                               (optional). ``to`` decides the shape: a plain
                               channel post when it names none of these three
@@ -85,6 +110,9 @@ extra fields by event_type:
                               a missing or over-cap file is announced without
                               an attachment rather than failing the event
                               (lane 8 PR 5, #734, §3.8, D61).
+    audio_deletion_pending  — title, campaign_name, deletion_at: ISO-8601 str,
+                              processing_failed: bool
+    test                    — sent_by: str, campaign_name: str (both optional)
     notification_dm         — discord_user_id: str, kind: str, line: str,
                               url: str, campaign_name: str, when: ISO-8601 str
                               (optional, session news only), number: int
@@ -100,13 +128,12 @@ import json
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
 from typing import Literal, NamedTuple
 
 import discord
 from discord.ext import commands
 
-from questboard_bot.utils.embed_budget import fit_embed
+from questboard_bot import faces
 
 log = logging.getLogger(__name__)
 
@@ -115,27 +142,22 @@ log = logging.getLogger(__name__)
 # Regional indicator letters A–E, one per time slot.
 _SLOT_EMOJIS = ["🇦", "🇧", "🇨", "🇩", "🇪"]
 
-# Attendance RSVP reactions seeded on session_confirmed embeds.
-_ATTENDANCE_EMOJIS = ["✅", "❌"]
+# Attendance RSVP reactions seeded on session_confirmed embeds. ❔ (EX-023,
+# D50) is a soft "maybe": VotingCog enforces mutual exclusion between all
+# three, so only one ever stands for a given player.
+_ATTENDANCE_EMOJIS = ["✅", "❌", "❔"]
 
-# What the reactions on a poll actually mean (#371).
-#
-# The scheme was never written down anywhere a player could read it: adding a
-# slot's letter records "yes" for that time and *removing* it records "no" —
-# not "withdraw", which is what everyone assumes and is a materially different
-# vote once auto-close totals things up.
+# What the reactions on a poll mean (#371) is written on the poll itself, in its
+# footer (``faces.POLL_FOOTER``): adding a slot's letter records "yes" for that
+# time and *removing* it records "no" — not "withdraw", which is what everyone
+# assumes and is a materially different vote once auto-close totals things up.
 #
 # There is deliberately no third reaction for "maybe", though the API supports
 # it. It would mean a second emoji per slot: ten seeded reactions on a
 # five-option poll, ten to clear on a rebuild, mutual exclusion to enforce
 # between each pair, and five extra seconds of rate-limited seeding on every
 # post — a lot of moving parts for the least decisive of the three answers.
-# Saying where "maybe" lives costs one line instead.
-_VOTE_LEGEND = (
-    "React with the letter of each time that works for you — you can pick "
-    "several.\n**Removing** a reaction records a **no** for that time, not a "
-    "blank. For **maybe**, vote in Quest Board."
-)
+# Saying where "maybe" lives costs a few words instead.
 
 _MSG_MAP_PREFIX = "qb_msg:"
 _MSG_MAP_TTL = 30 * 24 * 3600  # 30 days — long enough to cover any voting window
@@ -154,19 +176,12 @@ _HANDLED_PREFIX = "qb:bot:handled:"
 _HANDLED_TTL = 3600  # 1 hour — covers reconnects and the HTTP/stream race
 _HANDLED_MEM_MAX = 2048  # cap the in-memory fallback set
 
-# Embed accent colours.
-_COLOR_PROPOSED = 0x5865F2    # Discord blurple
-_COLOR_CONFIRMED = 0x57F287   # Green
-_COLOR_REMINDER = 0xF0A500    # Amber
-_COLOR_CANCELLED = 0xED4245   # Red
-_COLOR_COMPLETED = 0x99AAB5   # Grey
-_COLOR_SUMMARISED = 0x57F287  # Green — summary ready
-_COLOR_AT_RISK = 0xE67E22     # Orange — session at risk (below quorum)
-_COLOR_REVEAL = 0x9B59B6      # Purple — shelf card revealed to the table
-_COLOR_DELETION = 0xED4245    # Red — a recording is about to be deleted for good
-_COLOR_FAILED = 0xED4245      # Red — a job finished without producing what it promised
+# Every post's colour, title and link now come from one place: faces.py (lane
+# 10, EXT-2). The per-handler colours that lived here are gone with it.
 
-# Transcript accuracy feedback reactions seeded on session_summarised embeds.
+# Transcript accuracy reactions, seeded on the pre-D96 draft summary post.
+# Nothing seeds them since D96 (the check lives in Quest Board); the voting cog
+# still reads them on drafts posted before the upgrade.
 _FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
 
 
@@ -485,6 +500,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_summary_approved": self._handle_summary_approved,
             "vote_update": self._handle_vote_update,
             "shelf_reveal": self._handle_shelf_reveal,
+            "reveal_taken_back": self._handle_reveal_taken_back,
             "handout_shown": self._handle_handout_shown,
             "audio_deletion_pending": self._handle_audio_deletion_pending,
             "test": self._handle_test,
@@ -587,7 +603,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 return False
 
         try:
-            await user.send(embed=_dm_embed(extra))
+            await user.send(embed=faces.notification_dm(extra))
         except discord.Forbidden:
             # Discord says the same thing for "DMs closed" and "no server in
             # common"; the member cache can tell them apart, and the fix a
@@ -723,11 +739,16 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         return channel, None
 
     # ── Event handlers ─────────────────────────────────────────────────────────
+    #
+    # Every post is built by faces.py, in the one shape (lane 10, EXT-2). What
+    # stays here is the Discord side: fetching what a face needs, posting it,
+    # seeding reactions and remembering which message is which.
 
     async def _build_poll_embed(
         self, session_id: str, extra: dict, slot_ids: list[str]
-    ) -> tuple[discord.Embed, list[str]]:
-        """Build the poll embed and the slot order its reactions map to.
+    ) -> tuple[discord.Embed, list[str], dict[str, object]]:
+        """Build the poll embed, the slot order its reactions map to, and each
+        slot's time.
 
         Shared by the first post and every later rebuild (#371), because the
         reaction→slot mapping is *positional*: 🇧 means "the second entry of
@@ -735,9 +756,6 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         would eventually disagree, and the failure mode of that disagreement is
         a vote silently recorded against the wrong time.
         """
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-
         if len(slot_ids) > len(_SLOT_EMOJIS):
             log.warning(
                 "Session %s has %d slots but only %d emoji reactions will be seeded "
@@ -745,60 +763,45 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 session_id, len(slot_ids), len(_SLOT_EMOJIS), len(_SLOT_EMOJIS) - 1,
             )
 
-        embed = discord.Embed(title=f"📋 New Session Proposed — {title}", color=_COLOR_PROPOSED)
-        embed.set_footer(text=campaign_name)
-
-        # Fetch slot details so we can show proposed times in the embed.
         ordered_slot_ids = slot_ids
+        times: dict[str, object] = {}
         try:
             timeslots = await self.bot.api.get_session_timeslots(uuid.UUID(session_id))
-            campaign_name = timeslots.campaign_name or campaign_name
-            embed.set_footer(text=campaign_name)
-
-            slot_map = {str(s.slot_id): s for s in timeslots.slots}
-            # Anything the caller named that Quest Board no longer has is gone
-            # (a GM removed it), and anything Quest Board has that the caller
-            # did not name is new. Both are normal after a slate edit, so the
-            # order is taken from the *caller's* list first, then extended.
-            ordered_slot_ids = [sid for sid in slot_ids if sid in slot_map]
-            ordered_slot_ids += [
-                str(s.slot_id) for s in timeslots.slots
-                if str(s.slot_id) not in ordered_slot_ids
-            ]
-            ordered_slot_ids = ordered_slot_ids[: len(_SLOT_EMOJIS)]
-
-            for i, sid in enumerate(ordered_slot_ids):
-                slot = slot_map[sid]
-                emoji = _SLOT_EMOJIS[i]
-                ts = int(slot.proposed_time.replace(tzinfo=timezone.utc).timestamp()
-                         if slot.proposed_time.tzinfo is None
-                         else slot.proposed_time.timestamp())
-                embed.add_field(
-                    name=f"{emoji} Option {chr(ord('A') + i)}",
-                    value=f"<t:{ts}:F>\n<t:{ts}:R>",
-                    inline=True,
-                )
         except Exception as exc:
             log.warning(
                 "Could not fetch timeslots for the poll (session_id=%s): %s",
                 session_id, exc,
             )
-            embed.description = (
-                f"{len(slot_ids)} time slot(s) available — react to vote!"
-                if slot_ids
-                else "React to vote on the proposed times."
-            )
+            embed = faces.poll(extra, [], slot_count_if_unknown=len(slot_ids))
+            return embed, ordered_slot_ids, times
 
-        embed.add_field(name="How to vote", value=_VOTE_LEGEND, inline=False)
-        _add_quest_board_link(embed, extra)
-        return embed, ordered_slot_ids
+        extra = _with_session_facts(extra, timeslots)
+
+        slot_map = {str(s.slot_id): s for s in timeslots.slots}
+        # Anything the caller named that Quest Board no longer has is gone
+        # (a GM removed it), and anything Quest Board has that the caller
+        # did not name is new. Both are normal after a slate edit, so the
+        # order is taken from the *caller's* list first, then extended.
+        ordered_slot_ids = [sid for sid in slot_ids if sid in slot_map]
+        ordered_slot_ids += [
+            str(s.slot_id) for s in timeslots.slots
+            if str(s.slot_id) not in ordered_slot_ids
+        ]
+        ordered_slot_ids = ordered_slot_ids[: len(_SLOT_EMOJIS)]
+        times = {sid: slot_map[sid].proposed_time for sid in ordered_slot_ids}
+
+        embed = faces.poll(
+            extra,
+            [(_SLOT_EMOJIS[i], times[sid]) for i, sid in enumerate(ordered_slot_ids)],
+        )
+        return embed, ordered_slot_ids, times
 
     async def _handle_proposed(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a session_proposed embed with time-slot fields and seed reactions."""
+        """EX-019: the proposed session, its poll, and one reaction per time."""
         slot_ids: list[str] = extra.get("slot_ids") or []
-        embed, ordered_slot_ids = await self._build_poll_embed(
+        embed, ordered_slot_ids, _times = await self._build_poll_embed(
             session_id, extra, slot_ids
         )
 
@@ -820,15 +823,21 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     async def _handle_slate_changed(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Rebuild an open poll after the GM added or removed one time slot (#371).
+        """Rebuild an open poll after the GM added or removed one time slot (#371),
+        and say so when a time was added (EX-020).
 
-        Until now the only way to change a live slate was "Reopen for voting",
+        Until #371 the only way to change a live slate was "Reopen for voting",
         which threw the whole thing away along with every vote already cast. A
         single-slot edit keeps the votes — but it leaves the Discord poll listing
         the old options, and the reaction→slot mapping is positional, so a
         removed slot silently shifts every letter after it onto a different time.
         Editing the message and rewriting the mapping together is what keeps the
         two halves of one poll telling the same story.
+
+        An edit two days up the channel is read by nobody, so an *added* time
+        also gets a post of its own ("A time was added · Session 14"). A removed
+        one does not: nobody needs telling to stop voting for it, and the poll
+        already no longer offers it.
 
         A campaign with no poll message for this session (never posted, or the
         pointer's TTL has passed) is a no-op, not an error.
@@ -856,7 +865,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             return
 
         previous = await self.get_message_mapping(message.id) or {}
-        embed, ordered_slot_ids = await self._build_poll_embed(
+        embed, ordered_slot_ids, times = await self._build_poll_embed(
             session_id, extra, list(previous.get("slot_order") or [])
         )
         await message.edit(embed=embed)
@@ -888,8 +897,14 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             session_id, message.id, len(ordered_slot_ids),
         )
 
+        added = str(extra.get("added_slot_id") or "")
+        if extra.get("change") == "added" and added in ordered_slot_ids:
+            letter = _SLOT_EMOJIS[ordered_slot_ids.index(added)]
+            await target.send(embed=faces.time_added(extra, letter, times.get(added)))
+            log.info("Posted time_added (session_id=%s)", session_id)
+
     async def _close_poll_message(self, session_id: str, extra: dict) -> None:
-        """Relabel a session's poll so it stops inviting reactions (#371).
+        """Relabel a session's poll so it stops inviting reactions (#371, EX-021).
 
         A confirmed session's poll used to sit in the channel unchanged,
         indistinguishable from an open one, collecting reactions the backend now
@@ -909,57 +924,15 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             message = await channel.fetch_message(int(pointer["message_id"]))
             if not message.embeds:
                 return
-
-            embed = message.embeds[0]
-            embed.color = _COLOR_COMPLETED
-            if embed.title and not embed.title.startswith("🔒"):
-                embed.title = f"🔒 Voting closed — {embed.title.split('—', 1)[-1].strip()}"
-
-            # The option list stays: it is the record of what the table was
-            # actually asked, and the winning time means less without it. Only
-            # the instructions go, because they are the part that is now false.
-            kept = [
-                f for f in embed.fields
-                if f.name not in {"How to vote", "Quest Board"}
-            ]
-            embed.clear_fields()
-            for field in kept:
-                embed.add_field(name=field.name, value=field.value, inline=field.inline)
-
-            when = _short_time_phrase(extra.get("confirmed_time"))
-            embed.add_field(
-                name="Voting is closed",
-                value=(
-                    f"This session is confirmed{when}. Reactions here are no "
-                    "longer counted."
-                ),
-                inline=False,
-            )
-            _add_quest_board_link(embed, extra)
-            await message.edit(embed=embed)
+            await message.edit(embed=faces.closed_poll(message.embeds[0], extra))
         except Exception as exc:
             log.debug("Could not close the poll for session %s: %s", session_id, exc)
 
     async def _handle_confirmed(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a session_confirmed embed with attendance RSVP reactions."""
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-
-        embed = discord.Embed(
-            title=f"✅ Session Confirmed — {title}", color=_COLOR_CONFIRMED
-        )
-        _add_time_field(embed, extra.get("confirmed_time"), "When")
-        embed.add_field(
-            name="Attendance",
-            value="React ✅ if you'll be there, ❌ if you can't make it.",
-            inline=False,
-        )
-        _add_quest_board_link(embed, extra)
-        embed.set_footer(text=campaign_name)
-
-        message = await channel.send(embed=embed)
+        """EX-022: the session is on, with the RSVP reactions."""
+        message = await channel.send(embed=faces.confirmed(extra))
 
         # Seed RSVP reactions and store the message → session mapping so the
         # voting cog can call put_attendance when players react.
@@ -979,292 +952,125 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     async def _handle_reminder(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a session_reminder embed.
+        """EX-026: a reminder, with When, Where and who is in.
 
         On the FINAL pre-session reminder only, the backend may attach a
         "Previously on..." recap (#110): ``recap_excerpt`` (the last approved
         session summary, already truncated server-side) and/or
         ``open_threads`` (a short list of player-visible open quest titles).
-        Both are optional — when neither key is present the embed is exactly
-        as before.
+        Both are optional, and both become wide fields when present.
         """
-        hours_until = extra.get("hours_until") or 0
-        label = _reminder_label(hours_until)
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-
-        embed = discord.Embed(
-            title=f"⏰ {label} until {title}!",
-            color=_COLOR_REMINDER,
-        )
-        _add_time_field(embed, extra.get("confirmed_time"), "When")
-
-        recap_excerpt = extra.get("recap_excerpt")
-        if recap_excerpt:
-            embed.add_field(
-                name="📖 Previously on…",
-                value=str(recap_excerpt)[:1024],
-                inline=False,
-            )
-
-        open_threads = extra.get("open_threads")
-        if open_threads:
-            value = "\n".join(f"• {t}" for t in open_threads)
-            embed.add_field(
-                name="🧵 Open threads",
-                value=value[:1024],
-                inline=False,
-            )
-
-        _add_quest_board_link(embed, extra)
-        embed.set_footer(text=campaign_name)
-        fit_embed(embed)
-
-        await channel.send(embed=embed)
+        await channel.send(embed=faces.reminder(extra))
         log.info(
-            "Posted session_reminder (session_id=%s hours_until=%s)", session_id, hours_until
+            "Posted session_reminder (session_id=%s hours_until=%s)",
+            session_id, extra.get("hours_until"),
         )
 
     async def _handle_vote_reminder(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Ping linked players who have not voted on a proposed session."""
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
+        """EX-027: name the linked players who have not voted, once, with a way
+        to the poll.
+
+        A line of text rather than an embed, because a mention inside an embed
+        pings nobody. The link is the poll message itself when the bot still
+        knows which it is, and the session page otherwise.
+        """
+        poll_url = None
+        pointer = await self.get_poll_pointer(session_id)
+        guild = getattr(channel, "guild", None)
+        if pointer and pointer.get("message_id") and guild is not None:
+            poll_channel = pointer.get("channel_id") or channel.id
+            poll_url = (
+                f"https://discord.com/channels/{guild.id}/{poll_channel}/"
+                f"{pointer['message_id']}"
+            )
         discord_user_ids = [
             str(uid) for uid in (extra.get("discord_user_ids") or []) if uid
         ]
-        unlinked_names: list[str] = extra.get("unlinked_names") or []
-        nonresponder_count = extra.get("nonresponder_count") or (
-            len(discord_user_ids) + len(unlinked_names)
+        await channel.send(
+            content=faces.vote_nudge(extra, poll_url),
+            allowed_mentions=discord.AllowedMentions(
+                users=True, roles=False, everyone=False
+            ),
         )
-
-        mention_ids = discord_user_ids[:40]
-        mention_content = " ".join(f"<@{uid}>" for uid in mention_ids)
-
-        embed = discord.Embed(
-            title=f"Vote reminder - {title}",
-            description="Please vote on the next session when you have a moment.",
-            color=_COLOR_REMINDER,
-        )
-        # This template's bespoke link field was the only one in the cog; it is
-        # now the shared helper every other template calls (#391).
-        _add_quest_board_link(embed, extra)
-        embed.add_field(
-            name="Waiting on",
-            value=f"{nonresponder_count} player{'s' if nonresponder_count != 1 else ''}",
-            inline=True,
-        )
-        if len(discord_user_ids) > len(mention_ids):
-            embed.add_field(
-                name="Additional linked players",
-                value=(
-                    f"{len(discord_user_ids) - len(mention_ids)} more could not "
-                    "be mentioned in one message."
-                ),
-                inline=True,
-            )
-        if unlinked_names:
-            names = unlinked_names[:10]
-            overflow = len(unlinked_names) - len(names)
-            value = "\n".join(names)
-            if overflow:
-                value += f"\n...and {overflow} more"
-            # Naming the remedy (#392): this field listed people who cannot be
-            # reminded and left it at that, so the one action that would fix it
-            # went unsaid to the very people who needed to take it.
-            value += "\n\nRun `/link` in this server to connect your account."
-            embed.add_field(name="Not linked in Discord", value=value, inline=False)
-        embed.set_footer(text=campaign_name)
-
-        await channel.send(content=mention_content or None, embed=embed)
         log.info(
             "Posted session_vote_reminder (session_id=%s linked=%d unlinked=%d)",
             session_id,
             len(discord_user_ids),
-            len(unlinked_names),
+            len(extra.get("unlinked_names") or []),
         )
 
     async def _handle_cancelled(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a session_cancelled embed."""
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-
-        embed = discord.Embed(
-            title=f"❌ Session Cancelled — {title}",
-            color=_COLOR_CANCELLED,
-        )
-        _add_quest_board_link(embed, extra)
-        embed.set_footer(text=campaign_name)
-
-        await channel.send(embed=embed)
+        """EX-028: cancelled, and why when the GM said (D101)."""
+        await channel.send(embed=faces.cancelled(extra))
         log.info("Posted session_cancelled (session_id=%s)", session_id)
 
     async def _handle_session_completed(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a session_completed embed; prompt GM to record if no summary exists."""
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-        attended: list[str] = extra.get("attended") or []
-        absent: list[str] = extra.get("absent") or []
+        """EX-029: played, how long, and what becomes of the summary (D96).
 
-        embed = discord.Embed(
-            title=f"🎲 Session Complete — {title}",
-            color=_COLOR_COMPLETED,
-        )
-        embed.set_footer(text=campaign_name)
-
-        # Attendance summary (only shown when attendance was recorded via reactions).
-        if attended:
-            names = attended[:10]
-            overflow = len(attended) - len(names)
-            value = "\n".join(f"✅ {n}" for n in names)
-            if overflow:
-                value += f"\n*…and {overflow} more*"
-            embed.add_field(name=f"Present ({len(attended)})", value=value, inline=True)
-        if absent:
-            names = absent[:10]
-            overflow = len(absent) - len(names)
-            value = "\n".join(f"❌ {n}" for n in names)
-            if overflow:
-                value += f"\n*…and {overflow} more*"
-            embed.add_field(name=f"Absent ({len(absent)})", value=value, inline=True)
-
-        # Check whether a summary already exists; if not, nudge the GM. The
-        # backend sends only an approved one (D96); one awaiting approval is
-        # said so, rather than nudging the GM to record a session they did.
+        The summary itself is never posted here: since D96 it reaches Discord
+        only in the approved post. What this reads is whether one is waiting.
+        """
+        summary_status = None
         try:
             summary_resp = await self.bot.api.get_session_summary(uuid.UUID(session_id))
-            if summary_resp.summary:
-                embed.description = summary_resp.summary[:500] + (
-                    "…" if len(summary_resp.summary) > 500 else ""
-                )
-            elif summary_resp.summary_status == "awaiting_approval":
-                embed.add_field(
-                    name="Recap",
-                    value="Waiting for the GM's approval.",
-                    inline=False,
-                )
-            else:
-                embed.add_field(
-                    name="No recap yet",
-                    value="Use `/record` to upload a session recording, or `/recap` to add notes.",
-                    inline=False,
-                )
+            summary_status = summary_resp.summary_status
+            if summary_status is None and summary_resp.summary:
+                summary_status = "approved"
         except Exception as exc:
             log.warning(
                 "Could not fetch summary for session_completed (session_id=%s): %s",
                 session_id, exc,
             )
 
-        _add_quest_board_link(embed, extra)
-
-        await channel.send(embed=embed)
+        await channel.send(embed=faces.played(extra, summary_status))
         log.info("Posted session_completed (session_id=%s)", session_id)
 
     async def _handle_session_at_risk(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a GM-facing warning that a confirmed session is below quorum."""
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-        likely = extra.get("likely_attendance")
-        quorum = extra.get("quorum")
-
-        if likely is not None and quorum is not None:
-            description = (
-                f"Only **{likely}** of the party are expected, "
-                f"below the quorum of **{quorum}**."
-            )
-        else:
-            description = "Expected attendance has fallen below the quorum."
-
-        embed = discord.Embed(
-            title=f"⚠️ Session at risk — {title}",
-            description=description,
-            color=_COLOR_AT_RISK,
-        )
-        _add_time_field(embed, extra.get("confirmed_time"), "When")
-        embed.add_field(
-            name="What now?",
-            value="Consider rescheduling or rallying the party in Quest Board.",
-            inline=False,
-        )
-        _add_quest_board_link(embed, extra)
-        embed.set_footer(text=campaign_name)
-
-        await channel.send(embed=embed)
+        """EX-030: short-handed. The backend sends it to the channel only when no
+        GM of the campaign can be told by DM (D151)."""
+        await channel.send(embed=faces.at_risk(extra))
         log.info(
             "Posted session_at_risk (session_id=%s likely=%s quorum=%s)",
             session_id,
-            likely,
-            quorum,
+            extra.get("likely_attendance"),
+            extra.get("quorum"),
         )
 
     async def _handle_audio_deletion_pending(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Warn that a recording is about to be deleted for good (#402).
+        """EX-031: a recording is about to be deleted for good (#402).
 
         Sent once per trip through the trash, not daily — the backend holds the
-        sent-marker. This is the only notice a GM gets, so it says what will go,
-        when, and what to do, and it says plainly when the recording is the only
-        copy of anything for that session (a failed transcription produced no
-        transcript to fall back on).
+        sent-marker — and to the channel only when no GM can be told by DM
+        (D151). It says plainly when the recording is the only copy of anything
+        for that session (a failed transcription produced no transcript).
         """
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-        failed = bool(extra.get("processing_failed"))
-
-        description = (
-            "This session's **recording** is scheduled for permanent deletion."
-        )
-        if failed:
-            description += (
-                "\n\nTranscription failed for this session, so there is **no "
-                "transcript** — the recording is the only copy of it."
-            )
-
-        embed = discord.Embed(
-            title=f"🗑️ Recording about to be deleted — {title}",
-            description=description,
-            color=_COLOR_DELETION,
-        )
-        _add_time_field(embed, extra.get("deletion_at"), "Deleted after")
-        embed.add_field(
-            name="Keep it?",
-            value=(
-                "Open the session in Quest Board and restore the audio, or ask "
-                "an admin to. Doing nothing lets it be removed."
-            ),
-            inline=False,
-        )
-        _add_quest_board_link(embed, extra)
-        embed.set_footer(text=campaign_name)
-
-        await channel.send(embed=embed)
+        await channel.send(embed=faces.audio_going(extra))
         log.info(
             "Posted audio_deletion_pending (session_id=%s failed=%s)",
             session_id,
-            failed,
+            bool(extra.get("processing_failed")),
         )
 
     async def _handle_shelf_reveal(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a shelf card the GM has revealed to the table (#245).
+        """EX-032: a shelf card the GM has revealed to the table (#245).
 
         The backend sends only the card's player-safe layer — the GM-only side of
         the card never leaves Quest Board — so this handler posts `player_text`
         verbatim and must not try to enrich it from any other source.
         """
-        title = extra.get("title") or "Untitled"
         player_text = extra.get("player_text") or ""
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-
         if not player_text:
             log.warning(
                 "Skipping shelf_reveal with empty player_text (session_id=%s)",
@@ -1272,23 +1078,50 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             )
             return
 
-        embed = discord.Embed(
-            title=f"🔎 {title}",
-            description=player_text,
-            color=_COLOR_REVEAL,
-        )
-        # A link is not an enrichment of player_text: the card's GM-only side
-        # stays in Quest Board, and this points at the session, not the card.
-        _add_quest_board_link(embed, extra)
-        embed.set_footer(text=campaign_name)
-
-        await channel.send(embed=embed)
+        message = await channel.send(embed=faces.revealed(extra))
         # Never log the revealed text itself — same rule as transcripts/summaries.
         log.info(
             "Posted shelf_reveal (session_id=%s chars=%d)",
             session_id,
             len(player_text),
         )
+        # So "take it back" (O10) knows which message to delete. Best-effort:
+        # a reveal already reads as shown in Quest Board either way, and an
+        # older backend has no such route to call (it never sends reveal_id).
+        reveal_id = extra.get("reveal_id")
+        if reveal_id:
+            try:
+                await self.bot.api.post_reveal_message(
+                    reveal_id, str(channel.id), message.id
+                )
+            except Exception as exc:
+                log.warning(
+                    "Could not report the reveal message id for session %s: %s",
+                    session_id, exc,
+                )
+
+    async def _handle_reveal_taken_back(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """O10: the GM took a reveal back down — delete the bot's own post too.
+
+        Best-effort and silent either way: the message may already be gone (a
+        moderator deleted it, the channel was cleared), and there is nothing
+        further to do — the row in Quest Board is already the record of the
+        reveal having happened and having been taken back.
+        """
+        message_id = extra.get("message_id")
+        if not message_id:
+            return
+        try:
+            message = await channel.fetch_message(int(message_id))
+            await message.delete()
+            log.info("Deleted a taken-back reveal (session_id=%s)", session_id)
+        except (discord.NotFound, discord.Forbidden, ValueError) as exc:
+            log.warning(
+                "Could not delete taken-back reveal message %s for session %s: %s",
+                message_id, session_id, exc,
+            )
 
     #: Discord's own upload cap without server boosts (§3.8).
     _DISCORD_UPLOAD_LIMIT = 8 * 1024 * 1024
@@ -1426,136 +1259,33 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     async def _handle_session_summarised(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a session_summarised embed with transcript accuracy feedback reactions.
+        """Retired (D96, EX-033): posts nothing, for events queued before it.
 
-        Party members react 👍/⚠️/❌ to signal whether the AI summary is
-        accurate. The voting cog maps those reactions to put_transcript_feedback
-        / delete_transcript_feedback API calls. The GM sees the tally on Quest
-        Board before approving the transcript.
-
-        The backend also sends this event when summarisation *failed*, with an
-        ``error`` in extra and no summary (#372). That is a different message —
-        it must not be announced as "Session Summary Ready", and it must not
-        seed feedback reactions, because there is nothing to rate.
+        A summary used to be posted to the channel the moment it was written,
+        with 👍/⚠️/❌ for the table, and a failed one as "Summary failed". D96
+        keeps every summary out of Discord until a GM approves it, and the
+        backend stopped sending this event; D231 keeps a failed one out of the
+        channel for good (the GMs hear it in their bell and by DM). An event
+        still queued from before the upgrade is therefore dropped here rather
+        than posted: posting it would be exactly the leak D96 closed.
         """
-        if extra.get("error"):
-            await self._post_summary_failed(channel, session_id, extra)
-            return
-
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-        summary = extra.get("summary") or ""
-
-        embed = discord.Embed(
-            title=f"📜 Session Summary Ready — {title}",
-            description=summary or "No summary was generated.",
-            color=_COLOR_SUMMARISED,
-        )
-        embed.add_field(
-            name="Accuracy feedback",
-            value="👍 Accurate  •  ⚠️ Minor issues  •  ❌ Inaccurate\n"
-                  "React to let the GM know how well the AI captured the session.",
-            inline=False,
-        )
-        # The footer used to end "Full transcript available to GMs on Quest
-        # Board" — a signpost with no link, and Discord embed footers cannot
-        # hold one. The sentence moves into a field where it can be clicked
-        # (#391), and only falls back to the footer when there is no URL.
-        linked = _add_quest_board_link(
-            embed, extra, label="Full transcript available to GMs on Quest Board"
-        )
-        embed.set_footer(
-            text=campaign_name
-            if linked
-            else f"{campaign_name} • Full transcript available to GMs on Quest Board"
-        )
-        fit_embed(embed)
-
-        message = await channel.send(embed=embed)
-
-        for emoji in _FEEDBACK_EMOJIS:
-            await message.add_reaction(emoji)
-            await asyncio.sleep(0.5)
-
-        await self._store_message_map(
-            message.id, session_id, [], map_type="transcript_feedback"
-        )
         log.info(
-            "Posted session_summarised (session_id=%s message_id=%d)", session_id, message.id
-        )
-
-        # Store the message ID on the backend so it can be deleted+reposted on approval.
-        try:
-            import uuid as _uuid
-            await self.bot.api.post_summary_message_id(
-                _uuid.UUID(session_id), message.id
-            )
-        except Exception as exc:
-            log.warning(
-                "Failed to store summary_message_id for session %s: %s", session_id, exc
-            )
-
-    async def _post_summary_failed(
-        self, channel: discord.TextChannel, session_id: str, extra: dict
-    ) -> None:
-        """Post the failure counterpart of session_summarised (#372).
-
-        Announcing a failed transcription as "Session Summary Ready" with the
-        body "No summary was generated." told the table nothing was wrong and
-        then asked them to rate an empty summary. This says what happened, that
-        the recording survived it, and who can do something about it.
-
-        The raw error is logged, never posted: it is an internal exception
-        string (endpoint URLs, provider messages) and the channel is the whole
-        party.
-        """
-        error = str(extra.get("error") or "")
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-        session_url = extra.get("session_url") or ""
-
-        embed = discord.Embed(
-            title=f"⚠️ Summary Failed — {_session_label(extra)}",
-            description=(
-                "Quest Board could not generate a summary for this session.\n\n"
-                "The recording has **not** been deleted — a failed session keeps "
-                "its audio so it can be run again."
-            ),
-            color=_COLOR_FAILED,
-        )
-        embed.add_field(
-            name="What now?",
-            value=(
-                f"A GM can retry from the [session page]({session_url})."
-                if session_url
-                else "A GM can retry from the session page in Quest Board."
-            ),
-            inline=False,
-        )
-        embed.set_footer(text=campaign_name)
-        fit_embed(embed)
-
-        await channel.send(embed=embed)
-        # No feedback reactions and no message mapping: there is nothing to rate,
-        # and a transcript_feedback mapping would attach votes to a non-summary.
-        log.warning(
-            "Posted session_summarised failure (session_id=%s): %s",
+            "Dropped a session_summarised event queued before D96 "
+            "(session_id=%s failed=%s).",
             session_id,
-            error,
+            bool(extra.get("error")),
         )
 
     async def _handle_summary_approved(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Delete the draft session_summarised embed and repost the approved summary.
+        """EX-035: the approved summary — the only summary post since D96.
 
-        The approved post has no feedback reactions — the GM has already reviewed it.
+        A session processed before D96 may still have a draft in the channel;
+        its id travels with the event and the draft is deleted first. The
+        approved post has no reactions: the GM has already reviewed it.
         """
-        title = extra.get("title") or "Untitled Session"
-        campaign_name = extra.get("campaign_name") or "Quest Board"
-        summary = extra.get("summary") or ""
         old_message_id = extra.get("summary_discord_message_id")
-
-        # Delete the original draft embed if we have its message ID.
         if old_message_id:
             try:
                 old_message = await channel.fetch_message(int(old_message_id))
@@ -1566,46 +1296,20 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                     old_message_id, session_id, exc,
                 )
 
-        embed = discord.Embed(
-            title=f"✅ Session Summary Approved — {title}",
-            description=summary or "No summary was generated.",
-            color=_COLOR_SUMMARISED,
-        )
-        # Quote board (#116): optional top approved quote. Absent/null when the
-        # campaign has highlights_in_discord off or has no quotes — additive, so
-        # the embed is unchanged in that case.
-        top_quote = extra.get("top_quote")
-        if isinstance(top_quote, dict) and top_quote.get("text"):
-            quote_speaker = top_quote.get("speaker") or "Unknown"
-            embed.add_field(
-                name="💬 Quote of the session",
-                value=f'"{top_quote["text"]}" — {quote_speaker}',
-                inline=False,
-            )
-        _add_quest_board_link(embed, extra)
-        embed.set_footer(text=f"{campaign_name} • Approved by the GM")
-        fit_embed(embed)
-
-        await channel.send(embed=embed)
+        await channel.send(embed=faces.approved(extra))
         log.info("Posted approved summary (session_id=%s)", session_id)
 
     async def _handle_test(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a test embed to confirm the bot is connected to this channel."""
-        embed = discord.Embed(
-            title="✅ Quest Board is connected",
-            description="This channel is correctly configured to receive Quest Board notifications.",
-            color=_COLOR_CONFIRMED,
-        )
-        embed.set_footer(text="Quest Board • Test notification")
-        await channel.send(embed=embed)
+        """EX-036: the campaign's "Send a test message", from its settings."""
+        await channel.send(embed=faces.connected(extra))
         log.info("Posted test notification (channel_id=%s)", channel.id)
 
     async def _handle_vote_update(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a vote_update embed showing current counts for all slots."""
+        """EX-037: the count so far, one line per time."""
         try:
             timeslots = await self.bot.api.get_session_timeslots(uuid.UUID(session_id))
         except Exception as exc:
@@ -1615,152 +1319,37 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             )
             return
 
-        embed = discord.Embed(title="🗳️ Vote Update", color=_COLOR_PROPOSED)
-        embed.set_footer(text=timeslots.campaign_name)
-
-        for i, slot in enumerate(timeslots.slots):
-            emoji = _SLOT_EMOJIS[i] if i < len(_SLOT_EMOJIS) else f"Option {i + 1}"
-            ts = int(slot.proposed_time.replace(tzinfo=timezone.utc).timestamp()
-                     if slot.proposed_time.tzinfo is None
-                     else slot.proposed_time.timestamp())
-            vc = slot.vote_counts
-            embed.add_field(
-                name=f"{emoji}  <t:{ts}:F>",
-                value=f"✅ {vc.yes}  🤔 {vc.maybe}  ❌ {vc.no}",
-                inline=True,
+        extra = _with_session_facts(extra, timeslots)
+        slots = [
+            (
+                _SLOT_EMOJIS[i] if i < len(_SLOT_EMOJIS) else f"Option {i + 1}",
+                slot.proposed_time,
+                slot.vote_counts.yes,
+                slot.vote_counts.maybe,
             )
-
-        _add_quest_board_link(embed, extra)
-
-        await channel.send(embed=embed)
-        log.info("Posted vote_update (session_id=%s slots=%d)", session_id, len(timeslots.slots))
-
-
-# ── Module-level helpers ───────────────────────────────────────────────────────
+            for i, slot in enumerate(timeslots.slots)
+        ]
+        await channel.send(embed=faces.vote_counts(extra, slots))
+        log.info("Posted vote_update (session_id=%s slots=%d)", session_id, len(slots))
 
 
-def _reminder_label(hours_until: float) -> str:
-    """Return a human-readable label for a reminder offset, e.g. '24 hours', '7 days'."""
-    if hours_until >= 48:
-        days = round(hours_until / 24)
-        return f"{days} day{'s' if days != 1 else ''}"
-    if hours_until >= 1:
-        h = round(hours_until)
-        return f"{h} hour{'s' if h != 1 else ''}"
-    minutes = round(hours_until * 60)
-    return f"{minutes} minute{'s' if minutes != 1 else ''}"
+def _with_session_facts(extra: dict, timeslots) -> dict:
+    """Fill the gaps in an event's ``extra`` from a timeslots read.
 
-
-def _add_quest_board_link(
-    embed: discord.Embed, extra: dict, *, label: str = "Open in Quest Board"
-) -> bool:
-    """Add a deep link back to Quest Board, and say whether one was added (#391).
-
-    Every event the backend sends is about something with a page in the web app,
-    and until now only the vote reminder said where — leaving the reader of a
-    reminder, a vote post or a summary to go and find it. The backend now puts a
-    ``session_url`` in ``extra`` for all of them.
-
-    It omits the key when the instance has no ``APP_URL`` configured, rather
-    than sending a URL that goes nowhere, so every caller here is unconditional
-    and this is the one place that decides what "no link" looks like.
+    The event's own values win; a backend that sent no number or title may
+    still have them on the read, and the read's campaign name is the live one.
     """
-    url = extra.get("session_url") or extra.get("campaign_url")
-    if not url:
-        return False
-    embed.add_field(name="Quest Board", value=f"[{label}]({url})", inline=False)
-    return True
-
-
-def _session_label(extra: dict) -> str:
-    """Name a session for a message that has to make sense on its own (#372).
-
-    The happy-path templates fall back to the literal "Untitled Session", which
-    is fine next to a summary the reader can recognise. On a failure notice it
-    is the worst possible answer: the GM has to work out *which* session broke
-    before they can retry it. So an absent title falls through to the campaign,
-    then to the session's date, and only then to a generic phrase.
-    """
-    title = str(extra.get("title") or "").strip()
-    if title and title != "Untitled Session":
-        return title
-
-    campaign_name = str(extra.get("campaign_name") or "").strip()
-    when = _short_date(extra.get("confirmed_time"))
-    if campaign_name and when:
-        return f"{campaign_name}, {when}"
-    if campaign_name:
-        return campaign_name
-    if when:
-        return f"the session on {when}"
-    return "your latest session"
-
-
-def _short_date(iso_str: str | None) -> str:
-    """Return an unambiguous, locale-free date for *iso_str*, or "" if unusable."""
-    if not iso_str:
-        return ""
-    try:
-        return datetime.fromisoformat(str(iso_str)).strftime("%d %b %Y")
-    except (ValueError, TypeError):
-        return ""
-
-
-def _short_time_phrase(iso_str: str | None) -> str:
-    """Return " for <t:…:F>" for a confirmed time, or "" when there isn't one.
-
-    Rendered as a Discord timestamp so every reader sees it in their own zone —
-    the poll may be read by a table spread across four of them.
-    """
-    if not iso_str:
-        return ""
-    try:
-        return f" for <t:{int(datetime.fromisoformat(str(iso_str)).timestamp())}:F>"
-    except (ValueError, TypeError, OSError):
-        return ""
-
-
-def _add_time_field(embed: discord.Embed, iso_str: str | None, name: str) -> None:
-    """Add a Discord-timestamp field to an embed, or skip if the time is missing/invalid."""
-    if not iso_str:
-        return
-    try:
-        dt = datetime.fromisoformat(iso_str)
-        ts = int(dt.timestamp())
-        embed.add_field(name=name, value=f"<t:{ts}:F>\n<t:{ts}:R>", inline=False)
-    except (ValueError, OSError):
-        embed.add_field(name=name, value=iso_str, inline=False)
-
-
-#: Why a notification arrived here, on every DM. The drawing's footer (EXT-4).
-_DM_FOOTER = (
-    "You get these here because you chose Discord in Quest Board's "
-    "notification settings."
-)
-
-
-def _dm_embed(extra: dict) -> discord.Embed:
-    """A notification DM: the bell's line, the time, a link (D152, #736).
-
-    Deliberately thin. The same line the bell shows, the session's time for
-    session news — as a Discord timestamp, so it reads in the reader's own
-    zone — and a way back. Never a summary, a transcript or a wiki suggestion:
-    a DM is a place nobody chose to keep campaign content.
-    """
-    line = str(extra.get("line") or "Something new in Quest Board")
-    url = str(extra.get("url") or "")
-    # An embed link must be absolute; an instance without APP_URL sends a path.
-    link = url if url.startswith(("https://", "http://")) else None
-    embed = discord.Embed(title=line[:256], url=link, color=_COLOR_PROPOSED)
-    _add_time_field(embed, extra.get("when"), "When")
-    if link:
-        embed.add_field(
-            name="Quest Board", value=f"[Open in Quest Board]({link})", inline=False
-        )
-    campaign_name = str(extra.get("campaign_name") or "").strip()
-    footer = f"{campaign_name} · {_DM_FOOTER}" if campaign_name else _DM_FOOTER
-    embed.set_footer(text=footer[:2048])
-    return embed
+    extra = dict(extra)
+    number = getattr(timeslots, "number", None)
+    if extra.get("number") is None and isinstance(number, int):
+        extra["number"] = number
+    title = getattr(timeslots, "title", None)
+    if not extra.get("title") and isinstance(title, str) and title:
+        extra["title"] = title
+    campaign_name = getattr(timeslots, "campaign_name", None)
+    if isinstance(campaign_name, str) and campaign_name:
+        extra["campaign_name"] = campaign_name
+    return extra
 
 
 async def setup(bot: commands.Bot) -> None:

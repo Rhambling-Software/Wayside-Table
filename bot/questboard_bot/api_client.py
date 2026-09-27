@@ -203,6 +203,9 @@ class SessionTimeslotsResponse(BaseModel):
     description: str | None = None
     reminder_offsets_minutes: list[int] | None
     slots: list[TimeSlotItem]
+    # "Session 14" (D86), for the recording posts' titles (lane 10). Additive:
+    # an older backend omits it and the posts fall back to the title.
+    number: int | None = None
 
 
 class NextSessionResponse(BaseModel):
@@ -428,15 +431,45 @@ class QuestBoardClient:
         self,
         session_id: uuid.UUID,
         discord_user_id: str,
-        attended: bool,
+        attended: bool | None = None,
+        rsvp: Literal["yes", "maybe", "no"] | None = None,
     ) -> dict:
-        """Mark a Discord user as attended/not attended for a session."""
+        """Mark a Discord user's attendance and/or RSVP for a session.
+
+        ``attended`` alone is the ✅/❌ shape this always sent. ``rsvp`` adds
+        ❔ (EX-023, D50) without touching ``attended`` — see
+        ``BotAttendanceRequest`` on the backend. At least one is given; the
+        voting cog never calls this with neither.
+        """
+        body: dict = {}
+        if attended is not None:
+            body["attended"] = attended
+        if rsvp is not None:
+            body["rsvp"] = rsvp
         resp = await self._http.put(
             f"/api/bot/sessions/{session_id}/attendance/{discord_user_id}",
-            json={"attended": attended},
+            json=body,
         )
         _raise_for_status(resp)
         return resp.json()
+
+    async def post_reveal_message(
+        self,
+        reveal_id: str,
+        channel_id: str,
+        message_id: int,
+    ) -> None:
+        """Store the Discord message a shelf reveal was posted as (O10).
+
+        So Quest Board knows what to delete when the GM takes the card back
+        down (``revoke_reveal``). The same pattern as
+        :meth:`post_summary_message_id`.
+        """
+        resp = await self._http.post(
+            f"/api/bot/reveals/{reveal_id}/message",
+            json={"channel_id": channel_id, "message_id": str(message_id)},
+        )
+        _raise_for_status(resp)
 
     async def post_delivery_status(
         self,
@@ -784,7 +817,7 @@ class QuestBoardClient:
         return [RecordableSession.model_validate(item) for item in resp.json()]
 
     async def post_recording_started(
-        self, session_id: uuid.UUID, guild_id: str
+        self, session_id: uuid.UUID, guild_id: str, *, dry_run: bool = False
     ) -> RecordingStarted | None:
         """Tell Quest Board a recording of this session is about to start (#731).
 
@@ -793,13 +826,23 @@ class QuestBoardClient:
         live (D116). A session that is not this guild's is a 404 "Session not
         found", raised like any error.
 
+        *dry_run* (#843) runs the same checks without flipping the session.
+        The caller checks before joining voice, then calls again with
+        *dry_run* False once it has actually joined voice and started capture
+        — the flip used to happen on the first call, before the join, so a
+        join that then failed left the session live with nothing recorded
+        (D116). A dry run's ``RecordingStarted`` reports the session's
+        current, unchanged status and start time.
+
         Returns None for a backend older than this endpoint, whose 404 is
         FastAPI's bare "Not Found" for a route it does not have: the caller
         records as it did before. Additive, so no contract bump.
         """
+        params = {"dry_run": "true"} if dry_run else None
         resp = await self._http.post(
             f"/api/bot/sessions/{session_id}/recording-started",
             json={"guild_id": guild_id},
+            params=params,
         )
         if resp.status_code == 404 and _detail_of(resp) == "Not Found":
             return None

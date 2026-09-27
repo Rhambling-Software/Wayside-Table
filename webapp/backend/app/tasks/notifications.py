@@ -44,11 +44,13 @@ permanent.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 
 from app.config import settings
 from app.models.notification import NotificationChannel, NotificationKind
+from app.models.session import SchedulingMode
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -72,8 +74,6 @@ _MISSING_ROW_RETRY_SECONDS = 5
 )
 def deliver_notification(self, notification_id: str) -> None:
     """Deliver one notification on every external channel that wants it."""
-    import asyncio
-
     try:
         found = asyncio.run(_deliver(notification_id))
     except Exception as exc:  # pragma: no cover — transport/DB failure
@@ -98,9 +98,11 @@ async def _deliver(notification_id: str) -> bool:
     from app.models.user import User
     from app.notifications.email import email_backend
     from app.services import (
+        email_tokens,
         notification_service,
         notification_settings_service,
         reader_time,
+        settings_service,
     )
     from app.services.bot_pubsub import publish_bot_event_async
 
@@ -195,6 +197,11 @@ async def _deliver(notification_id: str) -> bool:
                 continue  # somebody already sent this one
 
             if channel == NotificationChannel.email.value:
+                stop_url = (
+                    f"{settings.app_url.rstrip('/')}/email/stop?t="
+                    f"{email_tokens.make_stop_token(reader.id, email_tokens.stop_what(notification_settings_service.category_of(notification.kind)))}"
+                )
+                answer = _answer_buttons(notification, session, reader)
                 sends.append(
                     {
                         "channel": channel,
@@ -205,6 +212,8 @@ async def _deliver(notification_id: str) -> bool:
                         "when": (
                             reader_time.format_in_zone(when, zone) if when else None
                         ),
+                        "stop_url": stop_url,
+                        "answer": answer,
                     }
                 )
             elif channel == NotificationChannel.discord_dm.value and link:
@@ -223,18 +232,37 @@ async def _deliver(notification_id: str) -> bool:
                     }
                 )
 
+        # Read here, in this task's own session, and handed to the backend
+        # (#865). Left to itself the backend reads it on an event loop of its
+        # own, which cannot start inside this one: the read raised, was logged
+        # as "Failed to load SMTP config", and every email here was dropped.
+        smtp = (
+            await settings_service.get_smtp_config(db)
+            if any(s["channel"] == NotificationChannel.email.value for s in sends)
+            else None
+        )
+
         await db.commit()
 
     # Outside the session: smtplib is synchronous and blocking, and holding a
-    # database connection across it would pin one per in-flight email.
+    # database connection across it would pin one per in-flight email. On a
+    # thread, so it does not block this loop either.
     for send in sends:
         if send["channel"] == NotificationChannel.email.value:
-            email_backend.send_notification(
+            if smtp is None:
+                # Switched off between the availability check and now. The
+                # claim stands: at most once, like any failed send.
+                continue
+            await asyncio.to_thread(
+                email_backend.send_notification,
                 to_address=send["to_address"],
                 subject=send["subject"],
                 line=send["line"],
                 url=send["url"],
                 when=send["when"],
+                stop_url=send["stop_url"],
+                answer=send["answer"],
+                smtp=smtp,
             )
         elif send["channel"] == NotificationChannel.discord_dm.value:
             try:
@@ -247,6 +275,41 @@ async def _deliver(notification_id: str) -> bool:
                     exc,
                 )
     return True
+
+
+#: Kinds an "I'm in / Maybe / I can't" answer-from-email row is offered for
+#: (D155, O8): a confirmed session's own news. Not ``rsvp_requested`` — that
+#: kind is a time *vote*, several answers, and O8 says its email opens the
+#: session instead — and not ``session_cancelled``, which has nothing to
+#: answer.
+_ANSWERABLE_KINDS = frozenset(
+    {NotificationKind.session_confirmed.value, NotificationKind.session_reminder.value}
+)
+
+
+def _answer_buttons(notification, session, reader) -> list | None:
+    """The three answer-from-email buttons for one send, or ``None``.
+
+    ``None`` for anything that is not one of ``_ANSWERABLE_KINDS``, for a
+    session with no id to answer against, and for a vote-mode session (O8:
+    "a slot vote is several answers" — its email's link opens the session
+    page instead, with no answer buttons beside it — the plain ``url`` every
+    notification email already carries).
+    """
+    from app.notifications.templates import EmailButton
+    from app.services import email_tokens
+
+    if notification.kind not in _ANSWERABLE_KINDS:
+        return None
+    if session is None or session.scheduling_mode == SchedulingMode.vote:
+        return None
+    token = email_tokens.make_answer_token(reader.id, session.id)
+    base = f"{settings.app_url.rstrip('/')}/email/answer?t={token}&a="
+    return [
+        EmailButton("I'm in", f"{base}yes"),
+        EmailButton("Maybe", f"{base}maybe"),
+        EmailButton("I can't", f"{base}no"),
+    ]
 
 
 def _dm_event(

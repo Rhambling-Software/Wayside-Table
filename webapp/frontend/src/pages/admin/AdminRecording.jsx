@@ -1,26 +1,451 @@
 /**
- * ADMIN-5/6 · Recording & retention — legacy content, new address (4b rebuilds
- * it). `RetentionSection` (the policy) and `RecordingsSection` (what is on
- * disk) were two tabs; `?tab=retention` and `?tab=recordings` both land here
- * (old tabs → new addresses, §2.1), since D8 already folded them into one
- * page's worth of concern.
+ * ADMIN-5/6 · Recording & retention (AD-077 to AD-088, IS-311).
+ *
+ * Two tabs on the legacy page — a policy on Data retention, and on Recordings
+ * the number of days binned audio lasts — become one section (D8): they are
+ * one setting seen from two sides. D24 splits each kind of record into a
+ * **default** a campaign starts from and a **cap** no campaign may pass
+ * (`IS-311`), and IS-311's own confirm — naming which campaigns a tighter cap
+ * would newly catch — runs against `GET /admin/settings/retention/preview`
+ * before every save, not just a save that visibly tightens something: the
+ * endpoint's own diff already returns nothing when a proposed cap changes no
+ * campaign's outcome, so asking every time costs nothing and never misses a
+ * case where a *default* change moves a campaign's effective policy across
+ * the existing cap.
+ *
+ * **D179 (A1).** Each choice now means what it says: the default choice bins
+ * on approval, "Keeping it for" keeps audio a fixed number of days from
+ * transcription whether or not anyone approves, and "Keeping it" keeps it
+ * until somebody removes it — the server side of this (#834) already
+ * shipped in lane 9's server PRs; this page only has to say it correctly.
+ *
+ * **D148 (A11.5).** The drawing's "The campaign's GM is told three days
+ * before" comes off the bin's own field: nothing warns a GM before binned
+ * audio goes for good, so the sentence would have promised something that
+ * does not happen.
+ *
+ * **Departure (on-disk detail lines).** The drawing's "Kept 90 days, as the
+ * campaign asks: until 23 November" and "Transcribing again, as Dana asked: 3
+ * of 6 voices" both need fields `GET /admin/recordings` does not return (an
+ * effective per-recording expiry, and per-voice transcription progress).
+ * Building either is a backend addition outside this page's own files, so
+ * this page shows only what the server already knows for `processing`/
+ * `ready` rows, and reports the gap rather than widening the PR to add them.
  */
 
-import { RecordingsSection, RetentionSection } from "../Admin.jsx";
-import { AdminDoc, LegacyCard } from "./AdminDoc.jsx";
+import { useId, useState } from "react";
+import {
+  Banner,
+  Busy,
+  Button,
+  Chip,
+  ChipButton,
+  Choices,
+  Field,
+  Form,
+  FormActions,
+  Icon,
+  Modal,
+  Section,
+  useAsync,
+} from "../../ui/index.js";
+import { usePoll } from "../../shell/usePoll.js";
+import {
+  adminRestoreAudio,
+  adminRetryAudio,
+  fetchAdminRecordings,
+  fetchAudioRetention,
+  fetchRetentionPolicy,
+  previewRetentionCap,
+  setAudioRetention,
+  updateRetentionPolicy,
+} from "../../api/sessions.js";
+import { AdminDoc } from "./AdminDoc.jsx";
+
+const AUDIO_DEFAULT_OPTIONS = [
+  {
+    value: "trash_after_approval",
+    title: "Binning it once approved",
+    description: "Stays until the GM approves the session's summary, however long that takes.",
+  },
+  {
+    value: "retain_days",
+    title: "Keeping it for",
+    description: "A fixed number of days from when it is transcribed, whether or not anyone approves it.",
+  },
+  { value: "retain_indefinitely", title: "Keeping it", description: "Until somebody removes it." },
+];
+
+const TRANSCRIPT_DEFAULT_OPTIONS = [
+  { value: "retain_indefinitely", title: "Keeping them", description: "Until somebody removes them." },
+  {
+    value: "retain_months",
+    title: "Keeping them for",
+    description: "A fixed number of months, then the nightly clean-up removes them.",
+  },
+];
+
+const RECORDING_STATUS = {
+  processing: { label: "Processing", kind: "warn" },
+  ready: { label: "Ready", kind: "default" },
+  failed: { label: "Failed", kind: "live" },
+  trashed: { label: "In the bin", kind: "default" },
+};
+
+function fmtDay(iso) {
+  if (!iso) return null;
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+}
+
+/** A number field paired with a "No limit" pill — D24's cap shape, for both
+ *  the audio (days) and transcript (months) caps. */
+function CapRow({ label, unit, mode, days, onMode, onDays, limitedMode, unlimitedMode }) {
+  const auto = useId();
+  const limited = mode === limitedMode;
+  return (
+    <div className="form__row">
+      <span className="form__lab" id={auto}>{label}</span>
+      <div className="row-wrap">
+        <input
+          className="field"
+          type="number"
+          min="1"
+          style={{ maxWidth: "6rem" }}
+          aria-labelledby={`${auto} ${auto}-u`}
+          disabled={!limited}
+          value={limited ? days : ""}
+          onChange={(e) => onDays(e.target.value)}
+        />
+        <span className="faint" id={`${auto}-u`}>{unit}</span>
+        <ChipButton
+          pressed={!limited}
+          aria-describedby={auto}
+          onClick={() => onMode(limited ? unlimitedMode : limitedMode)}
+        >
+          No limit
+        </ChipButton>
+      </div>
+    </div>
+  );
+}
+
+function RetentionForm({ policy, trashDays }) {
+  const [form, setForm] = useState(() => ({
+    audio_mode: policy.audio_mode,
+    audio_days: policy.audio_days,
+    max_audio_mode: policy.max_audio_mode,
+    max_audio_days: policy.max_audio_days ?? 180,
+    transcript_mode: policy.transcript_mode,
+    transcript_months: policy.transcript_months,
+    max_transcript_mode: policy.max_transcript_mode,
+    max_transcript_months: policy.max_transcript_months ?? 12,
+    trash_days: trashDays,
+  }));
+  const [affected, setAffected] = useState(null);
+  const preview = useAsync(previewRetentionCap);
+  const save = useAsync(async () => {
+    await Promise.all([
+      updateRetentionPolicy({
+        audio_mode: form.audio_mode,
+        audio_days: Math.max(1, parseInt(form.audio_days, 10) || 1),
+        transcript_mode: form.transcript_mode,
+        transcript_months: Math.max(1, parseInt(form.transcript_months, 10) || 1),
+        max_audio_mode: form.max_audio_mode,
+        max_audio_days:
+          form.max_audio_mode === "retain_days" ? Math.max(1, parseInt(form.max_audio_days, 10) || 1) : null,
+        max_transcript_mode: form.max_transcript_mode,
+        max_transcript_months:
+          form.max_transcript_mode === "retain_months"
+            ? Math.max(1, parseInt(form.max_transcript_months, 10) || 1)
+            : null,
+      }),
+      setAudioRetention(Math.max(1, parseInt(form.trash_days, 10) || 7)),
+    ]);
+  });
+
+  const capParams = () => ({
+    maxAudioMode: form.max_audio_mode,
+    maxAudioDays: form.max_audio_mode === "retain_days" ? Math.max(1, parseInt(form.max_audio_days, 10) || 1) : undefined,
+    maxTranscriptMode: form.max_transcript_mode,
+    maxTranscriptMonths:
+      form.max_transcript_mode === "retain_months"
+        ? Math.max(1, parseInt(form.max_transcript_months, 10) || 1)
+        : undefined,
+  });
+
+  const submit = async () => {
+    const list = await preview.run(capParams());
+    if (list && list.length > 0) {
+      setAffected(list);
+      return;
+    }
+    save.run();
+  };
+
+  const confirmCap = () => {
+    setAffected(null);
+    save.run();
+  };
+
+  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+
+  return (
+    <Form onSubmit={submit}>
+      <Section first title={<><Icon name="record" /> Recordings</>}>
+        <Choices
+          legend="A new campaign starts by"
+          name="audio_mode"
+          options={AUDIO_DEFAULT_OPTIONS}
+          value={form.audio_mode}
+          onChange={set("audio_mode")}
+        />
+        {form.audio_mode === "retain_days" && (
+          <Field
+            label="Days"
+            type="number"
+            min="1"
+            style={{ maxWidth: "6rem" }}
+            value={form.audio_days}
+            onChange={(e) => set("audio_days")(e.target.value)}
+          />
+        )}
+        <CapRow
+          label="No campaign may keep it longer than"
+          unit="days"
+          mode={form.max_audio_mode}
+          days={form.max_audio_days}
+          onMode={set("max_audio_mode")}
+          onDays={set("max_audio_days")}
+          limitedMode="retain_days"
+          unlimitedMode="retain_indefinitely"
+        />
+        <p className="form__hint">
+          A GM sees both numbers in their campaign's settings, so they know the room they have.
+        </p>
+        <Field
+          label="The bin keeps audio for"
+          type="number"
+          min="1"
+          style={{ maxWidth: "6rem" }}
+          hint="Anything in the bin can be put back, below."
+          value={form.trash_days}
+          onChange={(e) => set("trash_days")(e.target.value)}
+        />
+      </Section>
+
+      <Section title={<><Icon name="recap" /> Transcripts</>}>
+        <Choices
+          legend="A new campaign starts by"
+          name="transcript_mode"
+          options={TRANSCRIPT_DEFAULT_OPTIONS}
+          value={form.transcript_mode}
+          onChange={set("transcript_mode")}
+        />
+        {form.transcript_mode === "retain_months" && (
+          <Field
+            label="Months"
+            type="number"
+            min="1"
+            style={{ maxWidth: "6rem" }}
+            value={form.transcript_months}
+            onChange={(e) => set("transcript_months")(e.target.value)}
+          />
+        )}
+        <CapRow
+          label="No campaign may keep them longer than"
+          unit="months"
+          mode={form.max_transcript_mode}
+          days={form.max_transcript_months}
+          onMode={set("max_transcript_mode")}
+          onDays={set("max_transcript_months")}
+          limitedMode="retain_months"
+          unlimitedMode="retain_indefinitely"
+        />
+        <p className="form__hint">
+          <Icon name="warning" /> There is no bin behind a transcript. A cap shorter than what a campaign keeps
+          now asks before anything goes.
+        </p>
+      </Section>
+
+      {save.status === "done" && (
+        <Banner kind="quiet" title="Saved">
+          The nightly clean-up uses these from tonight.
+        </Banner>
+      )}
+      {(save.failed || preview.failed) && (
+        <Banner kind="warn" title="Not saved">
+          The server did not answer, so nothing changed. Try again.
+        </Banner>
+      )}
+      <FormActions>
+        <Button type="submit" variant="primary" busy={preview.busy || save.busy}>
+          {preview.busy ? "Checking…" : save.busy ? "Saving…" : "Save"}
+        </Button>
+      </FormActions>
+
+      <Modal
+        open={Boolean(affected)}
+        onClose={() => setAffected(null)}
+        title="Cap retention now?"
+        tier="confirm"
+        confirmLabel="Cap it"
+        confirmVariant="danger"
+        onConfirm={confirmCap}
+        busy={save.busy}
+      >
+        <p style={{ margin: 0 }}>
+          <b className="modal__danger">
+            {affected?.length === 1 ? "One campaign keeps more than this today." : `${affected?.length} campaigns keep more than this today.`}
+          </b>{" "}
+          Under the new cap, the sessions below go the next time the nightly clean-up runs.
+        </p>
+        <ul className="ownlist">
+          {affected?.map((c) => (
+            <li key={c.campaign_id}>
+              <span>
+                <b>{c.name}</b>
+                <span className="faint"> · {c.owner_name ?? "no owner"}</span>
+              </span>
+              <span className="faint">
+                {c.audio_sessions > 0 && `${c.audio_sessions} audio`}
+                {c.audio_sessions > 0 && c.transcript_sessions > 0 && " · "}
+                {c.transcript_sessions > 0 && `${c.transcript_sessions} transcript${c.transcript_sessions === 1 ? "" : "s"}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Modal>
+    </Form>
+  );
+}
+
+function RecordingRow({ r, busyId, onRetry, onRestore }) {
+  const st = RECORDING_STATUS[r.audio_processing_status] ?? { label: r.audio_processing_status, kind: "default" };
+  const busy = busyId === r.session_id;
+  return (
+    <tr>
+      <td>
+        <b>{r.campaign_name}</b> · {r.session_title || "Untitled session"}
+        {r.audio_processing_status === "failed" && r.audio_processing_error && (
+          <span className="atbl__sub2 bad">
+            <Icon name="warning" /> The transcriber answered with an error: “{r.audio_processing_error}”. The
+            audio is safe.
+          </span>
+        )}
+        {r.audio_processing_status === "ready" && (
+          <span className="atbl__sub2">Waiting to be approved.</span>
+        )}
+        {r.audio_processing_status === "trashed" && (
+          <span className="atbl__sub2">
+            {r.audio_trashed_by_display_name ? `Binned by ${r.audio_trashed_by_display_name}` : "Binned"}
+            {fmtDay(r.audio_trashed_at) && `, ${fmtDay(r.audio_trashed_at)}`}
+            {fmtDay(r.permanent_deletion_at) && ` · goes for good ${fmtDay(r.permanent_deletion_at)}`}
+          </span>
+        )}
+      </td>
+      <td>
+        <Chip kind={st.kind}>{st.label}</Chip>
+      </td>
+      <td className="rowacts">
+        {r.audio_processing_status === "failed" && (
+          <Button size="sm" variant="ghost" busy={busy} onClick={() => onRetry(r.session_id)}>
+            {busy ? "Starting…" : "Try again"}
+          </Button>
+        )}
+        {r.audio_processing_status === "trashed" && (
+          <Button size="sm" variant="ghost" busy={busy} onClick={() => onRestore(r.session_id)}>
+            {busy ? "Putting back…" : "Put it back"}
+          </Button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function RecordingsTable() {
+  const load = useAsync(fetchAdminRecordings, { immediate: true });
+  const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState(null);
+  const rows = load.status === "done" ? load.result : [];
+  const anyProcessing = rows.some((r) => r.audio_processing_status === "processing");
+  usePoll(load.retry, 5000, { on: anyProcessing });
+
+  const act = async (fn, sessionId) => {
+    setBusyId(sessionId);
+    setError(null);
+    try {
+      await fn(sessionId);
+      await load.retry();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Section title={<><Icon name="record" /> On disk now</>}>
+      {error && <Banner kind="warn" title="It did not go">{error}</Banner>}
+      {load.failed ? (
+        <Banner kind="warn" title="The recordings would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+          Try again in a moment.
+        </Banner>
+      ) : load.status !== "done" ? (
+        <Busy>Loading the recordings…</Busy>
+      ) : rows.length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>No recordings on disk.</p>
+      ) : (
+        <div className="tscroll">
+          <table className="atbl">
+            <thead>
+              <tr>
+                <th>Recording</th>
+                <th>Where it stands</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <RecordingRow
+                  key={r.session_id}
+                  r={r}
+                  busyId={busyId}
+                  onRetry={(id) => act(adminRetryAudio, id)}
+                  onRestore={(id) => act(adminRestoreAudio, id)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
 
 export default function AdminRecording() {
+  const load = useAsync(
+    async () => {
+      const [policy, trash] = await Promise.all([fetchRetentionPolicy(), fetchAudioRetention()]);
+      return { policy, trashDays: trash.days };
+    },
+    { immediate: true },
+  );
+
   return (
     <AdminDoc
       section="Recording & retention"
-      lead="How long audio and transcripts are kept, and every recording on disk."
+      lead="How long the audio and the transcripts are kept, and every recording on disk now."
     >
-      <LegacyCard>
-        <RetentionSection />
-      </LegacyCard>
-      <LegacyCard style={{ marginTop: "var(--sp-5)" }}>
-        <RecordingsSection />
-      </LegacyCard>
+      {load.failed ? (
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+          Nothing has changed. Try again in a moment.
+        </Banner>
+      ) : load.status !== "done" ? (
+        <Busy>Loading the retention settings…</Busy>
+      ) : (
+        <RetentionForm policy={load.result.policy} trashDays={load.result.trashDays} />
+      )}
+      <RecordingsTable />
     </AdminDoc>
   );
 }

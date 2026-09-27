@@ -44,18 +44,21 @@ no new endpoint of its own — ``GET /reference/{id}`` already reads it.
 **``ck_notifications_kind`` gains ``handout_shown``** (D61: the bell told when
 a handout has been shown), and **``ck_notifications_subject_type`` gains
 ``lore_entry``** (the handout's own page is the subject). Both lists are the
-**union** of every kind and subject type on this branch — ``KINDS_SQL_BEFORE``
-is exactly ``10a1b2c3d4e5``'s (lane 10 PR 2, the last kind widen in this
-chain) and ``SUBJECT_TYPES_SQL_BEFORE`` is exactly ``7f2d0c1a3b4e``'s (lane 7
-PR 2, the last subject-type widen), so an upgrade through this revision keeps
-every kind and subject type either chain already relies on.
+**union** of every kind and subject type before it on the chain —
+``KINDS_SQL_BEFORE`` is exactly ``10b2c3d4e5f6``'s (lane 10 PR 4b, the last
+kind widen before this one: ``10a1b2c3d4e5``'s union plus
+``reveal_taken_back``) and ``SUBJECT_TYPES_SQL_BEFORE`` is exactly
+``7f2d0c1a3b4e``'s (lane 7 PR 2, the last subject-type widen), so an upgrade
+through this revision keeps every kind and subject type the chain already
+relies on.
 
-**Lane 10's twin chain (#883).** ``shelf_reveals`` also gains
-``discord_message_id`` and ``discord_channel_id`` on lane 10's ``10b2c3d4e5f6``,
-written against a different parent and linearised with this one later. Every
-column this migration adds to ``shelf_reveals`` therefore uses
-``ADD COLUMN IF NOT EXISTS``, and the downgrade ``DROP COLUMN IF EXISTS``, so
-the two migrations commute whichever order they end up chained in.
+**Lane 10's ``shelf_reveals`` columns (#883).** ``discord_message_id`` and
+``discord_channel_id`` belong to lane 10's ``10b2c3d4e5f6``, which was written
+on another chain; lane 8 was re-chained onto it at merge, so it now runs
+before this migration. This migration neither adds nor drops those two
+columns — its downgrade leaves them to ``10b2c3d4e5f6``'s. Every column it
+does add to ``shelf_reveals`` uses ``ADD COLUMN IF NOT EXISTS``, and the
+downgrade ``DROP COLUMN IF EXISTS``.
 
 Revision ID: 8a7b8c9d0e1f
 Revises: 8f6a7b8c9d0e
@@ -76,8 +79,9 @@ HANDOUT_KINDS = ("handout_shown",)
 #: The subject types this migration adds.
 HANDOUT_SUBJECTS = ("lore_entry",)
 
-#: ``10a1b2c3d4e5``'s (lane 10 PR 2) list — the union in force on this branch
-#: before this migration. What ``downgrade`` narrows back to.
+#: ``10b2c3d4e5f6``'s (lane 10 PR 4b) list — the union in force on this chain
+#: before this migration (``10a1b2c3d4e5``'s, plus ``reveal_taken_back``).
+#: What ``downgrade`` narrows back to.
 KINDS_SQL_BEFORE = (
     "'session_scheduled', 'session_confirmed', 'session_cancelled', "
     "'vote_opened', 'rsvp_requested', 'transcript_ready', 'summary_ready', "
@@ -86,7 +90,7 @@ KINDS_SQL_BEFORE = (
     "'safety_waiting', 'server_ownership_offer', 'campaign_handed_on', "
     "'thread_started', 'thread_reply', 'rumour_decided', 'thread_widened', "
     "'session_reminder', 'session_at_risk', 'audio_deletion_pending', "
-    "'feedback_requested'"
+    "'feedback_requested', 'reveal_taken_back'"
 )
 KINDS_SQL = KINDS_SQL_BEFORE + ", " + ", ".join(f"'{k}'" for k in HANDOUT_KINDS)
 

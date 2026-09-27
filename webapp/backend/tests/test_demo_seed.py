@@ -92,10 +92,16 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     counts = report.counts
     played = len(world.PLAYED)
     assert played >= 20
-    assert counts["campaigns"] == 2
-    assert counts["sessions"] == played + len(world.CANCELLED_PAST) + len(
-        world.UPCOMING
-    ) + len(world.TUESDAY_SESSIONS)
+    assert counts["campaigns"] == 4  # + The Salt Crown, Brinewatch (#879, D145)
+    assert (
+        counts["sessions"]
+        == played
+        + len(world.CANCELLED_PAST)
+        + len(world.UPCOMING)
+        + len(world.TUESDAY_SESSIONS)
+        + len(world.SALT_CROWN_SESSIONS)
+        + 1
+    )  # + Brinewatch
     assert counts["users"] == len(world.ALL_PEOPLE)
     assert counts["loot_entries"] >= 25
     assert counts["gold_ledger_entries"] >= played
@@ -245,6 +251,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
             assert not line.unavailable and line.href, line
     await _the_table_is_seeded(db, counts)
     await _prep_is_seeded(db, counts)
+    await _admin_surfaces_are_seeded(db, counts)
 
     # Nothing points at anybody else.
     allowed = set(engine.demo_user_ids()) | {member.id}
@@ -529,6 +536,144 @@ async def _prep_is_seeded(db, counts: dict[str, int]) -> None:
     assert len(page["later"]) >= 2
     assert any(s["made_for"] for s in page["scenes"])
     assert page["ended_pins"]
+
+
+async def _admin_surfaces_are_seeded(db, counts: dict[str, int]) -> None:
+    """#879, D145: two thin campaigns purely so Admin's own pages have more
+    than one live example — an archived campaign, a binned one, a co-GM, a
+    stale owner, a failed recording, an old-enough transcript for the
+    retention cap to name, and the audit/notices rows that go with them."""
+    from app.models.content_notice import ContentNotice
+    from app.models.content_pack import ContentPack
+    from app.models.session import AudioProcessingStatus
+    from app.models.session_usage import SessionUsage
+
+    rook = await db.scalar(select(User).where(User.id == engine.did("user:rook")))
+    assert rook is not None and rook.oidc_issuer == "demo-seed"
+    seven_months_ago = NOW - timedelta(days=210)
+    assert abs((rook.last_login_at - seven_months_ago).total_seconds()) < 3600
+
+    campaigns = {
+        c.id: c
+        for c in (
+            await db.execute(
+                select(Campaign).where(Campaign.id.in_(engine.CAMPAIGN_IDS))
+            )
+        ).scalars()
+    }
+    salt_crown = campaigns[engine.SALT_CROWN_ID]
+    brinewatch = campaigns[engine.BRINEWATCH_ID]
+    assert salt_crown.owner_id == brinewatch.owner_id == rook.id
+    assert salt_crown.is_archived and salt_crown.archived_at is not None
+    assert salt_crown.transcript_retention_mode == "retain_indefinitely"
+    assert brinewatch.deleted_at is not None and brinewatch.is_one_shot
+
+    salt_crown_sessions = (
+        (
+            await db.execute(
+                select(Session)
+                .where(Session.campaign_id == engine.SALT_CROWN_ID)
+                .order_by(Session.number)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(salt_crown_sessions) == len(world.SALT_CROWN_SESSIONS) >= 5
+    latest = salt_crown_sessions[-1]
+    assert latest.audio_processing_status == AudioProcessingStatus.failed
+    assert "model not loaded" in latest.audio_processing_error
+    older_than_a_year = [
+        s
+        for s in salt_crown_sessions
+        if s.transcript is not None
+        and s.audio_processed_at is not None
+        and NOW - s.audio_processed_at > timedelta(days=365)
+    ]
+    assert len(older_than_a_year) >= 3  # "a handful" for the retention cap to name
+
+    # A co-GM, so "2 GMs" has something to draw (D145).
+    tuesday_gms = (
+        await db.execute(
+            select(func.count())
+            .select_from(CampaignMember)
+            .where(
+                CampaignMember.campaign_id == engine.TUESDAY_ID,
+                CampaignMember.role == MemberRole.gm,
+            )
+        )
+    ).scalar()
+    assert tuesday_gms == 2
+
+    # A never-signed-in account that joined this week, without a new person:
+    # every invented account already has last_login_at NULL.
+    saoirse = await db.scalar(select(User).where(User.id == engine.did("user:saoirse")))
+    assert saoirse.last_login_at is None
+    assert NOW - saoirse.created_at < timedelta(days=10)
+
+    # Content notices: four, all about the seed's own campaign packs.
+    notices = (await db.execute(select(ContentNotice))).scalars().all()
+    assert counts["content_notices"] == len(notices) == 4
+    assert {n.status for n in notices} == {
+        "received",
+        "reviewing",
+        "actioned",
+        "rejected",
+    }
+    packs = {p.id: p for p in (await db.execute(select(ContentPack))).scalars()}
+    named = {pid for n in notices for pid in n.targets.get("pack_ids", [])}
+    assert named <= {str(pid) for pid in packs}
+    instance_packs = {pid for pid, p in packs.items() if p.scope == "instance"}
+    assert not (named & {str(pid) for pid in instance_packs})  # never an instance pack
+
+    # Audit: at least 8 more events, none about Amberwake or the Tuesday Tide.
+    admin_audit = (
+        await db.execute(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
+                AuditLog.campaign_id.in_((engine.SALT_CROWN_ID, engine.BRINEWATCH_ID))
+            )
+        )
+    ).scalar()
+    assert admin_audit >= 5  # a couple of the nine are scoped to Amberwake's own pack
+    events = {e for (e,) in (await db.execute(select(AuditLog.event))).all()}
+    assert {
+        "campaign.archived",
+        "campaign.trashed",
+        "content_pack.disable",
+        "content_notice.create",
+        "retention.enforced",
+    } <= events
+
+    # Usage: a failed run (after 2 tries) and a hosted-rate estimate, so both
+    # of Instance health's cost/time shapes draw.
+    admin_usage = (
+        (
+            await db.execute(
+                select(SessionUsage).where(
+                    SessionUsage.campaign_id.in_(
+                        (engine.SALT_CROWN_ID, engine.BRINEWATCH_ID)
+                    )
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert any(u.status == "failed" and u.retry_count == 1 for u in admin_usage)
+    assert any(
+        u.asr_cost_usd is not None and u.llm_cost_usd is not None for u in admin_usage
+    )
+
+    # Never seeded: no instance-wide pack, no admin/owner flip, no fake
+    # backup history, no real server configuration written.
+    assert not await db.scalar(
+        select(func.count())
+        .select_from(ContentPack)
+        .where(ContentPack.scope == "instance")
+    )
+    assert not rook.is_admin
 
 
 async def test_the_tripwires_raise_and_are_removed_afterwards():

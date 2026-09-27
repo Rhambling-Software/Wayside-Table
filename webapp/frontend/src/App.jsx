@@ -87,9 +87,17 @@ const Plan = lazy(() => import("./pages/Plan.jsx"));
 // rollout as Settings' own (CAMP-9…17 below) — each section keeps its own
 // address, and a section not yet rebuilt mounts `pages/Admin.jsx`'s legacy
 // component at its new one rather than at the old page's tab bar, which is
-// gone. Three sections have no page yet at all (Content notices, Instance
-// health, Plans & entitlements) and are not mounted, the same PUB-7 rule
-// Settings' wiki/Foundry follow.
+// now gone entirely (page 4d, which also deleted the legacy page itself: the
+// last few sections it still held — Content packs, AI models, AI usage &
+// speed and Discord — had all moved to an address of their own by then). AI
+// models, AI usage & speed and Discord (page 4c, #735) split what used to be
+// one 49-field `BotSettings` tab; Instance health (also 4c) never had a
+// screen before. Content notices and Plans & entitlements (page 4d) never had
+// one either — Plans & entitlements is mounted regardless of whether this
+// instance is hosted, the same choice `Plan` below makes for the same reason:
+// `adminSections.js`'s `hostedOnly` keeps it out of the index and the
+// Contents, and the page itself says plainly there is nothing to show rather
+// than a stray 404 catching an old link from before self-hosting.
 const AdminIndex = lazy(() => import("./pages/admin/AdminIndex.jsx"));
 const AdminAbout = lazy(() => import("./pages/admin/AdminAbout.jsx"));
 const AdminUsers = lazy(() => import("./pages/admin/AdminUsers.jsx"));
@@ -97,11 +105,15 @@ const AdminCampaigns = lazy(() => import("./pages/admin/AdminCampaigns.jsx"));
 const AdminRecording = lazy(() => import("./pages/admin/AdminRecording.jsx"));
 const AdminBackup = lazy(() => import("./pages/admin/AdminBackup.jsx"));
 const AdminPacks = lazy(() => import("./pages/admin/AdminPacks.jsx"));
+const AdminNotices = lazy(() => import("./pages/admin/AdminNotices.jsx"));
 const AdminAi = lazy(() => import("./pages/admin/AdminAi.jsx"));
+const AdminUsage = lazy(() => import("./pages/admin/AdminUsage.jsx"));
 const AdminDiscord = lazy(() => import("./pages/admin/AdminDiscord.jsx"));
 const AdminEmail = lazy(() => import("./pages/admin/AdminEmail.jsx"));
+const AdminHealth = lazy(() => import("./pages/admin/AdminHealth.jsx"));
 const AdminAudit = lazy(() => import("./pages/admin/AdminAudit.jsx"));
 const AdminImport = lazy(() => import("./pages/admin/AdminImport.jsx"));
+const AdminPlans = lazy(() => import("./pages/admin/AdminPlans.jsx"));
 const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // Settings: the index, and a page per section (CAMP-9…17, lane 3). Each
 // section keeps its own address, which is what makes it linkable, makes Back
@@ -429,11 +441,15 @@ export const routes = createRoutesFromElements(
       <Route path="/admin/recording" element={<AdminRecording />} />
       <Route path="/admin/backup" element={<AdminBackup />} />
       <Route path="/admin/packs" element={<AdminPacks />} />
+      <Route path="/admin/notices" element={<AdminNotices />} />
       <Route path="/admin/ai" element={<AdminAi />} />
+      <Route path="/admin/usage" element={<AdminUsage />} />
       <Route path="/admin/discord" element={<AdminDiscord />} />
       <Route path="/admin/email" element={<AdminEmail />} />
+      <Route path="/admin/health" element={<AdminHealth />} />
       <Route path="/admin/audit" element={<AdminAudit />} />
       <Route path="/admin/import" element={<AdminImport />} />
+      <Route path="/admin/plans" element={<AdminPlans />} />
     </Route>
 
     {DesignReference && <Route path="/design" element={<DesignReference />} />}

@@ -139,6 +139,8 @@ def mock_api():
     api.post_delivery_status = AsyncMock(return_value=None)
     # Whether Discord let the bot DM someone (#736).
     api.post_dm_status = AsyncMock(return_value=None)
+    # Reports where a shelf_reveal embed landed, for "take it back" (O10).
+    api.post_reveal_message = AsyncMock(return_value=None)
     # A handout's file (lane 8 PR 5, #734, §3.8): default "gone" (404), same
     # as an older backend that has never heard of this endpoint.
     api.get_file = AsyncMock(return_value=None)
@@ -167,6 +169,8 @@ def bot(settings, mock_api):
     b.get_guild = MagicMock(return_value=None)
     b.fetch_user = AsyncMock()
     b.dispatch = MagicMock()
+    # The status line (D158) is switched by the recording cog.
+    b.change_presence = AsyncMock()
     return b
 
 

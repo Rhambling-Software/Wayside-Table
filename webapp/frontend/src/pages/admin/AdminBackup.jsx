@@ -1,14 +1,250 @@
-/** ADMIN-7 · Backup — legacy content, new address (4b rebuilds it, with C). */
+/**
+ * ADMIN-7 · Backup (AD-089 to AD-098, IS-081, IS-396).
+ *
+ * A copy of everything, made on a schedule: the database, and — on, on both
+ * counts by default (D143) — the recordings and the uploaded media. **Back up
+ * now does not ask first** (D12/AD-096): running one loses nothing, so it
+ * queues immediately and the running row shows in the list below, polled
+ * every 3 s until it settles.
+ *
+ * **D143.** Uploaded images (maps, portraits, handouts) are in the nightly
+ * backup, on by default, since #795/IS-396 built the media archive
+ * (`include_media`) — the drawing's own "Uploaded images are not in the
+ * backup" line is gone rather than ported, because it would now be false.
+ *
+ * The remote is write-only for its credentials (#795): the field only ever
+ * shows a redacted placeholder once one is set, and sending that placeholder
+ * straight back keeps it unchanged.
+ */
 
-import { BackupSection } from "../Admin.jsx";
-import { AdminDoc, LegacyCard } from "./AdminDoc.jsx";
+import { useState } from "react";
+import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
+import { usePoll } from "../../shell/usePoll.js";
+import { fetchBackupConfig, fetchBackupLogs, saveBackupConfig, triggerBackup } from "../../api/sessions.js";
+import { AdminDoc } from "./AdminDoc.jsx";
+
+const STATUS = {
+  pending: { label: "Running", kind: "warn" },
+  success: { label: "Done", kind: "default" },
+  failed: { label: "Failed", kind: "live" },
+};
+
+function fmtBytes(bytes) {
+  if (bytes == null) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function fmtWhen(iso) {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function LastRuns({ logs, load }) {
+  return (
+    <Section title={<><Icon name="recap" /> The last runs</>}>
+      {load.failed ? (
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+          Try again in a moment.
+        </Banner>
+      ) : load.status !== "done" ? (
+        <Busy>Loading…</Busy>
+      ) : logs.length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>No backups have run yet.</p>
+      ) : (
+        <div className="tscroll">
+          <table className="atbl">
+            <thead>
+              <tr>
+                <th>Started</th>
+                <th>How it went</th>
+                <th>Size</th>
+                <th>Where</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((log) => {
+                const st = STATUS[log.status] ?? { label: log.status, kind: "default" };
+                return (
+                  <tr key={log.id}>
+                    <td>{fmtWhen(log.started_at)}</td>
+                    <td>
+                      <Chip kind={st.kind}>{st.label}</Chip>
+                      {log.error_message && <span className="atbl__sub2 bad">{log.error_message}</span>}
+                    </td>
+                    <td>{fmtBytes(log.size_bytes)}</td>
+                    <td>
+                      {log.destination}
+                      {log.remote_destination && (
+                        <span className="atbl__sub2">{log.destination ? "· " : ""}{log.remote_destination}</span>
+                      )}
+                      {!log.destination && !log.remote_destination && "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function BackupForm({ config: initial }) {
+  // Both re-seeded from a save's own response, the same way AboutForm reads
+  // its save straight back — `credentials_set`/`rclone_available` and the
+  // remote's redacted display are the server's to say, not this form's to
+  // remember from before the edit that just changed them.
+  const [config, setConfig] = useState(initial);
+  const [form, setForm] = useState(() => ({
+    enabled: initial.enabled,
+    destination_path: initial.destination_path,
+    retention_count: String(initial.retention_count),
+    remote: initial.remote ?? "",
+    include_audio: initial.include_audio,
+    include_media: initial.include_media,
+  }));
+  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+  const save = useAsync(async () => {
+    const updated = await saveBackupConfig({
+      enabled: form.enabled,
+      destination_path: form.destination_path,
+      retention_count: Math.max(1, parseInt(form.retention_count, 10) || 1),
+      remote: form.remote,
+      include_audio: form.include_audio,
+      include_media: form.include_media,
+    });
+    setConfig(updated);
+    setForm((f) => ({ ...f, remote: updated.remote ?? "" }));
+  });
+  const logs = useAsync(fetchBackupLogs, { immediate: true });
+  const run = useAsync(triggerBackup);
+
+  const running = logs.status === "done" && logs.result[0]?.status === "pending";
+  usePoll(logs.retry, 3000, { on: running });
+
+  const handleRunNow = async () => {
+    await run.run();
+    logs.retry();
+  };
+
+  return (
+    <>
+      <Form onSubmit={() => save.run()}>
+        <Section
+          first
+          title={<><Icon name="clock" /> When and where</>}
+        >
+          <Toggle
+            label="Back up every night"
+            hint="At 3:00 AM, server time."
+            checked={form.enabled}
+            onChange={set("enabled")}
+          />
+          <Field
+            label="On this machine, in"
+            value={form.destination_path}
+            onChange={(e) => set("destination_path")(e.target.value)}
+            hint="A folder inside the worker's container."
+          />
+          <Field
+            label="Keep the last"
+            type="number"
+            min="1"
+            style={{ maxWidth: "6rem" }}
+            value={form.retention_count}
+            onChange={(e) => set("retention_count")(e.target.value)}
+          />
+          <Field
+            label="And somewhere else"
+            value={form.remote}
+            onChange={(e) => set("remote")(e.target.value)}
+            placeholder="b2:qb-offsite"
+            hint={
+              <>
+                An rclone destination. Without one, a disk failure takes the backups with the server.
+                {config.credentials_set && " Credentials are set on this remote; leave it as shown to keep them."}
+                {form.remote && config.rclone_available === false && (
+                  <>
+                    {" "}
+                    <Icon name="warning" /> rclone is not installed in this image, so nothing will reach it. Only
+                    the copy on this machine is being made.
+                  </>
+                )}
+              </>
+            }
+          />
+          <Toggle
+            label="Include the recordings"
+            hint="Off by default: audio is large. For a session whose transcription failed, the audio is the only record there is."
+            checked={!!form.include_audio}
+            onChange={set("include_audio")}
+          />
+          <Toggle
+            label="Include uploaded media"
+            hint="Maps, portraits and handouts. On by default (D143): they are usually small next to audio, and often the only copy."
+            checked={!!form.include_media}
+            onChange={set("include_media")}
+          />
+          {save.status === "done" && (
+            <Banner kind="quiet" title="Saved">The next backup runs tonight at 3:00 AM.</Banner>
+          )}
+          {save.failed && (
+            <Banner kind="warn" title="Not saved">The server did not answer, so nothing changed. Try again.</Banner>
+          )}
+          {run.failed && (
+            <Banner kind="warn" title="It did not start">The server did not answer. Try again.</Banner>
+          )}
+          <FormActions>
+            <Button type="submit" variant="primary" busy={save.busy}>
+              {save.busy ? "Saving…" : "Save"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              style={{ marginLeft: "auto" }}
+              busy={run.busy}
+              disabled={running}
+              onClick={handleRunNow}
+            >
+              {running ? "Backing up…" : "Back up now"}
+            </Button>
+          </FormActions>
+          {running && (
+            <Banner kind="quiet" icon="clock" title="A backup is running">
+              It shows below, and says when it is done.
+            </Banner>
+          )}
+        </Section>
+      </Form>
+      <LastRuns logs={logs.status === "done" ? logs.result : []} load={logs} />
+    </>
+  );
+}
 
 export default function AdminBackup() {
+  const load = useAsync(fetchBackupConfig, { immediate: true });
+
   return (
-    <AdminDoc section="Backup" lead="When the instance backs itself up, where to, and how the last runs went.">
-      <LegacyCard>
-        <BackupSection />
-      </LegacyCard>
+    <AdminDoc
+      section="Backup"
+      lead="A copy of everything, made on a schedule. A backup that only lives on this machine dies with it."
+    >
+      {load.failed ? (
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+          Nothing has changed. Try again in a moment.
+        </Banner>
+      ) : load.status !== "done" ? (
+        <Busy>Loading backup settings…</Busy>
+      ) : (
+        <BackupForm config={load.result} />
+      )}
     </AdminDoc>
   );
 }

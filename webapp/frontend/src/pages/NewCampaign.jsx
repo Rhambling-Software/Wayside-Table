@@ -37,6 +37,7 @@ import { createCampaign, fetchCampaigns, importCampaign } from "../api/campaigns
 import { fetchGameSystems } from "../api/gameSystems.js";
 import { HOME, NEW_CAMPAIGN } from "../vocabulary.js";
 import { browserZone, formatSessionTime, zonedNaiveToUtcIso } from "../utils/datetime.js";
+import { ImportedBanner, ImportFields } from "../components/ImportCampaignForm.jsx";
 import "./NewCampaign.css";
 
 /** The four ways in, each with the one line that says what it means. */
@@ -376,35 +377,17 @@ export default function NewCampaign() {
           </>
         )}
 
-        {start === "import" && !imported && (
-          <>
-            <p className="muted qb-new__lead">
-              An import is a new campaign that you own. Its members arrive as names waiting to be
-              claimed: each is asked to link up when they next sign in.
-            </p>
-            <Field
-              label="The export file"
-              type="file"
-              accept=".zip"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-          </>
-        )}
+        {start === "import" && !imported && <ImportFields onFile={setFile} />}
 
         {imported && (
-          <Banner
-            kind="quiet"
-            title={`Imported “${imported.name}”`}
+          <ImportedBanner
+            imported={imported}
             actions={
               <Button size="sm" {...routed(`/campaigns/${imported.id}`)}>
                 Open it
               </Button>
             }
-          >
-            {imported.unlinked_member_count === 1
-              ? "1 member is waiting to be claimed. They are asked to link up when they next sign in."
-              : `${imported.unlinked_member_count ?? 0} members are waiting to be claimed. Each is asked to link up when they next sign in.`}
-          </Banner>
+          />
         )}
 
         {(create.failed || runImport.failed) && (

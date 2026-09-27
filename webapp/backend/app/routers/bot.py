@@ -25,6 +25,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.plot_thread import QuestStatus
 from app.models.session import Session, SessionStatus
+from app.models.session_attendance import RsvpStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.services import (
@@ -80,7 +81,15 @@ class BotVoteRequest(BaseModel):
 
 
 class BotAttendanceRequest(BaseModel):
-    attended: bool
+    """✅/❌ (as always) or ❔ (EX-023, D50): at least one of the two is sent.
+
+    ``attended`` alone is what an older bot always sent, and stays exactly
+    what it was. ``rsvp`` adds the soft "maybe" answer without touching
+    ``attended`` at all — see ``attendance_service.set_rsvp_from_reaction``.
+    """
+
+    attended: bool | None = None
+    rsvp: Literal["yes", "maybe", "no"] | None = None
 
 
 async def _get_verified_discord_link(
@@ -413,7 +422,20 @@ async def bot_submit_vote(
         voter_name=voter.effective_display_name if voter else None,
     )
 
-    return {"detail": "Vote recorded", "vote_id": str(vote.id)}
+    # The voter's full current slate (EX-024), keyed by slot id — not only the
+    # one that just changed, since an earlier "yes" on another slot still
+    # stands. The bot maps slot id to letter itself, from the poll's own
+    # ``slot_order``, so the ack can say "A and C work for you" rather than
+    # just "recorded".
+    your_answers = await vote_service.get_user_votes_for_session(
+        db, session_id, link.user_id
+    )
+
+    return {
+        "detail": "Vote recorded",
+        "vote_id": str(vote.id),
+        "your_answers": your_answers,
+    }
 
 
 @router.put("/bot/sessions/{session_id}/attendance/{discord_user_id}")
@@ -426,13 +448,15 @@ async def bot_set_attendance(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Record a ✅/❌ reaction on a session_confirmed embed.
+    """Record a ✅/❌/❔ reaction on a session_confirmed embed.
 
     Called by the voting cog when a player reacts. Despite the endpoint's name
     this is the Discord *RSVP* path, so as of #370 it writes both facts on the
-    row: ``attended`` exactly as before (nothing downstream changes), and
-    ``rsvp_status`` so the reaction shows up in the web RSVP roster alongside
-    answers given in the browser.
+    row for ✅/❌: ``attended`` exactly as before (nothing downstream changes),
+    and ``rsvp_status`` so the reaction shows up in the web RSVP roster
+    alongside answers given in the browser. ❔ (EX-023, D50) writes only
+    ``rsvp_status = maybe`` and leaves ``attended`` untouched — a soft answer
+    says nothing about whether the player will actually turn up.
 
     Purely additive to the request/response shape, so no bot contract bump.
     """
@@ -442,9 +466,18 @@ async def bot_set_attendance(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No verified Questboard user linked to that Discord ID",
         )
+    if data.attended is None and data.rsvp is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="attended or rsvp is required",
+        )
 
     await attendance_service.set_rsvp_from_reaction(
-        db, session_id, link.user_id, data.attended
+        db,
+        session_id,
+        link.user_id,
+        attended=data.attended,
+        rsvp=RsvpStatus(data.rsvp) if data.rsvp else None,
     )
     return {"detail": "Attendance recorded"}
 
@@ -472,6 +505,9 @@ class SessionTimeslotsResponse(BaseModel):
     description: str | None
     reminder_offsets_minutes: list[int] | None
     slots: list[TimeSlotDetail]
+    # "Session 14" (D86) for the recording posts' titles (lane 10, EXT-2).
+    # Additive: no contract bump.
+    number: int | None = None
 
 
 @router.get(
@@ -545,6 +581,7 @@ async def bot_session_timeslots(
         if campaign
         else None,
         slots=slot_details,
+        number=session.number,
     )
 
 
@@ -1282,6 +1319,7 @@ async def bot_recording_started(
     request: Request,
     session_id: uuid.UUID,
     data: RecordingStartedRequest,
+    dry_run: bool = False,
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RecordingStartedResponse:
@@ -1295,8 +1333,20 @@ async def bot_recording_started(
     ``in_progress``, stamped ``started_at`` (D116). A session not bound to
     *guild_id* is the same 404 as one that does not exist.
 
-    Additive (no contract bump). A bot that meets an older backend gets
-    FastAPI's bare 404 "Not Found" and records as it did before.
+    ``?dry_run=true`` (#843) runs the same checks and returns the same 409 on
+    refusal, but never flips the session. The bot calls it before joining
+    voice, then calls this same route again — without ``dry_run`` — only once
+    it has actually joined voice and started capture. Before this, the single
+    combined call flipped the session the moment D10/D123 passed, so a voice
+    join that then failed (nobody left to join, Discord refusing the connect)
+    left the session ``in_progress`` with nothing being recorded (D116,
+    #843). The response for a dry run reports the session's *current* status
+    and start time, unchanged.
+
+    Additive (no contract bump): an older bot that never sends ``dry_run``
+    gets today's check-then-flip behaviour, unchanged. A bot that meets an
+    older backend gets FastAPI's bare 404 "Not Found" and records as it did
+    before.
     """
     session = await _get_guild_owned_session(db, session_id, data.guild_id)
     campaign = await db.get(Campaign, session.campaign_id)
@@ -1306,6 +1356,12 @@ async def bot_recording_started(
     if refusal is not None:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT, content=refusal.body()
+        )
+    if dry_run:
+        return RecordingStartedResponse(
+            session_id=session_id,
+            status=session.status,
+            started_at=session.started_at,
         )
     state = await session_service.start_by_recording(db, session_id)
     if state is None:  # pragma: no cover — deleted between the two reads
@@ -1559,6 +1615,43 @@ async def bot_set_summary_message_id(
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found.")
     session.summary_discord_message_id = data.message_id
+    await db.commit()
+    return {"detail": "ok"}
+
+
+# ── Reveal message (O10, lane 10 PR 4b) ────────────────────────────────────────
+
+
+class RevealMessageRequest(BaseModel):
+    channel_id: str
+    message_id: str
+
+
+@router.post(
+    "/bot/reveals/{reveal_id}/message",
+    status_code=status.HTTP_200_OK,
+)
+@limiter.limit("60/minute")
+async def bot_set_reveal_message(
+    request: Request,
+    reveal_id: uuid.UUID,
+    data: RevealMessageRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Store the Discord message a ``shelf_reveal`` embed was posted as.
+
+    Called by the bot immediately after it posts the embed, so
+    ``revoke_reveal`` knows which message to delete when the GM takes the card
+    back down (O10) — the same pattern as ``bot_set_summary_message_id``.
+    """
+    from app.models.shelf_reveal import ShelfReveal
+
+    reveal = await db.get(ShelfReveal, reveal_id)
+    if reveal is None:
+        raise HTTPException(status_code=404, detail="Reveal not found.")
+    reveal.discord_channel_id = data.channel_id
+    reveal.discord_message_id = data.message_id
     await db.commit()
     return {"detail": "ok"}
 
