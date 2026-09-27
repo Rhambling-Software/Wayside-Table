@@ -1,1 +1,4 @@
-[repo] Test isolation: `test_recap_email` now deletes the SMTP config row rather than nulling it, preventing UniqueViolation errors when it runs before `test_admin`; `test_backup_offsite` cleans up committed BackupLog rows after each test.
+- **[repo] Two backend tests stop leaking rows into later test files** (#869).
+  `test_recap_email` deletes the SMTP config row rather than nulling it, so it no
+  longer breaks `test_admin`'s test-email tests when it runs first, and
+  `test_backup_offsite` cleans up the BackupLog rows its task tests commit.
