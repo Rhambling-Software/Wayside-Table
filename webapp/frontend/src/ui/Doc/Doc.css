@@ -77,6 +77,24 @@
 .kv dd {
   margin: 0;
 }
+/* #879 item 3: label and value stack at phone width instead of sharing a row.
+   Without this, a long label (e.g. "A 3½-hour session, five voices") squeezes
+   the value column to a sliver and wraps a figure one character per line —
+   the reason `AdminAi.jsx` and `AdminUsage.jsx` each grew a local `<p>`
+   workaround instead of using `.kv` at all. Stacked, a long label and a long
+   value both read at their own width, so the workarounds come out with this. */
+@container app (max-width: 640px) {
+  .kv {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .kv dt {
+    margin-top: var(--sp-2);
+  }
+  .kv dt:first-child {
+    margin-top: 0;
+  }
+}
 .stat-row {
   display: flex;
   gap: var(--sp-5);

@@ -125,32 +125,30 @@ function Preflight() {
               Measure again
             </Button>
           </div>
-          {/* Not `<dl className="kv">`: its two-column grid squeezes the
-              value column to a sliver at 390px once a label runs this long
-              ("A 3½-hour session, five voices"), wrapping the figure one
-              character per line. A stacked line reads the same at every
-              width. */}
-          <div style={{ marginTop: "var(--sp-3)" }}>
-            <p style={{ margin: 0 }}>
-              <b>Writing:</b>{" "}
+          {/* `.kv` stacks label and value at phone width (#879 item 3), so a
+              long value stays readable beside a long label like "A 3½-hour
+              session, five voices" instead of being squeezed to a sliver. */}
+          <dl className="kv" style={{ marginTop: "var(--sp-3)" }}>
+            <dt>Writing</dt>
+            <dd>
               {ran.tokens_per_second == null ? (
                 <span className="faint">probe failed</span>
               ) : (
                 `${ran.tokens_per_second} tokens a second`
               )}
               {ran.llm?.model ? ` · ${ran.llm.model}` : ""}
-            </p>
-            <p style={{ margin: "var(--sp-1) 0 0" }}>
-              <b>Transcribing:</b>{" "}
+            </dd>
+            <dt>Transcribing</dt>
+            <dd>
               {rtf == null ? <span className="faint">no transcription endpoint set</span> : `${rtf}× faster than real time`}
               {/* D148.2: whatever the server names as the basis for this figure
                   ("measured from the last recordings"), never "a 30-second
                   clip" — the preflight has never benchmarked a fixed clip. */}
               {rtf != null && ran.asr?.basis && <span className="faint"> · {ran.asr.basis}</span>}
               {health?.reachable === false && <span className="bad"> · unreachable{health.error ? ` — ${health.error}` : ""}</span>}
-            </p>
-            <p style={{ margin: "var(--sp-1) 0 0" }}>
-              <b>A 3½-hour session, five voices:</b>{" "}
+            </dd>
+            <dt>A 3½-hour session, five voices</dt>
+            <dd>
               {expected?.total_seconds != null ? (
                 <>
                   <b>about {fmtDuration(expected.total_seconds)}</b> after it ends
@@ -161,8 +159,8 @@ function Preflight() {
               ) : (
                 <span className="faint">partial — one half is not yet measured</span>
               )}
-            </p>
-          </div>
+            </dd>
+          </dl>
           {probe?.retried_with_reasoning_budget && (
             <p className="form__hint">
               The first attempt spent its whole output budget thinking before it wrote anything, so the probe was

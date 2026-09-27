@@ -94,6 +94,19 @@ describe("AdminAi", () => {
     expect(await screen.findByText(/The Amberwake Accord/)).toBeVisible();
   });
 
+  // Moved from `pages/Admin.test.jsx`'s "says so plainly when a side is not
+  // configured, instead of showing nothing" (deleted with the legacy page,
+  // lane 9 page 4d).
+  it("says plainly when a side is not configured, instead of showing nothing", async () => {
+    usersApi.fetchAiCapabilities.mockResolvedValue({
+      asr: { configured: false, detail: "No transcription endpoint is set.", gaps: [] },
+      llm: CAPABILITIES.llm,
+      gaps: [],
+    });
+    renderPage();
+    expect(await screen.findByText(/No transcription endpoint is set/)).toBeVisible();
+  });
+
   it("tests the transcriber on what is typed, dropping the transcript (A11.1)", async () => {
     usersApi.testWhisper.mockResolvedValue({ ok: true, transcript: "…", elapsed_ms: 1400, provider: "local_whisper", gaps: [] });
     const user = userEvent.setup();

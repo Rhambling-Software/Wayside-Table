@@ -12,21 +12,32 @@
  * redirects here rather than the reverse.
  *
  * **`built` is the rollout rule, not a feature flag** (same convention as
- * `settingsSections.js`'s `wiki`/`foundry`). Two sections have never had a
- * screen at all — not even the old page's tab bar — so there is nothing to
- * mount as an interim: **Content notices** waits for page 4d, and **Plans &
- * entitlements** (hosted only) waits for 4d's A7. A section a reader may not
- * open yet is absent from the index and the Contents, never a dead link
- * (D36).
+ * `settingsSections.js`'s `wiki`/`foundry`). **Content notices** and **Plans &
+ * entitlements** never had a screen at all — not even the old page's tab bar
+ * — and page 4d gives each its first one. A section a reader may not open yet
+ * is absent from the index and the Contents, never a dead link (D36).
+ *
+ * **Plans & entitlements is also `hostedOnly`** (A7, D144): no real instance
+ * is hosted today (`GET /api/me/plan` answers `{hosted: false}` everywhere
+ * that exists, the same fact `AppFrame.jsx`'s `useHostedPlan` and
+ * `pages/Plan.jsx` are built around), so `built: true` alone is not enough to
+ * list it — `adminGroup` (`useContents.js`) and `AdminIndex.jsx`'s `GROUPS`
+ * both also require `hosted` before a `hostedOnly` section counts, which is
+ * how it stays out of the index and the Contents on every server that exists
+ * without becoming a second flag to keep in step with `built`.
  *
  * Every other section already had a legacy component (`pages/Admin.jsx`'s
  * exported section functions) — page 4a mounted each one at its own new
  * address, inside the new frame, with the old tab bar gone, until 4b/4c/4d
- * rebuilt each in turn. **AI models, AI usage & speed and Discord** are page
+ * rebuilt each in turn. **AI models, AI usage & speed and Discord** were page
  * 4c's own work (#735): the old `BotSettings` tab's forty-nine fields split
  * three ways by address, `AdminHardwareProfile`/`AdminAiUsage` (never mounted
- * anywhere but inside that tab) get the address of their own the survey found
- * they never had, and **Instance health** gets a screen for the first time.
+ * anywhere but inside that tab) got the address of their own the survey found
+ * they never had, and **Instance health** got a screen for the first time.
+ * **Content packs, Content notices and Plans & entitlements** are page 4d's:
+ * Content packs takes lane 3's kit pieces (`contentPacksShared.jsx`) rather
+ * than the legacy `components/ContentPacks.jsx`, which stays for the legacy
+ * `/campaigns/:id/manage` alone.
  */
 
 export const ADMIN_SECTIONS = [
@@ -84,9 +95,7 @@ export const ADMIN_SECTIONS = [
     icon: "safety",
     summary: "Rightsholder notices, and what was done about each.",
     oldTabs: [],
-    // No legacy component ever drew this (survey §1, ADMIN-13: "There is no
-    // UI"). Page 4d builds it.
-    built: false,
+    built: true,
   },
   {
     id: "ai",
@@ -150,11 +159,11 @@ export const ADMIN_SECTIONS = [
     id: "plans",
     label: "Plans & entitlements",
     icon: "owner",
-    summary: "The slot, the credits, and what each AI feature costs.",
+    summary: "The slot, and the credits.",
     oldTabs: [],
-    // Hosted only (D144/A7), and its build is page 4d's. Absent from the
-    // index and the Contents on every instance until then.
-    built: false,
+    // Hosted only (D144/A7). `built: true` alone does not list it — see this
+    // file's own header for `hostedOnly`'s extra gate.
+    built: true,
     hostedOnly: true,
   },
 ];
