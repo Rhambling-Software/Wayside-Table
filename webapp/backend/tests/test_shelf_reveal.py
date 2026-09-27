@@ -558,12 +558,16 @@ async def test_revoking_tells_the_other_gms_but_not_the_one_who_did_it(
     assert resp.status_code == 200
 
     rows = (
-        await db.execute(
-            select(Notification).where(
-                Notification.kind == NotificationKind.reveal_taken_back.value
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.kind == NotificationKind.reveal_taken_back.value
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert {r.user_id for r in rows} == {other_gm.id}
 
 
@@ -587,12 +591,14 @@ async def test_revoking_is_idempotent_about_its_side_effects(
     campaign.guild_id = "123"
     await db.flush()
 
-    await gm_client.post(
-        f"/api/sessions/{confirmed_session.id}/revealed/{reveal_id}/revoke"
-    )
     with patch(_PUBLISH, new=AsyncMock()) as publish:
+        await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/revealed/{reveal_id}/revoke"
+        )
+        publish.assert_awaited_once()
+
         second = await gm_client.post(
             f"/api/sessions/{confirmed_session.id}/revealed/{reveal_id}/revoke"
         )
-    assert second.status_code == 200
-    publish.assert_not_awaited()
+        assert second.status_code == 200
+        publish.assert_awaited_once()  # still once — the second revoke fired nothing

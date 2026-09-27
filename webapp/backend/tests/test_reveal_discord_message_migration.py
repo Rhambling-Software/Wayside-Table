@@ -91,9 +91,7 @@ async def _in_scratch(engine, steps, check) -> None:
     from alembic.operations import Operations
 
     module = _module()
-    before = _load(
-        VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5"
-    )
+    before = _load(VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5")
     schema = f"migl10p4b_{uuid.uuid4().hex[:8]}"
     async with engine.connect() as conn:
         transaction = await conn.begin()
@@ -162,8 +160,8 @@ async def test_upgrade_adds_the_columns_and_admits_the_kind(engine):
         )
         # A kind from before this migration still stands.
         kinds = (
-            await conn.execute(text("SELECT kind FROM notifications"))
-        ).scalars().all()
+            (await conn.execute(text("SELECT kind FROM notifications"))).scalars().all()
+        )
         assert set(kinds) == {"session_confirmed", "reveal_taken_back"}
 
     await _in_scratch(engine, [lambda m: m.upgrade()], check)
@@ -187,13 +185,13 @@ async def test_an_unknown_kind_is_still_refused(engine):
 async def test_downgrade_then_upgrade_again(engine):
     async def check(conn):
         kinds = (
-            await conn.execute(text("SELECT kind FROM notifications"))
-        ).scalars().all()
+            (await conn.execute(text("SELECT kind FROM notifications"))).scalars().all()
+        )
         # The downgrade deleted the row its narrower CHECK could not hold.
         assert set(kinds) == {"session_confirmed"}
         assert "discord_message_id" in await _columns(conn, "shelf_reveals")
 
-    async def _use_it(m):
+    def _use_it(m):
         from alembic import op
 
         op.execute(
@@ -228,6 +226,4 @@ async def test_downgrade_leaves_the_old_shape(engine):
             )
         await savepoint.rollback()
 
-    await _in_scratch(
-        engine, [lambda m: m.upgrade(), lambda m: m.downgrade()], check
-    )
+    await _in_scratch(engine, [lambda m: m.upgrade(), lambda m: m.downgrade()], check)

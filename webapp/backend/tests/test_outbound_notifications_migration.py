@@ -81,14 +81,9 @@ def test_the_check_is_the_union_and_the_models_list():
     module = _module()
     in_force = _values(module.KINDS_SQL)
     later = {"reveal_taken_back"}
-    assert (
-        tuple(
-            k
-            for k in in_force
-            if k not in module.CARRIED_KINDS or k in NOTIFICATION_KINDS
-        )
-        == tuple(k for k in NOTIFICATION_KINDS if k not in later)
-    )
+    assert tuple(
+        k for k in in_force if k not in module.CARRIED_KINDS or k in NOTIFICATION_KINDS
+    ) == tuple(k for k in NOTIFICATION_KINDS if k not in later)
     # Every lane 10 kind is new, and every earlier kind is kept.
     assert set(module.LANE_10_KINDS) <= set(in_force)
     assert set(_values(_load(BEFORE, "7e5afe7a1b2c").KINDS_SQL)) <= set(in_force)

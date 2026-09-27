@@ -1571,7 +1571,9 @@ async def list_reveals(db: AsyncSession, session_id: uuid.UUID) -> list[ShelfRev
     return list(rows.scalars().all())
 
 
-async def _take_back_discord(db: AsyncSession, session: Session, reveal: ShelfReveal) -> None:
+async def _take_back_discord(
+    db: AsyncSession, session: Session, reveal: ShelfReveal
+) -> None:
     """O10: the bot deletes its own post too, when there was one.
 
     Additive event (``reveal_taken_back``) on the durable bot-event stream —
