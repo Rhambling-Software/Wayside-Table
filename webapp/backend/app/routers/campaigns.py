@@ -5394,6 +5394,21 @@ async def restore_lore_entry(
     )
 
 
+async def _picture_page(
+    db: AsyncSession, campaign_id: uuid.UUID, entry_id: uuid.UUID, user: User
+):
+    """The page whose picture *user* may upload or remove (D234, W16):
+    anyone who may edit it directly under the campaign's Who may edit
+    (``wiki_edit``). A save that would only be a suggestion can't carry a
+    picture, so under "suggest" a player gets none — D233's rule."""
+    reader = await _page_reader(db, campaign_id, user.id)
+    entry = await _readable_entry(db, campaign_id, entry_id, reader)
+    right = None if entry.proposed_by_bot and not reader.is_gm else reader.right(entry)
+    if right != wiki_edit.EDIT:
+        raise _refuse_edit(reader)
+    return entry
+
+
 @router.post(
     "/{campaign_id}/lore/{entry_id}/image",
     status_code=status.HTTP_200_OK,
@@ -5402,10 +5417,11 @@ async def upload_lore_image(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     file: UploadFile = File(...),
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Upload an image file for a lore entry (GM only).
+    """Upload an image file for a lore entry: anyone who may edit the page
+    directly (D234).
 
     Validates MIME type via file header, re-encodes through Pillow to strip
     EXIF and neutralise polyglot files, then saves to the media volume.
@@ -5413,11 +5429,7 @@ async def upload_lore_image(
     """
     from app.services.image_service import ImageError, save_uploaded_image
 
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
-        )
+    entry = await _picture_page(db, campaign_id, entry_id, current_user)
 
     data = await file.read()
     try:
@@ -5447,7 +5459,8 @@ async def import_lore_image_from_url(
     _: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Fetch a remote image by URL and store it for a lore entry (GM only).
+    """Fetch a remote image by URL and store it for a lore entry (GM only,
+    in every edit mode: it makes the server fetch something — D234).
 
     Only https:// URLs are accepted. The resolved IP is checked against an
     SSRF blocklist (RFC 1918, loopback, link-local) both before and after
@@ -5482,17 +5495,14 @@ async def import_lore_image_from_url(
 async def delete_lore_image(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    """Remove the stored image for a lore entry (GM only)."""
+    """Remove the stored image for a lore entry: anyone who may edit the page
+    directly (D234)."""
     from app.services.image_service import delete_image
 
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
-        )
+    entry = await _picture_page(db, campaign_id, entry_id, current_user)
 
     delete_image(campaign_id, entry_id)
     entry.image_url = None
