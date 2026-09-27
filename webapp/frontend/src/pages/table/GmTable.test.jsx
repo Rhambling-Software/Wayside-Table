@@ -56,6 +56,8 @@ vi.mock("../../api/scenes.js", () => ({
 }));
 vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
 vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
+// Table rules & safety's quiet count (lane 7) is TableMode.test's; here nothing waits.
+vi.mock("../../api/safety.js", () => ({ fetchSafetyWaiting: vi.fn(() => Promise.resolve({ waiting: 0 })) }));
 
 const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress", my_role: "gm" };
 

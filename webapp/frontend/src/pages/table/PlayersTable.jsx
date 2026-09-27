@@ -23,6 +23,12 @@
  *
  * The bar says whether the session is being recorded, from the campaign's
  * member-readable live read — a player cannot open the GM's stream.
+ *
+ * **Flag something quietly (IS-205 in Table mode, D115, T4(a); lane 7).** A
+ * block button at the foot of the column, as drawn, opening the one flag
+ * dialog about this session: anonymous, into Table rules & safety's queue.
+ * The GM's own face has the quiet count there instead; the Players' view keeps
+ * the button, because it is what the players see.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -30,6 +36,7 @@ import { Busy, Button, Icon } from "../../ui/index.js";
 import { fetchSessionReveals } from "../../api/shelf.js";
 import { closingOf, useColdOpen } from "../../components/session/PreviouslyOn.jsx";
 import { useSeconds } from "../../shell/usePoll.js";
+import { FlagConcern } from "../safety/FlagConcern.jsx";
 import { TableBar } from "./TableBar.jsx";
 import { TableFrame } from "./TableFrame.jsx";
 
@@ -252,6 +259,12 @@ export function PlayersTable({ session, name, live, routed, title }) {
           </div>
           {list}
         </section>
+        <FlagConcern
+          campaignId={session.campaign_id}
+          session={{ id: sessionId, label: name }}
+          label="Flag something quietly"
+          block
+        />
       </div>
     </TableFrame>
   );

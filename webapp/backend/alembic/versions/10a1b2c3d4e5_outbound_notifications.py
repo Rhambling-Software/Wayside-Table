@@ -9,10 +9,10 @@
   and lane 7's four discussion kinds (``7f2d0c1a3b4e``) — because each
   migration that widens this CHECK rewrites the whole of it. It was written
   on top of main's ``c4e6a8b0d2f1`` while those two lanes were still in the
-  merge train, and is re-chained on top of them at merge; carrying their kinds
-  now is what stops an upgrade through this revision from dropping them from
-  the CHECK. On a database that never had those lanes the extra values are
-  merely allowed and never written.
+  merge train, and was re-chained at merge onto lane 8 PR 1's
+  ``8a1b2c3d4e5f``, which sits on ``7f2d0c1a3b4e`` and does not touch the
+  CHECK; carrying their kinds is what stops an upgrade through this revision
+  from dropping them from the CHECK.
 * **``notifications.in_bell``**, ``NOT NULL DEFAULT true``: a row that exists
   only to be delivered (the earlier reminders, D153; the star-and-wish ask,
   D161) stays out of the bell and its badge. Every existing row is a bell row,
@@ -32,7 +32,7 @@ kinds, and drops the four columns. Lost on the way down: the lane 10 bell
 rows, the DM failure records and the voice channel setting.
 
 Revision ID: 10a1b2c3d4e5
-Revises: c4e6a8b0d2f1
+Revises: 8a1b2c3d4e5f
 Create Date: 2026-09-26
 
 """
@@ -41,7 +41,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "10a1b2c3d4e5"
-down_revision = "c4e6a8b0d2f1"
+down_revision = "8a1b2c3d4e5f"
 branch_labels = None
 depends_on = None
 

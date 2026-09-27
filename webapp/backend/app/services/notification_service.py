@@ -45,6 +45,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.lore_entry import LoreEntry
 from app.models.notification import Notification, NotificationKind
+from app.models.server_ownership_offer import ServerOwnershipOffer
 from app.models.session import Session
 from app.models.timeslot import TimeSlot
 from app.models.user import User
@@ -78,6 +79,18 @@ SESSION_NEWS_KINDS: frozenset[str] = frozenset(
         NotificationKind.rsvp_requested.value,
         NotificationKind.session_cancelled.value,
         NotificationKind.session_at_risk.value,
+    }
+)
+
+#: Lane 7's discussion kinds. Their audience is the thread's (and the post's),
+#: not the campaign's, so they are sent and rendered by
+#: ``app.services.discussion_telling`` through the audience service.
+DISCUSSION_KINDS: frozenset[NotificationKind] = frozenset(
+    {
+        NotificationKind.thread_started,
+        NotificationKind.thread_reply,
+        NotificationKind.rumour_decided,
+        NotificationKind.thread_widened,
     }
 )
 
@@ -412,6 +425,7 @@ class _Context:
     # The reader's own "are you in?" answer per session, for the reminder's
     # line (#736): only somebody with no answer is asked again.
     rsvps: dict[uuid.UUID, str | None]
+    server_offers: dict[uuid.UUID, ServerOwnershipOffer]
 
 
 async def _build_context(
@@ -424,6 +438,11 @@ async def _build_context(
     session_ids = {n.subject_id for n in notifications if n.subject_type == "session"}
     offer_ids = {
         n.subject_id for n in notifications if n.subject_type == "ownership_offer"
+    }
+    server_offer_ids = {
+        n.subject_id
+        for n in notifications
+        if n.subject_type == "server_ownership_offer"
     }
     person_ids = {n.subject_id for n in notifications if n.subject_type == "membership"}
 
@@ -496,6 +515,17 @@ async def _build_context(
         person_ids |= {o.from_user_id for o in offers.values()}
         person_ids |= {o.to_user_id for o in offers.values()}
 
+    server_offers: dict[uuid.UUID, ServerOwnershipOffer] = {}
+    if server_offer_ids:
+        found_server_offers = await db.execute(
+            select(ServerOwnershipOffer).where(
+                ServerOwnershipOffer.id.in_(server_offer_ids)
+            )
+        )
+        server_offers = {o.id: o for o in found_server_offers.scalars().all()}
+        person_ids |= {o.from_user_id for o in server_offers.values()}
+        person_ids |= {o.to_user_id for o in server_offers.values()}
+
     people: dict[uuid.UUID, str] = {}
     if person_ids:
         found_people = await db.execute(select(User).where(User.id.in_(person_ids)))
@@ -513,6 +543,7 @@ async def _build_context(
         people=people,
         offers=offers,
         rsvps=rsvps,
+        server_offers=server_offers,
     )
 
 
@@ -545,6 +576,9 @@ def _still_visible(notification: Notification, ctx: _Context) -> bool:
             return False
     elif notification.subject_type == "ownership_offer":
         if notification.subject_id not in ctx.offers:
+            return False
+    elif notification.subject_type == "server_ownership_offer":
+        if notification.subject_id not in ctx.server_offers:
             return False
     elif notification.subject_type == "membership":
         if notification.subject_id not in ctx.people:
@@ -641,6 +675,21 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         return f"{who} has offered you this campaign", campaign_href
 
     if kind is NotificationKind.ownership_answered:
+        if notification.subject_type == "server_ownership_offer":
+            server_offer = ctx.server_offers.get(notification.subject_id)
+            who = (
+                ctx.people.get(server_offer.to_user_id, "Someone")
+                if server_offer
+                else "Someone"
+            )
+            outcome = server_offer.outcome if server_offer else None
+            if outcome == "accepted":
+                return f"{who} accepted ownership of this server", "/admin"
+            if outcome == "declined":
+                return f"{who} turned down this server", "/admin"
+            if outcome == "expired":
+                return f"The offer to {who} expired", "/admin"
+            return f"The offer to {who} was withdrawn", "/admin"
         offer = ctx.offers.get(notification.subject_id)
         who = ctx.people.get(offer.to_user_id, "Someone") if offer else "Someone"
         outcome = offer.outcome if offer else None
@@ -651,6 +700,20 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         if outcome == "expired":
             return f"The offer to {who} expired", campaign_href
         return f"The offer to {who} was withdrawn", campaign_href
+
+    if kind is NotificationKind.server_ownership_offer:
+        server_offer = ctx.server_offers.get(notification.subject_id)
+        who = (
+            ctx.people.get(server_offer.from_user_id, "Someone")
+            if server_offer
+            else "Someone"
+        )
+        return f"{who} has offered you this server", "/admin"
+
+    if kind is NotificationKind.campaign_handed_on:
+        campaign = ctx.campaigns.get(notification.campaign_id)
+        name = campaign.name if campaign else "This campaign"
+        return f"{name} has a new owner", campaign_href
 
     if kind is NotificationKind.calendar_invite:
         return f"A calendar invite for {title}", session_href
@@ -701,6 +764,11 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         # Home's own ask (IS-213), where it is answered. Never in the bell.
         return f"{title}: one star, one wish?", "/dashboard"
 
+    if kind in DISCUSSION_KINDS:
+        # Worked out by ``discussion_telling.bell_lines`` in ``render_many``;
+        # reaching here means a discussion row whose subject type is wrong.
+        return "No longer available", None
+
     # Unreachable while every kind is handled; a new kind lands here loudly
     # rather than silently rendering nothing.
     raise KeyError(f"No sentence is defined for notification kind {kind.value!r}")
@@ -726,6 +794,13 @@ async def render_many(
     if not notifications:
         return []
     ctx = await _build_context(db, notifications, reader, zone)
+    # Discussions (lane 7) are worked out by their own module, through the
+    # audience service: whether this reader can still see the thread and the
+    # post, and the sentence. Imported here, not at the top: it notifies
+    # through this module.
+    from app.services import discussion_telling
+
+    lines = await discussion_telling.bell_lines(db, notifications, reader)
     rendered: list[RenderedNotification] = []
     for notification in notifications:
         campaign = (
@@ -736,7 +811,10 @@ async def render_many(
         campaign_name = (
             campaign.name if campaign and campaign.deleted_at is None else None
         )
-        if not _still_visible(notification, ctx):
+        line = lines.get(notification.id)
+        if not _still_visible(notification, ctx) or (
+            line is not None and line.what is None
+        ):
             rendered.append(
                 RenderedNotification(
                     id=notification.id,
@@ -751,7 +829,10 @@ async def render_many(
                 )
             )
             continue
-        what, href = _sentence(notification, ctx)
+        if line is not None:
+            what, href = line.what, line.href
+        else:
+            what, href = _sentence(notification, ctx)
         when = _ago(notification.created_at, ctx.now)
         meta = f"{campaign_name} · {when}" if campaign_name else when
         about = (

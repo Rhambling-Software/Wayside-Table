@@ -83,6 +83,26 @@ class NotificationKind(str, enum.Enum):
     # GM-only, and never written with an actor: see ``app.routers.safety``.
     # Widened into the CHECK by ``7e5afe7a1b2c``.
     safety_waiting = "safety_waiting"
+    # The server's owner has offered it to another administrator (D68,
+    # IS-397). Its resolution (accepted/declined/cancelled/expired) reuses
+    # ``ownership_answered`` above, told apart by ``subject_type``. Widened
+    # into the CHECK by ``f1a3c5e7b9d2``.
+    server_ownership_offer = "server_ownership_offer"
+    # An admin reassigned a campaign without an offer (API-015); both the
+    # previous and new owner are told. Widened into the CHECK by
+    # ``f1a3c5e7b9d2``.
+    campaign_handed_on = "campaign_handed_on"
+    # Discussions (#654, lane 7), widened into the CHECK by ``7f2d0c1a3b4e``.
+    # Every one is rendered through the audience service, so a row about a
+    # thread or post the reader can no longer see reads "No longer available".
+    # A new thread, to everyone who can see it (T5(a)).
+    thread_started = "thread_started"
+    # A reply, to the thread's followers who can see that post.
+    thread_reply = "thread_reply"
+    # A rumour confirmed or denied, to its followers.
+    rumour_decided = "rumour_decided"
+    # A GM let more people see a thread, to the one who started it.
+    thread_widened = "thread_widened"
     # Lane 10's outbound notifications (#736), widened into the CHECK by
     # ``10a1b2c3d4e5``.
     # A reminder before a confirmed session (D153). Every reminder offset
@@ -113,7 +133,7 @@ class NotificationCategory(str, enum.Enum):
 
     sessions = "sessions"
     recaps = "recaps"
-    discussions = "discussions"  # #654 fills this in; no kind maps here yet
+    discussions = "discussions"  # new threads, replies, verdicts (#654, T5)
     wiki = "wiki"
     gm_tasks = "gm_tasks"
 
@@ -132,9 +152,8 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``b8c9d0e1f2a3``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``10a1b2c3d4e5``'s, the ones in force —
-#: less any kinds that migration carries for lanes not merged yet (see
-#: ``test_outbound_notifications_migration``).
+#: and ``NOTIFICATION_KINDS`` matches ``10a1b2c3d4e5``'s, the ones in force
+#: (``7f2d0c1a3b4e``'s union, plus lane 10's four).
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
@@ -148,6 +167,12 @@ SUBJECT_TYPES: tuple[str, ...] = (
     "wiki_proposal_batch",
     "ownership_offer",
     "membership",
+    # An offer to hand the server on (D68). Widened into the CHECK by
+    # ``f1a3c5e7b9d2``, alongside its two kinds.
+    "server_ownership_offer",
+    # Lane 7's discussions (``7f2d0c1a3b4e``).
+    "discussion_thread",
+    "discussion_post",
 )
 
 

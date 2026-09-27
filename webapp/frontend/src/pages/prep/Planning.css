@@ -1,0 +1,111 @@
+/* Planning (PREP-4) and Generation history (PREP-3), lane 6. The sheet's
+   stylesheet (PrepSheet.css) carries the frame, the margin and the blocks;
+   this is what only these two pages have. */
+
+.qb-prep .planning__when {
+  font-weight: 400;
+}
+.qb-prep .planning__acts {
+  margin-top: var(--sp-3);
+}
+.qb-prep .planning__ended {
+  margin: var(--sp-2) 0 0;
+  max-width: var(--measure);
+}
+.qb-prep .planning__suggest {
+  max-width: var(--measure);
+  margin-bottom: var(--sp-4);
+}
+.qb-prep .list li > .sg__form {
+  flex: 1;
+}
+
+/* The arcs: a handle that is a button (the arrow keys move the arc), then
+   the arc, its standing, and Up / Down / Edit for a pointer. */
+.qb-prep .arcs {
+  max-width: var(--measure);
+}
+.qb-prep .arcs .grip {
+  flex: none;
+  align-self: stretch;
+  width: 1.5rem;
+  min-height: var(--touch, 44px);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  cursor: grab;
+  background-color: transparent;
+  background-image: radial-gradient(var(--ink-faint) 1.4px, transparent 1.6px);
+  background-size: 6px 6px;
+  background-position: center;
+}
+.qb-prep .arcs__end {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  white-space: normal;
+}
+.qb-prep .arcs > li.arcs__editing {
+  display: block;
+}
+.qb-prep .arcnew {
+  max-width: var(--measure);
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}
+.qb-prep .arcform {
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-prep .arcform__status {
+  max-width: 12rem;
+}
+
+/* History. */
+.qb-history .filters {
+  margin: var(--sp-3) 0 var(--sp-4);
+}
+.qb-history .hist {
+  max-width: calc(var(--measure) + var(--aside));
+}
+.qb-history .hist__where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.qb-history .hist__where .qi {
+  color: var(--warn);
+}
+.qb-history .hist__acts:empty {
+  display: none;
+}
+.qb-history .hist__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+/* A phone: a row's actions go under what they act on, rather than squeezing
+   it into a one-word column (the render check, on the first arc). */
+@container app (max-width: 640px) {
+  .qb-history .list > li,
+  .qb-planning .list > li {
+    flex-wrap: wrap;
+  }
+  .qb-prep .arcs .list__main,
+  .qb-history .list__main {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .qb-prep .arcs__end,
+  .qb-history .hist__acts {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}

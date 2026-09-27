@@ -230,6 +230,21 @@ def quiet_bot_features(monkeypatch):
     bot_features.reset_cache()
 
 
+@pytest.fixture(autouse=True)
+def reset_admin_overview_bot_status_cache():
+    """Forget ``GET /admin/overview``'s cached bot status between tests (lane 9 A).
+
+    Same reason as the front-door numbers cache above: it is process-wide and
+    keyed on nothing test-specific, so one test's mocked bot response must not
+    leak into the next test's assertions for 60 seconds of wall-clock time.
+    """
+    from app.services.admin_overview_service import reset_bot_status_cache
+
+    reset_bot_status_cache()
+    yield
+    reset_bot_status_cache()
+
+
 # ── Session-scoped engine + schema ────────────────────────────────────────────
 
 

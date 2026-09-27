@@ -10,9 +10,14 @@
  *
  * No board, no Find, no quick note, no scenes (D34, D122) — and no pointer to
  * the desktop either (D20): the phone is for when the laptop has died.
+ *
+ * A quiet "N waiting in Table rules & safety" line sits under the stage
+ * (T15), the same words and the same nothing-when-none-wait rule as the
+ * desktop aside's `WaitingCount` — a phone GM has no aside to put it in.
  */
 
 import { Banner, Busy, Button, Icon, cx } from "../../ui/index.js";
+import { WaitingCount } from "../safety/WaitingCount.jsx";
 import { CardFace } from "./CardFace.jsx";
 import { displayTitle, kindOf, pronounsOf } from "./cardKinds.js";
 
@@ -27,6 +32,8 @@ export function GmPhone({
   onReveal,
   record,
   onSweep,
+  campaignId,
+  waitingCount,
 }) {
   const at = cards.findIndex((c) => c.id === spotlightId);
   const card = at >= 0 ? cards[at] : null;
@@ -116,6 +123,11 @@ export function GmPhone({
             </p>
           )}
         </section>
+
+        {/* T15, T4(a): the same quiet count as the desktop aside, since a
+            phone GM has no side panel to put it in. Nothing at all when none
+            wait. */}
+        <WaitingCount campaignId={campaignId} count={waitingCount} />
 
         <section aria-labelledby="phone-cards">
           <span className="label" id="phone-cards">

@@ -120,8 +120,8 @@ test.describe("J5 after the session", () => {
     await reads;
 
     await expect(page.getByRole("heading", { level: 1, name: evening.title })).toBeVisible();
-    // A player has Read and nothing else, so there are no tabs at all (D27).
-    await expect(page.getByRole("navigation", { name: "This session" })).toHaveCount(0);
+    // A player has Read and Talk, and never the GM's Review (D27, IS-202).
+    await expectPlayersTabs(page);
 
     const happened = sectionOf(page, "What happened");
     for (const paragraph of FIRST_RECAP) await expect(happened).toContainText(paragraph);
@@ -454,8 +454,8 @@ test.describe("J5 after the session", () => {
     for (const moment of recording.highlights.moments) await expect(highlights).toContainText(moment);
     await expect(highlights.getByText(/^Draft/)).toHaveCount(0);
 
-    // Still no tabs: approval changes what she reads, not what she is.
-    await expect(page.getByRole("navigation", { name: "This session" })).toHaveCount(0);
+    // Still no Review: approval changes what she reads, not what she is.
+    await expectPlayersTabs(page);
     await settled(page);
     await scan(page);
   });
@@ -521,6 +521,17 @@ async function activate(project, target) {
 /** The section a heading titles (`Doc`'s `Section`: the `<h2>` is its child). */
 function sectionOf(page, name) {
   return page.getByRole("heading", { level: 2, name }).locator("..");
+}
+
+/**
+ * A player's bar on a played session: Read, and Talk (lane 7, IS-202), which
+ * everybody gets — and never the GM's Review (D27).
+ */
+async function expectPlayersTabs(page) {
+  const tabs = page.getByRole("navigation", { name: "This session" });
+  await expect(tabs.getByRole("link", { name: /^Read\b/ })).toHaveAttribute("aria-current", "page");
+  await expect(tabs.getByRole("link", { name: /^Talk\b/ })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: /^Review\b/ })).toHaveCount(0);
 }
 
 /** A Needs you row, by what it asks and which session in which campaign. */

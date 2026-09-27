@@ -732,3 +732,54 @@ async def test_a_session_id_is_absent_only_on_the_campaign_scoped_kind(
             assert item["session_id"] is None
         else:
             assert uuid.UUID(item["session_id"])
+
+
+# ── The server itself, offered to you (D141, lane 9 page 4a) ───────────────────
+
+
+async def _second_admin(db: AsyncSession, *, name: str = "Second Admin") -> User:
+    user = User(
+        oidc_sub=f"admin-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name=name,
+        email=f"{name.lower().replace(' ', '-')}@test.example",
+        is_admin=True,
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+async def test_an_open_server_offer_appears_for_its_recipient(
+    admin_user: User, db: AsyncSession
+):
+    """The recipient's turn, driven through the service directly on the
+    shared ``db`` session — the same reason `test_server_owner.py` gives for
+    not opening a second client per test: one client is already signed in as
+    ``admin_user`` for the suite's other fixtures, and swapping the app's
+    global dependency override mid-test is the thing conftest's own note
+    warns is fragile."""
+    from app.services import attention_service, ownership_service
+
+    admin_user.is_server_owner = True
+    recipient = await _second_admin(db)
+    await ownership_service.create_server_offer(db, admin_user, recipient.id)
+    await db.flush()
+
+    items = await attention_service.get_attention_items(db, recipient.id)
+
+    offers = [i for i in items if i.kind == "server_owner_offer"]
+    assert len(offers) == 1
+    assert offers[0].href == "/admin"
+    assert offers[0].campaign_id is None
+    assert offers[0].campaign_name is None
+
+    # Not the owner's own list — they made the offer, they did not receive it.
+    owner_items = await attention_service.get_attention_items(db, admin_user.id)
+    assert [i for i in owner_items if i.kind == "server_owner_offer"] == []
+
+
+async def test_no_open_offer_means_no_item(admin_client: AsyncClient):
+    body = (await admin_client.get(ENDPOINT)).json()
+
+    assert _of_kind(body, "server_owner_offer") == []

@@ -41,16 +41,16 @@ def _values(sql: str) -> tuple[str, ...]:
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (see test_notifications).
 
-    It moved here from ``test_discord_webhook_fallback_removal_migration`` when
-    this landed on top of ``c4e6a8b0d2f1``. Re-chained at merge onto whatever
-    the head is then; the pin moves with it.
+    Written on top of ``c4e6a8b0d2f1``, and re-chained at merge onto lane 8
+    PR 1's ``8a1b2c3d4e5f``; the pin moved here from
+    ``tests/wiki/test_wiki_migration``.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
     assert list(scripts.get_heads()) == ["10a1b2c3d4e5"]
-    assert scripts.get_revision("10a1b2c3d4e5").down_revision == "c4e6a8b0d2f1"
+    assert scripts.get_revision("10a1b2c3d4e5").down_revision == "8a1b2c3d4e5f"
 
 
 def test_the_migration_follows_the_house_style():
@@ -98,6 +98,16 @@ def test_the_check_is_the_union_and_the_models_list():
     assert _values(module.KINDS_SQL_BEFORE) == tuple(
         k for k in in_force if k not in module.LANE_10_KINDS
     )
+    # Which is exactly the list in force before it: ``7f2d0c1a3b4e``'s
+    # (``8a1b2c3d4e5f``, between them, does not touch the CHECK).
+    assert _values(module.KINDS_SQL_BEFORE) == _values(
+        _load(
+            VERSIONS / "7f2d0c1a3b4e_discussion_notifications.py", "7f2d0c1a3b4e"
+        ).KINDS_SQL
+    )
+    assert "ck_notifications_kind" not in (
+        VERSIONS / "8a1b2c3d4e5f_wiki_text_and_audiences.py"
+    ).read_text(encoding="utf-8")
 
 
 def test_every_kind_has_a_category_and_the_gm_ones_are_gm_only():

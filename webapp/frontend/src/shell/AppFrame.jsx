@@ -54,6 +54,8 @@ import { onApiWrite } from "../api/client.js";
 import { changesAttention, fetchAttention } from "../api/users.js";
 import { fetchMeta } from "../api/meta.js";
 import { fetchMyPlan } from "../api/plan.js";
+import { changesTalk, fetchTalkCounts, onTalkRead } from "../api/discussions.js";
+import { changesSafetyWaiting } from "../api/safety.js";
 import { searchCampaign } from "../api/search.js";
 import {
   fetchNotifications,
@@ -80,8 +82,10 @@ import { PUBLIC_LINKS } from "./publicLinks.js";
 import "./AppFrame.css";
 
 /**
- * The server's thirteen notification kinds (#655, D96) against the eight the kit's
- * bell draws (`NOTE_ICON`).
+ * The server's twenty-four notification kinds (#655, D96; lane 7's five, lane
+ * 9's two, lane 10's four) against the
+ * kinds the kit's bell draws (`NOTE_ICON`). `AppFrame.test.jsx` holds the
+ * server's list and fails when a kind has no entry here.
  *
  * The two vocabularies are different on purpose — one is "what happened", the
  * other is "which icon" — but until this map existed the frame handed the
@@ -93,7 +97,7 @@ import "./AppFrame.css";
  * A kind that is not here still drops, which is the rule worth keeping: a
  * server that learns a fourteenth shows nothing rather than a wrong icon.
  */
-const NOTE_KIND = {
+export const NOTE_KIND = {
   session_scheduled: "session",
   session_confirmed: "session",
   session_cancelled: "session",
@@ -109,15 +113,34 @@ const NOTE_KIND = {
   member_joined: "members",
   ownership_offer: "owner",
   ownership_answered: "owner",
+  // The server's own owner (D68, D141), and a campaign an administrator
+  // handed on (API-015): both are news about who owns something.
+  server_ownership_offer: "owner",
+  campaign_handed_on: "owner",
+  // Discussions (lane 7, #733). A new thread and a question put to you are
+  // both "somebody wants a word"; a reply, and a thread widened to let you in,
+  // are the conversation going on; a verdict is news about the story.
+  thread_started: "question",
+  thread_reply: "reply",
+  thread_widened: "reply",
+  rumour_decided: "rumour",
+  // Table rules & safety (#121): the GM's, and never more than "something is
+  // waiting" — the row carries no words from what was sent.
+  safety_waiting: "safety",
   // Lane 10 (#736). The last reminder before a session, and the GM's two
-  // warnings that used to go to the whole table's channel (D151). The
-  // star-and-wish ask is never a bell row (Home asks), so it has no entry.
+  // warnings that used to go to the whole table's channel (D151).
   session_reminder: "session",
   session_at_risk: "rsvp",
   audio_deletion_pending: "transcript",
+  // The star-and-wish ask (D161) is never a bell row (Home asks), but it is
+  // a server kind, and the bell covers every server kind: should one ever
+  // reach the list it reads as session news rather than vanishing.
+  feedback_requested: "session",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;
+/** Which of Admin's sections an address is, if it is one (lane 9 page 4a). */
+const ADMIN_PATH = /^\/admin\/([^/]+)$/;
 /** The page's `<main>`, which the skip link names. One frame, so one id. */
 const MAIN_ID = "main";
 const UNREAD_EVERY = 60_000;
@@ -198,6 +221,49 @@ function useNeedsCount(pathname) {
     return () => ctrl.abort();
   }, [pathname, writes]);
   return needs;
+}
+
+/**
+ * The campaign's Talk counts (lane 7, #733): how many threads have something
+ * new for this reader — Discussions' count in the Contents (IS-157) — and, for
+ * a GM, how many things wait in Table rules & safety (IS-212).
+ *
+ * Read on entering a campaign and on every navigation inside it; after any
+ * write to a discussion; when a thread is read (a GET, which `onApiWrite` does
+ * not announce — `onTalkRead` does); and when the tab comes back into view.
+ * The counts are nudges, not state: a failure draws no number.
+ */
+function useTalkCounts(campaignId, pathname) {
+  const [counts, setCounts] = useState({ id: null, value: null });
+  const [bumps, setBumps] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setBumps((n) => n + 1);
+    const offWrite = onApiWrite(({ path }) => {
+      if (changesTalk(path) || changesSafetyWaiting(path)) bump();
+    });
+    const offRead = onTalkRead(bump);
+    const onShow = () => {
+      if (document.visibilityState === "visible") bump();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      offWrite();
+      offRead();
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!campaignId) return undefined;
+    const ctrl = new AbortController();
+    fetchTalkCounts(campaignId, {}, { signal: ctrl.signal })
+      .then((d) => setCounts({ id: campaignId, value: d ?? null }))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [campaignId, pathname, bumps]);
+
+  return counts.id === campaignId ? counts.value : null;
 }
 
 /**
@@ -439,6 +505,7 @@ export default function AppFrame() {
   const activeSession = useActiveSession();
   const campaigns = useCampaigns(pathname);
   const needs = useNeedsCount(pathname);
+  const talk = useTalkCounts(campaignId, pathname);
   const version = useVersion();
   const hosted = useHostedPlan();
 
@@ -493,7 +560,10 @@ export default function AppFrame() {
   const sessionSections = activeSession?.sections;
   const sectionIds = useMemo(() => {
     if (pathname === "/profile") return PROFILE_SUB.map((s) => s.id);
-    if (sessionSections?.length && pathname === `/sessions/${activeSession.id}`) {
+    if (
+      sessionSections?.length &&
+      (pathname === `/sessions/${activeSession.id}` || pathname === `/sessions/${activeSession.id}/prep`)
+    ) {
       return sessionSections.map((s) => s.id);
     }
     return [];
@@ -503,8 +573,9 @@ export default function AppFrame() {
   // A settings section is a page, not a place on one (`IS-310`), so which one
   // you are in is a fact about the address and never about a scroll position.
   const settingsSection = SETTINGS_PATH.exec(pathname)?.[1] ?? null;
+  const adminSectionId = ADMIN_PATH.exec(pathname)?.[1] ?? null;
   // A page that is one of those sections says which without being scrolled.
-  const section = settingsSection ?? SECTION_FOR_PATH[pathname] ?? inView;
+  const section = settingsSection ?? adminSectionId ?? SECTION_FOR_PATH[pathname] ?? inView;
 
   const { contents, bar } = useShellPlace({
     pathname,
@@ -516,6 +587,7 @@ export default function AppFrame() {
     billing: hosted,
     section,
     session: activeSession,
+    talk,
   });
   // The tab's title, set once here on every navigation rather than by each
   // page (#796, WCAG 2.4.2) — the same crumb the bar already computed, read

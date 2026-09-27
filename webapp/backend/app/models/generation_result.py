@@ -3,9 +3,12 @@
 A ``GenerationResult`` persists one GM Workbench tool run — its input ``params``,
 the produced ``output``, and an async ``status`` the Workbench UI polls
 (``pending`` → ``ready`` / ``failed``). Rows are campaign-scoped and GM-only.
-Unpinned rows are swept after a retention window by a daily Celery beat task;
-``pinned`` rows are kept indefinitely. ``token_usage`` captures provider usage
-for future metering (§6) — it is recorded only, never enforced as a quota here.
+A run is kept by being in a prep sheet or For later (lane 6, D39); anything
+else is swept 30 days after it was made (or taken out of a sheet) by a daily
+Celery beat task. History's old keep-pin, ``pinned``, is gone (P12, migration
+``d6f8b0c2e4a7``): the runs it kept moved into sheets (P4), and the rest are
+ordinary runs. ``token_usage`` captures provider usage for future metering
+(§6) — it is recorded only, never enforced as a quota here.
 
 Follows the JSONB/UUID conventions in ``models/lore_entry.py``. ``status`` is a
 plain TEXT column + a CHECK constraint (not a PG enum) so new statuses can be
@@ -16,7 +19,6 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -77,9 +79,6 @@ class GenerationResult(Base):
         server_default=text("'pending'"),
     )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    pinned: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=text("false")
-    )
     session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="SET NULL"),
@@ -98,6 +97,11 @@ class GenerationResult(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # History's Delete is soft, with an undo (lane 6, IS-344); the sweep purges
+    # a deleted run a day later. A deleted run is left out of every read.
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
     __table_args__ = (

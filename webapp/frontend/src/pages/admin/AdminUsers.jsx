@@ -1,0 +1,467 @@
+/**
+ * ADMIN-1 · Users (AD-004 to AD-017, IS-382, IS-397, D68, D56).
+ *
+ * Every account, a row opening to that person's campaigns (one open at a
+ * time), and D68's owner: one account owns the server, cannot be removed as
+ * an administrator or deleted while it does, and hands the server on only by
+ * an offer another administrator accepts.
+ */
+
+import { Fragment, useState } from "react";
+import { Link } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  Chip,
+  Choices,
+  Icon,
+  InlineError,
+  Modal,
+  Section,
+  Select,
+  useAsync,
+} from "../../ui/index.js";
+import { adminDeleteUser, fetchAdminUsers, setAdminStatus } from "../../api/auth.js";
+import { fetchAdminUserDetail } from "../../api/sessions.js";
+import {
+  cancelServerOwnershipOffer,
+  fetchMemberSearchScope,
+  fetchServerOwner,
+  offerServerOwnership,
+  saveMemberSearchScope,
+} from "../../api/admin.js";
+import { useAuth } from "../../hooks/useAuth.jsx";
+import { AdminDoc } from "./AdminDoc.jsx";
+
+function fmt(iso) {
+  if (!iso) return "Never";
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+/* ── A row's expanded detail: their campaigns ────────────────────────────── */
+
+function UserCampaigns({ userId }) {
+  const load = useAsync(() => fetchAdminUserDetail(userId), { immediate: true });
+  if (load.status === "busy" || load.status === "idle") return <Busy>Loading their campaigns…</Busy>;
+  if (load.failed) return <InlineError onRetry={load.retry}>Their campaigns would not load.</InlineError>;
+  const { campaigns } = load.result;
+  if (campaigns.length === 0) return <p className="muted" style={{ margin: 0 }}>Not in any campaign yet.</p>;
+  return (
+    <div className="tscroll">
+      <table className="atbl atbl--inner">
+        <thead>
+          <tr>
+            <th>Campaign</th>
+            <th>Role</th>
+            <th>Joined</th>
+            <th>Came to</th>
+          </tr>
+        </thead>
+        <tbody>
+          {campaigns.map((c) => (
+            <tr key={c.campaign_id}>
+              <td>{c.campaign_name}</td>
+              <td style={{ textTransform: "capitalize" }}>{c.role}</td>
+              <td>{fmt(c.joined_at)}</td>
+              <td>
+                {c.attended_count} of {c.session_count}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ── Making somebody an administrator (D12: asked; taking it away is not) ── */
+
+function MakeAdminModal({ target, open, onClose, onDone }) {
+  const make = useAsync(async () => {
+    await setAdminStatus(target.id, true);
+    onDone();
+  });
+  if (!target) return null;
+  return (
+    <Modal
+      open={open}
+      onClose={() => !make.busy && onClose()}
+      title={`Make ${target.effective_display_name} an administrator?`}
+      confirmLabel={make.busy ? "Making administrator…" : "Make administrator"}
+      confirmVariant="primary"
+      busy={make.busy}
+      onConfirm={() => make.run()}
+    >
+      <p style={{ margin: 0 }}>
+        {target.effective_display_name} will see everything in Admin and change any of it: every account, every
+        campaign's owner, the AI keys, the backups. They will not see inside anyone's campaign that they are not in.
+      </p>
+      {make.failed && <InlineError>It did not change. The server did not answer. Try again.</InlineError>}
+    </Modal>
+  );
+}
+
+/* ── Deleting an account (D12: typed) ────────────────────────────────────── */
+
+function DeleteUserModal({ target, open, onClose, onDone }) {
+  const del = useAsync(async () => {
+    await adminDeleteUser(target.id);
+    onDone();
+  });
+  // Derived, not stored: a 409 names the campaigns blocking it
+  // (`err.body.campaigns`, same contract as self-deletion, #117), fully
+  // determined by `del.error` — no state or effect needed to track it. The
+  // parent remounts this component (a fresh `del`) each time it opens on a
+  // different target, per its own `key`.
+  const blocking =
+    del.failed && del.error?.status === 409 && del.error?.body?.campaigns ? del.error.body.campaigns : null;
+
+  if (!target) return null;
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => !del.busy && onClose()}
+      tier={blocking ? "ask" : "typed"}
+      typedName={target.effective_display_name}
+      title={
+        blocking
+          ? `${target.effective_display_name} owns ${blocking.length === 1 ? "a campaign" : `${blocking.length} campaigns`}`
+          : `Delete ${target.effective_display_name}'s account?`
+      }
+      confirmLabel={del.busy ? "Deleting…" : "Delete the account"}
+      confirmVariant="danger"
+      busy={del.busy}
+      onConfirm={() => del.run()}
+      actions={
+        blocking ? (
+          <Button onClick={onClose}>Close</Button>
+        ) : undefined
+      }
+    >
+      {blocking ? (
+        <>
+          <p style={{ margin: 0 }}>
+            An account that owns a campaign cannot be deleted: the campaign would have nobody who can archive,
+            export or end it. Hand each one on first.
+          </p>
+          <ul className="ownlist">
+            {blocking.map((c) => (
+              <li key={c.id}>
+                <b>{c.name}</b>
+                <Link to="/admin/campaigns">Hand it on…</Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <>
+          <p style={{ margin: 0 }}>
+            <b className="modal__danger">This cannot be undone.</b> {target.effective_display_name} is signed out
+            everywhere and cannot sign in again. Anything they wrote stays, credited to "Deleted user".
+          </p>
+          {del.failed && !(del.error?.status === 409 && del.error?.body?.campaigns) && (
+            <InlineError>It did not go: the server did not answer. Nothing was deleted.</InlineError>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+/* ── Handing the server on (D68, IS-397) ─────────────────────────────────── */
+
+function HandServerModal({ open, onClose, admins, onDone }) {
+  // Not reset by an effect: the parent remounts this component (a fresh `to`)
+  // each time it opens, per its own `key`. Until it is touched, `value` below
+  // falls back to the first administrator, which is what a fresh open shows.
+  const [to, setTo] = useState("");
+  const offer = useAsync(async () => {
+    await offerServerOwnership(to || admins[0]?.id);
+    onDone();
+  });
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => !offer.busy && onClose()}
+      title="Hand this server on"
+      confirmLabel={offer.busy ? "Offering…" : "Offer it"}
+      confirmVariant="primary"
+      busy={offer.busy}
+      onConfirm={() => offer.run()}
+    >
+      <p style={{ margin: 0 }}>
+        Only another administrator can take it. They get an offer and have seven days to accept; until they do
+        nothing changes, and you stay its owner. Afterwards you stay an administrator.
+      </p>
+      {admins.length === 0 ? (
+        <p className="form__hint">There is no other administrator to offer it to yet.</p>
+      ) : (
+        <Select
+          label="New owner"
+          value={to || admins[0]?.id || ""}
+          onChange={(e) => setTo(e.target.value)}
+          options={admins.map((a) => ({ value: a.id, label: a.effective_display_name }))}
+        />
+      )}
+      <p className="form__hint">
+        What the owner is for: nobody can remove the owner as an administrator or delete the account, so this
+        server always has someone who answers for it.
+      </p>
+      {offer.failed && <InlineError>It was not offered. Try again.</InlineError>}
+    </Modal>
+  );
+}
+
+/* ── D56: who a GM can find by name (IS-382) ─────────────────────────────── */
+
+function SearchScope() {
+  const load = useAsync(fetchMemberSearchScope, { immediate: true });
+  const save = useAsync((scope) => saveMemberSearchScope(scope));
+  if (load.status !== "done") return null;
+  const scope = save.status === "done" ? save.result.scope : load.result.scope;
+  return (
+    <Section title={<><Icon name="search" /> Who a GM can find by name</>}>
+      <p className="muted" style={{ maxWidth: "64ch", marginTop: 0 }}>
+        When a GM adds someone to a campaign by name, the search reaches…
+      </p>
+      <Choices
+        legend="Who a GM can find"
+        name="member-search-scope"
+        value={scope}
+        onChange={(v) => save.run(v)}
+        options={[
+          {
+            value: "anyone",
+            title: "Anyone on this server",
+            description: "Right for a private server where everyone knows everyone.",
+          },
+          {
+            value: "played_with",
+            title: "Only people they have played with",
+            description: "In a campaign with them, now or before. Anyone else joins by an invite link.",
+          },
+        ]}
+      />
+      <p className="form__hint">
+        The line under a GM's search box says which is in force, because it changes what "no account found" means.
+      </p>
+      {save.failed && <InlineError>It did not save. Try again.</InlineError>}
+    </Section>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+export default function AdminUsers() {
+  const { user: me } = useAuth();
+  const list = useAsync(fetchAdminUsers, { immediate: true });
+  const ownerInfo = useAsync(fetchServerOwner, { immediate: true });
+  const [expanded, setExpanded] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [undo, setUndo] = useState(null); // { user } just demoted
+  const [makeTarget, setMakeTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [handingOn, setHandingOn] = useState(false);
+
+  const reload = () => {
+    list.retry();
+    ownerInfo.retry();
+  };
+
+  const removeAdmin = async (target) => {
+    setActionError(null);
+    try {
+      await setAdminStatus(target.id, false);
+      setUndo({ user: target });
+      list.retry();
+    } catch (e) {
+      setActionError(`${target.effective_display_name} is still an administrator. ${e.message}`);
+    }
+  };
+
+  const undoRemove = async () => {
+    if (!undo) return;
+    try {
+      await setAdminStatus(undo.user.id, true);
+      setUndo(null);
+      list.retry();
+    } catch {
+      // Left as it is; the row still shows the true state either way.
+    }
+  };
+
+  const cancelOffer = async () => {
+    if (ownerInfo.status !== "done" || !ownerInfo.result.open_offer) return;
+    await cancelServerOwnershipOffer(ownerInfo.result.open_offer.id);
+    reload();
+  };
+
+  const busy = list.status !== "done" || ownerInfo.status !== "done";
+  const users = list.status === "done" ? list.result : [];
+  const openOffer = ownerInfo.status === "done" ? ownerInfo.result.open_offer : null;
+  const admins = users.filter((u) => u.is_admin && u.id !== me?.id);
+
+  return (
+    <AdminDoc section="Users" lead="Everyone with an account on this server. Open a row to see their campaigns.">
+      {actionError && (
+        <Banner kind="warn" title="It did not change">
+          {actionError}
+        </Banner>
+      )}
+      {undo && (
+        <Banner
+          kind="quiet"
+          title={`${undo.user.effective_display_name} is no longer an administrator`}
+          actions={
+            <Button size="sm" onClick={undoRemove}>
+              Undo
+            </Button>
+          }
+        />
+      )}
+      {me?.is_server_owner && openOffer && (
+        <Banner
+          kind="quiet"
+          title={`Offered to ${admins.find((a) => a.id === openOffer.to_user_id)?.effective_display_name ?? "an administrator"}`}
+          actions={
+            <Button size="sm" onClick={cancelOffer}>
+              Withdraw the offer
+            </Button>
+          }
+        >
+          They have seven days to accept. Nothing changes until then.
+        </Banner>
+      )}
+
+      {list.failed ? (
+        <Banner kind="warn" title="The accounts would not load" actions={<Button size="sm" onClick={reload}>Try again</Button>}>
+          Nothing has changed. Try again in a moment.
+        </Banner>
+      ) : busy ? (
+        <Busy>Loading everyone…</Busy>
+      ) : (
+        <Section first>
+          <div className="tscroll">
+            <table className="atbl">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Last here</th>
+                  <th>Joined</th>
+                  <th />
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => {
+                  const open = expanded === u.id;
+                  const isMe = u.id === me?.id;
+                  return (
+                    <Fragment key={u.id}>
+                      <tr onClick={() => setExpanded(open ? null : u.id)} style={{ cursor: "pointer" }}>
+                        <td>
+                          <span className="atbl__name">
+                            <button
+                              type="button"
+                              className="atbl__exp"
+                              aria-expanded={open}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpanded(open ? null : u.id);
+                              }}
+                            >
+                              {open ? "▾" : "▸"}
+                            </button>{" "}
+                            <b>{u.display_name_override ? u.effective_display_name : u.display_name}</b>
+                            {u.is_server_owner && <Chip kind="on">Owner</Chip>}
+                          </span>
+                          {u.display_name_override && <span className="atbl__sub2">account {u.display_name}</span>}
+                        </td>
+                        <td>{u.email ?? "—"}</td>
+                        <td>{fmt(u.last_login_at)}</td>
+                        <td>{fmt(u.created_at)}</td>
+                        <td>{u.is_admin && <Chip kind="on">Administrator</Chip>}</td>
+                        <td className="rowacts" onClick={(e) => e.stopPropagation()}>
+                          {isMe ? (
+                            u.is_server_owner ? (
+                              <Button size="sm" variant="ghost" onClick={() => setHandingOn(true)}>
+                                Hand the server on…
+                              </Button>
+                            ) : (
+                              <span className="faint">You</span>
+                            )
+                          ) : u.is_server_owner ? (
+                            <span className="faint">Owns this server</span>
+                          ) : (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => (u.is_admin ? removeAdmin(u) : setMakeTarget(u))}
+                              >
+                                {u.is_admin ? "Remove administrator" : "Make administrator"}
+                              </Button>{" "}
+                              <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(u)}>
+                                Delete
+                              </Button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                      {open && (
+                        <tr className="atbl__sub">
+                          <td colSpan={6}>
+                            <UserCampaigns userId={u.id} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+
+      <SearchScope />
+
+      <MakeAdminModal
+        target={makeTarget}
+        open={Boolean(makeTarget)}
+        onClose={() => setMakeTarget(null)}
+        onDone={() => {
+          setMakeTarget(null);
+          list.retry();
+        }}
+      />
+      <DeleteUserModal
+        // A fresh instance per target (and once more on close): its `del`
+        // and derived `blocking` must not carry a previous account's error
+        // into the next one, or into a re-open of the same row.
+        key={deleteTarget?.id ?? "closed"}
+        target={deleteTarget}
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onDone={() => {
+          setDeleteTarget(null);
+          list.retry();
+        }}
+      />
+      <HandServerModal
+        key={handingOn ? "open" : "closed"}
+        open={handingOn}
+        onClose={() => setHandingOn(false)}
+        admins={admins}
+        onDone={() => {
+          setHandingOn(false);
+          reload();
+        }}
+      />
+    </AdminDoc>
+  );
+}

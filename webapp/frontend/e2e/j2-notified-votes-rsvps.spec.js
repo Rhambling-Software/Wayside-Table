@@ -20,11 +20,17 @@
 // constraint 3, "a group that does not use Discord must be able to schedule by
 // email".
 //
+// **Talking (lane 7, #733).** The first conversation ends with Priya asking a
+// question about the session she has just said yes to, on its Talk tab (T1(a)):
+// Dana is told in the bell, answers, and Priya marks the answer. Then Table
+// rules & safety (#121): Priya suggests a veil with no name on it, Dana sees a
+// quiet count and adds it in her own words, and the table reads it.
+//
 // Two people take turns, so each has a browser of their own (`openAs`), signed
 // in once for the whole half: every sign-in costs one of the limiter's ten a
 // minute, three times over (see fixtures.js).
 
-import { test, expect, campaign, people, openAs, axe as scan } from "./fixtures.js";
+import { test, expect, campaign, people, openAs, openContents, axe as scan } from "./fixtures.js";
 
 test.describe("J2 a player is notified, votes, RSVPs", () => {
   test("Priya is asked whether she is in, on Home and in the bell", async ({
@@ -119,7 +125,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
   /* ── The session page (lane 4) ─────────────────────────────────────────── */
 
   test.describe("on the session page", () => {
-    // One conversation in three acts, sharing two signed-in people: a later
+    // One conversation in four acts, sharing two signed-in people: a later
     // act has nothing to say if an earlier one failed, and signing the two of
     // them in again for each act would cost six sign-ins where two will do.
     // The timeout covers two sign-ins that may wait out the limiter, and the
@@ -286,8 +292,108 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         needsYou(home, "Are you in?", `Session ${campaign.next_session_number} · ${campaign.name}`),
       ).toHaveCount(1);
 
-      // ── 6. Priya asks a question on the session and Dana sees it ─────────
-      // TODO (lane 7 — #733): the Talk tab. Not built yet, so not walked.
+      // ── 6. Priya asks a question about it, and Dana answers (lane 7) ─────
+      // T1(a): a session that has not been played has Talk too, so a question
+      // about next week has somewhere to go. Before it is played the bar is
+      // "The session" and Talk; a player gets no Review.
+      await priya.page.goto(`/sessions/${session.id}`);
+      const tabs = priya.page.getByRole("navigation", { name: "This session" });
+      await expect(tabs.getByRole("link", { name: "The session" })).toBeVisible();
+      await expect(tabs.getByRole("link", { name: /^Review\b/ })).toHaveCount(0);
+      await activate(project, tabs.getByRole("link", { name: /^Talk\b/ }));
+      await priya.page.waitForURL(new RegExp(`/sessions/${session.id}/talk$`));
+      await expect(
+        priya.page.getByText("Nothing has been said about this session yet."),
+      ).toBeVisible();
+      await settled(priya.page);
+      await scan(priya.page);
+
+      await activate(project, priya.page.getByRole("link", { name: "Start a thread about this" }));
+      await priya.page.waitForURL(/\/discussions\/new\?session=/);
+      await expect(priya.page.getByRole("heading", { level: 1, name: "Start a thread" })).toBeVisible();
+      // A question, about this session (the Talk tab said so)…
+      await expect(priya.page.getByRole("radio", { name: "A question" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await expect(priya.page.getByRole("button", { name: "Not about this" })).toBeVisible();
+      // …and seen by just Priya and the GM (T10(b), D174: never a GM's name).
+      // A player starts at the narrowest, which is the default CAMP-19 warns
+      // is the easy one to invert.
+      const pill = priya.page.getByRole("button", {
+        name: "Who can see this: Just you and the GM",
+      });
+      await expect(pill).toBeVisible();
+
+      // The picker is a dialog; its choices are a radio group, the current one
+      // focused on opening, and Escape hands focus back to the pill.
+      await activate(project, pill);
+      const picker = priya.page.getByRole("dialog", { name: "Who can see this" });
+      await expect(picker).toBeVisible();
+      const justUs = picker.getByRole("radio", { name: /^Just you and the GM/ });
+      await expect(justUs).toBeChecked();
+      await expect(justUs).toBeFocused();
+      await scan(priya.page);
+      await priya.page.keyboard.press("Escape");
+      await expect(picker).toBeHidden();
+      await expect(pill).toBeFocused();
+
+      const question = unique("Can I bring a guest?", project);
+      await priya.page.getByRole("textbox", { name: "The question" }).fill(question);
+      await priya.page
+        .getByRole("textbox", { name: "Message" })
+        .fill("My cousin is visiting that week and has never played. She would only watch.");
+      await activate(project, priya.page.getByRole("button", { name: "Ask", exact: true }));
+      await priya.page.waitForURL(/\/discussions\/[0-9a-f-]{36}$/);
+      const threadPath = new URL(priya.page.url()).pathname;
+      await expect(priya.page.getByRole("heading", { level: 1, name: question })).toBeVisible();
+      await expect(
+        priya.page.getByText("Just you and the GM", { exact: true }),
+      ).toBeVisible();
+      await settled(priya.page);
+      await scan(priya.page);
+
+      // Dana is told it is for her, in the bell — a kind the bell draws
+      // (`NOTE_KIND`), not one it drops — and lands on it.
+      await dana.page.goto("/dashboard");
+      await followBellRow(dana.page, project, `asked you something: ${question}`, campaign.name, {
+        scanned: true,
+      });
+      await dana.page.waitForURL(new RegExp(`${threadPath}$`));
+      await expect(dana.page.getByRole("heading", { level: 1, name: question })).toBeVisible();
+      // Her view of who can see it, which is hers to change.
+      await expect(
+        dana.page.getByRole("button", { name: `Who can see this: ${people.priya.name} and you` }),
+      ).toBeVisible();
+      await expect(dana.page.getByRole("button", { name: /^Follow(ing)?$/ })).toBeVisible();
+
+      const reply = "Of course. Tell her to bring a chair; she can sit beside Ossian.";
+      await dana.page.getByRole("textbox", { name: "Reply" }).fill(reply);
+      // The reply box says who will read it: exactly the thread's audience.
+      await expect(
+        dana.page.getByText(
+          `Seen by everyone who can read this thread: ${people.priya.name} and you`,
+        ),
+      ).toBeVisible();
+      await activate(project, dana.page.getByRole("button", { name: "Reply", exact: true }));
+      const danasReply = dana.page.getByRole("article").filter({ hasText: reply });
+      await expect(danasReply).toHaveCount(1);
+      await settled(dana.page);
+      await scan(dana.page);
+
+      // Priya is told Dana replied, and marks the reply as the answer.
+      await priya.page.goto("/dashboard");
+      await followBellRow(priya.page, project, `replied to ${question}`, campaign.name);
+      await priya.page.waitForURL(new RegExp(`${threadPath}(#post-[0-9a-f-]+)?$`));
+      const theirs = priya.page.getByRole("article").filter({ hasText: reply });
+      const mark = theirs.getByRole("button", { name: "Mark as the answer" });
+      await expect(mark).toBeVisible();
+      await activate(project, mark);
+      await expect(priya.page.getByText("Answered", { exact: true })).toBeVisible();
+      await expect(theirs.getByText("The answer", { exact: true })).toBeVisible();
+      await expect(mark).toHaveCount(0);
+      await settled(priya.page);
+      await scan(priya.page);
     });
 
     test("pencilled in: Priya says maybe, Dana confirms, and the maybe carries over (D50)", async () => {
@@ -430,6 +536,89 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await expect(home.getByRole("heading", { name: "Your campaigns" })).toBeVisible();
       await expect(needsYou(home, "Are you in?", `${label} · ${name}`)).toHaveCount(0);
     });
+
+    // #121's "end to end", sharing the two people signed in above: a
+    // suggestion with no name on it reaches the GM as a count and a queue, and
+    // comes back to the table as a veil. That no author is stored is the
+    // backend's schema test, not a journey's.
+    test("Table rules & safety: Priya suggests a veil with no name on it, and Dana adds it", async () => {
+      const project = test.info().project.name;
+
+      // A campaign of the spec's own. The count is per campaign, and three
+      // projects sending into the seeded one would each count the others'.
+      const name = unique("Safety", project);
+      const table = await api(dana.page, "POST", "/api/campaigns", {
+        name,
+        game_system: campaign.game_system,
+        timezone: campaign.timezone,
+      });
+      await api(dana.page, "POST", `/api/campaigns/${table.id}/members`, { user_id: priyaId });
+
+      // ── Priya suggests a veil, and is told nothing says who ──────────────
+      await priya.page.goto(`/campaigns/${table.id}/safety`);
+      await expect(
+        priya.page.getByRole("heading", { level: 1, name: "Table rules & safety" }),
+      ).toBeVisible();
+      await expect(priya.page.getByText("Nothing agreed yet.")).toHaveCount(2);
+      // A player sees neither the queue nor its size.
+      await expect(priya.page.getByRole("heading", { name: /Waiting for you/ })).toHaveCount(0);
+      await expect(
+        priya.page.getByRole("radiogroup", { name: "What it is" }).getByRole("radio", { name: "A veil" }),
+      ).toHaveAttribute("aria-checked", "true");
+      await expect(priya.page.getByText("Not even the GM can see who sent it.", { exact: false })).toBeVisible();
+      const suggestion = "Being trapped underwater, played out in detail";
+      await priya.page.getByRole("textbox", { name: /Suggest something, anonymously/ }).fill(suggestion);
+      await settled(priya.page);
+      await scan(priya.page);
+      await activate(project, priya.page.getByRole("button", { name: "Send it", exact: true }));
+      await expect(priya.page.getByText("Sent", { exact: true })).toBeVisible();
+      await expect(priya.page.getByText(/a spoken word counts as much as this does/)).toBeVisible();
+      await scan(priya.page);
+
+      // ── Dana sees a quiet count, and the bell's generic row ──────────────
+      await dana.page.goto(`/campaigns/${table.id}`);
+      // The frame first: `openContents` asks once whether the rail is there,
+      // and on a page still arriving the answer is no on every shape.
+      await expect(
+        dana.page
+          .getByRole("navigation", { name: "Contents" })
+          .or(dana.page.getByRole("button", { name: "Contents" })),
+      ).toBeVisible();
+      const toc = await openContents(dana.page);
+      await expect(toc.getByRole("link", { name: /^Table rules & safety\s*1$/ })).toBeVisible();
+      await dana.page.goto("/dashboard");
+      // Nothing from what was sent: not its words, its kind or who.
+      await followBellRow(dana.page, project, "Something is waiting in Table rules & safety", name);
+      await dana.page.waitForURL(new RegExp(`/campaigns/${table.id}/safety$`));
+
+      const row = dana.page.getByRole("listitem").filter({ hasText: suggestion });
+      await expect(row).toContainText("A veil, suggested");
+      await expect(
+        dana.page.getByText("Nobody’s name is on these. There is no way to find out who sent them."),
+      ).toBeVisible();
+      await settled(dana.page);
+      await scan(dana.page);
+
+      // ── She adds it as a veil, in her own words ──────────────────────────
+      await activate(project, row.getByRole("button", { name: "Add as a veil" }));
+      const adding = dana.page.getByRole("dialog", { name: "Add it as a veil" });
+      const wording = adding.getByRole("textbox", { name: "As it will read" });
+      await expect(wording).toHaveValue(suggestion);
+      await scan(dana.page);
+      const veil = "Being trapped underwater — it happens off-screen";
+      await wording.fill(veil);
+      await activate(project, adding.getByRole("button", { name: "Add it", exact: true }));
+      await expect(adding).toBeHidden();
+      const veils = dana.page.getByRole("heading", { level: 2, name: /^Veils/ }).locator("..");
+      await expect(veils).toContainText(veil);
+      await expect(dana.page.getByRole("listitem").filter({ hasText: suggestion })).toHaveCount(0);
+
+      // ── And the table reads it ───────────────────────────────────────────
+      await priya.page.reload();
+      await expect(
+        priya.page.getByRole("heading", { level: 2, name: /^Veils/ }).locator(".."),
+      ).toContainText(veil);
+    });
   });
 });
 
@@ -485,13 +674,15 @@ function needsYou(home, asks, where) {
  * Open the bell and follow the row about `what` in `campaignName` — the way
  * the brief's "Priya is told" is walked, rather than by an address.
  */
-async function followBellRow(page, project, what, campaignName) {
+async function followBellRow(page, project, what, campaignName, { scanned = false } = {}) {
   const bell = page.getByRole("button", { name: /^Notifications\b/ });
   await activate(project, bell);
   const panel = page.getByRole("dialog", { name: "Notifications" });
   await expect(panel).toBeVisible();
   const row = panel.getByRole("link").filter({ hasText: what }).filter({ hasText: campaignName });
   await expect(row).toHaveCount(1);
+  // The panel with a row of a newer kind in it, scanned before it is left.
+  if (scanned) await scan(page);
   await activate(project, row);
 }
 

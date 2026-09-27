@@ -446,7 +446,7 @@ def _llm_declaration(caps: LlmCapabilities, config: LLMConfig) -> dict:
     }
 
 
-async def describe_asr(db, campaign_id=None) -> dict:
+async def describe_asr(db, campaign_id=None, *, override=None) -> dict:
     """The ASR side: what is configured, what it declares, and what it cannot do.
 
     Not configured is *data*, not an error — this endpoint's job is to describe
@@ -458,12 +458,21 @@ async def describe_asr(db, campaign_id=None) -> dict:
     *campaign_id* describes that campaign's own provider where it has one
     (#128). Omitted, it describes the instance's — which is what Admin wants,
     and what the whole-deployment view has always meant.
+
+    *override*, a ``WhisperConfig``, describes that exact configuration
+    instead of resolving one from storage (A10, D147) — the Test button on
+    what is typed but not yet saved probes and declares the same values,
+    rather than the stored ones the declaration would otherwise fall back to.
     """
     from app.providers.asr import resolve_capabilities
     from app.providers.registry import UnknownProvider, resolve_asr_provider
     from app.services import settings_service
 
-    config = await settings_service.get_whisper_config(db, campaign_id=campaign_id)
+    config = (
+        override
+        if override is not None
+        else await settings_service.get_whisper_config(db, campaign_id=campaign_id)
+    )
     if config is None:
         return {
             "configured": False,
@@ -497,12 +506,17 @@ async def describe_asr(db, campaign_id=None) -> dict:
     }
 
 
-async def describe_llm(db, campaign_id=None) -> dict:
-    """The LLM side. Same contract as :func:`describe_asr`, campaign scope included."""
+async def describe_llm(db, campaign_id=None, *, override=None) -> dict:
+    """The LLM side. Same contract as :func:`describe_asr`, campaign scope and
+    *override* included."""
     from app.providers.registry import UnknownProvider, llm_provider_for
     from app.services import settings_service
 
-    config = await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    config = (
+        override
+        if override is not None
+        else await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    )
     if config is None:
         return {
             "configured": False,

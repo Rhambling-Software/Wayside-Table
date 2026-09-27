@@ -1,0 +1,481 @@
+/**
+ * The prep sheet's tool margin (PREP-2, lane 6 PR 4b): its seven drawers, what
+ * every tool's result row does, the two lookups, Suggest the next beat (P5),
+ * Suggest a title (IS-342), Re-open (PR-015) and the Tools sheet (D42).
+ *
+ * Drawn through the sheet itself, because the margin's whole job is to make
+ * things *for this sheet*: its session, its scenes, its sections.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { RouterProvider, createMemoryRouter } from "react-router";
+import PrepSheet from "../PrepSheet.jsx";
+import * as prepApi from "../../../api/prep.js";
+import * as sessionsApi from "../../../api/sessions.js";
+import * as shelfApi from "../../../api/shelf.js";
+import * as scenesApi from "../../../api/scenes.js";
+import * as workbenchApi from "../../../api/workbench.js";
+import * as planningApi from "../../../api/planning.js";
+import * as campaignsApi from "../../../api/campaigns.js";
+import * as searchApi from "../../../api/search.js";
+import { ApiError } from "../../../api/client.js";
+
+vi.mock("../../../api/prep.js", () => ({
+  fetchPrepSheet: vi.fn(),
+  savePrepSheet: vi.fn(),
+  draftPlan: vi.fn(),
+  adoptPlanDraft: vi.fn(),
+  planPartToShelf: vi.fn(),
+  insertPrepItem: vi.fn(),
+  removePrepItem: vi.fn(),
+  restorePrepItem: vi.fn(),
+  pinPrepItem: vi.fn(),
+  unpinPrepItem: vi.fn(),
+  shelvePrepItem: vi.fn(),
+  unpinCarried: vi.fn(),
+  pinCarriedAgain: vi.fn(),
+  shelveCarried: vi.fn(),
+}));
+vi.mock("../../../api/sessions.js", () => ({
+  fetchRsvps: vi.fn(),
+  fetchSession: vi.fn(),
+  generateNameOptions: vi.fn(),
+  updateSession: vi.fn(),
+}));
+vi.mock("../../../api/shelf.js", () => ({ fetchShelf: vi.fn(), updateShelfCard: vi.fn(), addShelfCard: vi.fn() }));
+vi.mock("../../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn(), updateScene: vi.fn() }));
+vi.mock("../../../api/workbench.js", () => ({
+  generateWorkbenchTool: vi.fn(),
+  drawWorkbenchItem: vi.fn(),
+  fetchWorkbenchResult: vi.fn(),
+  triggerWorkbenchPrefetch: vi.fn(() => Promise.resolve({})),
+}));
+vi.mock("../../../api/planning.js", () => ({
+  fetchArcs: vi.fn(),
+  fetchThreads: vi.fn(),
+  createArc: vi.fn(),
+  createThread: vi.fn(),
+  getCachedNameOptions: vi.fn(),
+  saveCanonicalName: vi.fn(),
+  triggerNamePrefetch: vi.fn(() => Promise.resolve({})),
+}));
+vi.mock("../../../api/campaigns.js", () => ({
+  fetchLoreEntries: vi.fn(),
+  fetchLoreEntriesPage: vi.fn(),
+  createLoreEntry: vi.fn(),
+  startAppendDraft: vi.fn(),
+}));
+vi.mock("../../../api/search.js", () => ({ searchCampaign: vi.fn() }));
+vi.mock("../../../api/loot.js", () => ({ createLoot: vi.fn() }));
+
+const SESSION = {
+  id: "s-14",
+  campaign_id: "c-1",
+  number: 14,
+  title: null,
+  status: "confirmed",
+  confirmed_time: "2026-09-29T00:00:00Z",
+  series_id: "series-1",
+};
+
+const sheet = (over = {}) => ({
+  session: SESSION,
+  want: "Get them to Kettlebridge.",
+  beat_notes: "The coast road",
+  plan: null,
+  plan_run: null,
+  plan_drafted_at: null,
+  inputs_changed_at: null,
+  plan_stale: false,
+  version: 3,
+  updated_at: "2026-09-24T13:32:00Z",
+  updated_by: null,
+  where_we_left: null,
+  items: [],
+  carried: [],
+  history: [],
+  ...over,
+});
+
+const ready = (id, tool_id, output, params = {}) => ({ id, tool_id, status: "ready", output, params, error: null });
+
+function renderAt(path = "/sessions/s-14/prep") {
+  const router = createMemoryRouter(
+    [
+      { path: "/sessions/:id/prep", element: <PrepSheet /> },
+      { path: "*", element: <p>Elsewhere</p> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  prepApi.fetchPrepSheet.mockResolvedValue(sheet());
+  prepApi.insertPrepItem.mockResolvedValue({ id: "item-9" });
+  sessionsApi.fetchRsvps.mockResolvedValue([]);
+  shelfApi.fetchShelf.mockResolvedValue([]);
+  shelfApi.addShelfCard.mockResolvedValue({ id: "card-9" });
+  scenesApi.fetchScenes.mockResolvedValue([{ id: "sc-1", name: "The coast road", sort: 0 }]);
+  planningApi.fetchArcs.mockResolvedValue([
+    { id: "a1", title: "The Tidewatch ledger", status: "active" },
+    { id: "a2", title: "The split key", status: "planned" },
+    { id: "a3", title: "The Drowned Halls", status: "concluded" },
+  ]);
+  planningApi.fetchThreads.mockResolvedValue([
+    { id: "q1", title: "Reach Kettlebridge with the ledger", status: "active" },
+    { id: "q2", title: "An old one", status: "resolved" },
+  ]);
+  campaignsApi.fetchLoreEntriesPage.mockResolvedValue({ items: [], total: 42 });
+  campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+});
+
+/** The desktop margin (the Tools sheet is a second copy, mounted only when open). */
+const margin = () => screen.getByRole("complementary", { name: "Tools" });
+const drawerButton = (name) => within(margin()).getByRole("button", { name: new RegExp(`^${name}`) });
+
+async function openDrawer(name) {
+  await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });
+  await userEvent.click(drawerButton(name));
+  return within(margin()).getByRole("region", { name });
+}
+
+describe("the margin (PR-010)", () => {
+  it("has the seven drawers, each with its count line, one open at a time", async () => {
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });
+    const names = within(margin())
+      .getAllByRole("button", { expanded: false })
+      .map((b) => b.textContent);
+    expect(names).toEqual([
+      expect.stringMatching(/^Story arcs/),
+      expect.stringMatching(/^Quests/),
+      expect.stringMatching(/^NPCs/),
+      expect.stringMatching(/^Names/),
+      expect.stringMatching(/^Improv/),
+      expect.stringMatching(/^Rules & bestiary/),
+      expect.stringMatching(/^Wiki/),
+    ]);
+    await waitFor(() => expect(drawerButton("Story arcs")).toHaveTextContent("2 open"));
+    expect(drawerButton("Quests")).toHaveTextContent("1 open");
+    expect(drawerButton("Names")).toHaveTextContent("13 kinds");
+    await waitFor(() => expect(drawerButton("Wiki")).toHaveTextContent("42 articles"));
+
+    await userEvent.click(drawerButton("Quests"));
+    expect(drawerButton("Quests")).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(drawerButton("Improv"));
+    expect(drawerButton("Quests")).toHaveAttribute("aria-expanded", "false");
+    expect(drawerButton("Improv")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("opens the drawer an old link asked for (PR-013)", async () => {
+    renderAt("/sessions/s-14/prep?tool=rumor");
+    await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });
+    const drawer = within(margin()).getByRole("region", { name: "Improv" });
+    expect(within(drawer).getByRole("button", { name: "Rumours" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("Improv (IS-340)", () => {
+  it("says what a Read-aloud needs beside the field, and sends nothing (PR-119)", async () => {
+    renderAt();
+    const drawer = await openDrawer("Improv");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Write it" }));
+    expect(within(drawer).getByText("Say what to describe, or pick an article.")).toBeInTheDocument();
+    expect(within(drawer).getByRole("textbox", { name: "What to describe" })).toHaveAttribute("aria-invalid", "true");
+    expect(workbenchApi.generateWorkbenchTool).not.toHaveBeenCalled();
+  });
+
+  it("writes one for this sheet, inserts it, and puts it on the shelf in a scene", async () => {
+    workbenchApi.generateWorkbenchTool.mockResolvedValue(
+      ready("run-1", "description", { one_liner: "The gates are shut.", paragraph: "Lamplight on wet stone." }),
+    );
+    renderAt();
+    const drawer = await openDrawer("Improv");
+    await userEvent.type(within(drawer).getByRole("textbox", { name: "What to describe" }), "the assay yard");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Write it" }));
+    expect(workbenchApi.generateWorkbenchTool).toHaveBeenCalledWith(
+      "c-1",
+      "description",
+      { subject: "the assay yard" },
+      "s-14",
+    );
+    expect(await within(drawer).findByText("Lamplight on wet stone.")).toBeInTheDocument();
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Insert into sheet" }));
+    expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", { kind: "generation", generation_result_id: "run-1" });
+    expect(await within(drawer).findByText("In the sheet")).toBeInTheDocument();
+    // The sheet reads again, so the block is in Generated.
+    await waitFor(() => expect(prepApi.fetchPrepSheet).toHaveBeenCalledTimes(2));
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Add to shelf: the assay yard" }));
+    // In the margin the scenes open in place, under the button (not a popover
+    // the margin's own scroll would cut off).
+    const pick = within(drawer).getByRole("group", { name: "Add to the shelf, in" });
+    await userEvent.click(within(pick).getByRole("button", { name: "The coast road" }));
+    expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s-14", {
+      card_kind: "generation",
+      generation_result_id: "run-1",
+      scene_id: "sc-1",
+    });
+    expect(await within(drawer).findByText("On the shelf")).toBeInTheDocument();
+  });
+
+  it("says the model did not answer, and that nothing typed is lost (PR-147)", async () => {
+    workbenchApi.generateWorkbenchTool.mockRejectedValue(new ApiError("Server error", 500));
+    renderAt();
+    const drawer = await openDrawer("Improv");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Random table" }));
+    await userEvent.type(within(drawer).getByRole("textbox", { name: "A table of" }), "surveyors");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Roll it up" }));
+    expect(await within(drawer).findByText("That did not work")).toBeInTheDocument();
+    expect(within(drawer).getByText(/Nothing you typed is lost\./)).toBeInTheDocument();
+    expect(within(drawer).getByRole("textbox", { name: "A table of" })).toHaveValue("surveyors");
+  });
+
+  it("puts a rumour in as a plot thread, or into the sheet on its own", async () => {
+    workbenchApi.generateWorkbenchTool.mockResolvedValue(
+      ready("run-r", "rumor", { rumors: [{ text: "The ferryman drowned last spring.", truth: "false" }] }),
+    );
+    planningApi.createThread.mockResolvedValue({});
+    renderAt();
+    const drawer = await openDrawer("Improv");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Rumours" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Start them" }));
+    expect(await within(drawer).findByText("False")).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "As a plot thread" }));
+    expect(planningApi.createThread).toHaveBeenCalledWith("c-1", expect.objectContaining({ status: "rumored" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Insert" }));
+    expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", {
+      kind: "note",
+      title: "Rumour (false)",
+      text: "The ferryman drowned last spring.",
+    });
+    expect(within(drawer).getByRole("button", { name: /Add all to shelf/ })).toBeInTheDocument();
+  });
+});
+
+describe("NPCs", () => {
+  it("draws an NPC for this sheet, and Conjure another", async () => {
+    workbenchApi.drawWorkbenchItem.mockResolvedValue({
+      item: { name: "Aldous Pellow", pronouns: "he/him", occupation: "assay clerk", want: "the ledger back", secret: "the camp was his" },
+      result_id: "run-n",
+    });
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    expect(workbenchApi.drawWorkbenchItem).toHaveBeenCalledWith("c-1", "instant_npc", "s-14");
+    expect(await within(drawer).findByText("Aldous Pellow")).toBeInTheDocument();
+    expect(within(drawer).getByText("he/him · assay clerk")).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Conjure another" })).toBeInTheDocument();
+    // P2: nothing about Foundry.
+    expect(within(drawer).queryByText(/Foundry/)).not.toBeInTheDocument();
+  });
+
+  it("says none is ready yet when the pool is empty (PR-092, PR-093)", async () => {
+    workbenchApi.drawWorkbenchItem.mockResolvedValue({ item: null });
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    expect(await within(drawer).findByText("No NPC is ready yet")).toBeInTheDocument();
+    expect(within(drawer).getByText("Another is being made now.")).toBeInTheDocument();
+  });
+});
+
+describe("Names (IS-343)", () => {
+  it("serves a ready-made set as a run for this sheet, and inserts it", async () => {
+    planningApi.getCachedNameOptions.mockResolvedValue({
+      options: [{ name: "Wenna Stroud", description: "Keeps a tally stick." }],
+      cached: true,
+      result_id: "run-names",
+    });
+    renderAt();
+    const drawer = await openDrawer("Names");
+    expect(planningApi.triggerNamePrefetch).toHaveBeenCalledWith("c-1");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Get names" }));
+    expect(planningApi.getCachedNameOptions).toHaveBeenCalledWith("c-1", "npc", "s-14");
+    expect(await within(drawer).findByText("Wenna Stroud")).toBeInTheDocument();
+    expect(within(drawer).getByText("Ready-made")).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Insert into sheet" }));
+    expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", { kind: "generation", generation_result_id: "run-names" });
+  });
+
+  it("says ready-made names are not available when there is no model (PR-112)", async () => {
+    planningApi.getCachedNameOptions.mockRejectedValue(new ApiError("LLM endpoint not configured.", 503));
+    renderAt();
+    const drawer = await openDrawer("Names");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Get names" }));
+    expect(await within(drawer).findByText(/Ready-made names are not available right now/)).toBeInTheDocument();
+  });
+});
+
+describe("the lookups (IS-171, IS-172)", () => {
+  it("finds a creature in the packs and inserts it under Rules & bestiary", async () => {
+    searchApi.searchCampaign.mockResolvedValue({
+      items: [
+        { id: "ref-1", kind: "rule", title: "Blackfen adder", line: "creature · a marsh snake", gm: true },
+        { id: "ref-2", kind: "rule", title: "Treat Poison", line: "action · treat it", gm: false },
+      ],
+    });
+    renderAt();
+    const drawer = await openDrawer("Rules & bestiary");
+    await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search rules and bestiary" }), "poison");
+    expect(await within(drawer).findByText("Bestiary")).toBeInTheDocument();
+    expect(within(drawer).getByText("Creature · GM only")).toBeInTheDocument();
+    expect(searchApi.searchCampaign).toHaveBeenCalledWith("c-1", "poison", expect.objectContaining({ kinds: ["rule"] }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Insert Blackfen adder" }));
+    expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", { kind: "rule", reference_entry_id: "ref-1" });
+    // P9: no bulk conversion link.
+    expect(within(drawer).queryByText(/Convert stat blocks/)).not.toBeInTheDocument();
+  });
+
+  it("finds an article and inserts it under Wiki (P10)", async () => {
+    searchApi.searchCampaign.mockResolvedValue({
+      items: [{ id: "lore-1", kind: "wiki", title: "Kettlebridge", line: "settlement · a toll town", gm: false }],
+    });
+    renderAt();
+    const drawer = await openDrawer("Wiki");
+    await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search the wiki" }), "kettle");
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Insert Kettlebridge" }));
+    expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", { kind: "lore", lore_entry_id: "lore-1" });
+  });
+});
+
+describe("the arcs and quests drawers (IS-345)", () => {
+  it("shows the open quests and adds one", async () => {
+    planningApi.createThread.mockResolvedValue({});
+    renderAt();
+    const drawer = await openDrawer("Quests");
+    expect(await within(drawer).findByText("Reach Kettlebridge with the ledger")).toBeInTheDocument();
+    expect(within(drawer).queryByText("An old one")).not.toBeInTheDocument();
+    await userEvent.type(within(drawer).getByRole("textbox", { name: "A new quest" }), "Find the camp's owner");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Add" }));
+    expect(planningApi.createThread).toHaveBeenCalledWith("c-1", {
+      title: "Find the camp's owner",
+      status: "active",
+      player_visible: false,
+    });
+    expect(within(drawer).getByRole("link", { name: "The quest log" })).toHaveAttribute("href", "/campaigns/c-1/manage");
+  });
+
+  it("suggests new arcs, queued, and accepts one as planned", async () => {
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "run-a", tool_id: "arc_suggester", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue(
+      ready("run-a", "arc_suggester", { arcs: [{ title: "The paper money", premise: "Scrip is good in one town.", hooks: ["Who prints it"] }] }),
+    );
+    planningApi.createArc.mockResolvedValue({});
+    renderAt();
+    const drawer = await openDrawer("Story arcs");
+    expect(await within(drawer).findByText("The Tidewatch ledger")).toBeInTheDocument();
+    expect(within(drawer).queryByText("The Drowned Halls")).not.toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Suggest new arcs" }));
+    expect(await within(drawer).findByText("The paper money", {}, { timeout: 5000 })).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Accept" }));
+    expect(planningApi.createArc).toHaveBeenCalledWith("c-1", expect.objectContaining({ title: "The paper money", status: "planned" }));
+  });
+});
+
+describe("Suggest the next beat (P5)", () => {
+  it("offers one beat, and nothing goes in until Add", async () => {
+    workbenchApi.generateWorkbenchTool.mockResolvedValue(
+      ready("run-b", "next_beat", { beat: "Halvard asks for the crate back.", why: "It sets up the ferry." }),
+    );
+    prepApi.savePrepSheet.mockImplementation(async () => sheet({ version: 4 }));
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });
+    const beats = screen.getByRole("heading", { name: "Beats" }).closest("section");
+    await userEvent.click(within(beats).getByRole("button", { name: "Suggest the next beat" }));
+    expect(workbenchApi.generateWorkbenchTool).toHaveBeenCalledWith("c-1", "next_beat", { session_id: "s-14" }, "s-14");
+    expect(await within(beats).findByText("Halvard asks for the crate back.")).toBeInTheDocument();
+    expect(prepApi.savePrepSheet).not.toHaveBeenCalled();
+    expect(within(beats).queryByRole("textbox", { name: "Beat 2" })).not.toBeInTheDocument();
+
+    await userEvent.click(within(beats).getByRole("button", { name: "Add" }));
+    expect(within(beats).getByRole("textbox", { name: "Beat 2" })).toHaveValue("Halvard asks for the crate back.");
+    await waitFor(() => expect(prepApi.savePrepSheet).toHaveBeenCalled(), { timeout: 4000 });
+    expect(prepApi.savePrepSheet.mock.calls.at(-1)[1]).toEqual({
+      expected_version: 3,
+      beat_notes: "The coast road\nHalvard asks for the crate back.",
+    });
+  });
+});
+
+describe("Suggest a title (IS-342)", () => {
+  it("is on a recurring session's heading, and titles the session", async () => {
+    workbenchApi.generateWorkbenchTool.mockResolvedValue(
+      ready("run-t", "series_titles", { suggestions: [{ title: "The Ferryman's Crate", description: "What Halvard carried." }] }),
+    );
+    sessionsApi.updateSession.mockResolvedValue({});
+    renderAt();
+    const suggest = await screen.findByRole("button", { name: "Suggest a title" });
+    await userEvent.click(suggest);
+    expect(suggest).toHaveAttribute("aria-pressed", "true");
+    expect(workbenchApi.generateWorkbenchTool).toHaveBeenCalledWith("c-1", "series_titles", { session_id: "s-14" }, "s-14");
+    await userEvent.click(await screen.findByRole("button", { name: "Use this title" }));
+    expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
+      title: "The Ferryman's Crate",
+      description: "What Halvard carried.",
+    });
+    expect(await screen.findByText("Titled this session")).toBeInTheDocument();
+  });
+
+  it("says a first session has nothing to suggest from (PR-043)", async () => {
+    workbenchApi.generateWorkbenchTool.mockResolvedValue(ready("run-t", "series_titles", { suggestions: [] }));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Suggest a title" }));
+    expect(
+      await screen.findByText("Nothing to suggest from yet: this is the first session of the series."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save the title" })).toBeInTheDocument();
+  });
+
+  it("is not on a one-off", async () => {
+    prepApi.fetchPrepSheet.mockResolvedValue(sheet({ session: { ...SESSION, series_id: null } }));
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });
+    expect(screen.queryByRole("button", { name: "Suggest a title" })).not.toBeInTheDocument();
+  });
+});
+
+describe("History's Re-open (PR-015)", () => {
+  it("opens the run's drawer with what it made", async () => {
+    prepApi.fetchPrepSheet.mockResolvedValue(
+      sheet({
+        history: [
+          {
+            ...ready("run-old", "description", { paragraph: "Fog on the coast road." }, { subject: "the coast road" }),
+            label: "the coast road",
+            created_at: "2026-09-23T01:00:00Z",
+            clears_at: "2099-01-01T00:00:00Z",
+            replaced: false,
+          },
+        ],
+      }),
+    );
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Re-open: the coast road" }));
+    // jsdom lays nothing out, so the margin is "not on screen" and the Tools
+    // sheet opens with the drawer in it — the phone's path. (On a wide
+    // screen the margin beside the sheet opens it instead; the render check
+    // is where that is seen.)
+    const dialog = screen.getByRole("dialog", { name: "Tools" });
+    const drawer = within(dialog).getByRole("region", { name: "Improv" });
+    expect(within(drawer).getByText("Fog on the coast road.")).toBeInTheDocument();
+    expect(within(drawer).getByRole("textbox", { name: "What to describe" })).toHaveValue("the coast road");
+  });
+});
+
+describe("the Tools sheet (D42)", () => {
+  it("opens the same drawers in a dialog from the header's Tools button", async () => {
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });
+    await userEvent.click(screen.getByRole("button", { name: /^Tools$/ }));
+    const dialog = screen.getByRole("dialog", { name: "Tools" });
+    expect(within(dialog).getByRole("button", { name: /^Names/ })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tools" })).not.toBeInTheDocument());
+  });
+});

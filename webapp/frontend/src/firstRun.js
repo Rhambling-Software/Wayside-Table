@@ -60,6 +60,8 @@ export const SETUP_STEPS = [
     short: "backups",
     waiting: ["Backups are not set up.", "Nothing is being copied anywhere."],
     fix: "Set them up",
+    // `adminSections.js`'s section id, not the old tab name — `adminStepHref`
+    // builds `/admin/<id>` directly (D108, R1-8, lane 9 page 4a).
     admin: "backup",
     next: "Next: the key",
   },
@@ -86,7 +88,7 @@ export const SETUP_STEPS = [
       "Every campaign starts from this server's defaults.",
     ],
     fix: "Say now",
-    admin: "retention",
+    admin: "recording",
     next: "Next: AI",
   },
   {
@@ -99,7 +101,7 @@ export const SETUP_STEPS = [
       "Sessions can be recorded, but nothing will turn them into text.",
     ],
     fix: "Set it up",
-    admin: "bot",
+    admin: "ai",
     next: "Next: Discord",
   },
   {
@@ -112,7 +114,7 @@ export const SETUP_STEPS = [
       "A campaign can still be scheduled by email, but there is nothing to record a session with.",
     ],
     fix: "Connect it",
-    admin: "bot",
+    admin: "discord",
     next: "Next: done",
   },
 ];
@@ -126,14 +128,19 @@ export const setupStep = (id) => SETUP_STEPS.find((s) => s.id === id) ?? null;
 export const setupStepHref = (id) => `/setup?step=${encodeURIComponent(id)}`;
 
 /**
- * Where a skipped step is finished once setup is (R1-8, D108): the Admin tab
- * that does its job, or null. The wizard is closed by then — `/setup` goes to
- * Admin and the server refuses its writes — so a link back into it would lead
- * nowhere. Saving in that tab is what takes the step off the list.
+ * Where a skipped step is finished once setup is (R1-8, D108): the Admin
+ * section that does its job, or null. The wizard is closed by then —
+ * `/setup` goes to Admin and the server refuses its writes — so a link back
+ * into it would lead nowhere. Saving in that section is what takes the step
+ * off the list.
+ *
+ * `admin` is `adminSections.js`'s section id, not the old `?tab=` value —
+ * lane 9 page 4a's addresses are contracts (paths, build plan §2.4), so this
+ * builds `/admin/<id>` directly rather than a redirect through `?tab=`.
  */
 export const adminStepHref = (id) => {
-  const tab = setupStep(id)?.admin;
-  return tab ? `/admin?tab=${tab}` : null;
+  const section = setupStep(id)?.admin;
+  return section ? `/admin/${section}` : null;
 };
 
 /** "backups, the models and Discord" — a list a sentence can carry. */

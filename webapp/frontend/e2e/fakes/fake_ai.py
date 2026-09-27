@@ -79,6 +79,10 @@ minimal instance is one empty beat and a sentence of placeholder:
   propose it as a new entry — enough for the checklist to say a suggestion is
   ready and for J5 to follow it to the suggestions page.
 
+And three more for J3 (lane 6, #732), from the ``prep`` block: **the plan**,
+**a read-aloud** and **names**, each recognised by the output schema its tool
+sends. See ``_PREP_SCRIPTS`` for why each needs one.
+
 Every request is recorded and readable at ``GET /__e2e/requests``, like the fake
 bot's, with ``scripted`` naming which of them it was.
 """
@@ -103,8 +107,8 @@ LLM_MODEL = os.environ.get("E2E_LLM_MODEL", "fake-llm")
 IDENTITIES_PATH = Path(os.environ.get("E2E_IDENTITIES_PATH", "/e2e/identities.json"))
 
 
-def _load_recording() -> dict:
-    """The seeded recording's script, or an empty one if the file is absent.
+def _load_fiction(block: str) -> dict:
+    """One block of the fiction, or an empty one if the file is absent.
 
     Absent only when this fake is run outside the stack; the image always
     carries ``/e2e/identities.json``.
@@ -113,10 +117,12 @@ def _load_recording() -> dict:
         fiction = json.loads(IDENTITIES_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return fiction.get("recording") or {}
+    return fiction.get(block) or {}
 
 
-RECORDING = _load_recording()
+RECORDING = _load_fiction("recording")
+#: J3's scripts: the plan, a read-aloud and names (lane 6, #732).
+PREP = _load_fiction("prep")
 
 _MAX_RECORDED = 500
 _requests: list[dict[str, Any]] = []
@@ -531,6 +537,41 @@ def _is_highlights_schema(schema: dict) -> bool:
     return "quotes" in (schema.get("properties") or {})
 
 
+# ── The scripted answers (J3's prep) ──────────────────────────────────────────
+
+#: Each of J3's scripted tools, by the properties its output schema declares
+#: (``generation_service._OUTPUT_SCHEMAS``) and the ``prep`` key its answer is
+#: under. Recognised by the schema rather than the prompt because every tool
+#: has sent one since lane 6's PR 2, and a schema is the tool's contract where
+#: a prompt is its wording.
+#:
+#: * **The plan** (``session_prep``): a minimal instance is one scene, one
+#:   secret and one NPC, all the same sentence — nothing a spec could tell
+#:   apart, and a plan with one part of each is not what the sheet is drawn for.
+#: * **Read-aloud** (``description``): the sentence J3 inserts and pins.
+#: * **Names**: the tool refuses fewer than two options, and a minimal
+#:   instance has one (``tests/test_tool_schemas.py``).
+_PREP_SCRIPTS = (
+    (
+        frozenset(
+            {"strong_start", "scenes", "secrets_and_clues", "npcs", "loose_ends"}
+        ),
+        "plan",
+    ),
+    (frozenset({"one_liner", "paragraph"}), "read_aloud"),
+    (frozenset({"options"}), "names"),
+)
+
+
+def _scripted_prep(schema: dict) -> tuple[dict, str] | None:
+    """J3's answer for the tool that sent *schema*, and its name; None if none."""
+    keys = frozenset(schema.get("properties") or {})
+    for wanted, name in _PREP_SCRIPTS:
+        if keys == wanted and PREP.get(name):
+            return PREP[name], name
+    return None
+
+
 def _answer(schema: dict | None, prompt: str) -> tuple[str, str]:
     """What to reply with, and which scripted answer it was (or ``""``)."""
     if schema and _is_beats_schema(schema):
@@ -542,6 +583,9 @@ def _answer(schema: dict | None, prompt: str) -> tuple[str, str]:
         if scripted is not None:
             return json.dumps(scripted), "highlights"
     if schema:
+        prep = _scripted_prep(schema)
+        if prep is not None:
+            return json.dumps(prep[0]), prep[1]
         return json.dumps(_instance(schema)), ""
     lore = _scripted_lore(prompt)
     if lore is not None:

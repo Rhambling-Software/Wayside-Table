@@ -112,7 +112,6 @@ class LlmNotConfiguredError(RuntimeError):
 # ── Setting keys ───────────────────────────────────────────────────────────────
 
 KEY_SMTP = "smtp_config"
-KEY_BOT_TOKEN = "discord_bot_token"
 KEY_WHISPER = "whisper_config"
 KEY_LLM = "llm_config"
 KEY_BOT_API_KEY = "bot_api_key"
@@ -457,7 +456,6 @@ _ENCRYPTED_KEYS = {
     KEY_WHISPER,  # contains api_key
     KEY_LLM,  # contains api_key
     KEY_BOT_API_KEY,  # the bot authentication key
-    KEY_BOT_TOKEN,  # discord bot token
 }
 
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
@@ -826,14 +824,6 @@ class WhisperConfig:
 # ``settings_service.LLMConfig`` spelling keeps working.
 
 
-async def get_bot_token(db: AsyncSession) -> str | None:
-    """Return the Discord bot token, or None if not set."""
-    value = await get_setting(db, KEY_BOT_TOKEN)
-    if not value or not value.get("token"):
-        return None
-    return value["token"]
-
-
 async def get_allow_campaign_ai_overrides(db: AsyncSession) -> bool:
     """Is a campaign allowed to bring its own AI providers? (#128)
 
@@ -866,6 +856,11 @@ class ContentNoticeContact:
     url: str = ""
     postal_address: str = ""
     instructions: str = ""
+    #: Keeps the address stored while hiding it from the public read (§3.2,
+    #: "the notice-contact published flag"). Defaults true so a contact set
+    #: before this field existed keeps behaving exactly as it did: any set
+    #: contact was published, unconditionally.
+    published: bool = True
 
     @property
     def is_set(self) -> bool:
@@ -880,6 +875,7 @@ class ContentNoticeContact:
             "url": self.url,
             "postal_address": self.postal_address,
             "instructions": self.instructions,
+            "published": self.published,
         }
 
 
@@ -892,6 +888,9 @@ async def get_content_notice_contact(db: AsyncSession) -> ContentNoticeContact:
         url=str(value.get("url") or "").strip(),
         postal_address=str(value.get("postal_address") or "").strip(),
         instructions=str(value.get("instructions") or "").strip(),
+        # Absent (a row written before this field existed) means published —
+        # see the field's own docstring.
+        published=bool(value.get("published", True)),
     )
 
 
@@ -968,14 +967,23 @@ MEMBER_SEARCH_SCOPE_PLAYED_WITH = "played_with"
 
 async def get_member_search_scope(db: AsyncSession) -> str:
     """ "anyone" or "played_with" (D56); "anyone" — today's behaviour — if
-    never configured. There is deliberately no setter here yet: the admin
-    control that writes this is lane 9 (ADMIN), out of scope for #729.
+    never configured.
     """
     value = await get_setting(db, KEY_MEMBER_SEARCH_SCOPE) or {}
     scope = value.get("scope")
     if scope == MEMBER_SEARCH_SCOPE_PLAYED_WITH:
         return MEMBER_SEARCH_SCOPE_PLAYED_WITH
     return MEMBER_SEARCH_SCOPE_ANYONE
+
+
+async def set_member_search_scope(db: AsyncSession, scope: str) -> str:
+    """Write D56's setting (lane 9, ADMIN-1). Refused for anything but the
+    two known values, so a bad request can never leave the setting holding
+    something ``get_member_search_scope`` would silently normalise away."""
+    if scope not in (MEMBER_SEARCH_SCOPE_ANYONE, MEMBER_SEARCH_SCOPE_PLAYED_WITH):
+        raise ValueError(f"Unknown member search scope: {scope!r}")
+    await set_setting(db, KEY_MEMBER_SEARCH_SCOPE, {"scope": scope})
+    return scope
 
 
 async def _campaign_override(db: AsyncSession, campaign_id, side: str):
@@ -1322,6 +1330,29 @@ async def get_plan_pricing(db: AsyncSession) -> PlanPricing:
             "credits_per_hour", int, _DEFAULT_PLAN_PRICING.credits_per_hour
         ),
     )
+
+
+async def set_plan_pricing(db: AsyncSession, pricing: PlanPricing) -> PlanPricing:
+    """Write every price the plan page shows (A7, D144).
+
+    Hosted only — the router refuses with ``NotHostedError`` before this is
+    ever called, the same convention ``entitlement_service`` uses everywhere
+    else, so a self-hosted instance never accumulates a price nobody reads.
+    All four fields are written together: D71's whole point is that these
+    numbers are set in one place, and a partial write here would reintroduce
+    the "which of the two is real" question it exists to rule out.
+    """
+    await set_setting(
+        db,
+        KEY_PLAN_PRICING,
+        {
+            "slot_price_monthly": pricing.slot_price_monthly,
+            "credit_block_price": pricing.credit_block_price,
+            "credit_block_size": pricing.credit_block_size,
+            "credits_per_hour": pricing.credits_per_hour,
+        },
+    )
+    return pricing
 
 
 # ── Data retention policy (issue #119) ─────────────────────────────────────────
@@ -1777,6 +1808,10 @@ class BackupConfig:
     # Snapshot the audio volume alongside the dump. Off by default, unlike
     # `enabled` — see get_backup_config.
     include_audio: bool = False
+    # Snapshot the uploaded-media volume alongside the dump (#795, IS-396,
+    # A6). **On** by default, unlike `include_audio` — see get_backup_config
+    # for why the two defaults differ.
+    include_media: bool = True
 
 
 async def get_backup_config(db: AsyncSession) -> BackupConfig:
@@ -1805,6 +1840,13 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
     volume written *to the same host* protects against no failure the volume
     itself doesn't already survive. It is worth its cost only alongside
     ``remote``, which is a deliberate act of configuration either way.
+
+    ``include_media`` (A6, #795, IS-396) gets the opposite default, and the
+    reasoning is the mirror image of the paragraph above: uploaded media is
+    product content a GM or a player put there deliberately (a scene's image,
+    a handout), not an incidental recording, and it is small next to a
+    campaign's audio. Losing it silently to an unbacked-up volume is a worse
+    surprise than the extra disk a snapshot costs, so this one ships on.
     """
     value = await get_setting(db, KEY_BACKUP_CONFIG)
     if not value:
@@ -1814,6 +1856,7 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
             retention_count=_DEFAULT_BACKUP_RETENTION_COUNT,
             remote="",
             include_audio=False,
+            include_media=True,
         )
     return BackupConfig(
         enabled=bool(value.get("enabled", _DEFAULT_BACKUP_ENABLED)),
@@ -1827,6 +1870,7 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
         # off-host support has neither key, and must keep working unchanged.
         remote=str(value.get("remote", "") or ""),
         include_audio=bool(value.get("include_audio", False)),
+        include_media=bool(value.get("include_media", True)),
     )
 
 

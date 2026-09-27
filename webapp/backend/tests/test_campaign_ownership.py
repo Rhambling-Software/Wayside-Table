@@ -44,7 +44,7 @@ from app.models.campaign_ownership_offer import (
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.user import User
-from app.services import campaign_service, invite_service, ownership_service
+from app.services import campaign_service, invite_service, ownership_service, wiki_text
 
 
 # ── Helpers and fixtures ──────────────────────────────────────────────────────
@@ -233,8 +233,7 @@ async def test_owning_grants_no_gm_content(
         campaign_id=player_owned.id,
         entry_type=LoreType.npc,
         title="Innkeeper",
-        body="Friendly.",
-        gm_notes="Actually the lich.",
+        body=wiki_text.compose_legacy("Actually the lich.", "Friendly."),
         created_by=gm_user.id,
     )
     db.add(entry)

@@ -20,6 +20,7 @@
 import { useMemo } from "react";
 import {
   ALL_CAMPAIGNS,
+  DISCUSSIONS,
   HIGHLIGHTS,
   HOME,
   MEMBERS,
@@ -27,6 +28,7 @@ import {
   NEW_CAMPAIGN,
   NOTIFICATIONS,
   PLAN_AND_BILLING,
+  PLANNING,
   PREP,
   PROFILE,
   QUESTS_AND_LOOT,
@@ -36,6 +38,8 @@ import {
   STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
+  TABLE_RULES,
+  TALK,
   THE_SHELF,
   THIS_WEEK,
   WIKI,
@@ -45,6 +49,7 @@ import {
   sessionLabel,
 } from "../vocabulary.js";
 import { settingsFor, settingsSection } from "./settingsSections.js";
+import { BUILT_ADMIN_SECTIONS, adminSection } from "./adminSections.js";
 
 /**
  * Which entry is current.
@@ -187,13 +192,49 @@ function youGroup({ pathname, billing }) {
 /* ── Home ────────────────────────────────────────────────────────────────── */
 
 /**
+ * "This instance", Admin's own group (D21, lane 9 page 4a) — there only for an
+ * administrator, exactly as `you` is there only on Profile's own pages: an
+ * administrator is also a player on their own campaigns most of the time, and
+ * a permanent second cupboard in every Contents would outweigh how rarely it
+ * is opened. Its sub-list is `adminSections.js`'s built sections, the same
+ * list the index draws rows for, so the two can never disagree about what
+ * exists yet.
+ */
+function adminGroup({ isAdmin, at }) {
+  if (!isAdmin) return null;
+  return {
+    label: "This instance",
+    items: [
+      {
+        id: "admin",
+        label: "Admin",
+        icon: "settings",
+        href: "/admin",
+        // Current for every section under it (`IS-310`'s rule, as Settings'
+        // own entry is), which is what puts the sub-list on screen.
+        prefix: true,
+        sub: BUILT_ADMIN_SECTIONS.map((s) => ({
+          id: s.id,
+          label: s.label,
+          href: at(`/admin/${s.id}`),
+        })),
+      },
+    ],
+  };
+}
+
+/**
  * Home's Contents: where you are, what needs you, and every campaign you are
  * in — one campaign is still a row and none says so, never a dropdown that
  * hides the list until there are two (SH-018, SH-019).
  */
-export function homeContents({ name, campaigns = [], needs, pathname, billing, section }) {
+export function homeContents({ name, campaigns = [], needs, pathname, billing, section, isAdmin = false }) {
   const live = campaigns.filter((c) => !c.is_archived);
   const you = youGroup({ pathname, billing });
+  // Admin's sub-list holds absolute addresses already (unlike a campaign's
+  // sections, there is no id to interpolate under), so `at` is the identity —
+  // named to read the same way `campaignContents`' does at its call site.
+  const admin = adminGroup({ isAdmin, at: (href) => href });
   const defs = [
     {
       label: "Contents",
@@ -216,6 +257,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
       })),
     },
     ...(you ? [you] : []),
+    ...(admin ? [admin] : []),
   ];
 
   const metaLines =
@@ -240,9 +282,14 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: Table rules
- * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
- * Wiki health (lane 8) are all drawn, and none of them has a page yet.
+ * Three groups and the way out. What is *not* here is the point: the wiki's
+ * six type groups and Wiki health (lane 8) are drawn and have no page yet.
+ * Discussions is lane 7's, with its count from the frame's `talk` counts.
+ *
+ * `talk` is the frame's one read of `…/talk-counts`: Discussions' unread
+ * count, and — for a GM only — how many wait in Table rules & safety
+ * (IS-212). The server sends a player null there, and a player is never
+ * shown a number on it.
  *
  * **Settings is the GM's and the owner's** and is absent for anybody else —
  * the whole cupboard, not a greyed row (D45 moved what a member reads of it to
@@ -262,7 +309,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * flag; the rest are still on the old campaign page at `…/manage`, which
  * lane 3 is taking apart a surface at a time.
  */
-export function campaignContents({ campaign, campaignId, pathname, section, session = null }) {
+export function campaignContents({ campaign, campaignId, pathname, section, session = null, talk = null }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
   const gm = campaign?.my_role === "gm";
   // On one of a session's own pages, Sessions is where you are, and the rail
@@ -270,7 +317,15 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
   // Only for the session the page itself declared, so a stale declaration
   // can never put the wrong number there.
   const onSession = Boolean(session) && sessionIdOf(pathname) === session.id;
-  const onReview = onSession && SESSION_ADDRESS.exec(pathname)?.[2] === "review";
+  const place = onSession ? SESSION_ADDRESS.exec(pathname)?.[2] : null;
+  const onReview = place === "review";
+  // A session's prep sheet is a session's page, but it is not in Sessions:
+  // it is the GM's, under Running it, and that is where the rail says you are
+  // (CA-183, lane 6).
+  const onPrep = place === "prep";
+  // The session the GM would prep next, from the campaign list (being played,
+  // else the soonest coming): "Prep · Session 14" goes straight to its sheet.
+  const prepSession = campaign?.prep_session ?? null;
   // The sections this reader may open, which is also whether Settings is
   // there at all: a GM's, an owner's, or both (D93). Nobody's is none.
   const mine = settingsFor({ gm, owner: Boolean(campaign?.is_owner) });
@@ -288,12 +343,12 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
           label: SESSIONS,
           href: at("/sessions"),
           prefix: true,
-          ...(onSession ? { subHead: sessionLabel(session) } : {}),
+          ...(onSession && !onPrep ? { subHead: sessionLabel(session) } : {}),
           // And the session page's own headings under it, which the page says
           // because they differ by its state (#730): a vote is "Times to vote
           // on · Who is in · Notes", pencilled in is "When · Could you make
           // it? · Notes". Anchors, so `section` is a scroll position here.
-          ...(onSession && session.sections?.length
+          ...(onSession && !onPrep && session.sections?.length
             ? {
                 sub: session.sections.map((s) => ({
                   id: s.id,
@@ -306,7 +361,17 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
               }
             : {}),
         },
-        // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
+        // The board (CAMP-19, IS-157, lane 7). Current for a thread and the
+        // new-thread form under it. Its count is how many threads have
+        // something new for this reader, and none when there is nothing.
+        {
+          id: "discussions",
+          label: DISCUSSIONS,
+          icon: "discussions",
+          href: at("/discussions"),
+          prefix: true,
+          count: talk?.discussions_unread || undefined,
+        },
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
@@ -315,6 +380,16 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
         // uses — so the entry names its own, as the kit's own list does.
         { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
+        // Lines, veils and the anonymous queue (CAMP-18, IS-204). Every member
+        // reads it; the count is the GM's alone — how many wait (IS-212) — and
+        // a player sees no number at all, not even a zero (#121).
+        {
+          id: "safety",
+          label: TABLE_RULES,
+          icon: "safety",
+          href: at("/safety"),
+          count: (gm && talk?.safety_waiting) || undefined,
+        },
         // What is still only on the old campaign page: the quest log and the
         // loot ledger, both read by players. It was a row inside Settings,
         // which is the GM's — so from #769 until this, a player had no door
@@ -357,7 +432,28 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       // the server too, so a player who followed one would only be bounced.
       items: gm
         ? [
-            { id: "prep", label: PREP, href: at("/planning") },
+            // D41: the campaign's own planning, above the next sheet (IS-346).
+            // Current for its Generation history too.
+            { id: "planning", label: PLANNING, icon: "map", href: at("/planning"), prefix: true },
+            {
+              id: "prep",
+              label: prepSession ? `${PREP} · ${sessionLabel(prepSession)}` : PREP,
+              // With nothing coming, "prep the next one" is its own address,
+              // which says "No session to prep" (PR-026).
+              href: prepSession ? `/sessions/${prepSession.id}/prep` : at("/prep"),
+              // Current on every sheet (CA-183), with the sheet's own sections
+              // under it (D21's sub-list); named when it is not the next one.
+              ...(onPrep && prepSession?.id !== session.id ? { subHead: sessionLabel(session) } : {}),
+              ...(onPrep && session.sections?.length
+                ? {
+                    sub: session.sections.map((s) => ({
+                      id: s.id,
+                      label: s.label,
+                      href: `/sessions/${session.id}/prep#${s.id}`,
+                    })),
+                  }
+                : {}),
+            },
             { id: "suggestions", label: SUGGESTED_WIKI_UPDATES, href: at("/wiki/proposals") },
             // lane 8 adds Wiki health.
           ]
@@ -383,7 +479,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       campaign?.game_system,
       gm ? "You run it" : campaign?.is_owner ? "You're a player, and you own this campaign." : "You're a player",
     ].filter(Boolean),
-    groups: toGroups(defs, pathname, section, onSession ? "sessions" : null),
+    groups: toGroups(defs, pathname, section, onPrep ? "prep" : onSession ? "sessions" : null),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
     defs,
   };
@@ -391,7 +487,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
 
 /* ── The bar above it ────────────────────────────────────────────────────── */
 
-const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review))?$/;
+const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review|talk|prep))?$/;
 
 /** The session id a session address is about, or null if it is not one. */
 function sessionIdOf(pathname) {
@@ -424,6 +520,10 @@ function sessionTrail(pathname, session, campaignId) {
   if (m[2] === "edit") return [list, here, { label: "Editing it" }];
   // So is a played session's Review tab (D27): its own address, the GM's.
   if (m[2] === "review") return [list, here, { label: REVIEW }];
+  // And its Talk tab (SESS-6, lane 7), everybody's.
+  if (m[2] === "talk") return [list, here, { label: TALK }];
+  // And a session's prep sheet (PREP-1, P1): "Session 14 › Prep".
+  if (m[2] === "prep") return [list, here, { label: PREP }];
   return [list, { label }];
 }
 
@@ -444,6 +544,12 @@ function settingsTrail(pathname, campaignId) {
   return section ? [here, { label: section.label }] : [{ label: SETTINGS }];
 }
 
+/** Planning's Generation history (PREP-3): "Planning › History". */
+function planningTrail(pathname, campaignId) {
+  if (!/^\/campaigns\/[^/]+\/planning\/history$/.test(pathname)) return null;
+  return [{ label: PLANNING, href: `/campaigns/${campaignId}/planning` }, { label: "History" }];
+}
+
 /** The label for the page you are on, taken from the entry that is current. */
 function pageLabel(defs, pathname) {
   if (!defs) return null;
@@ -461,16 +567,32 @@ function pageLabel(defs, pathname) {
  * campaign" and the Contents stays Home's.
  *
  * The You pages read Home › You › <page>, with You as a place rather than a
- * door: there is no "You" index to go to, because Profile is it (D21). Admin
- * keeps its one-step trail until lane 9 gives it sections of its own.
+ * door: there is no "You" index to go to, because Profile is it (D21).
+ * Admin's own trail is `adminTrail` below, now lane 9 page 4a gives it
+ * sections of its own — the index still reads Home › Admin, one step, same
+ * as before.
  */
 const OUTSIDE = {
   "/profile": [YOU, PROFILE],
   "/profile/notifications": [YOU, NOTIFICATIONS],
   "/profile/plan": [YOU, PLAN_AND_BILLING],
-  "/admin": ["Admin"],
   "/campaigns/new": [NEW_CAMPAIGN],
 };
+
+/**
+ * The trail an Admin address gets — "Admin", then the section — or null.
+ *
+ * The same shape as `settingsTrail` below, for the same reason (`IS-310`): a
+ * section is a page, not a scroll position, so its crumb comes from the
+ * address rather than from `toGroups`' notion of "current".
+ */
+function adminTrail(pathname) {
+  const m = /^\/admin(?:\/([^/]+))?$/.exec(pathname);
+  if (!m) return null;
+  const here = { label: "Admin", href: "/admin" };
+  const section = m[1] ? adminSection(m[1]) : null;
+  return m[1] ? [here, { label: section ? section.label : "Admin" }] : [here];
+}
 
 /**
  * The breadcrumb, the phone's title and its sub-line — one answer, because
@@ -479,6 +601,14 @@ const OUTSIDE = {
  */
 export function barFor({ pathname, campaign, campaignId, defs, session = null }) {
   if (!campaignId) {
+    const admin = adminTrail(pathname);
+    if (admin) {
+      return {
+        crumb: [{ label: HOME, href: "/dashboard" }, ...admin],
+        title: admin[admin.length - 1].label,
+        sub: admin.length > 1 ? admin[0].label : undefined,
+      };
+    }
     const outside = OUTSIDE[pathname];
     if (outside) {
       const title = outside[outside.length - 1];
@@ -500,7 +630,8 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null })
   // this week's campaign rather than nowhere.
   const trail =
     sessionTrail(pathname, session, campaignId) ??
-    settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
+    settingsTrail(pathname, campaignId) ??
+    planningTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
     title: trail[trail.length - 1].label,
@@ -552,10 +683,11 @@ export function useShellPlace({
   billing,
   section,
   session = null,
+  talk = null,
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
-      ? campaignContents({ campaign, campaignId, pathname, section, session })
+      ? campaignContents({ campaign, campaignId, pathname, section, session, talk })
       : homeContents({
           name: user?.effective_display_name ?? user?.display_name,
           campaigns,
@@ -563,7 +695,8 @@ export function useShellPlace({
           pathname,
           billing,
           section,
+          isAdmin: Boolean(user?.is_admin),
         });
     return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session]);
+  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, talk]);
 }

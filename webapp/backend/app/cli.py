@@ -3,6 +3,7 @@
 Usage (from the project root):
     docker compose exec backend python -m app.cli set_admin --email user@example.com
     docker compose exec backend python -m app.cli set_admin --oidc-sub <sub> --oidc-issuer <issuer>
+    docker compose exec backend python -m app.cli set_owner --email user@example.com
     docker compose exec backend python -m app.cli db_preflight
     docker compose exec backend python -m app.cli backup_now
 
@@ -250,6 +251,113 @@ async def _set_admin_by_oidc(oidc_sub: str, oidc_issuer: str) -> None:
         print(f"✅ {user.effective_display_name} is now an admin.")
 
 
+async def _find_user_for_owner(
+    db, *, email: str | None, oidc_sub: str | None, oidc_issuer: str | None
+):
+    """Same ambiguity handling as ``_set_admin_by_email`` — see its docstring
+    for why a shared email cannot be resolved by guessing."""
+    from sqlalchemy import select
+    from app.models.user import User
+
+    if email:
+        result = await db.execute(
+            select(User).where(User.email == email).order_by(User.oidc_issuer)
+        )
+        users = list(result.scalars().all())
+        if not users:
+            print(f"ERROR: No user found with email '{email}'", file=sys.stderr)
+            sys.exit(1)
+        if len(users) > 1:
+            print(
+                f"ERROR: {len(users)} users share the email '{email}'. "
+                "Re-run with --oidc-sub and --oidc-issuer to pick one.",
+                file=sys.stderr,
+            )
+            for candidate in users:
+                print(
+                    f"  {candidate.effective_display_name}\n"
+                    f"    --oidc-sub    {candidate.oidc_sub}\n"
+                    f"    --oidc-issuer {candidate.oidc_issuer}",
+                    file=sys.stderr,
+                )
+            sys.exit(1)
+        return users[0]
+
+    result = await db.execute(
+        select(User).where(
+            User.oidc_sub == oidc_sub,
+            User.oidc_issuer == oidc_issuer,
+        )
+    )
+    user = result.scalar_one_or_none()
+    if user is None:
+        print(
+            f"ERROR: No user found with oidc_sub='{oidc_sub}' oidc_issuer='{oidc_issuer}'",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return user
+
+
+async def _set_owner(
+    *,
+    email: str | None,
+    oidc_sub: str | None,
+    oidc_issuer: str | None,
+) -> None:
+    """Move ``users.is_server_owner`` to the named account (D68, A3).
+
+    The only way to move ownership without an offer — for the owner who has
+    vanished, documented in ``docs/OPERATIONS.md``'s admin section. Nothing in
+    the app can take ownership; this command exists precisely because that is
+    true.
+
+    Refuses (rather than silently promoting) if the target is not already an
+    administrator: an owner is a narrower thing than an administrator, and
+    granting one without the other would leave the server in a shape the app
+    itself can never produce.
+    """
+    from app.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        user = await _find_user_for_owner(
+            db, email=email, oidc_sub=oidc_sub, oidc_issuer=oidc_issuer
+        )
+        if not user.is_admin:
+            print(
+                f"ERROR: {user.effective_display_name} is not an administrator. "
+                "Run set_admin first.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if user.is_server_owner:
+            print(f"{user.effective_display_name} already owns this server.")
+            return
+
+        from sqlalchemy import update
+        from app.models.user import User
+
+        # The partial unique index allows at most one true at a time, so
+        # every other row is cleared first — `synchronize_session=False`
+        # because this is a bulk statement, not an ORM-tracked mutation; the
+        # in-memory `user` object is updated separately below and is what the
+        # subsequent flush actually writes for that row.
+        # Everyone else is cleared, never the target: had the target already
+        # owned the server, clearing it too would leave the in-memory `user`
+        # still True, so the flush would write nothing and the server would
+        # end up with no owner at all.
+        await db.execute(
+            update(User)
+            .where(User.id != user.id)
+            .values(is_server_owner=False)
+            .execution_options(synchronize_session=False)
+        )
+        await db.flush()
+        user.is_server_owner = True
+        await db.commit()
+        print(f"✅ {user.effective_display_name} now owns this server.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -260,6 +368,19 @@ def main() -> None:
     set_admin_parser.add_argument("--email", help="User's email address")
     set_admin_parser.add_argument("--oidc-sub", help="User's OIDC subject claim")
     set_admin_parser.add_argument(
+        "--oidc-issuer", help="OIDC issuer URL (required with --oidc-sub)"
+    )
+
+    set_owner_parser = subparsers.add_parser(
+        "set_owner",
+        help=(
+            "Move server ownership (D68) to an existing administrator — the "
+            "recovery path for an owner who has vanished (A3)"
+        ),
+    )
+    set_owner_parser.add_argument("--email", help="User's email address")
+    set_owner_parser.add_argument("--oidc-sub", help="User's OIDC subject claim")
+    set_owner_parser.add_argument(
         "--oidc-issuer", help="OIDC issuer URL (required with --oidc-sub)"
     )
 
@@ -285,6 +406,21 @@ def main() -> None:
             asyncio.run(_set_admin_by_email(args.email))
         elif args.oidc_sub and args.oidc_issuer:
             asyncio.run(_set_admin_by_oidc(args.oidc_sub, args.oidc_issuer))
+        else:
+            print(
+                "ERROR: Provide either --email or both --oidc-sub and --oidc-issuer",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+    elif args.command == "set_owner":
+        if args.email:
+            asyncio.run(_set_owner(email=args.email, oidc_sub=None, oidc_issuer=None))
+        elif args.oidc_sub and args.oidc_issuer:
+            asyncio.run(
+                _set_owner(
+                    email=None, oidc_sub=args.oidc_sub, oidc_issuer=args.oidc_issuer
+                )
+            )
         else:
             print(
                 "ERROR: Provide either --email or both --oidc-sub and --oidc-issuer",

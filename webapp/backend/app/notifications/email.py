@@ -124,19 +124,6 @@ class EmailNotificationBackend:
         safe_subject = subject.replace("\r", " ").replace("\n", " ")
         self._send(cfg, safe_subject, body, to_override=to_address)
 
-    def send_test(self, *, to_address: str) -> None:
-        """Send a test email to verify SMTP config (called from admin panel)."""
-        cfg = self._load_config()
-        if cfg is None:
-            raise ValueError("SMTP not configured")
-        subject = "[Quest Board] Test Email"
-        body = (
-            "<h2>✅ Quest Board Email Test</h2>"
-            "<p>SMTP is configured correctly.  Notifications will be delivered to this address.</p>"
-            "<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board</p>"
-        )
-        self._send(cfg, subject, body, to_override=to_address)
-
     # ── Internals ──────────────────────────────────────────────────────────────
 
     def _load_config(self) -> "SmtpConfig | None":  # noqa: F821

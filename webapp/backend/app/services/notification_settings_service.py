@@ -96,6 +96,18 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.ownership_answered: NotificationCategory.gm_tasks,
     # Table rules & safety has something waiting (#121). The GM's to act on.
     NotificationKind.safety_waiting: NotificationCategory.gm_tasks,
+    # "New threads, replies to you, and questions for you" (#654, T5(a)). The
+    # row had no kinds until these, so switching its email on did nothing (D36).
+    NotificationKind.thread_started: NotificationCategory.discussions,
+    NotificationKind.thread_reply: NotificationCategory.discussions,
+    NotificationKind.rumour_decided: NotificationCategory.discussions,
+    NotificationKind.thread_widened: NotificationCategory.discussions,
+    # The server itself being offered or handed on (D68) is the same shape as
+    # a campaign's ownership changing hands — something to act on, addressed
+    # to one person — so it shares campaign ownership's row rather than
+    # getting one of its own.
+    NotificationKind.server_ownership_offer: NotificationCategory.gm_tasks,
+    NotificationKind.campaign_handed_on: NotificationCategory.gm_tasks,
     # Lane 10 (#736). A reminder is session news like the rest (D153); the
     # star-and-wish ask is a line under Sessions, the player's own choice
     # (D161); the two warnings that used to go to the whole table's channel

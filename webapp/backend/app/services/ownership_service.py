@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
+from app.models.server_ownership_offer import ServerOwnershipOffer
 from app.models.user import User
 from app.services import audit_service
 
@@ -475,6 +476,22 @@ async def reassign_owner(
         target_id=str(campaign.id),
         context={"from_user_id": str(previous), "to_user_id": str(new_owner_id)},
     )
+
+    # API-015: "Both are told" — the previous owner had no say in this (there
+    # was no offer), and the new owner may not have asked for it either, so
+    # both hear about it rather than only the one who benefits.
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    await notification_service.notify(
+        db,
+        kind=NotificationKind.campaign_handed_on,
+        subject_type="campaign",
+        subject_id=campaign.id,
+        recipients=[previous, new_owner_id],
+        campaign_id=campaign.id,
+        actor_id=admin.id,
+    )
     return previous
 
 
@@ -493,3 +510,201 @@ async def get_owned_campaigns(
         .order_by(Campaign.name, Campaign.id)
     )
     return [(cid, name) for cid, name in rows.all()]
+
+
+# ── The server's own owner (D68, IS-397, lane 9 A) ──────────────────────────
+#
+# Exactly one account (or none) may hold ``users.is_server_owner``, enforced
+# by ``uq_users_one_server_owner``. Transfer works the same way a campaign's
+# does — the owner offers, the recipient accepts or declines, the owner may
+# withdraw, and an unanswered offer expires — except there is one offer for
+# the whole server rather than one per campaign, so nothing here takes a
+# campaign argument. ``ServerOwnershipOffer`` reuses ``OwnershipError`` and
+# ``OfferExpired`` above; only the storage differs.
+
+
+async def get_server_owner(db: AsyncSession) -> User | None:
+    """The server's owner, or None if nobody holds it (e.g. no administrator
+    has ever finished setup and the CLI has not run ``set_owner``)."""
+    return await db.scalar(select(User).where(User.is_server_owner.is_(True)))
+
+
+async def _resolve_server(
+    db: AsyncSession, offer: ServerOwnershipOffer, outcome: str
+) -> None:
+    offer.resolved_at = _utcnow()
+    offer.outcome = outcome
+    await db.flush()
+
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    actor_id = None
+    if outcome in ("accepted", "declined"):
+        actor_id = offer.to_user_id
+    elif outcome == "cancelled":
+        actor_id = offer.from_user_id
+
+    # Reuses the generic ``ownership_answered`` kind — ``subject_type`` is
+    # what tells a server offer's resolution apart from a campaign's.
+    await notification_service.notify(
+        db,
+        kind=NotificationKind.ownership_answered,
+        subject_type="server_ownership_offer",
+        subject_id=offer.id,
+        recipients=[offer.from_user_id],
+        actor_id=actor_id,
+    )
+
+
+async def _expire_server_offer_if_due(
+    db: AsyncSession, offer: ServerOwnershipOffer
+) -> bool:
+    if offer.resolved_at is None and offer.expires_at <= _utcnow():
+        await _resolve_server(db, offer, "expired")
+        return True
+    return False
+
+
+async def get_open_server_offer(
+    db: AsyncSession, *, lock: bool = False
+) -> ServerOwnershipOffer | None:
+    """The one open offer to hand on the server, or None — treating a stale
+    one as expired. See ``get_open_offer`` above for the ``lock`` semantics;
+    the caller must commit for a lazy expiry resolved here to stick."""
+    stmt = select(ServerOwnershipOffer).where(
+        ServerOwnershipOffer.resolved_at.is_(None)
+    )
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    offer = await db.scalar(stmt)
+    if offer is None or await _expire_server_offer_if_due(db, offer):
+        return None
+    return offer
+
+
+async def create_server_offer(
+    db: AsyncSession, owner: User, to_user_id: uuid.UUID
+) -> ServerOwnershipOffer:
+    """The server's owner offers it to another administrator.
+
+    Refused if the recipient is not an administrator (400), is the owner
+    already (400), or an offer is already open (409) — the owner cancels that
+    one first.
+    """
+    if to_user_id == owner.id:
+        raise OwnershipError("You already own this server")
+    target = await db.get(User, to_user_id)
+    if target is None or not target.is_admin:
+        raise OwnershipError("The server can only be offered to an administrator")
+    if await get_open_server_offer(db) is not None:
+        raise OwnershipError(
+            "A server ownership offer is already pending. Cancel it before "
+            "making another.",
+            status_code=409,
+        )
+
+    now = _utcnow()
+    offer = ServerOwnershipOffer(
+        from_user_id=owner.id,
+        to_user_id=to_user_id,
+        created_at=now,
+        expires_at=now + OFFER_TTL,
+    )
+    try:
+        async with db.begin_nested():
+            db.add(offer)
+            await db.flush()
+    except IntegrityError:
+        raise OwnershipError(
+            "A server ownership offer is already pending. Cancel it before "
+            "making another.",
+            status_code=409,
+        )
+
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    await notification_service.notify(
+        db,
+        kind=NotificationKind.server_ownership_offer,
+        subject_type="server_ownership_offer",
+        subject_id=offer.id,
+        recipients=[to_user_id],
+        actor_id=owner.id,
+    )
+    return offer
+
+
+async def cancel_server_offer(db: AsyncSession, owner: User) -> ServerOwnershipOffer:
+    """The owner withdraws the open offer. 404 if there is none, or if the
+    open offer is not this owner's own (stale after a CLI ``set_owner``)."""
+    offer = await get_open_server_offer(db, lock=True)
+    if offer is None or offer.from_user_id != owner.id:
+        raise OwnershipError(
+            "There is no pending server ownership offer", status_code=404
+        )
+    await _resolve_server(db, offer, "cancelled")
+    return offer
+
+
+async def _recipients_open_server_offer(
+    db: AsyncSession, user: User
+) -> ServerOwnershipOffer:
+    stmt = (
+        select(ServerOwnershipOffer)
+        .where(ServerOwnershipOffer.resolved_at.is_(None))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    offer = await db.scalar(stmt)
+    if offer is None or offer.to_user_id != user.id:
+        raise OwnershipError(
+            "There is no pending server ownership offer for you",
+            status_code=404,
+        )
+    if await _expire_server_offer_if_due(db, offer):
+        raise OfferExpired()
+    return offer
+
+
+async def accept_server_offer(db: AsyncSession, user: User) -> ServerOwnershipOffer:
+    """The recipient accepts: ``is_server_owner`` moves in this transaction.
+
+    Refused, and the offer cancelled, if the recipient is no longer an
+    administrator, or the offer was made by someone who is no longer the
+    owner (the CLI's ``set_owner`` moved it meanwhile).
+    """
+    offer = await _recipients_open_server_offer(db, user)
+
+    if not user.is_admin:
+        await _resolve_server(db, offer, "cancelled")
+        raise OwnershipError(
+            "Only an administrator can own this server", status_code=409
+        )
+    current_owner = await get_server_owner(db)
+    if current_owner is not None and current_owner.id != offer.from_user_id:
+        await _resolve_server(db, offer, "cancelled")
+        raise OwnershipError(
+            "This offer was made by someone who no longer owns the server",
+            status_code=409,
+        )
+
+    if current_owner is not None and current_owner.id != user.id:
+        # Cleared and flushed on its own first: `uq_users_one_server_owner` is
+        # a partial unique index, which Postgres checks row by row and cannot
+        # defer, and a single flush writes both rows in primary-key order —
+        # so whenever the new owner's id sorts first, the table would briefly
+        # hold two owners and the handover would fail on the index.
+        current_owner.is_server_owner = False
+        await db.flush()
+    user.is_server_owner = True
+    await _resolve_server(db, offer, "accepted")
+    return offer
+
+
+async def decline_server_offer(db: AsyncSession, user: User) -> ServerOwnershipOffer:
+    """The recipient declines. The owner is unchanged."""
+    offer = await _recipients_open_server_offer(db, user)
+    await _resolve_server(db, offer, "declined")
+    return offer
