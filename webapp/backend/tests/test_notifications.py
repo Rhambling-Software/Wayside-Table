@@ -239,7 +239,9 @@ def test_this_migration_is_still_in_the_chain():
     who may edit; it touches no notification CHECK), and on to
     ``tests/wiki/test_parties_migration`` with ``8d4e5f6a7b8c`` (lane 8 PR 3:
     parties, items, reputation and downtime; it touches no notification
-    CHECK either).
+    CHECK either), and on to ``tests/wiki/test_wiki_events_migration`` with
+    ``8c3d4e5f6a7b`` (lane 8 PR 2b: wiki events, personal notes and the NPC
+    tracker fold; it touches no notification CHECK either).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
