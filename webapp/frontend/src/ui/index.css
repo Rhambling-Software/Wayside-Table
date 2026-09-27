@@ -1,8 +1,11 @@
 /*
- * The design system's stylesheet, in load order: the faces, the tokens, the
- * base, then each component's own file (imported by the component, so a page
- * that never mounts a Modal never pays for its rules). Imported once by
- * src/index.css.
+ * The design system's stylesheet, in load order: the tokens, the base, then
+ * each component's own file (imported by the component, so a page that never
+ * mounts a Modal never pays for its rules). Imported once by src/index.css.
+ *
+ * The faces are not here. They are imported from `src/ui/fonts.js`, because
+ * an `@import` of a fontsource stylesheet in a file Tailwind processes builds
+ * with every font `url()` dangling (#891). Do not add them back.
  *
  * ## Why the base is in a cascade layer
  *
@@ -29,8 +32,5 @@
  * layered, deliberately: the rule being encoded is only that the *base* sits
  * underneath.
  */
-@import "@fontsource-variable/figtree";
-@import "@fontsource-variable/unbounded";
-@import "@fontsource/alegreya/700.css";
 @import "./tokens.css";
 @import "./base.css" layer(qb-base);
