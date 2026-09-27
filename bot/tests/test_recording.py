@@ -149,10 +149,16 @@ async def test_record_start_success(cog, bot, member_in_voice, mock_voice_client
         await cog.record_start(member_in_voice, SESSION_ID_STR)
 
     assert member_in_voice.guild.id in cog._active
-    member_in_voice.followup.send.assert_called_once()
-    embed = member_in_voice.followup.send.call_args.kwargs.get("embed")
+    # The announcement goes to the channel, not the (now ephemeral) followup
+    # (#843), so it stays visible to the whole table.
+    member_in_voice.channel.send.assert_called_once()
+    embed = member_in_voice.channel.send.call_args.kwargs.get("embed")
     assert embed is not None
     assert "Recording started" in embed.title
+    # The deferred interaction still gets a private answer, or Discord leaves
+    # "thinking…" on the GM's screen forever (#843).
+    member_in_voice.followup.send.assert_called_once()
+    assert member_in_voice.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 async def test_record_start_removes_from_starting_on_error(cog, bot, member_in_voice, tmp_path):
@@ -1336,7 +1342,7 @@ async def test_record_start_uses_the_real_session_title(
 
     rec = cog._active[member_in_voice.guild.id]
     assert rec.session_title == "The Sunken Tower"
-    embed = member_in_voice.followup.send.call_args.kwargs["embed"]
+    embed = member_in_voice.channel.send.call_args.kwargs["embed"]
     assert "The Sunken Tower" in embed.title
     assert "Unknown Session" not in embed.title
 
@@ -1418,32 +1424,96 @@ async def test_record_start_defers_before_the_metadata_lookup(
     assert order[:2] == ["defer", "fetch"]
 
 
+async def test_record_start_defers_ephemerally(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """#843: a public defer makes the *first* followup after it public
+    regardless of its own ``ephemeral`` flag, which leaked every refusal below
+    it — SESSION_NOT_FOUND, the backend's 409s, a failed voice join, D171's
+    "couldn't announce" warning — to the whole channel."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    member_in_voice.response.defer.assert_awaited_once()
+    assert member_in_voice.response.defer.call_args.kwargs.get("ephemeral") is True
+
+
+async def test_record_start_announcement_stays_public_despite_the_ephemeral_defer(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """The one followup that must stay visible to the table either way is the
+    announcement itself, so it is posted through the channel rather than
+    through the (now ephemeral) interaction followup."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    member_in_voice.channel.send.assert_called_once()
+    assert member_in_voice.channel.send.call_args.kwargs.get("embed") is not None
+    # Nothing sent to the (ephemeral) followup carries the announcement embed.
+    for c in member_in_voice.followup.send.call_args_list:
+        assert c.kwargs.get("embed") is None
+
+
 # ── /record start goes through the backend (D10, D116, #731) ──────────────────
 
 
-async def test_record_start_tells_the_backend_before_it_joins_the_channel(
+async def test_record_start_checks_before_joining_and_flips_after_capture_starts(
     cog, bot, member_in_voice, mock_voice_client, tmp_path
 ):
-    """The backend makes a confirmed session live (D116) before capture starts."""
+    """#843: the session is only *checked* against the backend before the
+    voice join, and only *flipped* live (D116) once the bot has actually
+    joined voice and started capture — so a join that then fails can never
+    leave a session ``in_progress`` with nothing being recorded."""
     order = []
     bot.settings.audio_temp_dir = str(tmp_path)
-    bot.api.post_recording_started.side_effect = lambda *a, **k: order.append("backend")
+    bot.api.post_recording_started.side_effect = (
+        lambda *a, dry_run=False, **k: order.append(("backend", dry_run))
+    )
     voice_channel = member_in_voice.user.voice.channel
 
     async def connect(*args, **kwargs):
-        order.append("connect")
+        order.append(("connect", None))
         return mock_voice_client
+
+    mock_voice_client.listen.side_effect = lambda *a, **k: order.append(("listen", None))
 
     with patch("questboard_bot.cogs.recording.asyncio.get_event_loop") as mock_loop:
         mock_loop.return_value.call_later = MagicMock(return_value=MagicMock())
         voice_channel.connect = AsyncMock(side_effect=connect)
         await cog.record_start(member_in_voice, SESSION_ID_STR)
 
-    bot.api.post_recording_started.assert_awaited_once_with(
-        SESSION_UUID, str(member_in_voice.guild.id)
-    )
-    assert order == ["backend", "connect"]
+    assert order == [
+        ("backend", True),
+        ("connect", None),
+        ("listen", None),
+        ("backend", False),
+    ]
+    assert bot.api.post_recording_started.await_count == 2
+    first_call, second_call = bot.api.post_recording_started.await_args_list
+    assert first_call.args == (SESSION_UUID, str(member_in_voice.guild.id))
+    assert first_call.kwargs == {"dry_run": True}
+    assert second_call.args == (SESSION_UUID, str(member_in_voice.guild.id))
+    assert second_call.kwargs == {"dry_run": False}
     assert member_in_voice.guild.id in cog._active
+
+
+async def test_record_start_never_flips_when_the_voice_join_fails(
+    cog, bot, member_in_voice, tmp_path
+):
+    """#843: a join failure comes after only the check-only call, so the
+    session is never told it is live for a recording that never happened."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice_channel = member_in_voice.user.voice.channel
+    voice_channel.connect = AsyncMock(side_effect=discord.ClientException("full"))
+
+    await cog.record_start(member_in_voice, SESSION_ID_STR)
+
+    assert bot.api.post_recording_started.await_count == 1
+    only_call = bot.api.post_recording_started.await_args
+    assert only_call.kwargs == {"dry_run": True}
+    assert member_in_voice.guild.id not in cog._active
 
 
 async def test_record_start_shows_the_backends_refusal_and_records_nothing(
@@ -1881,7 +1951,9 @@ async def test_slash_start_announces_before_it_listens(
 ):
     order = []
     bot.settings.audio_temp_dir = str(tmp_path)
-    member_in_voice.followup.send.side_effect = lambda *a, **k: order.append("announce")
+    # The announcement is posted to the channel, not the followup (#843), so
+    # it stays public once the interaction is deferred ephemerally.
+    member_in_voice.channel.send.side_effect = lambda *a, **k: order.append("announce")
     mock_voice_client.listen.side_effect = lambda *a, **k: order.append("listen")
 
     await _start_via_slash(cog, member_in_voice, mock_voice_client)
@@ -1897,11 +1969,11 @@ async def test_slash_start_falls_back_to_the_voice_chat(
     voice.id = 555444333222111000
     voice.send = AsyncMock()
 
-    async def followup(*args, **kwargs):
+    async def channel_send(*args, **kwargs):
         if kwargs.get("embed") is not None:
             raise _forbidden()
 
-    member_in_voice.followup.send.side_effect = followup
+    member_in_voice.channel.send.side_effect = channel_send
 
     await _start_via_slash(cog, member_in_voice, mock_voice_client)
 
@@ -1922,11 +1994,11 @@ async def test_slash_start_records_anyway_and_warns_privately_when_nobody_could_
     voice.send = AsyncMock(side_effect=_forbidden())
     member_in_voice.channel.name = "general"
 
-    async def followup(*args, **kwargs):
+    async def channel_send(*args, **kwargs):
         if kwargs.get("embed") is not None:
             raise _forbidden()
 
-    member_in_voice.followup.send.side_effect = followup
+    member_in_voice.channel.send.side_effect = channel_send
 
     with caplog.at_level("WARNING"):
         await _start_via_slash(cog, member_in_voice, mock_voice_client)
