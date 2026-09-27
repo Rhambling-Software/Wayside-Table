@@ -71,9 +71,7 @@ async def test_a_character_moves_to_another_party_with_why(api, world):
     assert [m["character"]["name"] for m in watch["members"]] == ["Wren Halloway"]
     parties = (await api("marcus", "GET", _url(world, "/parties"))).json()
     main = parties[0]
-    wren = next(
-        m for m in main["members"] if m["character"]["name"] == "Wren Halloway"
-    )
+    wren = next(m for m in main["members"] if m["character"]["name"] == "Wren Halloway")
     assert not wren["current"]
     assert wren["left"]["reason"] == "swapped"
     assert wren["left"]["session_id"] == str(world.played.id)
@@ -91,7 +89,11 @@ async def test_a_character_moves_to_another_party_with_why(api, world):
 async def test_only_a_gm_keeps_the_record(api, world):
     for method, path, body in (
         ("POST", "/parties", {"name": "Priya's own"}),
-        ("POST", "/reputation", {"org_entry_id": str(uuid.uuid4()), "level_position": 1}),
+        (
+            "POST",
+            "/reputation",
+            {"org_entry_id": str(uuid.uuid4()), "level_position": 1},
+        ),
     ):
         response = await api("priya", method, _url(world, path), json=body)
         assert response.status_code == 403, path
@@ -140,9 +142,11 @@ async def test_a_party_block_names_a_party_this_campaign_has(api, world):
         response = await api(
             who, "PATCH", _url(world, f"/lore/{page['id']}"), json={"text": text}
         )
-        assert response.status_code in (
-            (status,) if status != 403 else (403, 422)
-        ), (text, who, response.text)
+        assert response.status_code in ((status,) if status != 403 else (403, 422)), (
+            text,
+            who,
+            response.text,
+        )
 
 
 async def test_a_party_is_deleted_only_when_nothing_hangs_on_it(api, world):
@@ -243,7 +247,10 @@ async def test_a_line_is_held_by_a_character_the_pool_an_npc_or_a_place(api, wor
         "dana",
         "POST",
         _url(world, "/loot"),
-        json={"name": "Rope", "holder": {"kind": "character", "character_id": str(uuid.uuid4())}},
+        json={
+            "name": "Rope",
+            "holder": {"kind": "character", "character_id": str(uuid.uuid4())},
+        },
     )
     assert response.status_code == 422
 
@@ -309,7 +316,9 @@ async def test_who_has_had_it(api, world):
         json={"event": "lost", "note": "Dropped in the tide-gate"},
     )
     assert response.status_code == 201, response.text
-    rows = (await api("priya", "GET", _url(world, f"/loot/{line['id']}/custody"))).json()
+    rows = (
+        await api("priya", "GET", _url(world, f"/loot/{line['id']}/custody"))
+    ).json()
     assert [r["event"] for r in rows] == ["found", "given", "lost"]
     assert rows[0]["to_holder"]["name"] == "Wren Halloway"
     assert rows[1]["from_holder"]["name"] == "Wren Halloway"
@@ -360,11 +369,11 @@ async def test_an_unidentified_item_is_named_as_the_party_knows_it(api, world):
 
     async def as_priya():
         page = (await api("priya", "GET", _url(world, f"/lore/{ring['id']}"))).json()
-        found = (
-            await api("priya", "GET", _url(world, "/lore?search=Drowned"))
-        ).json()
+        found = (await api("priya", "GET", _url(world, "/lore?search=Drowned"))).json()
         by_name = (
-            await api("priya", "GET", _url(world, "/lore/by-name/Ring of the Drowned Tide"))
+            await api(
+                "priya", "GET", _url(world, "/lore/by-name/Ring of the Drowned Tide")
+            )
         ).json()
         loot = next(
             i
@@ -430,7 +439,9 @@ async def test_xp_and_gold_belong_to_characters(api, world):
     assert totals["xp"]["per_character"] == {} and totals["gold"]["total"] in ("0", 0)
     assert (await api("dana", "GET", _url(world, "/xp"))).json() == []
     for kind, row in (("xp", award), ("gold", gold)):
-        response = await api("dana", "POST", _url(world, f"/{kind}/{row['id']}/restore"))
+        response = await api(
+            "dana", "POST", _url(world, f"/{kind}/{row['id']}/restore")
+        )
         assert response.status_code == 200, response.text
         assert response.json()["deleted_at"] is None
     totals = (await api("dana", "GET", _url(world, "/loot-totals"))).json()
@@ -448,7 +459,9 @@ async def test_a_removed_line_comes_back(api, world):
     assert (
         await api("dana", "DELETE", _url(world, f"/loot/{line['id']}"))
     ).status_code == 204
-    assert line["id"] not in str((await api("dana", "GET", _url(world, "/loot"))).json())
+    assert line["id"] not in str(
+        (await api("dana", "GET", _url(world, "/loot"))).json()
+    )
     response = await api("dana", "POST", _url(world, f"/loot/{line['id']}/restore"))
     assert response.status_code == 200 and response.json()["name"] == "Lantern oil"
 
@@ -457,9 +470,15 @@ async def test_a_removed_line_comes_back(api, world):
 
 
 async def test_where_the_party_stands_is_the_latest_change_you_may_see(api, world):
-    company = await _page(api, world, "The Tidewatch Company", entry_type="organization")
+    company = await _page(
+        api, world, "The Tidewatch Company", entry_type="organization"
+    )
     secret = await _page(
-        api, world, "The Survey Office", entry_type="organization", audience={"kind": "gm"}
+        api,
+        world,
+        "The Survey Office",
+        entry_type="organization",
+        audience={"kind": "gm"},
     )
     for org, level, audience in (
         (company, 3, None),
@@ -532,7 +551,9 @@ async def test_downtime_is_logged_by_its_player_and_approved_by_a_gm(api, world,
     assert (
         await api("priya", "POST", _url(world, f"/downtime/{entry['id']}/approve"))
     ).status_code == 403
-    response = await api("dana", "POST", _url(world, f"/downtime/{entry['id']}/approve"))
+    response = await api(
+        "dana", "POST", _url(world, f"/downtime/{entry['id']}/approve")
+    )
     assert response.json()["status"] == "approved"
     response = await api(
         "priya", "PATCH", _url(world, f"/downtime/{entry['id']}"), json={"days": 9}
@@ -561,14 +582,20 @@ async def test_downtime_is_logged_by_its_player_and_approved_by_a_gm(api, world,
     assert (
         await api("dana", "DELETE", _url(world, f"/downtime/{gm['id']}"))
     ).status_code == 204
-    assert len((await api("dana", "GET", _url(world, "/downtime"))).json()["entries"]) == 1
+    assert (
+        len((await api("dana", "GET", _url(world, "/downtime"))).json()["entries"]) == 1
+    )
     response = await api("dana", "POST", _url(world, f"/downtime/{gm['id']}/restore"))
     assert response.status_code == 200
 
 
 async def test_pathfinder_offers_its_activities(api, world, db):
-    assert (await api("priya", "GET", _url(world, "/downtime"))).json()["activities"] == []
+    assert (await api("priya", "GET", _url(world, "/downtime"))).json()[
+        "activities"
+    ] == []
     world.campaign.game_system = "Pathfinder 2e"
     await db.flush()
-    activities = (await api("priya", "GET", _url(world, "/downtime"))).json()["activities"]
+    activities = (await api("priya", "GET", _url(world, "/downtime"))).json()[
+        "activities"
+    ]
     assert activities == list(party_service.PF2E_ACTIVITIES)

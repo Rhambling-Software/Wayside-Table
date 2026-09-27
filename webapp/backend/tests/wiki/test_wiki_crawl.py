@@ -248,7 +248,10 @@ async def _seed_party(api, world, db, pages: dict) -> None:
     await db.flush()
 
     response = await api(
-        "dana", "POST", f"/api/campaigns/{cid}/parties", json={"name": "The Tuesday Watch"}
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/parties",
+        json={"name": "The Tuesday Watch"},
     )
     assert response.status_code == 201, response.text
     watch = response.json()
@@ -293,7 +296,9 @@ async def _seed_party(api, world, db, pages: dict) -> None:
     )
 
     # A block for the Watch, by name, in the open ledger.
-    current = await api("dana", "GET", f"/api/campaigns/{cid}/lore/{pages['ledger']['id']}")
+    current = await api(
+        "dana", "GET", f"/api/campaigns/{cid}/lore/{pages['ledger']['id']}"
+    )
     response = await api(
         "dana",
         "PATCH",

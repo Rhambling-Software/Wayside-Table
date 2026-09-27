@@ -64,9 +64,7 @@ class MemberPatch(BaseModel):
     joined_session_id: uuid.UUID | None = None
     joined_reason: Literal["joined", "swapped"] | None = None
     left_session_id: uuid.UUID | None = None
-    left_reason: Literal["left", "retired", "died", "captured", "swapped"] | None = (
-        None
-    )
+    left_reason: Literal["left", "retired", "died", "captured", "swapped"] | None = None
     place_entry_id: uuid.UUID | None = None
     note: str | None = Field(default=None, max_length=2000)
     current: bool | None = None

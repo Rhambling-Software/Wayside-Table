@@ -127,9 +127,7 @@ def backfill(bind) -> dict[str, int]:
         {"name": MAIN_PARTY_NAME},
     ).rowcount
     main = dict(
-        bind.execute(
-            text("SELECT campaign_id, id FROM parties WHERE is_main")
-        ).all()
+        bind.execute(text("SELECT campaign_id, id FROM parties WHERE is_main")).all()
     )
 
     # What each player played, and when.

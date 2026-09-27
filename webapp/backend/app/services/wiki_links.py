@@ -470,9 +470,7 @@ async def pages_named(
             )
         ).all()
     )
-    return [
-        {**_page_out(names, e, viewer), "summary": summaries.get(e)} for e in found
-    ]
+    return [{**_page_out(names, e, viewer), "summary": summaries.get(e)} for e in found]
 
 
 async def mentioned_in(

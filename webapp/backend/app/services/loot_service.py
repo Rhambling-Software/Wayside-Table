@@ -629,7 +629,7 @@ async def custody_for(
     loot_entry_id: uuid.UUID | None = None,
     lore_entry_id: uuid.UUID | None = None,
 ) -> list[dict]:
-    """"Who has had it" (IS-121): one line's, or an item page's (its own
+    """ "Who has had it" (IS-121): one line's, or an item page's (its own
     rows and those of every line linked to it), oldest first."""
     if lore_entry_id is not None:
         lines = select(LootEntry.id).where(LootEntry.lore_entry_id == lore_entry_id)

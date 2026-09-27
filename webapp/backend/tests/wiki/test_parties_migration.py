@@ -120,7 +120,9 @@ async def _seed(db, world):
         {"t": base + timedelta(days=7), "s": later.id},
     )
     for who in ("priya", "marcus", "tomas", "ines"):
-        db.add(SessionAttendance(session_id=w.played.id, user_id=w.id(who), attended=True))
+        db.add(
+            SessionAttendance(session_id=w.played.id, user_id=w.id(who), attended=True)
+        )
     db.add(SessionAttendance(session_id=later.id, user_id=w.id("tomas"), attended=True))
     db.add(
         SessionCharacterOverride(
@@ -338,9 +340,10 @@ async def test_after_the_backfill_the_party_reads_as_it_did(db, world):
     await _run(db, fn=lambda module, conn: module.backfill(conn))
     roster = await aud.load_roster(db, world.campaign.id)
     assert roster.members_of(aud.Audience("party")) == before
-    assert roster.members_of(
-        aud.Audience("party", party_id=roster.main_party_id)
-    ) == before
+    assert (
+        roster.members_of(aud.Audience("party", party_id=roster.main_party_id))
+        == before
+    )
 
 
 async def test_up_down_and_up_again(db, world):
@@ -392,17 +395,22 @@ async def test_up_down_and_up_again(db, world):
             )
         )
     }
-    assert not {
-        "parties",
-        "party_members",
-        "loot_custody",
-        "reputation_changes",
-        "downtime_entries",
-    } & tables
+    assert (
+        not {
+            "parties",
+            "party_members",
+            "loot_custody",
+            "reputation_changes",
+            "downtime_entries",
+        }
+        & tables
+    )
     kinds = dict(
         (
             await db.execute(
-                text("SELECT id, audience_kind FROM discussion_threads WHERE id IN (:a, :b)"),
+                text(
+                    "SELECT id, audience_kind FROM discussion_threads WHERE id IN (:a, :b)"
+                ),
                 {"a": watch_thread, "b": seeded["thread"].id},
             )
         ).all()

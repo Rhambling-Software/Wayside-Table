@@ -8170,7 +8170,7 @@ async def list_loot_custody(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[CustodyOut]:
-    """"Who has had it" (IS-121), oldest first."""
+    """ "Who has had it" (IS-121), oldest first."""
     await _loot_or_404(db, campaign_id, loot_id)
     rows = await loot_service.custody_for(
         db, campaign_id, current_user.id, loot_entry_id=loot_id
@@ -8205,9 +8205,7 @@ async def record_loot_custody(
     return CustodyOut.model_validate(next(r for r in rows if r["id"] == row.id))
 
 
-@router.get(
-    "/{campaign_id}/lore/{entry_id}/custody", response_model=list[CustodyOut]
-)
+@router.get("/{campaign_id}/lore/{entry_id}/custody", response_model=list[CustodyOut])
 async def list_item_page_custody(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,

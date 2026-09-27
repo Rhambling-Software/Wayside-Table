@@ -342,7 +342,9 @@ async def add_member(
     if (character_id is None) == (lore_entry_id is None):
         raise PartyError("Choose a character or a page.")
     if role not in MEMBER_ROLES:
-        raise PartyError("A member is a member, a companion, a hireling, a mount or a vehicle.")
+        raise PartyError(
+            "A member is a member, a companion, a hireling, a mount or a vehicle."
+        )
     if joined_reason not in JOIN_REASONS:
         raise PartyError("Someone joins, or comes in as a swap.")
     if left_reason not in LEAVE_REASONS:
@@ -361,9 +363,7 @@ async def add_member(
     place = await _check_page(db, cid, place_entry_id)
 
     now = _now()
-    current = await _current(
-        db, character_id=character_id, lore_entry_id=lore_entry_id
-    )
+    current = await _current(db, character_id=character_id, lore_entry_id=lore_entry_id)
     if current is not None:
         if current.party_id == party.id:
             raise PartyError("They are in this party already.", 409)
@@ -426,7 +426,9 @@ async def update_member(
     someone who left back (``current: true``, the undo of leaving)."""
     if "role" in fields:
         if fields["role"] not in MEMBER_ROLES:
-            raise PartyError("A member is a member, a companion, a hireling, a mount or a vehicle.")
+            raise PartyError(
+                "A member is a member, a companion, a hireling, a mount or a vehicle."
+            )
         member.role = fields["role"]
     if "joined_session_id" in fields:
         member.joined_session_id = await _session_in(
@@ -437,7 +439,9 @@ async def update_member(
             raise PartyError("Someone joins, or comes in as a swap.")
         member.joined_reason = fields["joined_reason"]
     if "place_entry_id" in fields:
-        member.place_entry_id = await _check_page(db, campaign_id, fields["place_entry_id"])
+        member.place_entry_id = await _check_page(
+            db, campaign_id, fields["place_entry_id"]
+        )
     if "note" in fields:
         member.note = _note(fields["note"])
     if fields.get("current") is True and member.left_at is not None:
@@ -758,9 +762,10 @@ async def update_change(
     if "note" in fields:
         change.note = _note(fields["note"])
     if "audience" in fields:
-        change.audience_kind, change.audience_party_id = (
-            await _check_reputation_audience(db, cid, fields["audience"])
-        )
+        (
+            change.audience_kind,
+            change.audience_party_id,
+        ) = await _check_reputation_audience(db, cid, fields["audience"])
     await db.flush()
     return change
 
@@ -922,9 +927,7 @@ async def get_downtime(
     return entry
 
 
-async def _may_change(
-    db: AsyncSession, entry: DowntimeEntry, viewer: Viewer
-) -> None:
+async def _may_change(db: AsyncSession, entry: DowntimeEntry, viewer: Viewer) -> None:
     if viewer.is_gm:
         return
     character = await db.get(CampaignCharacter, entry.character_id)
@@ -952,7 +955,9 @@ async def update_downtime(
     if "note" in fields:
         entry.note = _note(fields["note"])
     if "session_id" in fields:
-        entry.session_id = await _session_in(db, entry.campaign_id, fields["session_id"])
+        entry.session_id = await _session_in(
+            db, entry.campaign_id, fields["session_id"]
+        )
     await db.flush()
     return entry
 
@@ -1116,4 +1121,3 @@ __all__ = [
     "update_member",
     "update_party",
 ]
-

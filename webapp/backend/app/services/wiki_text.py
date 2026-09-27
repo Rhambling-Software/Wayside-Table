@@ -207,7 +207,9 @@ def _resolve(header: Header, roster: Roster | None) -> tuple[Audience, list[str]
         if len(found) == 1:
             return Audience(AUDIENCE_PARTY, party_id=found[0].id), []
         if not found:
-            return Audience(AUDIENCE_GM), [f"No party in this campaign is called {name}."]
+            return Audience(AUDIENCE_GM), [
+                f"No party in this campaign is called {name}."
+            ]
         return Audience(AUDIENCE_GM), [
             f"Two parties are called {name}. Rename one of them first."
         ]
