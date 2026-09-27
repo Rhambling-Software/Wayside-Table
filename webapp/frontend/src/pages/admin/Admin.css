@@ -242,3 +242,54 @@
   background: var(--paper-sunk);
   border-radius: var(--r-2);
 }
+
+/* ── ADMIN-4/3/14 (lane 9 page 4c): tests, capabilities, the queue ───────── */
+
+/* Status by a word as well as a colour, the same rule `CampaignSettings.css`
+   gives its own `.bad` — the icon beside it is what survives a monochrome
+   screen. */
+.qb-adm .bad {
+  color: var(--warn);
+}
+
+/* A Test row's own result, and the capability panel above the forms: named
+   gaps rather than a count, so a self-hoster reads which half of a session is
+   affected instead of guessing (#358). */
+.qb-adm .verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+  max-width: 60ch;
+}
+.qb-adm .verdict ul {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-4);
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-adm .caps {
+  margin-top: var(--sp-3);
+}
+.qb-adm .caps ul {
+  list-style: none;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-adm .caps li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+  font-size: var(--step--1);
+}
+
+/* ADMIN-14's "Right now" table: the verdict column reads by word, not colour
+   alone, matching every other status chip in the kit. */
+.qb-adm .htbl td.bad {
+  font-weight: 600;
+}
