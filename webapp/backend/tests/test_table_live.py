@@ -944,6 +944,86 @@ async def test_discords_record_start_makes_a_confirmed_session_live(
     assert datetime.fromisoformat(body["started_at"]) == fresh.started_at
 
 
+async def test_discords_record_start_dry_run_checks_without_flipping(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """#843: the bot checks before joining voice, and a check-only call must
+    not flip a session live for a join that has not happened yet."""
+    await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
+
+    resp = await bot_client.post(
+        _started_url(confirmed_session),
+        params={"dry_run": "true"},
+        json={"guild_id": "guild-731"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "session_id": str(confirmed_session.id),
+        "status": "confirmed",
+        "started_at": None,
+    }
+    fresh = await _fresh(db, confirmed_session)
+    assert fresh.status == SessionStatus.confirmed
+    assert fresh.started_at is None
+
+
+async def test_discords_record_start_dry_run_still_refuses_d10(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    vote_session: Session,
+):
+    """A dry run enforces the same D10/D123 checks, so the bot never joins
+    voice for a session it would be refused anyway."""
+    await _bot_ready(db, campaign)
+
+    resp = await bot_client.post(
+        _started_url(vote_session),
+        params={"dry_run": "true"},
+        json={"guild_id": "guild-731"},
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == (
+        "Recording is only for a session that is confirmed or being played."
+    )
+    assert (await _fresh(db, vote_session)).status == SessionStatus.proposed
+
+
+async def test_discords_record_start_flips_on_the_real_call_after_a_dry_run(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """The check-only call changes nothing; the real call straight after it
+    still flips the session live exactly as it always has (D116)."""
+    await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
+
+    dry = await bot_client.post(
+        _started_url(confirmed_session),
+        params={"dry_run": "true"},
+        json={"guild_id": "guild-731"},
+    )
+    assert dry.status_code == 200
+
+    resp = await bot_client.post(
+        _started_url(confirmed_session), json={"guild_id": "guild-731"}
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "in_progress"
+    fresh = await _fresh(db, confirmed_session)
+    assert fresh.status == SessionStatus.in_progress
+    assert fresh.started_at is not None
+
+
 async def test_discords_record_start_keeps_a_live_sessions_start(
     bot_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
 ):
