@@ -1,0 +1,1 @@
+[repo] Test isolation: `test_recap_email` now deletes the SMTP config row rather than nulling it, preventing UniqueViolation errors when it runs before `test_admin`; `test_backup_offsite` cleans up committed BackupLog rows after each test.
