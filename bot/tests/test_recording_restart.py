@@ -32,6 +32,16 @@ GUILD_ID = 777666555444333222
 CHANNEL_ID = 999888777666555444
 
 
+def _said(send_call) -> str:
+    """A post's text and its embed's words (the posts are embeds since lane 10)."""
+    parts = [send_call.args[0] if send_call.args else ""]
+    embed = send_call.kwargs.get("embed")
+    if embed is not None:
+        parts += [embed.title or "", embed.description or ""]
+        parts += [f"{f.name} {f.value}" for f in embed.fields]
+    return " ".join(p for p in parts if p)
+
+
 @pytest.fixture
 def cog(bot):
     return RecordingCog(bot)
@@ -75,10 +85,26 @@ async def test_it_says_the_audio_was_recovered(announced, channel, tmp_path):
         posted = await announce_interrupted_recordings(announced, str(tmp_path))
 
     assert posted == 1
-    message = channel.send.call_args.args[0]
-    assert "The Sunken Tower" in message
-    assert "interrupted when Quest Board's bot restarted" in message
-    assert "was recovered" in message
+    message = _said(channel.send.call_args)
+    # EX-015, in the one shape. D96: no promise of a summary "when ready".
+    assert message.startswith("Recovered · The Sunken Tower")
+    assert "I restarted during the session" in message
+    assert "is being transcribed now" in message
+    assert "ready" not in message
+
+
+async def test_it_names_the_session_by_number_when_the_start_recorded_it(
+    announced, channel, tmp_path
+):
+    with patch(
+        "questboard_bot.cogs.recording.load_all_active_recordings",
+        AsyncMock(return_value=[_state(session_number=14)]),
+    ), patch(
+        "questboard_bot.cogs.recording.clear_active_recording", AsyncMock()
+    ):
+        await announce_interrupted_recordings(announced, str(tmp_path))
+
+    assert _said(channel.send.call_args).startswith("Nothing to recover · Session 14")
 
 
 async def test_it_says_the_audio_is_safe_but_not_submitted_yet(
@@ -95,9 +121,10 @@ async def test_it_says_the_audio_is_safe_but_not_submitted_yet(
     ):
         await announce_interrupted_recordings(announced, str(tmp_path))
 
-    message = channel.send.call_args.args[0]
+    message = _said(channel.send.call_args)
+    assert message.startswith("Recovered, not yet sent · The Sunken Tower")
     assert "is safe" in message
-    assert "nothing has been deleted" in message.lower()
+    assert "I will keep trying" in message
 
 
 async def test_it_admits_when_nothing_was_captured(announced, channel, tmp_path):
@@ -109,8 +136,9 @@ async def test_it_admits_when_nothing_was_captured(announced, channel, tmp_path)
     ):
         await announce_interrupted_recordings(announced, str(tmp_path))
 
-    message = channel.send.call_args.args[0]
-    assert "Nothing had been captured" in message
+    message = _said(channel.send.call_args)
+    assert message.startswith("Nothing to recover · The Sunken Tower")
+    assert "before anyone had spoken" in message
     assert "/record start" in message
 
 
@@ -123,7 +151,7 @@ async def test_the_message_never_carries_a_raw_exception(announced, channel, tmp
     ):
         await announce_interrupted_recordings(announced, str(tmp_path))
 
-    message = channel.send.call_args.args[0]
+    message = _said(channel.send.call_args)
     assert "Traceback" not in message
     assert "Exception" not in message
 

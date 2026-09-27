@@ -121,6 +121,13 @@ test.describe("J6 a player finds out what happened", () => {
     goVia,
     axe,
   }) => {
+    // Five acts and a dozen axe scans in one test, which is most of a minute on
+    // a phone even when the runner is idle (26–50 s across recent runs) and
+    // over it when the runner is busy — twice in a row on #866, with every
+    // step still moving. The config's minute is for a page; this is a journey,
+    // and J1 and J2 have budgets of their own for the same reason.
+    test.setTimeout(180_000);
+
     // One sign-in for the whole journey, and that is not tidiness: sign-in is
     // rate limited to 10/minute per client IP and every worker in the
     // container shares one, so a journey costs three sign-ins — one per

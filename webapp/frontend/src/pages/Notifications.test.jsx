@@ -49,6 +49,7 @@ const PLAYS = { id: "c2", name: "Hollow & Ash", my_role: "player" };
 
 const GRID = {
   sessions: { email: true, discord_dm: false },
+  session_feedback: { email: false, discord_dm: false },
   recaps: { email: true, discord_dm: false },
   discussions: { email: false, discord_dm: false },
   wiki: { email: false, discord_dm: false },
@@ -119,7 +120,7 @@ afterEach(() => {
 });
 
 describe("Notifications, as a page", () => {
-  it("is titled Notifications and draws the grid's six rows", async () => {
+  it("is titled Notifications and draws the grid's seven rows", async () => {
     await open();
 
     expect(
@@ -127,6 +128,7 @@ describe("Notifications, as a page", () => {
     ).toBeInTheDocument();
     for (const name of [
       "Sessions",
+      "One star, one wish",
       "Session recaps",
       "Discussions",
       "Wiki",
@@ -136,7 +138,7 @@ describe("Notifications, as a page", () => {
       expect(screen.getByRole("rowheader", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
     }
     // In-app is not a column of switches: the bell is the record.
-    expect(screen.getAllByText("Always").length).toBe(5);
+    expect(screen.getAllByText("Always").length).toBe(6);
   });
 
   it("draws no Discord DM column while nothing can send one (D36)", async () => {

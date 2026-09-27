@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 
-from questboard_bot.cogs.voting import VotingCog
+from questboard_bot.cogs.voting import VotingCog, _yes_slate
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -219,6 +219,30 @@ async def test_vote_api_error_is_swallowed(cog, bot, notifications_cog, platform
     # Should not raise.
 
 
+# ── _yes_slate (EX-024) ────────────────────────────────────────────────────────
+
+
+def test_yes_slate_one_letter():
+    assert _yes_slate({SLOT_ID_A: "yes"}, [SLOT_ID_A, SLOT_ID_B]) == "A works for you."
+
+
+def test_yes_slate_two_letters():
+    assert (
+        _yes_slate({SLOT_ID_A: "yes", SLOT_ID_B: "yes"}, [SLOT_ID_A, SLOT_ID_B])
+        == "A and B work for you."
+    )
+
+
+def test_yes_slate_ignores_no_and_maybe():
+    assert (
+        _yes_slate({SLOT_ID_A: "no", SLOT_ID_B: "maybe"}, [SLOT_ID_A, SLOT_ID_B]) == ""
+    )
+
+
+def test_yes_slate_empty_when_nothing_is_yes():
+    assert _yes_slate({}, [SLOT_ID_A, SLOT_ID_B]) == ""
+
+
 # ── Attendance reactions (session_confirmed) ──────────────────────────────────
 
 
@@ -233,6 +257,7 @@ async def test_attendance_yes(cog, bot, notifications_cog, platform_link_respons
         session_id=uuid.UUID(SESSION_ID),
         discord_user_id=str(USER_ID),
         attended=True,
+        rsvp=None,
     )
 
 
@@ -247,6 +272,23 @@ async def test_attendance_no(cog, bot, notifications_cog, platform_link_response
         session_id=uuid.UUID(SESSION_ID),
         discord_user_id=str(USER_ID),
         attended=False,
+        rsvp=None,
+    )
+
+
+async def test_attendance_maybe(cog, bot, notifications_cog, platform_link_response):
+    """❔ (EX-023, D50): a soft answer, carried as ``rsvp`` not ``attended``."""
+    notifications_cog.get_message_mapping.return_value = _attendance_mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+
+    payload = _make_payload(USER_ID, MESSAGE_ID, "❔")
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    bot.api.put_attendance.assert_called_once_with(
+        session_id=uuid.UUID(SESSION_ID),
+        discord_user_id=str(USER_ID),
+        attended=None,
+        rsvp="maybe",
     )
 
 
@@ -258,6 +300,41 @@ async def test_attendance_unknown_emoji_ignored(cog, bot, notifications_cog, pla
     await cog._handle_reaction(payload, reaction_added=True)
 
     bot.api.put_attendance.assert_not_called()
+
+
+async def test_attendance_clears_the_other_two_reactions(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """Mutual exclusion (EX-023): recording ✅ removes this user's ❌ and ❔."""
+    notifications_cog.get_message_mapping.return_value = _attendance_mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+    channel = MagicMock()
+    message = AsyncMock()
+    channel.fetch_message = AsyncMock(return_value=message)
+    bot.get_channel.return_value = channel
+    bot.get_user.return_value = MagicMock()
+
+    payload = _make_payload(USER_ID, MESSAGE_ID, "✅")
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    removed = {c.args[0] for c in message.remove_reaction.await_args_list}
+    assert removed == {"❌", "❔"}
+
+
+async def test_attendance_un_reacting_clears_nothing(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """Un-reacting isn't itself an answer, so no clean-up runs for it either."""
+    notifications_cog.get_message_mapping.return_value = _attendance_mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+    channel = MagicMock()
+    channel.fetch_message = AsyncMock()
+    bot.get_channel.return_value = channel
+
+    payload = _make_payload(USER_ID, MESSAGE_ID, "✅")
+    await cog._handle_reaction(payload, reaction_added=False)
+
+    channel.fetch_message.assert_not_called()
 
 
 # ── Transcript feedback reactions (session_summarised) ───────────────────────
@@ -448,6 +525,44 @@ async def test_a_successful_vote_is_acknowledged(
     assert "recorded" in said
     # Short-lived: a busy poll must not turn into a wall of receipts.
     assert channel.send.call_args.kwargs["delete_after"] == 15
+
+
+async def test_a_successful_vote_names_the_voters_whole_slate(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """EX-024: "Got it" names every time that works, not only the one just cast."""
+    notifications_cog.get_message_mapping.return_value = _voting_mapping(
+        [SLOT_ID_A, SLOT_ID_B]
+    )
+    bot.api.get_platform_link.return_value = platform_link_response
+    bot.api.put_vote.return_value = {
+        "vote_id": "x",
+        "your_answers": {SLOT_ID_A: "yes", SLOT_ID_B: "yes"},
+    }
+    channel = _ack_channel(bot)
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇧"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    said = _said(channel)
+    assert "A and B work for you" in said
+
+
+async def test_an_old_backends_vote_reply_has_no_slate(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """An older backend's reply carries no ``your_answers``; nothing to add."""
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.return_value = platform_link_response
+    bot.api.put_vote.return_value = {"vote_id": "x"}
+    channel = _ack_channel(bot)
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    said = _said(channel)
+    assert "Option A" in said
+    assert "work for you" not in said
 
 
 async def test_removing_a_reaction_says_it_recorded_a_no(

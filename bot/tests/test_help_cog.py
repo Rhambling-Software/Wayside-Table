@@ -112,8 +112,11 @@ async def test_welcome_names_the_campaign_linking_step(cog):
 
     channel.send.assert_awaited_once()
     embed = channel.send.await_args.kwargs["embed"]
+    # EX-017, in the one shape: the drawn sentence, and the id quoted for a GM
+    # who connects the campaign by typing it (D226).
+    assert embed.title == "Quest Board is here"
+    assert "Settings → Discord" in embed.description
     body = " ".join(f.value for f in embed.fields)
-    assert "Discord Server ID / Guild ID" in body
     assert str(guild.id) in body
 
 
@@ -123,8 +126,7 @@ async def test_welcome_warns_that_commands_take_time_to_appear(cog):
     await cog.on_guild_join(guild)
 
     embed = channel.send.await_args.kwargs["embed"]
-    body = " ".join(f.value for f in embed.fields)
-    assert "up to an hour" in body
+    assert "up to an hour" in embed.footer.text
 
 
 async def test_welcome_tells_players_to_link(cog):
@@ -133,8 +135,7 @@ async def test_welcome_tells_players_to_link(cog):
     await cog.on_guild_join(guild)
 
     embed = channel.send.await_args.kwargs["embed"]
-    body = " ".join(f.name + " " + f.value for f in embed.fields)
-    assert "/link" in body
+    assert "/link" in embed.footer.text
 
 
 async def test_welcome_is_skipped_when_the_bot_cannot_post_anywhere(cog):

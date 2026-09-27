@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.database import AsyncSessionLocal
 from app.models.backup_log import BackupLog, BackupStatus
@@ -36,7 +36,7 @@ from app.tasks.reminder_tasks import _run_backup_async
 @pytest.fixture(autouse=True)
 async def _schema(engine):
     """Pull in the session-scoped schema explicitly, and leave no committed
-    backup config behind.
+    backup config or backup logs behind.
 
     The task tests below go through ``AsyncSessionLocal`` rather than the ``db``
     fixture, because they exercise the Celery task's own session handling. That
@@ -50,11 +50,15 @@ async def _schema(engine):
     whichever of these tests happens to run last in a session leaves its own
     ``destination_path`` (or ``include_media``) behind for every unrelated
     test in every other file that reads the default, however far later it
-    runs. Reset unconditionally, whether or not this test wrote it.
+    runs. The task tests also commit BackupLog rows that must be cleaned up
+    after each test. Reset/delete unconditionally, whether or not this test
+    wrote them.
     """
     yield
     async with AsyncSessionLocal() as db:
         await set_setting(db, KEY_BACKUP_CONFIG, {})
+        await db.execute(delete(BackupLog))
+        await db.commit()
 
 
 # ── Redaction ─────────────────────────────────────────────────────────────────

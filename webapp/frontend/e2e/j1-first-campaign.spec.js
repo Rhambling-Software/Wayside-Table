@@ -242,22 +242,17 @@ test.describe("J1 a GM's first campaign", () => {
         // No Contents on a phone (D21): the section carries its own bar back.
         await expect(page.locator(".leafbar__back")).toBeVisible();
       }
-      // Scoped away from `LegacyCard`'s own content (#873, page 4b) rather
-      // than dropped: 4a rebuilt this page's frame (the leafbar, the heading,
-      // the Contents entry) but still mounts the legacy `BackupSection`
-      // unchanged inside it, which has two real violations — `.bg-indigo-600`
-      // at 2.69:1 contrast, and an unlabelled `input[min="1"]`. 4b replaces
-      // that section, and this reverts to the whole-page scan every other
-      // page 4a actually built already gets.
-      await axe({ exclude: ".rounded-xl.border-gray-200.bg-gray-50.p-6" });
+      // The whole page: 4b rebuilt Backup, so the legacy section 4a had to
+      // scope away from (#866) is gone.
+      await axe();
 
       if (testInfo.project.name === "desktop") {
         // Settle the step for real, from the section that does its job
-        // (D108) — today's actual page 4b has not rebuilt yet, so this is
-        // the legacy `BackupSection`'s own field and button text.
-        await page.getByLabel("Enable scheduled backups").check();
-        await page.getByRole("button", { name: "Save Settings" }).click();
-        await expect(page.getByText("Backup settings saved.")).toBeVisible();
+        // (D108) — page 4b's own switch and button, not the legacy
+        // `BackupSection`'s checkbox.
+        await page.getByRole("switch", { name: "Back up every night" }).click();
+        await page.getByRole("button", { name: "Save" }).click();
+        await expect(page.getByText("Saved")).toBeVisible();
         await page.getByRole("link", { name: "Admin", exact: true }).first().click();
         await page.waitForURL(/\/admin$/);
         await expect(page.getByText(/Setting this server up skipped/)).toHaveCount(0);

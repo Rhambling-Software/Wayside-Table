@@ -87,6 +87,7 @@ function MakeAdminModal({ target, open, onClose, onDone }) {
     <Modal
       open={open}
       onClose={() => !make.busy && onClose()}
+      tier="confirm"
       title={`Make ${target.effective_display_name} an administrator?`}
       confirmLabel={make.busy ? "Making administrator…" : "Make administrator"}
       confirmVariant="primary"
@@ -186,6 +187,7 @@ function HandServerModal({ open, onClose, admins, onDone }) {
     <Modal
       open={open}
       onClose={() => !offer.busy && onClose()}
+      tier="confirm"
       title="Hand this server on"
       confirmLabel={offer.busy ? "Offering…" : "Offer it"}
       confirmVariant="primary"
@@ -350,8 +352,8 @@ export default function AdminUsers() {
                 <tr>
                   <th>Name</th>
                   <th>Email</th>
-                  <th>Last here</th>
-                  <th>Joined</th>
+                  <th className="atbl__date">Last here</th>
+                  <th className="atbl__date">Joined</th>
                   <th />
                   <th />
                 </tr>
@@ -382,8 +384,8 @@ export default function AdminUsers() {
                           {u.display_name_override && <span className="atbl__sub2">account {u.display_name}</span>}
                         </td>
                         <td>{u.email ?? "—"}</td>
-                        <td>{fmt(u.last_login_at)}</td>
-                        <td>{fmt(u.created_at)}</td>
+                        <td className="atbl__date">{fmt(u.last_login_at)}</td>
+                        <td className="atbl__date">{fmt(u.created_at)}</td>
                         <td>{u.is_admin && <Chip kind="on">Administrator</Chip>}</td>
                         <td className="rowacts" onClick={(e) => e.stopPropagation()}>
                           {isMe ? (
@@ -443,7 +445,7 @@ export default function AdminUsers() {
         // A fresh instance per target (and once more on close): its `del`
         // and derived `blocking` must not carry a previous account's error
         // into the next one, or into a re-open of the same row.
-        key={deleteTarget?.id ?? "closed"}
+        key={`delete-${deleteTarget?.id ?? "closed"}`}
         target={deleteTarget}
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
@@ -453,7 +455,7 @@ export default function AdminUsers() {
         }}
       />
       <HandServerModal
-        key={handingOn ? "open" : "closed"}
+        key={handingOn ? "hand-open" : "hand-closed"}
         open={handingOn}
         onClose={() => setHandingOn(false)}
         admins={admins}

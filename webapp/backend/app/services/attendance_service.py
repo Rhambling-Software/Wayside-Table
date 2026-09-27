@@ -136,19 +136,35 @@ async def set_rsvp_from_reaction(
     db: AsyncSession,
     session_id: uuid.UUID,
     user_id: uuid.UUID,
-    attended: bool,
+    *,
+    attended: bool | None = None,
+    rsvp: RsvpStatus | None = None,
 ) -> SessionAttendance:
-    """Apply a Discord ✅/❌ reaction as both attendance and an RSVP (#370).
+    """Apply a Discord ✅/❌/❔ reaction (#370, EX-023, D50).
 
-    The bot endpoint's existing effect on ``attended`` is unchanged — an older
-    reading of the same reaction, kept so the recap-email recipient query and
-    the GM's attendance panel behave exactly as before. The RSVP is written
-    alongside it so a reaction on Discord and a click on the web control land
-    in the same place and the roster shows both.
+    ✅/❌ (``attended`` given, ``rsvp`` None) behave exactly as before: both
+    facts on the row change together — an older reading of the same reaction,
+    kept so the recap-email recipient query and the GM's attendance panel
+    behave exactly as before. The RSVP is written alongside it so a reaction
+    on Discord and a click on the web control land in the same place and the
+    roster shows both.
+
+    ❔ (``rsvp=RsvpStatus.maybe``) writes only the soft answer and leaves
+    ``attended`` exactly as it was: a "maybe" says nothing about whether the
+    player will actually turn up, which is the fact ``attended`` records —
+    the same separation ``upsert_rsvp`` keeps for the web control.
+
+    Exactly one of *attended* or *rsvp* is given; the caller (the bot
+    endpoint) has already refused a request with neither.
     """
     record = await _get_or_create_row(db, session_id, user_id)
-    record.attended = attended
-    record.rsvp_status = RsvpStatus.yes if attended else RsvpStatus.no
+    if rsvp is not None:
+        record.rsvp_status = rsvp
+        if rsvp is not RsvpStatus.maybe:
+            record.attended = rsvp is RsvpStatus.yes
+    else:
+        record.attended = bool(attended)
+        record.rsvp_status = RsvpStatus.yes if attended else RsvpStatus.no
     record.rsvp_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(record)

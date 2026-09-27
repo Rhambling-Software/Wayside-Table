@@ -32,7 +32,6 @@ describe("the leave guard's callers", () => {
     expect(calls(/useLeaveGuard\(([^;{]*?)\);/g)).toEqual([
       "pages/CampaignSettingsDiscord.jsx: dirty, SECTION.label",
       "pages/CampaignSettingsGeneral.jsx: dirty, SECTION.label",
-      "pages/CampaignSettingsPacks.jsx: hasSource && !load.busy, SECTION.label",
       "pages/CampaignSettingsRecording.jsx: dirty, SECTION.label",
       "pages/CampaignSettingsRecording.jsx: dirty, SECTION.label",
       'pages/CampaignStoryline.jsx: dirty, "the story"',
@@ -40,6 +39,11 @@ describe("the leave guard's callers", () => {
       'pages/Notifications.jsx: dirty, "your notifications"',
       'pages/Profile.jsx: dirty, "your profile"',
       'pages/SessionForm.jsx: dirty, editing ? "this session" : "the new session"',
+      // Shared with ADMIN-11's instance-scope page (lane 9 page 4d): both
+      // scopes' sections are named "Content packs" (`settingsSections.js`'s
+      // and `adminSections.js`'s), so the guard's own text is the literal
+      // rather than either page's `SECTION.label`.
+      'pages/contentPacksShared.jsx: hasSource && !load.busy, "Content packs"',
       'pages/discussions/NewThread.jsx: dirty, "your thread"',
       // The prep sheet saves itself (D40): it asks only when a save failed or
       // met another window, the drawing's "the one time it asks first".

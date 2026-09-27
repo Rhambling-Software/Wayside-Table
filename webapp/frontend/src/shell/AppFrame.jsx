@@ -82,8 +82,8 @@ import { PUBLIC_LINKS } from "./publicLinks.js";
 import "./AppFrame.css";
 
 /**
- * The server's twenty-four notification kinds (#655, D96; lane 7's five, lane
- * 9's two, lane 10's four) against the
+ * The server's twenty-five notification kinds (#655, D96; lane 7's five, lane
+ * 9's two, lane 10's five) against the
  * kinds the kit's bell draws (`NOTE_ICON`). `AppFrame.test.jsx` holds the
  * server's list and fails when a kind has no entry here.
  *
@@ -136,6 +136,9 @@ export const NOTE_KIND = {
   // a server kind, and the bell covers every server kind: should one ever
   // reach the list it reads as session news rather than vanishing.
   feedback_requested: "session",
+  // The GM took a reveal back down (O10, lane 10 PR 4b) — news about a
+  // session, for its other GMs.
+  reveal_taken_back: "session",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

@@ -45,14 +45,16 @@ def _module():
 def test_this_migration_is_still_in_the_chain():
     """The "one head" pin follows the newest migration (see
     test_notifications). It moved here from ``test_recording_tests_migration``
-    when this landed on lane 10 PR 6's ``10c3d4e5f6a7``, and on to
+    when this landed on lane 10 PR 6's ``10c3d4e5f6a7``, and from
+    ``test_reveal_discord_message_migration`` when this was re-chained at
+    merge onto lane 10 PR 4b's ``10b2c3d4e5f6``, and on to
     ``tests/wiki/test_parties_migration`` when lane 8 PR 3's ``8d4e5f6a7b8c``
     landed on this."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_revision("8b2c3d4e5f6a").down_revision == "10c3d4e5f6a7"
+    assert scripts.get_revision("8b2c3d4e5f6a").down_revision == "10b2c3d4e5f6"
 
 
 def test_the_migration_follows_the_house_style():

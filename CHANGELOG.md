@@ -2017,6 +2017,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no contract bump.
 
 **Fixed**
+- **[bot,webapp] `/record start`'s refusals could leak publicly, and a refused
+  start could leave the session live (#843).** `record_start` deferred
+  publicly, so the first followup after it — including SESSION_NOT_FOUND, the
+  backend's 409s, a failed voice join, and D171's private "couldn't announce"
+  warning — inherited that visibility regardless of its own `ephemeral` flag.
+  The defer is now ephemeral, and the announcement itself is posted through
+  the channel rather than the interaction followup, so it stays public.
+  Separately, the bot used to flip a session to `in_progress` (D116) in the
+  same backend call that checked D10/D123, before joining voice, so a voice
+  join that then failed left the session live with nothing being recorded.
+  `POST /api/bot/sessions/{id}/recording-started` gains an additive
+  `?dry_run=true` (no contract bump): the bot now checks with a dry run
+  before joining voice, and only flips the session after it has actually
+  joined and started capture.
 - **[webapp] A rule's Find result says its level too** (lane 5, #731). `kindOf()` already
   put a creature's or spell's level on the shelf card's own badge ("Creature 2",
   a567348a), but Find and the app-bar search read a rules hit's line from a
