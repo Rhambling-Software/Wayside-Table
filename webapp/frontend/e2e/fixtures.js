@@ -503,6 +503,20 @@ export const test = base.extend({
       return (await response.json()).messages ?? [];
     });
   },
+
+  /**
+   * One message in full — `To`, `Subject`, `HTML`, `Text` — by the `ID` the
+   * list gave. The list carries no body, and a subject is not always enough
+   * to tell whose mail is whose: the three projects' own campaigns each have
+   * a "Session 1".
+   */
+  mailMessage: async ({ request }, use) => {
+    await use(async (id) => {
+      const response = await request.get(`${MAILPIT_ORIGIN}/api/v1/message/${id}`);
+      expect(response.ok(), "Mailpit's message should be readable").toBe(true);
+      return response.json();
+    });
+  },
 });
 
 export { expect };
