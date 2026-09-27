@@ -1,0 +1,164 @@
+/**
+ * ADMIN-1 · Users — the list, and the two destructive actions (delete gated
+ * behind the typed name, D12; make/remove administrator).
+ *
+ * Moved from `pages/Admin.test.jsx`'s Users-tab and delete-user groups
+ * (deleted with the legacy page, lane 9 page 4d) — the words changed (kit
+ * `Modal`s rather than the old page's own dialog), but the behaviour these
+ * covered (typing the exact name to enable Delete permanently, and a 409
+ * naming the campaigns blocking it) is this page's now, so it is tested here.
+ *
+ * While writing this, `Modal`'s "typed" tier turned out to be untested here
+ * before: `MakeAdminModal` and `HandServerModal` passed `confirmLabel` and
+ * `onConfirm` without a `tier`, which defaults to "ask" — a tier that draws
+ * only whatever `actions` node is passed, ignoring `confirmLabel`/`onConfirm`
+ * entirely. Both dialogs drew no buttons at all. Fixed alongside these tests
+ * (`AdminUsers.jsx`, plus the same miss in `AdminCampaigns.jsx`'s
+ * `HandOnModal`), with `tier="confirm"` on all three.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import AdminUsers from "./AdminUsers.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchAdminUsers: vi.fn(),
+  setAdminStatus: vi.fn(),
+  adminDeleteUser: vi.fn(),
+}));
+vi.mock("../../api/auth.js", () => api);
+
+const admin = vi.hoisted(() => ({
+  fetchServerOwner: vi.fn(),
+  fetchMemberSearchScope: vi.fn(),
+}));
+vi.mock("../../api/admin.js", () => ({
+  ...admin,
+  offerServerOwnership: vi.fn(),
+  cancelServerOwnershipOffer: vi.fn(),
+  saveMemberSearchScope: vi.fn(),
+}));
+
+vi.mock("../../api/sessions.js", () => ({ fetchAdminUserDetail: vi.fn() }));
+
+vi.mock("../../hooks/useAuth.jsx", () => ({
+  useAuth: () => ({ user: { id: "admin-1", is_admin: true, is_server_owner: false } }),
+}));
+
+function buildUser(overrides = {}) {
+  return {
+    id: "user-2",
+    display_name: "Alice",
+    display_name_override: false,
+    effective_display_name: "Alice",
+    email: "alice@example.com",
+    is_admin: false,
+    is_server_owner: false,
+    last_login_at: null,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+// Scoped to the table row: Alice's name can also sit in a hidden dialog's
+// <select> (an admin, once promoted, is a candidate to hand the server to),
+// and a bare `findByText("Alice")` would then match both.
+async function renderPage() {
+  admin.fetchServerOwner.mockResolvedValue({ owner_name: "Dana", open_offer: null });
+  admin.fetchMemberSearchScope.mockResolvedValue({ scope: "anyone" });
+  render(
+    <MemoryRouter>
+      <AdminUsers />
+    </MemoryRouter>,
+  );
+  return screen.findByRole("row", { name: /Alice/ });
+}
+
+beforeEach(() => {
+  api.fetchAdminUsers.mockResolvedValue([buildUser()]);
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+it("lists every account", async () => {
+  const row = await renderPage();
+  expect(within(row).getByText("alice@example.com")).toBeInTheDocument();
+});
+
+describe("deleting an account", () => {
+  it("gates Delete the account behind typing the name exactly", async () => {
+    const user = userEvent.setup();
+    const row = await renderPage();
+
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Alice's account?" });
+    const input = within(dialog).getByLabelText(/Type/);
+    const confirmDisabled = () => within(dialog).getByRole("button", { name: "Delete the account" });
+    expect(confirmDisabled()).toHaveAttribute("aria-disabled", "true");
+
+    await user.type(input, "Alic");
+    expect(confirmDisabled()).toHaveAttribute("aria-disabled", "true");
+    await user.type(input, "e");
+    // The button's own DOM node changes here: `Button` drops its "why" wrapper
+    // once it is no longer disabled, so the live element has to be re-queried
+    // rather than re-checking a reference taken before this render.
+    const confirm = confirmDisabled();
+    expect(confirm).not.toHaveAttribute("aria-disabled");
+
+    api.adminDeleteUser.mockResolvedValue(null);
+    api.fetchAdminUsers.mockResolvedValue([]);
+    await user.click(confirm);
+    await waitFor(() => expect(api.adminDeleteUser).toHaveBeenCalledWith("user-2"));
+    await waitFor(() => expect(screen.queryByRole("row", { name: /Alice/ })).not.toBeInTheDocument());
+  });
+
+  it("names the campaigns blocking a delete on a 409, and keeps the account", async () => {
+    const err = Object.assign(new Error("You own one or more campaigns."), {
+      status: 409,
+      body: { campaigns: [{ id: "camp-1", name: "The Salt Crown" }] },
+    });
+    api.adminDeleteUser.mockRejectedValue(err);
+    const user = userEvent.setup();
+    const row = await renderPage();
+
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Type/), "Alice");
+    await user.click(within(dialog).getByRole("button", { name: "Delete the account" }));
+
+    const blocked = await screen.findByRole("dialog", { name: /owns a campaign/ });
+    expect(blocked).toHaveTextContent("The Salt Crown");
+    expect(await screen.findByRole("row", { name: /Alice/ })).toBeInTheDocument();
+  });
+});
+
+describe("administrator status", () => {
+  it("asks before making somebody an administrator", async () => {
+    api.setAdminStatus.mockResolvedValue(null);
+    const user = userEvent.setup();
+    const row = await renderPage();
+
+    await user.click(within(row).getByRole("button", { name: "Make administrator" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make Alice an administrator?" });
+    await user.click(within(dialog).getByRole("button", { name: "Make administrator" }));
+
+    await waitFor(() => expect(api.setAdminStatus).toHaveBeenCalledWith("user-2", true));
+  });
+
+  it("removes an administrator instantly, with an undo", async () => {
+    api.fetchAdminUsers.mockResolvedValue([buildUser({ is_admin: true })]);
+    api.setAdminStatus.mockResolvedValue(null);
+    const user = userEvent.setup();
+    const row = await renderPage();
+
+    await user.click(within(row).getByRole("button", { name: "Remove administrator" }));
+    await waitFor(() => expect(api.setAdminStatus).toHaveBeenCalledWith("user-2", false));
+    expect(await screen.findByText("Alice is no longer an administrator")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(api.setAdminStatus).toHaveBeenLastCalledWith("user-2", true));
+  });
+});

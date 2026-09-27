@@ -37,6 +37,7 @@ from questboard_bot.cogs.recording import (
     update_recording_manifest,
 )
 from questboard_bot.config import Settings
+from questboard_bot import faces
 from questboard_bot.services.recording_status import build_recording_status
 from questboard_bot.services.redis_bus import listen_for_bot_notifications
 
@@ -54,8 +55,9 @@ _COGS = [
 # What Discord shows under the bot's name in the member list. The only place
 # the bot could introduce itself without being asked, and it was empty (#373):
 # a member who wondered what this account was had nothing to click and no
-# command to guess at.
-PRESENCE_TEXT = "Quest Board · /help"
+# command to guess at. While a recording runs it reads "Recording · /help"
+# instead (D158); the recording cog switches it, from faces.STATUS_*.
+PRESENCE_TEXT = faces.STATUS_IDLE
 
 #: What this build can do beyond the contract, listed on ``GET /identity``
 #: (#736). The backend offers a kind of work only to a bot that lists it, so an
@@ -417,7 +419,15 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
             return web.json_response({"detail": "Recording cog not loaded"}, status=503)
 
         try:
-            result = await recording_cog.start_from_api(session_id, guild_id, channel_id)
+            # started_by: the GM's name for the announcement, from a backend
+            # that sends it (lane 10); optional, internal HTTP only.
+            started_by = str(body.get("started_by") or "").strip() or None
+            if started_by:
+                result = await recording_cog.start_from_api(
+                    session_id, guild_id, channel_id, started_by=started_by
+                )
+            else:
+                result = await recording_cog.start_from_api(session_id, guild_id, channel_id)
             return web.json_response({"started": True, **result})
         except RuntimeError as exc:
             return web.json_response({"detail": str(exc)}, status=409)
@@ -548,7 +558,17 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
             )
 
         try:
-            await cog._handle_test(channel, "", {})
+            # Who pressed it and which campaign, for "Dana sent this test.
+            # Posts for The Amberwake Accord will arrive in this channel."
+            # (EX-036). Both optional: an older backend sends neither.
+            await cog._handle_test(
+                channel,
+                "",
+                {
+                    "sent_by": str(body.get("sent_by") or ""),
+                    "campaign_name": str(body.get("campaign_name") or ""),
+                },
+            )
         except discord.Forbidden:
             return web.json_response(
                 {

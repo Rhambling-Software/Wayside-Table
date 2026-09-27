@@ -674,9 +674,19 @@ class EncryptedSettingsAudit:
     undecryptable: list[str]
     """Rows that exist but cannot be read with this SECRET_KEY (#430)."""
 
+    campaign_keys_total: int = 0
+    """How many `campaign_ai_settings` key columns are set (#879 item 2) —
+    `llm_api_key` and `asr_api_key`, counted across every campaign with an
+    override row. This is Instance health's "Campaigns' own keys (N)" line."""
+
+    campaign_keys_undecryptable: int = 0
+    """How many of those `campaign_keys_total` cannot be read with this
+    SECRET_KEY. Never the campaign or the key itself — a campaign's own
+    credential is nobody's business but that GM's, so this is a count only."""
+
     @property
     def needs_attention(self) -> bool:
-        return bool(self.undecryptable)
+        return bool(self.undecryptable) or self.campaign_keys_undecryptable > 0
 
 
 async def audit_encrypted_settings(
@@ -707,6 +717,15 @@ async def audit_encrypted_settings(
 
     *reencrypt=False* makes this a pure read, for callers that only want to
     report (a health endpoint, a test).
+
+    **#879 item 2, campaigns' own keys.** `campaign_ai_settings.llm_api_key`/
+    `asr_api_key` are always written already-encrypted (`encrypt_secret`, on
+    save — see `campaign_ai_service.upsert_row`), never plaintext, so there is
+    nothing here to *re*-encrypt for them. What this pass adds is the other
+    half of #430 for that table: counting how many are set, and how many of
+    those this host's SECRET_KEY can no longer read, so Instance health's
+    "Campaigns' own keys (N)" line means something instead of always reading
+    zero.
     """
     result = await db.execute(
         select(AppSetting).where(AppSetting.key.in_(sorted(_ENCRYPTED_KEYS)))
@@ -747,6 +766,21 @@ async def audit_encrypted_settings(
     if changed:
         await db.commit()
 
+    from app.crypto import decrypt_secret
+    from app.models.campaign_ai_settings import CampaignAiSettings
+
+    campaign_rows = list((await db.execute(select(CampaignAiSettings))).scalars().all())
+    for row in campaign_rows:
+        for field in ("llm_api_key", "asr_api_key"):
+            blob = getattr(row, field)
+            if not blob:
+                continue
+            audit.campaign_keys_total += 1
+            try:
+                decrypt_secret(blob)
+            except UndecryptableSettingError:
+                audit.campaign_keys_undecryptable += 1
+
     if audit.undecryptable:
         log.error(
             "%d encrypted setting(s) cannot be decrypted with this SECRET_KEY "
@@ -755,6 +789,16 @@ async def audit_encrypted_settings(
             "restored without its .env. Re-enter these in Admin.",
             len(audit.undecryptable),
             ", ".join(audit.undecryptable),
+        )
+    if audit.campaign_keys_undecryptable:
+        log.error(
+            "%d of %d campaign-owned AI key(s) cannot be decrypted with this "
+            "SECRET_KEY and will be sent as no credential at all. This host's "
+            "SECRET_KEY differs from the one that wrote them — most likely a "
+            "database restored without its .env. Each affected GM must "
+            "re-enter their key in the campaign's AI settings.",
+            audit.campaign_keys_undecryptable,
+            audit.campaign_keys_total,
         )
     return audit
 

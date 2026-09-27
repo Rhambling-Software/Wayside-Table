@@ -228,3 +228,69 @@ async def test_audit_is_clean_on_a_healthy_install(db):
     assert settings_service.KEY_LLM in audit.encrypted
     assert audit.undecryptable == []
     assert audit.needs_attention is False
+
+
+# ── #879 item 2: campaigns' own keys join the audit ────────────────────────────
+
+
+async def test_audit_counts_campaign_owned_keys(db, campaign):
+    """Both `llm_api_key` and `asr_api_key`, across campaigns, are one count —
+    Instance health's "Campaigns' own keys (N)" line."""
+    from app.crypto import encrypt_secret
+    from app.models.campaign_ai_settings import CampaignAiSettings
+
+    db.add(
+        CampaignAiSettings(
+            campaign_id=campaign.id,
+            llm_api_key=encrypt_secret("sk-llm-secret"),
+            asr_api_key=encrypt_secret("sk-asr-secret"),
+        )
+    )
+    await db.flush()
+
+    audit = await audit_encrypted_settings(db, reencrypt=False)
+
+    assert audit.campaign_keys_total == 2
+    assert audit.campaign_keys_undecryptable == 0
+    assert audit.needs_attention is False
+
+
+async def test_audit_reports_an_undecryptable_campaign_key(db, campaign, monkeypatch):
+    """A campaign's own key, unreadable after a restore onto a new
+    SECRET_KEY, must not silently read as zero — that is the whole point of
+    the count existing."""
+    from app.crypto import encrypt_secret
+    from app.models.campaign_ai_settings import CampaignAiSettings
+
+    db.add(
+        CampaignAiSettings(
+            campaign_id=campaign.id,
+            llm_api_key=encrypt_secret("sk-llm-secret"),
+        )
+    )
+    await db.flush()
+
+    monkeypatch.setenv("SECRET_KEY", OTHER_KEY)
+    audit = await audit_encrypted_settings(db, reencrypt=False)
+
+    assert audit.campaign_keys_total == 1
+    assert audit.campaign_keys_undecryptable == 1
+    assert audit.needs_attention is True
+
+
+async def test_audit_never_counts_a_campaign_with_no_keys_set(db, campaign):
+    """A campaign row can exist for a URL override alone — no key, nothing to
+    count, and it must not inflate the total."""
+    from app.models.campaign_ai_settings import CampaignAiSettings
+
+    db.add(
+        CampaignAiSettings(
+            campaign_id=campaign.id, llm_endpoint_url="https://llm.example.com"
+        )
+    )
+    await db.flush()
+
+    audit = await audit_encrypted_settings(db, reencrypt=False)
+
+    assert audit.campaign_keys_total == 0
+    assert audit.campaign_keys_undecryptable == 0

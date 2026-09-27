@@ -40,7 +40,7 @@ spans, name targets, templates, levels and the edit mode are lost. The enum
 value ``suggestion`` stays (Postgres can't drop one); no row uses it.
 
 Revision ID: 8b2c3d4e5f6a
-Revises: 10c3d4e5f6a7
+Revises: 10b2c3d4e5f6
 Create Date: 2026-09-27
 
 """
@@ -56,7 +56,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "8b2c3d4e5f6a"
-down_revision = "10c3d4e5f6a7"
+down_revision = "10b2c3d4e5f6"
 branch_labels = None
 depends_on = None
 

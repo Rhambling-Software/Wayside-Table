@@ -66,24 +66,24 @@ def test_the_migration_follows_the_house_style():
 
 def test_the_check_is_the_union_and_the_models_list():
     """The CHECK this makes and the one ``create_all`` makes allow the same
-    kinds — apart from the kinds carried for lanes not merged yet.
+    kinds — apart from the kinds carried for lanes not merged yet, and apart
+    from ``reveal_taken_back``, added after this one by ``10b2c3d4e5f6`` (lane
+    10 PR 4b) — ``test_reveal_discord_message_migration`` holds *that* union,
+    the one actually in force, to the model.
 
     Written so that it holds both before and after those lanes merge: a carried
     kind is skipped only while the model does not have it, so once lane 9 A and
-    lane 7 are in, this is plain equality with the model's list.
+    lane 7 are in, this is plain equality with the model's list minus
+    ``reveal_taken_back``.
     """
     from app.models.notification import NOTIFICATION_KINDS
 
     module = _module()
     in_force = _values(module.KINDS_SQL)
-    assert (
-        tuple(
-            k
-            for k in in_force
-            if k not in module.CARRIED_KINDS or k in NOTIFICATION_KINDS
-        )
-        == NOTIFICATION_KINDS
-    )
+    later = {"reveal_taken_back"}
+    assert tuple(
+        k for k in in_force if k not in module.CARRIED_KINDS or k in NOTIFICATION_KINDS
+    ) == tuple(k for k in NOTIFICATION_KINDS if k not in later)
     # Every lane 10 kind is new, and every earlier kind is kept.
     assert set(module.LANE_10_KINDS) <= set(in_force)
     assert set(_values(_load(BEFORE, "7e5afe7a1b2c").KINDS_SQL)) <= set(in_force)
@@ -119,7 +119,9 @@ def test_every_kind_has_a_category_and_the_gm_ones_are_gm_only():
     from app.services.notification_settings_service import category_of
 
     assert category_of(NotificationKind.session_reminder) == "sessions"
-    assert category_of(NotificationKind.feedback_requested) == "sessions"
+    # Its own row since D232 (O29, lane 10 PR 3) — see
+    # test_session_feedback_category_migration for that split.
+    assert category_of(NotificationKind.feedback_requested) == "session_feedback"
     assert category_of(NotificationKind.session_at_risk) == "gm_tasks"
     assert category_of(NotificationKind.audio_deletion_pending) == "gm_tasks"
     assert NotificationKind.session_at_risk in GM_ONLY_KINDS

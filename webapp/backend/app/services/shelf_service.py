@@ -1475,6 +1475,7 @@ async def _dispatch_discord(
     bump (that governs the `/api/bot/*` shape, not the event vocabulary).
     """
     from app.models.campaign import Campaign
+    from app.services.bot_post_facts import session_facts
     from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
 
     campaign = await db.get(Campaign, session.campaign_id)
@@ -1496,6 +1497,8 @@ async def _dispatch_discord(
             "guild_id": campaign.guild_id,
             "channel_id": campaign.notification_channel_id,
             "extra": {
+                # The session's number, additively (lane 10, EX-032).
+                **session_facts(session, campaign),
                 "title": reveal.title,
                 "player_text": reveal.player_text,
                 "campaign_name": campaign.name,
@@ -1503,6 +1506,12 @@ async def _dispatch_discord(
                 # at the card: the GM-only side of a shelf card never leaves
                 # Quest Board, and a URL is not an enrichment of player_text.
                 **session_url_extra(session.id),
+                # ``reveal.id`` exists before the INSERT (a client-side
+                # default, not a server one), so it travels with the very
+                # first post. The bot echoes it straight back on
+                # ``POST /api/bot/reveals/{id}/message`` (O10, lane 10 PR 4b),
+                # which is how "take back" later knows what to delete.
+                "reveal_id": str(reveal.id),
             },
         }
     )
@@ -1587,20 +1596,65 @@ async def list_reveals(db: AsyncSession, session_id: uuid.UUID) -> list[ShelfRev
     return list(rows.scalars().all())
 
 
-async def revoke_reveal(
-    db: AsyncSession, session_id: uuid.UUID, reveal_id: uuid.UUID
-) -> ShelfReveal | None:
-    """Take a reveal back down. The row stays as history of it having been shown.
+async def _take_back_discord(
+    db: AsyncSession, session: Session, reveal: ShelfReveal
+) -> None:
+    """O10: the bot deletes its own post too, when there was one.
 
-    Idempotent — revoking an already-revoked reveal keeps the original stamp.
+    Additive event (``reveal_taken_back``) on the durable bot-event stream —
+    an older bot logs and drops an event type it does not recognise
+    (``bot/questboard_bot/cogs/notifications.py``), so this never needs a
+    contract bump. A reveal shown only to Quest Board (``targets=["players"]``)
+    has no Discord message to take back, and a campaign that has since lost
+    its guild has nowhere to send the deletion to either — both are silent
+    no-ops, not errors, because the reveal itself is already taken back in the
+    one place that matters.
+    """
+    if not reveal.discord_message_id or not reveal.discord_channel_id:
+        return
+    from app.models.campaign import Campaign
+    from app.services.bot_pubsub import publish_bot_event_async
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign is None or not campaign.guild_id:
+        return
+    await publish_bot_event_async(
+        {
+            "event_type": "reveal_taken_back",
+            "session_id": str(session.id),
+            "campaign_id": str(session.campaign_id),
+            "guild_id": campaign.guild_id,
+            "channel_id": reveal.discord_channel_id,
+            "extra": {"message_id": reveal.discord_message_id},
+        }
+    )
+
+
+async def revoke_reveal(
+    db: AsyncSession,
+    session: Session,
+    reveal_id: uuid.UUID,
+    *,
+    revoked_by: uuid.UUID | None = None,
+) -> ShelfReveal | None:
+    """Take a reveal back down (O10). The row stays as history of it having been shown.
+
+    Idempotent — revoking an already-revoked reveal keeps the original stamp,
+    and neither side effect below fires a second time for it.
     """
     reveal = await db.get(ShelfReveal, reveal_id)
-    if reveal is None or reveal.session_id != session_id:
+    if reveal is None or reveal.session_id != session.id:
         return None
     if reveal.revoked_at is None:
         reveal.revoked_at = datetime.now(timezone.utc)
+        # Best-effort, and the campaign's other GMs, not the one who clicked
+        # this: see ``notify_reveal_taken_back``.
+        from app.services.notification_service import notify_reveal_taken_back
+
+        await notify_reveal_taken_back(db, session, actor_id=revoked_by)
         await db.commit()
         await db.refresh(reveal)
+        await _take_back_discord(db, session, reveal)
     return reveal
 
 

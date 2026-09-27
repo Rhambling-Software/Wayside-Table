@@ -68,9 +68,12 @@ _ACK_TTL_FAIL = 30
 _SLOT_EMOJIS = ["🇦", "🇧", "🇨", "🇩", "🇪"]
 _EMOJI_TO_INDEX: dict[str, int] = {e: i for i, e in enumerate(_SLOT_EMOJIS)}
 
-# Must match _ATTENDANCE_EMOJIS in notifications.py.
+# Must match _ATTENDANCE_EMOJIS in notifications.py. ❔ (EX-023, D50) is a soft
+# "maybe"; mutual exclusion between all three is enforced below.
 _ATTEND_YES = "✅"
 _ATTEND_NO = "❌"
+_ATTEND_MAYBE = "❔"
+_ATTENDANCE_EMOJIS = (_ATTEND_YES, _ATTEND_NO, _ATTEND_MAYBE)
 
 # Must match _FEEDBACK_EMOJIS in notifications.py.
 _FEEDBACK_EMOJI_TO_RATING: dict[str, str] = {
@@ -85,7 +88,7 @@ _FEEDBACK_EMOJI_TO_RATING: dict[str, str] = {
 # produce a "your vote failed" DM. A slot emoji on a bot message we have no
 # mapping for is a different matter — that was a poll.
 _TRACKED_EMOJIS: frozenset[str] = frozenset(
-    _SLOT_EMOJIS + [_ATTEND_YES, _ATTEND_NO] + list(_FEEDBACK_EMOJI_TO_RATING)
+    _SLOT_EMOJIS + list(_ATTENDANCE_EMOJIS) + list(_FEEDBACK_EMOJI_TO_RATING)
 )
 
 # Shown when the reaction is on a bot message whose mapping is gone — the
@@ -113,6 +116,34 @@ _LINK_PROMPT = (
 # Longer than an ordinary failure receipt: this one asks the reader to go and
 # run a command, not just to react again. It still goes away.
 _LINK_PROMPT_DELETE_AFTER = 120
+
+
+def _join_words(words: list[str]) -> str:
+    """"A", "A and B", "A, B and C" — the drawn "and", never an Oxford comma."""
+    if not words:
+        return ""
+    if len(words) == 1:
+        return words[0]
+    return f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def _yes_slate(your_answers: dict, slot_order: list[str]) -> str:
+    """"A and C work for you." from every slot the voter is currently down for.
+
+    EX-024: after any vote change, the whole slate — not only the option that
+    changed, since an earlier "yes" elsewhere still counts. Empty when nothing
+    is a "yes" yet, so the caller adds nothing to the receipt rather than a
+    sentence saying so.
+    """
+    letters = [
+        chr(ord("A") + i)
+        for i, slot_id in enumerate(slot_order)
+        if your_answers.get(slot_id) == "yes"
+    ]
+    if not letters:
+        return ""
+    verb = "works" if len(letters) == 1 else "work"
+    return f"{_join_words(letters)} {verb} for you."
 
 
 class VotingCog(commands.Cog, name="Voting"):
@@ -228,20 +259,28 @@ class VotingCog(commands.Cog, name="Voting"):
         discord_user_id: str,
         reaction_added: bool,
     ) -> None:
-        """Record an attendance RSVP when a user reacts to a session_confirmed embed."""
+        """Record an attendance RSVP when a user reacts to a session_confirmed embed.
+
+        ✅/❌ behave exactly as before. ❔ (EX-023, D50) is a soft "maybe": it
+        carries ``rsvp`` instead of ``attended``, so it says nothing about
+        whether the player will actually turn up.
+        """
         emoji_str = str(payload.emoji)
         if emoji_str == _ATTEND_YES:
-            attended = True
+            attended, rsvp = True, None
         elif emoji_str == _ATTEND_NO:
-            attended = False
+            attended, rsvp = False, None
+        elif emoji_str == _ATTEND_MAYBE:
+            attended, rsvp = None, "maybe"
         else:
-            return  # Ignore emojis other than ✅ / ❌
+            return  # Ignore emojis other than ✅ / ❌ / ❔
 
         try:
             await self.bot.api.put_attendance(
                 session_id=session_uuid,
                 discord_user_id=discord_user_id,
                 attended=attended,
+                rsvp=rsvp,
             )
         except Exception as exc:
             log.warning(
@@ -257,18 +296,62 @@ class VotingCog(commands.Cog, name="Voting"):
             return
 
         log.info(
-            "Attendance recorded: user=%s session=%s attended=%s",
-            discord_user_id, session_uuid, attended,
+            "Attendance recorded: user=%s session=%s attended=%s rsvp=%s",
+            discord_user_id, session_uuid, attended, rsvp,
         )
         if not reaction_added:
-            # Un-reacting an RSVP is not itself an answer — the *other* emoji
+            # Un-reacting an RSVP is not itself an answer — another reaction
             # carries the meaning — so it gets no receipt of its own.
             return
-        await self._ack_success(
-            payload,
-            "you're marked as **coming**." if attended
-            else "noted — you **can't make it**.",
-        )
+
+        # Mutual exclusion (EX-023): only one of ✅ ❌ ❔ stands for a player.
+        # Best-effort — Manage Messages may not be granted, in which case the
+        # RSVP just recorded is still correct and only the extra reaction is
+        # left sitting there.
+        await self._clear_other_attendance_reactions(payload, emoji_str)
+
+        if emoji_str == _ATTEND_MAYBE:
+            await self._ack_success(payload, "noted — you **might** make it.")
+        else:
+            await self._ack_success(
+                payload,
+                "you're marked as **coming**." if attended
+                else "noted — you **can't make it**.",
+            )
+
+    async def _clear_other_attendance_reactions(
+        self, payload: discord.RawReactionActionEvent, kept_emoji: str
+    ) -> None:
+        """Remove the reacting user's other ✅/❌/❔ reactions (EX-023).
+
+        A player is one of "in", "out" or "might" at a time; leaving the old
+        one sitting there once a new one is recorded would show two different
+        answers on the same message. Needs Manage Messages; best-effort like
+        ``_remove_reaction``, and for the same reason — the RSVP just recorded
+        is correct either way, so a missing permission is not worth failing
+        the reaction over.
+        """
+        try:
+            channel = self.bot.get_channel(payload.channel_id)
+            if channel is None:
+                return
+            message = await channel.fetch_message(payload.message_id)
+            user = self.bot.get_user(payload.user_id) or await self.bot.fetch_user(
+                payload.user_id
+            )
+            for emoji in _ATTENDANCE_EMOJIS:
+                if emoji == kept_emoji:
+                    continue
+                try:
+                    await message.remove_reaction(emoji, user)
+                except (discord.NotFound, discord.HTTPException):
+                    pass
+        except Exception as exc:
+            log.debug(
+                "Could not clear other attendance reactions for user %s on "
+                "message %s: %s",
+                payload.user_id, payload.message_id, exc,
+            )
 
     async def _handle_vote_reaction(
         self,
@@ -310,7 +393,7 @@ class VotingCog(commands.Cog, name="Voting"):
         option = f"Option {chr(ord('A') + slot_index)} {emoji_str}"
 
         try:
-            await self.bot.api.put_vote(
+            result = await self.bot.api.put_vote(
                 session_id=session_uuid,
                 slot_id=slot_uuid,
                 discord_user_id=discord_user_id,
@@ -354,11 +437,20 @@ class VotingCog(commands.Cog, name="Voting"):
         # Both directions get a receipt, and each says which way it went —
         # removing a reaction records a *no*, not a withdrawal, and that has
         # never been visible to the person doing it.
-        await self._ack_success(
-            payload,
+        text = (
             f"your **yes** for **{option}** is recorded." if availability == "yes"
-            else f"**{option}** is recorded as a **no** for you.",
+            else f"**{option}** is recorded as a **no** for you."
         )
+        # The voter's full current slate (EX-024), not only the one option
+        # that just changed — an earlier "yes" elsewhere still stands, and
+        # this is the only place that says so. Additive: an older backend's
+        # reply carries no ``your_answers`` and this simply adds nothing.
+        your_answers = result.get("your_answers") if isinstance(result, dict) else None
+        if your_answers:
+            slate = _yes_slate(your_answers, slot_order)
+            if slate:
+                text += f" {slate}"
+        await self._ack_success(payload, text)
 
     async def _handle_feedback_reaction(
         self,

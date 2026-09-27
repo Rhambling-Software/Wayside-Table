@@ -16,10 +16,15 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_session_for_gm, get_session_for_member
+from app.auth.dependencies import (
+    get_current_user,
+    get_session_for_gm,
+    get_session_for_member,
+)
 from app.database import get_db
 from app.models.campaign import Campaign
 from app.models.session import Session
+from app.models.user import User
 from app.schemas.session import TimeSlotCreate, TimeSlotResponse
 from app.services import session_service
 
@@ -28,8 +33,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-async def _announce_slate_change(db: AsyncSession, session: Session) -> None:
+async def _announce_slate_change(
+    db: AsyncSession,
+    session: Session,
+    *,
+    change: str | None = None,
+    added_slot_id: uuid.UUID | None = None,
+    by: User | None = None,
+) -> None:
     """Tell the table the slate moved (#371, #655).
+
+    Since lane 10 the event also says *what* moved — ``change`` ("added" or
+    "removed"), the added slot's id and who added it — so the bot can post "A
+    time was added · Session 14" beside the rebuilt poll (EX-020). All
+    additive: an older bot just rebuilds the poll, as before.
 
     Two announcements, and only the first of them is about Discord. The in-app
     row goes to the members who have **not** voted yet: somebody who already
@@ -64,7 +81,16 @@ async def _announce_slate_change(db: AsyncSession, session: Session) -> None:
     if campaign is None or not campaign.guild_id:
         return
 
+    from app.services.bot_post_facts import display_name, session_facts
     from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
+
+    what: dict = {}
+    if change:
+        what["change"] = change
+    if added_slot_id is not None:
+        what["added_slot_id"] = str(added_slot_id)
+    if display_name(by):
+        what["added_by" if change == "added" else "changed_by"] = display_name(by)
 
     try:
         await publish_bot_event_async(
@@ -75,6 +101,8 @@ async def _announce_slate_change(db: AsyncSession, session: Session) -> None:
                 "guild_id": campaign.guild_id,
                 "channel_id": campaign.notification_channel_id or "",
                 "extra": {
+                    **session_facts(session, campaign),
+                    **what,
                     "title": session.title or "Untitled Session",
                     "campaign_name": campaign.name,
                     **session_url_extra(session.id),
@@ -110,6 +138,7 @@ async def add_timeslot(
     session_id: uuid.UUID,
     data: TimeSlotCreate,
     session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TimeSlotResponse:
     """Add a time slot to a vote-mode session (GM only, max 5 total)."""
@@ -117,7 +146,10 @@ async def add_timeslot(
         slot = await session_service.add_timeslot(db, session, data.proposed_time)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    await _announce_slate_change(db, session)
+    slot_id = slot.id
+    await _announce_slate_change(
+        db, session, change="added", added_slot_id=slot_id, by=current_user
+    )
     return slot
 
 
@@ -136,4 +168,4 @@ async def remove_timeslot(
         await session_service.remove_timeslot(db, session, slot_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    await _announce_slate_change(db, session)
+    await _announce_slate_change(db, session, change="removed")
