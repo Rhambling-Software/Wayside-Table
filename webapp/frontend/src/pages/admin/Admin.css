@@ -189,6 +189,15 @@
   white-space: nowrap;
   text-align: right;
 }
+
+/* #872 item 2: a date column (Joined, Last here, Started, When) keeps its
+   date on one line at 390px instead of wrapping mid-date — without this the
+   auto table layout shrinks the column to fit the viewport before it
+   overflows, since nothing else in the cell forces it wide enough. */
+.qb-adm .atbl__date {
+  white-space: nowrap;
+  min-width: 6.5em;
+}
 .qb-adm .atbl__sub td {
   padding-top: 0;
   padding-bottom: var(--sp-3);

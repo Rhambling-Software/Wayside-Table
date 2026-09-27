@@ -125,7 +125,7 @@ function AuditRow({ entry, open, onToggle }) {
   return (
     <>
       <tr className={open ? "is-open" : ""}>
-        <td>
+        <td className="atbl__date">
           {hasContext && (
             <button type="button" className="atbl__exp" aria-expanded={open} onClick={onToggle}>
               {open ? "▾" : "▸"}
@@ -249,7 +249,7 @@ export default function AdminAudit() {
               <table className="atbl">
                 <thead>
                   <tr>
-                    <th>When</th>
+                    <th className="atbl__date">When</th>
                     <th>Who</th>
                     <th>What happened</th>
                     <th>To</th>
