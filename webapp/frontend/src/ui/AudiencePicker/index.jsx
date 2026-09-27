@@ -19,10 +19,11 @@
  * does not change with being chosen.
  *
  * Drawn as a row of `ChipButton`s in a `role="radiogroup"`: one tab stop, the
- * arrows moving the choice. The prototype's control is a pill that opens a
- * menu with a description under each line and, for "Chosen people", the list
- * of who; that menu is lane 6's, and this is the control under it. `chosen`
- * here says only that people are chosen — which ones is the caller's, for now.
+ * arrows moving the choice. This is the compact form, for a switch between a
+ * few audiences that name nobody (a session's notes). The drawn control — a
+ * pill that opens a dialog with a sentence under each choice and, for "Chosen
+ * people", the list of who — is `AudienceControl` beside it (lane 7, #733),
+ * which is what anything that names people uses.
  */
 
 import { cx } from "../cx.js";

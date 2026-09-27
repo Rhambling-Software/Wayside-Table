@@ -73,13 +73,21 @@ def test_the_migration_and_the_models_agree_on_the_kinds():
     assert _values(module.ENTRY_KINDS_SQL) == SAFETY_ENTRY_KINDS
     assert _values(module.SUBMISSION_KINDS_SQL) == SAFETY_SUBMISSION_KINDS
     # This migration's widened CHECK was the one in force until
-    # ``f1a3c5e7b9d2`` (lane 9 A, D68) widened it again; this is now a
+    # ``f1a3c5e7b9d2`` (lane 9 A, D68) widened it again, and lane 7 PR 2's
+    # ``7f2d0c1a3b4e`` widened that with the discussion kinds; this is now a
     # historical fact, not the model's current list — see
-    # ``test_server_owner_migration`` for the one in force.
+    # ``test_discussion_notifications_migration`` for the one in force. The
+    # next migration narrows back to exactly this list.
+    later = _load(VERSIONS / "f1a3c5e7b9d2_server_owner.py", "f1a3c5e7b9d2")
+    assert _values(module.KINDS_SQL) == _values(later.KINDS_SQL_BEFORE)
+    discussions = _load(
+        VERSIONS / "7f2d0c1a3b4e_discussion_notifications.py", "7f2d0c1a3b4e"
+    )
     assert _values(module.KINDS_SQL) == tuple(
         k
         for k in NOTIFICATION_KINDS
         if k not in ("server_ownership_offer", "campaign_handed_on")
+        and k not in discussions.DISCUSSION_KINDS
     )
     # And a downgrade narrows back to exactly what the migration before wrote.
     assert _values(module.KINDS_SQL_BEFORE) == _values(

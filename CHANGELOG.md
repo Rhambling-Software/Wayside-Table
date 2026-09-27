@@ -12,6 +12,121 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] J2 and J6 talk, and the demo seed has discussions and lines and veils** (lane
+  7, #733, #726, #821).
+  - **J2's question:** on the session she has just said yes to, Priya opens **Talk**
+    (T1(a): a session not yet played has one too), starts a question that defaults to
+    "Just you and the GM" (T10(b), D174: never a GM's name) — asserted, since that
+    default is the easy one to invert — opens the picker (a dialog; Escape hands focus
+    back to the pill), and asks. Dana is told in the bell, sees who can see it, and
+    replies; the reply box says exactly who reads it.
+    Priya is told, marks the reply as the answer, and the thread reads **Answered**.
+  - **J2's Table rules & safety (#121):** in a campaign of its own, Priya suggests a veil
+    with no name on it and is told **Sent**; Dana's Contents says **Table rules & safety
+    1**, the bell's generic row takes her to the queue, she adds it as a veil in her own
+    words, and Priya reads it.
+  - **J6's "discussed" act:** the board, the thread Priya asked about Session 2 (her
+    question, then Dana's answer, oldest first) and the session's Talk tab — with a
+    GMs-only thread and a GM's note, both seeded, absent on the page and in the answers
+    behind it — and the table's line and veil. J5 and J6 now expect a player's Read and
+    Talk tabs (IS-202) where they expected none.
+  - **The demo seed:** 15 threads and 51 posts on the Amberwake Accord across every kind,
+    state and audience, with an answer made canon, confirmed and denied rumours, a locked
+    thread, a hidden post, GM notes, Dana's question for the owner in Needs you, and four
+    threads the owner cannot see; three lines, three veils and one removed; three
+    anonymous submissions (day only, no sender). The Tuesday Tide is left empty on
+    purpose.
+- **[webapp] Discussions, on the page** (lane 7, #733, #654; CAMP-19, CAMP-20, WIKI-4,
+  SESS-6).
+  - **Who can see this, in the kit:** `AudienceControl`, a pill that opens a dialog with
+    a sentence per choice, a Players | Characters switch and a checklist, and "The GM is
+    always included" at its foot. No GM is ever named (T10(b), D174) — always "the GM"
+    or "the GMs", so an added co-GM never makes an old sentence wrong; the dialog keeps
+    Tab inside it, and Enter or Escape gives focus back to the pill. Lanes 8 and 11
+    reuse it.
+  - **The board** (`/campaigns/:id/discussions`): questions, discussions and rumours,
+    filtered by the address, with "N new" on unread rows and the audience on anything
+    narrower than the party. Its opening sentence shows only while it is empty, in
+    place of a separate empty line (T12(a), D176). **Starting a thread**: a player
+    starts at "Just you and the GM", a GM at the table; a rumour hangs on a quest;
+    anything else may be about a session or an article.
+  - **A thread**: posts oldest first with each person's pronouns and character; mark
+    the answer (whoever asked, or a GM); Confirm it / Deny it; Follow; a GM's note for
+    fewer people, refused before posting when it would reach outside the thread;
+    edits marked "Edited" or "Edited by Dana" (T9(a)); hide, delete with "Hide it
+    instead", lock, widen and narrow with who gains and loses, delete the thread with
+    Undo, and make a table-wide answer canon (T7(a)).
+  - **Talk tabs** on every session that is not cancelled (T1(a)) and on an article,
+    whose Read · Talk · History bar is on today's article page too (T8(a)).
+  - The Contents' **Discussions** entry with its unread count, Home's **Needs you** rows
+    for questions and rumours, and the bell's four discussion kinds and
+    `safety_waiting` — with a test that every kind the server sends has an entry.
+- **[frontend] Table rules & safety, and the flag's four doors** (lane 7, #733, #121,
+  CAMP-18).
+  - **The page** at `/campaigns/:id/safety`, with its Contents entry (IS-204): the
+    lines and the veils for everyone. A player gets "Suggest something, anonymously"
+    — a line, a veil or not sure — with the drawn promise, "Not even the GM can see who
+    sent it" (T3(a), T10(b)), and a Sent card that says a spoken word counts as much
+    (IS-017).
+  - **The GM's page** adds Edit, Remove (at once, with Undo) and "+ Add" on both
+    lists, and "Waiting for you": the one queue of suggestions and concerns, each with
+    what it is, which session and only the day it came. Adding one opens its wording
+    for the GM to adjust; a concern is quoted and the GM writes the veil. Dismissing
+    deletes it. The GM's Contents entry counts what waits (IS-212), from the same
+    `…/talk-counts` read as Discussions' count; a player is never shown, or sent, a
+    number.
+  - **"Flag something to the GM"**, one dialog behind the doors: This week's Table rules
+    & safety card (IS-205, about no session), a quiet "Flag a concern" at the foot of
+    a live or played session's page (T2(a), IS-210, "About Session 13"), and "Flag
+    something quietly" at the foot of Table mode's players' face (lane 5's redraw).
+    These are a player's; the flag goes to the GMs.
+  - **Table mode's GM face** shows a quiet "2 waiting in Table rules & safety ↗" where
+    the drawing had a flag button (T4(a)), polled while the tab is visible and opening
+    the page in a new tab. Nothing when none wait. On a phone, the same line sits under
+    the stage, since a phone GM has no side panel (T15).
+  - No GM is ever named (T10(b), D174): "the GM" with one, "the GMs" with more than one.
+- **[webapp] Discussions tell people, reach Needs you, and become canon** (lane 7,
+  #733, #654). Server only.
+  - **The bell:** `thread_started` to everyone who can see a new thread (T5(a)),
+    `thread_reply` to followers who can see that post, `rumour_decided` to a rumour's
+    followers, and `thread_widened` to a thread's starter. Each row is rendered through
+    the audience service, so a row about something the reader can no longer see reads
+    "No longer available". The settings grid's Discussions row has kinds at last (it
+    had none, D36) and reads "new threads, replies to you, and questions for you".
+  - **Needs you (IS-152):** "A question for you" and "A question for the party" for a
+    player; rumours to decide and players' unanswered questions for a GM.
+  - **Make it canon (IS-146, T7(a)):** a marked answer or a confirmed rumour becomes a
+    new article or a new section of one (with a version), for threads everyone at the
+    table can read. The party's answers wait for the wiki lane with the narrower ones:
+    the article is read by the whole table, so a party answer made canon would reach
+    members outside the party (found by the lane 8 survey; lane 8's blocks widen it).
+  - `talk-counts` carries `safety_waiting` for a GM.
+  - **Account deletion:** posts and threads stay as "Deleted user"; follows, reads and
+    audience rows naming the account go. **Export** schema 13 carries `discussions`;
+    **import** narrows every audience but the table's and the party's to the GMs and
+    keeps writers' names.
+  - Migration `7f2d0c1a3b4e` widens the notification kind and subject CHECKs (the union
+    with `safety_waiting` and lane 9 A's server-owner kinds) and adds `imported_starter` / `imported_author`.
+- **[webapp] Discussions: questions, discussions and rumours, and one rule for who can
+  see anything** (lane 7, #733, #654, #593). Server only; the pages follow.
+  - **`app/services/audience_service.py`** is the one audience definition: everyone,
+    the party (members with an active character), one player, chosen players and
+    characters (whoever plays them now), or GMs only — every GM always included,
+    worked out when read. It answers for one reader, for everyone, and as a SQL
+    predicate, and a test holds the three equal. Lanes 8 and 11 reuse it.
+  - **Threads** can be about a session that isn't cancelled, a wiki article, or (a
+    rumour) a quest. A player's new thread defaults to "just you and the GMs". A GM's
+    reply can be a note for fewer people, refused when it would reach outside its
+    thread; a reader sees a post only inside both audiences. Questions take an answer
+    (the asker or a GM), rumours a verdict (a GM). Own and GM edits are marked; only
+    GMs hide, delete, lock, delete a thread (with undo) or narrow who can see one.
+    Follows, read markers, the board's unread counts and the Talk tabs' counts.
+  - **A thread or post you can't see is a 404**, never a 403. A crawl test walks
+    every read endpoint as every kind of reader and finds nothing leaked.
+  - **Never AI context**: a test pins which modules may read the tables.
+  - Migration `7d15c0a1b2e3` adds `discussion_threads`, `discussion_posts`,
+    `discussion_audience_people`, `discussion_follows` and `discussion_reads`.
+    Notifications, Needs you, canon and export are the next PR.
 - **[repo] J3, a GM preps the next session** (lane 6, #732, #726): the sheet, the tools,
   the shelf, Planning and History — on all three projects, WCAG 2.2 AA scans clean. Dana
   finds her session under Planning's Sessions ahead and starts its sheet (IS-347); "Where

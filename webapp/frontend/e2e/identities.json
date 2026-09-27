@@ -183,6 +183,36 @@
           "details": "Left at the customs house, addressed to eleven years ago."
         }
       ]
+    },
+    "talk": {
+      "_comment": [
+        "What the table said about Session 2 afterwards (lane 7, #733): J6's",
+        "\"discussed\" act reads it, and mutates nothing. The seed writes it",
+        "through the discussions API as the people themselves: Priya asks the",
+        "table, Dana answers, and Priya marks the answer.",
+        "",
+        "**`gm_note` and `gm_thread` are here to be absent**, like the wiki's",
+        "`gm` event. The note is Dana's, for GMs only, inside Priya's thread;",
+        "the thread is GMs only and about the same session. J6 proves Priya is",
+        "handed neither, on the page and in the answer behind it.",
+        "",
+        "`line` and `veil` are Table rules & safety's: agreed, so every member",
+        "reads them. Every word here is invented for this fixture."
+      ],
+      "question": {
+        "session": "past",
+        "title": "Did anyone see where Sister Quill went?",
+        "body": "Ossian was haggling with the tidewright the whole time. Did any of us see her leave the quay, or was she simply gone when the barge cast off?",
+        "answer": "Nobody saw her go. The last anyone remembers, she was reading by the customs house lamp, and the lamp was out when the barge left."
+      },
+      "gm_note": "For me: she went back for the ledger's missing pages. The customs house keeps its lamp lit for her, and nobody else.",
+      "gm_thread": {
+        "session": "past",
+        "title": "Pacing the Cortal chapter",
+        "body": "Two evenings in the harbour is enough. The barge reaches open water before the first break next time."
+      },
+      "line": "Harm to children",
+      "veil": "Drowning, described closely"
     }
   },
   "recording": {

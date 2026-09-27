@@ -289,6 +289,57 @@ describe("Home · Needs you", () => {
     expect(await screen.findByText("Are you in?")).toBeInTheDocument();
   });
 
+  it("lists Discussions' rows: questions for you and the party, and the GM's rumours (IS-152)", async () => {
+    api.fetchAttention.mockResolvedValue({
+      items: [
+        {
+          kind: "question_for_you",
+          campaign_id: "c1",
+          campaign_name: "The Amberwake Accord",
+          title: "Did Bastian and Nix know each other before Lowmoor?",
+          href: "/campaigns/c1/discussions/t1",
+          when: "2026-09-23T18:00:00Z",
+        },
+        {
+          kind: "question_for_party",
+          campaign_id: "c1",
+          campaign_name: "The Amberwake Accord",
+          title: "Starting at level 5 on Monday?",
+          href: "/campaigns/c1/discussions/t2",
+          when: "2026-09-24T18:00:00Z",
+        },
+        {
+          kind: "rumours_to_decide",
+          campaign_id: "c2",
+          campaign_name: "Hollow & Ash",
+          title: "Hollow & Ash",
+          href: "/campaigns/c2/discussions?kind=rumour&state=open",
+          count: 2,
+        },
+        {
+          kind: "questions_waiting",
+          campaign_id: "c2",
+          campaign_name: "Hollow & Ash",
+          title: "Hollow & Ash",
+          href: "/campaigns/c2/discussions?kind=question&state=open",
+          count: 1,
+        },
+      ],
+    });
+    renderAt();
+
+    const mine = (await screen.findByText("A question for you")).closest("li");
+    expect(mine).toHaveTextContent("Did Bastian and Nix know each other before Lowmoor? · The Amberwake Accord");
+    expect(within(mine).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/campaigns/c1/discussions/t1");
+    expect(screen.getByText("A question for the party")).toBeInTheDocument();
+    const rumours = screen.getByText("2 rumours to decide on").closest("li");
+    expect(within(rumours).getByRole("link", { name: "Decide" })).toHaveAttribute(
+      "href",
+      "/campaigns/c2/discussions?kind=rumour&state=open",
+    );
+    expect(screen.getByText("1 question waiting")).toBeInTheDocument();
+  });
+
   it("drops a kind it does not know rather than drawing it wrong (SH-048)", async () => {
     api.fetchAttention.mockResolvedValue({
       items: [

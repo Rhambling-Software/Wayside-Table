@@ -20,6 +20,10 @@ key and the entry stands unchanged. An anonymous submission has no user column
 at all, so a departing member's suggestions and concerns stay in the GMs' queue
 exactly as before — there is nothing that could find them.
 
+Discussions (lane 7): threads started and posts written are repointed to the
+tombstone and read as "Deleted user"; follows, read markers and the rows naming
+the user in a chosen audience are deleted.
+
 Deletion is local only — the OIDC provider identity is untouched. Logging in
 again with the same (oidc_sub, oidc_issuer) creates a brand-new empty user.
 """
@@ -31,6 +35,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.attendance_proposal import AttendanceProposal
 from app.models.campaign import CampaignMember
+from app.models.discussion import (
+    DiscussionAudiencePerson,
+    DiscussionFollow,
+    DiscussionPost,
+    DiscussionRead,
+    DiscussionThread,
+)
 from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
 from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreRelationship
 from app.models.lore_entry_draft import LoreEntryDraft
@@ -445,6 +456,49 @@ async def delete_user_account(
         GoldLedgerEntry.created_by_id,
         user_id=uid,
         tombstone_id=tid,
+    )
+
+    # ── 3b. Discussions (lane 7, #654) ─────────────────────────────────────────
+    # What they wrote stays, as "Deleted user", like every other authored row:
+    # a thread's replies make no sense with its opening post gone. What was
+    # theirs alone goes: follows and read markers. An audience that named them
+    # stops naming them, so a thread chosen for them alone becomes the GMs'.
+    counts["discussion_threads"] = await _repoint_column(
+        db, DiscussionThread, DiscussionThread.started_by, user_id=uid, tombstone_id=tid
+    )
+    counts["discussion_posts"] = await _repoint_column(
+        db, DiscussionPost, DiscussionPost.author_id, user_id=uid, tombstone_id=tid
+    )
+    for model, column in (
+        (DiscussionThread, DiscussionThread.locked_by),
+        (DiscussionThread, DiscussionThread.verdict_by),
+        (DiscussionPost, DiscussionPost.edited_by),
+        (DiscussionPost, DiscussionPost.hidden_by),
+        (DiscussionPost, DiscussionPost.canon_by),
+    ):
+        await _repoint_column(db, model, column, user_id=uid, tombstone_id=tid)
+    counts["discussion_follows"] = await _delete_where(
+        db, DiscussionFollow, DiscussionFollow.user_id == uid
+    )
+    counts["discussion_reads"] = await _delete_where(
+        db, DiscussionRead, DiscussionRead.user_id == uid
+    )
+    counts["discussion_audience_people"] = await _delete_where(
+        db, DiscussionAudiencePerson, DiscussionAudiencePerson.user_id == uid
+    )
+    # A "just me and the GMs" thread is left with the GMs (SET NULL would do
+    # the same; done here so it is on the record, not a side effect).
+    await db.execute(
+        update(DiscussionThread)
+        .where(DiscussionThread.audience_user_id == uid)
+        .values(audience_user_id=None)
+        .execution_options(synchronize_session=False)
+    )
+    await db.execute(
+        update(DiscussionPost)
+        .where(DiscussionPost.audience_user_id == uid)
+        .values(audience_user_id=None)
+        .execution_options(synchronize_session=False)
     )
 
     # ── 4. Delete the user row last (all children repointed/removed) ───────────

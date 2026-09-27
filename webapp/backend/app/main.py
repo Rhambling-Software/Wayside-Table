@@ -37,6 +37,7 @@ from app.routers import (
     campaigns,
     content_notices,
     content_packs,
+    discussions,
     game_systems,
     invites,
     notifications,
@@ -202,6 +203,8 @@ app.include_router(session_notes.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 # A campaign's scenes, which file the shelf's cards (#689, D33).
 app.include_router(scenes.router, prefix="/api", tags=["scenes"])
+# A campaign's discussions (lane 7, #733): threads, posts and their audiences.
+app.include_router(discussions.router, prefix="/api", tags=["discussions"])
 # A session's prep sheet (lane 6, #732, D38–D41).
 app.include_router(prep.router, prefix="/api", tags=["prep"])
 # The campaign-wide Planning page (lane 6, #732, PREP-4).

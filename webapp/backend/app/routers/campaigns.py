@@ -5174,7 +5174,12 @@ async def regenerate_session_title_suggestions(
 # 12 (#121): ``table_rules``, the campaign's lines and veils. Additive — an
 # older Quest Board ignores the key — but it is bumped so an archive says it
 # carries them. Nothing waiting in the anonymous queue is ever exported.
-EXPORT_SCHEMA_VERSION = "12"
+#
+# 13 (#654, lane 7): ``discussions``, the campaign's threads and posts with
+# their audiences and canon references. Additive; an import narrows every
+# audience but the table's and the party's to the GMs, since nobody it names
+# has an account in the new campaign.
+EXPORT_SCHEMA_VERSION = "13"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -5223,7 +5228,7 @@ async def export_campaign(
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
     from app.models.user import User as UserModel
-    from app.services import safety_service
+    from app.services import discussion_archive, safety_service
     from app.services.image_service import get_entry_image_path
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
@@ -5760,6 +5765,16 @@ async def export_campaign(
             {"kind": entry.kind, "text": entry.text, "sort": entry.sort}
             for entry in await safety_service.list_entries(db, campaign_id)
         ],
+        # Discussions (v13, #654): threads, posts, audiences and canon
+        # references. Not follows or reads (one person's), nor a deleted
+        # thread. See ``discussion_archive``.
+        "discussions": await discussion_archive.export_threads(
+            db,
+            campaign_id,
+            member_key=member_key,
+            session_key=session_key,
+            lore_key=lore_key,
+        ),
     }
 
     # ── Build zip in memory ───────────────────────────────────────────────────

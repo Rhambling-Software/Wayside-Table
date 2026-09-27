@@ -130,6 +130,13 @@ from app.models.notification import (
     NotificationKind as NotificationKind,
     NotificationSetting as NotificationSetting,
 )  # noqa: F401
+from app.models.discussion import (
+    DiscussionAudiencePerson as DiscussionAudiencePerson,
+    DiscussionFollow as DiscussionFollow,
+    DiscussionPost as DiscussionPost,
+    DiscussionRead as DiscussionRead,
+    DiscussionThread as DiscussionThread,
+)  # noqa: F401
 
 # Last, once every model is mapped: registers the before-flush hook that gives
 # a new session its number (#760, D86), wherever in the app it was made.

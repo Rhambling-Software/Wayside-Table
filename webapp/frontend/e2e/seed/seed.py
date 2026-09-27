@@ -358,11 +358,20 @@ def seed_campaign(dana: httpx.Client, priya_user_id: str) -> dict:
 
 
 def seed_sessions(dana: httpx.Client, campaign_id: str) -> tuple[dict[str, dict], bool]:
-    """Sessions 1 and 2 played, Session 3 a week out, confirmed.
+    """Sessions 1 and 2 played, Session 3 a week out — confirmed at the end.
 
-    All three are created in ``direct`` mode — one proposed time, confirmed on
-    creation — because none of them is what J2 votes on. A journey that needs a
-    session with an open vote creates its own, under its own name.
+    Sessions 1 and 2 are created in ``direct`` mode — one proposed time,
+    confirmed on creation — because neither is what J2 votes on. A journey
+    that needs a session with an open vote creates its own, under its own name.
+
+    **Session 3 is pencilled in here and confirmed last** (`confirm_upcoming`,
+    at the end of the seed), for J2. J2's first test reads Priya's bell for
+    "Session 3 is on" among her twenty newest rows, in the third project too,
+    by when the first two projects' journeys have told her of a dozen more
+    things. Confirming it after everything else the seed tells her keeps the
+    seed's own rows (J5's evenings, the reply in `canon.talk`) below it rather
+    than above it. It is made here all the same, because it has to be
+    Session 3.
 
     **Two played sessions rather than one**, which is J6's (#729). Everything
     that journey reads is a grouping or an ordering — lines gathered under the
@@ -429,13 +438,13 @@ def seed_sessions(dana: httpx.Client, campaign_id: str) -> tuple[dict[str, dict]
                         "Four cities, one table, and an accord nobody has read "
                         "aloud in a decade."
                     ),
-                    "scheduling_mode": "direct",
+                    "scheduling_mode": "tentative",
                     "proposed_times": [(now + timedelta(days=7)).isoformat()],
                 },
             ),
             201,
         )
-        log(f"created {next_title!r} for {upcoming.get('confirmed_time')}")
+        log(f"pencilled in {next_title!r}; it is confirmed at the end of the seed")
         sessions["next"] = upcoming
         created_upcoming = True
 
@@ -576,6 +585,112 @@ def seed_canon(dana: httpx.Client, campaign_id: str, sessions: dict[str, dict]) 
         campaign_id,
         [CAMPAIGN["earlier_session_title"], CAMPAIGN["past_session_title"]],
     )
+
+
+def confirm_upcoming(dana: httpx.Client, session: dict) -> None:
+    """Confirm the pencilled Session 3 — last, so its "is on" row is the
+    newest thing the seed tells Priya (see `seed_sessions`)."""
+    confirmed = expect(
+        dana.post(f"{APP}/api/sessions/{session['id']}/confirm", json={}), 200
+    )
+    log(f"confirmed {confirmed['title']!r} for {confirmed.get('confirmed_time')}")
+
+
+def seed_talk(
+    dana: httpx.Client,
+    priya: httpx.Client,
+    campaign_id: str,
+    sessions: dict[str, dict],
+) -> None:
+    """What the table said afterwards, and what it has agreed (lane 7, #733).
+
+    J6's "discussed" act reads it and changes nothing, so it is scenery, made
+    the way the people would make it: Priya asks the table about Session 2,
+    Dana answers, and Priya marks the answer — each as themselves, through the
+    discussions API, so every audience check and notification runs.
+
+    Then the two things J6 proves Priya is **not** handed: Dana's note for GMs
+    only inside Priya's thread, and a GMs-only thread about the same session.
+    A journey needs one excluded audience to show the filter working, and
+    "GMs only" is it; the crawl test in the backend does the thorough version.
+
+    Last, a line and a veil in Table rules & safety — the GM's to write, every
+    member's to read.
+    """
+    talk = FICTION["canon"]["talk"]
+    board = f"{APP}/api/campaigns/{campaign_id}/discussions"
+    seen = {t["title"] for t in expect(dana.get(board), 200)["threads"]}
+
+    question = talk["question"]
+    if question["title"] in seen:
+        log(f"thread {question['title']!r} already exists — leaving it alone")
+    else:
+        about = {"kind": "session", "id": sessions[question["session"]]["id"]}
+        thread = expect(
+            priya.post(
+                board,
+                json={
+                    "kind": "question",
+                    "title": question["title"],
+                    "body": question["body"],
+                    "audience": {"kind": "table"},
+                    "about": about,
+                },
+            ),
+            201,
+        )
+        posts = f"{APP}/api/discussions/{thread['id']}/posts"
+        answer = expect(dana.post(posts, json={"body": question["answer"]}), 201)
+        expect(
+            priya.post(
+                f"{APP}/api/discussions/{thread['id']}/answer",
+                json={"post_id": answer["id"]},
+            ),
+            200,
+        )
+        # After the answer, so the thread reads question, answer, note — and
+        # Priya's copy reads question, answer.
+        expect(
+            dana.post(
+                posts, json={"body": talk["gm_note"], "audience": {"kind": "gm"}}
+            ),
+            201,
+        )
+        log(f"Priya asked {question['title']!r}; Dana answered, with a note for GMs")
+
+    gm_thread = talk["gm_thread"]
+    if gm_thread["title"] not in seen:
+        expect(
+            dana.post(
+                board,
+                json={
+                    "kind": "discussion",
+                    "title": gm_thread["title"],
+                    "body": gm_thread["body"],
+                    "audience": {"kind": "gm"},
+                    "about": {
+                        "kind": "session",
+                        "id": sessions[gm_thread["session"]]["id"],
+                    },
+                },
+            ),
+            201,
+        )
+        log(f"GMs-only thread {gm_thread['title']!r}")
+
+    rules = expect(dana.get(f"{APP}/api/campaigns/{campaign_id}/safety"), 200)
+    agreed = {e["text"] for e in rules.get("lines", []) + rules.get("veils", [])}
+    for kind in ("line", "veil"):
+        if talk[kind] in agreed:
+            continue
+        expect(
+            dana.post(
+                f"{APP}/api/campaigns/{campaign_id}/safety/entries",
+                json={"kind": kind, "text": talk[kind]},
+            ),
+            201,
+        )
+        log(f"Table rules & safety: the {kind} {talk[kind]!r}")
 
 
 def wait_for_storyline(
@@ -1310,6 +1425,7 @@ def main() -> None:
     campaign = seed_campaign(dana, priya_id)
     sessions, created_upcoming = seed_sessions(dana, campaign["id"])
     seed_canon(dana, campaign["id"], sessions)
+    seed_talk(dana, priya, campaign["id"], sessions)
 
     # J5's: after the three, so they are Sessions 4, 5 and 6.
     dana_id = expect(dana.get(f"{APP}/api/me"), 200)["id"]
@@ -1331,6 +1447,7 @@ def main() -> None:
     )
 
     if created_upcoming:
+        confirm_upcoming(dana, sessions["next"])
         # Confirming Session 3 published a `session_confirmed` event, and the
         # campaign has a guild, so it went down the durable Redis stream rather
         # than to email. Asserting it arrived is what proves the whole path —

@@ -40,6 +40,7 @@ describe("the leave guard's callers", () => {
       'pages/Notifications.jsx: dirty, "your notifications"',
       'pages/Profile.jsx: dirty, "your profile"',
       'pages/SessionForm.jsx: dirty, editing ? "this session" : "the new session"',
+      'pages/discussions/NewThread.jsx: dirty, "your thread"',
       // The prep sheet saves itself (D40): it asks only when a save failed or
       // met another window, the drawing's "the one time it asks first".
       'pages/prep/useSheet.js: state.save === "failed" || state.save === "conflict", "this sheet"',

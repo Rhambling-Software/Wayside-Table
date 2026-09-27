@@ -21,8 +21,12 @@
 //   3. **Storyline** (CAMP-6, D47) — two things and not four: the story, and
 //      the timeline. The timeline is where a player must not be handed a GM's
 //      wiki event, which is a leak rather than a nicety.
-//   4. **The wiki**, which is lane 8's — walked against what exists today,
-//      and marked as a seam where it is. See the note at act 4.
+//   4. **What was said about it** (lane 7) — the board, the thread Priya asked
+//      about Session 2 and its Talk tab, and what the table has agreed in
+//      Table rules & safety; with a GMs-only thread and a GM's note that must
+//      not reach her.
+//   5. **The wiki**, which is lane 8's — walked against what exists today,
+//      and marked as a seam where it is. See the note at act 5.
 //
 // **Nothing here reads the wall clock.** The recap, a highlight's session date
 // and the timeline's order are all dates, and all three come from the seed:
@@ -235,8 +239,12 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: campaign.past_session_title }),
     ).toBeVisible();
-    // A player reads it; there is nothing of the GM's here (D27).
-    await expect(page.getByRole("navigation", { name: "This session" })).toHaveCount(0);
+    // A player reads it and may talk about it: Read and Talk, and nothing of
+    // the GM's — no Review (D27, IS-202).
+    const sessionTabs = page.getByRole("navigation", { name: "This session" });
+    await expect(sessionTabs.getByRole("link", { name: "Read" })).toBeVisible();
+    await expect(sessionTabs.getByRole("link", { name: /^Talk\b/ })).toBeVisible();
+    await expect(sessionTabs.getByRole("link", { name: /^Review\b/ })).toHaveCount(0);
 
     const happened = sectionOf(page, "What happened");
     await expect(happened).toContainText(canon.recaps.past);
@@ -477,7 +485,90 @@ test.describe("J6 a player finds out what happened", () => {
 
     await axe();
 
-    /* ── 4. The wiki — lane 8's, walked against what is there today ──────── */
+    /* ── 4. What was said about it afterwards (lane 7, #733) ─────────────── */
+    //
+    // The board, the thread and the session's Talk tab, all seeded
+    // (`canon.talk`) and only read. What Priya must **not** be handed is the
+    // GMs-only thread about the same session and Dana's note for GMs inside
+    // the thread Priya asked: the journey's leak check, on the page and in the
+    // answers behind it. The backend's crawl test is the thorough one.
+    const talk = canon.talk;
+    const loading = page.getByRole("status").filter({ hasText: /^Loading/ });
+
+    // By a pattern: the entry carries a count when something is new for her.
+    await goVia(/^Discussions\b/, /\/discussions$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Discussions" })).toBeVisible();
+    const asked = page.getByRole("listitem").filter({ hasText: talk.question.title });
+    await expect(asked).toHaveCount(1);
+    // Answered, and about Session 2 — said on the row.
+    await expect(asked).toContainText("Answered");
+    await expect(asked).toContainText(`Session ${campaign.past_session_number}`);
+    await expect(page.getByText(talk.gm_thread.title)).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
+    await axe();
+
+    const board = await page.request.get(`/api/campaigns/${campaignId}/discussions`);
+    expect(board.ok(), "a member may read her campaign's board").toBe(true);
+    expect(
+      await board.text(),
+      "a GMs-only thread was served to a player — this is the leak, not the page drawing it",
+    ).not.toContain(talk.gm_thread.title);
+
+    await asked.getByRole("link", { name: talk.question.title }).press("Enter");
+    await page.waitForURL(/\/discussions\/[0-9a-f-]{36}$/);
+    const threadId = new URL(page.url()).pathname.split("/").at(-1);
+    await expect(page.getByRole("heading", { level: 1, name: talk.question.title })).toBeVisible();
+    // Oldest first: her question, then Dana's reply, which is the answer.
+    const posts = page.getByRole("article");
+    await expect(posts).toHaveCount(2);
+    await expect(posts.nth(0)).toContainText(talk.question.body);
+    await expect(posts.nth(1)).toContainText(talk.question.answer);
+    await expect(posts.nth(1).getByText("The answer", { exact: true })).toBeVisible();
+    await expect(page.getByText(talk.gm_note)).toHaveCount(0);
+    const thread = await page.request.get(`/api/discussions/${threadId}`);
+    expect(thread.ok()).toBe(true);
+    expect(
+      await thread.text(),
+      "a note for GMs was served to a player inside the thread she asked",
+    ).not.toContain(talk.gm_note);
+    await expect(loading).toHaveCount(0);
+    await axe();
+
+    // By the thread's own "on Session 2" to the session, and its Talk tab.
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: `Session ${campaign.past_session_number}`, exact: true })
+      .press("Enter");
+    await page.waitForURL(new RegExp(`${recapHref}$`));
+    await page
+      .getByRole("navigation", { name: "This session" })
+      .getByRole("link", { name: /^Talk\b/ })
+      .press("Enter");
+    await page.waitForURL(new RegExp(`${recapHref}/talk$`));
+    const onTalk = page.getByRole("region", { name: "Talk" });
+    await expect(onTalk.getByRole("link", { name: talk.question.title })).toBeVisible();
+    await expect(page.getByText(talk.gm_thread.title)).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
+    await axe();
+
+    // What the table has agreed, which every member reads: a line and a veil,
+    // and for a player no queue — only the way to add to it.
+    await goVia("Table rules & safety", /\/safety$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Table rules & safety" }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: /^Lines/ }).locator("..")).toContainText(
+      talk.line,
+    );
+    await expect(page.getByRole("heading", { level: 2, name: /^Veils/ }).locator("..")).toContainText(
+      talk.veil,
+    );
+    await expect(page.getByRole("heading", { name: /Waiting for you/ })).toHaveCount(0);
+    await expect(page.getByText("Suggest something, anonymously")).toBeVisible();
+    await expect(loading).toHaveCount(0);
+    await axe();
+
+    /* ── 5. The wiki — lane 8's, walked against what is there today ──────── */
     //
     // The brief's J6 is "recap, wiki, highlights", and the wiki front is still
     // `WikiFront.jsx`: pre-redesign markup that lane 8 replaces outright

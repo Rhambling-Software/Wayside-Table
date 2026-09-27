@@ -667,7 +667,12 @@ test.describe("J1 a GM's first campaign", () => {
         expect(proposed.body.extra.slot_ids).toHaveLength(2);
 
         // The session's own page is lane 4's and is not walked (see J6's note
-        // on it): straight back to This week, which is now the vote.
+        // on it): straight back to This week, which is now the vote — once
+        // the page has arrived. Leaving a page mid-arrival raced its own
+        // settling in the keyboard project (lane 7 gave it one more request
+        // and its Talk tab): the Enter on "This week" was lost, and focus
+        // ended on the session's heading with the address unchanged.
+        await expect(page.getByRole("heading", { level: 1, name: firstTitle })).toBeVisible();
         await goVia("This week", thisWeek);
         await expect(page.getByRole("heading", { level: 1, name: firstTitle })).toBeVisible();
         // A new campaign's first session is Session 1 (#760, D86): the number

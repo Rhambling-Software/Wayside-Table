@@ -1,0 +1,292 @@
+"""Discussions in a campaign's export, and back in on import (#654; lane 7
+PR 2, export schema 13).
+
+**What goes out:** every thread that isn't deleted, with its posts in order,
+its audience (members by the export's member key, characters by their player's
+key and name), what it is about (a session or an article by their export keys),
+its answer and verdict, lock, hidden and edited marks, and which article each
+answer was made canon in. **Not** follows or read markers (they are one
+person's), a deleted thread (it is gone for everyone), or a rumour's quest
+(quests are not in the export yet; the thread comes back about nothing).
+
+**What comes back in** is a new campaign whose only account is the importer's,
+so nobody an audience names exists there yet:
+
+* ``table`` and ``party`` come back as they were;
+* ``mine``, ``chosen`` and ``gm`` come back as **GMs only** — narrowed, never
+  widened, since an import must not show anyone what they could not see
+  before. A GM can widen it again once people have joined;
+* a writer comes back as their name (``imported_starter`` /
+  ``imported_author``), because the account behind it isn't here.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.audience import AUDIENCE_GM, AUDIENCE_PARTY, AUDIENCE_TABLE
+from app.models.campaign_character import CampaignCharacter
+from app.models.discussion import (
+    THREAD_KINDS,
+    VERDICTS,
+    DiscussionAudiencePerson,
+    DiscussionPost,
+    DiscussionThread,
+)
+from app.models.user import User
+
+#: Audiences an import keeps as they are; any other becomes GMs only.
+KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() if dt is not None else None
+
+
+def _parse(value) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.rstrip("Z"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+async def export_threads(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    *,
+    member_key: dict[uuid.UUID, str],
+    session_key: dict[uuid.UUID, str],
+    lore_key: dict[uuid.UUID, str],
+) -> list[dict]:
+    threads = list(
+        (
+            await db.execute(
+                select(DiscussionThread)
+                .where(
+                    DiscussionThread.campaign_id == campaign_id,
+                    DiscussionThread.deleted_at.is_(None),
+                )
+                .order_by(DiscussionThread.created_at, DiscussionThread.id)
+            )
+        ).scalars()
+    )
+    if not threads:
+        return []
+    thread_ids = [t.id for t in threads]
+    posts = list(
+        (
+            await db.execute(
+                select(DiscussionPost)
+                .where(DiscussionPost.thread_id.in_(thread_ids))
+                .order_by(DiscussionPost.created_at, DiscussionPost.id)
+            )
+        ).scalars()
+    )
+    people = list(
+        (
+            await db.execute(
+                select(DiscussionAudiencePerson).where(
+                    DiscussionAudiencePerson.thread_id.in_(thread_ids)
+                    | DiscussionAudiencePerson.post_id.in_([p.id for p in posts])
+                )
+            )
+        ).scalars()
+    )
+    characters = {
+        c.id: c
+        for c in (
+            await db.execute(
+                select(CampaignCharacter).where(
+                    CampaignCharacter.campaign_id == campaign_id
+                )
+            )
+        ).scalars()
+    }
+    user_ids = {t.started_by for t in threads} | {p.author_id for p in posts}
+    user_ids.discard(None)
+    names = (
+        {
+            u.id: u.effective_display_name
+            for u in (
+                await db.execute(select(User).where(User.id.in_(user_ids)))
+            ).scalars()
+        }
+        if user_ids
+        else {}
+    )
+
+    def who(user_id, imported) -> dict:
+        return {
+            "member_key": member_key.get(user_id) if user_id else None,
+            "name": names.get(user_id) or imported or "Deleted user",
+        }
+
+    def audience(kind, owner_attr: str, owner_id) -> dict:
+        mine = [p for p in people if getattr(p, owner_attr) == owner_id]
+        return {
+            "kind": kind,
+            "member_keys": sorted(
+                member_key[p.user_id]
+                for p in mine
+                if p.user_id is not None and p.user_id in member_key
+            ),
+            "characters": [
+                {
+                    "member_key": member_key.get(characters[p.character_id].user_id),
+                    "name": characters[p.character_id].name,
+                }
+                for p in mine
+                if p.character_id is not None and p.character_id in characters
+            ],
+        }
+
+    out = []
+    for thread in threads:
+        mine = [p for p in posts if p.thread_id == thread.id]
+        answer = next(
+            (i for i, p in enumerate(mine) if p.id == thread.answer_post_id), None
+        )
+        thread_audience = audience(thread.audience_kind, "thread_id", thread.id)
+        if thread.audience_user_id in member_key:
+            thread_audience["member_keys"] = [member_key[thread.audience_user_id]]
+        out.append(
+            {
+                "kind": thread.kind,
+                "title": thread.title,
+                "created_at": _iso(thread.created_at),
+                "last_post_at": _iso(thread.last_post_at),
+                "started_by": who(thread.started_by, thread.imported_starter),
+                "about": {
+                    "session_key": session_key.get(thread.session_id)
+                    if thread.session_id
+                    else None,
+                    "lore_key": lore_key.get(thread.lore_entry_id)
+                    if thread.lore_entry_id
+                    else None,
+                },
+                "audience": thread_audience,
+                "answer_post": answer,
+                "verdict": thread.verdict,
+                "verdict_at": _iso(thread.verdict_at),
+                "locked": thread.locked_at is not None,
+                "locked_at": _iso(thread.locked_at),
+                "posts": [
+                    {
+                        "author": who(p.author_id, p.imported_author),
+                        "body": p.body,
+                        "created_at": _iso(p.created_at),
+                        "audience": audience(p.audience_kind, "post_id", p.id)
+                        if p.audience_kind
+                        else None,
+                        "hidden": p.hidden_at is not None,
+                        "hidden_at": _iso(p.hidden_at),
+                        "edited_at": _iso(p.edited_at),
+                        "canon_lore_key": lore_key.get(p.canon_lore_entry_id)
+                        if p.canon_lore_entry_id
+                        else None,
+                        "canon_at": _iso(p.canon_at),
+                    }
+                    for p in mine
+                ],
+            }
+        )
+    return out
+
+
+def _narrowed(kind) -> str:
+    return kind if kind in KEPT_ON_IMPORT else AUDIENCE_GM
+
+
+async def import_threads(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    threads: list,
+    *,
+    session_by_key: dict,
+    lore_by_key: dict,
+) -> int:
+    """Add the archive's threads to the new campaign, inside the caller's
+    transaction. Returns how many came in. Anything malformed is skipped, as
+    the rest of the import does."""
+    now = datetime.now(timezone.utc)
+    count = 0
+    for raw in threads if isinstance(threads, list) else []:
+        if not isinstance(raw, dict) or raw.get("kind") not in THREAD_KINDS:
+            continue
+        title = raw.get("title")
+        posts = [p for p in raw.get("posts") or [] if isinstance(p, dict)]
+        posts = [p for p in posts if isinstance(p.get("body"), str) and p["body"]]
+        if not isinstance(title, str) or not title.strip() or not posts:
+            continue
+        about = raw.get("about") if isinstance(raw.get("about"), dict) else {}
+        session = session_by_key.get(str(about.get("session_key")))
+        entry = lore_by_key.get(str(about.get("lore_key")))
+        created = _parse(raw.get("created_at")) or now
+        verdict = raw.get("verdict") if raw.get("kind") == "rumour" else None
+        thread = DiscussionThread(
+            id=uuid.uuid4(),
+            campaign_id=campaign_id,
+            kind=raw["kind"],
+            title=title.strip(),
+            imported_starter=_name(raw.get("started_by")),
+            session_id=session.id if session and not entry else None,
+            lore_entry_id=entry.id if entry else None,
+            audience_kind=_narrowed((raw.get("audience") or {}).get("kind")),
+            verdict=verdict if verdict in VERDICTS else None,
+            verdict_at=_parse(raw.get("verdict_at")) if verdict in VERDICTS else None,
+            locked_at=(_parse(raw.get("locked_at")) or now)
+            if raw.get("locked")
+            else None,
+            created_at=created,
+            last_post_at=_parse(raw.get("last_post_at")) or created,
+        )
+        db.add(thread)
+        made: list[DiscussionPost] = []
+        for i, p in enumerate(posts):
+            kind = (p.get("audience") or {}).get("kind")
+            canon = lore_by_key.get(str(p.get("canon_lore_key")))
+            post = DiscussionPost(
+                id=uuid.uuid4(),
+                thread_id=thread.id,
+                imported_author=_name(p.get("author")),
+                body=p["body"],
+                # A note keeps being a note — for the GMs, unless it was for
+                # the table or the party. The opening post never has one.
+                audience_kind=_narrowed(kind) if kind and i else None,
+                hidden_at=(_parse(p.get("hidden_at")) or now)
+                if p.get("hidden")
+                else None,
+                edited_at=_parse(p.get("edited_at")),
+                canon_lore_entry_id=canon.id if canon else None,
+                canon_at=(_parse(p.get("canon_at")) or now) if canon else None,
+                created_at=_parse(p.get("created_at")) or created,
+            )
+            made.append(post)
+        # The posts need the thread's row, and the answer needs the posts'.
+        await db.flush()
+        db.add_all(made)
+        await db.flush()
+        answer = raw.get("answer_post")
+        if (
+            raw["kind"] == "question"
+            and isinstance(answer, int)
+            and 0 < answer < len(made)
+            and made[answer].audience_kind is None
+            and made[answer].hidden_at is None
+        ):
+            thread.answer_post_id = made[answer].id
+        count += 1
+    return count
+
+
+def _name(who) -> str:
+    if isinstance(who, dict) and isinstance(who.get("name"), str) and who["name"]:
+        return who["name"][:200]
+    return "Someone"

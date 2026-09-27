@@ -11,6 +11,7 @@ import * as shelfApi from "../../api/shelf.js";
 import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as scenesApi from "../../api/scenes.js";
+import * as safetyApi from "../../api/safety.js";
 import { ApiError } from "../../api/client.js";
 
 vi.mock("../../api/shelf.js", () => ({
@@ -42,10 +43,12 @@ vi.mock("../../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
   fetchLoreEntry: vi.fn(),
+  fetchMembers: vi.fn(),
 }));
 vi.mock("../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn() }));
 vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
 vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
+vi.mock("../../api/safety.js", () => ({ fetchSafetyWaiting: vi.fn(), sendToTheGms: vi.fn() }));
 
 /** The first draw of the board, which a loaded runner can take a while over. */
 const FIRST = { timeout: 10_000 };
@@ -90,6 +93,111 @@ beforeEach(() => {
   campaignsApi.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
   scenesApi.fetchScenes.mockResolvedValue([]);
   sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+  campaignsApi.fetchMembers.mockResolvedValue([
+    { user_id: "u-dana", display_name: "Dana Whitlock", role: "gm" },
+    { user_id: "u-priya", display_name: "Priya Raghunathan", role: "player" },
+  ]);
+  safetyApi.fetchSafetyWaiting.mockResolvedValue({ waiting: 0 });
+  safetyApi.sendToTheGms.mockResolvedValue({ sent: true });
+});
+
+/* ── Table rules & safety's doors (IS-205, D115, T4(a); lane 7) ─────────── */
+
+describe("the flag, in Table mode", () => {
+  it("gives the players' face “Flag something quietly”, about this session", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "player" });
+    renderAt("/sessions/s-14/table");
+    await userEvent.click(await screen.findByRole("button", { name: "Flag something quietly" }));
+    const dialog = await screen.findByRole("dialog", { name: "Flag something to the GM" });
+    expect(dialog).toHaveTextContent("About Session 14. No name is stored with it.");
+    await userEvent.type(screen.getByRole("textbox", { name: "What you want to flag" }), "Too long in the water.");
+    await userEvent.click(screen.getByRole("button", { name: "Send it" }));
+    await waitFor(() =>
+      expect(safetyApi.sendToTheGms).toHaveBeenCalledWith("camp-1", {
+        kind: "concern",
+        text: "Too long in the water.",
+        sessionId: "s-14",
+      }),
+    );
+    expect(await screen.findByRole("dialog", { name: "Sent" })).toHaveTextContent(/a spoken word counts/);
+    // The GM's count is the GM's: a player's face never asks.
+    expect(safetyApi.fetchSafetyWaiting).not.toHaveBeenCalled();
+  });
+
+  it("puts a quiet count on the GM's face in place of the flag, opening in a new tab", async () => {
+    safetyApi.fetchSafetyWaiting.mockResolvedValue({ waiting: 2 });
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    const link = await screen.findByRole("link", { name: /2 waiting in Table rules & safety/ }, FIRST);
+    expect(link).toHaveAttribute("href", "/campaigns/camp-1/safety");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAccessibleName(/opens in a new tab/);
+    expect(screen.queryByRole("button", { name: /Flag something/ })).not.toBeInTheDocument();
+  });
+
+  it("says nothing on the GM's face when nothing waits", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    await screen.findByRole("heading", { name: /Shelf/ }, FIRST);
+    await waitFor(() => expect(safetyApi.fetchSafetyWaiting).toHaveBeenCalledWith("camp-1"));
+    expect(screen.queryByText(/waiting in Table rules/)).not.toBeInTheDocument();
+  });
+});
+
+/* ── The same quiet count, under a phone GM's stage (T15) ────────────────── */
+
+describe("the flag, in Table mode — on a phone", () => {
+  let restoreMedia;
+  beforeEach(() => {
+    const before = window.matchMedia;
+    window.matchMedia = (q) => ({
+      matches: q === "(max-width: 640px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    });
+    restoreMedia = () => {
+      window.matchMedia = before;
+    };
+    shelfApi.fetchShelf.mockResolvedValue([
+      {
+        id: "c-1",
+        session_id: "s-14",
+        position: {},
+        tonight_notes: "",
+        pinned: false,
+        pin_origin_session_id: null,
+        revealed: false,
+        player_text: null,
+        scene_id: null,
+        created_at: "2026-09-25T00:00:00Z",
+        updated_at: "2026-09-25T00:00:00Z",
+        card_kind: "note",
+        snapshot: { kind: "note", title: "A note" },
+      },
+    ]);
+  });
+  afterEach(() => restoreMedia());
+
+  it("puts the same quiet count under the stage, with the same words (T15)", async () => {
+    safetyApi.fetchSafetyWaiting.mockResolvedValue({ waiting: 2 });
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    const stage = await screen.findByRole("region", { name: "The stage" }, FIRST);
+    const link = await screen.findByRole("link", { name: /2 waiting in Table rules & safety/ });
+    expect(link).toHaveAttribute("href", "/campaigns/camp-1/safety");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(stage.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says nothing under the phone GM's stage when nothing waits", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    await screen.findByRole("region", { name: "The stage" }, FIRST);
+    await waitFor(() => expect(safetyApi.fetchSafetyWaiting).toHaveBeenCalledWith("camp-1"));
+    expect(screen.queryByText(/waiting in Table rules/)).not.toBeInTheDocument();
+  });
 });
 
 describe("/sessions/:id/table (D111)", () => {
