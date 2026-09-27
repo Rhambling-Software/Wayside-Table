@@ -106,10 +106,13 @@ def _lore_snapshot(entry: LoreEntry) -> dict:
     # The card's face, which a reveal can post to the table and to Discord:
     # the table's view of the text, never a block (lane 8).
     summary = (entry.summary or wiki_text.table_view(entry.body)).strip()
+    from app.services import wiki_audience
+
     return {
         "kind": "lore",
         "entry_type": entry_type,
-        "title": entry.title,
+        # An unidentified item by the name the table knows (IS-122).
+        "title": wiki_audience.table_title(entry),
         "summary": summary[:_SUMMARY_MAX],
         # The card face's pronouns and stat block (IS-235). The shelf is the
         # GM's alone, so the whole stat envelope goes, its visibility with it;

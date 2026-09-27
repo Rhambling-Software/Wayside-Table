@@ -312,6 +312,12 @@ class _Page:
     deleted_at: object
     proposed_by_bot: bool
     audience: object
+    table_title: str = ""
+    """What a player calls it: an unidentified item's name as the party
+    knows it (lane 8 PR 3, IS-122), else the title."""
+
+    def title_for(self, viewer: Viewer) -> str:
+        return self.title if viewer.is_gm else (self.table_title or self.title)
 
 
 async def _load_things(
@@ -339,6 +345,8 @@ async def _load_things(
             select(
                 LoreEntry.id,
                 LoreEntry.title,
+                LoreEntry.player_title,
+                LoreEntry.identified_at,
                 LoreEntry.deleted_at,
                 LoreEntry.proposed_by_bot,
             ).where(
@@ -353,6 +361,7 @@ async def _load_things(
                 deleted_at=row.deleted_at,
                 proposed_by_bot=row.proposed_by_bot,
                 audience=audiences.get(row.id),
+                table_title=wiki_audience.table_title(row),
             )
             for row in rows
         }
@@ -383,7 +392,8 @@ def _about_view(
         e = things.entries.get(thread.lore_entry_id)
         if not _lore_visible(e, viewer):
             return None
-        return {"kind": "wiki", "id": e.id, "label": e.title, "title": e.title}
+        title = e.title_for(viewer)
+        return {"kind": "wiki", "id": e.id, "label": title, "title": title}
     if thread.plot_thread_id is not None:
         q = things.quests.get(thread.plot_thread_id)
         if not _quest_visible(q, viewer):
@@ -655,7 +665,11 @@ def _post_view(
         else None
     )
     if entry is not None and _lore_visible(entry, viewer):
-        canon = {"lore_entry_id": entry.id, "title": entry.title, "at": post.canon_at}
+        canon = {
+            "lore_entry_id": entry.id,
+            "title": entry.title_for(viewer),
+            "at": post.canon_at,
+        }
     edited = None
     if post.edited_at is not None and not hidden_from_reader:
         edited = {

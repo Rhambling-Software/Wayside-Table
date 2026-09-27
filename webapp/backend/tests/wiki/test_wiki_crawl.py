@@ -285,6 +285,15 @@ async def _seed_party(api, world, db, pages: dict) -> None:
         json={"player_title": "A tarnished silver ring"},
     )
     assert response.status_code == 200, response.text
+    # A thread about it: its "on" chip names the ring as the party knows it.
+    await api.start(
+        "dana",
+        kind="discussion",
+        title="Whose ring is it?",
+        body="Open to all.",
+        audience={"kind": "table"},
+        about={"kind": "wiki", "id": ring["id"]},
+    )
     npc = await create(
         f"Garrow {_m('gmnpc')}",
         f"A porter. {_m('gmnpc')}",
