@@ -15,7 +15,9 @@
 //      own (SH-128).
 //   3. A real save through a real API: pronouns, which are #653's and which
 //      the account menu draws the moment they exist.
-//   4. Notifications, the grid, as a page of its own.
+//   4. Notifications, the grid, as a page of its own — and its Discord DM
+//      column (D36, lane 10): absent with a pointer to Connected accounts for
+//      Dana, whose Discord is not linked; present for Priya, whose is.
 //   5. An axe scan on both, **strict**: no baseline entry, because a page
 //      built on the design system is expected to have nothing to tolerate.
 //
@@ -120,18 +122,50 @@ test.describe("J0b you", () => {
     } else {
       await expect(alwaysOnce).toBeVisible();
     }
-    // The seeded instance has SMTP, so Email is a column. Discord DM is not:
-    // nothing delivers one until lane 10 (#736), and D36 says a switch exists
-    // only when it can work, so the server lists the channel as unavailable
-    // with that reason whatever the person's link says.
+    // The seeded instance has SMTP, so Email is a column. Discord DM is not,
+    // for Dana: the bot can send DMs since lane 10 (#736), but her Discord is
+    // not linked (the seed links Priya's alone), and D36 says a switch exists
+    // only when it can work. So no column, and the line under the grid says
+    // where it is fixed — the kit's own sentence for that one reason (SH-157),
+    // not "arrive with a later release" and not "the bot needs updating".
     await expect(grid.getByRole("columnheader", { name: "Email" })).toBeVisible();
     await expect(grid.getByRole("columnheader", { name: "Discord DM" })).toHaveCount(0);
+    await expect(grid.getByRole("switch")).toHaveCount(0);
     await expect(
-      grid.getByText("Discord DMs arrive with a later release."),
+      grid.getByText(
+        "Discord DMs become a choice here once your Discord is linked, under Connected accounts.",
+      ),
     ).toBeVisible();
+    await expect(grid.getByText("Discord DMs arrive with a later release.")).toHaveCount(0);
 
     await axe();
 
     expect(dana.name).toBe(people.dana.name);
+  });
+
+  // The other side of D36, now that something delivers a DM (lane 10, #736):
+  // a person whose Discord is linked and verified gets the column. Read-only —
+  // Priya's grid is the one other journeys' notifications are delivered by, so
+  // nothing here is switched.
+  test("Priya, whose Discord is linked, can choose Discord DMs on the grid", async ({
+    page,
+    signInAs,
+    axe,
+  }) => {
+    await signInAs("priya");
+    await page.goto("/profile/notifications");
+    const grid = page.getByRole("main");
+    await expect(grid.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
+
+    await expect(grid.getByRole("columnheader", { name: "Discord DM" })).toBeVisible();
+    // A switch per row, named by its row and the column. Sessions by DM is off
+    // until she turns it on: only GM tasks × DM starts on (D151).
+    const sessions = grid.getByRole("switch", { name: "Sessions Discord DM", exact: true });
+    await expect(sessions).toBeVisible();
+    await expect(sessions).toHaveAttribute("aria-checked", "false");
+    // The column is there, so the line that stands in for it is not.
+    await expect(grid.getByText(/^Discord DMs become a choice here/)).toHaveCount(0);
+
+    await axe();
   });
 });

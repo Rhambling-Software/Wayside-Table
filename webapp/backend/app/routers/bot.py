@@ -1508,6 +1508,7 @@ async def bot_recording_started(
     request: Request,
     session_id: uuid.UUID,
     data: RecordingStartedRequest,
+    dry_run: bool = False,
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RecordingStartedResponse:
@@ -1521,8 +1522,20 @@ async def bot_recording_started(
     ``in_progress``, stamped ``started_at`` (D116). A session not bound to
     *guild_id* is the same 404 as one that does not exist.
 
-    Additive (no contract bump). A bot that meets an older backend gets
-    FastAPI's bare 404 "Not Found" and records as it did before.
+    ``?dry_run=true`` (#843) runs the same checks and returns the same 409 on
+    refusal, but never flips the session. The bot calls it before joining
+    voice, then calls this same route again — without ``dry_run`` — only once
+    it has actually joined voice and started capture. Before this, the single
+    combined call flipped the session the moment D10/D123 passed, so a voice
+    join that then failed (nobody left to join, Discord refusing the connect)
+    left the session ``in_progress`` with nothing being recorded (D116,
+    #843). The response for a dry run reports the session's *current* status
+    and start time, unchanged.
+
+    Additive (no contract bump): an older bot that never sends ``dry_run``
+    gets today's check-then-flip behaviour, unchanged. A bot that meets an
+    older backend gets FastAPI's bare 404 "Not Found" and records as it did
+    before.
     """
     session = await _get_guild_owned_session(db, session_id, data.guild_id)
     campaign = await db.get(Campaign, session.campaign_id)
@@ -1532,6 +1545,12 @@ async def bot_recording_started(
     if refusal is not None:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT, content=refusal.body()
+        )
+    if dry_run:
+        return RecordingStartedResponse(
+            session_id=session_id,
+            status=session.status,
+            started_at=session.started_at,
         )
     state = await session_service.start_by_recording(db, session_id)
     if state is None:  # pragma: no cover — deleted between the two reads

@@ -44,6 +44,7 @@ permanent.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 
@@ -73,8 +74,6 @@ _MISSING_ROW_RETRY_SECONDS = 5
 )
 def deliver_notification(self, notification_id: str) -> None:
     """Deliver one notification on every external channel that wants it."""
-    import asyncio
-
     try:
         found = asyncio.run(_deliver(notification_id))
     except Exception as exc:  # pragma: no cover — transport/DB failure
@@ -103,6 +102,7 @@ async def _deliver(notification_id: str) -> bool:
         notification_service,
         notification_settings_service,
         reader_time,
+        settings_service,
     )
     from app.services.bot_pubsub import publish_bot_event_async
 
@@ -232,13 +232,29 @@ async def _deliver(notification_id: str) -> bool:
                     }
                 )
 
+        # Read here, in this task's own session, and handed to the backend
+        # (#865). Left to itself the backend reads it on an event loop of its
+        # own, which cannot start inside this one: the read raised, was logged
+        # as "Failed to load SMTP config", and every email here was dropped.
+        smtp = (
+            await settings_service.get_smtp_config(db)
+            if any(s["channel"] == NotificationChannel.email.value for s in sends)
+            else None
+        )
+
         await db.commit()
 
     # Outside the session: smtplib is synchronous and blocking, and holding a
-    # database connection across it would pin one per in-flight email.
+    # database connection across it would pin one per in-flight email. On a
+    # thread, so it does not block this loop either.
     for send in sends:
         if send["channel"] == NotificationChannel.email.value:
-            email_backend.send_notification(
+            if smtp is None:
+                # Switched off between the availability check and now. The
+                # claim stands: at most once, like any failed send.
+                continue
+            await asyncio.to_thread(
+                email_backend.send_notification,
                 to_address=send["to_address"],
                 subject=send["subject"],
                 line=send["line"],
@@ -246,6 +262,7 @@ async def _deliver(notification_id: str) -> bool:
                 when=send["when"],
                 stop_url=send["stop_url"],
                 answer=send["answer"],
+                smtp=smtp,
             )
         elif send["channel"] == NotificationChannel.discord_dm.value:
             try:
