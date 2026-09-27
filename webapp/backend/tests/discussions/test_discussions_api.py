@@ -120,7 +120,8 @@ async def test_a_thread_about_an_article(api):
 
 
 async def test_a_rumour_needs_a_quest_its_writer_can_see(api):
-    """T6(a): a rumour is about today's quest (a ``plot_threads`` row)."""
+    """T6(a): a rumour is about a quest — a page of kind ``quest`` since lane
+    8 PR 4 — or, per D196/W10, about nothing yet."""
     w = api.world
     url = f"/api/campaigns/{w.campaign.id}/discussions"
     base = {
@@ -129,8 +130,9 @@ async def test_a_rumour_needs_a_quest_its_writer_can_see(api):
         "body": "So I heard.",
     }
 
-    missing = await api("tomas", "POST", url, json=base)
-    assert missing.status_code == 422
+    # D196/W10: a rumour needs no quest at all.
+    no_quest = await api.start("tomas", **base, audience={"kind": "table"})
+    assert no_quest["about"] is None
     # A quest the players can't see reads exactly like one that doesn't exist.
     hidden = await api(
         "tomas",
@@ -621,7 +623,7 @@ async def test_a_gm_confirms_or_denies_a_rumour(api):
     assert cleared.json()["state"] == "open"
     assert cleared.json()["verdict"] is None
     # The quest itself is untouched (T6: a verdict never changes a quest).
-    assert w.quest.status.value == "active"
+    assert w.extra["quest_details"].status.value == "active"
 
     question = await api.start("dana", kind="question", title="Q", body="?")
     response = await api(

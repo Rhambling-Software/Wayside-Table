@@ -23,7 +23,7 @@ from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.plot_thread import QuestStatus
 from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
@@ -32,6 +32,7 @@ from app.services import (
     discord_delivery_service,
     game_system_service,
     notification_settings_service,
+    quest_service,
     session_service,
 )
 from app.services.discord_summary import (
@@ -830,25 +831,17 @@ async def bot_guild_quests(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GuildQuestItem]:
-    """Return active, player-visible quests for the guild's campaign(s).
+    """Return active, table-audience quests for the guild's campaign(s).
 
-    Purely additive endpoint — no contract bump. Only ``active`` quests that are
-    flagged ``player_visible`` are returned; GM-only fields (e.g. ``notes``) are
-    never included.
+    Quests moved from ``plot_threads`` rows to wiki pages in lane 8 PR 4
+    (#734); the response shape is unchanged, so no contract bump. Only
+    ``active`` quests whose page the whole table may read are returned —
+    GM-only fields (the page's body, its ``:::gm`` block) are never included.
     """
-    rows = await db.execute(
-        select(PlotThread.title, PlotThread.status, PlotThread.player_summary)
-        .join(Campaign, Campaign.id == PlotThread.campaign_id)
-        .where(
-            Campaign.guild_id == guild_id,
-            PlotThread.player_visible.is_(True),
-            PlotThread.status == QuestStatus.active,
-        )
-        .order_by(PlotThread.created_at.asc(), PlotThread.id.asc())
-    )
+    rows = await quest_service.list_active_table_quests_for_guild(db, guild_id)
     return [
-        GuildQuestItem(title=title, status=status_, player_summary=summary)
-        for title, status_, summary in rows
+        GuildQuestItem(title=q.title, status=q.status, player_summary=q.player_summary)
+        for q in rows
     ]
 
 

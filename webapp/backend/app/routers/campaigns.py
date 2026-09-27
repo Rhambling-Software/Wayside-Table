@@ -24,7 +24,7 @@ from fastapi import (
 )
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import case as sa_case, func, select as sel
+from sqlalchemy import func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue, off_loop
@@ -95,6 +95,7 @@ from app.services import (
     ownership_service,
     planning_service,
     prep_service,
+    quest_service,
     relationship_service,
     session_note_service,
     session_service,
@@ -4615,6 +4616,106 @@ async def _as_someone(
     )
 
 
+# ── Quests as pages (lane 8 PR 4, #734, §3.7) ───────────────────────────────
+#
+# A quest is a wiki page of kind ``quest`` (app.services.quest_service), not a
+# ``plot_threads`` row: its audience does what ``player_visible`` did (D166),
+# and its GM-private truth is a ``:::gm`` block rather than a ``notes``
+# column. Replaces the removed ``GET/POST/PATCH/DELETE .../planning/threads``
+# and ``GET .../quests``. Full editing (objectives, status, the giver, the
+# reward) is the wiki lane's own page; this is the quick add the old Quests
+# drawer had, and the player-facing list.
+#
+# Declared here, before ``GET .../lore/{entry_id}``: FastAPI matches routes in
+# registration order, and a literal path must come before a parameterised one
+# that would otherwise swallow it (this file's own routing-order rule).
+
+
+class QuestPageCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    notes: str | None = Field(default=None)
+    player_summary: str | None = Field(default=None)
+    status: QuestStatus = Field(default=QuestStatus.active)
+    #: D166: a page written by hand starts at the table; one from a Prep
+    #: tool's quick add stays GM-only until the GM says otherwise — the same
+    #: default the old Quests drawer's quick add used (``player_visible:
+    #: false``).
+    audience_kind: Literal["table", "gm"] = "gm"
+
+
+class QuestPageResponse(BaseModel):
+    id: uuid.UUID
+    title: str
+    status: QuestStatus
+    player_summary: str | None
+    audience_kind: str
+    introduced_session_id: uuid.UUID | None
+    resolved_session_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+
+def _quest_page_response(q) -> QuestPageResponse:
+    return QuestPageResponse(
+        id=q.id,
+        title=q.title,
+        status=q.status,
+        player_summary=q.summary,
+        audience_kind=q.audience_kind,
+        introduced_session_id=q.started_session_id,
+        resolved_session_id=q.resolved_session_id,
+        created_at=q.created_at,
+        updated_at=q.updated_at,
+    )
+
+
+@router.get("/{campaign_id}/lore/quests", response_model=list[QuestPageResponse])
+async def list_quest_pages(
+    campaign_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[QuestPageResponse]:
+    """The wiki's quest log: every quest this member's audience lets them see
+    (D166/D167) — the player-facing replacement for the old
+    ``GET .../quests``. A GM sees every quest, GM-only ones included."""
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(user.id)
+    quests = await quest_service.list_quests_for_viewer(db, campaign_id, viewer)
+    return [_quest_page_response(q) for q in quests]
+
+
+@router.post(
+    "/{campaign_id}/lore/quests",
+    response_model=QuestPageResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_quest_page(
+    campaign_id: uuid.UUID,
+    data: QuestPageCreate,
+    user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> QuestPageResponse:
+    """The Quests drawer's quick add (IS-345), or the start of a proper one —
+    replaces the old ``POST .../planning/threads``."""
+    quest = await quest_service.create_quest(
+        db,
+        campaign_id,
+        title=data.title,
+        notes=data.notes,
+        player_summary=data.player_summary,
+        status=data.status,
+        audience_kind=data.audience_kind,
+        created_by=user.id,
+    )
+    await db.commit()
+    roster = await load_roster(db, campaign_id)
+    quests = await quest_service.list_quests_for_viewer(
+        db, campaign_id, roster.viewer(user.id)
+    )
+    page = next(q for q in quests if q.id == quest.id)
+    return _quest_page_response(page)
+
+
 @router.get("/{campaign_id}/lore/{entry_id}", response_model=LoreArticleResponse)
 async def get_lore_entry(
     campaign_id: uuid.UUID,
@@ -7890,252 +7991,6 @@ async def update_beat_notes(
     # next save will need.
     await db.refresh(session)
     return {"beat_notes": session.beat_notes, "updated_at": session.updated_at}
-
-
-# ── Plot threads ───────────────────────────────────────────────────────────────
-
-
-class ThreadCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=300)
-    notes: str | None = Field(default=None)
-    status: QuestStatus = Field(default=QuestStatus.active)
-    player_visible: bool = Field(default=False)
-    player_summary: str | None = Field(default=None)
-    introduced_session_id: uuid.UUID | None = Field(default=None)
-    linked_lore_entry_id: uuid.UUID | None = Field(default=None)
-
-
-class ThreadUpdate(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=300)
-    notes: str | None = Field(default=None)
-    status: QuestStatus | None = Field(default=None)
-    player_visible: bool | None = Field(default=None)
-    player_summary: str | None = Field(default=None)
-    resolved_session_id: uuid.UUID | None = Field(default=None)
-    introduced_session_id: uuid.UUID | None = Field(default=None)
-    linked_lore_entry_id: uuid.UUID | None = Field(default=None)
-
-
-class ThreadResponse(BaseModel):
-    id: uuid.UUID
-    campaign_id: uuid.UUID
-    title: str
-    notes: str | None
-    status: QuestStatus
-    player_visible: bool
-    player_summary: str | None
-    introduced_session_id: uuid.UUID | None
-    resolved_session_id: uuid.UUID | None
-    linked_lore_entry_id: uuid.UUID | None
-    created_at: datetime
-    updated_at: datetime
-    model_config = {"from_attributes": True}
-
-
-class QuestResponse(BaseModel):
-    """Player-facing view of a plot thread (#115).
-
-    Deliberately excludes ``notes`` (and every other GM-only field). Built by
-    explicit mapping in the endpoint rather than ORM dump so a GM-private column
-    can never leak into a player response by accident.
-    """
-
-    id: uuid.UUID
-    title: str
-    status: QuestStatus
-    player_summary: str | None
-    introduced_session_id: uuid.UUID | None
-    resolved_session_id: uuid.UUID | None
-    linked_lore_entry_id: uuid.UUID | None
-    created_at: datetime
-
-
-@router.get("/{campaign_id}/planning/threads", response_model=list[ThreadResponse])
-async def list_threads(
-    campaign_id: uuid.UUID,
-    response: Response,
-    page: Pagination = Depends(pagination),
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> list[ThreadResponse]:
-    from app.models.plot_thread import PlotThread
-
-    total = int(
-        await db.scalar(
-            sel(func.count())
-            .select_from(PlotThread)
-            .where(PlotThread.campaign_id == campaign_id)
-        )
-        or 0
-    )
-    response.headers["X-Total-Count"] = str(total)
-    # Surface open work first: completed/failed/abandoned threads sort after the
-    # live ones (rumored/active), then by creation order. Replaces the old
-    # order-by-`resolved` now that the boolean is gone (#115).
-    closed_status = sa_case(
-        (
-            PlotThread.status.in_(
-                (QuestStatus.completed, QuestStatus.failed, QuestStatus.abandoned)
-            ),
-            1,
-        ),
-        else_=0,
-    )
-    rows = await db.scalars(
-        sel(PlotThread)
-        .where(PlotThread.campaign_id == campaign_id)
-        .order_by(closed_status, PlotThread.created_at, PlotThread.id)
-        .limit(page.limit)
-        .offset(page.offset)
-    )
-    return [ThreadResponse.model_validate(r) for r in rows]
-
-
-@router.post(
-    "/{campaign_id}/planning/threads",
-    response_model=ThreadResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_thread(
-    campaign_id: uuid.UUID,
-    data: ThreadCreate,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> ThreadResponse:
-    from app.models.plot_thread import PlotThread
-
-    thread = PlotThread(
-        campaign_id=campaign_id,
-        title=data.title,
-        notes=data.notes,
-        status=data.status,
-        player_visible=data.player_visible,
-        player_summary=data.player_summary,
-        introduced_session_id=data.introduced_session_id,
-        linked_lore_entry_id=data.linked_lore_entry_id,
-    )
-    db.add(thread)
-    await db.commit()
-    await db.refresh(thread)
-    return ThreadResponse.model_validate(thread)
-
-
-@router.patch(
-    "/{campaign_id}/planning/threads/{thread_id}", response_model=ThreadResponse
-)
-async def update_thread(
-    campaign_id: uuid.UUID,
-    thread_id: uuid.UUID,
-    data: ThreadUpdate,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> ThreadResponse:
-    from app.models.plot_thread import PlotThread
-
-    thread = await db.scalar(
-        sel(PlotThread).where(
-            PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id
-        )
-    )
-    if thread is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found."
-        )
-    if data.title is not None:
-        thread.title = data.title
-    if data.notes is not None:
-        thread.notes = data.notes
-    if data.status is not None:
-        thread.status = data.status
-    if data.player_visible is not None:
-        thread.player_visible = data.player_visible
-    if data.player_summary is not None:
-        thread.player_summary = data.player_summary
-    if data.resolved_session_id is not None:
-        thread.resolved_session_id = data.resolved_session_id
-    if data.introduced_session_id is not None:
-        thread.introduced_session_id = data.introduced_session_id
-    if data.linked_lore_entry_id is not None:
-        thread.linked_lore_entry_id = data.linked_lore_entry_id
-    thread.updated_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(thread)
-    return ThreadResponse.model_validate(thread)
-
-
-@router.delete(
-    "/{campaign_id}/planning/threads/{thread_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def delete_thread(
-    campaign_id: uuid.UUID,
-    thread_id: uuid.UUID,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> None:
-    from app.models.plot_thread import PlotThread
-
-    thread = await db.scalar(
-        sel(PlotThread).where(
-            PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id
-        )
-    )
-    if thread is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found."
-        )
-    await db.delete(thread)
-    await db.commit()
-
-
-# ── Player-facing quest log (#115) ─────────────────────────────────────────────
-#
-# The player "quest log" is a read-only projection of the GM's plot threads:
-# only rows with player_visible=true are returned, and only the player-safe
-# fields (never `notes`). Any campaign member may read it.
-
-
-@router.get("/{campaign_id}/quests", response_model=list[QuestResponse])
-async def list_quests(
-    campaign_id: uuid.UUID,
-    _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> list[QuestResponse]:
-    from app.models.plot_thread import PlotThread
-
-    # Open quests first (rumored/active), then closed; stable by creation order.
-    closed_status = sa_case(
-        (
-            PlotThread.status.in_(
-                (QuestStatus.completed, QuestStatus.failed, QuestStatus.abandoned)
-            ),
-            1,
-        ),
-        else_=0,
-    )
-    rows = await db.scalars(
-        sel(PlotThread)
-        .where(
-            PlotThread.campaign_id == campaign_id,
-            PlotThread.player_visible.is_(True),
-        )
-        .order_by(closed_status, PlotThread.created_at, PlotThread.id)
-    )
-    # Explicit field mapping — never dump the ORM object, so GM-only columns
-    # (notably `notes`) cannot leak into the player response.
-    return [
-        QuestResponse(
-            id=r.id,
-            title=r.title,
-            status=r.status,
-            player_summary=r.player_summary,
-            introduced_session_id=r.introduced_session_id,
-            resolved_session_id=r.resolved_session_id,
-            linked_lore_entry_id=r.linked_lore_entry_id,
-            created_at=r.created_at,
-        )
-        for r in rows
-    ]
 
 
 # ── Campaign quote board (#116) ────────────────────────────────────────────────

@@ -37,7 +37,7 @@ import {
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { fetchLoreEntry } from "../../api/campaigns.js";
-import { fetchQuests } from "../../api/planning.js";
+import { fetchQuestPages } from "../../api/planning.js";
 import { fetchSession } from "../../api/sessions.js";
 import { searchCampaign } from "../../api/search.js";
 import { startThread } from "../../api/discussions.js";
@@ -229,11 +229,11 @@ export default function NewThread() {
 
   useEffect(() => {
     if (kind !== "rumour" || quests) return;
-    fetchQuests(campaignId)
+    fetchQuestPages(campaignId)
       .then((list) => {
-        const rows = Array.isArray(list) ? list : [];
-        setQuests(rows);
-        setQuest((q) => q || rows[0]?.id || "");
+        // D196/W10: no quest is pre-selected — a rumour may be about nothing
+        // yet, and picking one is the writer's choice, not a default.
+        setQuests(Array.isArray(list) ? list : []);
       })
       .catch(() => setQuests([]));
   }, [kind, quests, campaignId]);
@@ -253,7 +253,7 @@ export default function NewThread() {
     setTried(true);
     setError(null);
     if (!title.trim() || !body.trim() || !shown) return;
-    if (kind === "rumour" && !quest) return;
+    // D196/W10: a rumour may be about no quest yet.
     const payload = {
       kind,
       title: title.trim(),
@@ -261,7 +261,9 @@ export default function NewThread() {
       audience: toWire(shown),
       about:
         kind === "rumour"
-          ? { kind: "quest", id: quest }
+          ? quest
+            ? { kind: "quest", id: quest }
+            : null
           : about
             ? { kind: about.kind, id: about.id }
             : null,
@@ -305,14 +307,19 @@ export default function NewThread() {
           (noQuest ? (
             <div className="form__row">
               <span className="form__lab">About which quest</span>
-              <p className="form__hint">There is no quest to hang a rumour on yet.</p>
+              <p className="form__hint">
+                There is no quest yet — this one can start without one.
+              </p>
             </div>
           ) : (
             <Select
               label="About which quest"
               value={quest}
               onChange={(e) => setQuest(e.target.value)}
-              options={(quests ?? []).map((q) => ({ value: q.id, label: q.title }))}
+              options={[
+                { value: "", label: "No quest yet" },
+                ...(quests ?? []).map((q) => ({ value: q.id, label: q.title })),
+              ]}
             />
           ))}
 
