@@ -32,6 +32,9 @@ PAGE_TEXT_RAW = {
     ("services/wiki_audience.py", "table_text", "entry"): "the table's view",
     ("routers/campaigns.py", "_legacy_view", "entry"): "rendered for the reader",
     ("routers/campaigns.py", "list_lore_versions", "v"): "rendered for the reader",
+    ("routers/campaigns.py", "list_lore_versions", "entry"): (
+        "rendered for the reader, to compare against the newest version"
+    ),
     ("services/draft_service.py", "_table_view", "entry"): "the table's view",
     ("routers/campaigns.py", "get_lore_section", "entry"): "rendered for the reader",
     ("services/wiki_feed.py", "list_recent", "entry"): "rendered for the reader",
@@ -52,6 +55,10 @@ PAGE_TEXT_RAW = {
         "the version snapshot, and the old page's notes boxes"
     ),
     ("services/lore_service.py", "restore_lore_version", "version"): "a restore",
+    ("routers/campaigns.py", "restore_lore_version", "version"): (
+        "merge_edit (a player's own restore, headline 3)"
+    ),
+    ("routers/campaigns.py", "restore_lore_version", "entry"): "merge_edit",
     ("services/lore_service.py", "approve_lore_proposal", "target"): (
         "merge_edit (the model gets the table's view)"
     ),

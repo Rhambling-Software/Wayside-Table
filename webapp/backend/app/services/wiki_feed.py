@@ -87,7 +87,7 @@ class RecentChange:
     lines marked")."""
 
 
-def _reader_view(
+def reader_view(
     body: str, sidebar_fields: list[dict] | None, timeline_events: list[dict] | None,
     entry: LoreEntry, viewer: Viewer, roster: Roster | None,
 ) -> tuple:
@@ -173,7 +173,7 @@ async def list_recent(
         if event.kind in ("updated", "renamed") and event.version_id is not None:
             version = versions.get(event.version_id)
             if version is not None:
-                before = _reader_view(
+                before = reader_view(
                     version.body,
                     version.sidebar_fields,
                     version.timeline_events,
@@ -181,7 +181,7 @@ async def list_recent(
                     viewer,
                     roster,
                 )
-                after = _reader_view(
+                after = reader_view(
                     entry.body,
                     entry.sidebar_fields,
                     entry.timeline_events,
@@ -220,5 +220,6 @@ __all__ = [
     "decode_cursor",
     "encode_cursor",
     "list_recent",
+    "reader_view",
     "record_event",
 ]

@@ -4762,18 +4762,34 @@ async def list_lore_versions(
 
     Every version's text is rendered for the reader, as the page is: an old
     version never shows a block the reader couldn't read today (lane 8).
+
+    D69: anyone who may edit the page sees its History — not only the GM and
+    the primary owner, as it was before wiki_edit_mode existed. A version
+    whose rendered text, facts and timeline equal the one right after it (or
+    the live page, for the newest) is left out: "the change that was only to
+    a GM block is not hers to see" (6b's "four of the five").
     """
     reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await _readable_entry(db, campaign_id, entry_id, reader)
-    owner_role = _lore_owner_role(entry, current_user.id)
-    if not reader.is_gm and owner_role != "primary":
+    if not reader.is_gm and reader.right(entry) != wiki_edit.EDIT:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot view edit history for this lore entry",
         )
     versions = await lore_service.list_lore_versions(db, entry_id)
+    newer_view = wiki_feed.reader_view(
+        entry.body, entry.sidebar_fields, entry.timeline_events, entry,
+        reader.viewer, reader.roster,
+    )
     out = []
     for v in versions:
+        this_view = wiki_feed.reader_view(
+            v.body, v.sidebar_fields, v.timeline_events, entry,
+            reader.viewer, reader.roster,
+        )
+        if this_view == newer_view:
+            continue
+        newer_view = this_view
         rendered, split = _legacy_view(entry, reader, stored_text=v.body)
         out.append(
             {
@@ -5348,7 +5364,7 @@ async def restore_lore_version(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     version_id: uuid.UUID,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Roll a lore entry back to one of its earlier versions (#408).
@@ -5359,13 +5375,20 @@ async def restore_lore_version(
     JSON left to reconstruct by hand, or simply lost.
 
     Restoring snapshots the current state first, so the restore is itself a
-    version and is itself undoable. GM-only, matching every other write to an
-    entry.
+    version and is itself undoable. D69: the GM, and a character's own
+    player on their own page (matching who may see History in the first
+    place); everyone else's write path stays through the ordinary save.
     """
+    reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if not reader.is_gm and not reader.roster.plays_page(current_user.id, entry.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot restore an earlier version of this lore entry",
         )
 
     # Scoped to this entry, so a version id belonging to another entry — or
@@ -5376,9 +5399,29 @@ async def restore_lore_version(
             status_code=status.HTTP_404_NOT_FOUND, detail="Version not found"
         )
 
-    entry = await lore_service.restore_lore_version(
-        db, entry, version, editor_id=current_user.id
-    )
+    if reader.is_gm:
+        entry = await lore_service.restore_lore_version(
+            db, entry, version, editor_id=current_user.id
+        )
+    else:
+        # A player's restore is her own save wearing a different hat: it must
+        # keep every block she can't see exactly as the live page has it,
+        # never the old version's — the same guarantee an ordinary PATCH
+        # gives (headline 3). Only the text moves; the facts, timeline and
+        # stats she can't fully audit stay as they are.
+        try:
+            merged_body = wiki_text.merge_edit(
+                entry.body,
+                wiki_text.render_for(version.body, reader.viewer, reader.roster),
+                reader.viewer,
+                reader.roster,
+                writer=reader.viewer,
+            )
+        except wiki_text.WikiTextError as exc:
+            raise _text_error(exc) from None
+        entry = await lore_service.update_lore_entry(
+            db, entry, {"body": merged_body}, editor_id=current_user.id
+        )
 
     from app.services import audit_service
 
