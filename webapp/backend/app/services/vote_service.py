@@ -88,6 +88,23 @@ async def upsert_vote(
     return result.scalar_one()
 
 
+async def get_user_votes_for_session(
+    db: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID
+) -> dict[str, str]:
+    """This voter's answer for every time slot of a session, by slot id.
+
+    The bot's vote reply carries this back (EX-024) so an acknowledgement can
+    name every time that currently works for the voter, not only the one
+    reaction that just changed — an earlier "yes" elsewhere still counts.
+    """
+    rows = await db.execute(
+        select(Vote.time_slot_id, Vote.availability)
+        .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
+        .where(TimeSlot.session_id == session_id, Vote.user_id == user_id)
+    )
+    return {str(slot_id): availability.value for slot_id, availability in rows.all()}
+
+
 async def delete_vote(
     db: AsyncSession,
     slot: TimeSlot,

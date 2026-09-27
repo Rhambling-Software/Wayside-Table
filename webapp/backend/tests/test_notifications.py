@@ -150,8 +150,9 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
     ``d6e7f8a9b1c2``'s list was the one in force until ``7e5afe7a1b2c`` widened
     it again with ``safety_waiting`` (lane 7), then ``f1a3c5e7b9d2`` (lane 9 A)
     with the server-owner kinds, then ``7f2d0c1a3b4e`` (lane 7 PR 2) with the
-    discussion kinds, then ``10a1b2c3d4e5`` (lane 10 PR 2) with its four;
-    ``test_outbound_notifications_migration`` holds that last one, the union,
+    discussion kinds, then ``10a1b2c3d4e5`` (lane 10 PR 2) with its four, then
+    ``10b2c3d4e5f6`` (lane 10 PR 4b, O10) with ``reveal_taken_back``;
+    ``test_reveal_discord_message_migration`` holds that last one, the union,
     to the model. This one is a historical fact: the model's list as it was,
     without any kind added since.
     """
@@ -169,6 +170,7 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         "session_at_risk",
         "audio_deletion_pending",
         "feedback_requested",
+        "reveal_taken_back",
     }
     assert _values(widened.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
@@ -248,7 +250,10 @@ def test_this_migration_is_still_in_the_chain():
     ``test_recording_tests_migration`` with ``10c3d4e5f6a7`` (lane 10 PR 6,
     D124: written on ``c4e6a8b0d2f1``, re-chained onto ``10a1b2c3d4e5`` at
     merge), and on to ``test_session_feedback_category_migration`` with
-    ``10d4e5f6a7b8`` (lane 10 PR 3, D232: the star-and-wish ask's own row).
+    ``10d4e5f6a7b8`` (lane 10 PR 3, D232: the star-and-wish ask's own row), and
+    on to ``test_reveal_discord_message_migration`` with ``10b2c3d4e5f6``
+    (lane 10 PR 4b, O10: taking a reveal back down takes its Discord post with
+    it; its kind CHECK is the union of everything before it).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

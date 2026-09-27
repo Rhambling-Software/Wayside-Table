@@ -352,7 +352,7 @@ def time_added(extra: dict, emoji: str, slot_time) -> discord.Embed:
     )
 
 
-CONFIRMED_FOOTER = "React ✅ if you are in, ❌ if you are not."
+CONFIRMED_FOOTER = "React ✅ if you are in, ❌ if you are not, ❔ if you might."
 
 
 def confirmed(extra: dict) -> discord.Embed:
