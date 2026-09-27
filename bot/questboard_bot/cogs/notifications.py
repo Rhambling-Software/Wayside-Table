@@ -1169,7 +1169,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             # on_bot_notify) leaves this event unmarked, so a redelivery
             # tries again, the same as a channel lookup failure would.
             raise RuntimeError(f"Could not fetch handout file {file_id!r}")
-        embed = discord.Embed(title=f"📎 {title}", color=_COLOR_REVEAL)
+        embed = discord.Embed(title=f"📎 {title}", color=faces.TONES["reveal"])
         if url:
             embed.add_field(name="Read it in Quest Board", value=url, inline=False)
 
@@ -1208,7 +1208,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         if fetched == "failed":
             return False  # transient — try again on redelivery
 
-        embed = discord.Embed(title=f"📎 {title}", color=_COLOR_REVEAL)
+        embed = discord.Embed(title=f"📎 {title}", color=faces.TONES["reveal"])
         if url:
             embed.add_field(name="Read it in Quest Board", value=url, inline=False)
         if fetched is None:
