@@ -5373,7 +5373,9 @@ async def restore_lore_entry(
             detail="That entry is not in the trash",
         )
 
-    entry = await lore_service.restore_lore_entry(db, entry)
+    entry = await lore_service.restore_lore_entry(
+        db, entry, restored_by=current_user.id
+    )
 
     from app.services import audit_service
 
