@@ -334,6 +334,32 @@ async def test_adding_a_slot_tells_the_bot_to_rebuild_the_poll(
     assert event["event_type"] == "session_slate_changed"
     assert event["session_id"] == str(vote_session.id)
     assert event["channel_id"] == notifying_campaign.notification_channel_id
+    # Lane 10 (EX-020): what moved, so the bot can post "A time was added ·
+    # Session 14" beside the rebuilt poll. Additive keys.
+    extra = event["extra"]
+    assert extra["change"] == "added"
+    assert extra["added_slot_id"] == resp.json()["id"]
+    assert extra["added_by"]
+    assert extra["number"] == vote_session.number
+
+
+async def test_removing_a_slot_says_so_and_posts_nothing_of_its_own(
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    slot = await _first_slot(db, vote_session.id)
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as publish:
+        resp = await gm_client.delete(
+            f"/api/sessions/{vote_session.id}/timeslots/{slot.id}"
+        )
+    assert resp.status_code == 204
+    extra = publish.await_args.args[0]["extra"]
+    assert extra["change"] == "removed"
+    assert "added_slot_id" not in extra
 
 
 async def test_removing_a_slot_tells_the_bot_too(

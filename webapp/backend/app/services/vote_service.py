@@ -177,6 +177,12 @@ async def notify_vote_cast(
         bot_url=settings.questboard_bot_url,
         bot_key=settings.bot_api_key,
     )
+    # "Votes so far · Session 14" (lane 10, EX-037). Only on the bot's path:
+    # the webhook fallback takes no extras.
+    if campaign.guild_id:
+        from app.services.bot_post_facts import session_facts
+
+        bot_kwargs["post_extra"] = session_facts(session, campaign)
 
     if mode == "each_vote":
         await _enqueue_vote_notification(

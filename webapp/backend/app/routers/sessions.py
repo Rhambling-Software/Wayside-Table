@@ -1345,6 +1345,13 @@ async def approve_session_content(
     session_title = session.title
     session_summary = session.summary
     campaign_id = session.campaign_id
+    # "The summary · Session 14", "Approved by Dana." (lane 10, EX-035).
+    from app.services.bot_post_facts import display_name, session_facts
+
+    post_facts = session_facts(session, approval_campaign)
+    approver = display_name(current_user)
+    if approver:
+        post_facts["approved_by"] = approver
 
     await db.commit()
 
@@ -1458,6 +1465,8 @@ async def approve_session_content(
                     "guild_id": campaign.guild_id,
                     "channel_id": campaign.notification_channel_id,
                     "extra": {
+                        # Additive (lane 10): number and approved_by.
+                        **post_facts,
                         "title": session_title or "Untitled Session",
                         "campaign_name": campaign.name,
                         "summary": session_summary or "",
@@ -2001,6 +2010,7 @@ NO_CHANNEL_FOR_AN_OLDER_BOT = (
 async def session_record_start(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Tell the bot to start recording the session's voice channel (GM only).
@@ -2052,6 +2062,13 @@ async def session_record_start(
     payload = {"session_id": str(session_id), "guild_id": campaign.guild_id}
     if campaign.notification_channel_id:
         payload["channel_id"] = campaign.notification_channel_id
+    # "Dana has started recording in …" (lane 10, EX-010). The bot's internal
+    # HTTP, not the /api/bot contract; an older bot ignores the key.
+    from app.services.bot_post_facts import display_name
+
+    starter = display_name(current_user)
+    if starter:
+        payload["started_by"] = starter
 
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:

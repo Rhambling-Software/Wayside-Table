@@ -471,6 +471,9 @@ class SessionTimeslotsResponse(BaseModel):
     description: str | None
     reminder_offsets_minutes: list[int] | None
     slots: list[TimeSlotDetail]
+    # "Session 14" (D86) for the recording posts' titles (lane 10, EXT-2).
+    # Additive: no contract bump.
+    number: int | None = None
 
 
 @router.get(
@@ -544,6 +547,7 @@ async def bot_session_timeslots(
         if campaign
         else None,
         slots=slot_details,
+        number=session.number,
     )
 
 
