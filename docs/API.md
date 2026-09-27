@@ -278,9 +278,9 @@ Archived and trashed campaigns contribute nothing.
 {
   "items": [
     {
-      "kind": "in_progress | vote | rsvp | approve_transcript | wiki_suggestions | question_for_you | question_for_party | rumours_to_decide | questions_waiting",
-      "campaign_id": "uuid",
-      "campaign_name": "string",
+      "kind": "in_progress | vote | rsvp | approve_transcript | wiki_suggestions | question_for_you | question_for_party | rumours_to_decide | questions_waiting | server_owner_offer",
+      "campaign_id": "uuid | null",
+      "campaign_name": "string | null",
       "session_id": "uuid | null",
       "title": "string",
       "href": "/sessions/{id}",
@@ -302,10 +302,15 @@ Archived and trashed campaigns contribute nothing.
 | `question_for_party` | a player | The same, for a question to the table or the party | when it was asked |
 | `rumours_to_decide` | GM only | Rumours not yet confirmed or denied, one row per campaign with a `count`; `href` the board filtered to them | null |
 | `questions_waiting` | GM only | Players' open questions no GM has posted in, one row per campaign with a `count` | null |
+| `server_owner_offer` | the offer's recipient | D68/D141: the server itself has been offered to this administrator; `href` is `/admin`, where the index draws the accept/decline banner | null |
 
 `title` is the *subject* (a session title, or the campaign name for
 `wiki_suggestions`), not a rendered sentence — the per-kind label is the
 client's, so that the app keeps one name per concept (#379).
+
+`campaign_id`/`campaign_name` are `null` only for `server_owner_offer` — every
+other kind is a campaign's own. It is not scoped by campaign membership, so it
+can appear even for an administrator in no campaigns at all.
 
 `href` is a client-side route, not an absolute URL.
 
@@ -5446,6 +5451,16 @@ Every field defaults to empty (or `true` for `show_numbers`) on a fresh server.
 Saving resets the public front door's cached numbers, so a changed
 `show_numbers` takes effect immediately rather than after the cache's minute-
 long TTL. Audited as `admin.about.updated`.
+
+---
+
+### `GET /api/admin/settings/member-search-scope`
+
+Who a GM's member search can find (D56, IS-382) — the radio cards' current
+setting. The getter has existed since #855; this is its first admin-facing
+read (lane 9 page 4a).
+
+**Response `200`:** `{ "scope": "anyone" | "played_with" }`
 
 ---
 

@@ -98,7 +98,7 @@ function UserDetailPanel({ userId }) {
 
 // ── Notification settings section ─────────────────────────────────────────────
 
-function NotificationSettings() {
+export function NotificationSettings() {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -431,7 +431,7 @@ function asrModelHint(endpointUrl) {
   return "e.g. whisper-large-v3-turbo";
 }
 
-function BotSettings() {
+export function BotSettings() {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -1051,7 +1051,7 @@ const TRANSCRIPT_RETENTION_MODES = [
   { value: "retain_months", label: "Keep for N months" },
 ];
 
-function RetentionSection() {
+export function RetentionSection() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -1223,7 +1223,7 @@ const AUDIO_STATUS_LABELS = {
   approved:   { label: "Approved",   cls: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300" },
 };
 
-function RecordingsSection() {
+export function RecordingsSection() {
   const [recordings, setRecordings] = useState(null);
   const [, setRetention] = useState(null);
   const [retentionInput, setRetentionInput] = useState("");
@@ -1520,7 +1520,7 @@ function fmtBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function BackupSection() {
+export function BackupSection() {
   const [, setConfig] = useState(null);
   const [logs, setLogs] = useState(null);
   const [form, setForm] = useState(null);
@@ -1799,7 +1799,7 @@ function BackupSection() {
 
 // ── Wiki suggestion pipeline section ────────────────────────────────────────
 
-function LorePipelineSection() {
+export function LorePipelineSection() {
   const [mode, setMode] = useState(null); // "multi_pass" | "single_pass"
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -1876,7 +1876,7 @@ function LorePipelineSection() {
 
 // ── Admin import section ───────────────────────────────────────────────────────
 
-function AdminImportSection() {
+export function AdminImportSection() {
   const [importFile, setImportFile] = useState(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState(null);
@@ -1959,7 +1959,7 @@ const AUDIT_PAGE_SIZE = 50;
 
 const EMPTY_AUDIT_FILTERS = { event: "", actorId: "", campaignId: "", since: "", until: "" };
 
-function AuditLogSection() {
+export function AuditLogSection() {
   const [draftFilters, setDraftFilters] = useState(EMPTY_AUDIT_FILTERS);
   const [queryParams, setQueryParams] = useState({ ...EMPTY_AUDIT_FILTERS, offset: 0 });
   const [entries, setEntries] = useState([]);

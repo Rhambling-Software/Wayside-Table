@@ -12,6 +12,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Admin becomes a place with sections, not a page of ten tabs** (lane 9 page
+  4a, D21, #735).
+  - **The frame:** Home's Contents grows a "This instance" group for an administrator,
+    the crumb reads "Admin › the section", `/admin?tab=…` redirects to the new
+    addresses (paths are contracts, R1-8), and a non-administrator who types `/admin`
+    gets "You have strayed from the path" (IS-377) instead of a silent bounce.
+  - **The index:** every section's status in one read, grouped by what it is for, with
+    D142's quiet box naming what setting up skipped and D141's banner offering the
+    server to whoever it was handed to.
+  - **About this server (ADMIN-15):** the name, who runs it and how to reach them, the
+    privacy words, and the numbers switch, all writable for the first time.
+  - **Users (ADMIN-1):** the owner's chip, "Hand the server on…", Make/Remove
+    administrator as a dialog and an undo, deleting with the typed name, and D56's
+    "who a GM can find by name" radio cards.
+  - **Campaigns (ADMIN-2):** every campaign's owner, GMs, Discord status and retention
+    override, with an immediate (never an offer) hand-on for a campaign whose owner has
+    moved on or vanished.
+  - **D141's server-scoped Needs you item:** `AttentionItem.campaign_id` is now optional,
+    for the one kind — an offered server — that is not about a campaign.
+  - Every other section not yet rebuilt keeps working at its new address, mounting
+    `pages/Admin.jsx`'s existing legacy component rather than a dead tab bar; three with
+    no legacy screen at all (Content notices, Instance health, Plans & entitlements)
+    wait for their own PR.
 - **[repo] J2 and J6 talk, and the demo seed has discussions and lines and veils** (lane
   7, #733, #726, #821).
   - **J2's question:** on the session she has just said yes to, Priya opens **Talk**
