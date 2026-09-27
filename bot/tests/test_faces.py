@@ -1,0 +1,291 @@
+"""Golden tests for every Discord post's face (lane 10, EXT-2, #736).
+
+The journeys cannot see Discord (lane 10 survey §5), so these are EXT-2's
+coverage: every drawn post, built from the same invented examples the dev
+preview posts (``questboard_bot.face_fixtures``), pinned for its tone, title,
+fields, footer and link — and checked to stand up with no link at all, as it
+must on a server with no public address.
+
+A change to a face should change this table on purpose, in the same commit.
+"""
+
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import discord
+import pytest
+
+from questboard_bot import faces
+from questboard_bot.face_fixtures import (
+    CAMPAIGN,
+    SESSION_URL,
+    VOICE_CHANNEL_ID,
+    specimens,
+    without_links,
+)
+from questboard_bot.preview import choose, heading, post_all
+
+NOW = datetime(2026, 9, 21, 12, 0, tzinfo=timezone.utc)
+SESSION_AT = int(datetime(2026, 9, 24, 19, 0, tzinfo=timezone.utc).timestamp())
+WHERE = f"<#{VOICE_CHANNEL_ID}>"
+LINK = f"[Open in Quest Board]({SESSION_URL})"
+C = CAMPAIGN
+
+#: key → (tone, title, [field names], footer or None)
+GOLDEN = {
+    "proposed": ("accent", f"When should Session 14 be? · {C}", ["🇦", "🇧", "🇨"], faces.POLL_FOOTER),
+    "time-added": ("accent", "A time was added · Session 14", [], C),
+    "poll-closed": ("muted", f"Closed: When should Session 14 be? · {C}", ["🇦", "🇧", "🇨"], None),
+    "confirmed": ("good", f"On: Session 14 · {C}", ["When", "Where"], faces.CONFIRMED_FOOTER),
+    "confirmed-no-voice": ("good", f"On: Session 14 · {C}", ["When"], faces.CONFIRMED_FOOTER),
+    "reminder": ("accent", "In an hour: Session 14", ["When", "Where", "Who's in"], C),
+    "reminder-last-time": (
+        "accent", "Tomorrow: Session 14",
+        ["When", "Where", "Who's in", "Last time", "Open threads"], C,
+    ),
+    "cancelled": ("muted", "Cancelled: Session 14", [], C),
+    "played": ("accent", "Played: Session 14", [], C),
+    "short-handed": ("warn", "Short-handed: Session 14", ["When", "Where"], C),
+    "audio-going": ("warn", "Audio about to go · Session 6", [], C),
+    "revealed": ("reveal", "Revealed: Odile Marsh", [], C),
+    "approved": ("good", "The summary · Session 14", [], f"Approved by Dana Whitlock. · {C}"),
+    "votes-so-far": ("accent", "Votes so far · Session 14", ["🇦", "🇧", "🇨"], C),
+    "connected": ("good", "Quest Board is connected", [], None),
+    "welcome": (
+        "accent", "Quest Board is here", ["This server's ID"],
+        "Everyone runs /link so their reactions count. New commands can take up to "
+        "an hour to appear in Discord.",
+    ),
+    "recording": ("live", "● Recording · Session 14", [], None),
+    "test-started": ("live", f"● Recording a test · {C}", [], None),
+    "test-finished": ("muted", f"Test finished · {C}", [], None),
+    "saved": ("good", "Recording saved · Session 14", [], None),
+    "limit": ("warn", "Recording stopped · Session 14", [], None),
+    "nothing-recorded": ("muted", "Nothing recorded · Session 14", [], None),
+    "not-sent-again": ("muted", "Not sent again · Session 13", [], None),
+    "kept-not-sent": ("warn", "Recording kept, not yet sent · Session 14", [], None),
+    "recording-problem": ("live", "Recording problem · Session 14", [], None),
+    "recovered": ("good", "Recovered · Session 14", [], None),
+    "recovered-not-sent": ("warn", "Recovered, not yet sent · Session 14", [], None),
+    "nothing-to-recover": ("muted", "Nothing to recover · Session 14", [], None),
+    "dm": ("accent", f"Session 14 is on · {C}", ["When", "Where"], faces.DM_FOOTER),
+}
+
+#: Descriptions pinned word for word: the ones D96, D101, D152 and D171 decided.
+DESCRIPTIONS = {
+    "time-added": (
+        f"Dana Whitlock added **🇨 <t:{SESSION_AT + 5 * 86400 - 6 * 3600}:F>**. "
+        "Votes already cast still count."
+    ),
+    "poll-closed": (
+        f"Voting has closed: Session 14 is **<t:{SESSION_AT}:F>**. Reactions here "
+        "are no longer counted."
+    ),
+    "cancelled": (
+        f"Dana Whitlock cancelled Session 14, planned for <t:{SESSION_AT}:F>: "
+        "“Half of us are ill. Next week instead.”"
+    ),
+    "played": "3 hours 40 minutes. The summary follows once the GM has approved it.",
+    "short-handed": (
+        "2 expected, and the campaign needs 3. The GM decides whether it goes ahead."
+    ),
+    "connected": (
+        "Dana Whitlock sent this test. Posts for The Amberwake Accord will arrive in "
+        "this channel."
+    ),
+    "recording": (
+        f"Dana Whitlock has started recording in {WHERE}. Each voice is kept as its "
+        "own track."
+    ),
+    "saved": (
+        "Five voices, 3 hours 40 minutes. Quest Board has it, and the summary is "
+        "posted here once the GM has approved it."
+    ),
+    "limit": (
+        "It reached 6 hours, the longest this server records. What was captured is "
+        "saved. The GM can start another with `/record start`."
+    ),
+    "test-started": (
+        f"Dana Whitlock is testing the bot in {WHERE} for 30 seconds. Nothing from a "
+        "test reaches the table."
+    ),
+    "test-finished": "The results are with Dana Whitlock in Quest Board.",
+}
+
+
+@pytest.fixture(scope="module")
+def by_key():
+    return {s.key: s for s in specimens(NOW)}
+
+
+def test_every_specimen_has_a_golden_row(by_key):
+    """A new face without a row here is the failing test."""
+    embedded = {k for k, s in by_key.items() if s.post().embed is not None}
+    assert embedded == set(GOLDEN)
+    assert set(by_key) == set(GOLDEN) | {"nudge"}
+
+
+@pytest.mark.parametrize("key", sorted(GOLDEN))
+def test_each_face(by_key, key):
+    tone, title, field_names, footer = GOLDEN[key]
+    specimen = by_key[key]
+    embed = specimen.post().embed
+
+    assert faces.tone_of(embed) == tone
+    assert embed.title == title
+    assert [f.name for f in embed.fields if f.name != faces.LINK_FIELD_NAME] == field_names
+    assert (embed.footer.text if embed.footer else None) == footer
+    # One link, and only on the faces drawn with one.
+    assert faces.link_in(embed) == (LINK if specimen.linked else None)
+    if key in DESCRIPTIONS:
+        assert embed.description == DESCRIPTIONS[key]
+
+
+@pytest.mark.parametrize("key", sorted(GOLDEN))
+def test_each_face_stands_without_a_public_address(by_key, key):
+    """No link rather than a broken one (#391), and nothing else changes."""
+    specimen = by_key[key]
+    bare = specimen.render(without_links(specimen.extra)).embed
+    full = specimen.post().embed
+    assert faces.link_in(bare) is None
+    assert "](" not in (bare.description or "")
+    assert bare.title == full.title
+    assert [f.name for f in bare.fields] == [
+        f.name for f in full.fields if f.name != faces.LINK_FIELD_NAME
+    ]
+
+
+def test_the_link_is_always_the_last_line(by_key):
+    for key, specimen in by_key.items():
+        embed = specimen.post().embed
+        if embed is None or not specimen.linked:
+            continue
+        assert embed.fields[-1].name == faces.LINK_FIELD_NAME, key
+        assert embed.fields[-1].inline is False, key
+
+
+def test_times_are_discord_timestamps_in_each_readers_zone(by_key):
+    """D17: When is a <t:…:F> stamp, never a time written out in one zone."""
+    confirmed = by_key["confirmed"].post().embed
+    assert {f.name: f.value for f in confirmed.fields}["When"] == f"<t:{SESSION_AT}:F>"
+    reminder = by_key["reminder"].post().embed
+    assert {f.name: f.value for f in reminder.fields}["When"] == (
+        f"<t:{SESSION_AT}:F> · **<t:{SESSION_AT}:R>**"
+    )
+
+
+def test_where_is_the_voice_channel_as_a_mention(by_key):
+    """D159: Discord draws the mention with its icon and current name."""
+    embed = by_key["confirmed"].post().embed
+    assert {f.name: f.value for f in embed.fields}["Where"] == WHERE
+
+
+def test_who_is_in_names_only_the_answers_given(by_key):
+    embed = by_key["reminder"].post().embed
+    assert {f.name: f.value for f in embed.fields}["Who's in"] == (
+        "Priya, Tomás, Dana Whitlock · Ines maybe"
+    )
+
+
+def test_the_approved_post_carries_the_summary(by_key):
+    """D96: the only summary post, so it is the one that carries it."""
+    embed = by_key["approved"].post().embed
+    assert embed.description.startswith("The party reached Kettlebridge")
+
+
+def test_played_never_carries_a_summary():
+    embed = faces.played({"number": 14, "summary": "S"}, "approved")
+    assert embed.description == "Its summary is in Quest Board."
+
+
+def test_a_session_played_without_the_bot_promises_nothing():
+    embed = faces.played({"number": 14}, None)
+    assert embed.description is None
+
+
+def test_the_nudge_is_a_line_of_mentions_not_an_embed(by_key):
+    post = by_key["nudge"].post()
+    assert post.embed is None
+    stamp = int(datetime(2026, 9, 22, 12, 0, tzinfo=timezone.utc).timestamp())
+    assert post.content == (
+        "<@100000000000000101> <@100000000000000102> Voting on Session 14 closes "
+        f"<t:{stamp}:R>. Which times work? [Vote in Quest Board]({SESSION_URL})\n"
+        "Not linked yet: Ines. `/link` connects your account, so your reactions count."
+    )
+
+
+def test_the_nudge_links_the_poll_itself_when_it_knows_it():
+    text = faces.vote_nudge({"number": 14}, "https://discord.com/channels/1/2/3")
+    assert text.endswith("[The poll](https://discord.com/channels/1/2/3)")
+
+
+def test_the_dm_carries_no_campaign_content(by_key):
+    """D152: the bell's line, the time, Where, a link — and nothing else."""
+    embed = by_key["dm"].post().embed
+    assert embed.description is None
+
+
+@pytest.mark.parametrize(
+    "extra, name",
+    [
+        ({"number": 14, "title": "The Amberwake Council"}, "Session 14"),
+        ({"title": "The Amberwake Council"}, "The Amberwake Council"),
+        ({"title": "Untitled Session"}, "the session"),
+        ({"number": True, "title": "T"}, "T"),
+        ({}, "the session"),
+    ],
+)
+def test_session_name(extra, name):
+    assert faces.session_name(extra) == name
+
+
+def test_six_tones_that_are_all_different():
+    assert len(set(faces.TONES.values())) == len(faces.TONES) == 6
+
+
+def test_an_oversized_summary_still_fits_discord():
+    embed = faces.approved({"number": 14, "summary": "x" * 9000})
+    assert len(embed.description) <= 4096
+
+
+# ── The dev preview (D164, O17) ───────────────────────────────────────────────
+
+
+def test_the_preview_refuses_a_key_it_does_not_know():
+    with pytest.raises(SystemExit, match="No such post: nope"):
+        choose(specimens(NOW), ["nope"])
+
+
+async def test_the_preview_posts_each_face_under_its_row_and_pings_nobody(by_key):
+    channel = MagicMock()
+    message = MagicMock()
+    message.add_reaction = AsyncMock()
+    channel.send = AsyncMock(return_value=message)
+    chosen = choose(list(by_key.values()), ["confirmed", "nudge"])
+
+    import questboard_bot.preview as preview
+
+    preview._PAUSE_SECONDS = 0
+    assert await post_all(channel, chosen) == 2
+
+    first, second = channel.send.await_args_list
+    assert first.kwargs["content"] == heading(by_key["confirmed"])
+    assert first.kwargs["embed"].title == f"On: Session 14 · {C}"
+    assert first.kwargs["allowed_mentions"].users is False
+    assert second.kwargs["embed"] is None
+    assert second.kwargs["content"].startswith(heading(by_key["nudge"]) + "\n<@")
+    # The confirmed post's ✅ ❌, so it looks as it will.
+    assert [c.args[0] for c in message.add_reaction.await_args_list] == ["✅", "❌"]
+
+
+def test_the_preview_only_lists_without_a_channel(capsys):
+    from questboard_bot.preview import main
+
+    assert main(["--list"]) == 0
+    out = capsys.readouterr().out
+    assert "confirmed" in out and "EX-022" in out
+
+
+def test_every_tone_is_a_discord_colour():
+    for value in faces.TONES.values():
+        assert isinstance(discord.Colour(value), discord.Colour)

@@ -16,6 +16,7 @@ from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services import campaign_service, post_session_tasks as pst, wiki_text
+from app.services.bot_post_facts import played_facts, rsvp_facts, session_facts
 from app.services.bot_pubsub import (
     publish_bot_event,
     session_url_extra,
@@ -478,11 +479,17 @@ def send_session_confirmed(
     campaign_id: str = "",
     bot_url: str = "",
     bot_key: str = "",
+    post_extra: dict | None = None,
 ) -> None:
     """Notify members immediately when a session is confirmed.
 
     If the campaign has a guild_id, the notification is published to the bot
     over Redis instead of routed to the webhook.
+
+    ``post_extra`` is what the post needs beyond this task's own arguments —
+    the session's number and the campaign's voice channel (lane 10,
+    ``bot_post_facts``). A keyword with a default, so a task queued before
+    lane 10 still runs, and its post simply has no number or Where.
     """
     try:
         confirmed_time = datetime.fromisoformat(confirmed_time_iso).replace(
@@ -506,6 +513,7 @@ def send_session_confirmed(
                         "guild_id": guild_id,
                         "channel_id": notification_channel_id,
                         "extra": {
+                            **(post_extra or {}),
                             "confirmed_time": confirmed_time_iso,
                             "title": title,
                             "campaign_name": campaign_name,
@@ -1640,12 +1648,14 @@ def send_vote_notification(
     notification_channel_id: str = "",
     bot_url: str = "",
     bot_key: str = "",
+    post_extra: dict | None = None,
 ) -> None:
     """Post a vote notification to the campaign's webhook or bot.
 
     mode="each_vote" — sent after every individual vote cast.
     mode="all_voted"  — sent once when all campaign members have voted.
     If guild_id is set, publishes to the bot for a rich embed.
+    ``post_extra``: the session's number (lane 10, ``bot_post_facts``).
     """
     import httpx
 
@@ -1661,6 +1671,7 @@ def send_vote_notification(
                     "guild_id": guild_id,
                     "channel_id": notification_channel_id,
                     "extra": {
+                        **(post_extra or {}),
                         "mode": mode,
                         "voter_name": voter_name,
                         "title": title,
@@ -1800,8 +1811,13 @@ def send_session_completed(
     bot_key: str = "",
     attended: list[str] | None = None,
     absent: list[str] | None = None,
+    post_extra: dict | None = None,
 ) -> None:
     """Notify the bot when a session auto-completes (transitions confirmed → completed).
+
+    ``post_extra``: the session's number and, when it was recorded, its
+    length as ``duration_s`` — "Played: Session 14 · 3 hours 40 minutes"
+    (lane 10, EX-029).
 
     The bot uses this to prompt the GM to start a recording or post a
     "session complete" embed, and to check whether a transcript is still needed.
@@ -1818,6 +1834,7 @@ def send_session_completed(
                 "guild_id": guild_id,
                 "channel_id": notification_channel_id,
                 "extra": {
+                    **(post_extra or {}),
                     "title": session_title,
                     "campaign_name": campaign_name,
                     "attended": attended or [],
@@ -2063,6 +2080,22 @@ async def _poll_session_reminders_async() -> None:
                         in_bell=offset_minutes == final_offset_minutes,
                     )
                     if campaign.guild_id:
+                        # "Who's in" and Where (lane 10, EX-026), read before
+                        # the publish so a failure to read them is a failure
+                        # of the reminder's facts, never of the reminder.
+                        try:
+                            post_facts = {
+                                **session_facts(session, campaign),
+                                **await rsvp_facts(db, session.id, campaign.id),
+                            }
+                        except Exception as exc:
+                            logger.warning(
+                                "poll_session_reminders: no RSVP line for "
+                                "session=%s: %s",
+                                session.id,
+                                exc,
+                            )
+                            post_facts = session_facts(session, campaign)
                         try:
                             publish_bot_event(
                                 {
@@ -2073,6 +2106,7 @@ async def _poll_session_reminders_async() -> None:
                                     "channel_id": campaign.notification_channel_id
                                     or "",
                                     "extra": {
+                                        **post_facts,
                                         "confirmed_time": confirmed_iso,
                                         "hours_until": hours_until,
                                         "title": title,
@@ -2249,6 +2283,7 @@ async def _poll_session_at_risk_async() -> None:
                             "guild_id": campaign.guild_id,
                             "channel_id": campaign.notification_channel_id or "",
                             "extra": {
+                                **session_facts(session, campaign),
                                 "title": session.title or "Untitled Session",
                                 "campaign_name": campaign.name,
                                 "confirmed_time": confirmed_time.isoformat(),
@@ -2411,6 +2446,7 @@ async def _auto_complete_sessions_async() -> None:
                     bot_key=bot_key,
                     attended=attended_names,
                     absent=absent_names,
+                    post_extra=played_facts(session, campaign),
                 )
 
 
@@ -2431,8 +2467,13 @@ def send_session_proposed(
     slot_ids: list[str],
     bot_url: str = "",
     bot_key: str = "",
+    post_extra: dict | None = None,
 ) -> None:
-    """Notify the bot when a vote-mode session is proposed."""
+    """Notify the bot when a vote-mode session is proposed.
+
+    ``post_extra``: the session's number, and ``closes_at`` when the campaign
+    closes votes itself (lane 10, EX-019: "Voting closes Thursday").
+    """
     if not guild_id:
         return
     payload = {
@@ -2442,6 +2483,7 @@ def send_session_proposed(
         "guild_id": guild_id,
         "channel_id": notification_channel_id,
         "extra": {
+            **(post_extra or {}),
             "slot_ids": slot_ids,
             "title": session_title,
             "campaign_name": campaign_name,
@@ -2587,6 +2629,7 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
             "guild_id": campaign.guild_id,
             "channel_id": campaign.notification_channel_id,
             "extra": {
+                **session_facts(session, campaign),
                 "title": session.title or "Untitled Session",
                 "campaign_name": campaign.name,
                 "discord_user_ids": discord_user_ids,
@@ -4652,6 +4695,7 @@ async def _warn_before_audio_deletion_async(
                             "guild_id": campaign.guild_id,
                             "channel_id": campaign.notification_channel_id,
                             "extra": {
+                                **session_facts(session, campaign),
                                 "title": session.title or "Untitled Session",
                                 "campaign_name": campaign.name,
                                 "deletion_at": deletion_at.isoformat(),
@@ -5665,9 +5709,13 @@ def send_session_cancelled(
     bot_url: str = "",
     bot_key: str = "",
     reason: str = "",
+    post_extra: dict | None = None,
 ) -> None:
     """Notify the bot when a session is cancelled, and email calendar
     cancellations to opted-in members (issue #189).
+
+    ``post_extra``: the session's number, who cancelled it and when it was
+    to be — "Dana cancelled Session 14, planned for …" (lane 10, EX-028).
 
     The bot notification only fires when the campaign has a guild_id — the
     calendar step below fires unconditionally, since it's independent of
@@ -5689,6 +5737,7 @@ def send_session_cancelled(
                     "guild_id": guild_id,
                     "channel_id": notification_channel_id,
                     "extra": {
+                        **(post_extra or {}),
                         "title": session_title,
                         "campaign_name": campaign_name,
                         "reason": reason or None,

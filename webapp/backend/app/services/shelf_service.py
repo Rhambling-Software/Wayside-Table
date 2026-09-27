@@ -1450,6 +1450,7 @@ async def _dispatch_discord(
     bump (that governs the `/api/bot/*` shape, not the event vocabulary).
     """
     from app.models.campaign import Campaign
+    from app.services.bot_post_facts import session_facts
     from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
 
     campaign = await db.get(Campaign, session.campaign_id)
@@ -1471,6 +1472,8 @@ async def _dispatch_discord(
             "guild_id": campaign.guild_id,
             "channel_id": campaign.notification_channel_id,
             "extra": {
+                # The session's number, additively (lane 10, EX-032).
+                **session_facts(session, campaign),
                 "title": reveal.title,
                 "player_text": reveal.player_text,
                 "campaign_name": campaign.name,

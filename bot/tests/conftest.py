@@ -164,6 +164,8 @@ def bot(settings, mock_api):
     b.get_guild = MagicMock(return_value=None)
     b.fetch_user = AsyncMock()
     b.dispatch = MagicMock()
+    # The status line (D158) is switched by the recording cog.
+    b.change_presence = AsyncMock()
     return b
 
 

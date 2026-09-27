@@ -7,10 +7,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 import pytest
 
+from questboard_bot import faces
 from questboard_bot.cogs.notifications import (
     ChannelFailure,
     NotificationsCog,
-    _reminder_label,
 )
 
 
@@ -32,13 +32,21 @@ CHANNEL_ID = "999888777666555444"
 SESSION_URL = f"https://questboard.example.com/sessions/{SESSION_ID}"
 
 
-def _rendered(embed: discord.Embed) -> str:
+def _rendered(embed: discord.Embed | None) -> str:
     """Everything a reader would actually see in the posted embed."""
+    if embed is None:
+        return ""
     parts = [embed.title or "", embed.description or ""]
     parts += [f"{f.name} {f.value}" for f in embed.fields]
     if embed.footer:
         parts.append(embed.footer.text or "")
     return " ".join(parts)
+
+
+def _rendered_post(send_call) -> str:
+    """A whole post: its text (a mention line has no embed) and its embed."""
+    content = send_call.kwargs.get("content") or ""
+    return f"{content} {_rendered(send_call.kwargs.get('embed'))}"
 
 
 def _base_payload(event_type: str, extra: dict | None = None) -> dict:
@@ -86,6 +94,21 @@ async def test_handle_test_posts_embed(cog, channel):
     assert "Quest Board is connected" in embed.title
 
 
+async def test_the_test_says_who_sent_it_and_for_which_campaign(cog, channel):
+    """EX-036: "Dana sent this test. Posts for The Amberwake Accord will arrive
+    in this channel." — from the campaign's settings, with no link."""
+    await cog.on_bot_notify(
+        _base_payload(
+            "test", {"sent_by": "Dana", "campaign_name": "The Amberwake Accord"}
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.description == (
+        "Dana sent this test. Posts for The Amberwake Accord will arrive in this channel."
+    )
+    assert faces.link_in(embed) is None
+
+
 # ── _handle_cancelled ─────────────────────────────────────────────────────────
 
 
@@ -95,8 +118,28 @@ async def test_handle_cancelled_posts_embed(cog, channel):
     )
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "Dragon Fight" in embed.title
-    assert "Cancelled" in embed.title
+    assert embed.title == "Cancelled: Dragon Fight"
+
+
+async def test_a_cancellation_says_who_and_why(cog, channel):
+    """EX-028: the reason arrived in extra since D101 and was never shown."""
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_cancelled",
+            {
+                "number": 14,
+                "title": "Dragon Fight",
+                "campaign_name": "Westmarch",
+                "reason": "Half of us are ill. Next week instead.",
+                "cancelled_by": "Dana",
+            },
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.title == "Cancelled: Session 14"
+    assert embed.description.startswith("Dana cancelled Session 14")
+    assert "“Half of us are ill. Next week instead.”" in embed.description
+    assert faces.tone_of(embed) == "muted"
 
 
 # ── _handle_session_at_risk ───────────────────────────────────────────────────
@@ -117,8 +160,7 @@ async def test_handle_session_at_risk_posts_embed(cog, channel):
     )
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "at risk" in embed.title.lower()
-    assert "Dragon Fight" in embed.title
+    assert embed.title == "Short-handed: Dragon Fight"
     # Counts surface in the description.
     assert "2" in embed.description
     assert "4" in embed.description
@@ -142,12 +184,12 @@ async def test_handle_audio_deletion_pending_posts_embed(cog, channel):
     )
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "The Salt Marsh Job" in embed.title
-    assert "deleted" in embed.title.lower()
+    assert embed.title == "Audio about to go · The Salt Marsh Job"
     # It must say when, not merely that something will happen.
-    assert any("Deleted after" in f.name for f in embed.fields)
+    stamp = int(datetime(2026, 4, 1, 19, tzinfo=timezone.utc).timestamp())
+    assert f"<t:{stamp}:F>" in embed.description
     # And how to stop it, since doing nothing is what loses the recording.
-    assert any("restore" in f.value.lower() for f in embed.fields)
+    assert "put it back" in embed.description
 
 
 async def test_handle_audio_deletion_pending_says_when_there_is_no_transcript(
@@ -170,7 +212,7 @@ async def test_handle_audio_deletion_pending_says_when_there_is_no_transcript(
         )
     )
     embed = channel.send.call_args.kwargs["embed"]
-    assert "no transcript" in embed.description.lower()
+    assert "the audio is the only copy" in embed.description
 
 
 # ── _handle_confirmed ─────────────────────────────────────────────────────────
@@ -189,7 +231,7 @@ async def test_handle_confirmed_posts_embed_and_seeds_reactions(cog, channel, me
     )
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "Confirmed" in embed.title
+    assert embed.title == "On: Boss Fight · Westmarch"
     # Attendance reactions seeded: ✅ and ❌
     assert message.add_reaction.call_count == 2
     reaction_emojis = [call.args[0] for call in message.add_reaction.call_args_list]
@@ -227,7 +269,7 @@ async def test_handle_reminder_posts_embed(cog, channel):
     )
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "24 hours" in embed.title
+    assert embed.title == "Tomorrow: Weekly Game"
 
 
 def _field_names(embed: discord.Embed) -> list[str]:
@@ -249,7 +291,7 @@ async def test_handle_reminder_without_recap_is_unchanged(cog, channel):
     )
     embed = channel.send.call_args.kwargs["embed"]
     names = _field_names(embed)
-    assert not any("Previously on" in n for n in names)
+    assert not any("Last time" in n for n in names)
     assert not any("Open threads" in n for n in names)
 
 
@@ -267,7 +309,7 @@ async def test_handle_reminder_with_recap_excerpt_adds_field(cog, channel):
         )
     )
     embed = channel.send.call_args.kwargs["embed"]
-    recap_fields = [f for f in embed.fields if "Previously on" in f.name]
+    recap_fields = [f for f in embed.fields if "Last time" in f.name]
     assert len(recap_fields) == 1
     assert "stormed the keep" in recap_fields[0].value
 
@@ -310,6 +352,35 @@ async def test_handle_reminder_with_empty_open_threads_omits_field(cog, channel)
     assert not any("Open threads" in n for n in names)
 
 
+async def test_a_reminder_says_where_and_who_is_in(cog, channel):
+    """EX-026: "Who's in: Priya, Marcus, Tomás · Ines maybe" and the voice
+    channel as a mention (D159)."""
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_reminder",
+            {
+                "number": 14,
+                "title": "Weekly Game",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+                "hours_until": 1,
+                "voice_channel_id": "123456789012345678",
+                "rsvp": {
+                    "yes": ["Priya", "Marcus", "Tomás"],
+                    "maybe": ["Ines"],
+                    "no": ["Ade"],
+                },
+            },
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.title == "In an hour: Session 14"
+    fields = {f.name: f.value for f in embed.fields}
+    assert fields["Where"] == "<#123456789012345678>"
+    assert fields["Who's in"] == "Priya, Marcus, Tomás · Ines maybe"
+    assert "Ade" not in fields["Who's in"]
+
+
 # ── _handle_session_completed ─────────────────────────────────────────────────
 
 
@@ -322,7 +393,9 @@ async def test_handle_session_completed_with_summary(
     )
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "Complete" in embed.title
+    assert embed.title == "Played: Big Fight"
+    # D96: the summary itself never rides on this post.
+    assert session_summary_response.summary not in _rendered(embed)
 
 
 async def test_handle_session_completed_no_summary(cog, channel, bot, session_summary_response):
@@ -345,10 +418,37 @@ async def test_handle_session_completed_summary_awaiting_approval(
         _base_payload("session_completed", {"title": "Big Fight", "campaign_name": "C"})
     )
     embed = channel.send.call_args.kwargs["embed"]
-    assert embed.description is None
-    fields = {f.name: f.value for f in embed.fields}
-    assert fields["Recap"] == "Waiting for the GM's approval."
-    assert "No recap yet" not in fields
+    assert embed.description == "The summary follows once the GM has approved it."
+    assert "/record" not in _rendered(embed)
+
+
+async def test_played_says_how_long_and_drops_the_register(
+    cog, channel, bot, session_summary_response
+):
+    """EX-029: "3 hours 40 minutes. The summary follows once the GM has
+    approved it." The Present/Absent lists are gone from the drawing."""
+    session_summary_response.summary = None
+    session_summary_response.summary_status = None
+    bot.api.get_session_summary.return_value = session_summary_response
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_completed",
+            {
+                "number": 14,
+                "title": "Big Fight",
+                "campaign_name": "C",
+                "duration_s": 3 * 3600 + 40 * 60,
+                "attended": ["Priya"],
+                "absent": ["Ines"],
+            },
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.title == "Played: Session 14"
+    assert embed.description == (
+        "3 hours 40 minutes. The summary follows once the GM has approved it."
+    )
+    assert "Priya" not in _rendered(embed)
 
 
 async def test_handle_session_completed_api_error(cog, channel, bot):
@@ -360,124 +460,28 @@ async def test_handle_session_completed_api_error(cog, channel, bot):
     channel.send.assert_called_once()
 
 
-# ── _handle_session_summarised ────────────────────────────────────────────────
+# ── _handle_session_summarised: retired (D96, D231, EX-033) ───────────────────
+#
+# The backend stopped sending session_summarised with D96. An event queued
+# before the upgrade must not post: a summary reaches Discord only once a GM
+# approves it (D96), and a failed one never reaches the channel (D231).
 
 
-async def test_handle_summarised_posts_embed_and_seeds_feedback_reactions(
-    cog, channel, message
-):
-    await cog.on_bot_notify(
-        _base_payload(
-            "session_summarised",
-            {
-                "title": "Dragon Slain",
-                "campaign_name": "Westmarch",
-                "summary": "The party defeated Tiamat.",
-            },
-        )
-    )
-    channel.send.assert_called_once()
-    embed = channel.send.call_args.kwargs["embed"]
-    assert "Summary Ready" in embed.title
-    assert message.add_reaction.call_count == 3
-    reaction_emojis = [call.args[0] for call in message.add_reaction.call_args_list]
-    assert "👍" in reaction_emojis
-    assert "⚠️" in reaction_emojis
-    assert "❌" in reaction_emojis
-
-
-async def test_handle_summarised_stores_transcript_feedback_mapping(cog, channel, message):
-    await cog.on_bot_notify(
-        _base_payload(
-            "session_summarised",
-            {"title": "T", "campaign_name": "C", "summary": "Summary."},
-        )
-    )
-    mapping = await cog.get_message_mapping(message.id)
-    assert mapping is not None
-    assert mapping["type"] == "transcript_feedback"
-
-
-# ── _handle_session_summarised — the failure branch (#372) ────────────────────
-
-
-FAILURE_EXTRA = {
-    "error": "HTTP 500 from http://asr.internal:8091/transcribe/session",
-    "title": "Dragon Slain",
-    "campaign_name": "Westmarch",
-}
-
-
-async def test_summarisation_failure_is_not_announced_as_summary_ready(cog, channel):
-    """A failed transcription must not claim a summary is ready."""
-    await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
-
-    channel.send.assert_called_once()
-    embed = channel.send.call_args.kwargs["embed"]
-    assert "Summary Ready" not in embed.title
-    assert "Failed" in embed.title
-    # It still says which session broke.
-    assert "Dragon Slain" in embed.title
-    # And what to do about it.
-    assert any("retry" in f.value.lower() for f in embed.fields)
-
-
-async def test_summarisation_failure_seeds_no_feedback_reactions(cog, channel, message):
-    """There is nothing to rate, so the 👍/⚠️/❌ prompt must not appear."""
-    await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
-
-    assert message.add_reaction.call_count == 0
-    embed = channel.send.call_args.kwargs["embed"]
-    assert not any("Accuracy feedback" in f.name for f in embed.fields)
-    # No transcript_feedback mapping either — votes must not attach to a non-summary.
-    assert await cog.get_message_mapping(message.id) is None
-
-
-async def test_summarisation_failure_does_not_leak_the_raw_error(cog, channel):
-    """The channel is the whole party; the internal error text is for the log."""
-    await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
-
-    rendered = _rendered(channel.send.call_args.kwargs["embed"])
-    assert "asr.internal" not in rendered
-    assert "HTTP 500" not in rendered
-
-
-async def test_summarisation_failure_never_says_untitled_session(cog, channel):
-    """An untitled session falls back to the campaign and date, not a placeholder."""
-    await cog.on_bot_notify(
-        _base_payload(
-            "session_summarised",
-            {
-                "error": "boom",
-                "title": "",
-                "campaign_name": "Westmarch",
-                "confirmed_time": "2026-04-01T19:00:00+00:00",
-            },
-        )
-    )
-
-    embed = channel.send.call_args.kwargs["embed"]
-    assert "Untitled Session" not in embed.title
-    assert "Westmarch" in embed.title
-    assert "01 Apr 2026" in embed.title
-
-
-async def test_summarisation_failure_with_nothing_to_name_it_still_posts(cog, channel):
-    """Worst case — error only. Never blank, never 'Untitled Session'."""
-    await cog.on_bot_notify(_base_payload("session_summarised", {"error": "boom"}))
-
-    channel.send.assert_called_once()
-    embed = channel.send.call_args.kwargs["embed"]
-    assert "Untitled Session" not in embed.title
-    assert embed.title.strip()
-
-
-async def test_summarisation_failure_does_not_register_a_summary_message_id(
-    cog, channel, bot
-):
-    """Nothing was posted that approval would later delete and repost."""
-    await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"title": "Dragon Slain", "campaign_name": "Westmarch", "summary": "The party won."},
+        {"title": "Dragon Slain", "campaign_name": "Westmarch", "error": "HTTP 500"},
+    ],
+    ids=["summary", "failure"],
+)
+async def test_a_queued_summarised_event_posts_nothing(cog, channel, message, bot, extra):
+    await cog.on_bot_notify({**_base_payload("session_summarised", extra), "event_id": "e-1"})
+    channel.send.assert_not_called()
+    message.add_reaction.assert_not_called()
     bot.api.post_summary_message_id.assert_not_called()
+    # Handled, not unknown: a redelivery is not retried for ever.
+    assert await cog._already_handled("e-1")
 
 
 # ── _handle_summary_approved (D96) ────────────────────────────────────────────
@@ -528,8 +532,24 @@ async def test_approval_without_a_draft_id_just_posts(cog, channel):
     channel.fetch_message.assert_not_called()
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "The Amberwake Accord" in embed.title
+    assert embed.title == "The summary · The Amberwake Accord"
     assert embed.description == "Ossian Vale signed the accord."
+
+
+async def test_the_approved_post_carries_the_summary_and_who_approved_it(cog, channel):
+    """EX-035: the only summary post since D96, so it carries the summary."""
+    channel.fetch_message = AsyncMock()
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_summary_approved",
+            {**APPROVED_EXTRA, "number": 14, "approved_by": "Dana"},
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.title == "The summary · Session 14"
+    assert embed.description == "Ossian Vale signed the accord."
+    assert embed.footer.text.startswith("Approved by Dana.")
+    assert faces.tone_of(embed) == "good"
 
 
 # ── _handle_proposed ──────────────────────────────────────────────────────────
@@ -551,7 +571,9 @@ async def test_handle_proposed_fetches_timeslots(
     )
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "Proposed" in embed.title
+    assert embed.title == "When should Big Adventure be? · Test Campaign"
+    assert [f.name for f in embed.fields][:2] == ["🇦", "🇧"]
+    assert embed.footer.text == faces.POLL_FOOTER
     # Two slot emojis seeded.
     assert message.add_reaction.call_count == 2
 
@@ -607,7 +629,11 @@ async def test_handle_vote_update_posts_embed(cog, channel, bot, session_timeslo
     await cog.on_bot_notify(_base_payload("vote_update"))
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "Vote Update" in embed.title
+    assert embed.title == "Votes so far · Upcoming Session"
+    # EX-037: one line per time, the yes count in bold, and no link (drawn so).
+    assert embed.fields[0].name == "🇦"
+    assert embed.fields[0].value.endswith("· **2** · 1 maybe")
+    assert faces.link_in(embed) is None
 
 
 async def test_handle_vote_update_api_error_silently_exits(cog, channel, bot):
@@ -660,10 +686,9 @@ LINKABLE_TEMPLATES = [
             "quorum": 4,
         },
     ),
-    ("session_summarised", {"title": "T", "campaign_name": "C", "summary": "S"}),
-    ("session_summarised", {"title": "T", "campaign_name": "C", "error": "boom"}),
+    # session_summarised is retired (D96) and posts nothing; vote_update's
+    # count so far is drawn with no link (EX-037).
     ("session_summary_approved", {"title": "T", "campaign_name": "C", "summary": "S"}),
-    ("vote_update", {}),
     ("shelf_reveal", {"title": "T", "player_text": "A lantern.", "campaign_name": "C"}),
     (
         "audio_deletion_pending",
@@ -702,10 +727,12 @@ async def test_every_template_renders_the_deep_link(
     )
 
     channel.send.assert_called_once()
-    rendered = _rendered(channel.send.call_args.kwargs["embed"])
+    rendered = _rendered_post(channel.send.call_args)
     assert SESSION_URL in rendered
     # Rendered as a markdown link, not a bare URL pasted into a field.
     assert f"]({SESSION_URL})" in rendered
+    # One link, and only one (EXT-2's one shape).
+    assert rendered.count("](") == 1
 
 
 @pytest.mark.parametrize(
@@ -718,53 +745,16 @@ async def test_every_template_renders_without_a_deep_link(
     await linkable_cog.on_bot_notify(_base_payload(event_type, extra))
 
     channel.send.assert_called_once()
-    rendered = _rendered(channel.send.call_args.kwargs["embed"])
+    rendered = _rendered_post(channel.send.call_args)
     assert "Open in Quest Board" not in rendered
     assert "](" not in rendered
-
-
-async def test_summarised_footer_signpost_becomes_a_real_link(linkable_cog, channel):
-    """Embed footers cannot hold links, so the sentence moves into a field (#391)."""
-    await linkable_cog.on_bot_notify(
-        _base_payload(
-            "session_summarised",
-            {
-                "title": "Dragon Slain",
-                "campaign_name": "Westmarch",
-                "summary": "The party won.",
-                "session_url": SESSION_URL,
-            },
-        )
-    )
-
-    embed = channel.send.call_args.kwargs["embed"]
-    assert embed.footer.text == "Westmarch"
-    assert (
-        f"[Full transcript available to GMs on Quest Board]({SESSION_URL})"
-        in _rendered(embed)
-    )
-
-
-async def test_summarised_footer_keeps_the_plain_signpost_without_a_url(
-    linkable_cog, channel
-):
-    await linkable_cog.on_bot_notify(
-        _base_payload(
-            "session_summarised",
-            {"title": "T", "campaign_name": "Westmarch", "summary": "S"},
-        )
-    )
-
-    embed = channel.send.call_args.kwargs["embed"]
-    assert embed.footer.text == (
-        "Westmarch • Full transcript available to GMs on Quest Board"
-    )
 
 
 async def test_vote_reminder_still_links_after_moving_to_the_shared_helper(
     linkable_cog, channel
 ):
-    """The one template that already linked must not regress."""
+    """The one template that already linked must not regress. With no poll
+    message known, the link is the session page."""
     await linkable_cog.on_bot_notify(
         _base_payload(
             "session_vote_reminder",
@@ -779,8 +769,38 @@ async def test_vote_reminder_still_links_after_moving_to_the_shared_helper(
         )
     )
 
-    embed = channel.send.call_args.kwargs["embed"]
-    assert f"[Open in Quest Board]({SESSION_URL})" in _rendered(embed)
+    content = channel.send.call_args.kwargs["content"]
+    assert f"[Vote in Quest Board]({SESSION_URL})" in content
+
+
+async def test_the_nudge_names_who_has_not_voted_and_jumps_to_the_poll(
+    linkable_cog, channel
+):
+    """EX-027: one line of mentions and a link to the poll message itself; the
+    unlinked are named with the one thing that fixes it (#392)."""
+    await linkable_cog._store_poll_pointer(SESSION_ID, 4242, 5151)
+    channel.guild = MagicMock(id=777)
+    await linkable_cog.on_bot_notify(
+        _base_payload(
+            "session_vote_reminder",
+            {
+                "number": 14,
+                "title": "T",
+                "campaign_name": "C",
+                "discord_user_ids": ["1234", "5678"],
+                "unlinked_names": ["Wes"],
+                "nonresponder_count": 3,
+                "session_url": SESSION_URL,
+            },
+        )
+    )
+    kwargs = channel.send.call_args.kwargs
+    assert kwargs.get("embed") is None
+    content = kwargs["content"]
+    assert content.startswith("<@1234> <@5678> Voting on Session 14 is still open.")
+    assert "[The poll](https://discord.com/channels/777/5151/4242)" in content
+    assert "Not linked yet: Wes." in content
+    assert "`/link`" in content
 
 
 async def test_a_campaign_url_is_used_when_there_is_no_session_url(
@@ -886,28 +906,23 @@ async def test_event_id_recorded_only_after_successful_handling(cog, channel):
     assert await cog._already_handled("evt-retry")
 
 
-# ── _reminder_label helper ────────────────────────────────────────────────────
+# ── The reminder's lead, from any offset the campaign chose ───────────────────
 
 
-def test_reminder_label_minutes():
-    assert _reminder_label(0.5) == "30 minutes"
-
-
-def test_reminder_label_1_hour():
-    assert _reminder_label(1) == "1 hour"
-
-
-def test_reminder_label_hours():
-    assert _reminder_label(24) == "24 hours"
-
-
-def test_reminder_label_days():
-    assert _reminder_label(48) == "2 days"
-
-
-def test_reminder_label_two_days():
-    # 48 hours → days branch: round(48/24) = 2
-    assert _reminder_label(48) == "2 days"
+@pytest.mark.parametrize(
+    "hours, lead",
+    [
+        (0.5, "In 30 minutes"),
+        (1, "In an hour"),
+        (3, "In 3 hours"),
+        (24, "Tomorrow"),
+        (48, "In 2 days"),
+        (7 * 24, "In a week"),
+        (10 * 24, "In 10 days"),
+    ],
+)
+def test_reminder_lead(hours, lead):
+    assert faces.reminder_lead(hours) == lead
 
 
 # ── _handle_shelf_reveal (#245) ───────────────────────────────────────────────

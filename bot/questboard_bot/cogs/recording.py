@@ -58,6 +58,7 @@ from questboard_bot.services.recording_status import (
     inactive_recording_status,
     unknown_speaker_label,
 )
+from questboard_bot import faces
 from questboard_bot.services.redis_bus import publish_recording_status
 from questboard_bot.utils.audio import convert_to_whisper_wav, wrap_raw_as_wav
 from questboard_bot.utils.resample import Downsampler
@@ -1104,6 +1105,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_title = "Unknown Session"
             campaign_name = "Quest Board"
             game_system: str | None = None
+            session_number: int | None = None
             try:
                 timeslots = await self.bot.api.get_session_timeslots(session_uuid)
             except QuestBoardApiError as exc:
@@ -1136,6 +1138,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 session_title = timeslots.title or session_title
                 campaign_name = timeslots.campaign_name or campaign_name
                 game_system = timeslots.game_system
+                session_number = _number_of(timeslots)
 
             # Checked through the backend before the voice join, as the web
             # page's Start does: a session that is not confirmed or being
@@ -1181,7 +1184,11 @@ class RecordingCog(commands.Cog, name="Recording"):
             announced = await self._announce(
                 session_uuid,
                 [("command", interaction.channel), ("voice_chat", voice_channel)],
-                _recording_started_embed(session_title, campaign_name, voice_channel.name),
+                faces.recording_started(
+                    faces.recording_label(session_number, session_title),
+                    _voice_mention(voice_channel),
+                    _display_name(interaction.user),
+                ),
             )
             if announced is None:
                 log.warning(
@@ -1240,10 +1247,12 @@ class RecordingCog(commands.Cog, name="Recording"):
                 audio_dir=audio_dir,
                 started_at=started_at,
                 announced_in=announced_in,
+                session_number=session_number,
             )
             self._active[guild.id] = rec
             await self._remember_active_recording(rec)
             self._start_status_publisher(guild.id)
+            await self._update_presence()
 
             # Schedule the auto-stop.
             max_seconds = self.bot.settings.max_recording_hours * 3600
@@ -1289,6 +1298,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         session_id: uuid.UUID,
         guild_id: int,
         text_channel_id: int | None,
+        started_by: str | None = None,
     ) -> dict:
         """Start a recording triggered by the webapp (no Discord interaction).
 
@@ -1298,6 +1308,9 @@ class RecordingCog(commands.Cog, name="Recording"):
         the post fails, in the voice channel's own chat. D171: if neither
         takes the post, it records anyway rather than refusing — the group's
         standing consent does not depend on the announcement landing.
+
+        *started_by* is the GM's name, when the backend sent it, for "Dana has
+        started recording in …" (EX-010).
 
         Returns a dict with the ``voice_channel`` name and ``announced_in``
         (``"channel"``, ``"voice_chat"``, or ``None`` when nobody could be
@@ -1339,11 +1352,13 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_title = "Unknown Session"
             campaign_name = "Quest Board"
             game_system: str | None = None
+            session_number: int | None = None
             try:
                 timeslots = await self.bot.api.get_session_timeslots(session_id)
                 session_title = timeslots.title or session_title
                 campaign_name = timeslots.campaign_name or campaign_name
                 game_system = timeslots.game_system
+                session_number = _number_of(timeslots)
             except Exception as exc:
                 log.warning("Could not fetch session metadata for %s: %s", session_id, exc)
 
@@ -1359,7 +1374,11 @@ class RecordingCog(commands.Cog, name="Recording"):
             announced = await self._announce(
                 session_id,
                 [("channel", text_channel), ("voice_chat", voice_channel)],
-                _recording_started_embed(session_title, campaign_name, voice_channel.name),
+                faces.recording_started(
+                    faces.recording_label(session_number, session_title),
+                    _voice_mention(voice_channel),
+                    started_by or None,
+                ),
             )
             if announced is None:
                 log.warning(
@@ -1398,10 +1417,12 @@ class RecordingCog(commands.Cog, name="Recording"):
                 audio_dir=audio_dir,
                 started_at=started_at,
                 announced_in=announced_in,
+                session_number=session_number,
             )
             self._active[guild.id] = rec
             await self._remember_active_recording(rec)
             self._start_status_publisher(guild.id)
+            await self._update_presence()
 
             max_seconds = self.bot.settings.max_recording_hours * 3600
             rec.auto_stop_handle = asyncio.get_event_loop().call_later(
@@ -1478,8 +1499,8 @@ class RecordingCog(commands.Cog, name="Recording"):
                 announced = await self._announce(
                     test_id,
                     [("channel", text_channel), ("voice_chat", voice_channel)],
-                    _test_started_embed(
-                        started_by, campaign_name, voice_channel.name, seconds
+                    faces.test_started(
+                        started_by, campaign_name, _voice_mention(voice_channel), seconds
                     ),
                 )
                 if announced is None:
@@ -1532,6 +1553,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             # Not persisted for a restart's explanation (#393): a test cut short
             # is the backend sweep's to mark failed, and its audio is not kept.
             self._start_status_publisher(guild.id)
+            await self._update_presence()
 
             rec.auto_stop_handle = asyncio.get_event_loop().call_later(
                 seconds,
@@ -1648,10 +1670,9 @@ class RecordingCog(commands.Cog, name="Recording"):
             else:
                 shutil.rmtree(test_dir, ignore_errors=True)
 
-        who = rec.started_by or "the GM"
         try:
             await channel.send(
-                f"⏹️ Test finished. The results are with {who} in Quest Board."
+                embed=faces.test_finished(rec.started_by, rec.campaign_name)
             )
         except Exception as exc:
             log.warning("Could not post the end of test %s: %s", rec.test_id, exc)
@@ -1751,30 +1772,47 @@ class RecordingCog(commands.Cog, name="Recording"):
                 ephemeral=True,
             )
             return
-        title = rec.session_title
         await self._stop_recording(guild.id, interaction.channel)
         # A deferred interaction has to be answered or Discord leaves "Quest
-        # Board is thinking…" on screen for ever. This one only ever posted to
-        # the channel, so the GM who ran the command was left looking at the
-        # one thing on screen that reads like a failure (#393).
-        await interaction.followup.send(
-            f"⏹️ Stopped recording **{title}**. The audio is being processed. "
-            "You'll find the summary in Quest Board, and it is posted to "
-            "Discord once a GM approves it.",
-            ephemeral=True,
-        )
+        # Board is thinking…" on screen for ever (#393). Only Discord's receipt:
+        # the table hears what happened in the post that follows the handoff
+        # (EX-012, EX-014), so this does not say it twice.
+        await interaction.followup.send(STOPPING_RECEIPT, ephemeral=True)
 
     # ── Internal stop / pipeline ──────────────────────────────────────────────
 
     async def _auto_stop(self, guild_id: int, channel: discord.TextChannel) -> None:
-        """Called by the scheduled auto-stop when MAX_RECORDING_HOURS elapses."""
-        if guild_id not in self._active:
+        """Called by the scheduled auto-stop when MAX_RECORDING_HOURS elapses (EX-013)."""
+        rec = self._active.get(guild_id)
+        if rec is None:
             return
         log.info("Auto-stopping recording for guild %s (max hours reached).", guild_id)
-        await channel.send(
-            "⏱️ Maximum recording time reached — stopping automatically."
-        )
+        try:
+            await channel.send(
+                embed=faces.limit_reached(
+                    _label(rec), int(self.bot.settings.max_recording_hours)
+                )
+            )
+        except Exception as exc:
+            # The stop matters more than saying so.
+            log.warning("Could not post the recording limit for guild %s: %s", guild_id, exc)
         await self._stop_recording(guild_id, channel)
+
+    async def _update_presence(self) -> None:
+        """The bot's status line (D158): "Recording · /help" while any
+        recording runs here, with no session and no time, since one status is
+        shown in every server the bot is in; otherwise "Quest Board · /help".
+
+        Best-effort: a status that failed to change must never stop a
+        recording from starting or ending.
+        """
+        text = faces.STATUS_RECORDING if self._active else faces.STATUS_IDLE
+        try:
+            await self.bot.change_presence(
+                activity=discord.Activity(type=discord.ActivityType.watching, name=text)
+            )
+        except Exception as exc:
+            log.debug("Could not update the bot's status line: %s", exc)
 
     async def _stop_recording(
         self, guild_id: int, channel: discord.abc.Messageable
@@ -1791,6 +1829,7 @@ class RecordingCog(commands.Cog, name="Recording"):
 
         self._stop_status_publisher(guild_id)
         await self._publish_status(guild_id, inactive_recording_status())
+        await self._update_presence()
 
         if rec.auto_stop_handle is not None:
             rec.auto_stop_handle.cancel()
@@ -1829,10 +1868,10 @@ class RecordingCog(commands.Cog, name="Recording"):
             )
             return
 
-        await channel.send(
-            "⏹️ Recording stopped. Processing transcript — this may take a few minutes…"
-        )
-
+        # No "Recording stopped" post here (EXT-2): the table hears what
+        # happened once, in the post that follows the handoff — saved, kept,
+        # or nothing recorded — rather than twice, with the first one only a
+        # promise.
         asyncio.create_task(
             self._process(rec, channel, duration_s, uncaptured_member_ids),
             name=f"process-{rec.session_id}",
@@ -1856,6 +1895,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_id=rec.session_id,
             session_title=rec.session_title,
             channel_id=rec.channel_id,
+            session_number=rec.session_number,
         )
 
     async def _interrupted_recording_notice(self, guild_id: int) -> str | None:
@@ -1939,10 +1979,7 @@ class RecordingCog(commands.Cog, name="Recording"):
 
         try:
             if not audio_files:
-                await channel.send(
-                    "⚠️ No audio was captured. The recording may have been too short "
-                    "or the bot had no voice data to process."
-                )
+                await channel.send(embed=faces.nothing_recorded(_label(rec)))
                 return
 
             # ── Create per-session directory ──────────────────────────────────
@@ -2077,11 +2114,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 )
 
             if not speakers:
-                await channel.send(
-                    "⚠️ Nobody was recorded speaking in this session, so there is "
-                    "nothing to transcribe. If that is wrong, check that the bot "
-                    "could hear the channel."
-                )
+                await channel.send(embed=faces.nothing_recorded(_label(rec)))
                 return
 
             # ── Write speakers.json for backend attribution ───────────────────
@@ -2148,12 +2181,9 @@ class RecordingCog(commands.Cog, name="Recording"):
                     session_dir.name,
                 )
                 await channel.send(
-                    "⚠️ This session already has a transcript, so Quest Board did "
-                    "not replace it. **Nothing was lost** — this recording has "
-                    "been kept separately.\n\n"
-                    "If you meant to replace the existing transcript, a GM can "
-                    "say so from the session page: "
-                    f"{session_url(self.bot, rec.session_id)}"
+                    embed=faces.not_sent_again(
+                        _label(rec), session_url(self.bot, rec.session_id) or None
+                    )
                 )
                 return
             except Exception as exc:
@@ -2168,16 +2198,11 @@ class RecordingCog(commands.Cog, name="Recording"):
                 update_recording_manifest(
                     session_dir, handed_off=False, last_error=str(exc)[:500], retry=True
                 )
-                await channel.send(
-                    "⚠️ The recording was saved but could not be submitted to "
-                    "Quest Board yet. **Nothing was lost** — the audio is kept "
-                    "and the bot retries by itself the next time it starts.\n\n"
-                    f"{retry_hint(self.bot, rec.session_id)}"
-                )
+                await channel.send(embed=faces.kept_not_sent(_label(rec)))
                 return
 
             await channel.send(
-                embed=_uploaded_embed(rec.session_title, rec.campaign_name, duration_s)
+                embed=faces.recording_saved(_label(rec), len(speakers), duration_s)
             )
 
         except Exception as exc:
@@ -2190,9 +2215,9 @@ class RecordingCog(commands.Cog, name="Recording"):
             # to the table, and on a hosted instance the people reading it are
             # not the people who could act on it.
             await channel.send(
-                "⚠️ Quest Board ran into a problem while processing this "
-                "recording, and the details have been logged.\n\n"
-                f"{retry_hint(self.bot, rec.session_id)}"
+                embed=faces.recording_problem(
+                    _label(rec), retry_hint(self.bot, rec.session_id)
+                )
             )
 
         finally:
@@ -2235,7 +2260,7 @@ class _RecordingSession:
         "guild_id", "channel_id",
         "voice_client", "sink", "text_channel", "audio_dir",
         "started_at", "auto_stop_handle", "announced_in",
-        "test_id", "started_by", "test_seconds",
+        "test_id", "started_by", "test_seconds", "session_number",
     )
 
     def __init__(
@@ -2255,6 +2280,7 @@ class _RecordingSession:
         test_id: uuid.UUID | None = None,
         started_by: str | None = None,
         test_seconds: int | None = None,
+        session_number: int | None = None,
     ) -> None:
         self.session_id = session_id
         self.session_title = session_title
@@ -2279,69 +2305,49 @@ class _RecordingSession:
         self.test_id = test_id
         self.started_by = started_by
         self.test_seconds = test_seconds
+        # "Session 14" (D86), for every post about this recording (lane 10).
+        # None from a backend that sent no number; the posts use the title.
+        self.session_number = session_number
 
 
-# ── Embed helpers ─────────────────────────────────────────────────────────────
+# ── The posts' pieces (lane 10) ───────────────────────────────────────────────
+#
+# Every post a recording makes is built by questboard_bot.faces, in the one
+# shape. These only find what the faces are given.
 
-_COLOR_RECORDING = 0xED4245   # Red — live
-_COLOR_UPLOADED = 0xFEE75C    # Yellow — processing
+#: /record stop's private reply: only Discord's receipt. The table hears what
+#: happened in the post that follows the handoff (EX-012).
+STOPPING_RECEIPT = (
+    "Stopping. I will post in the channel once the audio is safely handed over."
+)
 
 
-def _recording_started_embed(
-    session_title: str, campaign_name: str, voice_channel_name: str
-) -> discord.Embed:
-    embed = discord.Embed(
-        title=f"🔴 Recording started — {session_title}",
-        color=_COLOR_RECORDING,
+def _number_of(timeslots) -> int | None:
+    """The session's number from the timeslots read, if it is a real one."""
+    number = getattr(timeslots, "number", None)
+    return number if isinstance(number, int) and not isinstance(number, bool) else None
+
+
+def _label(rec: "_RecordingSession") -> str:
+    """"Session 14" for a recording's posts, or its title without a number."""
+    return faces.recording_label(
+        getattr(rec, "session_number", None), getattr(rec, "session_title", None)
     )
-    embed.add_field(name="Voice channel", value=voice_channel_name, inline=True)
-    embed.set_footer(
-        text=f"{campaign_name} • Run /record stop when the session ends"
-    )
-    return embed
 
 
-def _test_started_embed(
-    started_by: str, campaign_name: str, voice_channel_name: str, seconds: int
-) -> discord.Embed:
-    """The test's announcement (D124, D171): the same embed as a session's
-    start, saying plainly that it is a test and that nothing from it reaches
-    the table."""
-    who = started_by or "The GM"
-    embed = discord.Embed(
-        title=f"🔴 Recording a test · {campaign_name}",
-        description=(
-            f"{who} is testing the bot in {voice_channel_name} for {seconds} "
-            "seconds. Nothing from a test reaches the table."
-        ),
-        color=_COLOR_RECORDING,
-    )
-    embed.add_field(name="Voice channel", value=voice_channel_name, inline=True)
-    embed.set_footer(text=f"{campaign_name} • Test the bot")
-    return embed
+def _voice_mention(channel) -> str:
+    """The voice channel as a Discord mention, which Discord draws with its
+    speaker icon and current name; its name if it has no usable id."""
+    channel_id = getattr(channel, "id", None)
+    if isinstance(channel_id, int) and not isinstance(channel_id, bool):
+        return f"<#{channel_id}>"
+    return str(getattr(channel, "name", "") or "the voice channel")
 
 
-def _uploaded_embed(
-    session_title: str,
-    campaign_name: str,
-    duration_s: int,
-) -> discord.Embed:
-    hours, remainder = divmod(duration_s, 3600)
-    minutes = remainder // 60
-    duration_label = f"{hours}h {minutes}m" if hours else f"{minutes}m"
-
-    embed = discord.Embed(
-        title=f"⏳ Recording uploaded — {session_title}",
-        # D96: the GMs are told in Quest Board, and Discord hears nothing
-        # until one of them approves the summary.
-        description="The audio has been sent for transcription and summarising. "
-                    "The GMs will find the summary in Quest Board, and it is "
-                    "posted to Discord once one of them approves it.",
-        color=_COLOR_UPLOADED,
-    )
-    embed.add_field(name="Duration", value=duration_label, inline=True)
-    embed.set_footer(text=f"{campaign_name} • Processing on Quest Board")
-    return embed
+def _display_name(user) -> str | None:
+    """What the table calls the person who pressed Start, or None."""
+    name = getattr(user, "display_name", None)
+    return name if isinstance(name, str) and name.strip() else None
 
 
 async def recover_interrupted_recordings(bot, audio_temp_dir: str) -> dict[str, int]:
@@ -2628,31 +2634,24 @@ async def _announce_one_interruption(
     if channel is None:
         return False
 
-    title = state.get("session_title") or "your session"
-    when = _started_at_stamp(state)
-
-    if handed_off_dirs(base, session_id):
-        outcome = (
-            "The audio it had already captured **was recovered** and is being "
-            "transcribed now — the summary will appear here when it is ready."
-        )
-    elif session_id in raw_sessions:
-        outcome = (
-            "The audio it had already captured **is safe** but has not reached "
-            "Quest Board yet. The bot keeps retrying on its own; nothing has "
-            f"been deleted. {retry_hint(bot, session_id)}"
-        )
-    else:
-        outcome = (
-            "Nothing had been captured before it stopped, so there is no "
-            "recording for this session. You can start a new one with "
-            "`/record start`."
-        )
-
-    await channel.send(
-        f"⚠️ The recording of **{title}**{when} was interrupted when Quest "
-        f"Board's bot restarted.\n\n{outcome}"
+    # EX-015, in the one shape. "Session 14" when the start recorded its
+    # number; a state written by an older bot has only the title.
+    number = state.get("session_number")
+    label = faces.recording_label(
+        number if isinstance(number, int) else None,
+        state.get("session_title") or None,
     )
+
+    # D96: none of these promises a summary "when it is ready" — it reaches
+    # the channel only once a GM has approved it.
+    if handed_off_dirs(base, session_id):
+        embed = faces.recovered(label)
+    elif session_id in raw_sessions:
+        embed = faces.recovered_not_sent(label)
+    else:
+        embed = faces.nothing_to_recover(label)
+
+    await channel.send(embed=embed)
     log.info(
         "Announced the interrupted recording of session %s in channel %s.",
         session_id,

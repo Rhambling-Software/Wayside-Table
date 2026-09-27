@@ -203,6 +203,9 @@ class SessionTimeslotsResponse(BaseModel):
     description: str | None = None
     reminder_offsets_minutes: list[int] | None
     slots: list[TimeSlotItem]
+    # "Session 14" (D86), for the recording posts' titles (lane 10). Additive:
+    # an older backend omits it and the posts fall back to the title.
+    number: int | None = None
 
 
 class NextSessionResponse(BaseModel):
