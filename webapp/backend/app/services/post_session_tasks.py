@@ -139,6 +139,55 @@ async def mark(
         )
 
 
+async def recap_email_forecast(
+    db: AsyncSession,
+    session_id: uuid.UUID | str,
+    campaign_id: uuid.UUID | str,
+    recap_email_enabled: bool,
+) -> tuple[str | None, int | None]:
+    """Whether the recap email would be skipped if sent right now, and to how
+    many it would go otherwise (D162, #871's checklist row).
+
+    Before a GM approves, ``RECAP_EMAIL`` has no record at all (see the
+    module docstring) — the checklist still owes the GM a truthful line
+    rather than "no record", so this makes the same checks
+    ``reminder_tasks.send_recap_email`` will make for real, read-only. Exactly
+    one of the two return values is not ``None``: a reason the send would be
+    skipped, or how many people it would reach.
+    """
+    if not recap_email_enabled:
+        return "Recap emails are turned off for this campaign.", None
+
+    from sqlalchemy import select
+
+    from app.models.session_attendance import SessionAttendance
+    from app.models.user import User
+    from app.services import notification_settings_service
+
+    nobody = "Nobody on the attendance list has opted in to recap emails."
+
+    att_result = await db.execute(
+        select(SessionAttendance.user_id)
+        .join(User, User.id == SessionAttendance.user_id)
+        .where(
+            SessionAttendance.session_id == session_id,
+            SessionAttendance.attended == True,  # noqa: E712
+            User.email.isnot(None),
+        )
+    )
+    attendee_ids = [row[0] for row in att_result]
+    if not attendee_ids:
+        return nobody, None
+
+    wants = await notification_settings_service.enabled_user_ids(
+        db, attendee_ids, "recaps", "email"
+    )
+    wants = await notification_settings_service.filter_unmuted(db, wants, campaign_id)
+    if not wants:
+        return nobody, None
+    return None, len(wants)
+
+
 def mark_sync(
     session_id: uuid.UUID | str,
     task: str,

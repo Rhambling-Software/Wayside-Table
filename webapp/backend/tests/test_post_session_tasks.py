@@ -416,3 +416,99 @@ async def test_the_session_response_reports_no_record_as_null(
     resp = await gm_client.get(f"/api/sessions/{s.id}")
 
     assert resp.json()["post_session_tasks"] is None
+
+
+# ── The recap email's pre-approval forecast (D162, #871) ───────────────────────
+
+
+async def test_recap_forecast_says_the_campaign_has_recaps_turned_off(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """The ``campaign`` fixture defaults to ``recap_email_enabled=False`` —
+    the checklist's "Recap email" row must say so before the GM ever
+    approves, not read as if nothing were known."""
+    s = await _summarised_session(db, campaign, gm_user)
+
+    resp = await gm_client.get(f"/api/sessions/{s.id}")
+
+    forecast = resp.json()["recap_email_forecast"]
+    assert forecast["skip_reason"] == "Recap emails are turned off for this campaign."
+    assert forecast["recipient_count"] is None
+
+
+async def test_recap_forecast_says_who_it_would_reach(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    from app.models.session_attendance import SessionAttendance
+
+    campaign.recap_email_enabled = True
+    gm_user.recap_email_opt_in = True
+    s = await _summarised_session(db, campaign, gm_user)
+    db.add(SessionAttendance(session_id=s.id, user_id=gm_user.id, attended=True))
+    await db.commit()
+
+    resp = await gm_client.get(f"/api/sessions/{s.id}")
+
+    forecast = resp.json()["recap_email_forecast"]
+    assert forecast["skip_reason"] is None
+    assert forecast["recipient_count"] == 1
+
+
+async def test_recap_forecast_says_nobody_has_opted_in(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """Recaps on, but nobody at the table wants one: still a truthful
+    "Skipped", not a false "on approval" promise."""
+    campaign.recap_email_enabled = True
+    s = await _summarised_session(db, campaign, gm_user)
+
+    resp = await gm_client.get(f"/api/sessions/{s.id}")
+
+    forecast = resp.json()["recap_email_forecast"]
+    assert forecast["skip_reason"] == (
+        "Nobody on the attendance list has opted in to recap emails."
+    )
+    assert forecast["recipient_count"] is None
+
+
+async def test_recap_forecast_goes_away_once_there_is_a_real_record(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """Once approval has queued the real task, its record is the truth and
+    the guess is not drawn beside it."""
+    s = await _summarised_session(db, campaign, gm_user)
+    await pst.mark(db, s.id, pst.RECAP_EMAIL, pst.QUEUED)
+
+    resp = await gm_client.get(f"/api/sessions/{s.id}")
+
+    assert resp.json()["recap_email_forecast"] is None
+    assert resp.json()["post_session_tasks"][pst.RECAP_EMAIL]["status"] == pst.QUEUED
+
+
+async def test_recap_forecast_is_null_for_a_player(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    gm_user: User,
+    campaign_with_player: Campaign,
+):
+    """SESS-4's checklist is the GM's tab (D28); a player never reads Review
+    at all, so the forecast — which would name who else is on the list —
+    stays GM-only like the rest of that section."""
+    s = await _summarised_session(db, campaign_with_player, gm_user)
+
+    resp = await player_client.get(f"/api/sessions/{s.id}")
+
+    assert resp.status_code == 200
+    assert resp.json()["recap_email_forecast"] is None
