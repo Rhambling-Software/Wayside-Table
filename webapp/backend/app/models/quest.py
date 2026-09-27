@@ -77,6 +77,14 @@ class QuestDetails(Base):
     """Set when the quest was made from a confirmed rumour (D196): the
     rumour thread's starter, so "Posted by Priya" can still be said of a
     quest nobody at the table wrote by hand."""
+    legacy_plot_thread_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True, index=True
+    )
+    """The ``plot_threads`` row this page was moved from (migration
+    ``8f6a7b8c9d0e``), or ``NULL`` for a page made since. No FK —
+    ``plot_threads`` outlives this table until PR 9 — deliberately: this
+    column exists for the migration's own idempotency and reversal, not for
+    the app, which never reads it."""
 
     lore_entry: Mapped["LoreEntry"] = relationship(  # noqa: F821
         foreign_keys=[lore_entry_id]

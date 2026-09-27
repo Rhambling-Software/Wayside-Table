@@ -257,6 +257,132 @@ async def test_up_down_and_up_again(db):
     }
 
 
+async def test_up_down_up_moves_each_thread_once_and_reverses_cleanly(db, world):
+    """The full round trip, on real data: two ``plot_threads`` (one
+    ``player_visible`` with notes, one GM-only with a linked lore entry) and a
+    rumour about the first. ``upgrade`` after ``downgrade`` after ``upgrade``
+    must move each thread exactly once, not double its page, and ``downgrade``
+    must put the rumour's audience back where it found it and leave no
+    orphaned ``concerns`` relationship.
+    """
+    w = world
+
+    async def quest_pages() -> dict[str, uuid.UUID]:
+        rows = (
+            await db.execute(
+                text(
+                    "SELECT id, title FROM lore_entries "
+                    "WHERE campaign_id = :c AND entry_type = 'quest'"
+                ),
+                {"c": w.campaign.id},
+            )
+        ).all()
+        return {r.title: r.id for r in rows}
+
+    async def concerns_rows():
+        return (
+            await db.execute(
+                text(
+                    "SELECT from_entry_id, to_entry_id FROM lore_relationships "
+                    "WHERE relation_label = 'concerns' AND campaign_id = :c"
+                ),
+                {"c": w.campaign.id},
+            )
+        ).all()
+
+    # The world fixture already has two quest pages of its own (``w.quest``,
+    # ``w.secret_quest``) — no ``plot_threads`` row behind either, the same
+    # shape a hand-written or "Make it a quest" page has. They are the
+    # control for "a page with no legacy thread is deleted by downgrade and
+    # never comes back", not part of what this test seeds.
+    baseline = await quest_pages()
+
+    visible = PlotThread(
+        campaign_id=w.campaign.id,
+        title="The missing chainman",
+        notes="He drowned checking the old weir.",
+        status=QuestStatus.active,
+        player_visible=True,
+        player_summary="Nobody has seen him in a week.",
+    )
+    gm_only = PlotThread(
+        campaign_id=w.campaign.id,
+        title="The Survey Office's true ledger",
+        status=QuestStatus.rumored,
+        player_visible=False,
+        linked_lore_entry_id=w.article.id,
+    )
+    db.add_all([visible, gm_only])
+    await db.flush()
+    visible_thread_id, gm_thread_id = visible.id, gm_only.id
+
+    rumour = DiscussionThread(
+        campaign_id=w.campaign.id,
+        kind="rumour",
+        title="Who salted the assay yard?",
+        audience_kind="table",
+        started_by=w.id("tomas"),
+        plot_thread_id=visible_thread_id,
+    )
+    db.add(rumour)
+    await db.flush()
+
+    my_titles = {"The missing chainman", "The Survey Office's true ledger"}
+
+    # ── up #1 ────────────────────────────────────────────────────────────
+    await _run(db, lambda module, conn: module.upgrade())
+    first_pages = await quest_pages()
+    assert set(first_pages) == set(baseline) | my_titles
+
+    await db.refresh(rumour)
+    assert rumour.lore_entry_id == first_pages["The missing chainman"]
+    assert rumour.plot_thread_id is None
+
+    concerns = await concerns_rows()
+    assert len(concerns) == 1
+    assert concerns[0].from_entry_id == first_pages["The Survey Office's true ledger"]
+    assert concerns[0].to_entry_id == w.article.id
+
+    # ── down: a true reverse ────────────────────────────────────────────
+    # Every quest page goes, baseline included: neither it nor mine has
+    # anywhere else to be once quest_details doesn't exist.
+    await _run(db, lambda module, conn: module.downgrade())
+    assert await quest_pages() == {}
+    assert await concerns_rows() == []
+
+    await db.refresh(rumour)
+    assert rumour.plot_thread_id == visible_thread_id
+    assert rumour.lore_entry_id is None
+
+    # ── up #2: moves each thread exactly once, not doubled ──────────────
+    await _run(db, lambda module, conn: module.upgrade())
+    second_pages = await quest_pages()
+    # Only mine come back — the baseline pages had no plot_threads row to be
+    # recreated from, so downgrade's deletion of them was for good.
+    assert set(second_pages) == my_titles
+    assert len(second_pages) == 2  # one page per plot thread, not two each
+
+    await db.refresh(rumour)
+    assert rumour.lore_entry_id == second_pages["The missing chainman"]
+    assert rumour.plot_thread_id is None
+    # A fresh page: downgrade deleted the first one, so this is a new id.
+    assert rumour.lore_entry_id != first_pages["The missing chainman"]
+
+    concerns = await concerns_rows()
+    assert len(concerns) == 1  # no orphan left over from the first up
+    assert concerns[0].from_entry_id == second_pages["The Survey Office's true ledger"]
+    assert concerns[0].to_entry_id == w.article.id
+
+    # The plot_threads rows themselves were only ever read.
+    still_there = (
+        await db.execute(
+            text("SELECT count(*) FROM plot_threads WHERE id IN (:v, :g)"),
+            {"v": visible_thread_id, "g": gm_thread_id},
+        )
+    ).scalar_one()
+    assert still_there == 2
+
+
 async def test_quest_details_row_can_be_written(db, world):
     """A smoke test for the columns and the reused ``queststatus`` enum."""
     from app.models.lore_entry import LoreEntry, LoreType
