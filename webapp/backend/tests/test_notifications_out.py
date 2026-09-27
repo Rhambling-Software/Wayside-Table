@@ -1032,7 +1032,7 @@ async def test_the_ask_goes_by_email_only_to_someone_who_turned_it_on(
     player_user: User,
     confirmed_session: Session,
 ):
-    """A line under Sessions, the player's own choice (D161)."""
+    """Its own sub-row under Sessions, the player's own choice (D161, D232)."""
     await _smtp(db)
     notification = await _row(
         db,
@@ -1050,8 +1050,10 @@ async def test_the_ask_goes_by_email_only_to_someone_who_turned_it_on(
         confirmed_session,
         NotificationKind.feedback_requested,
     )
+    # Its own row (D232), not "sessions" — turning session mail on says
+    # nothing about the star-and-wish ask any more.
     await notification_settings_service.set_channel(
-        db, player_user, "sessions", "email", True
+        db, player_user, "session_feedback", "email", True
     )
     sent = await _deliver(other.id)
     assert sent.emails[0]["line"].endswith("one star, one wish?")

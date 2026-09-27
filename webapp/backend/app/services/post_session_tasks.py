@@ -59,11 +59,13 @@ TASK_KEYS: tuple[str, ...] = (
 )
 
 # Celery task name → key here. The fan-out reports failures by task name, so
-# this is the one place the two vocabularies meet.
+# this is the one place the two vocabularies meet. ``send_recap_email`` is not
+# in it: since D162 that task is queued by ``sessions.approve_session_content``,
+# never by this fan-out, and ``RECAP_EMAIL`` is written by the task's own
+# bookkeeping instead — see that router for its own enqueue-failure handling.
 CELERY_TASK_KEYS: dict[str, str] = {
     "update_campaign_storyline": CAMPAIGN_STORYLINE,
     "generate_session_title_suggestions": TITLE_SUGGESTIONS,
-    "send_recap_email": RECAP_EMAIL,
 }
 
 QUEUED = "queued"
@@ -188,10 +190,10 @@ async def record_fanout(
     pick up is the exact failure #413 fixed for lore generation, and it is
     worse here, where there is no retry button to reach for.
 
-    Only tasks this fan-out actually fired are touched. On a summary *edit*
-    (``first_time=False``) the recap email is deliberately not re-sent, so its
-    key keeps whatever the first run left there instead of being reset to
-    "queued" for a send that will not happen.
+    Only tasks this fan-out actually fired are touched. The recap email is no
+    longer one of them (D162): it fires from ``sessions.approve_session_content``
+    on approval, once, so its key is untouched by every call here and reads
+    "no record" until a GM actually approves something.
     """
     from app.services.summary_events import fanout_task_names
 

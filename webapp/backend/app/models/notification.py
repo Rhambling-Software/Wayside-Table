@@ -132,6 +132,13 @@ class NotificationCategory(str, enum.Enum):
     """
 
     sessions = "sessions"
+    # One star, one wish, split out of ``sessions`` (D232, O29, #736 lane 10
+    # PR 3): a sub-row under Sessions in the grid rather than a peer of it,
+    # because the ask is a different kind of news from "there is a session
+    # coming up", even though it is about the same thing. Migration
+    # ``10d4e5f6a7b8`` widens the CHECK and carries every explicit
+    # ``(sessions, channel)`` row over as this row's starting value.
+    session_feedback = "session_feedback"
     recaps = "recaps"
     discussions = "discussions"  # new threads, replies, verdicts (#654, T5)
     wiki = "wiki"

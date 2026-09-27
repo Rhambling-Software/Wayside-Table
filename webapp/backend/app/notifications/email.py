@@ -1,8 +1,9 @@
 """Email notification backend.
 
-Sends notification, recap, calendar-invite and test emails via SMTP, each to a
-named person. Uses synchronous smtplib so it works inside Celery tasks without
-an event loop.
+Sends notification, recap and calendar-invite emails via SMTP, each to a named
+person, all through the one template (``app.notifications.templates``, lane 10
+PR 3, #736, D154). Uses synchronous smtplib so it works inside Celery tasks
+without an event loop.
 
 SMTP credentials are read from the database at send time via settings_service.
 If no SMTP config is stored, all methods no-op silently.
@@ -23,7 +24,81 @@ from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+from app.notifications.templates import EmailButton, footer, render, unsubscribe_headers
+
 logger = logging.getLogger(__name__)
+
+#: The fixed half of every footer: why you got this at all. The unsubscribe
+#: half (a stop link, or nothing) is appended by each send_* method, which is
+#: the one that knows the token.
+_WHY_NOTIFICATION = "Sent by Quest Board because something you asked about changed."
+_WHY_RECAP = "Sent by Quest Board because you're on a session's attendance list."
+_WHY_INVITE = "Sent by Quest Board to keep your calendar in step with this session."
+
+
+def _stop_html(stop_url: str | None, plain: str) -> str:
+    if stop_url:
+        return f"<a href='{html.escape(stop_url, quote=True)}'>Change what you get</a>."
+    return plain
+
+
+def build_notification_email(
+    *,
+    line: str,
+    url: str,
+    when: str | None = None,
+    stop_url: str | None = None,
+    answer: list[EmailButton] | None = None,
+) -> tuple[str, str]:
+    """The HTML and text for one notification email (EX-039..043) — a pure
+    builder with no I/O, so both ``send_notification`` and the dev preview
+    (O17) build exactly the same thing."""
+    line_safe = html.escape(line)
+    url_safe = html.escape(url, quote=True)
+    body_html = f"<p>{line_safe}</p>"
+    if when:
+        body_html += f"<p>When: {html.escape(when)}</p>"
+    return render(
+        heading="Quest Board",
+        body_html=body_html,
+        button=None if answer else EmailButton("Open it in Quest Board", url_safe),
+        buttons=answer,
+        footer_html=footer(
+            why=_WHY_NOTIFICATION,
+            unsubscribe_html=_stop_html(
+                stop_url, "Change what you are emailed about in Settings → Notifications."
+            ),
+        ),
+    )
+
+
+def build_recap_email(
+    *,
+    session_title: str,
+    campaign_name: str,
+    summary: str,
+    stop_url: str | None = None,
+) -> tuple[str, str]:
+    """The HTML and text for the post-session recap (EX-039) — a pure
+    builder; see ``build_notification_email``."""
+    safe_title = html.escape(session_title)
+    safe_campaign = html.escape(campaign_name)
+    safe_summary = html.escape(summary).replace(chr(10), "<br>")
+    body_html = (
+        f"<p><strong>Campaign:</strong> {safe_campaign}</p>"
+        f"<h3 style='margin-bottom:4px;'>Summary</h3>"
+        f"<p>{safe_summary}</p>"
+    )
+    return render(
+        heading=f"Session Recap: {safe_title}",
+        body_html=body_html,
+        footer_html=footer(
+            why=_WHY_RECAP,
+            unsubscribe_html=_stop_html(
+                stop_url, "Uncheck Session recaps in Settings → Notifications."
+            ),
+        ),
+    )
 
 
 class EmailNotificationBackend:
@@ -42,6 +117,7 @@ class EmailNotificationBackend:
         html_body: str,
         ics_text: str,
         method: str,
+        stop_url: str | None = None,
     ) -> None:
         """Send a per-recipient iTIP calendar invite (issue #189).
 
@@ -53,6 +129,9 @@ class EmailNotificationBackend:
           - the same .ics content again as an application/ics attachment for
             clients that only honour attachments.
         No-ops silently if SMTP is unconfigured, like the other send_* methods.
+
+        ``stop_url`` (lane 10, D154): the one-click stop link for calendar
+        invites, when the caller has one to offer.
         """
         cfg = self._load_config()
         if cfg is None:
@@ -62,6 +141,9 @@ class EmailNotificationBackend:
         msg["Subject"] = subject
         msg["From"] = cfg.from_address
         msg["To"] = to_address
+        if stop_url:
+            for key, value in unsubscribe_headers(stop_url, cfg.from_address).items():
+                msg[key] = value
 
         alt = MIMEMultipart("alternative")
         alt.attach(MIMEText(html_body, "html"))
@@ -88,6 +170,8 @@ class EmailNotificationBackend:
         line: str,
         url: str,
         when: str | None = None,
+        stop_url: str | None = None,
+        answer: list[EmailButton] | None = None,
     ) -> None:
         """Email one notification: a short line and a link, never the content.
 
@@ -95,34 +179,75 @@ class EmailNotificationBackend:
         abbreviation (``reader_time``, #736), for session news: the line
         already has the time, but without the zone a reader cannot tell which.
 
-        Deliberately the thinnest message this codebase sends (#655). A
-        notification email exists to get somebody back to the app; putting the
-        summary, the transcript excerpt or the wiki suggestion in it would put
-        campaign content into a mailbox nobody chose as a place to keep it, and
-        into whatever backups and search indexes that mailbox has. The line is
-        the same sentence the bell shows, which is already written to be
-        readable without its subject.
+        ``stop_url`` (D154) is this reader's one-click stop link for this
+        notification's category, carried both as the RFC 8058 headers and as
+        a footer sentence — mail apps show their own Unsubscribe button from
+        the headers, but a client that does not still leaves the reader a link
+        to click.
+
+        ``answer`` (D155, O8) is "I'm in / Maybe / I can't" — three short
+        buttons that record an RSVP without signing in, offered only for a
+        confirmed session's news and never for a time vote (O8: "a slot vote
+        is several answers").
+
+        Deliberately the thinnest message this codebase sends otherwise (#655).
+        A notification email exists to get somebody back to the app; putting
+        the summary, the transcript excerpt or the wiki suggestion in it would
+        put campaign content into a mailbox nobody chose as a place to keep
+        it, and into whatever backups and search indexes that mailbox has.
+        The line is the same sentence the bell shows, which is already
+        written to be readable without its subject.
 
         No-ops silently when SMTP is unconfigured, like every other send_*.
         """
         cfg = self._load_config()
         if cfg is None:
             return
-        line_safe = html.escape(line)
-        url_safe = html.escape(url, quote=True)
-        when_html = f"<p>When: {html.escape(when)}</p>" if when else ""
-        body = (
-            f"<p>{line_safe}</p>"
-            f"{when_html}"
-            f"<p><a href='{url_safe}'>Open it in Quest Board</a></p>"
-            f"<hr><p style='color:#888;font-size:12px;'>"
-            f"Sent by Quest Board. Change what you are emailed about in "
-            f"Settings → Notifications.</p>"
+        html_body, _text_body = build_notification_email(
+            line=line, url=url, when=when, stop_url=stop_url, answer=answer
         )
         # Header-injection guard: a CR/LF in a campaign or session title would
         # split the headers.
         safe_subject = subject.replace("\r", " ").replace("\n", " ")
-        self._send(cfg, safe_subject, body, to_override=to_address)
+        self._send(cfg, safe_subject, html_body, to_override=to_address, stop_url=stop_url)
+
+    def send_recap(
+        self,
+        *,
+        to_address: str,
+        session_title: str,
+        campaign_name: str,
+        summary: str,
+        stop_url: str | None = None,
+    ) -> None:
+        """Email one person the post-session recap (EX-039), through the one
+        template. GM- and LLM-controlled text is escaped by the caller's
+        convention throughout this module: escape here, once, at the point
+        each piece of free text enters the HTML.
+        """
+        cfg = self._load_config()
+        if cfg is None:
+            return
+
+        html_body, _text_body = build_recap_email(
+            session_title=session_title,
+            campaign_name=campaign_name,
+            summary=summary,
+            stop_url=stop_url,
+        )
+        subject_title = session_title.replace("\r", " ").replace("\n", " ")
+        subject = f"[Quest Board] Session Recap — {subject_title}"
+        # Unlike every other send_* here, a recap's failure must reach its
+        # caller: ``send_recap_email`` records per-recipient success/failure
+        # on the session (#380), which a swallowed exception would lie about.
+        self._send(
+            cfg,
+            subject,
+            html_body,
+            to_override=to_address,
+            stop_url=stop_url,
+            raise_on_failure=True,
+        )
 
     # ── Internals ──────────────────────────────────────────────────────────────
 
@@ -167,14 +292,19 @@ class EmailNotificationBackend:
         subject: str,
         html_body: str,
         to_override: str | None = None,
+        stop_url: str | None = None,
+        raise_on_failure: bool = False,
     ) -> None:
         to_addr = to_override or cfg.from_address
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
         msg["From"] = cfg.from_address
         msg["To"] = to_addr
+        if stop_url:
+            for key, value in unsubscribe_headers(stop_url, cfg.from_address).items():
+                msg[key] = value
         msg.attach(MIMEText(html_body, "html"))
-        self._deliver(cfg, to_addr, msg)
+        self._deliver(cfg, to_addr, msg, raise_on_failure=raise_on_failure)
 
     @staticmethod
     def _deliver(
@@ -183,9 +313,17 @@ class EmailNotificationBackend:
         msg: MIMEMultipart,
         *,
         context: str = "Email",
+        raise_on_failure: bool = False,
     ) -> None:
         """Send a fully-built message via smtplib. Shared transport for every
-        send_* method above so the TLS/login/sendmail logic lives in one place."""
+        send_* method above so the TLS/login/sendmail logic lives in one place.
+
+        Swallows and logs by default, like every other outbound side effect in
+        this codebase — a duplicate send on retry is worse than a missed one.
+        ``raise_on_failure`` opts a caller back into seeing the exception, for
+        the one sender (the recap) whose caller has to record per-recipient
+        success or failure rather than merely attempt it (#380).
+        """
         try:
             if cfg.use_tls:
                 tls_context = ssl.create_default_context()
@@ -202,6 +340,8 @@ class EmailNotificationBackend:
                     server.sendmail(cfg.from_address, to_addr, msg.as_string())
         except Exception as exc:
             logger.warning("%s send failed: %s", context, exc)
+            if raise_on_failure:
+                raise
 
 
 # Module-level singleton

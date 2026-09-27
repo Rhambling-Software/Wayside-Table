@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.campaign import Campaign, CampaignMember
 from app.models.session import Session, SessionStatus
 
@@ -66,6 +67,30 @@ def _escape(text: str) -> str:
     )
 
 
+def _session_url(session: Session) -> str:
+    return f"{settings.app_url.rstrip('/')}/sessions/{session.id}"
+
+
+def _description(
+    title: str, description: str | None, *, cancel_reason: str | None = None
+) -> str:
+    """``DESCRIPTION``'s text: the reason first when there is one (lane 10
+    #736, "on CANCEL, the reason at the top"), then the title — which moved
+    out of ``SUMMARY`` to make room for the session number (D86) — then
+    whatever free-text description the GM wrote.
+
+    Deliberately excludes RSVP counts: they would go stale the moment
+    somebody answers after the invite is sent (§8 departures, lane 10 survey).
+    """
+    parts = []
+    if cancel_reason:
+        parts.append(f"Cancelled: {cancel_reason}")
+    parts.append(title)
+    if description:
+        parts.append(description)
+    return _escape("\n\n".join(parts))
+
+
 def _build_vevent(session: Session, campaign_name: str) -> str:
     """Return a single ``BEGIN:VEVENT ... END:VEVENT`` block for one session.
 
@@ -81,11 +106,23 @@ def _build_vevent(session: Session, campaign_name: str) -> str:
     now = datetime.now(timezone.utc)
     updated = session.updated_at.astimezone(timezone.utc)
 
-    title = _escape(session.title or "Game Session")
+    title = session.title or "Game Session"
     campaign = _escape(campaign_name)
-    summary = f"{title} — {campaign}"
-    desc = _escape(session.description or "")
+    # The number, not the title, is what SUMMARY carries (D86): a calendar app
+    # shows SUMMARY in the grid, and "Session 14 · The Amberwake Accord" is
+    # the label that means something at a glance across a whole campaign's
+    # worth of sessions with the same title. The title moved into DESCRIPTION.
+    summary = f"Session {session.number} · {campaign}"
     ics_status = _ICS_STATUS.get(session.status, "CONFIRMED")
+    desc = _description(
+        title,
+        session.description,
+        cancel_reason=(
+            session.cancel_reason
+            if session.status == SessionStatus.cancelled
+            else None
+        ),
+    )
     # Monotonic and rises whenever the session row changes (reschedule,
     # cancel, etc.) so calendar clients know to refresh their copy of the
     # event rather than treat a same-UID update as a no-op.
@@ -99,6 +136,7 @@ def _build_vevent(session: Session, campaign_name: str) -> str:
         f"DTEND:{_fmt(dtend)}\r\n"
         f"SUMMARY:{summary}\r\n"
         f"DESCRIPTION:{desc}\r\n"
+        f"URL:{_session_url(session)}\r\n"
         f"STATUS:{ics_status}\r\n"
         f"SEQUENCE:{sequence}\r\n"
         f"LAST-MODIFIED:{_fmt(updated)}\r\n"
@@ -193,6 +231,7 @@ def build_itip_invite(
     organizer_email: str,
     attendee_email: str,
     method: str,
+    reason: str = "",
 ) -> str:
     """Build a single-VEVENT iTIP VCALENDAR document for a per-member invite.
 
@@ -203,11 +242,20 @@ def build_itip_invite(
     feed and download builders (issue #107), plus an ORGANIZER and a single
     ATTENDEE line addressed to the recipient (issue #189).
 
+    ``reason``, on a ``CANCEL``, is the GM's cancellation reason (D101), at
+    the top of ``DESCRIPTION`` (lane 10, #736) — the caller's, not the
+    session's own ``cancel_reason``: the session may already have moved on
+    (e.g. reopened for a new vote) by the time this notice is built, same as
+    the STATUS override below.
+
     Unlike ``_build_vevent`` (which derives STATUS from the session's own
     status for the read-only feed/download), a CANCEL invite always carries
-    ``STATUS:CANCELLED`` regardless of the session's current status — the
-    session may already have moved on (e.g. reopened for a new vote) by the
-    time this cancellation notice is built.
+    ``STATUS:CANCELLED`` regardless of the session's current status.
+
+    ``RSVP=FALSE`` (O8, lane 10): a reply here goes to Quest Board's own
+    from-address, which nothing reads (headline 10 of the survey) — the email
+    body says "Answer in Quest Board" instead, and asking Gmail/Outlook to
+    solicit a reply that vanishes would be worse than not asking.
 
     It carries no calendar name (R1-2), unlike the feed and the download: an
     invitation is an event for the recipient's own calendar, not a calendar.
@@ -221,11 +269,13 @@ def build_itip_invite(
     now = datetime.now(timezone.utc)
     updated = session.updated_at.astimezone(timezone.utc)
 
-    title = _escape(session.title or "Game Session")
+    title = session.title or "Game Session"
     campaign = _escape(campaign_name)
-    summary = f"{title} — {campaign}"
-    desc = _escape(session.description or "")
+    summary = f"Session {session.number} · {campaign}"
     ics_status = "CANCELLED" if method == "CANCEL" else "CONFIRMED"
+    desc = _description(
+        title, session.description, cancel_reason=reason if method == "CANCEL" else None
+    )
     sequence = int(updated.timestamp())
 
     vevent = (
@@ -236,11 +286,12 @@ def build_itip_invite(
         f"DTEND:{_fmt(dtend)}\r\n"
         f"SUMMARY:{summary}\r\n"
         f"DESCRIPTION:{desc}\r\n"
+        f"URL:{_session_url(session)}\r\n"
         f"STATUS:{ics_status}\r\n"
         f"SEQUENCE:{sequence}\r\n"
         f"LAST-MODIFIED:{_fmt(updated)}\r\n"
         f"ORGANIZER;CN=Quest Board:mailto:{organizer_email}\r\n"
-        f"ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:{attendee_email}\r\n"
+        f"ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=FALSE:mailto:{attendee_email}\r\n"
         "END:VEVENT\r\n"
     )
 

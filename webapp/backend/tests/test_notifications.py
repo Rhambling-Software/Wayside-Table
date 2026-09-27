@@ -234,7 +234,8 @@ def test_this_migration_is_still_in_the_chain():
     at merge; its kind CHECK is the union of everything before it), and on to
     ``test_recording_tests_migration`` with ``10c3d4e5f6a7`` (lane 10 PR 6,
     D124: written on ``c4e6a8b0d2f1``, re-chained onto ``10a1b2c3d4e5`` at
-    merge).
+    merge), and on to ``test_session_feedback_category_migration`` with
+    ``10d4e5f6a7b8`` (lane 10 PR 3, D232: the star-and-wish ask's own row).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -797,10 +798,12 @@ async def test_the_grid_starts_with_every_external_channel_off_but_one(
 
 
 async def test_the_grid_has_a_row_for_session_recaps(player_client: AsyncClient):
-    """D48's six rows, one of which is new (#727). Order is the drawing's."""
+    """D48's rows, plus D232's ``session_feedback``. Order is the drawing's:
+    the star-and-wish ask sits right under Sessions, as its sub-row."""
     body = (await player_client.get(SETTINGS)).json()
     assert body["categories"] == [
         "sessions",
+        "session_feedback",
         "recaps",
         "discussions",
         "wiki",
