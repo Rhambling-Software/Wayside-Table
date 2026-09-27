@@ -413,6 +413,36 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and
   WK-149's world column deferred to #126, two new IS rows for "Suggest the next beat" and "Make
   this a wiki page").
+- **[webapp] Test the bot: a full-pipeline check attached to no session** (D124, #824,
+  lane 10). Server only; the page (Settings → Recording, retention & AI) follows.
+  - `POST /api/campaigns/{id}/recording-tests {keep}` asks the bot to record 30 seconds
+    (D150) in the campaign's voice channel; `GET …` (the kept runs and any running),
+    `GET …/{tid}` (polled while it runs, with who the bot hears right now), `POST
+    …/{tid}/stop` (stop early) and `DELETE …/{tid}`. GMs only; never Admin (D146).
+    Refusals are in words: no Discord server, the bot not set up (naming the server's
+    administrator), the bot too old, nobody in voice, or already recording in that
+    server — a session or a test, and whose.
+  - `process_recording_test` transcribes with the campaign's own models where it has
+    them, drops Whisper's hallucinations, merges, and writes a short summary. **The audio
+    is deleted as soon as it is transcribed**, whatever the GM chose; "keep" keeps the
+    transcript, summary and who was heard. It **notifies nobody** — no bell, no Discord,
+    no wiki suggestions, no highlights. Each stage's time is kept, and a failure says in
+    plain words who can fix it: the GM for the campaign's own models, the server's
+    administrator for the server's.
+  - A sweep every five minutes marks a test the bot never handed over (or whose worker
+    was lost) as failed, and deletes an unkept test's results after a day.
+  - A test is never *this* session: the recording panel says "Dana is testing the bot
+    for The Amberwake Accord", and the live bar never says recording. Migration
+    `10c3d4e5f6a7`.
+- **[bot] `/record/test`, and the handoff for a test** (D124, #824). The bot records a
+  test exactly as it records a session — straight to disk, every track placed against
+  one start time — but under `audio_temp/tests/{id}/`, where crash recovery never
+  looks. It announces "Recording a test", saying nothing from a test reaches the table
+  (and records anyway if the post fails, D171); stops after 30 seconds, on `/record
+  stop`, or on the page's Stop early; hands the audio over through the new `POST
+  /api/bot/recording-tests/{id}/audio`; and says "Test finished" where it announced.
+  A test's audio that the backend never took is deleted, not kept. Additive: the bot
+  contract stays at 2.
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,

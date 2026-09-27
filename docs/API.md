@@ -5149,6 +5149,69 @@ Re-queues a failed audio processing job. Requires `audio_processing_status` to b
 
 ---
 
+### Test the bot (D124)
+
+A full-pipeline check attached to no session: the bot records 30 seconds (D150) in the
+campaign's voice channel, then the backend transcribes and summarises it. GMs of the
+campaign only (never Admin, D146). A test is not a session: no number, no analytics, not in
+exports, and it notifies nobody. **Its audio is deleted as soon as it is transcribed**; `keep`
+is about the results (transcript, summary, who was heard).
+
+`RecordingTest`:
+
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "started_by_name": "Dana Whitlock",
+  "keep": false,
+  "seconds": 30,
+  "status": "recording | handing_over | transcribing | summarising | done | failed | stopped",
+  "failed_stage": "recording | handing_over | transcribing | summarising | null",
+  "error": "A plain sentence naming who can fix it, or null",
+  "stages": {"recording": {"started_at": "…", "finished_at": "…", "announced_in": "channel"}},
+  "heard": {"speakers": [{"name": "Priya", "seconds": 11.5}], "silent": ["Marcus"], "unlinked": 1},
+  "voice_channel": "The Accord",
+  "announced_in": "channel | voice_chat | null",
+  "transcript": "…",
+  "summary": "…",
+  "audio_deleted": true,
+  "created_at": "…",
+  "finished_at": "…",
+  "live": {"elapsed_seconds": 18, "heard": {"speakers": [], "silent": [], "unlinked": 0}}
+}
+```
+
+`announced_in: null` means the bot recorded but could not post the announcement anywhere
+(D171). `stopped` is a test stopped early before anyone spoke: nothing went wrong.
+
+#### `POST /api/campaigns/{campaign_id}/recording-tests`
+
+Body `{"keep": false}`. **`202`** with the `RecordingTest`. Refusals, each with a `detail`
+sentence: `400` no Discord server; `503` the bot is not set up (naming the server's
+administrator) or unreachable; `409` already recording in that server (a session or a test,
+and whose), nobody in a voice channel, or a bot too old to run tests.
+
+#### `GET /api/campaigns/{campaign_id}/recording-tests`
+
+The kept runs and any still running, newest first.
+
+#### `GET /api/campaigns/{campaign_id}/recording-tests/{test_id}`
+
+One run. Poll every two seconds while it runs: `live` carries what the bot hears now, and a
+run the bot has stopped reporting reads `handing_over` until its audio arrives.
+
+#### `POST /api/campaigns/{campaign_id}/recording-tests/{test_id}/stop`
+
+Stop early; what was captured is still transcribed.
+
+#### `DELETE /api/campaigns/{campaign_id}/recording-tests/{test_id}`
+
+**`204`.** Closes the results of an unkept run, or deletes a kept one, with any audio.
+Irreversible.
+
+---
+
 ## Calendar
 
 Per-user iCalendar subscription feed (#107) and optional emailed invites
@@ -6724,6 +6787,36 @@ The session's campaign must belong to `guild_id`; a mismatch returns `404` (indi
 
 **Error responses:**
 - `404` — Session not found, or its campaign does not belong to `guild_id`
+
+---
+
+### `POST /api/bot/recording-tests/{test_id}/audio`
+
+Test the bot's handoff (D124). Additive; no contract bump. The bot has written one 16 kHz
+mono WAV per speaker and a `speakers.json` to `{audio_temp}/tests/{test_id}` — that folder and
+no other — and the backend queues `process_recording_test`, which notifies nobody.
+
+**Request body:**
+```json
+{
+  "path": "/audio_temp/tests/<test_id>",
+  "guild_id": "string",
+  "duration_seconds": 30,
+  "stopped_early": false,
+  "heard": {
+    "speakers": [{"discord_user_id": "string", "name": "string", "seconds": 11.5}],
+    "silent": [{"discord_user_id": "string", "name": "string"}]
+  }
+}
+```
+
+**Response `202`:** `{"detail": "processing queued"}`, or `{"detail": "nothing to transcribe"}`
+when nobody was heard (the test then ends `failed` at recording, or `stopped` if it was
+stopped early).
+
+**Error responses:** `400` a path other than this test's folder; `404` no such test (the GM
+closed it), or not this guild's — the bot then deletes what it captured; `409` already handed
+over.
 
 ---
 

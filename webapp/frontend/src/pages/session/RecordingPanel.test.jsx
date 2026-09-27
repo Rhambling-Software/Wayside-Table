@@ -290,6 +290,22 @@ describe("the words (recording.js)", () => {
     expect(describeLive({ active: true, session_id: "x" }, "s-14").other).toEqual({ title: null });
   });
 
+  it("never reads a test of the bot as this session (D124)", () => {
+    const test = {
+      active: true,
+      test_id: "t-1",
+      elapsed_seconds: 12,
+      speakers: [{ user_id: "1", display_name: "Dana", seconds_captured: 9 }],
+      other: { test: { started_by: "Dana", campaign_name: "The Amberwake Accord" } },
+    };
+    const r = describeLive(test, "s-14", 1_000_000);
+    expect(r.isLive).toBe(false);
+    expect(r.speakers).toEqual([]);
+    expect(otherSentence(r.other)).toBe("Dana is testing the bot for The Amberwake Accord");
+    expect(otherSentence(r.other, "The Amberwake Accord")).toBe("Dana is testing the bot for this campaign");
+    expect(otherSentence({ test: {} })).toBe("Someone is testing the bot");
+  });
+
   it("knows the announcement failed only when the bot says so plainly (D171)", () => {
     expect(describeLive({ ...LIVE, announced_in: null }, "s-14").unannounced).toBe(true);
     expect(describeLive({ ...LIVE, announced_in: "voice_chat" }, "s-14").unannounced).toBe(false);

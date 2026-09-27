@@ -81,6 +81,7 @@ from app.models.generation_result import (
     GenerationResult as GenerationResult,
 )  # noqa: F401
 from app.models.scene import Scene as Scene  # noqa: F401
+from app.models.recording_test import RecordingTest as RecordingTest  # noqa: F401
 from app.models.safety import (
     SafetyEntry as SafetyEntry,
     SafetySubmission as SafetySubmission,

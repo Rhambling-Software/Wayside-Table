@@ -189,7 +189,8 @@ Discord gets their warnings privately from then on (D151).
 - **How it travels:** a `notification_dm` event on the same durable stream as every
   post, claimed in Quest Board before it is sent, so a retry never sends it twice.
 - **Only to a bot that can.** The bot lists what it can do in `features` on its
-  `GET /identity` (`["dm"]`). Quest Board offers the DM column, and sends
+  `GET /identity` (`["dm", "record_test"]`; `record_test` is Test the bot, D124).
+  Quest Board offers the DM column, and sends
   `notification_dm`, only to a bot that lists `dm`; with an older bot the settings
   page says "The bot needs updating to send DMs".
 - **When Discord refuses.** A bot can DM only someone who shares a server with it and

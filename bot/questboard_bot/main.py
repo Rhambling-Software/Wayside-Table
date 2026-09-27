@@ -28,7 +28,9 @@ from questboard_bot.api_client import (
 from questboard_bot.cogs.notifications import CHANNEL_FAILURE_MESSAGES
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
+    TESTS_DIRNAME,
     announce_interrupted_recordings,
+    clear_abandoned_tests,
     has_captured_audio,
     read_recording_manifest,
     recover_interrupted_recordings,
@@ -59,7 +61,9 @@ PRESENCE_TEXT = "Quest Board · /help"
 #: (#736). The backend offers a kind of work only to a bot that lists it, so an
 #: older bot — which has no list — is never sent an event it would drop.
 #: ``dm``: it delivers ``notification_dm`` events.
-BOT_FEATURES: tuple[str, ...] = ("dm",)
+#: ``record_test``: it runs Test the bot's ``POST /record/test`` (D124, #824),
+#: so page 7a can tell a bot too old for it before anyone presses the button.
+BOT_FEATURES: tuple[str, ...] = ("dm", "record_test")
 
 _PLACEHOLDER_DISCORD_TOKENS = {
     "",
@@ -435,21 +439,71 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
         try:
             guild_id = int(body.get("guild_id", ""))
+            # Test the bot (D124): stop only that test, never a session.
+            test_id = uuid.UUID(body["test_id"]) if body.get("test_id") else None
         except (ValueError, TypeError):
-            return web.json_response({"detail": "Invalid guild_id"}, status=400)
+            return web.json_response({"detail": "Invalid guild_id or test_id"}, status=400)
 
         recording_cog = bot.get_cog("Recording")
         if recording_cog is None:
             return web.json_response({"detail": "Recording cog not loaded"}, status=503)
 
         try:
-            await recording_cog.stop_from_api(guild_id)
+            if test_id is None:
+                await recording_cog.stop_from_api(guild_id)
+            else:
+                await recording_cog.stop_from_api(guild_id, test_id)
             return web.json_response({"stopped": True})
         except RuntimeError as exc:
             return web.json_response({"detail": str(exc)}, status=409)
         except Exception as exc:
             log.exception("Unexpected error stopping recording via API: %s", exc)
             return web.json_response({"detail": "Internal error stopping recording"}, status=500)
+
+    async def record_test(request: web.Request) -> web.Response:
+        """Test the bot (D124, #824): record a short test for the backend.
+
+        Internal HTTP, like ``/record/start``, and not governed by the bot API
+        contract: a backend that finds this route missing (an older bot's 404)
+        tells the GM the bot needs updating. Body: ``{test_id, guild_id,
+        channel_id?, seconds, campaign_name, started_by}``.
+        """
+        key = request.headers.get("X-Bot-Key", "")
+        stored = bot.settings.bot_api_key
+        if not stored or not secrets.compare_digest(key, stored):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
+
+        try:
+            body = await request.json()
+            test_id = uuid.UUID(str(body.get("test_id", "")))
+            guild_id = int(body.get("guild_id", ""))
+            channel_raw = body.get("channel_id")
+            channel_id = int(channel_raw) if channel_raw not in (None, "") else None
+            seconds = int(body.get("seconds") or 30)
+        except Exception:
+            return web.json_response(
+                {"detail": "Invalid test_id, guild_id, channel_id or seconds"}, status=400
+            )
+
+        recording_cog = bot.get_cog("Recording")
+        if recording_cog is None:
+            return web.json_response({"detail": "Recording cog not loaded"}, status=503)
+
+        try:
+            result = await recording_cog.start_test_from_api(
+                test_id,
+                guild_id,
+                channel_id or None,
+                seconds=seconds,
+                campaign_name=str(body.get("campaign_name") or "Quest Board"),
+                started_by=str(body.get("started_by") or ""),
+            )
+            return web.json_response({"started": True, **result})
+        except RuntimeError as exc:
+            return web.json_response({"detail": str(exc)}, status=409)
+        except Exception as exc:
+            log.exception("Unexpected error starting a test via API: %s", exc)
+            return web.json_response({"detail": "Internal error starting the test"}, status=500)
 
     async def test_channel(request: web.Request) -> web.Response:
         """Try to post a test message and report what actually happened (#369).
@@ -525,6 +579,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
     app.router.add_get("/record/status", record_status)
     app.router.add_post("/record/start", record_start)
     app.router.add_post("/record/stop", record_stop)
+    app.router.add_post("/record/test", record_test)
 
     return app
 
@@ -688,9 +743,15 @@ def _cleanup_audio_temp(
             f.unlink(missing_ok=True)
             removed_files += 1
 
+    # Test the bot's audio (D124) is never a session's: it has its own rule —
+    # deleted unless the backend has taken it (D150) — and must not reach the
+    # loop below, which would sweep the whole tests/ directory, handed-off
+    # tests included, as one empty "session dir".
+    removed_dirs += clear_abandoned_tests(audio_temp_dir)
+
     # Orphaned session subdirectories (UUID-named dirs containing per-speaker WAVs).
     for d in p.iterdir():
-        if not d.is_dir():
+        if not d.is_dir() or d.name == TESTS_DIRNAME:
             continue
         if (d / HANDOFF_MARKER).exists():
             continue  # Backend-owned — never swept, regardless of age.

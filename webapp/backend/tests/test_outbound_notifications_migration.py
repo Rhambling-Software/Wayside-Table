@@ -38,18 +38,21 @@ def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (see test_notifications).
+def test_this_migration_is_still_in_the_chain():
+    """Where this revision sits. The "one head" pin follows the newest
+    migration (see test_notifications).
 
     Written on top of ``c4e6a8b0d2f1``, and re-chained at merge onto lane 8
     PR 1's ``8a1b2c3d4e5f``; the pin moved here from
-    ``tests/wiki/test_wiki_migration``.
+    ``tests/wiki/test_wiki_migration``, and on to
+    ``test_recording_tests_migration`` when lane 10 PR 6's ``10c3d4e5f6a7``
+    (D124) was re-chained on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["10a1b2c3d4e5"]
+    assert scripts.get_revision("10c3d4e5f6a7").down_revision == "10a1b2c3d4e5"
     assert scripts.get_revision("10a1b2c3d4e5").down_revision == "8a1b2c3d4e5f"
 
 

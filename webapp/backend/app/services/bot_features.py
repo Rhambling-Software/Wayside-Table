@@ -32,6 +32,10 @@ logger = logging.getLogger(__name__)
 
 #: The bot can deliver ``notification_dm`` events.
 FEATURE_DM = "dm"
+#: The bot runs Test the bot's ``POST /record/test`` (D124, #824). An older
+#: bot answers that with a 404, which ``app.routers.recording_tests`` turns
+#: into a 409; this lets page 7a say so before anyone starts a test.
+FEATURE_RECORD_TEST = "record_test"
 
 #: How long a definite answer is trusted before the bot is asked again.
 _FRESH_FOR = 300.0

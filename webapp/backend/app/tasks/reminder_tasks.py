@@ -4461,6 +4461,53 @@ async def _reconcile_audio_directories_async(
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.process_recording_test",
+)
+def process_recording_test(test_id: str) -> None:
+    """Transcribe and summarise one Test the bot run (D124, #824).
+
+    The same pieces a session's recording goes through — the campaign's own
+    transcription and summary models where it has them, the VAD trim, the
+    hallucination filter, the attributed merge — then a short summary prompt.
+    The audio is deleted the moment it is transcribed (D150).
+
+    **Calls nothing that notifies**: no ``notify``, no bot event, no wiki
+    suggestions, no highlights, no storyline. A test is not a session. No
+    retries either: a test that fails has found what it was run to find, and
+    the GM reads why. See ``app.services.recording_test_service``.
+    """
+    import asyncio
+
+    from app.services import recording_test_service
+
+    asyncio.run(recording_test_service.run_in_task(test_id))
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.sweep_recording_tests",
+)
+def sweep_recording_tests() -> None:
+    """Settle lost tests and forget unkept results (D124, D150).
+
+    A test the bot never handed over (it crashed mid-test: startup recovery
+    ignores ``audio_temp/tests/`` on purpose) or whose worker was lost is marked
+    ``failed``; an unkept run older than a day is deleted, for a page that was
+    never closed; any finished run's leftover audio is removed.
+    """
+    import asyncio
+
+    asyncio.run(_sweep_recording_tests_async())
+
+
+async def _sweep_recording_tests_async() -> dict[str, int]:
+    from app import database
+    from app.services import recording_test_service
+
+    async with database.task_session() as db:
+        return await recording_test_service.sweep(db)
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.check_bot_event_stream",
 )
 def check_bot_event_stream() -> None:

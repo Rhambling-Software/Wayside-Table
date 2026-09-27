@@ -127,8 +127,11 @@ export function describe(live, sessionId, at = null, lost = false) {
   const known = live != null;
   const active = live?.active === true;
   // A payload with no session id is an older bot; read it as this session,
-  // which is what the recording page always assumed.
-  const isLive = active && (live.session_id == null || String(live.session_id) === String(sessionId));
+  // which is what the recording page always assumed — unless it is a test of
+  // the bot (D124), which carries `test_id` instead and is never a session.
+  const isTest = active && live.test_id != null;
+  const isLive =
+    active && !isTest && (live.session_id == null || String(live.session_id) === String(sessionId));
   const other = active && !isLive ? (live.other ?? { title: live.session_title ?? null }) : null;
   const elapsed = isLive ? Number(live.elapsed_seconds ?? 0) : 0;
   const speakers = isLive ? (live.speakers ?? []) : [];
@@ -173,6 +176,14 @@ const possessive = (name) => `${name}’s`;
  * guessed. The same campaign says so, rather than naming the reader's own.
  */
 export function otherSentence(other, campaignName = null) {
+  // "Dana is testing the bot for The Amberwake Accord" (D124): a test is not
+  // a session, so it has no number or title to name.
+  if (other?.test) {
+    const who = other.test.started_by || "Someone";
+    const forWhat = other.test.campaign_name;
+    if (forWhat && campaignName && forWhat === campaignName) return `${who} is testing the bot for this campaign`;
+    return forWhat ? `${who} is testing the bot for ${forWhat}` : `${who} is testing the bot`;
+  }
   const which = other?.number != null ? `Session ${other.number}` : other?.title || "another session";
   if (other?.campaign_name && campaignName && other.campaign_name === campaignName) {
     return `The bot is recording ${which} of this campaign`;

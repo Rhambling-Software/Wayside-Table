@@ -171,6 +171,14 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.reconcile_audio_directories",
             "schedule": 86400.0,
         },
+        "sweep-recording-tests": {
+            # Test the bot (D124): a test the bot never handed over, or whose
+            # worker was lost, is marked failed after a few minutes, and an
+            # unkept run's results go after a day. Every five minutes, because
+            # the GM may be watching the page that says "Handing over".
+            "task": "app.tasks.reminder_tasks.sweep_recording_tests",
+            "schedule": 300.0,
+        },
         "check-bot-event-stream": {
             # Samples whether bot events are ageing out before the bot reads
             # them (#415). Read-only; publishes a gauge an operator can size

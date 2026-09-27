@@ -231,7 +231,10 @@ def test_this_migration_is_still_in_the_chain():
     page audiences, and the notes moved into the text), and on to
     ``test_outbound_notifications_migration`` with ``10a1b2c3d4e5`` (lane 10
     PR 2, #736: written on ``c4e6a8b0d2f1``, re-chained onto ``8a1b2c3d4e5f``
-    at merge; its kind CHECK is the union of everything before it).
+    at merge; its kind CHECK is the union of everything before it), and on to
+    ``test_recording_tests_migration`` with ``10c3d4e5f6a7`` (lane 10 PR 6,
+    D124: written on ``c4e6a8b0d2f1``, re-chained onto ``10a1b2c3d4e5`` at
+    merge).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

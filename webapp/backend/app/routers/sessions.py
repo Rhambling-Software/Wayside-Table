@@ -1906,7 +1906,9 @@ async def session_record_stream(
         if not isinstance(payload, dict) or not payload.get("active"):
             return payload
         if recording_presence.is_other_session(payload, this_session_id):
-            key = str(payload.get("session_id"))
+            # A test of the bot (D124) has no session id; keyed by its own,
+            # so one test's "Dana is testing" is not kept for the next one's.
+            key = str(payload.get("session_id") or f"test:{payload.get('test_id')}")
             if key not in other_seen:
                 other_seen.clear()
                 try:

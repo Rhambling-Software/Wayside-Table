@@ -1462,6 +1462,96 @@ async def bot_upload_audio(
     return {"detail": "processing queued"}
 
 
+# ── Test the bot: the handoff (D124, #824) ─────────────────────────────────────
+
+
+class RecordingTestHeard(BaseModel):
+    # The tracks the bot wrote: ``{discord_user_id, name, seconds}``.
+    speakers: list[dict] = Field(default_factory=list)
+    # In the voice channel, never heard: ``{discord_user_id, name}``.
+    silent: list[dict] = Field(default_factory=list)
+
+
+class RecordingTestAudioRequest(BaseModel):
+    # ``{audio_temp}/tests/{test_id}`` and nowhere else: a test's audio lives
+    # apart from every session's, so crash recovery and the orphan sweep
+    # never mistake it for one.
+    path: str
+    guild_id: str
+    duration_seconds: int = 0
+    # Stopped before its time was up (Discord's /record stop, or the page's
+    # Stop early), so nobody having spoken yet is not a failure.
+    stopped_early: bool = False
+    heard: RecordingTestHeard = Field(default_factory=RecordingTestHeard)
+
+
+@router.post(
+    "/bot/recording-tests/{test_id}/audio", status_code=status.HTTP_202_ACCEPTED
+)
+@limiter.limit("30/minute")
+async def bot_recording_test_audio(
+    request: Request,
+    test_id: uuid.UUID,
+    data: RecordingTestAudioRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Take a test's per-speaker WAVs and queue ``process_recording_test``.
+
+    New and additive (no contract bump): an older bot never calls it. 404 for
+    a test that is gone — the GM closed it while it recorded — or that is not
+    this server's, and the bot then deletes what it captured. 409 for a test
+    already handed over. Nothing here or in the task notifies anyone (D124).
+    """
+    from app.models.recording_test import (
+        TEST_HANDING_OVER,
+        TEST_RECORDING,
+        RecordingTest,
+    )
+    from app.services import recording_test_service
+    from app.services.audio_path_service import validate_audio_path
+
+    test = await db.get(RecordingTest, test_id)
+    campaign = await db.get(Campaign, test.campaign_id) if test is not None else None
+    if test is None or campaign is None or campaign.guild_id != data.guild_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Test run not found"
+        )
+
+    try:
+        folder = validate_audio_path(data.path)
+    except Exception:
+        folder = None
+    if folder is None or folder != recording_test_service.audio_dir_for(test.id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="path must be this test's folder under audio_temp/tests",
+        )
+
+    if test.status not in (TEST_RECORDING, TEST_HANDING_OVER):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This test has already been handed over.",
+        )
+
+    transcribe = await recording_test_service.accept_handoff(
+        db,
+        test,
+        speakers=list(data.heard.speakers),
+        silent=list(data.heard.silent),
+        duration_seconds=data.duration_seconds,
+        stopped_early=data.stopped_early,
+    )
+    await db.commit()
+
+    if transcribe:
+        from app.tasks.reminder_tasks import process_recording_test
+
+        await enqueue(process_recording_test, str(test.id))
+        return {"detail": "processing queued"}
+    return {"detail": "nothing to transcribe"}
+
+
 # ── Summary message ID ────────────────────────────────────────────────────────
 
 
