@@ -101,10 +101,14 @@ async def test_name_cache_miss_records_a_generation(
     assert redis.sets, "the Redis cache is still populated"
 
 
-async def test_name_cache_hit_records_nothing(
+async def test_name_cache_hit_runs_no_tool_but_leaves_a_run(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
-    """The cache still short-circuits — a hit runs no tool and records no row."""
+    """The cache still short-circuits — a hit runs no tool and spends nothing.
+
+    It used to record nothing, either. Since lane 6 (#693) it leaves a ready
+    ``names`` row holding the set it served, with no token usage, so the set
+    can be inserted into a sheet, pinned, and found in History."""
 
     class _Cached(_NoRedis):
         async def get(self, key):
@@ -117,7 +121,11 @@ async def test_name_cache_hit_records_nothing(
 
     assert resp.status_code == 200
     assert resp.json()["cached"] is True
-    assert await _rows(db, campaign) == []
+    (row,) = await _rows(db, campaign)
+    assert row.tool_id == "names"
+    assert row.status == GENERATION_STATUS_READY
+    assert row.output["options"][0]["name"] == "Cached Name"
+    assert row.token_usage is None
 
 
 async def test_name_cache_failure_records_a_failed_row(

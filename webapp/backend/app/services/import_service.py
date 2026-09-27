@@ -18,6 +18,8 @@ Design invariants:
 - Bot-proposed lore entries and relationships are not exported, so not imported.
 - The table's lines and veils (v12) come in as the importer's. The anonymous
   safety queue is never exported, so there is nothing of it to import (#121).
+- Discussions (v13) come back with every audience but the table's and the
+  party's narrowed to the GMs, and writers as names (``discussion_archive``).
 """
 
 import io
@@ -60,7 +62,20 @@ from app.services.image_service import ImageError, restore_exported_image
 from app.services.session_note_service import combine
 from app.services.session_numbering import allocate_session_number
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}
+SUPPORTED_SCHEMA_VERSIONS = {
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+    "11",
+    "12",
+    "13",
+}
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
 #: shared a note with others (migration ``e9a0b1c2d3f4``).
@@ -845,5 +860,17 @@ async def import_campaign(
                 created_by=importing_user.id,
             )
         )
+
+    # Discussions (v13, #654). A narrow audience comes back as the GMs', and
+    # writers as their names: see ``discussion_archive``.
+    from app.services import discussion_archive
+
+    await discussion_archive.import_threads(
+        db,
+        campaign.id,
+        data.get("discussions", []),
+        session_by_key=session_by_key,
+        lore_by_key=lore_by_key,
+    )
 
     return campaign

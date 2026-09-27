@@ -34,6 +34,9 @@ import AppFrame from "./shell/AppFrame.jsx";
 import { LeavePrompt } from "./ui/LeavePrompt/index.jsx";
 // The GM's board's old address (D111): a redirect, so eager and tiny.
 import ShelfRedirect from "./pages/table/ShelfRedirect.jsx";
+// Small, and in front of the old Prep page: sends a link that named a
+// session to that session's sheet (P1, lane 6).
+import LegacyPlanning from "./pages/prep/LegacyPlanning.jsx";
 
 // Login stays eager (#105). It is small, and it is the landing point for every
 // logged-out visitor: AuthGuard bounces them here right after the /api/me probe
@@ -109,6 +112,9 @@ const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 // Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
 // only the GM could reach it; it is a page every member opens.
 const Members = lazy(() => import("./pages/Members.jsx"));
+// Table rules & safety (CAMP-18, #121, lane 7): lines, veils, and the GMs'
+// anonymous queue.
+const TableRules = lazy(() => import("./pages/safety/TableRules.jsx"));
 const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
 const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
@@ -127,8 +133,19 @@ const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 // Setting up a new server (PUB-8, lane 2). Read once, on a server's first day,
 // by one person — so it is a chunk of its own and not in anybody else's.
 const Setup = lazy(() => import("./pages/Setup.jsx"));
-const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
+// Planning and its Generation history (PREP-4, PREP-3, lane 6).
+const Planning = lazy(() => import("./pages/prep/Planning.jsx"));
+const PlanningHistory = lazy(() => import("./pages/prep/History.jsx"));
+// A session's prep sheet (PREP-1, lane 6, #732), and the next one's.
+const PrepSheet = lazy(() => import("./pages/prep/PrepSheet.jsx"));
+const NextSheet = lazy(() => import("./pages/prep/NextSheet.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
+// Discussions (lane 7, #733): the board, a new thread, a thread, and an
+// article's Talk tab. A session's Talk tab is the session page's own.
+const DiscussionsBoard = lazy(() => import("./pages/discussions/Board.jsx"));
+const NewThread = lazy(() => import("./pages/discussions/NewThread.jsx"));
+const DiscussionThread = lazy(() => import("./pages/discussions/Thread.jsx"));
+const ArticleTalk = lazy(() => import("./pages/discussions/ArticleTalk.jsx"));
 // Table mode (lane 5, #731): one address, a GM's face and the players' face
 // (D111), in a frame of its own rather than the Book's.
 const TableMode = lazy(() => import("./pages/table/TableMode.jsx"));
@@ -324,20 +341,38 @@ export const routes = createRoutesFromElements(
       {/* A played session's Review tab (D27, SESS-4): the GM's, beside Read.
           A player who opens it is sent to the session itself. */}
       <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
+      {/* Talk (SESS-6, lane 7): every session's but a cancelled one's (T1(a)),
+          and everybody's. */}
+      <Route path="/sessions/:id/talk" element={<SessionPage tab="talk" />} />
       {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
           address rather than the campaign's, because a session is reached from
           its own page and not from a list of its campaign's. */}
       <Route path="/sessions/:id/edit" element={<SessionForm editing />} />
+      {/* The session's prep sheet (PREP-1, P1): under the session, the GMs'. */}
+      <Route path="/sessions/:id/prep" element={<PrepSheet />} />
 
       <Route path="/profile" element={<Profile />} />
       <Route path="/profile/notifications" element={<Notifications />} />
       <Route path="/profile/plan" element={<Plan />} />
-      <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
+      {/* Planning (PREP-4, P1); a link from the old Prep page that named a
+          session or a sheet's tool goes to that sheet. */}
+      <Route
+        path="/campaigns/:id/planning"
+        element={
+          <LegacyPlanning>
+            <Planning />
+          </LegacyPlanning>
+        }
+      />
+      <Route path="/campaigns/:id/planning/history" element={<PlanningHistory />} />
+      {/* "Prep the next session": its sheet, or "No session to prep". */}
+      <Route path="/campaigns/:id/prep" element={<NextSheet />} />
       <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
       <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
       {/* Every member reads it; the GM's and the owner's controls are inline
           on the rows they affect (CAMP-8, #656). */}
       <Route path="/campaigns/:id/members" element={<Members />} />
+      <Route path="/campaigns/:id/safety" element={<TableRules />} />
       <Route path="/campaigns/:id/settings" element={<CampaignSettings />} />
       <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
       <Route path="/campaigns/:id/settings/invites" element={<CampaignSettingsInvites />} />
@@ -357,6 +392,14 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle mode="edit" />} />
       <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />
       <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticle />} />
+      {/* An article's Talk tab (WIKI-4, T8(a)), beside its edit and draft. */}
+      <Route path="/campaigns/:id/wiki/:entryId/talk" element={<ArticleTalk />} />
+      {/* Discussions (CAMP-19, CAMP-20, lane 7): the board, starting a
+          thread, and a thread. `new` is a static segment, so it outranks a
+          thread's id. */}
+      <Route path="/campaigns/:id/discussions" element={<DiscussionsBoard />} />
+      <Route path="/campaigns/:id/discussions/new" element={<NewThread />} />
+      <Route path="/campaigns/:id/discussions/:threadId" element={<DiscussionThread />} />
       <Route path="/admin" element={<Admin />} />
     </Route>
 

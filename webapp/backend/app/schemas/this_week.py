@@ -115,15 +115,21 @@ class ThisWeekAtRisk(BaseModel):
 class ThisWeekPrep(BaseModel):
     """What is on the prep sheet for this session, for the GM's "Continue".
 
-    Three counts of things that exist today: the GM's beat notes, the Workbench
-    results kept against the session, and the cards on its shelf. The drawn
-    sub-line also counts "beats", which is a prep-sheet concept lane 5 has yet
-    to build — it is not invented here.
+    The GM's beat notes, the Workbench results kept against the session, and
+    the cards on its shelf; and, since the prep sheet (lane 6), the drawn
+    sub-line's own words, counted as Planning's Sessions ahead counts them
+    (``planning_service.sheet_stats``): ``beats`` (the non-blank lines of the
+    beat notes), whether ``plan_drafted``, and whether the sheet has been
+    saved yet (``has_sheet``: "Continue" rather than "Start its sheet"). The
+    sheet lives at the session's own address, so it needs no id of its own.
     """
 
     has_beat_notes: bool = False
     generation_results: int = 0
     shelf_cards: int = 0
+    beats: int = 0
+    plan_drafted: bool = False
+    has_sheet: bool = False
 
 
 class ThisWeekGm(BaseModel):

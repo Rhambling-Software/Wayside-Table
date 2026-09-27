@@ -58,6 +58,11 @@ _KIND_ORDER = {
     "rsvp": 2,
     "approve_transcript": 3,
     "wiki_suggestions": 4,
+    # Lane 7 (IS-152): a question put to you, then the GM's discussion queue.
+    "question_for_you": 5,
+    "question_for_party": 6,
+    "rumours_to_decide": 7,
+    "questions_waiting": 8,
 }
 
 
@@ -218,6 +223,13 @@ async def get_attention_items(
                 timezone=_tz(row.campaign_id),
             )
         )
+
+    # ── Discussions: questions for you, rumours and questions waiting ─────────
+    # (IS-152, lane 7). Their own module, because who is inside a thread's
+    # audience is the audience service's to say.
+    from app.services import discussion_telling
+
+    items.extend(await discussion_telling.needs_you(db, user_id, memberships))
 
     if not gm_ids:
         return sorted(items, key=_sort_key)

@@ -36,12 +36,13 @@
  *   whoever runs the table, and the pronouns follow whichever noun is on the
  *   line.
  *
- * Four things on the drawing are not built, each because nothing behind it
+ * The Table rules & safety card and its "Flag a concern" (IS-205) arrived
+ * with lane 7 (#733): a player's, since a flag goes *to* the GMs.
+ *
+ * Three things on the drawing are not built, each because nothing behind it
  * exists and D36 says a target is drawn only when it can work:
  *
  * - **"Nudge on Discord"** — there is no nudge endpoint.
- * - **The Table rules & safety card and its "Flag a concern"** — there is no
- *   safety registry at all; D2 is drawn and unbuilt on both sides.
  * - **"four at the table"** on the live header — who is present belongs to
  *   Table mode (lane 5), and no endpoint here can answer it.
  * - **The "Prep this session" card** — what it holds is the GM's own line
@@ -68,6 +69,8 @@ import {
   useAsync,
 } from "../ui/index.js";
 import AreYouIn from "../components/session/AreYouIn.jsx";
+import { SafetyAside } from "./safety/SafetyAside.jsx";
+import { gmNamesOf } from "./safety/words.js";
 import PreviouslyOn from "../components/session/PreviouslyOn.jsx";
 import { CalendarPanel } from "../components/session/calendar.jsx";
 import { nameOf, tallyOf } from "../components/session/roster.js";
@@ -176,7 +179,7 @@ function Hero({ session, timezone, isGm, live, routed }) {
  * prep sheet is part-written — are the `gm` block, which is absent for
  * everybody else rather than empty.
  */
-function StillNeeded({ campaignId, session, roster, gm, routed }) {
+function StillNeeded({ session, roster, gm, routed }) {
   const undecided = roster.filter((r) => r.status == null || r.status === "maybe");
   const rows = [];
 
@@ -221,7 +224,7 @@ function StillNeeded({ campaignId, session, roster, gm, routed }) {
         .join(" · ") || "The sheet is empty",
       cta: {
         label: started ? "Continue" : "Start",
-        href: `/campaigns/${campaignId}/planning?tool=session_prep&session=${session.id}`,
+        href: `/sessions/${session.id}/prep`,
       },
     });
   }
@@ -855,7 +858,6 @@ export default function ThisWeek() {
           {!live && (
             <SectionBoundary name="Still needed">
               <StillNeeded
-                campaignId={id}
                 session={session}
                 roster={roster}
                 gm={gm}
@@ -885,6 +887,11 @@ export default function ThisWeek() {
               <LastTime last={data.last_time} label="Last time" routed={routed} />
             </SectionBoundary>
           )}
+
+          {/* IS-205 (lane 7): a flag from here is about no session (T2(a)).
+              Not the GM's: the flag goes to the GMs, and on their own screens
+              a GM is the one it reaches, not the one sending it (T4(a)). */}
+          {!isGm && <SafetyAside campaignId={id} gmNames={gmNamesOf(roster)} />}
 
           {about}
         </aside>

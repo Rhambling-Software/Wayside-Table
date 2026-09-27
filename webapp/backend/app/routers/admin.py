@@ -283,6 +283,12 @@ class ProviderQueueRow(BaseModel):
     in_use: int
     waiting: int
     estimated_wait_seconds: int
+    # Instance health, ADMIN-14 (§3.2). Null until a lease against this
+    # endpoint has been released at least once.
+    last_finished_at: datetime | None
+    # Server-computed so the 40-minute threshold lives in one place rather
+    # than being restated on every client that draws this table.
+    verdict: str  # "free" | "busy" | "stuck"
 
 
 @router.get("/admin/ai/queue", response_model=list[ProviderQueueRow])
@@ -489,6 +495,146 @@ async def set_retention_policy(
     return payload
 
 
+class RetentionCapPreviewItem(BaseModel):
+    campaign_id: uuid.UUID
+    name: str
+    owner_name: str | None
+    owner_last_seen_at: datetime | None
+    audio_sessions: int
+    transcript_sessions: int
+
+
+@router.get(
+    "/admin/settings/retention/preview",
+    response_model=list[RetentionCapPreviewItem],
+)
+async def preview_retention_cap(
+    max_audio_mode: str | None = Query(default=None),
+    max_audio_days: int | None = Query(default=None, ge=1),
+    max_transcript_mode: str | None = Query(default=None),
+    max_transcript_months: int | None = Query(default=None, ge=1),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[RetentionCapPreviewItem]:
+    """Which campaigns a proposed instance cap would cut, before it is saved
+    (IS-311's confirm, §3.2).
+
+    Each of the four query parameters follows ``RetentionPolicyRequest``'s own
+    rule for its cap fields: omitted keeps whatever is currently the cap for
+    that one field, so a caller only has to name what it is actually
+    proposing to change.
+
+    Every campaign's own override is clamped twice — against today's stored
+    cap and against the *proposed* one — with
+    ``settings_service.effective_retention_from``, the same clamp the sweep
+    itself uses. The two results are each run through
+    ``retention.select_retention_catch`` (the sweep's own selection), and the
+    two selections are diffed: a campaign is only listed when the proposed
+    cap catches a session that today's does not. An override already at or
+    inside both cap sets is not the confirm's business, and neither is a
+    campaign the sweep would not touch either way.
+
+    A campaign in the trash is skipped, the same as the sweep skips it —
+    nothing may touch its audio while it can still be restored whole (#405).
+    """
+    from dataclasses import replace
+
+    from app import retention
+    from app.services.settings_service import (
+        effective_retention_from,
+        get_retention_defaults,
+    )
+
+    current_defaults = await get_retention_defaults(db)
+    proposed_defaults = replace(
+        current_defaults,
+        max_audio_mode=(
+            max_audio_mode
+            if max_audio_mode is not None
+            else current_defaults.max_audio_mode
+        ),
+        max_audio_days=(
+            max_audio_days
+            if max_audio_days is not None
+            else current_defaults.max_audio_days
+        ),
+        max_transcript_mode=(
+            max_transcript_mode
+            if max_transcript_mode is not None
+            else current_defaults.max_transcript_mode
+        ),
+        max_transcript_months=(
+            max_transcript_months
+            if max_transcript_months is not None
+            else current_defaults.max_transcript_months
+        ),
+    )
+
+    campaigns = (
+        (await db.execute(select(Campaign).where(Campaign.deleted_at.is_(None))))
+        .scalars()
+        .all()
+    )
+
+    now = retention.retention_now()
+    items: list[RetentionCapPreviewItem] = []
+    for campaign in campaigns:
+        today_policy = effective_retention_from(
+            current_defaults,
+            campaign.audio_retention_mode,
+            campaign.audio_retention_days,
+            campaign.transcript_retention_mode,
+            campaign.transcript_retention_months,
+        )
+        proposed_policy = effective_retention_from(
+            proposed_defaults,
+            campaign.audio_retention_mode,
+            campaign.audio_retention_days,
+            campaign.transcript_retention_mode,
+            campaign.transcript_retention_months,
+        )
+        if proposed_policy == today_policy:
+            # The proposed cap changes nothing for this campaign's own
+            # resolved policy, so it cannot catch anything new either.
+            continue
+
+        async def _today(_campaign_id, policy=today_policy):
+            return policy
+
+        async def _proposed(_campaign_id, policy=proposed_policy):
+            return policy
+
+        today_catch = await retention.select_retention_catch(
+            db, now=now, policy_for=_today, campaign_id=campaign.id
+        )
+        proposed_catch = await retention.select_retention_catch(
+            db, now=now, policy_for=_proposed, campaign_id=campaign.id
+        )
+        today_audio_ids = {s.id for s in today_catch.audio}
+        today_transcript_ids = {s.id for s in today_catch.transcripts}
+        new_audio = sum(1 for s in proposed_catch.audio if s.id not in today_audio_ids)
+        new_transcripts = sum(
+            1 for s in proposed_catch.transcripts if s.id not in today_transcript_ids
+        )
+        if not new_audio and not new_transcripts:
+            continue
+
+        owner = await db.get(User, campaign.owner_id)
+        items.append(
+            RetentionCapPreviewItem(
+                campaign_id=campaign.id,
+                name=campaign.name,
+                owner_name=owner.effective_display_name if owner else None,
+                owner_last_seen_at=owner.last_login_at if owner else None,
+                audio_sessions=new_audio,
+                transcript_sessions=new_transcripts,
+            )
+        )
+
+    items.sort(key=lambda i: i.name)
+    return items
+
+
 # ── Database backup ────────────────────────────────────────────────────────────
 
 
@@ -500,6 +646,11 @@ class BackupConfigRequest(BaseModel):
     # behaviour rather than silently clearing a configured remote.
     remote: str | None = None
     include_audio: bool | None = None
+    # Additive (#795, IS-396, A6): an older client that omits this keeps
+    # whatever is stored — defaulting to on (see
+    # settings_service.get_backup_config) rather than silently turning off a
+    # snapshot of a campaign's uploaded images.
+    include_media: bool | None = None
 
 
 class BackupLogItem(BaseModel):
@@ -517,6 +668,10 @@ class BackupLogItem(BaseModel):
     # for a run with no audio archive, and for a row from before this column
     # existed — its path is only derived on demand, by verify.
     audio_archive_path: str | None = None
+    # Where the uploaded-media snapshot is, if this run made one (#795,
+    # IS-396). None for a run with no media archive, and for a row from
+    # before this column existed.
+    media_archive_path: str | None = None
     error_message: str | None
 
     model_config = {"from_attributes": True}
@@ -551,6 +706,7 @@ async def get_backup_config_endpoint(
         "remote": redacted_remote,
         "credentials_set": bool(config.remote) and redacted_remote != config.remote,
         "include_audio": config.include_audio,
+        "include_media": config.include_media,
         # So the UI can say "configured but this image can't do it" rather than
         # letting the operator find out from a failed backup (#414).
         "rclone_available": rclone_available(),
@@ -604,6 +760,9 @@ async def set_backup_config_endpoint(
     include_audio = (
         existing.include_audio if data.include_audio is None else data.include_audio
     )
+    include_media = (
+        existing.include_media if data.include_media is None else data.include_media
+    )
 
     retention_count = max(1, data.retention_count)
     await set_setting(
@@ -615,6 +774,7 @@ async def set_backup_config_endpoint(
             "retention_count": retention_count,
             "remote": remote,
             "include_audio": include_audio,
+            "include_media": include_media,
         },
     )
     # Never the remote's value, redacted or not (#795) — only whether it
@@ -637,6 +797,7 @@ async def set_backup_config_endpoint(
             "remote_changed": remote != existing.remote,
             "remote_cleared": bool(existing.remote) and not remote,
             "include_audio": include_audio,
+            "include_media": include_media,
         },
     )
     await db.commit()
@@ -652,6 +813,7 @@ async def set_backup_config_endpoint(
         "remote": redact_remote(remote),
         "credentials_set": bool(remote) and redact_remote(remote) != remote,
         "include_audio": include_audio,
+        "include_media": include_media,
     }
 
 
@@ -732,36 +894,47 @@ class BackupVerifyResponse(BaseModel):
     audio_archive_size_bytes: int | None = None
     audio_archive_files: int | None = None
     audio_archive_detail: str | None = None
+    # The uploaded-media snapshot beside the dump, read back the same way
+    # (#795, IS-396, A6). All None when the row never had one — the common
+    # case for a row from before `include_media` existed, or when a run's
+    # `include_media` was off — never an error on its own account.
+    media_archive_path: str | None = None
+    media_archive_size_bytes: int | None = None
+    media_archive_files: int | None = None
+    media_archive_detail: str | None = None
 
 
 _PG_RESTORE_TIMEOUT_SECONDS = 30
 
 
-def _read_back_audio_archive(
-    row,
+def _read_back_side_archive(
+    *,
+    recorded: str | None,
+    destination: str | None,
+    derive,
+    label: str,
 ) -> tuple[str | None, int | None, int | None, str | None]:
-    """Best-effort read-back of the audio snapshot beside *row*'s dump (#795).
+    """Best-effort read-back of a snapshot beside a backup's dump (#795).
 
-    Silent (all ``None``) when there is nothing to find — most rows, since
-    `include_audio` defaults to off (#414) and never made one. Reported in
-    the returned detail only once a candidate file is actually found and
-    cannot be opened, or the row itself recorded a path that is now missing —
-    both real gaps, distinct from "this backup never made one".
+    Shared by the audio and media archives, which are read back identically
+    apart from *label* (in the one detail sentence this ever writes) and
+    *derive* — audio's older rows can have their name rebuilt from the
+    dump's, via ``derive_audio_archive_path``; media has no naming scheme
+    predating its own column, so it passes ``None`` and never derives one.
 
-    A row from before ``audio_archive_path`` existed has its name derived
-    from the dump's (``derive_audio_archive_path``); a dump not on that
-    naming scheme, or a run with no archive at all, resolves to nothing and
-    is reported as such only when the row explicitly recorded a path.
+    Silent (all ``None``) when there is nothing to find — the common case,
+    since both `include_audio` and this row's `include_media` at the time it
+    ran may have been off, or off by default (#414). Reported in the
+    returned detail only once a candidate file is actually found and cannot
+    be opened, or the row itself recorded a path that is now missing — both
+    real gaps, distinct from "this backup never made one".
     """
     import tarfile
     from pathlib import Path
 
-    from app.services.backup_offsite_service import derive_audio_archive_path
-
-    recorded = row.audio_archive_path
     candidate_str = recorded
-    if candidate_str is None and row.destination:
-        derived_path = derive_audio_archive_path(Path(row.destination))
+    if candidate_str is None and destination and derive is not None:
+        derived_path = derive(Path(destination))
         candidate_str = str(derived_path) if derived_path else None
 
     if not candidate_str:
@@ -779,7 +952,7 @@ def _read_back_audio_archive(
                 None,
                 None,
                 None,
-                "The recorded audio archive was not found — it may have "
+                f"The recorded {label} archive was not found — it may have "
                 "been pruned, moved, or deleted.",
             )
         return None, None, None, None
@@ -793,10 +966,29 @@ def _read_back_audio_archive(
             None,
             size_bytes,
             None,
-            "The audio archive could not be read as a tar file.",
+            f"The {label} archive could not be read as a tar file.",
         )
 
     return str(candidate), size_bytes, files, None
+
+
+def _side_archive_fields(
+    audio: tuple[str | None, int | None, int | None, str | None],
+    media: tuple[str | None, int | None, int | None, str | None],
+) -> dict:
+    """The eight ``*_archive_*`` fields every ``BackupVerifyResponse`` carries."""
+    audio_path, audio_size, audio_files, audio_detail = audio
+    media_path, media_size, media_files, media_detail = media
+    return {
+        "audio_archive_path": audio_path,
+        "audio_archive_size_bytes": audio_size,
+        "audio_archive_files": audio_files,
+        "audio_archive_detail": audio_detail,
+        "media_archive_path": media_path,
+        "media_archive_size_bytes": media_size,
+        "media_archive_files": media_files,
+        "media_archive_detail": media_detail,
+    }
 
 
 def _pg_restore_unavailable_response(
@@ -804,8 +996,8 @@ def _pg_restore_unavailable_response(
     size_bytes: int | None,
     taken_at: datetime | None,
     audio: tuple[str | None, int | None, int | None, str | None],
+    media: tuple[str | None, int | None, int | None, str | None],
 ) -> BackupVerifyResponse:
-    audio_path, audio_size, audio_files, audio_detail = audio
     return BackupVerifyResponse(
         verified=False,
         path=None,
@@ -816,10 +1008,7 @@ def _pg_restore_unavailable_response(
             "pg_restore is not installed in this image, so the archive's "
             "contents could not be checked."
         ),
-        audio_archive_path=audio_path,
-        audio_archive_size_bytes=audio_size,
-        audio_archive_files=audio_files,
-        audio_archive_detail=audio_detail,
+        **_side_archive_fields(audio, media),
     )
 
 
@@ -878,7 +1067,22 @@ async def verify_backup(
     taken_at = row.completed_at or row.started_at
     # Independent of whether the dump itself can still be read below — a row
     # can have a fine dump and a missing archive, or vice versa (#795).
-    audio = _read_back_audio_archive(row)
+    from app.services.backup_offsite_service import derive_audio_archive_path
+
+    audio = _read_back_side_archive(
+        recorded=row.audio_archive_path,
+        destination=row.destination,
+        derive=derive_audio_archive_path,
+        label="audio",
+    )
+    media = _read_back_side_archive(
+        recorded=row.media_archive_path,
+        destination=row.destination,
+        # No naming scheme predates this column (unlike audio) — nothing to
+        # derive for an older row.
+        derive=None,
+        label="media",
+    )
 
     # `BackupLog.destination` is the dump's local path, whether or not it was
     # also shipped off-host — the remote has its own column (#753). A row from
@@ -909,7 +1113,6 @@ async def verify_backup(
             )
         if row.remote_destination:
             detail += " Its off-host copy was not checked."
-        audio_path, audio_size, audio_files, audio_detail = audio
         return BackupVerifyResponse(
             verified=False,
             path=None,
@@ -917,17 +1120,14 @@ async def verify_backup(
             entries=None,
             taken_at=taken_at,
             detail=detail,
-            audio_archive_path=audio_path,
-            audio_archive_size_bytes=audio_size,
-            audio_archive_files=audio_files,
-            audio_archive_detail=audio_detail,
+            **_side_archive_fields(audio, media),
         )
 
     size_bytes = archive_path.stat().st_size
 
     if shutil.which("pg_restore") is None:
         return _pg_restore_unavailable_response(
-            size_bytes=size_bytes, taken_at=taken_at, audio=audio
+            size_bytes=size_bytes, taken_at=taken_at, audio=audio, media=media
         )
 
     try:
@@ -937,7 +1137,6 @@ async def verify_backup(
             timeout=_PG_RESTORE_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
-        audio_path, audio_size, audio_files, audio_detail = audio
         return BackupVerifyResponse(
             verified=False,
             path=None,
@@ -945,14 +1144,11 @@ async def verify_backup(
             entries=None,
             taken_at=taken_at,
             detail="Reading the archive timed out.",
-            audio_archive_path=audio_path,
-            audio_archive_size_bytes=audio_size,
-            audio_archive_files=audio_files,
-            audio_archive_detail=audio_detail,
+            **_side_archive_fields(audio, media),
         )
     except OSError:
         return _pg_restore_unavailable_response(
-            size_bytes=size_bytes, taken_at=taken_at, audio=audio
+            size_bytes=size_bytes, taken_at=taken_at, audio=audio, media=media
         )
 
     if result.returncode != 0:
@@ -968,7 +1164,6 @@ async def verify_backup(
             detail = "The backup archive could not be opened."
         else:
             detail = "The backup archive could not be read by pg_restore."
-        audio_path, audio_size, audio_files, audio_detail = audio
         return BackupVerifyResponse(
             verified=False,
             path=None,
@@ -976,10 +1171,7 @@ async def verify_backup(
             entries=None,
             taken_at=taken_at,
             detail=detail,
-            audio_archive_path=audio_path,
-            audio_archive_size_bytes=audio_size,
-            audio_archive_files=audio_files,
-            audio_archive_detail=audio_detail,
+            **_side_archive_fields(audio, media),
         )
 
     entries = sum(
@@ -998,7 +1190,6 @@ async def verify_backup(
     )
     await db.commit()
 
-    audio_path, audio_size, audio_files, audio_detail = audio
     return BackupVerifyResponse(
         verified=True,
         path=str(archive_path),
@@ -1006,10 +1197,7 @@ async def verify_backup(
         entries=entries,
         taken_at=taken_at,
         detail=None,
-        audio_archive_path=audio_path,
-        audio_archive_size_bytes=audio_size,
-        audio_archive_files=audio_files,
-        audio_archive_detail=audio_detail,
+        **_side_archive_fields(audio, media),
     )
 
 
@@ -1593,6 +1781,99 @@ async def reassign_campaign_owner(
     await db.commit()
     return AdminOwnerResponse(
         campaign_id=campaign.id, owner_id=body.user_id, previous_owner_id=previous
+    )
+
+
+# ── Plans & entitlements (A7, D144, IS-398) ─────────────────────────────────────
+
+
+class PlanPricingRequest(BaseModel):
+    slot_price_monthly: float
+    credit_block_price: float
+    credit_block_size: int
+    credits_per_hour: int
+
+
+class PlanPricingResponse(BaseModel):
+    slot_price_monthly: float
+    credit_block_price: float
+    credit_block_size: int
+    credits_per_hour: int
+
+
+@router.get("/admin/settings/plan-pricing", response_model=PlanPricingResponse)
+async def get_plan_pricing_endpoint(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PlanPricingResponse:
+    """Read the hosted plan's current prices, defaults included (A7, D144).
+
+    Admin-only and answered on every instance, hosted or not — unlike the
+    PUT, a self-hosted operator reading this back is not asking to price
+    anything, and refusing the read would only make the PUT's own ``501``
+    harder to test for. `/api/me/plan` is the user-scoped one; this is the
+    operator's own form.
+    """
+    from app.services.settings_service import get_plan_pricing
+
+    pricing = await get_plan_pricing(db)
+    return PlanPricingResponse(
+        slot_price_monthly=pricing.slot_price_monthly,
+        credit_block_price=pricing.credit_block_price,
+        credit_block_size=pricing.credit_block_size,
+        credits_per_hour=pricing.credits_per_hour,
+    )
+
+
+@router.put("/admin/settings/plan-pricing", response_model=PlanPricingResponse)
+async def set_plan_pricing_endpoint(
+    data: PlanPricingRequest,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PlanPricingResponse:
+    """Set every price the plan page shows (A7, D144, IS-398).
+
+    Hosted only: on a self-hosted instance there is nothing to price, so this
+    answers ``501`` with the same ``NotHostedError`` convention
+    ``/api/me/plan``'s actions use, rather than silently accepting numbers
+    nobody will ever read (D49).
+    """
+    from app.services import audit_service, entitlement_service
+    from app.services.settings_service import PlanPricing, set_plan_pricing
+
+    if not entitlement_service.hosted():
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=entitlement_service.NotHostedError.detail,
+        )
+
+    pricing = await set_plan_pricing(
+        db,
+        PlanPricing(
+            slot_price_monthly=data.slot_price_monthly,
+            credit_block_price=data.credit_block_price,
+            credit_block_size=data.credit_block_size,
+            credits_per_hour=data.credits_per_hour,
+        ),
+    )
+    await audit_service.log_event(
+        db,
+        event="admin.settings.plan_pricing.updated",
+        description="Hosted plan pricing updated",
+        actor_id=current_user.id,
+        context={
+            "slot_price_monthly": pricing.slot_price_monthly,
+            "credit_block_price": pricing.credit_block_price,
+            "credit_block_size": pricing.credit_block_size,
+            "credits_per_hour": pricing.credits_per_hour,
+        },
+    )
+    await db.commit()
+    return PlanPricingResponse(
+        slot_price_monthly=pricing.slot_price_monthly,
+        credit_block_price=pricing.credit_block_price,
+        credit_block_size=pricing.credit_block_size,
+        credits_per_hour=pricing.credits_per_hour,
     )
 
 

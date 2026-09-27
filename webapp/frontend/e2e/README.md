@@ -307,6 +307,11 @@ are recognised by how their prompts open, and propose `recording.wiki_suggestion
 from the chunk that mentions it. Unscripted, they got prose, and the run retried
 for minutes before failing.
 
+J3's three (lane 6, #732) are scripted from the `prep` block and recognised by the
+output schema their tool sends: **the plan** (a minimal instance is one scene, one
+secret and one NPC, all the same sentence), **a read-aloud**, and **names**, which
+refuses fewer than two options where a minimal instance has one.
+
 `GET /__e2e/requests` records what it was asked, including which field the
 campaign's vocabulary arrived in (#577) and which scripted answer it gave.
 
@@ -354,10 +359,19 @@ What it makes:
 - **The Amberwake Council**, a week ahead, confirmed. The three are made in that
   order into a fresh campaign, so the product numbers them Session 1, 2 and 3
   (#760, D86); `identities.json` carries those numbers and the seed checks the
-  server agrees;
+  server agrees. Session 3 is pencilled in when it is made and **confirmed as the
+  seed's last act**, so "Session 3 is on" is the newest row the seed puts in
+  Priya's bell: J2 reads it among her twenty latest in the third project too, after
+  the first two have told her of a dozen more things;
 - and what the campaign has *kept* — the `canon` block in `identities.json`,
   which J6 reads: the two recaps, four approved highlights over the two played
   sessions, a milestone, and one wiki entry carrying four timeline events;
+- and what the table said about Session 2 afterwards, `canon.talk` (lane 7,
+  #733): Priya's question to the table, answered by Dana and marked by Priya;
+  Dana's note for GMs only inside it, and a GMs-only thread about the same
+  session — both there to be *absent* for Priya in J6 — and one line and one
+  veil in Table rules & safety. Made as the people themselves, through the
+  discussions and safety APIs;
 - **Sessions 4, 5 and 6** — "The Customs House at Low Tide", "The Ledger Room
   at Low Tide" and "The Water Gate at Low Tide" — played ten to twelve days ago
   (between Sessions 1 and 2, so `Last time` and `Previously on` stay Session
@@ -373,6 +387,13 @@ What it makes:
   own import with the affirmation, and two scenes — one for the night's cards, one
   made in prep and empty. It ends by asking Find's own search for "curfew", and
   stops unless both the wiki and the rules answer. See "The table" below.
+- **The Saltglass Survey**, J3's campaign (the `prep` block): Dana's, with **no
+  players and no Discord**, because prepping makes sessions and every session made
+  tells its players — J2 reads Priya's bell and J4 Joaquín's. Pathfinder 2e from the
+  registry, one session played a fortnight ago and recapped (the sheet's "Where we
+  left it"), two open quests, one of them the players', and a rules pack with a
+  creature and a rule imported through the GM's own import. It ends by asking the
+  rules search for the creature. See "The prep" below.
 
 Two of those wiki events are `gm` and `player_private`, and they are seeded **so
 that they can be absent**: the server filters a timeline by its reader, and a
@@ -475,6 +496,26 @@ A project that fails half way leaves an evening unfinished, so J4 marks any J4 e
 still on the calendar, or still being played, as played — before it starts and after it
 ends — and resets the fake bot both times.
 
+### The prep (J3's campaign)
+
+J3 is "a GM preps: notes, the prep sheet, cards on the shelf, open quests" (#732, lane
+6). **Each project makes the two sessions it preps**, three and four weeks out, under
+names unique to the run, and finds them by their numbers: Planning's Sessions ahead,
+the Contents' "Prep · Session n" and the scene list all show the other projects' too,
+because the three share the campaign. Nothing else J3 makes is anybody else's: its
+scenes, quests and runs carry the run's stamp.
+
+Its one piece of shared state is a **pin**. A pin rides every later sheet, and the
+next project's sessions are later sheets, so J3 ends every open pin in the campaign
+where it started — before it begins (a project that failed half way) and after it
+ends — through Planning's own Unpin.
+
+The fake AI answers **the plan, the read-aloud and names** from the `prep` block,
+recognised by the output schema each tool sends (every tool has sent one since lane 6's
+PR 2). The rest of the tools get a minimal instance of their schema, as before. J3 also
+asserts the invisible half of a refused Read-aloud — nothing reached the model — with
+`aiRequests()`.
+
 It is deliberately not a reconciler: run against a stack whose volumes survived,
 it finds what exists and leaves it alone, but it will not repair a half-seeded
 one. `make journeys` starts from `down -v` every time, so that is the only case
@@ -487,7 +528,11 @@ unapproved, breaks every other spec — in an order-dependent way, because the
 three projects share one database and run one after another. J0 and J6 are
 deliberately read-only for that reason, and so is J2's first test; J2's lane 4
 half creates the sessions it votes on, and the campaign without Discord it
-schedules by email, under names unique to the run. J5 cannot create what it
+schedules by email, under names unique to the run. Its lane 7 half asks its
+question on the session it made, under a title unique to the run, and sends its
+anonymous suggestion into a campaign of its own: the GM's count of what waits is
+per campaign, and three projects sending into the seeded one would each count
+the others'. J5 cannot create what it
 reviews — a recording is the seed's to make — so the seed makes one per
 project, and J5 touches only its own.
 
@@ -549,6 +594,8 @@ Rules, all of which have a reason:
 | `openContents()` | open the Contents — rail or sheet — and return that `nav` |
 | `goVia(name, url)` | follow a Contents entry by name, and wait for the address |
 | `botRequests(path?, since?)` | what the backend asked the bot to do |
+| `aiRequests(kind?, since?)` | what the backend asked the fake AI (`"chat"` or `"transcribe"`), each with the `scripted` answer it got |
+| `aiNow()` | the fake AI's clock, for `since` — "nothing was sent after this" on one clock |
 | `mail()` | what Mailpit has caught |
 
 And one for a journey with two people in it: `openAs(browser, testInfo, who)`

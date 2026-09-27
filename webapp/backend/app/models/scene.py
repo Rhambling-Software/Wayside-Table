@@ -16,10 +16,12 @@ once, and deleted with an undo.
 * ``deleted_at`` is a soft delete (IS-318). A card filed in a deleted scene
   keeps pointing at it and reads as Unfiled, so the undo gives every card its
   filing back. A deleted scene doesn't hold its name: a new scene may take it.
+* ``session_id`` is the session the scene was made for, from that session's
+  prep sheet (lane 6, IS-349).
 
-A Foundry map pairing is deliberately **not** a column yet (D113): the pairing
-needs the v5.0.0 connection (#5, #6) to mean anything, and it adds one column
-when it does.
+A Foundry map pairing is deliberately **not** a column yet (D113, and lane 6's
+P2 for Prep and Planning): the pairing needs the v5.0.0 connection (#5, #6) to
+mean anything, and it adds one column when it does.
 """
 
 import uuid
@@ -57,6 +59,15 @@ class Scene(Base):
     )
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # The session it was made for, from a prep sheet's Shelf section (lane 6,
+    # IS-349: "Made for Session 14 · empty"). Null for a scene made anywhere
+    # else. It says where the scene began, not where its cards are.
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

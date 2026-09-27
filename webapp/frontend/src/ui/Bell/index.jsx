@@ -71,6 +71,11 @@ export const NOTE_ICON = {
   // nothing needs you" and is how the journeys found it.
   members: "members",
   owner: "owner",
+  // Lane 7 (#733): a rumour confirmed or denied is news about the story, not
+  // a reply; and "something is waiting in Table rules & safety" is the GM's,
+  // and wears the safety icon the Contents entry wears.
+  rumour: "lore",
+  safety: "safety",
 };
 
 function Row({ item, onRead }) {

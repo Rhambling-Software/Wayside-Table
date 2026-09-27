@@ -468,6 +468,33 @@ export const test = base.extend({
     });
   },
 
+  /**
+   * What the backend has asked the fake AI, newest last: `kind` is `"chat"`
+   * (the LLM) or `"transcribe"` (Whisper). `since` is on the fake's own clock
+   * — `aiNow()` reads it — so "nothing was sent" is a comparison on one clock
+   * however the containers drift.
+   */
+  aiRequests: async ({ request }, use) => {
+    await use(async (kind = "", since = 0) => {
+      const response = await request.get(`${FAKE_AI_ORIGIN}/__e2e/requests`, {
+        params: { kind, since },
+      });
+      expect(response.ok(), "the fake AI's request log should be readable").toBe(true);
+      return (await response.json()).requests;
+    });
+  },
+
+  /** The fake AI's clock, for `aiRequests(kind, since)`. */
+  aiNow: async ({ request }, use) => {
+    await use(async () => {
+      const response = await request.get(`${FAKE_AI_ORIGIN}/__e2e/requests`, {
+        params: { kind: "none" },
+      });
+      expect(response.ok(), "the fake AI's request log should be readable").toBe(true);
+      return (await response.json()).now;
+    });
+  },
+
   /** Everything Mailpit has caught, newest first (its own ordering). */
   mail: async ({ request }, use) => {
     await use(async () => {

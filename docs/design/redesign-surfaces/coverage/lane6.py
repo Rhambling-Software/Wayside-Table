@@ -36,7 +36,7 @@ A = {
     'IS-137': (D, 'Discussion on the board; the form, A discussion'),
     'IS-139': (D, 'the split-key question, about nothing in particular'),
     'IS-140': (D, 'The GM, asking two players; the question Dana asked Tomás and Ines'),
-    'IS-141': (D, 'the form: a player starts at Just you and Dana; the picker (#593)'),
+    'IS-141': (D, 'the form: a player starts at Just you and the GM (D174); the picker (#593)'),
     'IS-106': rumour,
     'IS-136': (D, 'A rumour: the form, tied to a quest, and its row on the board'),
     'IS-157': (D, 'Discussions on the Contents, with its count'),

@@ -7,3 +7,129 @@
   gap: var(--sp-2);
   align-items: center;
 }
+
+/* ── The pill (shell.css "Lane 6: threads and the audience picker") ───────
+   Narrower than the table reads in the GM tint, so a private thread or note
+   is never mistaken for a public one at a glance. */
+.audpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.12rem 0.55rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  font: 500 var(--step--1) / 1.4 var(--sans);
+  color: var(--ink-soft);
+  background: var(--paper-raised);
+  white-space: nowrap;
+}
+button.audpill {
+  cursor: pointer;
+}
+/* A button is a touch target, whatever it looks like; on a pointer it keeps
+   the pill's own size. */
+@media (pointer: coarse) {
+  button.audpill {
+    min-height: var(--touch);
+  }
+}
+.audpill--mine,
+.audpill--chosen,
+.audpill--gm {
+  color: var(--gm);
+  border-color: var(--gm);
+  background: var(--gm-soft);
+}
+.audpill__caret {
+  font-size: 0.7em;
+}
+
+/* ── The picker ───────────────────────────────────────────────────────── */
+.audmenu {
+  width: 23rem;
+  max-width: calc(100vw - 2rem);
+  /* Taller than a menu's 32rem: four or five choices with a sentence each,
+     then the people, is the whole of this panel's job. */
+  max-height: 44rem;
+}
+/* Drawn in place (a still on /design): the popover's box without its
+   position, as the prototype's `.panelbed .menu` does. */
+.audmenu--still {
+  position: static;
+  max-height: none;
+  box-shadow: none;
+}
+.audmenu__sub {
+  font-size: var(--step--1);
+}
+.audmenu__set {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.audmenu__list {
+  list-style: none;
+  margin: 0;
+  padding: var(--sp-2) 0;
+}
+.audmenu__opt {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: var(--sp-2);
+  align-items: start;
+  padding: var(--sp-2) var(--sp-4);
+  cursor: pointer;
+}
+.audmenu__opt input {
+  margin: 0.2rem 0 0;
+}
+.audmenu__opt .qi {
+  margin-top: 0.15rem;
+}
+.audmenu__opt.is-on {
+  background: var(--accent-soft);
+}
+.audmenu__opt > span {
+  display: grid;
+  gap: 0.1rem;
+}
+.audmenu__opt .faint {
+  font-size: var(--step--1);
+}
+.audmenu__pick {
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: var(--sp-2);
+}
+.audmenu__people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: var(--step--1);
+}
+.audmenu__people label {
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .audmenu__opt,
+  .audmenu__people label {
+    min-height: var(--touch);
+  }
+  .audmenu__people label {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+}
+.audmenu__none {
+  margin: 0;
+  font-size: var(--step--1);
+}
+.audmenu__foot {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

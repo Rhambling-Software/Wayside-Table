@@ -22,6 +22,8 @@ VERSIONS = BACKEND_ROOT / "alembic" / "versions"
 MIGRATION = VERSIONS / "f1a3c5e7b9d2_server_owner.py"
 BEFORE_KINDS = VERSIONS / "7e5afe7a1b2c_table_rules_and_safety.py"
 BEFORE_SUBJECT_TYPES = VERSIONS / "f5a6b7c8d9eb_notifications.py"
+#: Lane 7 PR 2, which widens both CHECKs again on top of this one.
+LATER = VERSIONS / "7f2d0c1a3b4e_discussion_notifications.py"
 
 
 def _load(path: Path, name: str):
@@ -39,17 +41,19 @@ def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
 
-def test_this_migration_is_the_one_head():
+def test_this_migration_is_still_in_the_chain():
     """The "one head" pin follows the newest migration (see test_notifications).
 
     It moved here from ``test_discord_webhook_fallback_removal_migration``
-    when this landed on top of ``c4e6a8b0d2f1`` (lane 9 B1, D67).
+    when this landed on top of ``c4e6a8b0d2f1`` (lane 9 B1, D67), and on to
+    ``test_media_archive_path_and_bot_token_removal_migration`` when
+    ``b3d5f7a9c1e4`` (lane 9 B2) was re-chained on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f1a3c5e7b9d2"]
+    assert scripts.get_revision("b3d5f7a9c1e4").down_revision == "f1a3c5e7b9d2"
     assert scripts.get_revision("f1a3c5e7b9d2").down_revision == "c4e6a8b0d2f1"
 
 
@@ -63,15 +67,22 @@ def test_the_migration_follows_the_house_style():
 def test_the_widened_kind_check_is_the_list_in_the_model():
     """The two new kinds exist in both the CHECK and the model, or in neither.
 
-    ``7e5afe7a1b2c``'s list was the one in force until this migration; the
-    model's current list is what this migration's CHECK must equal.
+    ``7e5afe7a1b2c``'s list was the one in force until this migration, and
+    this one's until lane 7 PR 2's ``7f2d0c1a3b4e`` widened it with the
+    discussion kinds (``test_discussion_notifications_migration`` holds that
+    union to the model). So this CHECK is the model's list less those, and the
+    next migration narrows back to exactly it.
     """
     from app.models.notification import NOTIFICATION_KINDS
 
     module = _module()
     before = _load(BEFORE_KINDS, "7e5afe7a1b2c")
+    later = _load(LATER, "7f2d0c1a3b4e")
 
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
+    assert _values(module.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k not in later.DISCUSSION_KINDS
+    )
+    assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS
     assert "campaign_handed_on" in NOTIFICATION_KINDS
     # And a downgrade narrows back to exactly what the migration before wrote.
@@ -83,8 +94,13 @@ def test_the_widened_subject_type_check_is_the_list_in_the_model():
 
     module = _module()
     before = _load(BEFORE_SUBJECT_TYPES, "f5a6b7c8d9eb")
+    later = _load(LATER, "7f2d0c1a3b4e")
 
-    assert _values(module.SUBJECT_TYPES_SQL) == SUBJECT_TYPES
+    # In force until lane 7 PR 2 added the discussion subjects on top.
+    assert _values(module.SUBJECT_TYPES_SQL) == tuple(
+        s for s in SUBJECT_TYPES if s not in later.DISCUSSION_SUBJECTS
+    )
+    assert _values(later.SUBJECT_TYPES_SQL_BEFORE) == _values(module.SUBJECT_TYPES_SQL)
     assert "server_ownership_offer" in SUBJECT_TYPES
     assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(before.SUBJECT_TYPES_SQL)
 

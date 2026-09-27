@@ -87,6 +87,8 @@ from app.models.safety import (
 from app.models.shelf_card import ShelfCard as ShelfCard  # noqa: F401
 from app.models.shelf_pin import ShelfPin as ShelfPin  # noqa: F401
 from app.models.shelf_reveal import ShelfReveal as ShelfReveal  # noqa: F401
+from app.models.prep_sheet import PrepSheet as PrepSheet  # noqa: F401
+from app.models.prep_item import PrepItem as PrepItem  # noqa: F401
 from app.models.transcript_segment import (
     TranscriptSegment as TranscriptSegment,
 )  # noqa: F401
@@ -127,6 +129,13 @@ from app.models.notification import (
     NotificationDelivery as NotificationDelivery,
     NotificationKind as NotificationKind,
     NotificationSetting as NotificationSetting,
+)  # noqa: F401
+from app.models.discussion import (
+    DiscussionAudiencePerson as DiscussionAudiencePerson,
+    DiscussionFollow as DiscussionFollow,
+    DiscussionPost as DiscussionPost,
+    DiscussionRead as DiscussionRead,
+    DiscussionThread as DiscussionThread,
 )  # noqa: F401
 
 # Last, once every model is mapped: registers the before-flush hook that gives

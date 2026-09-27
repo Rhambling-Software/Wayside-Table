@@ -38,7 +38,9 @@ def test_this_migration_is_still_in_the_chain():
 
     It moved here from ``test_scenes_migration`` when this landed on top of
     ``b2c4d6e8f0a1`` (#689), and on to ``test_started_at_quick_note_migration``
-    when ``d4e6f8a0b2c3`` (D116, #731) was re-chained on top of this.
+    when ``d4e6f8a0b2c3`` (D116, #731) was re-chained on top of this. (Lane 6's
+    ``b8c0d2e4f6a7`` was written on top of this too, and re-chained onto
+    ``e5f7a9b1c3d4``, and later onto ``c4e6a8b0d2f1``, at merges.)
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))

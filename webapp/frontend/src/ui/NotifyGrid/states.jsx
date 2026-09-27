@@ -19,7 +19,7 @@ const ROWS = [
   {
     id: "discussions",
     title: "Discussions",
-    sub: "replies to you, and questions for you",
+    sub: "new threads, replies to you, and questions for you",
     email: "off",
     dm: true,
   },
@@ -33,7 +33,7 @@ const ROWS = [
   {
     id: "gm_tasks",
     title: "GM tasks",
-    sub: "transcripts to review, joins to approve",
+    sub: "transcripts to review, joins to approve, and Table rules & safety",
     email: "each",
     dm: true,
   },

@@ -17,6 +17,10 @@ import { RouterProvider } from "react-router/dom";
 import { ThemeProvider } from "../hooks/useTheme.jsx";
 import { routes } from "../App.jsx";
 import { clearApiCache, request } from "../api/client.js";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { NOTE_KIND } from "./AppFrame.jsx";
+import { NOTE_ICON } from "../ui/index.js";
 
 const api = vi.hoisted(() => ({
   user: { value: null },
@@ -30,6 +34,7 @@ const api = vi.hoisted(() => ({
   markRead: vi.fn(),
   markAllRead: vi.fn(),
   fetchMyPlan: vi.fn(),
+  fetchTalkCounts: vi.fn(),
 }));
 
 vi.mock("../hooks/useAuth.jsx", () => ({
@@ -59,6 +64,11 @@ vi.mock("../api/notifications.js", () => ({
   markAllRead: api.markAllRead,
 }));
 vi.mock("../api/plan.js", () => ({ fetchMyPlan: api.fetchMyPlan }));
+// The real rules for which writes and reads move the Talk counts (lane 7).
+vi.mock("../api/discussions.js", async () => {
+  const real = await vi.importActual("../api/discussions.js");
+  return { changesTalk: real.changesTalk, onTalkRead: real.onTalkRead, fetchTalkCounts: api.fetchTalkCounts };
+});
 
 /* The pages are somebody else's lane; the frame only has to put them in the
    Book. Each one says its own name so a route test can see which landed. */
@@ -127,12 +137,45 @@ vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
 vi.mock("../pages/Members.jsx", () => page("Members page"));
+vi.mock("../pages/safety/TableRules.jsx", () => page("Table rules page"));
 vi.mock("../pages/CampaignSettings.jsx", () => page("Settings page"));
 vi.mock("../pages/CampaignSettingsInvites.jsx", () => page("Invites page"));
-vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
+vi.mock("../pages/prep/Planning.jsx", () => page("Planning page"));
+vi.mock("../pages/prep/History.jsx", () => page("History page"));
+vi.mock("../pages/prep/NextSheet.jsx", () => page("Next sheet page"));
+/* A session's prep sheet (lane 6) declares its place as the session page
+   does: the campaign, the session's number, and the sheet's headings. */
+vi.mock("../pages/prep/PrepSheet.jsx", async () => {
+  const { useDeclareCampaign } = await vi.importActual("../components/CampaignContext.jsx");
+  const { useParams } = await vi.importActual("react-router");
+  return {
+    default: function PrepSheetStub() {
+      const { id } = useParams();
+      useDeclareCampaign("c1", {
+        id,
+        number: id === "s-15" ? 15 : 14,
+        title: null,
+        sections: [
+          { id: "p-where", label: "Where we left it" },
+          { id: "p-plan", label: "The plan" },
+        ],
+      });
+      return (
+        <div>
+          Prep sheet page
+          <section id="p-where" />
+          <section id="p-plan" />
+        </div>
+      );
+    },
+  };
+});
 vi.mock("../pages/Profile.jsx", () => page("Profile page"));
 vi.mock("../pages/Notifications.jsx", () => page("Notifications page"));
 vi.mock("../pages/Plan.jsx", () => page("Plan page"));
+vi.mock("../pages/discussions/Board.jsx", () => page("Discussions page"));
+vi.mock("../pages/discussions/Thread.jsx", () => page("Thread page"));
+vi.mock("../pages/discussions/NewThread.jsx", () => page("New thread page"));
 
 /**
  * The breadcrumb, once its campaign link carries the campaign's name.
@@ -202,6 +245,7 @@ beforeEach(() => {
   api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
   // What every instance answers today (#642, D49).
   api.fetchMyPlan.mockResolvedValue({ hosted: false });
+  api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: null, safety_waiting: null });
 });
 
 afterEach(() => {
@@ -341,11 +385,64 @@ describe("inside a campaign", () => {
       "href",
       "/campaigns/c1/settings",
     );
-    // Drawn, but not built yet: a door that leads nowhere is worse than none.
-    expect(within(toc).queryByRole("link", { name: "Discussions" })).not.toBeInTheDocument();
-    expect(
-      within(toc).queryByRole("link", { name: "Table rules & safety" }),
-    ).not.toBeInTheDocument();
+    // The board (IS-157, lane 7), with no count while nothing is new.
+    expect(within(toc).getByRole("link", { name: "Discussions" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/discussions",
+    );
+    // CAMP-18, built (lane 7): every member has the door.
+    expect(within(toc).getByRole("link", { name: "Table rules & safety" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/safety",
+    );
+  });
+
+  it("counts the threads with something new beside Discussions (IS-157)", async () => {
+    api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 2, about: null, safety_waiting: 1 });
+    renderAt("/campaigns/c1/discussions/t1");
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText("The Amberwake Accord");
+      return nav;
+    });
+    const entry = await within(toc).findByRole("link", { name: /^Discussions\s*2$/ });
+    // A thread is inside the board, so the board is where you are.
+    expect(entry).toHaveAttribute("aria-current", "page");
+    expect(api.fetchTalkCounts).toHaveBeenCalledWith("c1", {}, expect.anything());
+  });
+
+  // IS-212: the GM's count is how many wait, and a player is never shown one —
+  // they see neither the queue nor its size (#121). One read for both counts:
+  // `…/talk-counts` carries it for a GM.
+  it("counts what waits in Table rules & safety for the GM, from the Talk counts", async () => {
+    api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: null, safety_waiting: 2 });
+    renderAt("/campaigns/c1/safety");
+
+    expect(await screen.findByText("Table rules page")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(rail()).getByRole("link", { name: /Table rules & safety/ })).toHaveTextContent(
+        "Table rules & safety2",
+      ),
+    );
+    expect(within(rail()).getByRole("link", { name: /Table rules & safety/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(api.fetchTalkCounts).toHaveBeenCalledWith("c1", {}, expect.anything());
+  });
+
+  it("draws no safety count for a player, even if a number came back", async () => {
+    // The server sends a player null; the Contents holds the line itself too.
+    api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: null, safety_waiting: 3 });
+    renderAt("/campaigns/c2/safety");
+
+    expect(await screen.findByText("Table rules page")).toBeInTheDocument();
+    const link = await waitFor(() => {
+      within(rail()).getByText("Hollow & Ash");
+      return within(rail()).getByRole("link", { name: /Table rules & safety/ });
+    });
+    await waitFor(() => expect(api.fetchTalkCounts).toHaveBeenCalledWith("c2", {}, expect.anything()));
+    expect(link).toHaveTextContent(/^Table rules & safety$/);
   });
 
   // The whole cupboard, not a greyed row: D45 moved what a member reads of a
@@ -419,7 +516,7 @@ describe("inside a campaign", () => {
     });
     expect(within(asGm).getByRole("link", { name: "Prep" })).toHaveAttribute(
       "href",
-      "/campaigns/c1/planning",
+      "/campaigns/c1/prep",
     );
     expect(within(asGm).getByRole("link", { name: "Suggested wiki updates" })).toBeInTheDocument();
   });
@@ -666,6 +763,77 @@ describe("the bell", () => {
       await within(panel).findByText("A recording could not be transcribed · The Amberwake Accord"),
     ).toBeInTheDocument();
     expect(within(panel).queryByText("Nothing needs you.")).not.toBeInTheDocument();
+  });
+
+  it("draws lane 7's kinds — discussions, and the GM's safety row", async () => {
+    // The same trap again: five kinds the server learned in lane 7, which the
+    // badge would have counted and the list dropped.
+    const user = userEvent.setup();
+    api.fetchUnreadCount.mockResolvedValue({ unread: 5 });
+    api.fetchNotifications.mockResolvedValue({
+      items: [
+        { id: "n1", kind: "thread_started", what: "Priya asked you something: Can I bring a guest?", meta: "just now", href: "/campaigns/c1/discussions/t1", unread: true },
+        { id: "n2", kind: "thread_reply", what: "Dana replied to Can I bring a guest?", meta: "just now", href: "/campaigns/c1/discussions/t1#post-p2", unread: true },
+        { id: "n3", kind: "rumour_decided", what: "Confirmed: Someone saw Quill at the assay office", meta: "1 hour ago", href: "/campaigns/c1/discussions/t2", unread: true },
+        { id: "n4", kind: "thread_widened", what: "More people can see Ossian’s debt now", meta: "2 hours ago", href: "/campaigns/c1/discussions/t3", unread: true },
+        { id: "n5", kind: "safety_waiting", what: "Something is waiting in Table rules & safety", meta: "today", href: "/campaigns/c1/safety", unread: true },
+      ],
+      unread: 5,
+    });
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Notifications, 5 unread" }));
+    const panel = await screen.findByRole("dialog", { name: "Notifications" });
+    for (const what of [
+      "Priya asked you something: Can I bring a guest?",
+      "Dana replied to Can I bring a guest?",
+      "Confirmed: Someone saw Quill at the assay office",
+      "More people can see Ossian’s debt now",
+      "Something is waiting in Table rules & safety",
+    ]) {
+      expect(await within(panel).findByText(what)).toBeInTheDocument();
+    }
+  });
+
+  it("has a bell entry for every kind the server sends", () => {
+    // The server's `NotificationKind` (webapp/backend/app/models/notification.py).
+    // A kind added there and not here is the J2 bug waiting to happen, so a
+    // new kind fails this test until it has an entry — and the file below is
+    // read too, where it is on disk (CI checks out the whole repository).
+    const SERVER_KINDS = [
+      "session_scheduled",
+      "session_confirmed",
+      "session_cancelled",
+      "vote_opened",
+      "rsvp_requested",
+      "transcript_ready",
+      "summary_ready",
+      "wiki_suggestions",
+      "member_joined",
+      "ownership_offer",
+      "ownership_answered",
+      "calendar_invite",
+      "transcript_failed",
+      "safety_waiting",
+      "thread_started",
+      "thread_reply",
+      "rumour_decided",
+      "thread_widened",
+    ];
+    for (const kind of SERVER_KINDS) {
+      expect(NOTE_KIND[kind], kind).toBeDefined();
+      expect(NOTE_ICON[NOTE_KIND[kind]], kind).toBeDefined();
+    }
+  });
+
+  const MODEL = resolve(process.cwd(), "../backend/app/models/notification.py");
+  it.runIf(existsSync(MODEL))("agrees with the server's own list of kinds", () => {
+    const src = readFileSync(MODEL, "utf8");
+    const body = src.slice(src.indexOf("class NotificationKind"));
+    const block = body.slice(0, body.indexOf("\nclass ", 1));
+    const kinds = [...block.matchAll(/^\s+(\w+) = "(\w+)"/gm)].map((m) => m[2]);
+    expect(kinds.length).toBeGreaterThan(10);
+    for (const kind of kinds) expect(NOTE_KIND[kind], kind).toBeDefined();
   });
 
   it("still drops a kind nobody has heard of", async () => {
@@ -1423,5 +1591,107 @@ describe("the campaign meta line", () => {
     // shares the same "You're a player" opening.
     expect(within(toc).getByText(/You're a player$/)).toBeInTheDocument();
     expect(within(toc).queryByText(/own this campaign/)).not.toBeInTheDocument();
+  });
+});
+
+/* ── Prep (lane 6, #732, CA-183, P1) ─────────────────────────────────────── */
+
+describe("Prep in the frame", () => {
+  const NEXT = { ...RUNS, prep_session: { id: "s-14", number: 14, title: null } };
+
+  it("names the next session's sheet in Running it, and goes straight to it", async () => {
+    api.fetchCampaigns.mockResolvedValue([NEXT, PLAYS]);
+    renderAt("/campaigns/c1");
+    const link = await waitFor(() => within(rail()).getByRole("link", { name: "Prep · Session 14" }));
+    expect(link).toHaveAttribute("href", "/sessions/s-14/prep");
+  });
+
+  it("is current on a sheet, with the sheet's headings under it", async () => {
+    api.fetchCampaigns.mockResolvedValue([NEXT, PLAYS]);
+    renderAt("/sessions/s-14/prep");
+    expect(await screen.findByText("Prep sheet page")).toBeInTheDocument();
+    await crumbToCampaign();
+
+    const sub = await waitFor(() => {
+      const list = rail().querySelector(".toc--sub");
+      expect(list).toHaveTextContent("Where we left it");
+      return list;
+    });
+    expect(within(sub).getByRole("link", { name: "The plan" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14/prep#p-plan",
+    );
+    // The next session's own sheet: the entry already names it.
+    expect(sub).not.toHaveTextContent("Session 14");
+    await waitFor(() =>
+      expect(within(rail()).getByRole("link", { name: /^Prep · Session 14/ })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    );
+    // Not Sessions: the sheet is the GM's, under Running it.
+    expect(within(rail()).getByRole("link", { name: /^Sessions/ })).not.toHaveAttribute("aria-current");
+  });
+
+  it("names a sheet that is not the next one under the entry", async () => {
+    api.fetchCampaigns.mockResolvedValue([NEXT, PLAYS]);
+    renderAt("/sessions/s-15/prep");
+    await crumbToCampaign();
+    const sub = await waitFor(() => {
+      const list = rail().querySelector(".toc--sub");
+      expect(list).toHaveTextContent("Session 15");
+      return list;
+    });
+    expect(within(sub).getByRole("link", { name: "Where we left it" })).toHaveAttribute(
+      "href",
+      "/sessions/s-15/prep#p-where",
+    );
+  });
+
+  it("puts the sheet under its session in the crumb and the tab (PR-001)", async () => {
+    renderAt("/sessions/s-14/prep");
+    const crumb = await crumbToCampaign();
+    await waitFor(() =>
+      expect(within(crumb).getByRole("link", { name: "Session 14" })).toHaveAttribute(
+        "href",
+        "/sessions/s-14",
+      ),
+    );
+    expect(within(crumb).getByText("Prep")).toHaveAttribute("aria-current", "page");
+    await waitFor(() =>
+      expect(document.title).toBe("Session 14 · Prep · The Amberwake Accord · Quest Board"),
+    );
+  });
+
+  it("says plain Prep, to the next-sheet address, with nothing coming", async () => {
+    renderAt("/campaigns/c1/prep");
+    expect(await screen.findByText("Next sheet page")).toBeInTheDocument();
+    const link = await waitFor(() => within(rail()).getByRole("link", { name: "Prep" }));
+    expect(link).toHaveAttribute("href", "/campaigns/c1/prep");
+    expect(link).toHaveAttribute("aria-current", "page");
+  });
+
+  it("sends an old link that named a session and the plan to that sheet (P1)", async () => {
+    const router = renderAt("/campaigns/c1/planning?tool=session_prep&session=s-14");
+    expect(await screen.findByText("Prep sheet page")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/sessions/s-14/prep");
+    expect(router.state.location.hash).toBe("#p-plan");
+  });
+
+  it("opens Planning for a bare bookmark and the old Arc Board (the flip, P1)", async () => {
+    const router = renderAt("/campaigns/c1/planning?tool=arcs&session=s-14");
+    expect(await screen.findByText("Planning page")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/campaigns/c1/planning");
+  });
+
+  it("puts Planning above Prep in Running it, current for its History too (IS-346)", async () => {
+    renderAt("/campaigns/c1/planning/history");
+    expect(await screen.findByText("History page")).toBeInTheDocument();
+    const link = await waitFor(() => within(rail()).getByRole("link", { name: "Planning" }));
+    expect(link).toHaveAttribute("href", "/campaigns/c1/planning");
+    expect(link).toHaveAttribute("aria-current", "page");
+    const crumb = await crumbToCampaign();
+    expect(within(crumb).getByRole("link", { name: "Planning" })).toHaveAttribute("href", "/campaigns/c1/planning");
+    expect(within(crumb).getByText("History")).toHaveAttribute("aria-current", "page");
   });
 });

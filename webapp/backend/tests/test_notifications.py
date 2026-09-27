@@ -148,18 +148,25 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
     """``transcript_failed`` exists in both places or in neither (D96).
 
     ``d6e7f8a9b1c2``'s list was the one in force until ``7e5afe7a1b2c`` widened
-    it again with ``safety_waiting`` (lane 7); ``test_safety_migration`` holds
-    that one to the model now, and ``test_server_owner_migration`` holds
-    ``f1a3c5e7b9d2``'s widening (lane 9 A) to the model after that. This one is
-    a historical fact: the model's list as it was, without any kind added
-    since.
+    it again with ``safety_waiting`` (lane 7), then ``f1a3c5e7b9d2`` (lane 9 A)
+    with the server-owner kinds, then ``7f2d0c1a3b4e`` (lane 7 PR 2) with the
+    discussion kinds; ``test_discussion_notifications_migration`` holds that
+    last one, the union, to the model. This one is a historical fact: the
+    model's list as it was, without any kind added since.
     """
     widened = _failed_kind_migration_module()
 
+    later = {
+        "safety_waiting",
+        "server_ownership_offer",
+        "campaign_handed_on",
+        "thread_started",
+        "thread_reply",
+        "rumour_decided",
+        "thread_widened",
+    }
     assert _values(widened.KINDS_SQL) == tuple(
-        k
-        for k in NOTIFICATION_KINDS
-        if k not in ("safety_waiting", "server_ownership_offer", "campaign_handed_on")
+        k for k in NOTIFICATION_KINDS if k not in later
     )
     # What a downgrade narrows back to is exactly what the older one wrote.
     assert _values(widened.KINDS_SQL_BEFORE) == _values(_migration_module().KINDS_SQL)
@@ -201,7 +208,20 @@ def test_this_migration_is_still_in_the_chain():
     ``test_backup_archive_paths_migration`` with ``a2c4e6f8b0d1`` (#795), and on
     to ``test_discord_webhook_fallback_removal_migration`` with ``c4e6a8b0d2f1``
     (lane 9 B1, D67, re-chained at merge), and on to
-    ``test_server_owner_migration`` with ``f1a3c5e7b9d2`` (lane 9 A, D68).
+    ``test_server_owner_migration`` with ``f1a3c5e7b9d2`` (lane 9 A, D68), and
+    on to ``test_media_archive_path_and_bot_token_removal_migration`` with
+    ``b3d5f7a9c1e4`` (lane 9 B2, #795, IS-396, D139, A2, re-chained at merge),
+    and on to ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6,
+    re-chained onto ``e5f7a9b1c3d4``, then ``c4e6a8b0d2f1`` and then
+    ``b3d5f7a9c1e4`` at merges), and on to
+    ``test_generation_history_migration`` with ``f6a8b0c2d4e5`` (lane 6 PR 2),
+    and on to ``test_planning_migration`` with ``a7b9c1d3e5f6`` (lane 6 PR 3),
+    and on to ``test_drop_generation_pinned_migration`` with ``d6f8b0c2e4a7``
+    (lane 6, P12), and on to ``test_discussions_migration`` with
+    ``7d15c0a1b2e3`` (lane 7, re-chained onto ``e5f7a9b1c3d4`` and then onto
+    ``d6f8b0c2e4a7`` at merges), and on to
+    ``test_discussion_notifications_migration`` with ``7f2d0c1a3b4e`` (lane 7
+    PR 2, whose kind CHECK is the union of everything before it).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -595,12 +615,46 @@ async def test_every_kind_renders_a_sentence(
     )
     db.add(offer)
     await db.flush()
+    # Lane 7's discussions: a question the player asked the table, a reply to
+    # it, and a rumour the GM confirmed.
+    from app.models.discussion import DiscussionPost, DiscussionThread
+
+    question = DiscussionThread(
+        campaign_id=campaign_with_player.id,
+        kind="question",
+        title="Can I bring a guest?",
+        started_by=player_user.id,
+        audience_kind="table",
+        created_at=now,
+        last_post_at=now,
+    )
+    rumour = DiscussionThread(
+        campaign_id=campaign_with_player.id,
+        kind="rumour",
+        title="Quill was in Kettlebridge",
+        started_by=player_user.id,
+        audience_kind="table",
+        verdict="confirmed",
+        created_at=now,
+        last_post_at=now,
+    )
+    db.add_all([question, rumour])
+    await db.flush()
+    reply = DiscussionPost(
+        thread_id=question.id, author_id=player_user.id, body="Please?", created_at=now
+    )
+    db.add(reply)
+    await db.flush()
 
     subjects = {
         "ownership_offer": ("ownership_offer", offer.id),
         "ownership_answered": ("ownership_offer", offer.id),
         "member_joined": ("membership", player_user.id),
         "safety_waiting": ("campaign", campaign_with_player.id),
+        "thread_started": ("discussion_thread", question.id),
+        "thread_widened": ("discussion_thread", question.id),
+        "rumour_decided": ("discussion_thread", rumour.id),
+        "thread_reply": ("discussion_post", reply.id),
     }
     sentences: dict[str, str] = {}
     hrefs: dict[str, str] = {}
@@ -663,6 +717,17 @@ async def test_every_kind_renders_a_sentence(
         f"{gm_user.effective_display_name} has offered you this campaign"
     )
     assert sentences["ownership_answered"].endswith("was withdrawn")
+    # Discussions (lane 7): the person is the thread's or the post's own.
+    thread_href = f"/campaigns/{campaign_with_player.id}/discussions/{question.id}"
+    name = player_user.effective_display_name
+    assert (
+        sentences["thread_started"] == f"{name} asked a question: Can I bring a guest?"
+    )
+    assert hrefs["thread_started"] == thread_href
+    assert sentences["thread_reply"] == f"{name} replied to Can I bring a guest?"
+    assert hrefs["thread_reply"] == f"{thread_href}#post-{reply.id}"
+    assert sentences["rumour_decided"] == "Confirmed: Quill was in Kettlebridge"
+    assert sentences["thread_widened"] == "More people can see Can I bring a guest? now"
 
 
 async def test_the_sentence_is_in_the_readers_own_time(

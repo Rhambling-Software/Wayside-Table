@@ -119,7 +119,7 @@ async def test_admin_get_bot_settings(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/settings/bot")
     assert resp.status_code == 200
     data = resp.json()
-    assert "bot_token_configured" in data
+    assert "bot_token_configured" not in data  # D139/A2: there is no token any more
     assert "api_key_configured" in data
 
 
@@ -409,11 +409,9 @@ async def test_admin_send_test_email_no_email_address(
     assert resp.status_code == 400
 
 
-@patch("app.tasks.reminder_tasks.send_test_email")
 async def test_admin_send_test_email_success(
-    mock_task, admin_client: AsyncClient, db: AsyncSession
+    admin_client: AsyncClient, db: AsyncSession
 ):
-    mock_task.delay = lambda *a, **kw: None
     db.add(
         AppSetting(
             key=settings_service.KEY_SMTP,
@@ -422,15 +420,227 @@ async def test_admin_send_test_email_success(
                 "port": 587,
                 "username": "",
                 "password": "",
-                "from_address": "",
-                "use_tls": True,
+                "from_address": "sender@example.com",
+                "use_tls": False,
             },
         )
     )
     await db.flush()
 
-    resp = await admin_client.post("/api/admin/settings/notifications/test-email")
-    assert resp.status_code == 202
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post("/api/admin/settings/notifications/test-email")
+    assert resp.status_code == 200
+    assert resp.json() == {"sent": True, "error": None}
+    mock_smtp.sendmail.assert_called_once()
+
+
+async def test_admin_send_test_email_reports_the_smtp_error(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """#380's failure mode, on the button that exists to catch it (A10)."""
+    import smtplib
+
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "smtp.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "wrong",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+    mock_smtp.login.side_effect = smtplib.SMTPAuthenticationError(
+        535, b"authentication failed"
+    )
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post("/api/admin/settings/notifications/test-email")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is False
+    assert "535" in body["error"]
+
+
+async def test_admin_send_test_email_on_what_is_typed_not_saved(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A10/D147: a body tests the typed form, saved or not."""
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "",
+                "password": "stored-secret",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp) as smtp_cls:
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "new.example.com",
+                "port": 2525,
+                "username": "",
+                "password": "typed-secret",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    assert resp.json() == {"sent": True, "error": None}
+    smtp_cls.assert_called_once_with("new.example.com", 2525, timeout=8)
+
+
+async def test_admin_send_test_email_reuses_the_saved_password_for_the_saved_host(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A10: the same address plus a blank password reuses the stored one."""
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "stored-secret",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is True
+    assert "detail" not in body
+    mock_smtp.login.assert_called_once_with("someone", "stored-secret")
+
+
+async def test_admin_send_test_email_probes_keyless_when_a_different_host_withholds_the_saved_password(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A10: a different typed address never borrows the stored password — a
+    self-hosted relay with no auth in front of it is an ordinary setup, so
+    the probe still has to run, with none at all. The note is informational
+    and rides alongside whatever the probe actually reports."""
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "stored-secret-must-not-leak",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp) as smtp_cls:
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "new.example.com",
+                "port": 587,
+                "username": "someone",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is True
+    assert body["detail"] == "No key was sent — type it to test this address."
+    smtp_cls.assert_called_once_with("new.example.com", 587, timeout=8)
+    # The stored password never reached the login call.
+    mock_smtp.login.assert_called_once_with("someone", "")
+
+
+async def test_admin_send_test_email_probes_keyless_with_no_stored_password_and_carries_no_note(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "old.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    )
+    await db.flush()
+
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
+        resp = await admin_client.post(
+            "/api/admin/settings/notifications/test-email",
+            json={
+                "host": "new.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "sender@example.com",
+                "use_tls": False,
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sent"] is True
+    assert "detail" not in body
 
 
 # ── Recordings ─────────────────────────────────────────────────────────────────
@@ -813,6 +1023,7 @@ async def _make_backup_log(
     destination: str | None,
     remote_destination: str | None = None,
     audio_archive_path: str | None = None,
+    media_archive_path: str | None = None,
     status=None,
     size_bytes: int = 123,
 ):
@@ -823,6 +1034,7 @@ async def _make_backup_log(
         destination=destination,
         remote_destination=remote_destination,
         audio_archive_path=audio_archive_path,
+        media_archive_path=media_archive_path,
         size_bytes=size_bytes,
     )
     db.add(log)
@@ -1164,6 +1376,99 @@ async def test_admin_backup_verify_reads_back_the_recorded_audio_archive(
     assert data["audio_archive_size_bytes"] == audio_path.stat().st_size
     assert data["audio_archive_files"] == 1
     assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_reads_back_the_recorded_media_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """§3.2: read back the same way as the audio archive, but never derived —
+    there is no naming scheme predating this column."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-media"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"a-perfectly-good-archive")
+    media_path = real_dir / "good_media.tar.gz"
+    _write_tar(media_path)
+
+    await _make_backup_log(
+        db, destination=str(dump_path), media_archive_path=str(media_path)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["media_archive_path"] == str(media_path)
+    assert data["media_archive_size_bytes"] == media_path.stat().st_size
+    assert data["media_archive_files"] == 1
+    assert data["media_archive_detail"] is None
+    # Independent of the audio side, which this row never had.
+    assert data["audio_archive_path"] is None
+    assert data["audio_archive_detail"] is None
+
+
+async def test_admin_backup_verify_reports_a_missing_recorded_media_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-media-missing"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    missing_media = real_dir / "gone_media.tar.gz"
+
+    await _make_backup_log(
+        db, destination=str(dump_path), media_archive_path=str(missing_media)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["media_archive_path"] is None
+    assert "not found" in data["media_archive_detail"]
+
+
+async def test_admin_backup_verify_never_derives_a_media_archive_for_an_old_row(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """Unlike audio, a media snapshot did not exist before this column did —
+    there is no older naming scheme to reverse-engineer, so a row with no
+    recorded path is silent, not "missing"."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-media-old-row"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "questboard_20260101T030000Z.dump"
+    dump_path.write_bytes(b"dump")
+    # A media archive that *would* exist at the audio scheme's derived name,
+    # proving it is genuinely never looked for rather than merely missing.
+    _write_tar(real_dir / "questboard_media_20260101T030000Z.tar.gz")
+
+    await _make_backup_log(db, destination=str(dump_path))
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["media_archive_path"] is None
+    assert data["media_archive_detail"] is None
 
 
 async def test_admin_backup_verify_reports_a_missing_recorded_audio_archive(

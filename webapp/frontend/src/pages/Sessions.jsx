@@ -142,9 +142,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
         variant="ghost"
         size="sm"
         aria-label={`${PREP} ${name ?? "this session"}`}
-        {...routed(
-          `/campaigns/${campaignId}/planning?tool=session_prep&session=${session.id}`,
-        )}
+        {...routed(`/sessions/${session.id}/prep`)}
       >
         {PREP}
       </Button>,
