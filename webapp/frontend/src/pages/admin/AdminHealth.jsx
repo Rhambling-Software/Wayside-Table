@@ -8,12 +8,13 @@
  * 40-minute threshold of its own. "Secrets this server can read" catches a
  * backup restored onto a host with a different `SECRET_KEY` (#428/#430).
  *
- * **Departure ("Campaigns' own keys").** The drawing's fifth secrets row has
- * no counterpart in `audit_encrypted_settings` — only the instance's own SMTP,
- * transcriber, summariser and bot-API-key rows are audited, not
- * `campaign_ai_settings`. This page lists the four the server actually
- * checks; the survey flagged the fifth as a question for the server PR that
- * built this endpoint, not something a pages PR can add.
+ * **#879 item 2.** The drawing's fifth secrets row, "Campaigns' own keys
+ * (N)", is real now: `audit_encrypted_settings` also counts every
+ * `campaign_ai_settings` key column that is set and reports how many of
+ * those this host's SECRET_KEY can no longer read. It is one row, not one
+ * per campaign — a GM's own key is that GM's business, not a list an admin
+ * reads names off. Absent entirely when no campaign has brought its own,
+ * same as the other rows only show when something is configured.
  */
 
 import { Banner, Busy, Button, Icon, Section, useAsync } from "../../ui/index.js";
@@ -143,12 +144,25 @@ function Secrets() {
     );
   }
 
-  const { encrypted, plaintext, undecryptable } = load.result;
+  const {
+    encrypted,
+    plaintext,
+    undecryptable,
+    campaign_keys_total: campaignKeysTotal = 0,
+    campaign_keys_undecryptable: campaignKeysUndecryptable = 0,
+  } = load.result;
   const readable = new Set([...encrypted, ...plaintext]);
   const configured = [...readable, ...undecryptable];
   const rows = Object.keys(SECRET_LABELS)
     .filter((key) => configured.includes(key))
     .map((key) => ({ key, label: SECRET_LABELS[key], ok: readable.has(key) }));
+  if (campaignKeysTotal > 0) {
+    rows.push({
+      key: "campaign_keys",
+      label: `Campaigns' own keys (${campaignKeysTotal})`,
+      ok: campaignKeysUndecryptable === 0,
+    });
+  }
 
   return (
     <Section title={<><Icon name="lock" /> Secrets this server can read</>}>
@@ -167,10 +181,14 @@ function Secrets() {
           ))}
         </ul>
       )}
-      {undecryptable.length > 0 && (
+      {(undecryptable.length > 0 || campaignKeysUndecryptable > 0) && (
         <Banner kind="warn" title="One or more saved secrets cannot be read">
           They were saved under a different <code>SECRET_KEY</code>, which usually means a backup was restored onto
-          a new server. Re-enter them where each is set — the mail password in Email, the AI keys in AI models.
+          a new server. Re-enter them where each is set — the mail password in Email, the instance's AI keys in AI
+          models
+          {campaignKeysUndecryptable > 0 &&
+            `, and ${campaignKeysUndecryptable} campaign key${campaignKeysUndecryptable === 1 ? "" : "s"} in each campaign's own AI settings`}
+          .
         </Banner>
       )}
     </Section>

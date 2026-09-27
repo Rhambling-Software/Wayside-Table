@@ -65,6 +65,50 @@ describe("AdminDiscord", () => {
     expect(await screen.findByText(/does not have this server's key/)).toBeVisible();
   });
 
+  it("says the token was refused, separately from no token being set (#879 item 1)", async () => {
+    api.getBotIdentity.mockResolvedValue({
+      reachable: true,
+      key_ok: true,
+      discord: "disabled",
+      reason: "token refused",
+      user: null,
+      guild_count: null,
+      detail: null,
+    });
+    renderPage();
+    expect(await screen.findByText(/Discord refused the token/)).toBeVisible();
+    expect(screen.queryByText(/No Discord token set/)).not.toBeInTheDocument();
+  });
+
+  it("says no token is set when the bot was never given one", async () => {
+    api.getBotIdentity.mockResolvedValue({
+      reachable: true,
+      key_ok: true,
+      discord: "disabled",
+      reason: "no token",
+      user: null,
+      guild_count: null,
+      detail: null,
+    });
+    renderPage();
+    expect(await screen.findByText(/No Discord token set/)).toBeVisible();
+    expect(screen.queryByText(/Discord refused the token/)).not.toBeInTheDocument();
+  });
+
+  it("falls back to the generic message for an older bot with no reason", async () => {
+    api.getBotIdentity.mockResolvedValue({
+      reachable: true,
+      key_ok: true,
+      discord: "disabled",
+      reason: null,
+      user: null,
+      guild_count: null,
+      detail: null,
+    });
+    renderPage();
+    expect(await screen.findByText(/^Not signed in to Discord\./)).toBeVisible();
+  });
+
   it("makes a new key behind a confirm, and shows it once", async () => {
     api.regenerateBotApiKey.mockResolvedValue({ api_key: "qb_new_key_123" });
     const user = userEvent.setup();

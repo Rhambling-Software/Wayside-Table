@@ -92,4 +92,46 @@ describe("AdminHealth", () => {
     expect(screen.getByText("— cannot be read")).toBeVisible();
     expect(screen.getByText(/One or more saved secrets cannot be read/)).toBeVisible();
   });
+
+  // #879 item 2: campaigns' own keys join the secrets list, real rather than
+  // always absent.
+  it("shows campaigns' own keys as readable, with the count", async () => {
+    api.fetchAiQueue.mockResolvedValue([]);
+    api.fetchSecretsHealth.mockResolvedValue({
+      encrypted: ["whisper_config", "llm_config", "bot_api_key"],
+      plaintext: [],
+      undecryptable: [],
+      needs_attention: false,
+      campaign_keys_total: 3,
+      campaign_keys_undecryptable: 0,
+    });
+    renderPage();
+    expect(await screen.findByText("Campaigns' own keys (3)")).toBeVisible();
+    expect(screen.queryByText("— cannot be read")).not.toBeInTheDocument();
+  });
+
+  it("warns when a campaign's own key cannot be read, even with every instance secret fine", async () => {
+    api.fetchAiQueue.mockResolvedValue([]);
+    api.fetchSecretsHealth.mockResolvedValue({
+      encrypted: ["whisper_config", "llm_config", "bot_api_key"],
+      plaintext: [],
+      undecryptable: [],
+      needs_attention: true,
+      campaign_keys_total: 2,
+      campaign_keys_undecryptable: 1,
+    });
+    renderPage();
+    const row = await screen.findByText("Campaigns' own keys (2)");
+    expect(row.closest("li")).toHaveTextContent("cannot be read");
+    expect(
+      screen.getByText(/1 campaign key in each campaign's own AI settings/),
+    ).toBeVisible();
+  });
+
+  it("says nothing about campaign keys when no campaign has brought its own", async () => {
+    api.fetchAiQueue.mockResolvedValue([]);
+    renderPage();
+    await screen.findByText("The bot's key for Quest Board");
+    expect(screen.queryByText(/Campaigns' own keys/)).not.toBeInTheDocument();
+  });
 });

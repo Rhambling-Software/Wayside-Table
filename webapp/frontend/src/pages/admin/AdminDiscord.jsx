@@ -16,12 +16,13 @@
  * `GET /admin/settings/bot/identity` (IS-394) — the bot saying who it is
  * signed in as, not a secret Admin asks for.
  *
- * **Departure.** The identity endpoint does not pass back *why* Discord is
- * disabled (no token vs. a refused one) — only `reachable`, `key_ok` and
- * `discord`. So this shows "Not signed in to Discord" rather than guessing
- * which of the drawing's two reasons applies. A follow-up to add that
- * distinction to `GET /admin/settings/bot/identity` is worth doing; it is a
- * backend change and out of this page's own files.
+ * **#879 item 1.** `GET /admin/settings/bot/identity` now passes through the
+ * bot's own `reason` for "disabled" (`no token` / `token refused`), so this
+ * says "Discord refused the token" separately from "No Discord token set",
+ * as drawn (ADMIN-14) — rather than one generic "Not signed in". An older
+ * bot's `/identity` has no `reason` key at all, and the field is `None` in
+ * that case, same as while it is still starting up — so the fallback message
+ * below still applies to a bot too old to say more.
  */
 
 import { useEffect, useState } from "react";
@@ -86,6 +87,23 @@ function IdentityLine({ identity }) {
     return (
       <span className="faint">
         <span className="spin" aria-hidden="true" /> Signing in to Discord…
+      </span>
+    );
+  }
+  if (r.reason === "token refused") {
+    return (
+      <span className="verdict bad" role="alert">
+        <Icon name="warning" />
+        Discord refused the token. It may have been reset in the developer portal — put the new one in the bot's
+        own <code>DISCORD_BOT_TOKEN</code> and restart it.
+      </span>
+    );
+  }
+  if (r.reason === "no token") {
+    return (
+      <span className="verdict bad" role="alert">
+        <Icon name="warning" />
+        No Discord token set. Set the bot's own <code>DISCORD_BOT_TOKEN</code> and restart it.
       </span>
     );
   }

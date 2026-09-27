@@ -113,10 +113,13 @@ async def lifespan(app: FastAPI):
         async with AsyncSessionLocal() as db:
             audit = await audit_encrypted_settings(db)
         logger.info(
-            "Encrypted settings audit: %d ok, %d re-encrypted, %d undecryptable",
+            "Encrypted settings audit: %d ok, %d re-encrypted, %d undecryptable, "
+            "%d campaign-owned keys (%d undecryptable)",
             len(audit.encrypted),
             len(audit.reencrypted),
             len(audit.undecryptable),
+            audit.campaign_keys_total,
+            audit.campaign_keys_undecryptable,
         )
     except Exception:
         logger.exception("Encrypted settings audit failed at startup (continuing)")
