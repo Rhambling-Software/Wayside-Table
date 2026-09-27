@@ -64,6 +64,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
     <Modal
       open={open}
       onClose={() => !reassign.busy && onClose()}
+      tier="confirm"
       title={`Hand ${campaign.name} on`}
       confirmLabel={reassign.busy ? "Handing it on…" : "Hand it on"}
       confirmVariant="primary"

@@ -133,6 +133,7 @@ function RecordNoticeModal({ open, onClose, onRecorded }) {
     <Modal
       open={open}
       onClose={() => !save.busy && onClose()}
+      tier="confirm"
       title="Record a notice"
       confirmLabel={save.busy ? "Recording…" : "Record it"}
       busy={save.busy}
@@ -185,6 +186,7 @@ function ActOnModal({ notice, packNames, open, onClose, onDone }) {
     <Modal
       open={open}
       onClose={() => !act.busy && onClose()}
+      tier="confirm"
       title={label}
       confirmLabel={op === "remove_pack" ? "Remove the pack" : op === "remove_records" ? `Remove ${recordIds.length || ""} records`.trim() : "Turn it off"}
       confirmVariant={op === "disable" ? "primary" : "danger"}
@@ -376,10 +378,10 @@ export default function AdminNotices() {
             <table className="atbl">
               <thead>
                 <tr>
-                  <th>Notice</th>
-                  <th>From</th>
+                  <th className="atbl__nowrap">Notice</th>
+                  <th className="atbl__nowrap">From</th>
                   <th>About</th>
-                  <th>Where it stands</th>
+                  <th className="atbl__nowrap">Where it stands</th>
                 </tr>
               </thead>
               <tbody>
@@ -390,17 +392,17 @@ export default function AdminNotices() {
                   return (
                     <Fragment key={n.id}>
                       <tr>
-                        <td>
+                        <td className="atbl__nowrap">
                           <button type="button" className="linkish" onClick={() => setOpenId(open ? null : n.id)} aria-expanded={open}>
                             {n.id.slice(0, 8)}
                           </button>
                         </td>
-                        <td>{n.reporter_name}</td>
+                        <td className="atbl__nowrap">{n.reporter_name}</td>
                         <td>
                           <b>{packIds.length > 0 ? packIds.map((id) => packNames[id] ?? id).join(", ") : n.targets?.text || "—"}</b>
                           <span className="atbl__sub2">{n.claim}</span>
                         </td>
-                        <td>
+                        <td className="atbl__nowrap">
                           <Chip kind={status.kind}>{status.label}</Chip>
                           <span className="atbl__sub2">Received {fmtDate(n.received_at)}</span>
                         </td>
@@ -436,6 +438,12 @@ export default function AdminNotices() {
         }}
       />
       <ActOnModal
+        // A fresh instance per notice: `packId`/`op` seed from `notice` once,
+        // at mount, the same rule `AdminUsers.jsx`'s per-target modals follow
+        // — without a key tied to which notice is open, re-rendering the same
+        // instance on a different notice would keep the first one's initial
+        // state instead of seeding fresh.
+        key={acting ? `act-${acting.id}` : "act-closed"}
         notice={acting}
         packNames={packNames}
         open={Boolean(acting)}

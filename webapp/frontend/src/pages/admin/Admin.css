@@ -303,6 +303,16 @@
   font-weight: 600;
 }
 
+/* A column that should keep the table's own scroll (`.tscroll`, D110) rather
+   than let auto table layout shrink every column to fit — needed wherever a
+   table has no `.atbl__date` column of its own to force it wide (ADMIN-13's
+   notices table: id, reporter and status are all short and nowrap-able, but
+   nothing here is a date). Without at least one nowrap column, `width: 100%`
+   on `.atbl` just shrinks every column to fit at 390px instead of scrolling. */
+.qb-adm .atbl__nowrap {
+  white-space: nowrap;
+}
+
 /* ── ADMIN-13 (lane 9 page 4d): a notice, expanded ────────────────────────── */
 .qb-adm .notice-detail {
   padding: var(--sp-2) 0 var(--sp-3);

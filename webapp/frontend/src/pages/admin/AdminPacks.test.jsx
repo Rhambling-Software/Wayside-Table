@@ -37,6 +37,9 @@ vi.mock("../../api/contentPacks.js", async (importOriginal) => ({
 const authApi = vi.hoisted(() => ({ fetchAdminUsers: vi.fn() }));
 vi.mock("../../api/auth.js", () => authApi);
 vi.mock("../../api/gameSystems.js", () => ({ fetchGameSystems: vi.fn(() => Promise.resolve([])) }));
+vi.mock("../../hooks/useAuth.jsx", () => ({
+  useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
+}));
 
 const AFFIRMATION = { version: "3", text: "I confirm this is Quest Board's own." };
 
@@ -77,7 +80,7 @@ describe("starter packs", () => {
   it("says none are available yet, empty by default", async () => {
     renderPage();
     expect(await screen.findByText("Starter packs")).toBeInTheDocument();
-    expect(screen.getByText("No starter packs are available yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No starter packs are available yet.")).toBeInTheDocument();
   });
 
   it("lists a starter, and adds it once affirmed", async () => {
@@ -89,10 +92,13 @@ describe("starter packs", () => {
     renderPage();
 
     const row = (await screen.findByText("SRD Bestiary")).closest("li");
-    const add = within(row).getByRole("button", { name: "Add" });
-    expect(add).toHaveAttribute("aria-disabled", "true");
+    const findAdd = () => within(row).getByRole("button", { name: "Add" });
+    expect(findAdd()).toHaveAttribute("aria-disabled", "true");
 
     await user.click(await screen.findByRole("checkbox", { name: /I affirm the statement above/ }));
+    // `Button` drops its "why" wrapper once enabled, remounting the element —
+    // re-query rather than reuse the reference from before affirming.
+    const add = findAdd();
     expect(add).not.toHaveAttribute("aria-disabled");
 
     await user.click(add);
