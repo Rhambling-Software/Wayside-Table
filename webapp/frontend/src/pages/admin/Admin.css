@@ -189,6 +189,15 @@
   white-space: nowrap;
   text-align: right;
 }
+
+/* #872 item 2: a date column (Joined, Last here, Started, When) keeps its
+   date on one line at 390px instead of wrapping mid-date — without this the
+   auto table layout shrinks the column to fit the viewport before it
+   overflows, since nothing else in the cell forces it wide enough. */
+.qb-adm .atbl__date {
+  white-space: nowrap;
+  min-width: 6.5em;
+}
 .qb-adm .atbl__sub td {
   padding-top: 0;
   padding-bottom: var(--sp-3);
@@ -232,4 +241,64 @@
   padding: var(--sp-3) var(--sp-4);
   background: var(--paper-sunk);
   border-radius: var(--r-2);
+}
+
+/* ── ADMIN-4/3/14 (lane 9 page 4c): tests, capabilities, the queue ───────── */
+
+/* Status by a word as well as a colour, the same rule `CampaignSettings.css`
+   gives its own `.bad` — the icon beside it is what survives a monochrome
+   screen. */
+.qb-adm .bad {
+  color: var(--warn);
+}
+
+/* A Test row's own result, and the capability panel above the forms: named
+   gaps rather than a count, so a self-hoster reads which half of a session is
+   affected instead of guessing (#358).
+
+   `inline-block`, not `flex`: this holds an icon followed by running prose
+   that has to wrap like a sentence at 390px. `display: flex` was tried first
+   and broke exactly that — flexbox lays each text fragment out as its own
+   flex item along one axis rather than wrapping them as inline content, so
+   "Signed in as QuestBoard#0420 · in 2 servers" fractured into disconnected
+   lines instead of wrapping as a sentence. */
+.qb-adm .verdict {
+  display: inline-block;
+  font-size: var(--step--1);
+  max-width: 60ch;
+}
+.qb-adm .verdict .qi {
+  vertical-align: -0.15em;
+  margin-right: var(--sp-1);
+}
+.qb-adm .verdict ul {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-4);
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-adm .caps {
+  margin-top: var(--sp-3);
+}
+.qb-adm .caps ul {
+  list-style: none;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-adm .caps li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+  font-size: var(--step--1);
+}
+
+/* ADMIN-14's "Right now" table: the verdict column reads by word, not colour
+   alone, matching every other status chip in the kit. */
+.qb-adm .htbl td.bad {
+  font-weight: 600;
 }

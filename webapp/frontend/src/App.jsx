@@ -87,9 +87,11 @@ const Plan = lazy(() => import("./pages/Plan.jsx"));
 // rollout as Settings' own (CAMP-9…17 below) — each section keeps its own
 // address, and a section not yet rebuilt mounts `pages/Admin.jsx`'s legacy
 // component at its new one rather than at the old page's tab bar, which is
-// gone. Three sections have no page yet at all (Content notices, Instance
-// health, Plans & entitlements) and are not mounted, the same PUB-7 rule
-// Settings' wiki/Foundry follow.
+// gone. Two sections have no page yet at all (Content notices, Plans &
+// entitlements) and are not mounted, the same PUB-7 rule Settings'
+// wiki/Foundry follow. AI models, AI usage & speed and Discord (page 4c,
+// #735) split what used to be one 49-field `BotSettings` tab; Instance
+// health (also 4c) never had a screen before.
 const AdminIndex = lazy(() => import("./pages/admin/AdminIndex.jsx"));
 const AdminAbout = lazy(() => import("./pages/admin/AdminAbout.jsx"));
 const AdminUsers = lazy(() => import("./pages/admin/AdminUsers.jsx"));
@@ -98,8 +100,10 @@ const AdminRecording = lazy(() => import("./pages/admin/AdminRecording.jsx"));
 const AdminBackup = lazy(() => import("./pages/admin/AdminBackup.jsx"));
 const AdminPacks = lazy(() => import("./pages/admin/AdminPacks.jsx"));
 const AdminAi = lazy(() => import("./pages/admin/AdminAi.jsx"));
+const AdminUsage = lazy(() => import("./pages/admin/AdminUsage.jsx"));
 const AdminDiscord = lazy(() => import("./pages/admin/AdminDiscord.jsx"));
 const AdminEmail = lazy(() => import("./pages/admin/AdminEmail.jsx"));
+const AdminHealth = lazy(() => import("./pages/admin/AdminHealth.jsx"));
 const AdminAudit = lazy(() => import("./pages/admin/AdminAudit.jsx"));
 const AdminImport = lazy(() => import("./pages/admin/AdminImport.jsx"));
 const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
@@ -430,8 +434,10 @@ export const routes = createRoutesFromElements(
       <Route path="/admin/backup" element={<AdminBackup />} />
       <Route path="/admin/packs" element={<AdminPacks />} />
       <Route path="/admin/ai" element={<AdminAi />} />
+      <Route path="/admin/usage" element={<AdminUsage />} />
       <Route path="/admin/discord" element={<AdminDiscord />} />
       <Route path="/admin/email" element={<AdminEmail />} />
+      <Route path="/admin/health" element={<AdminHealth />} />
       <Route path="/admin/audit" element={<AdminAudit />} />
       <Route path="/admin/import" element={<AdminImport />} />
     </Route>

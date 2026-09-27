@@ -12,20 +12,21 @@
  * redirects here rather than the reverse.
  *
  * **`built` is the rollout rule, not a feature flag** (same convention as
- * `settingsSections.js`'s `wiki`/`foundry`). Three sections have never had a
+ * `settingsSections.js`'s `wiki`/`foundry`). Two sections have never had a
  * screen at all — not even the old page's tab bar — so there is nothing to
- * mount as an interim: **Content notices** and **Instance health** wait for
- * page 4c/4d, and **Plans & entitlements** (hosted only) waits for 4d's A7.
- * A section a reader may not open yet is absent from the index and the
- * Contents, never a dead link (D36).
+ * mount as an interim: **Content notices** waits for page 4d, and **Plans &
+ * entitlements** (hosted only) waits for 4d's A7. A section a reader may not
+ * open yet is absent from the index and the Contents, never a dead link
+ * (D36).
  *
- * Every other section already has a legacy component (`pages/Admin.jsx`'s
- * exported section functions) — page 4a mounts each one at its own new
- * address, inside the new frame, with the old tab bar gone. The content does
- * not change until 4b/4c/4d rebuild it. **AI models and Discord share one
- * interim mount**: the legacy `BotSettings` component has always drawn both
- * (the old "bot" tab), and it does not split along the new addresses until
- * page 4c does the real ADMIN-4 work — see that page's own note.
+ * Every other section already had a legacy component (`pages/Admin.jsx`'s
+ * exported section functions) — page 4a mounted each one at its own new
+ * address, inside the new frame, with the old tab bar gone, until 4b/4c/4d
+ * rebuilt each in turn. **AI models, AI usage & speed and Discord** are page
+ * 4c's own work (#735): the old `BotSettings` tab's forty-nine fields split
+ * three ways by address, `AdminHardwareProfile`/`AdminAiUsage` (never mounted
+ * anywhere but inside that tab) get the address of their own the survey found
+ * they never had, and **Instance health** gets a screen for the first time.
  */
 
 export const ADMIN_SECTIONS = [
@@ -101,21 +102,16 @@ export const ADMIN_SECTIONS = [
     icon: "analytics",
     summary: "What the pipeline has used, and how long a session takes on this hardware.",
     oldTabs: [],
-    // `AdminHardwareProfile`/`AdminAiUsage` are real, tested components, but
-    // they have only ever been mounted *inside* `BotSettings` (#353, #357) —
-    // there was never a tab of their own to give this address an interim.
-    // Page 4c (ADMIN-4) gives it one rather than this lane reaching into
-    // another section's component to duplicate it here.
-    built: false,
+    built: true,
   },
   {
     id: "discord",
     label: "Discord",
     icon: "discussions",
-    summary: "The bot: where it runs, its token, and its key.",
+    // D139: no token field — the bot signs in with its own DISCORD_BOT_TOKEN,
+    // never one typed here, so this names what the page actually asks for.
+    summary: "The bot: where it runs, and its key.",
     oldTabs: [],
-    // See the file note above: shares the AI models section's interim mount
-    // until page 4c splits `BotSettings` along the new addresses.
     built: true,
   },
   {
@@ -132,9 +128,7 @@ export const ADMIN_SECTIONS = [
     icon: "live",
     summary: "Whether anything is stuck, and whether the instance can read its own secrets.",
     oldTabs: [],
-    // No legacy component ever drew this either (survey §1, ADMIN-14: "The UI
-    // is N"). Page 4c builds it.
-    built: false,
+    built: true,
   },
   {
     id: "audit",

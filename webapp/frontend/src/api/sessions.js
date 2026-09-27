@@ -355,8 +355,18 @@ export const saveNotificationSettings = (data) =>
     body: JSON.stringify(data),
   });
 
-export const sendTestEmail = () =>
-  request("/api/admin/settings/notifications/test-email", { method: "POST" });
+/**
+ * Send a test email (admin only). With `typed`, sends through exactly what
+ * is in the form now — saved or not (A10, D147, lane 9 page 4c): `{host,
+ * port, username, password, from_address, use_tls}`. Without it, sends
+ * through the stored config, as before. Runs inline and answers
+ * `{sent, error}` rather than queuing.
+ */
+export const sendTestEmail = (typed) =>
+  request("/api/admin/settings/notifications/test-email", {
+    method: "POST",
+    ...(typed ? { body: JSON.stringify(typed) } : {}),
+  });
 
 // ── Admin recordings ────────────────────────────────────────────────────────────
 
