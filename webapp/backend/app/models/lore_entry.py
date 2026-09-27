@@ -308,6 +308,56 @@ class LoreReference(Base):
     )
 
 
+#: What a page's file may be (lane 8 PR 5, §3.8). No new ``LoreType`` is
+#: needed for a handout — it is a ``document`` page with an attachment.
+ATTACHMENT_KINDS: tuple[str, ...] = ("image", "pdf", "text")
+ATTACHMENT_KIND_CHECK_SQL = "kind IN ({})".format(
+    ", ".join(f"'{k}'" for k in ATTACHMENT_KINDS)
+)
+
+
+class LoreAttachment(Base):
+    """A file on a page (lane 8 PR 5, §3.8): a handout's PDF, or any other
+    campaign document.
+
+    ``path`` is relative to ``settings.media_root`` (``campaigns/{cid}/files/
+    {uuid}.{ext}``, a random name — unlike a page's public picture) and is
+    never handed to a client directly: it is read only by
+    ``app.services.files_service``, which decides on every request whether
+    the caller may have it and answers through nginx's ``internal`` location
+    (W7). ``pages`` is a PDF's page count, read at upload time; ``NULL`` for
+    anything that isn't paginated.
+    """
+
+    __tablename__ = "lore_attachments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    lore_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    pages: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(ATTACHMENT_KIND_CHECK_SQL, name="ck_lore_attachments_kind"),
+    )
+
+
 class LoreNameTarget(Base):
     """D72: which page a bare name opens, when a GM has chosen one.
 
@@ -570,6 +620,17 @@ class LoreEntry(Base):
     )
     bot_proposed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+    # ── "Make it ours" (lane 8 PR 5, IS-068, IS-123) ──────────────────────────
+    # The rules-pack entry ("Marsh viper") this page was made from, so the page
+    # can say "Based on Marsh viper" and a later look at the pack's entry can
+    # still find the campaign's own page for it. SET NULL: removing the pack
+    # loses the provenance note, not the page it made.
+    source_reference_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("reference_entries.id", ondelete="SET NULL"),
+        nullable=True,
     )
 
     # ── Soft delete (#408) ─────────────────────────────────────────────────────

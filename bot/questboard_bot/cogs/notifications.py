@@ -74,6 +74,17 @@ extra fields by event_type:
     shelf_reveal            — title: str, campaign_name: str, player_text: str
                               (the card's player-safe layer only — the GM-only
                               side of a shelf card never leaves Quest Board)
+    handout_shown           — title: str, file_id: str | None, url: str
+                              (optional). ``to`` decides the shape: a plain
+                              channel post when it names none of these three
+                              (channel_id is set, as for every other channel
+                              event), or a DM to each id in a list of Discord
+                              user ids (channel_id empty, exempt from the
+                              channel check like notification_dm). The file
+                              is fetched from `GET /api/bot/files/{file_id}`;
+                              a missing or over-cap file is announced without
+                              an attachment rather than failing the event
+                              (lane 8 PR 5, #734, §3.8, D61).
     notification_dm         — discord_user_id: str, kind: str, line: str,
                               url: str, campaign_name: str, when: ISO-8601 str
                               (optional, session news only), number: int
@@ -90,7 +101,7 @@ import logging
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import discord
 from discord.ext import commands
@@ -438,6 +449,14 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 await self._mark_handled(event_id)
             return
 
+        # A handout shown to named people is DMed to each of them, not
+        # posted to a channel (§2.10, D61) — exempt from the channel check
+        # below for the same reason notification_dm is.
+        if event_type == "handout_shown" and isinstance(extra.get("to"), list):
+            if await self._handle_handout_dm(extra) and event_id:
+                await self._mark_handled(event_id)
+            return
+
         if not channel_id_str:
             log.warning("Notify payload missing channel_id (event_type=%s)", event_type)
             await self._report_delivery(
@@ -466,6 +485,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_summary_approved": self._handle_summary_approved,
             "vote_update": self._handle_vote_update,
             "shelf_reveal": self._handle_shelf_reveal,
+            "handout_shown": self._handle_handout_shown,
             "audio_deletion_pending": self._handle_audio_deletion_pending,
             "test": self._handle_test,
         }
@@ -1269,6 +1289,139 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             session_id,
             len(player_text),
         )
+
+    #: Discord's own upload cap without server boosts (§3.8).
+    _DISCORD_UPLOAD_LIMIT = 8 * 1024 * 1024
+
+    async def _fetch_handout_file(
+        self, file_id: str
+    ) -> tuple[bytes, str] | None | Literal["failed"]:
+        """The handout's bytes, or ``None`` if it is gone (revoked, deleted,
+        no ``file_id`` at all), or ``"failed"`` for a transient error."""
+        if not file_id:
+            return None
+        try:
+            return await self.bot.api.get_file(uuid.UUID(file_id))
+        except Exception as exc:  # noqa: BLE001 — network/HTTP, told plainly
+            log.warning("Could not fetch handout file %s: %s", file_id, exc)
+            return "failed"
+
+    def _handout_discord_file(self, data: bytes, filename: str) -> discord.File | None:
+        """A Discord attachment for *data*, or ``None`` when it is over
+        Discord's own upload cap — the caller then says where to read it
+        instead of trying to attach it."""
+        if len(data) > self._DISCORD_UPLOAD_LIMIT:
+            return None
+        import io
+
+        return discord.File(io.BytesIO(data), filename=filename)
+
+    async def _handle_handout_shown(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Post a handout to the campaign's channel (D61, §3.8).
+
+        Fetches the file from Quest Board rather than trusting anything in
+        the payload to be the file itself — the backend already decided this
+        reveal is live; this only carries an id to fetch. A file over
+        Discord's upload cap is announced with a link instead of attached.
+        """
+        title = extra.get("title") or "A handout"
+        url = extra.get("url")
+        file_id = extra.get("file_id") or ""
+
+        fetched = await self._fetch_handout_file(file_id)
+        if fetched == "failed":
+            # Transient — the main dispatcher's `except Exception` (in
+            # on_bot_notify) leaves this event unmarked, so a redelivery
+            # tries again, the same as a channel lookup failure would.
+            raise RuntimeError(f"Could not fetch handout file {file_id!r}")
+        embed = discord.Embed(title=f"📎 {title}", color=_COLOR_REVEAL)
+        if url:
+            embed.add_field(name="Read it in Quest Board", value=url, inline=False)
+
+        discord_file = None
+        if fetched is not None:
+            data, filename = fetched
+            discord_file = self._handout_discord_file(data, filename)
+            if discord_file is None:
+                embed.description = (
+                    "This file is too large to attach here — read it in "
+                    "Quest Board."
+                )
+        else:
+            embed.description = "This handout is no longer available."
+
+        if discord_file is not None:
+            await channel.send(embed=embed, file=discord_file)
+        else:
+            await channel.send(embed=embed)
+        log.info("Posted handout_shown to channel (title=%r)", title)
+
+    async def _handle_handout_dm(self, extra: dict) -> bool:
+        """DM a handout to each named person instead of posting it to the
+        channel ("a handout for one player is posted to them, not the
+        channel", 6d:644). Returns whether it is done, the same true/false
+        meaning as ``_handle_notification_dm``.
+        """
+        title = extra.get("title") or "A handout"
+        url = extra.get("url")
+        file_id = extra.get("file_id") or ""
+        raw_ids = [str(i) for i in (extra.get("to") or []) if str(i).isdigit()]
+        if not raw_ids:
+            return True
+
+        fetched = await self._fetch_handout_file(file_id)
+        if fetched == "failed":
+            return False  # transient — try again on redelivery
+
+        embed = discord.Embed(title=f"📎 {title}", color=_COLOR_REVEAL)
+        if url:
+            embed.add_field(name="Read it in Quest Board", value=url, inline=False)
+        if fetched is None:
+            embed.description = "This handout is no longer available."
+
+        ok = True
+        for raw_id in raw_ids:
+            user_id = int(raw_id)
+            user = self.bot.get_user(user_id)
+            if user is None:
+                try:
+                    user = await self.bot.fetch_user(user_id)
+                except discord.NotFound:
+                    await self._report_dm(raw_id, "no_shared_server")
+                    continue
+                except discord.HTTPException as exc:
+                    log.warning("Could not look up a handout DM recipient: %s", exc)
+                    ok = False
+                    continue
+
+            discord_file = None
+            if fetched is not None:
+                data, filename = fetched
+                discord_file = self._handout_discord_file(data, filename)
+
+            try:
+                if discord_file is not None:
+                    await user.send(embed=embed, file=discord_file)
+                else:
+                    await user.send(embed=embed)
+            except discord.Forbidden:
+                status = (
+                    "closed" if self._shares_a_server(user_id) else "no_shared_server"
+                )
+                await self._report_dm(raw_id, status)
+                continue
+            except discord.HTTPException as exc:
+                log.warning("Could not send a handout DM: %s", exc)
+                ok = False
+                continue
+
+            if self._dm_reported.get(raw_id) != "ok":
+                await self._report_dm(raw_id, "ok")
+
+        log.info("Sent handout_shown DMs (title=%r recipients=%d)", title, len(raw_ids))
+        return ok
 
     async def _handle_session_summarised(
         self, channel: discord.TextChannel, session_id: str, extra: dict

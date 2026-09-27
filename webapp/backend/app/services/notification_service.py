@@ -426,6 +426,10 @@ class _Context:
     # line (#736): only somebody with no answer is asked again.
     rsvps: dict[uuid.UUID, str | None]
     server_offers: dict[uuid.UUID, ServerOwnershipOffer]
+    # A handout's own page (lane 8 PR 5, ``handout_shown``). Loaded by id only
+    # — never its body, which may hold blocks this reader cannot see; the
+    # sentence uses only the title.
+    lore_entries: dict[uuid.UUID, LoreEntry]
 
 
 async def _build_context(
@@ -445,6 +449,9 @@ async def _build_context(
         if n.subject_type == "server_ownership_offer"
     }
     person_ids = {n.subject_id for n in notifications if n.subject_type == "membership"}
+    lore_entry_ids = {
+        n.subject_id for n in notifications if n.subject_type == "lore_entry"
+    }
 
     roles: dict[uuid.UUID, MemberRole] = {}
     campaigns: dict[uuid.UUID, Campaign] = {}
@@ -531,6 +538,16 @@ async def _build_context(
         found_people = await db.execute(select(User).where(User.id.in_(person_ids)))
         people = {u.id: u.effective_display_name for u in found_people.scalars().all()}
 
+    # Only the id and title columns matter to the sentence — never `.body`
+    # (see tests/wiki/test_body_readers.py): a handout's title is public to
+    # anyone the notification was already written for.
+    lore_entries: dict[uuid.UUID, LoreEntry] = {}
+    if lore_entry_ids:
+        found_entries = await db.execute(
+            select(LoreEntry).where(LoreEntry.id.in_(lore_entry_ids))
+        )
+        lore_entries = {e.id: e for e in found_entries.scalars().all()}
+
     return _Context(
         reader=reader,
         now=datetime.now(timezone.utc),
@@ -544,6 +561,7 @@ async def _build_context(
         offers=offers,
         rsvps=rsvps,
         server_offers=server_offers,
+        lore_entries=lore_entries,
     )
 
 
@@ -585,6 +603,10 @@ def _still_visible(notification: Notification, ctx: _Context) -> bool:
             return False
     elif notification.subject_type == "campaign":
         if notification.subject_id not in ctx.campaigns:
+            return False
+    elif notification.subject_type == "lore_entry":
+        entry = ctx.lore_entries.get(notification.subject_id)
+        if entry is None or entry.deleted_at is not None:
             return False
     return True
 
@@ -763,6 +785,13 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
     if kind is NotificationKind.feedback_requested:
         # Home's own ask (IS-213), where it is answered. Never in the bell.
         return f"{title}: one star, one wish?", "/dashboard"
+
+    if kind is NotificationKind.handout_shown:
+        # The title only — never anything derived from the page's body, which
+        # may hold blocks this reader cannot see (§3.8).
+        entry = ctx.lore_entries.get(notification.subject_id)
+        name = entry.title if entry is not None else "A handout"
+        return f"{name} was shared with you", f"/wiki/{notification.subject_id}"
 
     if kind in DISCUSSION_KINDS:
         # Worked out by ``discussion_telling.bell_lines`` in ``render_many``;

@@ -1882,3 +1882,46 @@ async def bot_ask_question(
         lore_entries_searched=len(lore_entries),
         truncated=result.truncated,
     )
+
+
+# ── Handouts (lane 8 PR 5, #734, §3.8) ──────────────────────────────────────
+#
+# Additive: a bot older than this release simply never calls it, and no
+# existing shape changes, so BOT_CONTRACT_VERSION stays 2 (headline 15).
+
+
+@router.get("/bot/files/{file_id}")
+async def bot_get_file(
+    file_id: uuid.UUID,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The bytes of a handout's attachment, for the bot to post to Discord
+    or DM (D61).
+
+    Bot-auth only, like every other ``/api/bot/*`` route — there is no
+    per-reader audience check here, because the bot only ever asks for a
+    file after the backend itself decided to show it (a live
+    ``ShelfReveal``): the check already happened when the reveal was made,
+    and revoking it (§2.10) stops the backend from *asking* the bot to post
+    it again, rather than gating this read. 404 for an attachment id that
+    doesn't exist, or whose file is missing from the shared volume — the bot
+    logs neither, since a wrong id here means a bug, not a secret.
+    """
+    from fastapi.responses import FileResponse
+
+    from app.models.lore_entry import LoreAttachment, LoreEntry
+    from app.services import files_service
+
+    attachment = await db.get(LoreAttachment, file_id)
+    if attachment is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    entry = await db.get(LoreEntry, attachment.lore_entry_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    path = files_service.absolute_path(entry.campaign_id, attachment.path)
+    if not path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    return FileResponse(path, filename=path.name)

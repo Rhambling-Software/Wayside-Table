@@ -119,6 +119,10 @@ class NotificationKind(str, enum.Enum):
     # shows, and never ``in_bell`` — Home already asks — so it exists only to
     # go by email or DM for the people whose settings say so.
     feedback_requested = "feedback_requested"
+    # A handout shown to them (D61, lane 8 PR 5, §3.8). Widened into the CHECK
+    # by ``8a7b8c9d0e1f``. Its ``subject_id`` is the handout's own page
+    # (``subject_type = "lore_entry"``, also widened there).
+    handout_shown = "handout_shown"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -173,6 +177,8 @@ SUBJECT_TYPES: tuple[str, ...] = (
     # Lane 7's discussions (``7f2d0c1a3b4e``).
     "discussion_thread",
     "discussion_post",
+    # A handout's own page (lane 8 PR 5, ``8a7b8c9d0e1f``).
+    "lore_entry",
 )
 
 

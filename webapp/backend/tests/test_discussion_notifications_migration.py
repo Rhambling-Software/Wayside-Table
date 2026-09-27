@@ -69,14 +69,23 @@ def test_the_lists_are_the_models():
 
     module = _module()
     lane_10 = _load(VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5")
+    # Widened again since (lane 8 PR 5's ``8a7b8c9d0e1f``, ``handout_shown``):
+    # not in the model's list at this migration's own point in the chain.
     assert _values(module.KINDS_SQL) == tuple(
-        k for k in NOTIFICATION_KINDS if k not in lane_10.LANE_10_KINDS
+        k
+        for k in NOTIFICATION_KINDS
+        if k not in lane_10.LANE_10_KINDS and k != "handout_shown"
     )
     assert _values(module.KINDS_SQL) == _values(lane_10.KINDS_SQL_BEFORE)
     assert _values(module.KINDS_SQL_BEFORE) == _values(
         _load(BEFORE, "f1a3c5e7b9d2").KINDS_SQL
     )
-    assert _values(module.SUBJECT_TYPES_SQL) == SUBJECT_TYPES
+    # Widened again since (lane 8 PR 5's ``8a7b8c9d0e1f``, ``lore_entry``):
+    # this migration's list is a historical fact now too, not the union in
+    # force — the model's list without that one.
+    assert _values(module.SUBJECT_TYPES_SQL) == tuple(
+        s for s in SUBJECT_TYPES if s != "lore_entry"
+    )
     assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(
         _load(BEFORE, "f1a3c5e7b9d2").SUBJECT_TYPES_SQL
     )

@@ -19,16 +19,37 @@ change and no migration.
 
 ``revoked_at`` takes a reveal back down without deleting the history of it
 having been shown.
+
+**Handouts (lane 8 PR 5, §3.8, W8).** A reveal is also how a wiki page (a
+handout) is shown to some or all of the table, outside a shelf card:
+``lore_entry_id`` names the page, ``piece_label`` which piece of it (the torn
+letter, IS-098; ``NULL`` is the whole page), and ``audience_kind`` /
+``audience_user_id`` / ``audience_party_id`` / the people table
+(:class:`ShelfRevealAudiencePerson`) are lane 7's audience model
+(``app.services.audience_service``) — the same shape a wiki page's own
+audience uses. ``session_id`` is nullable for a handout shown between
+sessions, from the wiki. **A handout's own audience, read at request time, is
+the union of its live (unrevoked) reveals** — computed by
+``app.services.handout_service``, not stored.
 """
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Text, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.models.audience import AUDIENCE_KINDS, AUDIENCE_TABLE
 
 # Dispatch surfaces a reveal can be sent to. Kept here (next to the column that
 # stores them) so the model, the service registry, and the schema validator all
@@ -36,6 +57,13 @@ from app.database import Base
 REVEAL_TARGET_DISCORD = "discord"
 REVEAL_TARGET_PLAYERS = "players"
 REVEAL_TARGETS = (REVEAL_TARGET_DISCORD, REVEAL_TARGET_PLAYERS)
+
+#: ``shelf_reveals.audience_kind``'s CHECK (the migration spells the same list).
+REVEAL_AUDIENCE_CHECK_SQL = "audience_kind IN ({})".format(
+    ", ".join(f"'{k}'" for k in AUDIENCE_KINDS)
+)
+#: A people-table row names exactly one user or character.
+REVEAL_PERSON_WHO_CHECK_SQL = "num_nonnulls(user_id, character_id) = 1"
 
 
 class ShelfReveal(Base):
@@ -46,12 +74,32 @@ class ShelfReveal(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    session_id: Mapped[uuid.UUID] = mapped_column(
+    # Nullable (lane 8 PR 5, W8): a handout may be shown between sessions.
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
+    # ── A handout (lane 8 PR 5, §3.8) ──────────────────────────────────────
+    lore_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    piece_label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    audience_kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default=AUDIENCE_TABLE, server_default=AUDIENCE_TABLE
+    )
+    audience_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
+    )
+    """``party``: which party (D168). NULL is the campaign's main party."""
     # The card this came from, kept as a live link for provenance. SET NULL so a
     # discarded card leaves the reveal standing.
     shelf_card_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -82,6 +130,10 @@ class ShelfReveal(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    audience_people: Mapped[list["ShelfRevealAudiencePerson"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
+
     __table_args__ = (
         # The player view's only query: this session's live reveals, newest
         # first. Partial on revoked_at so taken-down rows stay out of the index.
@@ -91,4 +143,50 @@ class ShelfReveal(Base):
             "revealed_at",
             postgresql_where=text("revoked_at IS NULL"),
         ),
+        # A handout's live reveals (lane 8 PR 5): "the union of every reveal
+        # naming this page that hasn't been revoked".
+        Index(
+            "ix_shelf_reveals_lore_entry_live",
+            "lore_entry_id",
+            "revealed_at",
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+        CheckConstraint(
+            REVEAL_AUDIENCE_CHECK_SQL, name="ck_shelf_reveals_audience_kind"
+        ),
+    )
+
+
+class ShelfRevealAudiencePerson(Base):
+    """One named person or character of a reveal's ``chosen`` audience (lane
+    8 PR 5): lane 7's ``PeopleTable`` shape."""
+
+    __tablename__ = "shelf_reveal_audience_people"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    reveal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("shelf_reveals.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    character_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaign_characters.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            REVEAL_PERSON_WHO_CHECK_SQL, name="ck_shelf_reveal_audience_people_who"
+        ),
+        Index("ix_shelf_reveal_audience_people_reveal_id", "reveal_id"),
+        Index("ix_shelf_reveal_audience_people_user_id", "user_id"),
+        Index("ix_shelf_reveal_audience_people_character_id", "character_id"),
     )

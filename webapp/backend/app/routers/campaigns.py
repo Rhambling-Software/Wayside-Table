@@ -42,7 +42,10 @@ from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.lore_entry import LoreAttachment
+from app.models.notification import NotificationKind
 from app.models.plot_thread import QuestStatus
+from app.models.shelf_reveal import ShelfReveal
 from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.schemas.campaign import (
@@ -86,11 +89,14 @@ from app.services import (
     campaign_character_service,
     campaign_service,
     discord_delivery_service,
+    files_service,
     game_system_service,
+    handout_service,
     invite_service,
     lore_service,
     loot_service,
     milestone_service,
+    notification_service,
     npc_service,
     ownership_service,
     planning_service,
@@ -5792,6 +5798,272 @@ async def delete_lore_image(
     delete_image(campaign_id, entry_id)
     entry.image_url = None
     await db.commit()
+
+
+# ── Attachments and private files (lane 8 PR 5, #734, §3.8, W7) ────────────
+#
+# An attachment is a file on a page — a handout's PDF, or any other document.
+# It is never served at a public URL: GET .../files/{attachment_id} answers
+# with X-Accel-Redirect to nginx's `internal` location (nginx.conf), and only
+# after this route has decided, on this request, that this caller may have
+# it. See app.services.files_service and app.services.handout_service.
+
+
+class AttachmentResponse(BaseModel):
+    id: uuid.UUID
+    lore_entry_id: uuid.UUID
+    kind: str
+    bytes: int
+    pages: int | None
+    created_at: datetime
+
+
+def _attachment_response(a: LoreAttachment) -> AttachmentResponse:
+    return AttachmentResponse(
+        id=a.id,
+        lore_entry_id=a.lore_entry_id,
+        kind=a.kind,
+        bytes=a.bytes,
+        pages=a.pages,
+        created_at=a.created_at,
+    )
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/attachments",
+    response_model=AttachmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_lore_attachment(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> AttachmentResponse:
+    """Attach a file (an image, a PDF or plain text) to a page: anyone who
+    may edit it directly (the same rule as a page's picture, D234).
+
+    A handout is a ``document`` page with an attachment — no new kind. PDFs
+    are validated by magic bytes and their page count is read; nothing here
+    executes anything inside the file.
+    """
+    entry = await _picture_page(db, campaign_id, entry_id, current_user)
+    data = await file.read()
+    try:
+        attachment = await handout_service.add_attachment(
+            db, entry, data, created_by=current_user.id
+        )
+    except files_service.AttachmentError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+    await db.commit()
+    return _attachment_response(attachment)
+
+
+@router.get(
+    "/{campaign_id}/lore/{entry_id}/attachments",
+    response_model=list[AttachmentResponse],
+)
+async def list_lore_attachments(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[AttachmentResponse]:
+    """A page's attachments — metadata only, never a download address: a
+    file is fetched one at a time through ``GET .../files/{attachment_id}``,
+    which checks the caller against the page's audience and any reveal."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    await _readable_entry(db, campaign_id, entry_id, reader)
+    attachments = await handout_service.list_attachments(db, entry_id)
+    return [_attachment_response(a) for a in attachments]
+
+
+@router.get("/{campaign_id}/files/{attachment_id}")
+async def download_lore_attachment(
+    campaign_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """The private files route (W7).
+
+    Authorisation is decided here, on every request: the page's own audience,
+    or — for a handout narrower than that — any of its **live** reveals. A
+    revoked reveal stops granting access on the very next request. Answers
+    with ``X-Accel-Redirect`` so nginx serves the bytes from its `internal`
+    location (unreachable directly — see the nginx proof in this PR's
+    description); the backend process itself never streams the file.
+    """
+    attachment = await db.get(LoreAttachment, attachment_id)
+    if attachment is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    entry = await lore_service.get_lore_entry(db, attachment.lore_entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
+    if not await handout_service.may_download(db, entry, viewer):
+        # 404, not 403 — the same reasoning as a reference entry (D167):
+        # confirming a file exists to someone outside its audience is itself
+        # a leak.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    resp = Response(status_code=status.HTTP_200_OK)
+    resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
+        attachment.path
+    )
+    # nginx fills in Content-Type from the file's extension; this only says
+    # how a client may cache what it gets.
+    narrower_than_table = entry.audience_kind != "table"
+    resp.headers["Cache-Control"] = (
+        "private, no-store" if narrower_than_table else "private, max-age=3600"
+    )
+    return resp
+
+
+# ── Reveals (lane 8 PR 5, #734, §3.8, W8) ───────────────────────────────────
+
+
+class HandoutRevealCreate(BaseModel):
+    audience: AudienceIn
+    discord: bool = False
+    piece_label: str | None = Field(default=None, max_length=200)
+    session_id: uuid.UUID | None = None
+    attachment_id: uuid.UUID | None = None
+
+
+class HandoutRevealResponse(BaseModel):
+    id: uuid.UUID
+    lore_entry_id: uuid.UUID
+    piece_label: str | None
+    audience: dict
+    session_id: uuid.UUID | None
+    revealed_at: datetime
+
+
+def _reveal_response(reveal: ShelfReveal, roster: Roster) -> HandoutRevealResponse:
+    from app.services.audience_service import audience_of
+
+    audience = audience_of(
+        reveal.audience_kind,
+        reveal.audience_user_id,
+        reveal.audience_people,
+        party_id=reveal.audience_party_id,
+    )
+    return HandoutRevealResponse(
+        id=reveal.id,
+        lore_entry_id=reveal.lore_entry_id,
+        piece_label=reveal.piece_label,
+        audience=to_wire(audience, roster),
+        session_id=reveal.session_id,
+        revealed_at=reveal.revealed_at,
+    )
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/reveals",
+    response_model=HandoutRevealResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_handout_reveal(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    body: HandoutRevealCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> HandoutRevealResponse:
+    """Show a handout to *audience* (GM only). "Post it in the campaign's
+    Discord channel" is checked by default in the drawing; here it is
+    ``discord``, and a chosen audience is DMed instead of posted (6d:644)."""
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    roster = await load_roster(db, campaign_id)
+    try:
+        audience = from_wire(body.audience, roster, writer_id=current_user.id)
+    except AudienceError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+    reveal = await handout_service.create_reveal(
+        db,
+        entry,
+        audience,
+        revealed_by=current_user.id,
+        session_id=body.session_id,
+        piece_label=body.piece_label,
+    )
+
+    campaign = await db.get(Campaign, campaign_id)
+    await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.handout_shown,
+        campaign_id=campaign_id,
+        subject_type="lore_entry",
+        subject_id=entry.id,
+        actor_id=current_user.id,
+        recipients=roster.members_of(audience) - roster.gm_ids,
+    )
+
+    if body.discord:
+        try:
+            await handout_service.dispatch_discord(
+                db,
+                campaign,
+                entry,
+                reveal,
+                roster,
+                attachment_id=body.attachment_id,
+            )
+        except handout_service.HandoutError as exc:
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            )
+
+    await db.commit()
+    return _reveal_response(reveal, roster)
+
+
+@router.get(
+    "/{campaign_id}/lore/{entry_id}/reveals",
+    response_model=list[HandoutRevealResponse],
+)
+async def list_handout_reveals(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[HandoutRevealResponse]:
+    """Who this handout has been shown to (GM only): the GM's own "who has
+    this" list, per session and between."""
+    roster = await load_roster(db, campaign_id)
+    reveals = await handout_service.list_handout_reveals(db, entry_id)
+    return [_reveal_response(r, roster) for r in reveals]
+
+
+@router.post(
+    "/{campaign_id}/reveals/{reveal_id}/revoke",
+    response_model=HandoutRevealResponse,
+)
+async def revoke_handout_reveal(
+    campaign_id: uuid.UUID,
+    reveal_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> HandoutRevealResponse:
+    """Take a handout reveal back down (the Undo, §2.10): "Bastian stops
+    seeing it. Anything he wrote about it stays his."."""
+    reveal = await handout_service.revoke_reveal(db, campaign_id, reveal_id)
+    if reveal is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    await db.commit()
+    roster = await load_roster(db, campaign_id)
+    return _reveal_response(reveal, roster)
 
 
 @router.post("/{campaign_id}/lore/{entry_id}/approve", response_model=LoreEntryResponse)

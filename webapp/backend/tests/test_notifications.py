@@ -169,6 +169,7 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         "session_at_risk",
         "audio_deletion_pending",
         "feedback_requested",
+        "handout_shown",
     }
     assert _values(widened.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
@@ -245,7 +246,12 @@ def test_this_migration_is_still_in_the_chain():
     ``tests/wiki/test_quest_migration`` with ``8f6a7b8c9d0e`` (lane 8 PR 4:
     quests as pages, chained on ``8e5f6a7b8c9d``, which only adds the
     ``quest`` value to the ``loretype`` enum in its own transaction; neither
-    touches a notification CHECK).
+    touches a notification CHECK), and on to
+    ``tests/wiki/test_handouts_migration`` with ``8a7b8c9d0e1f`` (lane 8 PR 5:
+    handouts, private files and "Make it ours"; its ``ck_notifications_kind``
+    gains ``handout_shown`` and its ``ck_notifications_subject_type`` gains
+    ``lore_entry``, each the union of every kind and subject type before it
+    on this chain).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

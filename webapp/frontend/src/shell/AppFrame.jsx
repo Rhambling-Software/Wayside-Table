@@ -136,6 +136,9 @@ export const NOTE_KIND = {
   // a server kind, and the bell covers every server kind: should one ever
   // reach the list it reads as session news rather than vanishing.
   feedback_requested: "session",
+  // A handout shown to them (lane 8 PR 5, D61): wiki news, the same icon as
+  // a suggestion waiting to be reviewed.
+  handout_shown: "suggestions",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

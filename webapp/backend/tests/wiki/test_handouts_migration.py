@@ -1,0 +1,293 @@
+"""``8a7b8c9d0e1f``: handouts, private files, and rules' "Make it ours" (lane
+8 PR 5, #734, §3.8, §3.10).
+
+The suite builds its schema with ``create_all``, so nothing else runs this
+migration. This holds the up/down/up round trip to **real rows**, per the
+wave 5 spec — not only an empty table — because a handout reveal made
+outside play (no session) cannot survive a downgrade back to
+``session_id NOT NULL``, and that has to be watched on data, not on schema
+alone.
+"""
+
+from __future__ import annotations
+
+import uuid
+from importlib import util
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import text
+
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.notification import Notification
+from app.models.shelf_reveal import ShelfReveal
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "8a7b8c9d0e1f_handouts_reveals.py"
+
+
+def _module():
+    spec = util.spec_from_file_location("m8a7b8c9d0e1f", MIGRATION)
+    module = util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_this_migration_is_the_one_head():
+    """The "one head" pin follows the newest migration (see
+    test_notifications). It moved here from
+    ``tests/wiki/test_quest_migration`` when this landed on lane 8 PR 4's
+    ``8f6a7b8c9d0e``."""
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    scripts = ScriptDirectory.from_config(config)
+
+    assert list(scripts.get_heads()) == ["8a7b8c9d0e1f"]
+    assert scripts.get_revision("8a7b8c9d0e1f").down_revision == "8f6a7b8c9d0e"
+
+
+def test_the_migration_follows_the_house_style():
+    source = MIGRATION.read_text(encoding="utf-8")
+    assert "op.create_table(" not in source
+    assert "op.add_column(" not in source
+    assert "sa.Enum(" not in source
+    assert "\nfrom app" not in source and "\nimport app" not in source
+
+
+def test_shelf_reveals_columns_are_add_column_if_not_exists():
+    """Lane 10's #883 touches ``shelf_reveals`` on another chain (module
+    docstring); every column this migration adds there must tolerate it
+    already existing, whichever order the two chains end up linearised in."""
+    source = MIGRATION.read_text(encoding="utf-8")
+    for column in (
+        "lore_entry_id",
+        "piece_label",
+        "audience_kind",
+        "audience_user_id",
+        "audience_party_id",
+    ):
+        assert f"ADD COLUMN IF NOT EXISTS {column}" in source
+        assert f"DROP COLUMN IF EXISTS {column}" in source
+
+
+async def _run(db, fn):
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    module = _module()
+    conn = await db.connection()
+
+    def apply(sync_conn):
+        context = MigrationContext.configure(sync_conn)
+        with Operations.context(context):
+            return fn(module, sync_conn)
+
+    return await conn.run_sync(apply)
+
+
+async def _tables(db) -> set[str]:
+    rows = await db.execute(
+        text(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+            "AND tablename IN ('lore_attachments', 'shelf_reveal_audience_people')"
+        )
+    )
+    return {r[0] for r in rows.all()}
+
+
+async def test_up_down_and_up_again(db):
+    assert await _tables(db) == {"lore_attachments", "shelf_reveal_audience_people"}
+
+    await _run(db, lambda module, conn: module.downgrade())
+    assert await _tables(db) == set()
+
+    await _run(db, lambda module, conn: module.upgrade())
+    assert await _tables(db) == {"lore_attachments", "shelf_reveal_audience_people"}
+
+
+async def test_up_down_up_with_seeded_rows(db, world):
+    """Real rows, not an empty table (the spec's own requirement): a
+    ``lore_attachments`` row, a table-audience reveal on a session, and a
+    reveal made **outside play** (``session_id IS NULL``) — the one row a
+    downgrade cannot carry back through ``session_id NOT NULL``.
+    """
+    w = world
+
+    handout = LoreEntry(
+        campaign_id=w.campaign.id,
+        entry_type=LoreType.document,
+        title="A torn letter",
+        body="",
+        audience_kind="gm",
+    )
+    db.add(handout)
+    await db.flush()
+
+    attachment_id = uuid.uuid4()
+    await db.execute(
+        text(
+            "INSERT INTO lore_attachments "
+            "(id, lore_entry_id, kind, path, bytes, pages, created_at) "
+            "VALUES (:id, :entry, 'pdf', :path, 1024, 1, now())"
+        ),
+        {
+            "id": attachment_id,
+            "entry": handout.id,
+            "path": f"campaigns/{w.campaign.id}/files/{uuid.uuid4()}.pdf",
+        },
+    )
+
+    in_play = ShelfReveal(
+        session_id=w.played.id,
+        lore_entry_id=handout.id,
+        title=handout.title,
+        player_text="",
+        targets=[],
+        audience_kind="table",
+        revealed_by=w.id("dana"),
+    )
+    between_sessions = ShelfReveal(
+        session_id=None,
+        lore_entry_id=handout.id,
+        title=handout.title,
+        player_text="",
+        targets=[],
+        audience_kind="mine",
+        audience_user_id=w.id("priya"),
+        revealed_by=w.id("dana"),
+    )
+    db.add_all([in_play, between_sessions])
+    await db.flush()
+    in_play_id, between_id = in_play.id, between_sessions.id
+
+    bell_row = Notification(
+        user_id=w.id("priya"),
+        campaign_id=w.campaign.id,
+        kind="handout_shown",
+        subject_type="lore_entry",
+        subject_id=handout.id,
+    )
+    db.add(bell_row)
+    await db.flush()
+    bell_id = bell_row.id
+
+    # ── down ─────────────────────────────────────────────────────────────
+    await _run(db, lambda module, conn: module.downgrade())
+
+    # The bell row is gone: the narrower CHECK cannot hold it.
+    still_there = (
+        await db.execute(
+            text("SELECT count(*) FROM notifications WHERE id = :i"), {"i": bell_id}
+        )
+    ).scalar_one()
+    assert still_there == 0
+
+    # shelf_reveals is back to session_id NOT NULL, which the between-
+    # sessions row cannot satisfy — it is deleted, not left dangling.
+    remaining = {
+        r[0]
+        for r in (
+            await db.execute(
+                text("SELECT id FROM shelf_reveals WHERE id IN (:a, :b)"),
+                {"a": in_play_id, "b": between_id},
+            )
+        ).all()
+    }
+    assert remaining == {in_play_id}
+
+    columns = {
+        r[0]
+        for r in (
+            await db.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'shelf_reveals'"
+                )
+            )
+        ).all()
+    }
+    assert "lore_entry_id" not in columns
+    assert "audience_kind" not in columns
+
+    tables = (
+        await db.execute(
+            text(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                "AND tablename = 'lore_attachments'"
+            )
+        )
+    ).all()
+    assert tables == []
+
+    # ── up again ─────────────────────────────────────────────────────────
+    await _run(db, lambda module, conn: module.upgrade())
+
+    columns = {
+        r[0]
+        for r in (
+            await db.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'shelf_reveals'"
+                )
+            )
+        ).all()
+    }
+    assert {
+        "lore_entry_id",
+        "piece_label",
+        "audience_kind",
+        "audience_user_id",
+        "audience_party_id",
+    } <= columns
+
+    # The surviving reveal is untouched by the round trip.
+    row = (
+        await db.execute(
+            text("SELECT audience_kind FROM shelf_reveals WHERE id = :i"),
+            {"i": in_play_id},
+        )
+    ).one()
+    assert row.audience_kind == "table"
+
+    # A fresh row proves the CHECK and the nullable session_id both came back.
+    fresh = ShelfReveal(
+        session_id=None,
+        lore_entry_id=handout.id,
+        title=handout.title,
+        player_text="",
+        targets=[],
+        audience_kind="party",
+        revealed_by=w.id("dana"),
+    )
+    db.add(fresh)
+    await db.flush()
+    assert fresh.session_id is None
+
+
+async def test_the_audience_kind_check_refuses_an_unknown_kind(db, world):
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    w = world
+    handout = LoreEntry(
+        campaign_id=w.campaign.id,
+        entry_type=LoreType.document,
+        title="Another handout",
+        body="",
+        audience_kind="gm",
+    )
+    db.add(handout)
+    await db.flush()
+
+    with pytest.raises(IntegrityError):
+        await db.execute(
+            text(
+                "INSERT INTO shelf_reveals (id, session_id, lore_entry_id, title, "
+                "player_text, targets, audience_kind) "
+                "VALUES (gen_random_uuid(), NULL, :e, 'x', '', '[]'::jsonb, 'nonsense')"
+            ),
+            {"e": handout.id},
+        )
+    await db.rollback()
