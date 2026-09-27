@@ -42,6 +42,14 @@ class Person:
     free: tuple[tuple[int, str, str], ...] = ()
     #: Dated time away, as (days from the run date, length in days, note).
     away: tuple[tuple[int, int, str], ...] = ()
+    #: Days ago their last sign-in was, or None for "never" — true of every
+    #: invented person except where a story needs otherwise (#879, D145): Rook
+    #: Tallis vanished from the Salt Crown about seven months before the run.
+    last_login_days_ago: int | None = None
+    #: Days ago their account was made, overriding the usual "30 days before
+    #: the first session" — for the one applicant the seed makes "joined this
+    #: week" rather than "never signed in" alone (D145).
+    created_days_ago: int | None = None
 
 
 GM = Person(
@@ -114,12 +122,25 @@ PLAYERS: tuple[Person, ...] = (
 FORMER = Person("jun", "Jun Takahashi", "they/them", "America/Chicago")
 
 #: Waiting on a GM to let them in (``campaign_join_requests``). Not members.
+#: Saoirse's account is a week old rather than the usual thirty days before
+#: Session 1 — Admin's Users list needs one row that has never signed in *and*
+#: joined recently, and every invented person already has ``last_login_at``
+#: NULL, so only the join date needed a story (#879, D145).
 JOINERS: tuple[Person, ...] = (
     Person("rafael", "Rafael Quintero", "he/him", "America/Mexico_City"),
-    Person("saoirse", "Saoirse Kavanagh", "she/her", "Europe/Dublin"),
+    Person(
+        "saoirse", "Saoirse Kavanagh", "she/her", "Europe/Dublin", created_days_ago=6
+    ),
 )
 
-ALL_PEOPLE: tuple[Person, ...] = (GM, *PLAYERS, FORMER, *JOINERS)
+#: GM'd the Salt Crown and Brinewatch, and has not signed in since (#879,
+#: D145): last seen about the time the Salt Crown's last session failed to
+#: transcribe and nobody came back to retry it.
+ROOK = Person(
+    "rook", "Rook Tallis", "she/her", "America/Denver", last_login_days_ago=210
+)
+
+ALL_PEOPLE: tuple[Person, ...] = (GM, *PLAYERS, FORMER, *JOINERS, ROOK)
 
 
 # ── Characters ────────────────────────────────────────────────────────────────
@@ -3764,4 +3785,104 @@ TUESDAY_WIKI: tuple[tuple[str, str, str, str], ...] = (
         "player_character",
         "A wizard who used to run with the Lowmoor Irregulars. Reads anything, upside down, at speed.",
     ),
+)
+
+
+# ── Admin's own surfaces need something to list too (#879, D145) ──────────────
+#
+# Two more, small, invented campaigns — not written for their own sake, and
+# deliberately far thinner than the Amberwake Accord or the Tuesday Tide: they
+# exist so Campaigns, Users, Recording & retention, Instance health and the
+# audit log have more than one live example to show on Admin's own pages,
+# which the two full campaigns above don't exercise (an archived campaign, a
+# binned one, a co-GM, a stale owner, a failed recording, an old-enough
+# transcript for the retention cap to name). Nobody plays these tables; there
+# is no wiki, no shelf, no quests, no discussions for them. See demo/README.md
+# for why the scope stops there.
+
+SALT_CROWN_KEY = "salt-crown"
+BRINEWATCH_KEY = "brinewatch"
+
+SALT_CROWN_NAME = "The Salt Crown"
+SALT_CROWN_BLURB = (
+    "A Signatories' table that ran for a year and a half above the Cortal "
+    "road, then went quiet when its GM did."
+)
+BRINEWATCH_NAME = "Brinewatch"
+BRINEWATCH_BLURB = "A single night at the old watchtower. Never picked up again."
+
+#: Reused from the Amberwake cast (a person may sit at more than one table,
+#: the same way Jun and Ines already sit at the Tuesday Tide's).
+SALT_CROWN_MEMBERS: tuple[str, ...] = ("yusuf", "meilin", "ade")
+
+
+@dataclass(frozen=True)
+class SaltCrownSession:
+    number: int
+    title: str
+    #: Weeks before the run date.
+    weeks_ago: int
+    summary: str
+    transcript: str
+    #: The latest session, whose transcription never finished (#879 item, "a
+    #: failed recording on the Salt Crown's latest session").
+    failed: bool = False
+
+
+#: Six played sessions, numbered so three fall outside a twelve-month
+#: transcript cap and three don't — "a handful… older than 12 months" without
+#: building the Amberwake Accord's full twenty-odd. The last is dated to
+#: about when Rook's own last sign-in was: the table stopped when she did.
+SALT_CROWN_SESSIONS: tuple[SaltCrownSession, ...] = (
+    SaltCrownSession(
+        1,
+        "The Cortal Road",
+        95,
+        "Three strangers share a coach up the Cortal road and are robbed of nothing, which is its own kind of message.",
+        "Rook: Three strangers share a coach up the Cortal road, and they are robbed of nothing, which is worse.",
+    ),
+    SaltCrownSession(
+        2,
+        "The Signatories' Ledger",
+        82,
+        "The ledger names a fourth Signatory nobody in Cortal has heard of.",
+        "Rook: The ledger names a fourth Signatory. Nobody in Cortal has heard the name.",
+    ),
+    SaltCrownSession(
+        3,
+        "Salt Crown Above",
+        70,
+        "The tower above the archive is not on any survey map the party can find.",
+        "Rook: The tower above the archive is not on any survey map we can find.",
+    ),
+    SaltCrownSession(
+        4,
+        "What the Fourth Signed",
+        45,
+        "The fourth Signatory's mark turns up on a deed nobody living remembers signing.",
+        "Rook: The fourth Signatory's mark is on a deed nobody living remembers signing.",
+    ),
+    SaltCrownSession(
+        5,
+        "The Watch Changes",
+        38,
+        "Two of the Signatories' guards stop returning messages the same week.",
+        "Rook: Two of the guards stop answering. Same week. That is not a coincidence.",
+    ),
+    SaltCrownSession(
+        6,
+        "Nobody Answered the Bell",
+        30,
+        "",
+        "",
+        failed=True,
+    ),
+)
+
+BRINEWATCH_SESSION = SaltCrownSession(
+    1,
+    "One Night at Brinewatch",
+    55,
+    "A one-shot at the old watchtower: three strangers, one working lantern, and a tide that came in early.",
+    "Rook: A one-shot. Three strangers, one working lantern, and the tide came in early.",
 )

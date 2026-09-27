@@ -134,4 +134,98 @@ describe("AdminAi", () => {
     expect(usersApi.saveSummarisationMode).toHaveBeenCalledWith("beats");
     expect(sessionsApi.setLorePipelineMode).toHaveBeenCalledWith("multi_pass");
   });
+
+  // #879 item 4 backfill — moved/adapted from the legacy pages/Admin.test.jsx,
+  // which covered these against the old Bot Settings tab.
+
+  it("lists capability gaps high impact first, each with its consequence and severity", async () => {
+    usersApi.fetchAiCapabilities.mockResolvedValue({
+      asr: CAPABILITIES.asr,
+      llm: CAPABILITIES.llm,
+      gaps: [
+        {
+          code: "llm_schema_not_enforced",
+          severity: "high",
+          title: "The model is not held to the format Quest Board asks for",
+          consequence: "Events can be dropped, merged or mis-attributed with nothing failing.",
+        },
+        {
+          code: "asr_no_word_timestamps",
+          severity: "medium",
+          title: "Quote timings are estimated rather than measured",
+          consequence: "Jumping to a quote lands within a few seconds rather than on it.",
+        },
+        {
+          code: "llm_provider_guessed",
+          severity: "low",
+          title: "The provider was guessed from the URL, not configured",
+          consequence: "Set 'Provider' explicitly to stop guessing.",
+        },
+      ],
+    });
+    renderPage();
+
+    const items = await screen.findAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("High impact");
+    expect(items[0]).toHaveTextContent("Events can be dropped, merged or mis-attributed");
+    expect(items[1]).toHaveTextContent("Worth knowing");
+    expect(items[2]).toHaveTextContent("Minor");
+  });
+
+  it("notes when a side's provider was only guessed from the address, not configured", async () => {
+    usersApi.fetchAiCapabilities.mockResolvedValue({
+      asr: { configured: true, provider: "openai", provider_pinned: false, model: "whisper-large-v3" },
+      llm: CAPABILITIES.llm,
+      gaps: [],
+    });
+    renderPage();
+
+    expect(await screen.findByText(/worked out from the address/)).toBeVisible();
+  });
+
+  it("round-trips the ASR provider and model through a save", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/Turning speech into text/);
+
+    const whisperSection = screen.getByText(/Turning speech into text/).closest("section");
+    const select = within(whisperSection).getByRole("combobox", { name: "Kind of server" });
+    expect(select).toHaveValue("auto");
+    await user.selectOptions(select, "openai");
+    const modelField = within(whisperSection).getByLabelText("Model");
+    await user.clear(modelField);
+    await user.type(modelField, "whisper-large-v3");
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(usersApi.saveBotSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ asr_provider: "openai", asr_model: "whisper-large-v3" }),
+      ),
+    );
+  });
+
+  it("changes the wiki pipeline mode and saves it with everything else", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/Wiki suggestions/);
+
+    await user.click(screen.getByRole("radio", { name: /One pass/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(sessionsApi.setLorePipelineMode).toHaveBeenCalledWith("single_pass"));
+  });
+
+  it("shows a banner when saving the wiki pipeline mode fails", async () => {
+    sessionsApi.setLorePipelineMode.mockRejectedValue(new Error("Server error"));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/Wiki suggestions/);
+
+    await user.click(screen.getByRole("radio", { name: /One pass/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.getByText("Not saved")).toBeVisible());
+  });
 });

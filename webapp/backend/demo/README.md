@@ -9,6 +9,12 @@ dev account is one of the eight players.
 Alongside it, a small second campaign, **The Tuesday Tide**, which the owner's account **owns** and plays in
 (D93: a player-owner sees Settings with only Ownership, and Archive, export & delete).
 
+And two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown** (archived) and **Brinewatch**
+(a one-shot, binned), both owned and GM'd by an invented person, Rook Tallis, who has not signed in since. Admin's
+Campaigns, Users, Recording & retention, Instance health, the audit log and Content notices otherwise have only
+Amberwake and the Tuesday Tide to show, and neither is archived, binned, stale-owned or has a failed recording.
+Nobody plays these two tables — no wiki, shelf, quests or discussions for either.
+
 Everything is fiction. The invented people have `@demo.invalid` addresses and the `demo-seed` issuer, so none
 can ever sign in. No audio exists anywhere.
 
@@ -52,12 +58,22 @@ and session scripts still to write.
 
 ### What it touches, and what it never does
 
-- It writes two campaigns and eleven invented people. It **reads** your user row to check it exists and **never
+- It writes four campaigns and twelve invented people. It **reads** your user row to check it exists and **never
   modifies it** (name, pronouns, timezone, availability, preferences). For you it adds only memberships, a
   character in each campaign, and campaign-scoped rows about you: RSVPs, attendance, notes, loot you hold, XP,
   notifications addressed to you, your character's wiki page, and the Tuesday campaign's ownership.
 - It never reads, writes or joins any other user or campaign. `--reset` refuses if an invented person has been
   added to a real campaign since.
+- **Brinewatch sits in the trash, and the nightly purge beat is real.** `campaign.trash_purged` permanently
+  deletes a campaign once its retention window elapses, and Brinewatch's `deleted_at` is only days old — well
+  inside the default window on a run day, but the campaign, its one session and its members do go for good if
+  the seed is never re-run before the window closes. That is an ordinary database write, exactly what the beat
+  would do to a real trashed campaign; `--reset` writes Brinewatch back the same way it moves every other date
+  forward.
+- **`content_notices` has no foreign key to a campaign** (a notice must outlive whatever it names — see the
+  model's own docstring), so it is the one table a campaign's cascade delete never reaches. `delete_demo` deletes
+  the seed's four notices by their own ids for that reason; nothing about that changes what a real notice's
+  lifecycle looks like.
 - **Nothing outbound.** SMTP, the bot (its HTTP client, the `qb:bot:events` stream, Redis), Celery
   (`apply_async`, `delay`, `send_task`) and every HTTP client (the AI, Whisper, webhooks) raise while it runs.
   It calls no service that notifies; the only app code it calls is pure (`series_service`'s date helpers,
@@ -96,16 +112,17 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 
 | Feature | Model(s) | Seeded |
 |---|---|---|
-| Campaigns | `campaigns` | 2: The Amberwake Accord (Dana owns and runs it; you play) and The Tuesday Tide (you own it and play; Dana runs it) |
-| Members and roles | `campaign_members` | 13: 1 GM + 8 players, and 1 GM + 3 players |
+| Campaigns | `campaigns` | 4: The Amberwake Accord (Dana owns and runs it; you play), The Tuesday Tide (you own it and play; Dana and Priya co-run it), and two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown**, archived, and **Brinewatch**, a one-shot in the bin |
+| Members and roles | `campaign_members` | 21: 1 GM + 8 players; 2 GMs + 3 players (Priya co-runs the Tuesday Tide too); the Salt Crown's 1 GM + 3 players; Brinewatch's 1 GM + 2 players |
 | Characters | `campaign_characters` | 12, including a **retired** one (Brother Aldous Penn, inactive) and a second character for the same player |
 | Character pins (#422) | `session_character_overrides` | 13: Aldous pinned for Sessions 1–15 |
-| Invented people | `users` | 11 (GM, 7 players, a former player, 2 applicants); pronouns, timezones |
+| Invented people | `users` | 12 (GM, 7 players, a former player, 2 applicants, and Rook Tallis); pronouns, timezones. Every one has `last_login_at` NULL except Rook (below); Saoirse's account is a week old rather than the usual thirty days, so Users has one row that never signed in *and* joined recently |
 | Weekly availability, time away | `user_weekly_availability`, `user_absences` | 23 windows, 5 absences, placed so the vote shows clash names |
 | Sessions: played | `sessions` | **21 played**, hour-long (60 min, transcripts 0–3600 s), weekly into the past, numbered (D86) |
 | … after-states | `sessions` | approved with audio deleted (18); **awaiting the GM's review** (23: transcribed, summary draft, answers from the table, pending corrections, wiki suggestions, attendance proposals, an unmatched speaker); audio still **in the bin** (22); **rewritten after corrections** (2); erasure notes (1–6) |
 | Sessions: cancelled past | `sessions` | 2 (5, 9) with reasons (D101) |
 | Sessions: upcoming | `sessions` | confirmed (24, reinstated after a cancellation, D101); confirmed **at risk below quorum** (25); **vote** (26); **pencilled in** with soft answers (27); **cancelled with a reason and notes to move** (28) |
+| Admin's own surfaces (#879, D145) | `campaigns`, `campaign_members`, `sessions`, `session_usage`, `audit_logs`, `content_packs`, `reference_entries`, `content_notices` | The Salt Crown (archived) and Brinewatch (a one-shot, binned), both owned and GM'd by Rook Tallis, who has not signed in since. 6 played sessions on the Salt Crown, 3 of them with transcripts **older than 12 months** (for the retention cap-confirm to name) and the transcript side kept **"for good"** as a campaign override; the latest session's audio is **failed** ("The transcriber answered with an error: model not loaded"), with a `session_usage` row **failed after 2 tries**. Brinewatch's one session bills like a hosted deployment (`session_usage` with a dollar estimate), so both cost shapes draw on AI usage & speed. A second, small campaign pack (Salt Crown marginalia, 2 entries) is **disabled** after a content notice named it. 9 more `audit_logs` events (archived, trashed, an ownership reassignment, a member leaving, the pack disable/enable pair, a notice create/update, and a `retention.enforced` row from "the system"), none about Amberwake or the Tuesday Tide. Nobody plays these tables: deliberately no wiki, shelf, quests or discussions for either — they exist only so Admin's own pages (Campaigns, Users, Recording & retention, Instance health, the audit log, Content notices) have more than one live row, not to be reviewed as campaigns in their own right |
 | Sessions: being played (D116) | `sessions.status`, `sessions.started_at` | 1: The Tuesday Tide's Session 4, **in progress** since 40 minutes before the run, `started_at` three minutes after its time and no end time; and Session 23's `started_at`, six minutes late, which its quick-note stamps count from |
 | The recording start window (D123) | `campaigns.recording_start_window_minutes` | The Amberwake Accord's is **45** minutes; The Tuesday Tide keeps the default 30 |
 | Weekly series | `session_series` | 1, weekly, 8 occurrences: Sessions 18–25 were made by it |
@@ -122,7 +139,7 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 | "Does this look right?" | `transcript_feedback` | 15: accurate / issues / wrong; **none from you on Session 23** |
 | Notes (D97, D98, D106) | `session_notes`, `session_note_versions` | 91 notes, 73 versions: players' private notes (yours too), the table note with history, the GM-only note |
 | The quick note (IS-381, D112) | `session_notes` (the GMs'), `session_note_versions.source = quick_note` | Session 23's GMs' note ends with 5 lines from Table mode: 4 stamped with the time into the recording (`[0:12:40] …`, all inside its hour) and 1 written before the recording started, unstamped; one `quick_note` version |
-| Usage | `session_usage` | 1 per scripted session (estimated costs) |
+| Usage | `session_usage` | 1 per scripted session (self-hosted compute time), plus the Salt Crown/Brinewatch's own: **failed after 2 tries** and a **hosted-rate dollar estimate** (#879, D145) |
 | Loot | `loot_entries` | 34: weapons, armour, consumables, treasure and **custom/homebrew** (5+ each), party-held and member-held (yours too), one deleted |
 | Gold | `gold_ledger_entries` | 31: income and spend per session, gp and sp, party and member |
 | XP | `xp_awards` | 33: party per session, member awards (yours too) |
@@ -145,7 +162,7 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 | Pins made on a sheet (D39, P3) | `shelf_pins`, `prep_items.pin_id` | 3: Sim Ashgrove travelling with the party (**sheets only**, open, from Session 23); the Survey warrant (pinned on 23's sheet, **on the shelves from 24**); Wendel Hask (**ended**: carried Sessions 21 to 23). The 5 shelf pins above ride the sheets too |
 | Workbench and History (PREP-3) | `generation_results` | 17: names (Names included, IS-343), read-aloud, rumours, random tables, Instant NPCs, loot, arc suggestions, plans. **In a sheet** (and pinned), **For later**, a **replaced** plan (IS-332), one **clearing in 3 days**, one **failed** ("The model took too long."), loose ones made for a sheet and not kept; **none pending**, and no keep-pin (D39) |
 | Planning (PREP-4, D41) | the rows above | Sessions ahead in every sheet state (24–27), everything pinned and the pins that ended, the scene library with "Made for Session 24", the arcs in order, For later, and **two arc suggestions** waiting in a run |
-| Reference entries | `content_packs`, `reference_entries` | 1 campaign pack (Amberwake house rules), 6 entries: rule, condition, action, item, hazard, feat |
+| Reference entries | `content_packs`, `reference_entries` | 2 campaign packs — Amberwake house rules (6 entries: rule, condition, action, item, hazard, feat) and the Salt Crown's marginalia (2 entries, **disabled** after a content notice, #879/D145) |
 | Invites (#643) | `campaign_invites`, `invite_redemptions`, `campaign_join_requests` | 5 invites (**never expires**, D92; active; used up; expired; revoked), 7 redemptions, 2 join requests waiting |
 | Ownership offers (#644) | `campaign_ownership_offers` | 5: accepted, declined, cancelled, expired, one open |
 | The bell (#655) | `notifications` | 19 rows, 13 kinds; **yours**: confirmed, "are you in?" ×2, vote opened, scheduled, cancelled, recap ready, calendar invite (6 unread); and lane 7's 7 below |
@@ -155,7 +172,7 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 | Lines and veils (#121) | `safety_entries` | 3 lines and 3 veils (the drawing's), and 1 line removed |
 | Anonymous submissions | `safety_submissions` | 3 waiting: a veil suggestion, a "not sure", and a concern about Session 22 — each with **only a day, and no sender** (the table has no column for one); Dana's one "Something is waiting" bell row, dated to the day |
 | Notification settings, mutes | `notification_settings`, `campaign_mutes` | 33 settings (all external channels off, invented people only), 1 mute |
-| Audit trail | `audit_logs` | 7 campaign-scoped events |
+| Audit trail | `audit_logs` | 7 campaign-scoped events on the Amberwake Accord, plus 9 more about the Salt Crown, Brinewatch and their people (#879, D145): archived, trashed, an ownership reassignment, a member leaving, a content-pack disable/enable pair, a content-notice create/update pair, and a `retention.enforced` row from "the system" |
 | Title suggestions | `campaigns.next_session_title_suggestions` | 3 |
 
 **Things waiting on you** (the bell and Home's *Needs you*): Session 26's vote, "Are you in?" for Sessions 24
@@ -174,7 +191,7 @@ tell the Sallow Reach ferrymen?"), and nine unread bell rows.
 | `notification_deliveries` | The proof that an email or DM went out. Nothing went out. |
 | `unlinked_members`, `unlinked_lore_entry_owners` | Only an import makes them, and they would sit in the GM's queue as "pending assignment". |
 | `lore_extract_cache` | A pipeline cache with no surface. |
-| `app_settings`, `backup_logs`, `content_notices`, `game_systems`, `game_system_schemas` | Instance-level, not the campaign's. The seed reads `game_systems` (pf2e) and writes none of them. |
+| `app_settings`, `backup_logs`, `game_systems`, `game_system_schemas` | Instance-level, not the campaign's. `backup_logs` doubly so: a fake backup history on a real server is a lie an administrator could restore from. The seed reads `game_systems` (pf2e) and writes none of them. |
 
 ### Not built yet
 

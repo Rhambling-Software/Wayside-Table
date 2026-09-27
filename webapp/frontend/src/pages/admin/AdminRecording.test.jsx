@@ -69,6 +69,98 @@ beforeEach(() => {
 });
 
 describe("AdminRecording", () => {
+  // #879 item 4: retention parity — both sides (audio, transcript), both
+  // shapes (default, cap) and the bin, loaded and saved together as one D8
+  // setting rather than the legacy's two independent tabs.
+
+  it("loads the current policy, both defaults and caps, into the form", async () => {
+    api.fetchRetentionPolicy.mockResolvedValue({
+      audio_mode: "retain_days",
+      audio_days: 14,
+      transcript_mode: "retain_months",
+      transcript_months: 3,
+      max_audio_mode: "retain_days",
+      max_audio_days: 90,
+      max_transcript_mode: "retain_months",
+      max_transcript_months: 12,
+    });
+    api.fetchAudioRetention.mockResolvedValue({ days: 5 });
+    renderPage();
+
+    expect(await screen.findByLabelText("Days")).toHaveValue(14);
+    expect(screen.getByLabelText("Months")).toHaveValue(3);
+    expect(screen.getByLabelText("The bin keeps audio for")).toHaveValue(5);
+    expect(
+      screen.getByRole("spinbutton", { name: /No campaign may keep it longer than/ }),
+    ).toHaveValue(90);
+    expect(
+      screen.getByRole("spinbutton", { name: /No campaign may keep them longer than/ }),
+    ).toHaveValue(12);
+  });
+
+  it("hides the day/month default inputs for modes that don't need a count", async () => {
+    api.fetchRetentionPolicy.mockResolvedValue({
+      ...POLICY,
+      audio_mode: "trash_after_approval",
+      transcript_mode: "retain_indefinitely",
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Save" });
+
+    expect(screen.queryByLabelText("Days")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Months")).not.toBeInTheDocument();
+  });
+
+  it("shows an uncapped default and cap as 'No limit', disabled", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: "Save" });
+
+    const noLimitButtons = screen.getAllByRole("button", { name: "No limit", pressed: true });
+    expect(noLimitButtons).toHaveLength(2);
+  });
+
+  it("saves every field together — both defaults, both caps and the bin, in one submit", async () => {
+    api.fetchRetentionPolicy.mockResolvedValue({
+      audio_mode: "retain_days",
+      audio_days: 14,
+      transcript_mode: "retain_months",
+      transcript_months: 3,
+      max_audio_mode: "retain_days",
+      max_audio_days: 90,
+      max_transcript_mode: "retain_months",
+      max_transcript_months: 12,
+    });
+    api.fetchAudioRetention.mockResolvedValue({ days: 5 });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(api.updateRetentionPolicy).toHaveBeenCalledWith({
+        audio_mode: "retain_days",
+        audio_days: 14,
+        transcript_mode: "retain_months",
+        transcript_months: 3,
+        max_audio_mode: "retain_days",
+        max_audio_days: 90,
+        max_transcript_mode: "retain_months",
+        max_transcript_months: 12,
+      }),
+    );
+    expect(api.setAudioRetention).toHaveBeenCalledWith(5);
+  });
+
+  it("shows a banner and changes nothing when the save fails", async () => {
+    api.updateRetentionPolicy.mockRejectedValue(new Error("boom"));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.getByText("Not saved")).toBeVisible());
+  });
+
   it("saves straight away when the cap catches nothing new", async () => {
     const user = userEvent.setup();
     renderPage();

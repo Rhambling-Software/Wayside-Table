@@ -769,9 +769,7 @@ async def audit_encrypted_settings(
     from app.crypto import decrypt_secret
     from app.models.campaign_ai_settings import CampaignAiSettings
 
-    campaign_rows = list(
-        (await db.execute(select(CampaignAiSettings))).scalars().all()
-    )
+    campaign_rows = list((await db.execute(select(CampaignAiSettings))).scalars().all())
     for row in campaign_rows:
         for field in ("llm_api_key", "asr_api_key"):
             blob = getattr(row, field)
