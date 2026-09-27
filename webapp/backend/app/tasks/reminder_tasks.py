@@ -339,7 +339,10 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
 
             title = session.title or "Untitled Session"
             verb = "Cancelled" if method == "CANCEL" else "Confirmed"
-            subject = f"[Quest Board] Session {verb} — {title}"
+            # The number in the subject (D86, O8): a mailbox with several
+            # campaigns' worth of "Session Confirmed" lines needs it at a
+            # glance as much as the calendar grid does.
+            subject = f"[Quest Board] Session {session.number} {verb} — {title}"
             if method == "CANCEL":
                 heading = "❌ Session Cancelled"
                 action = (
@@ -347,7 +350,14 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                 )
             else:
                 heading = "📅 Calendar Invite"
-                action = "Add this session to your calendar with the attached invite."
+                # No reply-asking here (O8): the invite's own RSVP=FALSE says
+                # the same thing to the calendar client. A "Yes" pressed in
+                # Gmail or Outlook would go to Quest Board's own from-address,
+                # which nothing reads.
+                action = (
+                    "Add this session to your calendar with the attached invite. "
+                    "Answer in Quest Board."
+                )
             # HTML-escape the GM-controlled campaign name and session title
             # before interpolating them into the email body (they are free text).
             campaign_name_safe = html.escape(campaign.name)
@@ -359,8 +369,9 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                 if method == "CANCEL" and reason
                 else ""
             )
+            session_url = f"{settings.app_url.rstrip('/')}/sessions/{session.id}"
 
-            def html_body(reader: User) -> str:
+            def html_body(reader: User, stop_url: str) -> str:
                 # The reader's zone, else the campaign's, else UTC, with the
                 # abbreviation (#736): it used to be UTC for everybody.
                 when = html.escape(
@@ -375,27 +386,43 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                     f"<p><strong>When:</strong> {when}</p>"
                     f"{why}"
                     f"<p>{action}</p>"
+                    f"<p><a href='{html.escape(session_url, quote=True)}'>"
+                    f"Open it in Quest Board</a></p>"
                     f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
-                    f"To unsubscribe, uncheck <em>Email me calendar invites</em> in "
-                    f"your Profile settings.</p>"
+                    f"<a href='{html.escape(stop_url, quote=True)}'>"
+                    f"Change what you get</a>.</p>"
                 )
 
-            return [
-                {
-                    "to_address": email,
-                    "organizer_email": organizer_email,
-                    "subject": subject,
-                    "html_body": html_body(recipients[email]),
-                    "ics_text": calendar_service.build_itip_invite(
-                        session,
-                        campaign.name,
-                        organizer_email=organizer_email,
-                        attendee_email=email,
-                        method=method,
-                    ),
-                }
-                for email in recipient_emails
-            ]
+            built = []
+            for email in recipient_emails:
+                stop_url = stop_url_for(recipients[email])
+                built.append(
+                    {
+                        "to_address": email,
+                        "organizer_email": organizer_email,
+                        "subject": subject,
+                        "html_body": html_body(recipients[email], stop_url),
+                        "ics_text": calendar_service.build_itip_invite(
+                            session,
+                            campaign.name,
+                            organizer_email=organizer_email,
+                            attendee_email=email,
+                            method=method,
+                            reason=reason,
+                        ),
+                        "stop_url": stop_url,
+                    }
+                )
+            return built
+
+    from app.config import settings
+    from app.services import email_tokens
+
+    def stop_url_for(reader: User) -> str:
+        token = email_tokens.make_stop_token(
+            reader.id, email_tokens.CALENDAR_INVITES_WHAT
+        )
+        return f"{settings.app_url.rstrip('/')}/email/stop?t={token}"
 
     loop = asyncio.new_event_loop()
     try:
@@ -411,6 +438,7 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
             html_body=invite["html_body"],
             ics_text=invite["ics_text"],
             method=method,
+            stop_url=invite["stop_url"],
         )
 
 
@@ -613,7 +641,7 @@ def send_recap_email(self, session_id: str) -> None:
                         db, wants, session.campaign_id
                     )
                     recipients = [
-                        (user.email, user.effective_display_name)
+                        (user.id, user.email)
                         for uid, user in attendees.items()
                         if uid in wants
                     ]
@@ -639,53 +667,24 @@ def send_recap_email(self, session_id: str) -> None:
         if not data or not data["recipients"]:
             return
 
-        import smtplib
-        import ssl
-        from email.mime.multipart import MIMEMultipart
-        from email.mime.text import MIMEText
-
-        cfg = data["smtp_cfg"]
-        # Header-injection guard: a CR/LF in the title would split the headers.
-        subject_title = data["session_title"].replace("\r", " ").replace("\n", " ")
-        subject = f"[Quest Board] Session Recap — {subject_title}"
-
-        # GM-controlled (title, campaign) and LLM-generated (summary) values are
-        # escaped before the newline→<br> conversion so the <br> tags survive.
-        safe_title = html.escape(data["session_title"])
-        safe_campaign = html.escape(data["campaign_name"])
-        safe_summary = html.escape(data["summary"]).replace(chr(10), "<br>")
+        from app.config import settings
+        from app.services import email_tokens
 
         sent = 0
         refused: list[str] = []
-        for to_email, display_name in data["recipients"]:
-            html_body = (
-                f"<h2>Session Recap: {safe_title}</h2>"
-                f"<p><strong>Campaign:</strong> {safe_campaign}</p>"
-                f"<hr>"
-                f"<h3>Summary</h3>"
-                f"<p>{safe_summary}</p>"
-                f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
-                f"To unsubscribe, uncheck <em>Recap emails</em> in your Profile settings.</p>"
+        for user_id, to_email in data["recipients"]:
+            stop_url = (
+                f"{settings.app_url.rstrip('/')}/email/stop?t="
+                f"{email_tokens.make_stop_token(user_id, email_tokens.stop_what('recaps'))}"
             )
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = subject
-            msg["From"] = cfg.from_address
-            msg["To"] = to_email
-            msg.attach(MIMEText(html_body, "html"))
             try:
-                if cfg.use_tls:
-                    context = ssl.create_default_context()
-                    with smtplib.SMTP(cfg.host, cfg.port, timeout=15) as server:
-                        server.ehlo()
-                        server.starttls(context=context)
-                        if cfg.username:
-                            server.login(cfg.username, cfg.password)
-                        server.sendmail(cfg.from_address, to_email, msg.as_string())
-                else:
-                    with smtplib.SMTP(cfg.host, cfg.port, timeout=15) as server:
-                        if cfg.username:
-                            server.login(cfg.username, cfg.password)
-                        server.sendmail(cfg.from_address, to_email, msg.as_string())
+                email_backend.send_recap(
+                    to_address=to_email,
+                    session_title=data["session_title"],
+                    campaign_name=data["campaign_name"],
+                    summary=data["summary"],
+                    stop_url=stop_url,
+                )
                 sent += 1
             except Exception as exc:
                 logger.warning("Recap email to %s failed: %s", to_email, exc)

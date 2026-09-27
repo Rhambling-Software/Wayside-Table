@@ -61,6 +61,7 @@ from app.schemas.session import (
     ConfirmRequest,
     NameGenerationRequest,
     NameGenerationResponse,
+    RecapEmailForecast,
     ReopenForVotingRequest,
     RipplePreview,
     RsvpEntry,
@@ -84,6 +85,7 @@ from app.services import (
     lore_service,
     loot_service,
     pending_corrections_service,
+    post_session_tasks as pst,
     provider_slots,
     session_beat_service,
     session_feedback_service,
@@ -235,6 +237,7 @@ async def get_session(
                 Campaign.timezone,
                 Campaign.guild_id,
                 Campaign.notification_channel_id,
+                Campaign.recap_email_enabled,
             ).where(Campaign.id == session.campaign_id)
         )
     ).one()
@@ -272,6 +275,17 @@ async def get_session(
         response.wiki_suggestion_count = await session_service.wiki_suggestion_count(
             db, session.id
         )
+        # The recap email's pre-approval read (D162, #871): once it has a
+        # record — queued the moment a GM approves — that record is the
+        # truth and the checklist row reads it instead (see
+        # ``post_session_tasks_for``), so this only fires while there is none.
+        if not (session.post_session_tasks or {}).get(pst.RECAP_EMAIL):
+            skip_reason, recipient_count = await pst.recap_email_forecast(
+                db, session.id, session.campaign_id, where.recap_email_enabled
+            )
+            response.recap_email_forecast = RecapEmailForecast(
+                skip_reason=skip_reason, recipient_count=recipient_count
+            )
     return response
 
 
@@ -1275,6 +1289,16 @@ async def approve_session_content(
     ``POST /sessions/{id}/lore-proposals/generate`` endpoint does before
     queueing, except a broker failure here is logged rather than raised —
     approval must succeed even if wiki suggestions can't be queued.
+
+    It ALSO fires the recap email (D162, O15, lane 10 PR 3, #736), once. It
+    used to go out the moment a summary was first written
+    (``summary_events.on_session_summary_available``), before anyone had
+    looked at it — earlier, since D96, than the summary reaches Discord at
+    all. It now fires here instead, guarded the same way lore generation is:
+    a session whose ``post_session_tasks`` already holds a ``recap_email``
+    entry — from this flow, or from an older build's on-first-transcription
+    one — is never re-queued, so an approve → withdraw → re-approve cycle
+    does not re-mail the whole party.
     """
     from datetime import datetime, timezone
     from app.models.session import AudioProcessingStatus
@@ -1373,6 +1397,35 @@ async def approve_session_content(
 
             logging.getLogger(__name__).warning(
                 "Failed to queue lore generation on approval (session=%s): %s",
+                session_id,
+                exc,
+            )
+
+    # The recap email (D162, O15, lane 10 PR 3, #736) — see this endpoint's
+    # docstring. Guarded the same shape as lore generation just above: a
+    # session that already has a ``recap_email`` record, whatever it says,
+    # is never re-queued.
+    if not (session.post_session_tasks or {}).get(pst.RECAP_EMAIL):
+        from app.tasks.reminder_tasks import send_recap_email
+
+        await pst.mark(db, session_id, pst.RECAP_EMAIL, pst.QUEUED)
+        try:
+            await enqueue(send_recap_email, str(session_id))
+        except Exception as exc:
+            # A broker hiccup here must not fail the approval either — same
+            # reasoning as lore generation above, and the same shape: recorded
+            # as failed rather than left claiming a send that will never run.
+            await pst.mark(
+                db,
+                session_id,
+                pst.RECAP_EMAIL,
+                pst.FAILED,
+                "Could not be queued — the task broker was unreachable.",
+            )
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Failed to queue the recap email on approval (session=%s): %s",
                 session_id,
                 exc,
             )

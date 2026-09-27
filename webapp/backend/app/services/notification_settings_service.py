@@ -109,11 +109,14 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.server_ownership_offer: NotificationCategory.gm_tasks,
     NotificationKind.campaign_handed_on: NotificationCategory.gm_tasks,
     # Lane 10 (#736). A reminder is session news like the rest (D153); the
-    # star-and-wish ask is a line under Sessions, the player's own choice
-    # (D161); the two warnings that used to go to the whole table's channel
-    # are the GM's (D151).
+    # two warnings that used to go to the whole table's channel are the GM's
+    # (D151).
     NotificationKind.session_reminder: NotificationCategory.sessions,
-    NotificationKind.feedback_requested: NotificationCategory.sessions,
+    # The star-and-wish ask is the player's own choice (D161), but on its own
+    # row under Sessions rather than sharing one (D232, O29): somebody who
+    # wants "there is a session coming up" news but not "how was it" pings
+    # would otherwise have no way to say so.
+    NotificationKind.feedback_requested: NotificationCategory.session_feedback,
     NotificationKind.session_at_risk: NotificationCategory.gm_tasks,
     NotificationKind.audio_deletion_pending: NotificationCategory.gm_tasks,
 }

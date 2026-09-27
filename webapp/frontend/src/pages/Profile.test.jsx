@@ -95,6 +95,7 @@ const channels = (email, dm) => [
 
 const GRID = {
   sessions: { email: false, discord_dm: false },
+  session_feedback: { email: false, discord_dm: false },
   recaps: { email: true, discord_dm: false },
   discussions: { email: false, discord_dm: false },
   wiki: { email: false, discord_dm: false },

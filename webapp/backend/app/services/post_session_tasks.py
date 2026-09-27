@@ -59,11 +59,13 @@ TASK_KEYS: tuple[str, ...] = (
 )
 
 # Celery task name → key here. The fan-out reports failures by task name, so
-# this is the one place the two vocabularies meet.
+# this is the one place the two vocabularies meet. ``send_recap_email`` is not
+# in it: since D162 that task is queued by ``sessions.approve_session_content``,
+# never by this fan-out, and ``RECAP_EMAIL`` is written by the task's own
+# bookkeeping instead — see that router for its own enqueue-failure handling.
 CELERY_TASK_KEYS: dict[str, str] = {
     "update_campaign_storyline": CAMPAIGN_STORYLINE,
     "generate_session_title_suggestions": TITLE_SUGGESTIONS,
-    "send_recap_email": RECAP_EMAIL,
 }
 
 QUEUED = "queued"
@@ -137,6 +139,55 @@ async def mark(
         )
 
 
+async def recap_email_forecast(
+    db: AsyncSession,
+    session_id: uuid.UUID | str,
+    campaign_id: uuid.UUID | str,
+    recap_email_enabled: bool,
+) -> tuple[str | None, int | None]:
+    """Whether the recap email would be skipped if sent right now, and to how
+    many it would go otherwise (D162, #871's checklist row).
+
+    Before a GM approves, ``RECAP_EMAIL`` has no record at all (see the
+    module docstring) — the checklist still owes the GM a truthful line
+    rather than "no record", so this makes the same checks
+    ``reminder_tasks.send_recap_email`` will make for real, read-only. Exactly
+    one of the two return values is not ``None``: a reason the send would be
+    skipped, or how many people it would reach.
+    """
+    if not recap_email_enabled:
+        return "Recap emails are turned off for this campaign.", None
+
+    from sqlalchemy import select
+
+    from app.models.session_attendance import SessionAttendance
+    from app.models.user import User
+    from app.services import notification_settings_service
+
+    nobody = "Nobody on the attendance list has opted in to recap emails."
+
+    att_result = await db.execute(
+        select(SessionAttendance.user_id)
+        .join(User, User.id == SessionAttendance.user_id)
+        .where(
+            SessionAttendance.session_id == session_id,
+            SessionAttendance.attended == True,  # noqa: E712
+            User.email.isnot(None),
+        )
+    )
+    attendee_ids = [row[0] for row in att_result]
+    if not attendee_ids:
+        return nobody, None
+
+    wants = await notification_settings_service.enabled_user_ids(
+        db, attendee_ids, "recaps", "email"
+    )
+    wants = await notification_settings_service.filter_unmuted(db, wants, campaign_id)
+    if not wants:
+        return nobody, None
+    return None, len(wants)
+
+
 def mark_sync(
     session_id: uuid.UUID | str,
     task: str,
@@ -188,10 +239,10 @@ async def record_fanout(
     pick up is the exact failure #413 fixed for lore generation, and it is
     worse here, where there is no retry button to reach for.
 
-    Only tasks this fan-out actually fired are touched. On a summary *edit*
-    (``first_time=False``) the recap email is deliberately not re-sent, so its
-    key keeps whatever the first run left there instead of being reset to
-    "queued" for a send that will not happen.
+    Only tasks this fan-out actually fired are touched. The recap email is no
+    longer one of them (D162): it fires from ``sessions.approve_session_content``
+    on approval, once, so its key is untouched by every call here and reads
+    "no record" until a GM actually approves something.
     """
     from app.services.summary_events import fanout_task_names
 

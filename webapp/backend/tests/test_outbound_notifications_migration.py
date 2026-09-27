@@ -119,7 +119,9 @@ def test_every_kind_has_a_category_and_the_gm_ones_are_gm_only():
     from app.services.notification_settings_service import category_of
 
     assert category_of(NotificationKind.session_reminder) == "sessions"
-    assert category_of(NotificationKind.feedback_requested) == "sessions"
+    # Its own row since D232 (O29, lane 10 PR 3) — see
+    # test_session_feedback_category_migration for that split.
+    assert category_of(NotificationKind.feedback_requested) == "session_feedback"
     assert category_of(NotificationKind.session_at_risk) == "gm_tasks"
     assert category_of(NotificationKind.audio_deletion_pending) == "gm_tasks"
     assert NotificationKind.session_at_risk in GM_ONLY_KINDS
