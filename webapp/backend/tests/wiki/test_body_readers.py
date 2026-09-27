@@ -64,6 +64,9 @@ PAGE_TEXT_RAW = {
     ("services/wiki_links.py", "rename_character_in_blocks", "entry"): (
         "rewrites the :::for lines that name a renamed character"
     ),
+    ("services/wiki_links.py", "rename_party_in_blocks", "entry"): (
+        "rewrites the :::party lines that name a renamed party (lane 8 PR 3)"
+    ),
     ("routers/campaigns.py", "_rewrite_links_to", "page"): (
         "IS-037: a link's name rewritten in place, blocks and all"
     ),

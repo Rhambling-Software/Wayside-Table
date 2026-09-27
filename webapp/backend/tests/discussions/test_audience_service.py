@@ -166,6 +166,7 @@ async def test_the_sql_predicate_is_the_same_rule(db, world):
             viewer,
             kind=DiscussionThread.audience_kind,
             user_id=DiscussionThread.audience_user_id,
+            party_id=DiscussionThread.audience_party_id,
             owner_id=DiscussionThread.id,
             people=people,
         )
@@ -293,3 +294,162 @@ async def test_the_wire_names_everyone_and_every_gm(db, world):
     assert wire["by"] == "players"
     mine = aud.to_wire(Audience("mine", user_id=world.id("priya")), roster)
     assert mine["user"]["name"] == "Priya"
+
+
+# ── Two parties (lane 8 PR 3, D168) ──────────────────────────────────────────
+
+
+async def _two_parties(db, world):
+    """The main party, and the Tuesday Watch with Marcus's Wren moved into
+    it."""
+    from app.services import party_service
+
+    main = await party_service.ensure_main_party(db, world.campaign.id)
+    tuesday = await party_service.create_party(
+        db, world.campaign.id, name="The Tuesday Watch"
+    )
+    await party_service.add_member(
+        db,
+        tuesday,
+        character_id=world.characters["Wren Halloway"].id,
+        left_reason="swapped",
+    )
+    return main, tuesday
+
+
+#: Two parties, written by hand: who besides the GMs is in each.
+EXPECTED_PARTIES = {
+    "the party": {"priya", "tomas"},  # no party named: the main one
+    "main": {"priya", "tomas"},
+    "tuesday": {"marcus"},
+}
+
+
+async def test_the_party_names_one_party_three_ways(db, world):
+    """``party`` with a party id is that party's current members; with none,
+    the main party's — held equal in Python, in ``members_of``, in SQL and
+    across campaigns."""
+    main, tuesday = await _two_parties(db, world)
+    audiences = {
+        "the party": Audience("party"),
+        "main": Audience("party", party_id=main.id),
+        "tuesday": Audience("party", party_id=tuesday.id),
+    }
+    rows: dict[uuid.UUID, str] = {}
+    for key, audience in audiences.items():
+        thread = DiscussionThread(
+            campaign_id=world.campaign.id,
+            kind="discussion",
+            title=key,
+            audience_kind="party",
+            audience_party_id=audience.party_id,
+        )
+        db.add(thread)
+        await db.flush()
+        rows[thread.id] = key
+    roster = await aud.load_roster(db, world.campaign.id)
+    people = aud.PeopleTable(DiscussionAudiencePerson, "thread_id")
+    for who in PEOPLE:
+        viewer = roster.viewer(world.id(who))
+        for key, audience in audiences.items():
+            inside = who != "kit" and (
+                who in ("dana", "joss") or who in EXPECTED_PARTIES[key]
+            )
+            assert viewer.can_see(audience) == inside, (key, who)
+            assert (world.id(who) in roster.members_of(audience)) == inside
+        seen = set(
+            (
+                await db.execute(
+                    select(DiscussionThread.id).where(
+                        DiscussionThread.campaign_id == world.campaign.id,
+                        aud.sql_can_see(
+                            viewer,
+                            kind=DiscussionThread.audience_kind,
+                            user_id=DiscussionThread.audience_user_id,
+                            party_id=DiscussionThread.audience_party_id,
+                            owner_id=DiscussionThread.id,
+                            people=people,
+                        ),
+                    )
+                )
+            ).scalars()
+        )
+        assert seen == {
+            tid for tid, key in rows.items() if viewer.can_see(audiences[key])
+        }, who
+        many = await aud.viewers_for(db, world.id(who), [world.campaign.id])
+        assert many[world.campaign.id] == viewer, who
+
+
+async def test_a_party_audience_is_read_when_asked(db, world):
+    """Wren dies: Marcus is outside the Tuesday Watch from then on, and a
+    GM putting her back (the undo) puts him back in."""
+    from app.services import party_service
+
+    main, tuesday = await _two_parties(db, world)
+    watch = Audience("party", party_id=tuesday.id)
+    parties = await party_service.parties_out(db, world.campaign.id, world.id("dana"))
+    member = next(m for m in parties[1]["members"] if m["current"])
+    row = await party_service.get_member(db, tuesday, member["id"])
+    await party_service.leave(db, row, campaign_id=world.campaign.id, reason="died")
+    roster = await aud.load_roster(db, world.campaign.id)
+    assert world.id("marcus") not in roster.members_of(watch)
+    # She left every party: she isn't in the main one either.
+    assert world.id("marcus") not in roster.members_of(Audience("party"))
+    await party_service.update_member(
+        db, row, campaign_id=world.campaign.id, fields={"current": True}
+    )
+    roster = await aud.load_roster(db, world.campaign.id)
+    assert world.id("marcus") in roster.members_of(watch)
+
+
+async def test_a_swap_keeps_the_record_and_the_party(db, world):
+    """Tomás swaps Bastian Crowe for Old Bastian: Bastian leaves as
+    ``swapped`` and Old Bastian joins the party Bastian was in, so Tomás
+    stays in the party and the record says why."""
+    from app.services import campaign_character_service, party_service
+
+    await _two_parties(db, world)
+    await campaign_character_service.set_active(
+        db, world.campaign.id, world.id("tomas"), world.characters["Old Bastian"].id
+    )
+    roster = await aud.load_roster(db, world.campaign.id)
+    assert world.id("tomas") in roster.members_of(Audience("party"))
+    parties = await party_service.parties_out(db, world.campaign.id, world.id("dana"))
+    rows = {
+        m["character"]["name"]: m
+        for m in parties[0]["members"]
+        if m["kind"] == "character"
+    }
+    assert rows["Bastian Crowe"]["left"]["reason"] == "swapped"
+    assert rows["Old Bastian"]["current"]
+    assert rows["Old Bastian"]["joined"]["reason"] == "swapped"
+
+
+async def test_choosing_the_party_names_it(db, world):
+    main, tuesday = await _two_parties(db, world)
+    roster = await aud.load_roster(db, world.campaign.id)
+    dana = world.id("dana")
+    # No party named: the main one, stored by id.
+    chosen = aud.from_wire(AudienceIn(kind="party"), roster, writer_id=dana)
+    assert chosen.party_id == main.id
+    assert aud.to_wire(chosen, roster)["party"]["name"] == "The party"
+    chosen = aud.from_wire(
+        AudienceIn(kind="party", party_id=tuesday.id), roster, writer_id=dana
+    )
+    assert chosen.party_id == tuesday.id
+    # A player outside the Tuesday Watch can't choose it: they couldn't see it.
+    with pytest.raises(aud.AudienceError):
+        aud.from_wire(
+            AudienceIn(kind="party", party_id=tuesday.id),
+            roster,
+            writer_id=world.id("priya"),
+        )
+    with pytest.raises(aud.AudienceError):  # another campaign's party
+        aud.from_wire(
+            AudienceIn(kind="party", party_id=uuid.uuid4()), roster, writer_id=dana
+        )
+    with pytest.raises(aud.AudienceError):  # a party on a kind that names none
+        aud.from_wire(
+            AudienceIn(kind="table", party_id=main.id), roster, writer_id=dana
+        )

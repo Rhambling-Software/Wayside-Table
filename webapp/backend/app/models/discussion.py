@@ -141,6 +141,10 @@ class DiscussionThread(Base):
         nullable=True,
     )
     """The one player of a ``mine`` audience."""
+    audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
+    )
+    """``party``: which party (D168, lane 8 PR 3). NULL is the main party."""
 
     # ── A question's answer, a rumour's verdict ──────────────────────────────
     answer_post_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -238,6 +242,9 @@ class DiscussionPost(Base):
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
     )
 
     hidden_at: Mapped[datetime | None] = mapped_column(

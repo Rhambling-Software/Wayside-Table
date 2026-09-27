@@ -53,7 +53,9 @@ def relationship_audience(rel: LoreRelationship) -> Audience:
     people = rel.__dict__.get("audience_people")
     if people is None and kind == AUDIENCE_CHOSEN:
         return Audience(AUDIENCE_GM)
-    return audience_of(kind, rel.audience_user_id, people or ())
+    return audience_of(
+        kind, rel.audience_user_id, people or (), party_id=rel.audience_party_id
+    )
 
 
 async def set_relationship_audience(
@@ -62,6 +64,7 @@ async def set_relationship_audience(
     """Store *audience* on the relationship. The caller commits."""
     rel.audience_kind = audience.kind
     rel.audience_user_id = audience.user_id
+    rel.audience_party_id = audience.party_id
     await db.execute(
         delete(LoreRelationshipAudiencePerson).where(
             LoreRelationshipAudiencePerson.relationship_id == rel.id
@@ -110,6 +113,7 @@ async def list_relationships(
                 viewer,
                 kind=LoreRelationship.audience_kind,
                 user_id=LoreRelationship.audience_user_id,
+                party_id=LoreRelationship.audience_party_id,
                 owner_id=LoreRelationship.id,
                 people=PEOPLE,
             )

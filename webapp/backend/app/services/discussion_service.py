@@ -201,6 +201,7 @@ def _thread_audience(
         thread.audience_kind,
         thread.audience_user_id,
         [p for p in people if p.thread_id == thread.id],
+        party_id=thread.audience_party_id,
     )
 
 
@@ -213,6 +214,7 @@ def _post_audience(
         post.audience_kind,
         post.audience_user_id,
         [p for p in people if p.post_id == post.id],
+        party_id=post.audience_party_id,
     )
 
 
@@ -742,6 +744,7 @@ def _visible_threads(viewer: Viewer):
             viewer,
             kind=T.audience_kind,
             user_id=T.audience_user_id,
+            party_id=T.audience_party_id,
             owner_id=T.id,
             people=_THREAD_PEOPLE,
         ),
@@ -790,6 +793,7 @@ async def open_post_threads(
             viewer,
             kind=P.audience_kind,
             user_id=P.audience_user_id,
+            party_id=P.audience_party_id,
             owner_id=P.id,
             people=_POST_PEOPLE,
             null_inherits=True,
@@ -817,6 +821,7 @@ def _counts(viewer: Viewer, read_at):
         viewer,
         kind=P.audience_kind,
         user_id=P.audience_user_id,
+        party_id=P.audience_party_id,
         owner_id=P.id,
         people=_POST_PEOPLE,
         null_inherits=True,
@@ -1089,6 +1094,7 @@ async def create_thread(
         started_by=user_id,
         audience_kind=audience.kind,
         audience_user_id=audience.user_id,
+        audience_party_id=audience.party_id,
         created_at=now,
         last_post_at=now,
         **about,
@@ -1150,6 +1156,7 @@ async def reply(
         body=payload.body,
         audience_kind=note.kind if note else None,
         audience_user_id=note.user_id if note else None,
+        audience_party_id=note.party_id if note else None,
         created_at=now,
     )
     db.add(post)
@@ -1265,6 +1272,7 @@ async def update_thread(
         audience = _new_audience(ctx, payload.audience)
         thread.audience_kind = audience.kind
         thread.audience_user_id = audience.user_id
+        thread.audience_party_id = audience.party_id
         await db.execute(
             delete(DiscussionAudiencePerson).where(
                 DiscussionAudiencePerson.thread_id == thread.id

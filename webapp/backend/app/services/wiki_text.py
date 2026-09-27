@@ -22,8 +22,11 @@ The syntax (drawn in ``shared/wiki.js``'s ``blocks``)::
     :::
 
     :::party
-    The GMs and the party (lane 7's ``party``: members with an active
-    character; D168 names one party when a campaign has two).
+    The GMs and the campaign's main party (D168: "the party" names one).
+    :::
+
+    :::party The Tuesday Watch
+    The GMs and that party, by name (lane 8 PR 3).
     :::
 
 A marker is any line whose first characters, after spaces or tabs, are
@@ -167,10 +170,9 @@ def parse_header(rest: str) -> Header | None:
     tail = parts[1].strip() if len(parts) > 1 else ""
     if kind == KIND_GM and not tail:
         return Header(KIND_GM)
-    if kind == KIND_PARTY and not tail:
-        # "The party" names one party (D168). Until a campaign can have two
-        # (PR 3), a party *name* is not something anyone can resolve.
-        return Header(KIND_PARTY)
+    if kind == KIND_PARTY:
+        # "The party" names one party (D168): the main one, or one by name.
+        return Header(KIND_PARTY, (tail,) if tail else ())
     if kind == KIND_FOR:
         names = tuple(n.strip() for n in tail.split(",") if n.strip())
         if names:
@@ -196,7 +198,19 @@ def _resolve(header: Header, roster: Roster | None) -> tuple[Audience, list[str]
     if header.kind == KIND_GM:
         return Audience(AUDIENCE_GM), []
     if header.kind == KIND_PARTY:
-        return Audience(AUDIENCE_PARTY), []
+        if not header.names:
+            # The main party: what every block written before a campaign could
+            # have two parties meant.
+            return Audience(AUDIENCE_PARTY), []
+        name = header.names[0]
+        found = roster.party_named(name) if roster else []
+        if len(found) == 1:
+            return Audience(AUDIENCE_PARTY, party_id=found[0].id), []
+        if not found:
+            return Audience(AUDIENCE_GM), [f"No party in this campaign is called {name}."]
+        return Audience(AUDIENCE_GM), [
+            f"Two parties are called {name}. Rename one of them first."
+        ]
     if header.kind != KIND_FOR:
         return Audience(AUDIENCE_GM), [
             "A block starts with :::gm, :::party, or :::for and the names of "

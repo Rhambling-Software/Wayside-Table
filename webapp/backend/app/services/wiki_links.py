@@ -209,6 +209,18 @@ class NameIndex:
     targets: dict[str, uuid.UUID] = field(default_factory=dict)
     pages: dict[uuid.UUID, tuple[str, str]] = field(default_factory=dict)
     """``{id: (title, entry_type)}`` for every live page."""
+    unidentified: dict[uuid.UUID, str] = field(default_factory=dict)
+    """An unidentified item's name as the party knows it (IS-122): to anyone
+    but a GM the page is never found by its own names, and is called this."""
+
+    def hidden_from(self, viewer: Viewer) -> set[uuid.UUID]:
+        """The pages *viewer* may not find by their names."""
+        return set() if viewer.is_gm else set(self.unidentified)
+
+    def title_for(self, entry_id: uuid.UUID, viewer: Viewer) -> str:
+        if not viewer.is_gm and entry_id in self.unidentified:
+            return self.unidentified[entry_id]
+        return self.pages[entry_id][0]
 
     def add(self, entry_id: uuid.UUID, title: str, entry_type: str) -> None:
         self.pages[entry_id] = (title, entry_type)
@@ -270,7 +282,13 @@ async def load_names(db: AsyncSession, campaign_id: uuid.UUID) -> NameIndex:
     names = NameIndex()
     rows = (
         await db.execute(
-            select(LoreEntry.id, LoreEntry.title, LoreEntry.entry_type)
+            select(
+                LoreEntry.id,
+                LoreEntry.title,
+                LoreEntry.entry_type,
+                LoreEntry.player_title,
+                LoreEntry.identified_at,
+            )
             .where(
                 LoreEntry.campaign_id == campaign_id,
                 LoreEntry.deleted_at.is_(None),
@@ -281,6 +299,8 @@ async def load_names(db: AsyncSession, campaign_id: uuid.UUID) -> NameIndex:
     ).all()
     for row in rows:
         names.add(row.id, row.title, getattr(row.entry_type, "value", row.entry_type))
+        if wiki_audience.is_unidentified(row):
+            names.unidentified[row.id] = row.player_title
     if names.pages:
         for alias in (
             await db.execute(
@@ -380,9 +400,13 @@ async def relink(db: AsyncSession, campaign_id: uuid.UUID) -> int:
 # ── Reading ──────────────────────────────────────────────────────────────────
 
 
-def _page_out(names: NameIndex, entry_id: uuid.UUID) -> dict:
-    title, entry_type = names.pages[entry_id]
-    return {"id": entry_id, "title": title, "entry_type": entry_type}
+def _page_out(names: NameIndex, entry_id: uuid.UUID, viewer: Viewer) -> dict:
+    _title, entry_type = names.pages[entry_id]
+    return {
+        "id": entry_id,
+        "title": names.title_for(entry_id, viewer),
+        "entry_type": entry_type,
+    }
 
 
 async def links_for(
@@ -411,6 +435,7 @@ async def links_for(
             order.append((name_key, link.title))
     candidates = {e for name_key, _ in order for e in names.candidates(name_key)}
     visible = await wiki_audience.visible_page_ids(db, viewer, candidates)
+    visible -= names.hidden_from(viewer)
     out = []
     for name_key, title in order:
         state, found = names.for_reader(name_key, visible)
@@ -418,7 +443,7 @@ async def links_for(
         if state == "page":
             row.update(entry_id=found[0], entry_type=names.pages[found[0]][1])
         elif state == "name":
-            row["pages"] = [_page_out(names, e) for e in found]
+            row["pages"] = [_page_out(names, e, viewer) for e in found]
         out.append(row)
     return out
 
@@ -434,6 +459,7 @@ async def pages_named(
     visible = await wiki_audience.visible_page_ids(
         db, viewer, names.candidates(name_key)
     )
+    visible -= names.hidden_from(viewer)
     state, found = names.for_reader(name_key, visible)
     if state not in ("page", "name"):
         return []
@@ -444,7 +470,9 @@ async def pages_named(
             )
         ).all()
     )
-    return [{**_page_out(names, e), "summary": summaries.get(e)} for e in found]
+    return [
+        {**_page_out(names, e, viewer), "summary": summaries.get(e)} for e in found
+    ]
 
 
 async def mentioned_in(
@@ -475,19 +503,26 @@ async def mentioned_in(
         return []
     pages = (
         await db.execute(
-            select(LoreEntry.id, LoreEntry.title, LoreEntry.entry_type)
+            select(
+                LoreEntry.id,
+                LoreEntry.title,
+                LoreEntry.entry_type,
+                LoreEntry.player_title,
+                LoreEntry.identified_at,
+            )
             .where(LoreEntry.id.in_(visible), LoreEntry.proposed_by_bot.is_(False))
             .order_by(LoreEntry.title, LoreEntry.id)
         )
     ).all()
-    return [
+    out = [
         {
             "id": p.id,
-            "title": p.title,
+            "title": wiki_audience.title_for(p, viewer),
             "entry_type": getattr(p.entry_type, "value", p.entry_type),
         }
         for p in pages
     ]
+    return sorted(out, key=lambda p: (p["title"].casefold(), str(p["id"])))
 
 
 async def references_for(
@@ -613,6 +648,65 @@ def rewrite_block_names(text: str | None, old_name: str, new_name: str) -> str:
         indent = line[: len(line) - len(line.lstrip(" \t"))]
         out.append(indent + ":::for " + ", ".join(names))
     return "\n".join(out)
+
+
+def rewrite_party_blocks(text: str | None, old_name: str, new_name: str) -> str:
+    """*text* with every ``:::party <old_name>`` line naming *new_name*
+    instead (a renamed party keeps its blocks; lane 8 PR 3)."""
+    from app.services.audience_service import party_key
+
+    old_key = party_key(old_name)
+    lines = wiki_text.normalise(text).split("\n")
+    out = []
+    for line in lines:
+        m = wiki_text.MARKER.match(line)
+        header = wiki_text.parse_header(m.group(1)) if m else None
+        if (
+            header is None
+            or header.kind != wiki_text.KIND_PARTY
+            or not header.names
+            or party_key(header.names[0]) != old_key
+        ):
+            out.append(line)
+            continue
+        indent = line[: len(line) - len(line.lstrip(" \t"))]
+        out.append(f"{indent}:::party {new_name}")
+    return "\n".join(out)
+
+
+async def rename_party_in_blocks(
+    db: AsyncSession, campaign_id: uuid.UUID, old_name: str, new_name: str
+) -> int:
+    """A party was renamed: every ``:::party <old name>`` block names it
+    again. Returns the pages changed; the caller commits."""
+    from app.services.audience_service import party_key
+
+    if party_key(old_name) == party_key(new_name):
+        return 0
+    entries = (
+        (
+            await db.execute(
+                select(LoreEntry).where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.deleted_at.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    changed = 0
+    names: NameIndex | None = None
+    for entry in entries:
+        body = rewrite_party_blocks(entry.body, old_name, new_name)
+        if body == wiki_text.normalise(entry.body):
+            continue
+        entry.body = body
+        entry.version_id = uuid.uuid4()
+        names = names or await load_names(db, campaign_id)
+        await index_page(db, entry, names)
+        changed += 1
+    return changed
 
 
 def nameable(name: str | None) -> bool:

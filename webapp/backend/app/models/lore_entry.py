@@ -130,6 +130,10 @@ class LoreRelationship(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
+    )
+    """``party``: which party (D168). NULL is the campaign's main party."""
     # "A client of, until Session 13": the sessions it started and ended in.
     start_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -457,6 +461,16 @@ class LoreEntry(Base):
         SAEnum(LoreType, name="loretype"), nullable=False
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
+    # ── Unidentified (lane 8 PR 3, IS-122) ───────────────────────────────────
+    # An item the party hasn't named: a player reads ``player_title`` ("A
+    # tarnished silver ring") wherever the page's title would be, and never
+    # ``title``, until a GM identifies it (``identified_at``). A page with no
+    # ``player_title`` is never unidentified. ``wiki_audience.title_for`` is
+    # the one reader.
+    player_title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    identified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     linked_session_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -506,6 +520,15 @@ class LoreEntry(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        # parties.lore_entry_id points back here: the one cycle, added after.
+        ForeignKey(
+            "parties.id", use_alter=True, name="fk_lore_entries_audience_party_id"
+        ),
+        nullable=True,
+    )
+    """``party``: which party (D168). NULL is the campaign's main party."""
     # ── One Save (lane 8 PR 2a, IS-049) ──────────────────────────────────────
     # A new id every time the page's content changes (whatever
     # ``update_lore_entry`` snapshots into History). A writer sends the one

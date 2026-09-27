@@ -86,6 +86,7 @@ def _thread_audience(thread: DiscussionThread, people) -> Audience:
         thread.audience_kind,
         thread.audience_user_id,
         [p for p in people if p.thread_id == thread.id],
+        party_id=thread.audience_party_id,
     )
 
 
@@ -96,6 +97,7 @@ def _post_audience(post: DiscussionPost, people) -> Audience | None:
         post.audience_kind,
         post.audience_user_id,
         [p for p in people if p.post_id == post.id],
+        party_id=post.audience_party_id,
     )
 
 
@@ -463,6 +465,7 @@ async def needs_you(
                         viewer,
                         kind=T.audience_kind,
                         user_id=T.audience_user_id,
+                        party_id=T.audience_party_id,
                         owner_id=T.id,
                         people=people,
                     ),

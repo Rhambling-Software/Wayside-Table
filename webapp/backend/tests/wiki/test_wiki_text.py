@@ -151,7 +151,9 @@ def test_windows_line_endings_read_the_same():
         (":::for\nb\n:::", 1, ":::gm, :::party, or :::for"),
         (":::for Sister Quill\nb\n:::", 1, "No character in this campaign"),
         (":::for @Kit\nb\n:::", 1, "Nobody at this table"),
-        (":::party Tuesday Watch\nb\n:::", 1, ":::gm, :::party, or :::for"),
+        # Lane 8 PR 3 lifted PR 1's refusal: a party may be named, but only
+        # one this campaign has.
+        (":::party Tuesday Watch\nb\n:::", 1, "No party in this campaign"),
     ],
 )
 def test_a_text_that_does_not_parse_is_refused_with_its_line(text, line, words):

@@ -3,12 +3,22 @@
 Three campaign-scoped tables:
 
 * ``LootEntry`` — an item the party has acquired. Soft-deleted (``deleted_at``)
-  so a mis-recorded drop can be recovered. A "holder" is the member currently
-  carrying the item; ``holder_user_id`` NULL means the shared party pool.
+  so a mis-recorded drop can be recovered. Its holder (IS-120) is
+  ``holder_kind``: the party's ``pool``, a ``character`` (``holder_character_id``),
+  or an ``npc`` or ``place`` (a page, ``holder_entry_id``).
 * ``XpAward`` — an XP grant, either to the whole party (``scope=party``) or to a
-  single member (``scope=member`` + ``member_user_id``).
+  single character (``scope=member`` + ``character_id``).
 * ``GoldLedgerEntry`` — a signed currency movement (credit or debit).
-  ``member_user_id`` NULL means the shared party fund.
+  ``character_id`` NULL means the party's fund.
+
+**Characters, not players (D198, lane 8 PR 3).** Loot, XP and gold belong to
+characters; migration ``8d4e5f6a7b8c`` gave each existing row to the character
+its player was playing in that row's session. The old ``holder_user_id`` and
+``member_user_id`` stay for one release, written alongside (the player of the
+character), so the old ledger page keeps reading; lane 8's clean-up drops
+them. ``party_id`` is the party a line, an award or a movement was for; NULL
+reads as the campaign's main party. XP and gold are soft-deleted too (D12:
+removing one is undone, not confirmed).
 
 Holder / member modelling
 -------------------------
@@ -26,6 +36,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     Enum as SAEnum,
     ForeignKey,
@@ -79,6 +90,32 @@ class LootEntry(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # ── Who holds it (IS-120, D198) ──
+    holder_kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default="pool", server_default="pool"
+    )
+    holder_character_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaign_characters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    holder_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    """An NPC's or a place's page."""
+    party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("parties.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    lore_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    """IS-119: the item's own page, once it is notable ("Make it a page")."""
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -98,6 +135,13 @@ class LootEntry(Base):
     # kept for recovery.
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "holder_kind IN ('pool', 'character', 'npc', 'place')",
+            name="ck_loot_entries_holder_kind",
+        ),
     )
 
 
@@ -124,11 +168,21 @@ class XpAward(Base):
     scope: Mapped[XpAwardScope] = mapped_column(
         SAEnum(XpAwardScope, name="xpawardscope"), nullable=False
     )
-    # Required when scope == member (enforced in the schema layer). NULL for
+    # The player of ``character_id``, kept for one release (D198). NULL for
     # party-wide awards.
     member_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    character_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaign_characters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("parties.id", ondelete="SET NULL"),
         nullable=True,
     )
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -139,6 +193,9 @@ class XpAward(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
 
@@ -164,10 +221,21 @@ class GoldLedgerEntry(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
     currency: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # NULL member = shared party fund.
+    # NULL = the party's fund. The player of ``character_id``, kept for one
+    # release (D198).
     member_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    character_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaign_characters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("parties.id", ondelete="SET NULL"),
         nullable=True,
     )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -177,4 +245,7 @@ class GoldLedgerEntry(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )

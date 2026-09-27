@@ -539,6 +539,11 @@ async def create_campaign(
             role=MemberRole.gm,
         )
     )
+    # Every campaign has a party from the start (lane 8 PR 3, D168).
+    from app.models.party import Party
+    from app.services.party_service import MAIN_PARTY_NAME
+
+    db.add(Party(campaign_id=campaign.id, name=MAIN_PARTY_NAME, is_main=True))
     await db.commit()
     await db.refresh(campaign)
 

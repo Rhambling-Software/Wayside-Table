@@ -343,6 +343,10 @@ async def import_campaign(
             role=MemberRole.gm,
         )
     )
+    # The main party (lane 8 PR 3, D168): an imported "party" audience is it.
+    from app.models.party import Party
+
+    db.add(Party(campaign_id=campaign.id, name="The party", is_main=True))
 
     # ── Member stubs ──────────────────────────────────────────────────────────
     stub_by_key: dict[str, UnlinkedMember] = {}

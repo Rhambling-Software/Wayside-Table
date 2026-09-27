@@ -658,11 +658,15 @@ async def list_lore_entries(
     needle = search.casefold()
     filtered: list[LoreEntry] = []
     for entry in entries:
+        # An unidentified item is found by what the party calls it (IS-122).
+        title = wiki_audience.title_for(entry, reader)
         haystack_parts = [
-            entry.title,
+            title,
             wiki_text.strip_markers(wiki_audience.render(entry, reader, roster)),
             _visible_structured_text(entry, reader),
-            " ".join(alias.alias for alias in getattr(entry, "aliases", [])),
+            ""
+            if title != entry.title
+            else " ".join(alias.alias for alias in getattr(entry, "aliases", [])),
         ]
         haystack = " ".join(part or "" for part in haystack_parts).casefold()
         if needle in haystack:
@@ -1545,7 +1549,8 @@ async def generate_session_lore_proposals(
                 [
                     f"ID: {entry.id}",
                     f"Type: {entry.entry_type.value}",
-                    f"Title: {entry.title}",
+                    # An unidentified item by the name the table knows it by.
+                    f"Title: {wiki_audience.table_title(entry)}",
                     # The table's view only: a GM block in the prompt could
                     # come back as a public suggestion (lane 8).
                     "Body: "
