@@ -730,7 +730,7 @@ class QuestBoardClient:
         return [RecordableSession.model_validate(item) for item in resp.json()]
 
     async def post_recording_started(
-        self, session_id: uuid.UUID, guild_id: str
+        self, session_id: uuid.UUID, guild_id: str, *, dry_run: bool = False
     ) -> RecordingStarted | None:
         """Tell Quest Board a recording of this session is about to start (#731).
 
@@ -739,13 +739,23 @@ class QuestBoardClient:
         live (D116). A session that is not this guild's is a 404 "Session not
         found", raised like any error.
 
+        *dry_run* (#843) runs the same checks without flipping the session.
+        The caller checks before joining voice, then calls again with
+        *dry_run* False once it has actually joined voice and started capture
+        — the flip used to happen on the first call, before the join, so a
+        join that then failed left the session live with nothing recorded
+        (D116). A dry run's ``RecordingStarted`` reports the session's
+        current, unchanged status and start time.
+
         Returns None for a backend older than this endpoint, whose 404 is
         FastAPI's bare "Not Found" for a route it does not have: the caller
         records as it did before. Additive, so no contract bump.
         """
+        params = {"dry_run": "true"} if dry_run else None
         resp = await self._http.post(
             f"/api/bot/sessions/{session_id}/recording-started",
             json={"guild_id": guild_id},
+            params=params,
         )
         if resp.status_code == 404 and _detail_of(resp) == "Not Found":
             return None

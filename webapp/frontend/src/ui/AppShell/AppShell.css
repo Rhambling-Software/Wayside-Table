@@ -33,15 +33,16 @@
   /* In rems, so the rail grows with the type on a big screen (D110). */
   grid-template-columns: var(--rail) minmax(0, 1fr);
 }
+/* No `scroll-behavior: smooth` here, deliberately. On the scroller it animates
+   every scroll of the page — the browser's own scroll to whatever takes focus,
+   a restored position, a screen reader's or a test driver's scroll to what it
+   is about to press — so the page is still gliding when the press lands. On a
+   phone a tap's click comes a moment after the finger lifts, and lands on
+   whatever has slid under it by then (J5's lost Strike and Reword taps). A
+   jump the reader asked for glides on its own (`jumpTo`, ui/motion.js). */
 .book__main {
   overflow-y: auto;
   min-height: 0;
-  scroll-behavior: smooth;
-}
-@media (prefers-reduced-motion: reduce) {
-  .book__main {
-    scroll-behavior: auto;
-  }
 }
 
 /* A place focus is sent to (the skip link, a change of page), not a control:
