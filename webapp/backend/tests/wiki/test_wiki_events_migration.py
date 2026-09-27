@@ -23,7 +23,9 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.npc import NPC, NPCAppearance
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "8c3d4e5f6a7b_wiki_events_notes_merge.py"
+MIGRATION = (
+    BACKEND_ROOT / "alembic" / "versions" / "8c3d4e5f6a7b_wiki_events_notes_merge.py"
+)
 
 
 def _module():
@@ -99,9 +101,7 @@ async def test_the_npc_fold_makes_a_page_for_every_untracked_npc(db, world):
     )
     db.add_all([tracked_with_page, tracked_without_page])
     await db.flush()
-    db.add(
-        NPCAppearance(npc_id=tracked_without_page.id, session_id=w.played.id)
-    )
+    db.add(NPCAppearance(npc_id=tracked_without_page.id, session_id=w.played.id))
     await db.flush()
 
     counts = await _run(db, lambda module, conn: module.fold_npcs(conn))

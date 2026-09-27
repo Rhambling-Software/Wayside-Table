@@ -88,8 +88,12 @@ class RecentChange:
 
 
 def reader_view(
-    body: str, sidebar_fields: list[dict] | None, timeline_events: list[dict] | None,
-    entry: LoreEntry, viewer: Viewer, roster: Roster | None,
+    body: str,
+    sidebar_fields: list[dict] | None,
+    timeline_events: list[dict] | None,
+    entry: LoreEntry,
+    viewer: Viewer,
+    roster: Roster | None,
 ) -> tuple:
     """What this reader would see of one snapshot: enough to tell whether an
     edit changed anything *for them* (§3.5's "four of the five")."""

@@ -140,8 +140,10 @@ def backfill_decided_in(bind) -> int:
         if row is None or marker in (row.body or ""):
             continue
         new_body = (row.body or "").rstrip("\n")
-        new_body = f"{new_body}\n\n[^{label}]: {marker}\n" if new_body else (
-            f"[^{label}]: {marker}\n"
+        new_body = (
+            f"{new_body}\n\n[^{label}]: {marker}\n"
+            if new_body
+            else (f"[^{label}]: {marker}\n")
         )
         bind.execute(
             text("UPDATE lore_entries SET body = :b WHERE id = :id"),

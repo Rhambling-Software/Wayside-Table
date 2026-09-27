@@ -28,7 +28,12 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreLink, LoreSessionAppearance
+from app.models.lore_entry import (
+    LoreEntry,
+    LoreEntryAlias,
+    LoreLink,
+    LoreSessionAppearance,
+)
 from app.models.session import Session
 from app.services import wiki_links, wiki_text
 
@@ -204,9 +209,7 @@ async def _possible_duplicates(pages: list[LoreEntry]) -> list[dict]:
                 if ratio < _DUPLICATE_RATIO:
                     continue
             seen.add(pair)
-            out.append(
-                {"a": _page_out(a), "b": _page_out(b), "exact": key_a == key_b}
-            )
+            out.append({"a": _page_out(a), "b": _page_out(b), "exact": key_a == key_b})
             if len(out) >= _LIST_CAP:
                 return out
     return out

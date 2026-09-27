@@ -158,7 +158,11 @@ async def test_a_partys_answer_becomes_a_party_block(api, db):
         "dana",
         "POST",
         f"/api/discussion-posts/{reply['id']}/canon",
-        json={"target": "new", "title": "The party's own account", "entry_type": "concept"},
+        json={
+            "target": "new",
+            "title": "The party's own account",
+            "entry_type": "concept",
+        },
     )
     assert response.status_code == 201, response.text
     entry = await db.scalar(

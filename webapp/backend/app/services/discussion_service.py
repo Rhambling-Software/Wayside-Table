@@ -1437,11 +1437,7 @@ def _canon_block_header(audience: Audience, roster: Roster) -> str | None:
         )
         player_names = tuple(
             sorted(
-                {
-                    roster.people[u].name
-                    for u in audience.user_ids
-                    if u in roster.people
-                }
+                {roster.people[u].name for u in audience.user_ids if u in roster.people}
             )
         )
         if character_names or player_names:
@@ -1540,12 +1536,8 @@ async def make_canon(
         # (lane 8). The article's own audience is its own: canon can't widen
         # a narrower page.
         view = wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER).rstrip()
-        section_body = (
-            f"{wiki_text.escape_markers(post.body)}[^{label}]\n\n{footnote}"
-        )
-        section = (
-            f"## {wiki_text.escape_markers(payload.heading)}\n\n{section_body}"
-        )
+        section_body = f"{wiki_text.escape_markers(post.body)}[^{label}]\n\n{footnote}"
+        section = f"## {wiki_text.escape_markers(payload.heading)}\n\n{section_body}"
         if header is not None:
             section = f"{header}\n{section}\n:::"
         try:

@@ -4398,7 +4398,9 @@ async def get_wiki_recent(
     campaign_id: uuid.UUID,
     filter: str | None = Query(default=None),
     cursor: str | None = Query(default=None, max_length=200),
-    limit: int = Query(default=wiki_feed.DEFAULT_LIMIT, ge=1, le=wiki_feed.DEFAULT_LIMIT),
+    limit: int = Query(
+        default=wiki_feed.DEFAULT_LIMIT, ge=1, le=wiki_feed.DEFAULT_LIMIT
+    ),
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
@@ -4778,14 +4780,22 @@ async def list_lore_versions(
         )
     versions = await lore_service.list_lore_versions(db, entry_id)
     newer_view = wiki_feed.reader_view(
-        entry.body, entry.sidebar_fields, entry.timeline_events, entry,
-        reader.viewer, reader.roster,
+        entry.body,
+        entry.sidebar_fields,
+        entry.timeline_events,
+        entry,
+        reader.viewer,
+        reader.roster,
     )
     out = []
     for v in versions:
         this_view = wiki_feed.reader_view(
-            v.body, v.sidebar_fields, v.timeline_events, entry,
-            reader.viewer, reader.roster,
+            v.body,
+            v.sidebar_fields,
+            v.timeline_events,
+            entry,
+            reader.viewer,
+            reader.roster,
         )
         if this_view == newer_view:
             continue
@@ -5316,7 +5326,7 @@ async def get_lore_personal_note(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """"Your notes" (IS-105): the caller's own, private notes on this page."""
+    """ "Your notes" (IS-105): the caller's own, private notes on this page."""
     reader = await _page_reader(db, campaign_id, current_user.id)
     await _readable_entry(db, campaign_id, entry_id, reader)
     note = await wiki_notes.get_note(db, current_user.id, entry_id)
