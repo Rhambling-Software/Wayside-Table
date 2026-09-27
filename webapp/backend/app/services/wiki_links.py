@@ -490,75 +490,6 @@ async def mentioned_in(
     ]
 
 
-async def _open_threads(
-    db: AsyncSession,
-    campaign_id: uuid.UUID,
-    viewer: Viewer,
-    thread_ids: set[uuid.UUID],
-) -> dict[uuid.UUID, str]:
-    """``{thread_id: title}`` for the live threads of this campaign the
-    reader may open (lane 7's own rule, in SQL)."""
-    if not thread_ids:
-        return {}
-    from app.models.discussion import DiscussionAudiencePerson, DiscussionThread
-    from app.services import audience_service as aud
-
-    T = DiscussionThread
-    rows = (
-        await db.execute(
-            select(T.id, T.title).where(
-                T.id.in_(list(thread_ids)),
-                T.campaign_id == campaign_id,
-                T.deleted_at.is_(None),
-                aud.sql_can_see(
-                    viewer,
-                    kind=T.audience_kind,
-                    user_id=T.audience_user_id,
-                    owner_id=T.id,
-                    people=aud.PeopleTable(DiscussionAudiencePerson, "thread_id"),
-                ),
-            )
-        )
-    ).all()
-    return {row.id: row.title for row in rows}
-
-
-async def _open_posts(
-    db: AsyncSession,
-    campaign_id: uuid.UUID,
-    viewer: Viewer,
-    post_ids: set[uuid.UUID],
-) -> dict[uuid.UUID, tuple[uuid.UUID, str]]:
-    """``{post_id: (thread_id, thread title)}`` for the posts the reader may
-    read: inside the thread and the post's own audience, and not hidden."""
-    if not post_ids:
-        return {}
-    from app.models.discussion import DiscussionAudiencePerson, DiscussionPost
-    from app.services import audience_service as aud
-
-    P = DiscussionPost
-    query = select(P.id, P.thread_id).where(
-        P.id.in_(list(post_ids)),
-        aud.sql_can_see(
-            viewer,
-            kind=P.audience_kind,
-            user_id=P.audience_user_id,
-            owner_id=P.id,
-            people=aud.PeopleTable(DiscussionAudiencePerson, "post_id"),
-            null_inherits=True,
-        ),
-    )
-    if not viewer.is_gm:
-        query = query.where(P.hidden_at.is_(None))
-    rows = (await db.execute(query)).all()
-    threads = await _open_threads(db, campaign_id, viewer, {r.thread_id for r in rows})
-    return {
-        r.id: (r.thread_id, threads[r.thread_id])
-        for r in rows
-        if r.thread_id in threads
-    }
-
-
 async def references_for(
     db: AsyncSession, campaign_id: uuid.UUID, rendered: str, viewer: Viewer
 ) -> list[dict]:
@@ -577,8 +508,16 @@ async def references_for(
     for ref in refs:
         if ref.target_id is not None:
             by_kind.setdefault(ref.kind, set()).add(ref.target_id)
-    threads = await _open_threads(db, campaign_id, viewer, by_kind.get("thread", set()))
-    posts = await _open_posts(db, campaign_id, viewer, by_kind.get("post", set()))
+    # Lane 7's own rule decides which threads and posts they may open; the
+    # discussion tables are read only there (tests/test_discussions_no_ai).
+    from app.services import discussion_service
+
+    threads = await discussion_service.open_thread_titles(
+        db, campaign_id, viewer, by_kind.get("thread", set())
+    )
+    posts = await discussion_service.open_post_threads(
+        db, campaign_id, viewer, by_kind.get("post", set())
+    )
     sessions: dict[uuid.UUID, str | None] = {}
     if by_kind.get("session"):
         from app.models.session import Session

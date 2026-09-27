@@ -748,6 +748,66 @@ def _visible_threads(viewer: Viewer):
     )
 
 
+async def open_thread_titles(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    viewer: Viewer,
+    thread_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, str]:
+    """``{thread_id: title}`` for those of these threads, in this campaign,
+    the reader may open — for a wiki page's "decided in" footnotes (lane 8
+    PR 2a), which show a thread only to someone who could follow it."""
+    if not thread_ids:
+        return {}
+    T = DiscussionThread
+    rows = (
+        await db.execute(
+            select(T.id, T.title).where(
+                T.id.in_(list(thread_ids)),
+                T.campaign_id == campaign_id,
+                _visible_threads(viewer),
+            )
+        )
+    ).all()
+    return {row.id: row.title for row in rows}
+
+
+async def open_post_threads(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    viewer: Viewer,
+    post_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, tuple[uuid.UUID, str]]:
+    """``{post_id: (thread_id, thread title)}`` for those of these posts the
+    reader may read: inside the thread and the post's own audience, and not
+    hidden (a GM reads a hidden post)."""
+    if not post_ids:
+        return {}
+    P = DiscussionPost
+    query = select(P.id, P.thread_id).where(
+        P.id.in_(list(post_ids)),
+        aud.sql_can_see(
+            viewer,
+            kind=P.audience_kind,
+            user_id=P.audience_user_id,
+            owner_id=P.id,
+            people=_POST_PEOPLE,
+            null_inherits=True,
+        ),
+    )
+    if not viewer.is_gm:
+        query = query.where(P.hidden_at.is_(None))
+    rows = (await db.execute(query)).all()
+    threads = await open_thread_titles(
+        db, campaign_id, viewer, {r.thread_id for r in rows}
+    )
+    return {
+        r.id: (r.thread_id, threads[r.thread_id])
+        for r in rows
+        if r.thread_id in threads
+    }
+
+
 def _counts(viewer: Viewer, read_at):
     """Correlated counts for each thread row: the posts this reader can see,
     and those of them that are new to them."""
