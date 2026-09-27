@@ -137,6 +137,8 @@ def mock_api():
     api.post_audio_tracks = AsyncMock(return_value={})
     # Whether the campaign's Discord channel could be reached (#369).
     api.post_delivery_status = AsyncMock(return_value=None)
+    # Whether Discord let the bot DM someone (#736).
+    api.post_dm_status = AsyncMock(return_value=None)
     api.ask_question = AsyncMock(return_value={"answer": "", "sessions_searched": 0})
     api.close = AsyncMock()
     return api

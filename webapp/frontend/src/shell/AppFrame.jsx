@@ -82,7 +82,8 @@ import { PUBLIC_LINKS } from "./publicLinks.js";
 import "./AppFrame.css";
 
 /**
- * The server's eighteen notification kinds (#655, D96; lane 7's five) against the
+ * The server's twenty-four notification kinds (#655, D96; lane 7's five, lane
+ * 9's two, lane 10's four) against the
  * kinds the kit's bell draws (`NOTE_ICON`). `AppFrame.test.jsx` holds the
  * server's list and fails when a kind has no entry here.
  *
@@ -126,6 +127,15 @@ export const NOTE_KIND = {
   // Table rules & safety (#121): the GM's, and never more than "something is
   // waiting" — the row carries no words from what was sent.
   safety_waiting: "safety",
+  // Lane 10 (#736). The last reminder before a session, and the GM's two
+  // warnings that used to go to the whole table's channel (D151).
+  session_reminder: "session",
+  session_at_risk: "rsvp",
+  audio_deletion_pending: "transcript",
+  // The star-and-wish ask (D161) is never a bell row (Home asks), but it is
+  // a server kind, and the bell covers every server kind: should one ever
+  // reach the list it reads as session news rather than vanishing.
+  feedback_requested: "session",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

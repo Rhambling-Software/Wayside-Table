@@ -103,6 +103,22 @@ class NotificationKind(str, enum.Enum):
     rumour_decided = "rumour_decided"
     # A GM let more people see a thread, to the one who started it.
     thread_widened = "thread_widened"
+    # Lane 10's outbound notifications (#736), widened into the CHECK by
+    # ``10a1b2c3d4e5``.
+    # A reminder before a confirmed session (D153). Every reminder offset
+    # writes one row per member so that it can go by email or DM like the
+    # rest; only the last one before the session is ``in_bell``.
+    session_reminder = "session_reminder"
+    # Likely attendance has fallen below the campaign's quorum (D151). GM-only;
+    # it used to be a post to the whole table's channel.
+    session_at_risk = "session_at_risk"
+    # A trashed recording is about to be deleted for good (D151, #402).
+    # GM-only, for the same reason.
+    audio_deletion_pending = "audio_deletion_pending"
+    # One star, one wish (D161, IS-213). Written when Home's prompt first
+    # shows, and never ``in_bell`` — Home already asks — so it exists only to
+    # go by email or DM for the people whose settings say so.
+    feedback_requested = "feedback_requested"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -136,7 +152,8 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``b8c9d0e1f2a3``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``7f2d0c1a3b4e``'s, the ones in force.
+#: and ``NOTIFICATION_KINDS`` matches ``10a1b2c3d4e5``'s, the ones in force
+#: (``7f2d0c1a3b4e``'s union, plus lane 10's four).
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
@@ -206,6 +223,14 @@ class Notification(Base):
     )
     read_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # Whether the bell shows this row (``10a1b2c3d4e5``, #736). Almost always
+    # true. False for a row that exists only to be *delivered*: the earlier
+    # reminders before a session (D153: only the last one goes in the bell)
+    # and the star-and-wish ask, which Home already makes (D161). Such a row
+    # still goes out by email or DM per the reader's grid; it never badges.
+    in_bell: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
     )
 
 

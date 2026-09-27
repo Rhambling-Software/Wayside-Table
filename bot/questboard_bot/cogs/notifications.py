@@ -74,6 +74,14 @@ extra fields by event_type:
     shelf_reveal            — title: str, campaign_name: str, player_text: str
                               (the card's player-safe layer only — the GM-only
                               side of a shelf card never leaves Quest Board)
+    notification_dm         — discord_user_id: str, kind: str, line: str,
+                              url: str, campaign_name: str, when: ISO-8601 str
+                              (optional, session news only), number: int
+                              (optional). A DM to one person, not a channel
+                              post (#736): exempt from the channel check, and
+                              the outcome is reported per person to
+                              `POST /api/bot/users/discord/{id}/dm-status`.
+                              Sent only to a bot whose `/identity` lists "dm".
 """
 
 import asyncio
@@ -218,6 +226,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         # empty every process, so the first success after a restart still
         # reports "ok" and clears a banner an earlier process raised.
         self._delivery_reported: dict[str, str] = {}
+        # discord_user_id → the DM outcome last reported (#736). The same
+        # write-suppressor, per person.
+        self._dm_reported: dict[str, str] = {}
 
     # ── Redis helpers ──────────────────────────────────────────────────────────
 
@@ -418,6 +429,15 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             )
             return
 
+        # A DM goes to a person, not to a channel (#736). It is exempt from the
+        # channel check below, and it never reports the campaign's channel as
+        # failing: the campaign page's banner is about the channel, and DMs
+        # closed is a fact about one person, recorded against them instead.
+        if event_type == "notification_dm":
+            if await self._handle_notification_dm(extra) and event_id:
+                await self._mark_handled(event_id)
+            return
+
         if not channel_id_str:
             log.warning("Notify payload missing channel_id (event_type=%s)", event_type)
             await self._report_delivery(
@@ -512,6 +532,83 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 event_type=event_type,
                 message="Quest Board posted to this channel successfully.",
             )
+
+    # ── Direct messages (#736) ────────────────────────────────────────────────
+
+    async def _handle_notification_dm(self, extra: dict) -> bool:
+        """DM one person one notification (D152). Returns whether it is done.
+
+        "Done" includes Discord refusing it: that is recorded in Quest Board
+        and retrying cannot change it. Only a transient failure (Discord
+        erroring) returns False, which leaves the event unmarked so a
+        redelivery tries again.
+
+        What it says is exactly what the backend sent — the bell's line, the
+        link, and for session news the time — and nothing is added here. Never
+        logs the line: it names a session, and a log is not where anybody
+        chose to keep that.
+        """
+        raw_id = str(extra.get("discord_user_id") or "")
+        kind = str(extra.get("kind") or "")
+        if not raw_id.isdigit():
+            log.warning("notification_dm with no usable discord_user_id (kind=%s)", kind)
+            return True
+        user_id = int(raw_id)
+
+        user = self.bot.get_user(user_id)
+        if user is None:
+            try:
+                user = await self.bot.fetch_user(user_id)
+            except discord.NotFound:
+                await self._report_dm(raw_id, "no_shared_server")
+                return True
+            except discord.HTTPException as exc:
+                log.warning("Could not look up a DM recipient (kind=%s): %s", kind, exc)
+                return False
+
+        try:
+            await user.send(embed=_dm_embed(extra))
+        except discord.Forbidden:
+            # Discord says the same thing for "DMs closed" and "no server in
+            # common"; the member cache can tell them apart, and the fix a
+            # person is told about differs.
+            status = "closed" if self._shares_a_server(user_id) else "no_shared_server"
+            log.info("Discord refused a DM (kind=%s status=%s)", kind, status)
+            await self._report_dm(raw_id, status)
+            return True
+        except discord.HTTPException as exc:
+            log.warning("Could not send a DM (kind=%s): %s", kind, exc)
+            return False
+
+        log.info("Sent a notification DM (kind=%s)", kind)
+        if self._dm_reported.get(raw_id) != "ok":
+            await self._report_dm(raw_id, "ok")
+        return True
+
+    def _shares_a_server(self, user_id: int) -> bool:
+        """Whether this person is in any server the bot is in."""
+        return any(
+            guild.get_member(user_id) is not None for guild in (self.bot.guilds or [])
+        )
+
+    async def _report_dm(self, discord_user_id: str, status: str) -> None:
+        """Tell Quest Board what Discord did with a DM to this person.
+
+        The first success after a failure clears it; every success after that
+        is not reported, the way the channel's delivery status works. Starts
+        empty per process, so the first success after a restart reports too.
+        """
+        try:
+            await self.bot.api.post_dm_status(discord_user_id, status=status)
+        except Exception as exc:
+            log.error(
+                "Could not record a DM outcome in Quest Board (status=%s): %s",
+                status,
+                exc,
+            )
+            self._dm_reported.pop(discord_user_id, None)
+            return
+        self._dm_reported[discord_user_id] = status
 
     # ── Delivery status (#369) ────────────────────────────────────────────────
 
@@ -1480,6 +1577,37 @@ def _add_time_field(embed: discord.Embed, iso_str: str | None, name: str) -> Non
         embed.add_field(name=name, value=f"<t:{ts}:F>\n<t:{ts}:R>", inline=False)
     except (ValueError, OSError):
         embed.add_field(name=name, value=iso_str, inline=False)
+
+
+#: Why a notification arrived here, on every DM. The drawing's footer (EXT-4).
+_DM_FOOTER = (
+    "You get these here because you chose Discord in Quest Board's "
+    "notification settings."
+)
+
+
+def _dm_embed(extra: dict) -> discord.Embed:
+    """A notification DM: the bell's line, the time, a link (D152, #736).
+
+    Deliberately thin. The same line the bell shows, the session's time for
+    session news — as a Discord timestamp, so it reads in the reader's own
+    zone — and a way back. Never a summary, a transcript or a wiki suggestion:
+    a DM is a place nobody chose to keep campaign content.
+    """
+    line = str(extra.get("line") or "Something new in Quest Board")
+    url = str(extra.get("url") or "")
+    # An embed link must be absolute; an instance without APP_URL sends a path.
+    link = url if url.startswith(("https://", "http://")) else None
+    embed = discord.Embed(title=line[:256], url=link, color=_COLOR_PROPOSED)
+    _add_time_field(embed, extra.get("when"), "When")
+    if link:
+        embed.add_field(
+            name="Quest Board", value=f"[Open in Quest Board]({link})", inline=False
+        )
+    campaign_name = str(extra.get("campaign_name") or "").strip()
+    footer = f"{campaign_name} · {_DM_FOOTER}" if campaign_name else _DM_FOOTER
+    embed.set_footer(text=footer[:2048])
+    return embed
 
 
 async def setup(bot: commands.Bot) -> None:

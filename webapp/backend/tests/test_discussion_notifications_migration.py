@@ -58,12 +58,21 @@ def test_the_migration_follows_the_house_style():
 
 
 def test_the_lists_are_the_models():
-    """The CHECKs in force are the model's lists; a downgrade narrows back to
-    exactly what the migration before wrote."""
+    """The CHECKs this wrote are the model's lists; a downgrade narrows back to
+    exactly what the migration before wrote.
+
+    Its kind CHECK was the one in force until lane 10's ``10a1b2c3d4e5``
+    (#736) widened it with four more; it is a historical fact now, the model's
+    list without those, and exactly what ``10a1b2c3d4e5`` narrows back to.
+    ``test_outbound_notifications_migration`` holds the one in force."""
     from app.models.notification import NOTIFICATION_KINDS, SUBJECT_TYPES
 
     module = _module()
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
+    lane_10 = _load(VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5")
+    assert _values(module.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k not in lane_10.LANE_10_KINDS
+    )
+    assert _values(module.KINDS_SQL) == _values(lane_10.KINDS_SQL_BEFORE)
     assert _values(module.KINDS_SQL_BEFORE) == _values(
         _load(BEFORE, "f1a3c5e7b9d2").KINDS_SQL
     )

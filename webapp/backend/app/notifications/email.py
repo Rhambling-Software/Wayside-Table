@@ -1,38 +1,29 @@
 """Email notification backend.
 
-Sends session confirmation and reminder emails via SMTP.
-Uses synchronous smtplib so it works inside Celery tasks without an event loop.
+Sends notification, recap, calendar-invite and test emails via SMTP, each to a
+named person. Uses synchronous smtplib so it works inside Celery tasks without
+an event loop.
 
 SMTP credentials are read from the database at send time via settings_service.
 If no SMTP config is stored, all methods no-op silently.
+
+``send_confirmation`` and ``send_reminder`` are gone (#736, D153). They took no
+recipient, so ``_send`` mailed the server's own from-address: a campaign
+without Discord was "emailed" about its sessions at an address none of its
+members read. Session news now goes per person, as notifications, through
+``send_notification``.
 """
 
 import logging
 import html
 import smtplib
 import ssl
-from datetime import datetime, timezone
 from email import encoders
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-from app.notifications.protocol import NotificationBackend
-
 logger = logging.getLogger(__name__)
-
-
-def _fmt(dt: datetime) -> str:
-    """Format a datetime for display in emails."""
-    return dt.astimezone(timezone.utc).strftime("%A, %B %-d %Y at %H:%M UTC")
-
-
-def _hours_label(hours_until: int) -> str:
-    if hours_until >= 7 * 24:
-        return "1 week"
-    if hours_until >= 24:
-        return "24 hours"
-    return "1 hour"
 
 
 class EmailNotificationBackend:
@@ -41,56 +32,6 @@ class EmailNotificationBackend:
     Credentials are loaded from the database each time a notification is sent
     so admin changes take effect immediately without restarting workers.
     """
-
-    def send_confirmation(
-        self,
-        *,
-        campaign_name: str,
-        session_title: str,
-        confirmed_time: datetime,
-        webhook_url: str,  # unused for email; accepted to satisfy protocol
-    ) -> None:
-        cfg = self._load_config()
-        if cfg is None:
-            return
-        # Escape GM-controlled free text before embedding it in the HTML body.
-        campaign_safe = html.escape(campaign_name)
-        title_safe = html.escape(session_title)
-        subject = f"[Quest Board] Session Confirmed — {session_title}"
-        body = (
-            f"<h2>✅ Session Confirmed</h2>"
-            f"<p><strong>Campaign:</strong> {campaign_safe}</p>"
-            f"<p><strong>Session:</strong> {title_safe}</p>"
-            f"<p><strong>When:</strong> {_fmt(confirmed_time)}</p>"
-            f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board</p>"
-        )
-        self._send(cfg, subject, body)
-
-    def send_reminder(
-        self,
-        *,
-        campaign_name: str,
-        session_title: str,
-        confirmed_time: datetime,
-        hours_until: int,
-        webhook_url: str,  # unused for email; accepted to satisfy protocol
-    ) -> None:
-        cfg = self._load_config()
-        if cfg is None:
-            return
-        label = _hours_label(hours_until)
-        campaign_safe = html.escape(campaign_name)
-        title_safe = html.escape(session_title)
-        subject = f"[Quest Board] Reminder — {label} until {session_title}!"
-        body = (
-            f"<h2>⏰ Session Reminder</h2>"
-            f"<p><strong>{label}</strong> until your next session!</p>"
-            f"<p><strong>Campaign:</strong> {campaign_safe}</p>"
-            f"<p><strong>Session:</strong> {title_safe}</p>"
-            f"<p><strong>When:</strong> {_fmt(confirmed_time)}</p>"
-            f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board</p>"
-        )
-        self._send(cfg, subject, body)
 
     def send_calendar_invite(
         self,
@@ -146,8 +87,22 @@ class EmailNotificationBackend:
         subject: str,
         line: str,
         url: str,
+        when: str | None = None,
+        smtp: "SmtpConfig | None" = None,  # noqa: F821
     ) -> None:
         """Email one notification: a short line and a link, never the content.
+
+        ``when`` is the session's time in the reader's zone with its
+        abbreviation (``reader_time``, #736), for session news: the line
+        already has the time, but without the zone a reader cannot tell which.
+
+        ``smtp`` is the config, already read by a caller that has a database
+        session of its own. **``deliver_notification`` must pass it**: it runs
+        inside ``asyncio.run``, and ``_load_config`` spins up a second event
+        loop, which raises in a thread whose loop is running — caught, logged
+        as "Failed to load SMTP config" and taken as "no SMTP", so every
+        per-person notification email was silently dropped (#865). The same
+        trap the SMTP test in ``routers/users.py`` was taken out of (A10).
 
         Deliberately the thinnest message this codebase sends (#655). A
         notification email exists to get somebody back to the app; putting the
@@ -159,13 +114,15 @@ class EmailNotificationBackend:
 
         No-ops silently when SMTP is unconfigured, like every other send_*.
         """
-        cfg = self._load_config()
+        cfg = smtp if smtp is not None else self._load_config()
         if cfg is None:
             return
         line_safe = html.escape(line)
         url_safe = html.escape(url, quote=True)
+        when_html = f"<p>When: {html.escape(when)}</p>" if when else ""
         body = (
             f"<p>{line_safe}</p>"
+            f"{when_html}"
             f"<p><a href='{url_safe}'>Open it in Quest Board</a></p>"
             f"<hr><p style='color:#888;font-size:12px;'>"
             f"Sent by Quest Board. Change what you are emailed about in "
@@ -257,4 +214,4 @@ class EmailNotificationBackend:
 
 
 # Module-level singleton
-email_backend: NotificationBackend = EmailNotificationBackend()
+email_backend = EmailNotificationBackend()

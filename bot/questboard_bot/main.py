@@ -55,6 +55,12 @@ _COGS = [
 # command to guess at.
 PRESENCE_TEXT = "Quest Board · /help"
 
+#: What this build can do beyond the contract, listed on ``GET /identity``
+#: (#736). The backend offers a kind of work only to a bot that lists it, so an
+#: older bot — which has no list — is never sent an event it would drop.
+#: ``dm``: it delivers ``notification_dm`` events.
+BOT_FEATURES: tuple[str, ...] = ("dm",)
+
 _PLACEHOLDER_DISCORD_TOKENS = {
     "",
     "your-bot-token-here",
@@ -308,6 +314,10 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         if not stored or not secrets.compare_digest(key, stored):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
+        # What this build can do, whatever state Discord is in (#736). The
+        # backend offers a kind of work only to a bot that lists it here.
+        features = list(BOT_FEATURES)
+
         if bot.is_ready():
             user = bot.user
             return web.json_response(
@@ -316,14 +326,17 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
                     "user": str(user) if user is not None else "",
                     "user_id": str(user.id) if user is not None else "",
                     "guild_count": len(bot.guilds),
+                    "features": features,
                 }
             )
 
         reason = bot.discord_disabled_reason
         if reason is not None:
-            return web.json_response({"discord": "disabled", "reason": reason})
+            return web.json_response(
+                {"discord": "disabled", "reason": reason, "features": features}
+            )
 
-        return web.json_response({"discord": "starting"})
+        return web.json_response({"discord": "starting", "features": features})
 
     async def notify(request: web.Request) -> web.Response:
         """Receive a notification event from Quest Board's Celery tasks.

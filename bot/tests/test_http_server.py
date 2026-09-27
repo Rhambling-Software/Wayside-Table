@@ -107,6 +107,7 @@ async def test_identity_ready(client, mock_bot):
         "user": "QuestBoard Dev#0420",
         "user_id": "123456789012345678",
         "guild_count": 2,
+        "features": ["dm"],
     }
 
 
@@ -118,7 +119,7 @@ async def test_identity_disabled_no_token(client, mock_bot):
 
     assert resp.status == 200
     data = await resp.json()
-    assert data == {"discord": "disabled", "reason": "no token"}
+    assert data == {"discord": "disabled", "reason": "no token", "features": ["dm"]}
 
 
 async def test_identity_disabled_token_refused(client, mock_bot):
@@ -129,7 +130,11 @@ async def test_identity_disabled_token_refused(client, mock_bot):
 
     assert resp.status == 200
     data = await resp.json()
-    assert data == {"discord": "disabled", "reason": "token refused"}
+    assert data == {
+        "discord": "disabled",
+        "reason": "token refused",
+        "features": ["dm"],
+    }
 
 
 async def test_identity_starting(client, mock_bot):
@@ -141,7 +146,7 @@ async def test_identity_starting(client, mock_bot):
 
     assert resp.status == 200
     data = await resp.json()
-    assert data == {"discord": "starting"}
+    assert data == {"discord": "starting", "features": ["dm"]}
 
 
 def test_discord_bot_enabled_accepts_real_token():
