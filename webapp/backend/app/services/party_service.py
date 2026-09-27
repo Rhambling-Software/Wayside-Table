@@ -251,9 +251,9 @@ async def update_party(db: AsyncSession, party: Party, fields: dict) -> Party:
 async def delete_party(db: AsyncSession, party: Party) -> None:
     """Only a party nobody has been in, and nothing is shown to. The main
     party is never deleted."""
-    from app.models.discussion import DiscussionPost, DiscussionThread
     from app.models.lore_entry import LoreRelationship
     from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
+    from app.services import discussion_service
 
     if party.is_main:
         raise PartyError("The campaign's first party can't be deleted.", 409)
@@ -263,18 +263,18 @@ async def delete_party(db: AsyncSession, party: Party) -> None:
             "out instead.",
             409,
         )
-    for model in (
-        LoreEntry,
-        LoreRelationship,
-        DiscussionThread,
-        DiscussionPost,
-        ReputationChange,
-    ):
+    shown = await discussion_service.shown_to_party(db, party.id)
+    for model in (LoreEntry, LoreRelationship, ReputationChange):
+        if shown:
+            break
         column = model.audience_party_id
-        if await db.scalar(select(model.id).where(column == party.id).limit(1)):
-            raise PartyError(
-                "Something is shown to this party, so it can't be deleted.", 409
-            )
+        shown = bool(
+            await db.scalar(select(model.id).where(column == party.id).limit(1))
+        )
+    if shown:
+        raise PartyError(
+            "Something is shown to this party, so it can't be deleted.", 409
+        )
     for model in (LootEntry, XpAward, GoldLedgerEntry, ReputationChange):
         if await db.scalar(select(model.id).where(model.party_id == party.id).limit(1)):
             raise PartyError(

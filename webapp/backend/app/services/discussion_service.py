@@ -765,6 +765,17 @@ def _visible_threads(viewer: Viewer):
     )
 
 
+async def shown_to_party(db: AsyncSession, party_id: uuid.UUID) -> bool:
+    """Whether any thread or post, deleted or not, is for *party_id* (lane 8
+    PR 3: a party something is shown to can't be deleted)."""
+    for model in (DiscussionThread, DiscussionPost):
+        if await db.scalar(
+            select(model.id).where(model.audience_party_id == party_id).limit(1)
+        ):
+            return True
+    return False
+
+
 async def open_thread_titles(
     db: AsyncSession,
     campaign_id: uuid.UUID,

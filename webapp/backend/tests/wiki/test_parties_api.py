@@ -161,6 +161,19 @@ async def test_a_party_is_deleted_only_when_nothing_hangs_on_it(api, world):
     empty = (
         await api("dana", "POST", _url(world, "/parties"), json={"name": "Nobody yet"})
     ).json()
+    shown = (
+        await api("dana", "POST", _url(world, "/parties"), json={"name": "Shown to"})
+    ).json()
+    await api.start(
+        "dana",
+        kind="discussion",
+        title="For them",
+        body="Only for them.",
+        audience={"kind": "party", "party_id": shown["id"]},
+    )
+    assert (
+        await api("dana", "DELETE", _url(world, f"/parties/{shown['id']}"))
+    ).status_code == 409
     assert (
         await api("dana", "DELETE", _url(world, f"/parties/{empty['id']}"))
     ).status_code == 204
