@@ -14,6 +14,7 @@ import questboard_bot.cogs.recording
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
     RECORDING_MANIFEST,
+    STOPPING_RECEIPT,
     PerUserPCMSink,
     RecordingCog,
     _RecordingSession,
@@ -22,6 +23,20 @@ from questboard_bot.services.recording_status import (
     build_recording_status,
     unknown_speaker_label,
 )
+
+
+def _said(send_call) -> str:
+    """Everything a post says: its text, and its embed's title, description,
+    fields and footer (the recording posts are embeds since lane 10)."""
+    parts = [send_call.args[0] if send_call.args else ""]
+    parts.append(send_call.kwargs.get("content") or "")
+    embed = send_call.kwargs.get("embed")
+    if embed is not None:
+        parts += [embed.title or "", embed.description or ""]
+        parts += [f"{f.name} {f.value}" for f in embed.fields]
+        if embed.footer and embed.footer.text:
+            parts.append(embed.footer.text)
+    return " ".join(p for p in parts if p)
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -138,11 +153,14 @@ async def test_record_start_success(cog, bot, member_in_voice, mock_voice_client
     bot.settings.audio_temp_dir = str(tmp_path)
     bot.settings.max_recording_hours = 6
     bot.api.get_session_timeslots.return_value = MagicMock(
-        campaign_name="Test Campaign", game_system="D&D 5e"
+        campaign_name="Test Campaign", game_system="D&D 5e", title="The Sunken Tower",
+        number=14,
     )
 
     voice_channel = member_in_voice.user.voice.channel
     voice_channel.connect = AsyncMock(return_value=mock_voice_client)
+    voice_channel.id = 5550001
+    member_in_voice.user.display_name = "Dana"
 
     with patch("questboard_bot.cogs.recording.asyncio.get_event_loop") as mock_loop:
         mock_loop.return_value.call_later = MagicMock(return_value=MagicMock())
@@ -154,7 +172,15 @@ async def test_record_start_success(cog, bot, member_in_voice, mock_voice_client
     member_in_voice.channel.send.assert_called_once()
     embed = member_in_voice.channel.send.call_args.kwargs.get("embed")
     assert embed is not None
-    assert "Recording started" in embed.title
+    # EX-010, in the one shape: who, and the voice channel as a mention.
+    assert embed.title == "● Recording · Session 14"
+    assert embed.description == (
+        "Dana has started recording in <#5550001>. Each voice is kept as its own track."
+    )
+    # D158: the status line says a recording runs, and nothing more.
+    bot.change_presence.assert_awaited()
+    activity = bot.change_presence.await_args.kwargs["activity"]
+    assert activity.name == "Recording · /help"
     # The deferred interaction still gets a private answer, or Discord leaves
     # "thinking…" on the GM's screen forever (#843).
     member_in_voice.followup.send.assert_called_once()
@@ -318,7 +344,8 @@ async def test_process_no_audio_sends_warning(cog, bot, channel, tmp_path):
     await cog._process(rec, channel, 60)
 
     channel.send.assert_called_once()
-    assert "No audio" in channel.send.call_args.args[0]
+    # EX-014: "Nothing recorded · …", in the one shape.
+    assert _said(channel.send.call_args).startswith("Nothing recorded · Test")
 
 
 async def test_process_success(cog, bot, channel, tmp_path):
@@ -363,7 +390,9 @@ async def test_process_success(cog, bot, channel, tmp_path):
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs.get("embed")
     assert embed is not None
-    assert "uploaded" in embed.title.lower()
+    # EX-014: "Recording saved · …: One voice, 2 minutes."
+    assert embed.title == "Recording saved · Test Session"
+    assert embed.description.startswith("One voice, 2 minutes. Quest Board has it")
 
     # Handoff marker written so the bot's own audio_temp sweep never touches
     # this now backend-owned directory.
@@ -454,11 +483,12 @@ async def test_process_reports_a_refused_resubmission_as_preserved_not_failed(
     with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
         await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
 
-    message = channel.send.call_args.args[0]
+    message = _said(channel.send.call_args)
+    assert message.startswith("Not sent again · Test")
     assert "already has a transcript" in message
-    assert "Nothing was lost" in message
+    assert "was kept but not sent" in message
     # Must not read as a transient failure the GM should retry.
-    assert "could not be submitted" not in message
+    assert "did not answer" not in message
 
     # No handoff marker: the backend does not own this directory.
     assert not (tmp_path / str(SESSION_UUID) / HANDOFF_MARKER).exists()
@@ -753,7 +783,10 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
         await cog._process(rec, channel, 60)
 
     channel.send.assert_called_once()
-    assert "could not be submitted" in channel.send.call_args.args[0].lower()
+    said = _said(channel.send.call_args)
+    assert said.startswith("Recording kept, not yet sent · Test")
+    # The retry is the next start's (#399), and it says so.
+    assert "the next time I start" in said
 
     # No marker on a failed upload — the dir is a genuine orphan, still
     # subject to the bot's own age-gated sweep.
@@ -1300,7 +1333,7 @@ async def test_a_session_where_nobody_spoke_is_not_submitted(
     await _process_with_speech(cog, bot, channel, tmp_path, {111: 0, 222: 0})
 
     bot.api.post_audio_tracks.assert_not_called()
-    assert "Nobody was recorded speaking" in channel.send.call_args.args[0]
+    assert "Nobody spoke while I was in the voice channel" in _said(channel.send.call_args)
 
 
 # ── /record start: session identity (#393) ────────────────────────────────────
@@ -1627,7 +1660,9 @@ async def test_record_stop_answers_the_deferred_interaction(
     interaction.response.defer.assert_awaited_once()
     interaction.followup.send.assert_awaited_once()
     message = interaction.followup.send.call_args.args[0]
-    assert "The Sunken Tower" in message
+    # EX-012: only Discord's receipt; the table hears it in the post after.
+    assert message == STOPPING_RECEIPT
+    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 # ── The session picker (#393) ─────────────────────────────────────────────────
@@ -1730,7 +1765,7 @@ async def test_a_pipeline_failure_never_posts_the_exception(
 
     await cog._process(rec, channel, 60)
 
-    message = channel.send.call_args.args[0]
+    message = _said(channel.send.call_args)
     assert "psycopg2" not in message
     assert "/var/lib/secret" not in message
     assert "session page" in message
@@ -1755,9 +1790,11 @@ async def test_the_retry_advice_points_at_the_session_page_not_a_console(
     ):
         await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
 
-    message = channel.send.call_args.args[0]
+    message = _said(channel.send.call_args)
     assert "console" not in message
-    assert f"/sessions/{SESSION_UUID}" in message
+    # Nothing on the session page can send audio Quest Board never received;
+    # the bot sends it again itself at its next start (#399), and says so.
+    assert "I will send it again by myself the next time I start" in message
 
 
 # ── The announcement comes first (#839) ───────────────────────────────────────
@@ -1820,7 +1857,7 @@ async def _start_via_api(cog, text_channel_id):
 def _announced(target) -> bool:
     return any(
         c.kwargs.get("embed") is not None
-        and "Recording started" in c.kwargs["embed"].title
+        and c.kwargs["embed"].title.startswith("● Recording · ")
         for c in target.send.await_args_list
     )
 
@@ -2021,14 +2058,17 @@ async def test_slash_start_records_anyway_and_warns_privately_when_nobody_could_
 
 def test_the_upload_embed_does_not_promise_the_summary_in_discord():
     """D96: the GMs are told in Quest Board, and Discord hears only once a GM
-    approves the summary."""
-    from questboard_bot.cogs.recording import _uploaded_embed
+    approves the summary (EX-014, "Recording saved")."""
+    from questboard_bot import faces
 
-    embed = _uploaded_embed("The Sunken Tower", "Camp", 3600)
+    embed = faces.recording_saved("Session 14", 5, 3 * 3600 + 40 * 60)
 
     assert "notified here" not in embed.description
-    assert "Quest Board" in embed.description
-    assert "approve" in embed.description
+    assert "when it is ready" not in embed.description
+    assert embed.description == (
+        "Five voices, 3 hours 40 minutes. Quest Board has it, and the summary is "
+        "posted here once the GM has approved it."
+    )
 
 
 async def test_record_stop_does_not_promise_the_summary_in_this_channel(
@@ -2054,4 +2094,4 @@ async def test_record_stop_does_not_promise_the_summary_in_this_channel(
 
     message = interaction.followup.send.call_args.args[0]
     assert "in this channel when it is ready" not in message
-    assert "approve" in message
+    assert "summary" not in message

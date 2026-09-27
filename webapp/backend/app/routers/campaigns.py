@@ -110,6 +110,7 @@ from app.services.audience_service import (
     Viewer,
     load_roster,
 )
+from app.services.bot_post_facts import display_name
 from app.services.url_policy_service import is_discord_webhook_url
 from app.schemas.loot import (
     GoldCreate,
@@ -1303,7 +1304,7 @@ async def campaign_discord_test(
     request: Request,
     campaign_id: uuid.UUID,
     data: DiscordTestRequest,
-    _: User = Depends(require_gm),
+    gm: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Test one side of a campaign's Discord wiring and report what happened (#369).
@@ -1406,6 +1407,11 @@ async def campaign_discord_test(
                     "guild_id": guild_id,
                     "channel_id": channel_id,
                     "campaign_id": str(campaign_id),
+                    # "Dana sent this test. Posts for The Amberwake Accord
+                    # will arrive in this channel." (lane 10, EX-036). The
+                    # bot's internal HTTP; an older bot ignores both.
+                    "sent_by": display_name(gm) or "",
+                    "campaign_name": campaign.name,
                 },
                 timeout=15.0,
             )

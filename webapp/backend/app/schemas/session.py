@@ -181,6 +181,19 @@ class SessionAtRisk(BaseModel):
     quorum_min_players: int
 
 
+class RecapEmailForecast(BaseModel):
+    """What the recap email would do if the GM approved right now (D162,
+    #871). Before approval ``post_session_tasks.recap_email`` has no record —
+    the task hasn't fired yet — so the checklist's "Recap email" row reads
+    this instead of pretending nothing is known. Exactly one field is set:
+    ``skip_reason`` names why sending it now would do nothing;
+    ``recipient_count`` says how many it would reach.
+    """
+
+    skip_reason: str | None = None
+    recipient_count: int | None = None
+
+
 # ── Session output ────────────────────────────────────────────────────────────
 
 
@@ -444,6 +457,11 @@ class SessionResponse(BaseModel):
     # ``wiki_suggestion_count`` — "3 suggested wiki updates ready": the entries
     # proposed from this session still waiting, counted as the bell counts them.
     wiki_suggestion_count: int | None = None
+    # The checklist's pre-approval read of the recap email (D162, #871), filled
+    # only by ``GET /sessions/{id}``, only for a GM, and only while
+    # ``post_session_tasks`` has no ``recap_email`` entry yet — once it does,
+    # that record is the truth and this goes back to null.
+    recap_email_forecast: RecapEmailForecast | None = None
 
     model_config = {"from_attributes": True}
 
