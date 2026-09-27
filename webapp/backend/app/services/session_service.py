@@ -26,6 +26,12 @@ from app.schemas.session import (
 )
 from app.models.session_reminder_sent import SessionReminderSent
 from app.services import series_service, settings_service
+from app.services.bot_post_facts import (
+    display_name,
+    played_facts,
+    session_facts,
+    when_iso,
+)
 from app.services.series_service import MovePlan
 from app.services.session_numbering import allocate_session_number
 
@@ -94,7 +100,19 @@ async def _send_confirmation_notice(
         campaign_id=str(campaign.id),
         bot_url=bot_url,
         bot_key=bot_key,
+        post_extra=session_facts(session, campaign),
     )
+
+
+def _proposed_facts(session: Session, campaign: Campaign, task_id: str | None) -> dict:
+    """The poll's facts (lane 10, EX-019): the number, and ``closes_at`` when
+    the campaign closes votes itself — "Voting closes Thursday"."""
+    facts = session_facts(session, campaign)
+    if task_id and campaign.vote_auto_close_hours:
+        facts["closes_at"] = (
+            datetime.now(timezone.utc) + timedelta(hours=campaign.vote_auto_close_hours)
+        ).isoformat()
+    return facts
 
 
 async def _schedule_vote_close(session: Session, campaign: Campaign) -> str | None:
@@ -227,6 +245,7 @@ async def create_session(
                     slot_ids,
                     bot_url,
                     bot_key,
+                    post_extra=_proposed_facts(session, campaign, task_id),
                 )
         else:
             # Tentative: a single proposed time, nobody to poll, not yet on.
@@ -1007,6 +1026,19 @@ async def cancel_session(
             bot_url,
             bot_key,
             reason=reason or "",
+            post_extra={
+                **session_facts(session, campaign),
+                **(
+                    {"cancelled_by": display_name(by)}
+                    if display_name(by) is not None
+                    else {}
+                ),
+                **(
+                    {"confirmed_time": when_iso(session.confirmed_time)}
+                    if session.confirmed_time is not None
+                    else {}
+                ),
+            },
         )
     from app.services import shelf_service
 
@@ -1195,6 +1227,7 @@ async def complete_session(
             bot_key=bot_key,
             attended=attended_names,
             absent=absent_names,
+            post_extra=played_facts(session, campaign),
         )
     from app.services import session_feedback_service, shelf_service
 
@@ -1442,6 +1475,7 @@ async def reopen_session_for_voting(
                 slot_ids,
                 bot_url,
                 bot_key,
+                post_extra=_proposed_facts(session, campaign, task_id),
             )
 
     await db.commit()

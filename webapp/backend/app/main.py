@@ -38,6 +38,7 @@ from app.routers import (
     content_notices,
     content_packs,
     discussions,
+    email,
     game_systems,
     invites,
     notifications,
@@ -112,10 +113,13 @@ async def lifespan(app: FastAPI):
         async with AsyncSessionLocal() as db:
             audit = await audit_encrypted_settings(db)
         logger.info(
-            "Encrypted settings audit: %d ok, %d re-encrypted, %d undecryptable",
+            "Encrypted settings audit: %d ok, %d re-encrypted, %d undecryptable, "
+            "%d campaign-owned keys (%d undecryptable)",
             len(audit.encrypted),
             len(audit.reencrypted),
             len(audit.undecryptable),
+            audit.campaign_keys_total,
+            audit.campaign_keys_undecryptable,
         )
     except Exception:
         logger.exception("Encrypted settings audit failed at startup (continuing)")
@@ -224,6 +228,9 @@ app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(setup.router, prefix="/api", tags=["setup"])
 app.include_router(public.router, prefix="/public", tags=["public"])
 app.include_router(calendar.router, tags=["calendar"])
+# No prefix: its own routes already carry the full /api/email/... path
+# (lane 10 PR 3, #736) — public, unauthenticated, like calendar's feed above.
+app.include_router(email.router, tags=["email"])
 app.include_router(metrics_router, tags=["observability"])
 
 # ── Media file serving ─────────────────────────────────────────────────────────

@@ -88,6 +88,23 @@ async def upsert_vote(
     return result.scalar_one()
 
 
+async def get_user_votes_for_session(
+    db: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID
+) -> dict[str, str]:
+    """This voter's answer for every time slot of a session, by slot id.
+
+    The bot's vote reply carries this back (EX-024) so an acknowledgement can
+    name every time that currently works for the voter, not only the one
+    reaction that just changed — an earlier "yes" elsewhere still counts.
+    """
+    rows = await db.execute(
+        select(Vote.time_slot_id, Vote.availability)
+        .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
+        .where(TimeSlot.session_id == session_id, Vote.user_id == user_id)
+    )
+    return {str(slot_id): availability.value for slot_id, availability in rows.all()}
+
+
 async def delete_vote(
     db: AsyncSession,
     slot: TimeSlot,
@@ -177,6 +194,12 @@ async def notify_vote_cast(
         bot_url=settings.questboard_bot_url,
         bot_key=settings.bot_api_key,
     )
+    # "Votes so far · Session 14" (lane 10, EX-037). Only on the bot's path:
+    # the webhook fallback takes no extras.
+    if campaign.guild_id:
+        from app.services.bot_post_facts import session_facts
+
+        bot_kwargs["post_extra"] = session_facts(session, campaign)
 
     if mode == "each_vote":
         await _enqueue_vote_notification(

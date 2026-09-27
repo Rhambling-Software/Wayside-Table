@@ -45,14 +45,16 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (see
     test_notifications). It moved here from ``test_recording_tests_migration``
-    when this landed on lane 10 PR 6's ``10c3d4e5f6a7``. A second head is how
-    a deploy ends up with half a schema, and Alembic only warns about it."""
+    when this landed on lane 10 PR 6's ``10c3d4e5f6a7``, and from
+    ``test_reveal_discord_message_migration`` when this was re-chained at
+    merge onto lane 10 PR 4b's ``10b2c3d4e5f6``. A second head is how a
+    deploy ends up with half a schema, and Alembic only warns about it."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
     assert list(scripts.get_heads()) == ["8b2c3d4e5f6a"]
-    assert scripts.get_revision("8b2c3d4e5f6a").down_revision == "10c3d4e5f6a7"
+    assert scripts.get_revision("8b2c3d4e5f6a").down_revision == "10b2c3d4e5f6"
 
 
 def test_the_migration_follows_the_house_style():

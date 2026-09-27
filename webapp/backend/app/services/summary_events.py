@@ -6,11 +6,17 @@ the canonical-names endpoint's summary-refresh path) that each fired a subset
 of the same downstream tasks without knowing about each other.
 
 ``first_time=True`` means this is the initial transcription of the session —
-it fires everything, including the once-only side effect (recap email) that
-must never repeat on a later edit. ``first_time=False`` means the summary was
-regenerated/edited after the fact (e.g. a canonical-name pick reran
-summarisation, or a GM hand-edited the summary) — the self-guarding/idempotent
-tasks are re-fired, plus one edit-only task.
+it fires the tasks that must never repeat on a later edit. ``first_time=False``
+means the summary was regenerated/edited after the fact (e.g. a canonical-name
+pick reran summarisation, or a GM hand-edited the summary) — the self-guarding/
+idempotent tasks are re-fired, plus one edit-only task.
+
+The recap email is **not** fired from here (D162, O15, lane 10 PR 3, #736): it
+used to go out the moment a summary was first written, before anyone had
+looked at it, which since D96 is earlier than the summary reaches Discord at
+all. It now fires from ``sessions.approve_session_content`` instead, once,
+guarded there against a later re-approval ever sending it twice — see that
+router's docstring.
 
 Wiki-suggestion generation used to be first-time-only, on the theory that a
 transcript's content doesn't change on a later edit so there was nothing new
@@ -66,7 +72,11 @@ _ALWAYS = (
     "update_campaign_storyline",
     "generate_session_title_suggestions",
 )
-_FIRST_TIME_ONLY = ("send_recap_email",)
+# Nothing is first-time-only any more: the recap email moved to approval
+# (D162, lane 10 PR 3) and nothing has taken its place here yet. The tuple
+# stays so ``fanout_task_names(first_time=True)`` keeps its shape rather than
+# becoming a special case of ``first_time=False``.
+_FIRST_TIME_ONLY: tuple[str, ...] = ()
 # The mirror image of _FIRST_TIME_ONLY: fires only on a later edit, never on
 # the initial transcription (#610) — see the module docstring for why.
 _EDIT_ONLY = ("clear_wiki_suggestions",)
@@ -93,9 +103,9 @@ def on_session_summary_available(
         stored suggestion set with the latest generation attempt, so
         regenerating on an edit is harmless.
 
-    Only enqueued when ``first_time=True`` (must never repeat on a later edit):
-      - send_recap_email — re-emailing the whole party because a GM fixed a
-        typo in the summary would be spammy and wrong.
+    Nothing is fired only for ``first_time=True`` any more: the recap email,
+    the one task that used to live here, fires from
+    ``sessions.approve_session_content`` instead (D162).
 
     Only enqueued when ``first_time=False`` (nothing to do on the initial
     transcription, since no suggestions exist yet):
@@ -110,7 +120,6 @@ def on_session_summary_available(
     from app.tasks.reminder_tasks import (
         clear_wiki_suggestions,
         generate_session_title_suggestions,
-        send_recap_email,
         update_campaign_storyline,
     )
 
@@ -131,9 +140,7 @@ def on_session_summary_available(
         session_id,
     )
 
-    if first_time:
-        _fire(send_recap_email, "send_recap_email", session_id)
-    else:
+    if not first_time:
         _fire(clear_wiki_suggestions, "clear_wiki_suggestions", session_id)
 
     return failed

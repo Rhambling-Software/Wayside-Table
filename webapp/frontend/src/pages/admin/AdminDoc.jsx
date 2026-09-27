@@ -71,19 +71,3 @@ export function AdminDoc({ section, lead, index = false, children }) {
     </Doc>
   );
 }
-
-/**
- * A legacy `pages/Admin.jsx` section, ported to its own address unchanged
- * (§2.1: "a section not yet rebuilt renders its legacy section component
- * inside the new frame"). The card is the tab body's own old wrapper
- * (`Admin.jsx`'s per-tab `<div className="rounded-xl border …">`), kept so
- * the content does not visibly jump when 4b/4c/4d replace it with the Book's
- * own `Section`.
- */
-export function LegacyCard({ children, style }) {
-  return (
-    <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6" style={style}>
-      {children}
-    </div>
-  );
-}

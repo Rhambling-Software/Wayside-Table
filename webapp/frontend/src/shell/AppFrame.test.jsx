@@ -850,6 +850,7 @@ describe("the bell", () => {
       "session_at_risk",
       "audio_deletion_pending",
       "feedback_requested",
+      "reveal_taken_back",
     ];
     for (const kind of SERVER_KINDS) {
       expect(NOTE_KIND[kind], kind).toBeDefined();
