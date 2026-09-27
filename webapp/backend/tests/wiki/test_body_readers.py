@@ -85,6 +85,9 @@ PAGE_TEXT_RAW = {
     ("services/generation_service.py", "lore_context", "entry"): (
         "the GM's Prep: a GM reads every block"
     ),
+    ("services/wiki_health.py", "_unlinked_mentions", "mentioner"): (
+        "Wiki health is GM-only: a GM reads every block"
+    ),
     # A comparison whose result is never shown.
     ("services/lore_service.py", "_prepare_lore_proposals", "target"): (
         "de-duplication: a proposal repeating a GM block is dropped, not shown"
@@ -116,6 +119,9 @@ NOT_A_PAGE = {
         "storyline",
     ),
     ("tasks/reminder_tasks.py", "run_lore_entry_draft_generation", "proposal"),
+    # A personal note's own body (IS-105), not a wiki page's.
+    ("routers/campaigns.py", "_note_out", "note"),
+    ("routers/campaigns.py", "set_lore_personal_note", "data"),
 }
 
 

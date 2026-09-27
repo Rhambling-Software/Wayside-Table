@@ -18,6 +18,7 @@ then is compared against the live page's view now.
 
 from __future__ import annotations
 
+import base64
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -105,6 +106,18 @@ def _reader_view(
     )
 
 
+def encode_cursor(at: datetime) -> str:
+    return base64.urlsafe_b64encode(at.isoformat().encode()).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> datetime:
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
+        return datetime.fromisoformat(raw)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError("That cursor isn't one this list gave out.") from exc
+
+
 async def list_recent(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -112,9 +125,9 @@ async def list_recent(
     roster: Roster | None,
     *,
     filter: str | None = None,
-    cursor: datetime | None = None,
+    cursor: str | None = None,
     limit: int = DEFAULT_LIMIT,
-) -> tuple[list[RecentChange], datetime | None]:
+) -> tuple[list[RecentChange], str | None]:
     """Up to *limit* events this reader may learn of, newest first, and the
     cursor for the next page (``None`` when there is nothing more)."""
     limit = max(1, min(limit, DEFAULT_LIMIT))
@@ -124,7 +137,7 @@ async def list_recent(
     if kinds is not None:
         conditions.append(WikiEvent.kind.in_(kinds))
     if cursor is not None:
-        conditions.append(WikiEvent.created_at < cursor)
+        conditions.append(WikiEvent.created_at < decode_cursor(cursor))
     if not viewer.is_gm:
         # A trashed page is not theirs to read at all, and neither is news of
         # its deletion.
@@ -197,13 +210,15 @@ async def list_recent(
         # there may be more beyond it that per-reader filtering hasn't seen
         # yet, so the next page still has somewhere to continue from.
         next_cursor = rows[-1][0].created_at if len(rows) == _CANDIDATE_LIMIT else None
-    return out, next_cursor
+    return out, (encode_cursor(next_cursor) if next_cursor is not None else None)
 
 
 __all__ = [
     "DEFAULT_LIMIT",
     "FILTER_KINDS",
     "RecentChange",
+    "decode_cursor",
+    "encode_cursor",
     "list_recent",
     "record_event",
 ]

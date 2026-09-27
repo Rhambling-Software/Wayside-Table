@@ -103,7 +103,10 @@ from app.services import (
     timeline_service,
     wiki_audience,
     wiki_edit,
+    wiki_feed,
+    wiki_health,
     wiki_links,
+    wiki_notes,
     wiki_settings_service,
     wiki_text,
 )
@@ -351,6 +354,12 @@ class LoreOwnerAssignmentResponse(BaseModel):
     owner_role: str
 
     model_config = {"from_attributes": True}
+
+
+class PersonalNoteIn(BaseModel):
+    """``PUT /lore/{entry_id}/notes`` (IS-105): the caller's own notes."""
+
+    body: str = Field(default="", max_length=20000)
 
 
 class LoreSidebarFieldInput(BaseModel):
@@ -4384,6 +4393,72 @@ async def update_wiki_settings(
     return await _wiki_settings_out(db, campaign_id, reader)
 
 
+@router.get("/{campaign_id}/wiki/recent")
+async def get_wiki_recent(
+    campaign_id: uuid.UUID,
+    filter: str | None = Query(default=None),
+    cursor: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=wiki_feed.DEFAULT_LIMIT, ge=1, le=wiki_feed.DEFAULT_LIMIT),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Recent changes (IS-051, D60): one feed, filtered per reader. Nobody
+    learns that something they cannot see has changed."""
+    if filter is not None and filter not in wiki_feed.FILTER_KINDS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unknown filter",
+        )
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    try:
+        changes, next_cursor = await wiki_feed.list_recent(
+            db,
+            campaign_id,
+            reader.viewer,
+            reader.roster,
+            filter=filter,
+            cursor=cursor,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from None
+    return {
+        "items": [
+            {
+                "id": str(c.id),
+                "kind": c.kind,
+                "lore_entry_id": str(c.lore_entry_id),
+                "title": c.title,
+                "actor_id": str(c.actor_id) if c.actor_id else None,
+                "session_id": str(c.session_id) if c.session_id else None,
+                "created_at": c.created_at.isoformat(),
+                "is_gm_only": c.is_gm_only,
+            }
+            for c in changes
+        ],
+        "next_cursor": next_cursor,
+    }
+
+
+@router.get("/{campaign_id}/wiki/health")
+async def get_wiki_health(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Wiki health (IS-055 to IS-060): five lists, GM-only."""
+    report = await wiki_health.report(db, campaign_id)
+    return {
+        "wanted": report.wanted,
+        "unlinked_mentions": report.unlinked_mentions,
+        "possible_duplicates": report.possible_duplicates,
+        "orphans": report.orphans,
+        "stale": report.stale,
+    }
+
+
 def _template_kind(entry_type: str) -> str:
     if not wiki_settings_service.known_kind(entry_type):
         raise HTTPException(
@@ -5211,6 +5286,60 @@ async def get_lore_section(
     }
 
 
+def _note_out(note) -> dict:
+    return {
+        "body": note.body if note else "",
+        "updated_at": note.updated_at.isoformat() if note else None,
+    }
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/notes")
+async def get_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """"Your notes" (IS-105): the caller's own, private notes on this page."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    await _readable_entry(db, campaign_id, entry_id, reader)
+    note = await wiki_notes.get_note(db, current_user.id, entry_id)
+    return _note_out(note)
+
+
+@router.put("/{campaign_id}/lore/{entry_id}/notes")
+async def set_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    data: PersonalNoteIn,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    await _readable_entry(db, campaign_id, entry_id, reader)
+    note = await wiki_notes.set_note(db, current_user.id, entry_id, data.body)
+    return _note_out(note)
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/notes/{user_id}")
+async def get_someone_elses_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """D197: a GM may read anyone's notes, the same rule as D97's session
+    notes ("Just you and Dana")."""
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    note = await wiki_notes.get_note(db, user_id, entry_id)
+    return _note_out(note)
+
+
 @router.post(
     "/{campaign_id}/lore/{entry_id}/versions/{version_id}/restore",
     status_code=status.HTTP_200_OK,
@@ -5668,6 +5797,55 @@ def _draft_response(draft) -> LoreDraftResponse:
         requested_at=draft.requested_at,
         updated_at=draft.updated_at,
     )
+
+
+class LoreMergeCreate(BaseModel):
+    """``POST /lore/{entry_id}/merge`` (IS-060)."""
+
+    from_entry_id: uuid.UUID
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/merge",
+    response_model=LoreDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_lore_merge(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: LoreMergeCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LoreDraftResponse:
+    """IS-060: "Merge or Keep both", from Wiki health. Starts a review draft
+    that folds *from_entry_id*'s body into this page's; approving it
+    (``POST .../drafts/{id}/approve``) also moves its aliases, links,
+    relationships, references, appearances, owners and threads onto this
+    page, and trashes it (:mod:`app.services.wiki_merge`)."""
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if payload.from_entry_id == entry_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A page can't be merged into itself.",
+        )
+    other = await lore_service.get_lore_entry(db, payload.from_entry_id, campaign_id)
+    if other is None or other.proposed_by_bot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    try:
+        draft = await draft_service.start_merge_draft(
+            db, entry, other, requested_by=current_user.id
+        )
+    except draft_service.DraftAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return _draft_response(draft)
 
 
 class ConvertStatsQueueItem(BaseModel):
