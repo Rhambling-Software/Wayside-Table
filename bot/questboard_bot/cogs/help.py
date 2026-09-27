@@ -25,6 +25,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from questboard_bot import faces
+
 log = logging.getLogger(__name__)
 
 _COLOR_HELP = 0x5865F2  # Blurple — neutral info
@@ -71,48 +73,16 @@ def build_help_embed() -> discord.Embed:
 
 
 def build_welcome_embed(guild_id: int) -> discord.Embed:
-    """What a server needs to do before any of this works.
+    """What a server needs to do before any of this works (EX-017).
 
-    The guild's own id is quoted rather than described, because the setup step
-    is to paste it into a field in Quest Board and a GM should not have to go
-    and look up how to copy a Discord server ID.
+    In the one shape since lane 10 (``faces.welcome``): the drawn sentence,
+    the server's id quoted for a GM who connects the campaign by typing it
+    (D226 keeps the typed ID for a GM without a linked Discord account), and
+    the two things a new server otherwise learns the hard way — everyone runs
+    `/link`, and new commands can take up to an hour to appear, because they
+    are registered globally and Discord rolls them out on its own schedule.
     """
-    embed = discord.Embed(
-        title="Quest Board is here",
-        description=(
-            "I schedule your sessions, remind the table, and — if you want it — "
-            "record and summarise them."
-        ),
-        color=_COLOR_HELP,
-    )
-    embed.add_field(
-        name="1. Link a campaign to this server",
-        value=(
-            "In Quest Board, open the campaign, choose **Edit**, and put this "
-            f"server's ID into **Discord Server ID / Guild ID**:\n`{guild_id}`\n"
-            "Until that is done, every command here will say it has nothing to show."
-        ),
-        inline=False,
-    )
-    embed.add_field(
-        name="2. Everyone runs /link",
-        value=(
-            "It connects a Discord account to a Quest Board account, which is "
-            "what makes reaction votes, RSVPs and personal notes count."
-        ),
-        inline=False,
-    )
-    embed.add_field(
-        name="3. Try /help",
-        value=(
-            "It lists every command. **New commands can take up to an hour to "
-            "appear in Discord** — they are registered globally, and Discord "
-            "rolls them out on its own schedule. If `/help` is not there yet, "
-            "it is not broken; give it a while."
-        ),
-        inline=False,
-    )
-    return embed
+    return faces.welcome(guild_id)
 
 
 def _welcome_channel(guild: discord.Guild):
