@@ -68,9 +68,7 @@ def test_the_lists_are_the_models():
     from app.models.notification import NOTIFICATION_KINDS, SUBJECT_TYPES
 
     module = _module()
-    lane_10 = _load(
-        VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5"
-    )
+    lane_10 = _load(VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5")
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in lane_10.LANE_10_KINDS
     )

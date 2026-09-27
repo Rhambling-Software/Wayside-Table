@@ -84,9 +84,7 @@ def test_the_migration_and_the_models_agree_on_the_kinds():
     discussions = _load(
         VERSIONS / "7f2d0c1a3b4e_discussion_notifications.py", "7f2d0c1a3b4e"
     )
-    lane_10 = _load(
-        VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5"
-    )
+    lane_10 = _load(VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5")
     assert _values(module.KINDS_SQL) == tuple(
         k
         for k in NOTIFICATION_KINDS
