@@ -387,9 +387,26 @@ async def test_post_recording_started_parses_the_session(client, http):
     http.post.assert_called_once_with(
         f"/api/bot/sessions/{SESSION_UUID}/recording-started",
         json={"guild_id": "guild-1"},
+        params=None,
     )
     assert isinstance(result, RecordingStarted)
     assert result.status == "in_progress"
+
+
+async def test_post_recording_started_dry_run_sends_the_query_param(client, http):
+    """#843: a check-only call, made before the voice join, never flips."""
+    http.post.return_value = _mock_resp(200, {
+        "session_id": str(SESSION_UUID),
+        "status": "confirmed",
+        "started_at": None,
+    })
+    result = await client.post_recording_started(SESSION_UUID, "guild-1", dry_run=True)
+    http.post.assert_called_once_with(
+        f"/api/bot/sessions/{SESSION_UUID}/recording-started",
+        json={"guild_id": "guild-1"},
+        params={"dry_run": "true"},
+    )
+    assert result.status == "confirmed"
 
 
 async def test_post_recording_started_is_none_on_an_older_backend(client, http):
