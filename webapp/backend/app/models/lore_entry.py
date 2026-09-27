@@ -4,11 +4,64 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, Text, func, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Index,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.models.audience import AUDIENCE_KINDS, AUDIENCE_TABLE
+
+#: ``lore_entries.audience_kind``'s CHECK (the migration spells the same list).
+PAGE_AUDIENCE_CHECK_SQL = "audience_kind IN ({})".format(
+    ", ".join(f"'{k}'" for k in AUDIENCE_KINDS)
+)
+#: A person row names exactly one user or character.
+PAGE_PERSON_WHO_CHECK_SQL = "num_nonnulls(user_id, character_id) = 1"
+
+
+class LoreEntryAudiencePerson(Base):
+    """One named person or character of a page's ``chosen`` audience (lane
+    8, #734): the ``PeopleTable`` shape lane 7 designed for reuse."""
+
+    __tablename__ = "lore_entry_audience_people"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    lore_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    character_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaign_characters.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            PAGE_PERSON_WHO_CHECK_SQL, name="ck_lore_entry_audience_people_who"
+        ),
+        Index("ix_lore_entry_audience_people_lore_entry_id", "lore_entry_id"),
+        Index("ix_lore_entry_audience_people_user_id", "user_id"),
+        Index("ix_lore_entry_audience_people_character_id", "character_id"),
+    )
 
 
 class LoreRelationship(Base):
@@ -214,8 +267,27 @@ class LoreEntry(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    # ── Retired (lane 8, #734) ────────────────────────────────────────────────
+    # Moved into the body by 8a1b2c3d4e5f: the GM's notes as a ``:::gm`` block
+    # at the top, a player's private notes as a ``:::for`` block at the foot
+    # (app/services/wiki_text.py). Kept, unread and unwritten, for one release
+    # so a downgrade has them, and dropped by lane 8's clean-up migration.
     gm_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     player_private_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # ── Who sees the page (lane 8, #593, D166, D167) ──────────────────────────
+    # Lane 7's audience model (app/services/audience_service.py): ``table``,
+    # ``party``, ``chosen`` (people in lore_entry_audience_people) or ``gm``.
+    # A GM is inside every audience. Everything on the page — its blocks,
+    # facts and timeline rows — is read inside this audience.
+    audience_kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default=AUDIENCE_TABLE, server_default=AUDIENCE_TABLE
+    )
+    audience_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     sidebar_fields: Mapped[list[dict]] = mapped_column(
         JSONB(astext_type=Text()),
         nullable=False,
@@ -298,4 +370,11 @@ class LoreEntry(Base):
         foreign_keys="LoreRelationship.to_entry_id",
         back_populates="to_entry",
         cascade="all, delete-orphan",
+    )
+    audience_people: Mapped[list["LoreEntryAudiencePerson"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    __table_args__ = (
+        CheckConstraint(PAGE_AUDIENCE_CHECK_SQL, name="ck_lore_entries_audience_kind"),
     )

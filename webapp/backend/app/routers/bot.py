@@ -1627,6 +1627,41 @@ class AskResponse(BaseModel):
     reason: str | None = None
 
 
+async def ask_lore_context(db: AsyncSession, campaign_id) -> list[dict]:
+    """The wiki as ``/ask`` may use it (lane 8).
+
+    Capped well above what answer_question will actually use so it has
+    something to rank (#340) — but capped, because this used to load an
+    entire campaign wiki into memory to build one prompt, and a wiki has no
+    upper bound.
+
+    An answer is posted to a channel, so only what everyone at the table
+    reads goes in: pages whose audience is the table, and of each only the
+    table's view of the text, every block removed.
+    """
+    from sqlalchemy import select
+
+    from app.models.lore_entry import LoreEntry
+    from app.services import wiki_audience
+
+    rows = await db.execute(
+        select(LoreEntry)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.proposed_by_bot == False,  # noqa: E712
+            # A trashed entry must not answer a player's question (#408).
+            LoreEntry.deleted_at.is_(None),
+            wiki_audience.sql_table_pages(),
+        )
+        .order_by(LoreEntry.entry_type, LoreEntry.title)
+        .limit(_ASK_LORE_FETCH_LIMIT)
+    )
+    return [
+        {"type": e.entry_type, "title": e.title, "body": wiki_audience.table_text(e)}
+        for e in rows.scalars().all()
+    ]
+
+
 @router.post(
     "/bot/guilds/{guild_id}/sessions/ask",
     response_model=AskResponse,
@@ -1641,7 +1676,6 @@ async def bot_ask_question(
     from sqlalchemy import select
 
     from app.models.campaign import Campaign
-    from app.models.lore_entry import LoreEntry
     from app.models.session import Session, SessionStatus
     from app.services.audio_service import answer_question
     from app.services.settings_service import get_llm_config
@@ -1716,26 +1750,7 @@ async def bot_ask_question(
         for s in session_objs
     ]
 
-    # Fetch lore entries for additional context. Capped well above what
-    # answer_question will actually use so it has something to rank (#340) —
-    # but capped, because this used to load an entire campaign wiki into memory
-    # to build one prompt, and a wiki has no upper bound.
-    lore_rows = await db.execute(
-        select(LoreEntry)
-        .where(
-            LoreEntry.campaign_id == campaign.id,
-            LoreEntry.proposed_by_bot == False,  # noqa: E712
-            LoreEntry.body.isnot(None),
-            # A trashed entry must not answer a player's question (#408).
-            LoreEntry.deleted_at.is_(None),
-        )
-        .order_by(LoreEntry.entry_type, LoreEntry.title)
-        .limit(_ASK_LORE_FETCH_LIMIT)
-    )
-    lore_entries = [
-        {"type": e.entry_type, "title": e.title, "body": e.body}
-        for e in lore_rows.scalars().all()
-    ]
+    lore_entries = await ask_lore_context(db, campaign.id)
 
     try:
         result = await answer_question(

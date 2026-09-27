@@ -43,6 +43,7 @@ from app.schemas.timeline import (
     TimelineSource,
 )
 from app.services import lore_service, milestone_service
+from app.services.audience_service import load_roster
 from app.services.home_service import first_sentence
 
 #: Tie-break within one instant, so a reload never shuffles two lines that
@@ -208,8 +209,12 @@ async def _wiki(
                         LoreEntry.entry_type,
                         LoreEntry.timeline_events,
                         LoreEntry.created_at,
+                        LoreEntry.proposed_by_bot,
+                        LoreEntry.audience_kind,
+                        LoreEntry.audience_user_id,
                     ),
                     selectinload(LoreEntry.owners),
+                    selectinload(LoreEntry.audience_people),
                 )
                 .where(
                     LoreEntry.campaign_id == campaign_id,
@@ -225,11 +230,15 @@ async def _wiki(
         .all()
     )
 
+    # The page's audience first (lane 8): a page this reader can't see adds
+    # nothing, not even its title; then each row's own audience.
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(viewer_user_id)
     lines: list[TimelineEntry] = []
     for entry in entries_with_events:
-        visible = lore_service.visible_timeline_events(
-            entry, is_gm=is_gm, viewer_user_id=viewer_user_id
-        )
+        visible = lore_service.visible_timeline_events(entry, viewer)
+        if not visible:
+            continue
         source = TimelineSource(
             entry_id=entry.id,
             entry_title=entry.title,

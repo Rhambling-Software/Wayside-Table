@@ -40,6 +40,7 @@ from app.models.shelf_reveal import (
     ShelfReveal,
 )
 from app.schemas.shelf import ShelfCardCreate, ShelfCardUpdate, ShelfRevealCreate
+from app.services import wiki_text
 
 _SUMMARY_MAX = 500
 
@@ -102,7 +103,9 @@ def _lore_snapshot(entry: LoreEntry) -> dict:
         if hasattr(entry.entry_type, "value")
         else str(entry.entry_type)
     )
-    summary = (entry.summary or entry.body or "").strip()
+    # The card's face, which a reveal can post to the table and to Discord:
+    # the table's view of the text, never a block (lane 8).
+    summary = (entry.summary or wiki_text.table_view(entry.body)).strip()
     return {
         "kind": "lore",
         "entry_type": entry_type,
@@ -1118,11 +1121,9 @@ async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
             for sid, note in items
         ]
         appended = "\n\n".join(blocks)
-        entry.gm_notes = (
-            f"{entry.gm_notes}\n\n{appended}"
-            if (entry.gm_notes or "").strip()
-            else appended
-        )
+        # Into the GM block at the top of the text (lane 8), which is where
+        # the old GM notes went.
+        entry.body = wiki_text.append_gm_note(entry.body, appended)
 
 
 # ── Lifecycle: harvest / prune / copy (#254 PR 2) ────────────────────────────
@@ -1154,9 +1155,7 @@ async def harvest_notes_on_complete(db: AsyncSession, session: Session) -> None:
         if entry is None:
             continue
         block = f"[Shelf notes — {label}]\n{card.tonight_notes.strip()}"
-        entry.gm_notes = (
-            f"{entry.gm_notes}\n\n{block}" if (entry.gm_notes or "").strip() else block
-        )
+        entry.body = wiki_text.append_gm_note(entry.body, block)
         card.notes_harvested_at = stamp
 
 
@@ -1825,14 +1824,21 @@ async def promote_card(
             # The stub carries both the card content and tonight's notes so
             # nothing is lost if the clean-up draft is later discarded.
             stub_body = "\n\n".join(p for p in (derived, session_notes) if p)
+            # D166: a page saved from a GM's tool starts at GMs only; the GM
+            # widens it when it's ready. Its text is the card's, escaped, so
+            # nothing in a card can open a block.
+            from app.models.audience import AUDIENCE_GM
+            from app.services.audience_service import Audience
+
             target = await lore_service.create_lore_entry(
                 db,
                 session.campaign_id,
                 user_id,
                 entry_type,
                 title or "Untitled entry",
-                stub_body or "(promoted from the shelf)",
+                wiki_text.escape_markers(stub_body) or "(promoted from the shelf)",
                 session.id,
+                audience=Audience(AUDIENCE_GM),
             )
             source_text = ""
 

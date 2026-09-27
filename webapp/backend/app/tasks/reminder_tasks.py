@@ -15,7 +15,7 @@ from app.models.lore_entry import LoreEntry
 from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
-from app.services import campaign_service, post_session_tasks as pst
+from app.services import campaign_service, post_session_tasks as pst, wiki_text
 from app.services.bot_pubsub import (
     publish_bot_event,
     session_url_extra,
@@ -1317,7 +1317,12 @@ def lore_match_category(
         from app.database import task_session
         from app.models.lore_entry import LoreType
         from app.models.lore_extract_cache import LoreExtractCache
-        from app.services import audio_service, lore_service, settings_service
+        from app.services import (
+            audio_service,
+            lore_service,
+            settings_service,
+            wiki_audience,
+        )
 
         async def _run():
             import uuid as _uuid
@@ -1340,7 +1345,11 @@ def lore_match_category(
                 approved = await lore_service.list_lore_entries(db, session.campaign_id)
                 same_type = [e for e in approved if e.entry_type == lore_type]
                 existing_for_prompt = [
-                    {"id": str(e.id), "title": e.title, "body": (e.body or "")[:800]}
+                    {
+                        "id": str(e.id),
+                        "title": e.title,
+                        "body": wiki_audience.table_text(e)[:800],
+                    }
                     for e in same_type
                 ]
 
@@ -5846,7 +5855,11 @@ def generate_lore_entry_summary(self, entry_id: str) -> None:
     llm=LlmPolicy.SKIP,
 )
 async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
-    if not entry.body or not entry.body.strip():
+    # The one-line summary is shown in lists, previews and cards to everyone
+    # who can see the page, so it is written from the table's view of the
+    # text: never from a block (lane 8).
+    text = wiki_text.table_view(entry.body).strip()
+    if not text:
         return
 
     # Policy 3 (skip, with a warning) — optional enrichment nobody requested
@@ -5866,7 +5879,7 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
         f"for a tabletop RPG campaign. Be concise and factual. "
         f"Do not include headings or bullet points — plain prose only.\n\n"
         f"Title: {entry.title}\n\n"
-        f"{entry.body.strip()}"
+        f"{text}"
     )
 
     try:
@@ -5911,6 +5924,24 @@ def generate_lore_entry_draft(self, draft_id: str) -> None:
     import asyncio
 
     asyncio.run(_generate_lore_entry_draft_async(draft_id))
+
+
+def _draft_view(draft) -> str:
+    """What a model reads of a draft: the table's view of it (lane 8). A
+    block the GM wrote in the review never reaches the model."""
+    return wiki_text.render_for(draft.current_body, wiki_text.TABLE_VIEWER)
+
+
+def _draft_merge(draft, output: str) -> str:
+    """The model's rewrite, escaped, put back into the draft around any
+    block the GM wrote in the review (``wiki_text.merge_edit``)."""
+    return wiki_text.merge_edit(
+        draft.current_body,
+        wiki_text.escape_markers(output),
+        wiki_text.TABLE_VIEWER,
+        None,
+        writer=wiki_text.GM_VIEWER,
+    )
 
 
 @task_body(task_name="generate_lore_entry_draft", subject="draft")
@@ -5997,7 +6028,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 if hasattr(entry.entry_type, "value")
                 else str(entry.entry_type)
             )
-            base_body = entry.body or ""
+            base_body = wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER)
 
             if mode_value == "expand_backstory":
                 from app.services.audio_service import expand_lore_entry_backstory
@@ -6010,7 +6041,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                     draft.last_directive,
                     llm_cfg,
                 )
-                draft.current_body = new_body
+                draft.current_body = wiki_text.escape_markers(new_body)
             else:  # generate_statblock
                 # Schema-targeted path (#142): if the campaign links a system
                 # whose active schema covers this entry type, ask the LLM for a
@@ -6055,7 +6086,9 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         llm_cfg,
                     )
 
-                markdown = (result.get("markdown") or "").strip()
+                markdown = wiki_text.escape_markers(
+                    result.get("markdown") or ""
+                ).strip()
                 draft.current_body = (
                     f"{base_body}\n\n{markdown}" if base_body else markdown
                 )
@@ -6153,7 +6186,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             from app.services.audio_service import convert_lore_entry_stats
 
             result = await convert_lore_entry_stats(
-                entry.body or "",
+                wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
                 entry.sidebar_fields or [],
                 draft.current_title,
                 entry_type,
@@ -6215,13 +6248,15 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             )
             from app.services.audio_service import promote_lore_entry_body
 
-            draft.current_body = await promote_lore_entry_body(
-                entry.body or "",
-                draft.last_directive or "",
-                draft.current_title,
-                entry_type,
-                system_context,
-                llm_cfg,
+            draft.current_body = wiki_text.escape_markers(
+                await promote_lore_entry_body(
+                    wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
+                    draft.last_directive or "",
+                    draft.current_title,
+                    entry_type,
+                    system_context,
+                    llm_cfg,
+                )
             )
         elif mode_value == "merge" or draft.source_proposal_id is not None:
             # Merge case: pull the proposal's body and merge into target body.
@@ -6238,12 +6273,12 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             from app.services.audio_service import merge_lore_entry_body
 
             merged = await merge_lore_entry_body(
-                (draft.current_body or "").strip(),
-                (proposal.body or "").strip(),
+                _draft_view(draft).strip(),
+                wiki_text.escape_markers(proposal.body or "").strip(),
                 draft.current_title,
                 llm_cfg,
             )
-            draft.current_body = merged
+            draft.current_body = _draft_merge(draft, merged)
         else:
             # Rephrase case: rewrite the current body, optionally with directives /
             # iteration feedback (`last_directive` carries both — directive on the
@@ -6252,13 +6287,13 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
 
             is_first_pass = (draft.iteration_count or 0) == 0
             rewritten = await rephrase_lore_entry_body(
-                draft.current_body or "",
+                _draft_view(draft),
                 draft.current_title,
                 llm_cfg,
                 directives=draft.last_directive if is_first_pass else None,
                 feedback=draft.last_directive if not is_first_pass else None,
             )
-            draft.current_body = rewritten
+            draft.current_body = _draft_merge(draft, rewritten)
 
         draft.status = LoreDraftStatus.ready
         draft.last_error = None

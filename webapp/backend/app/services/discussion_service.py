@@ -85,7 +85,7 @@ from app.schemas.discussion import (
 )
 from app.services import audience_service as aud
 from app.services import discussion_telling as telling
-from app.services import safety_service
+from app.services import safety_service, wiki_text
 from app.services.audience_service import (
     AUDIENCE_MINE,
     AUDIENCE_TABLE,
@@ -278,10 +278,15 @@ async def load_post(
 
 
 def _lore_visible(entry, viewer: Viewer) -> bool:
-    """A live article; a bot's proposal only to a GM."""
+    """A live article the reader may see: a bot's proposal only to a GM,
+    and a page only inside its audience — the wiki's own rule (lane 8,
+    ``wiki_audience``), read from the ``audience`` :func:`_load_things`
+    attaches."""
     if entry is None or entry.deleted_at is not None:
         return False
-    return viewer.is_gm or not entry.proposed_by_bot
+    if entry.proposed_by_bot and not viewer.is_gm:
+        return False
+    return viewer.can_see(entry.audience)
 
 
 def _quest_visible(quest, viewer: Viewer) -> bool:
@@ -293,6 +298,18 @@ class _Things:
     sessions: dict
     entries: dict
     quests: dict
+
+
+@dataclass(frozen=True)
+class _Page:
+    """What a thread needs of a wiki page: enough to name it, and to know
+    who may know of it."""
+
+    id: uuid.UUID
+    title: str
+    deleted_at: object
+    proposed_by_bot: bool
+    audience: object
 
 
 async def _load_things(
@@ -314,6 +331,8 @@ async def _load_things(
         )
         sessions = {row.id: row for row in rows}
     if lore_ids:
+        from app.services import wiki_audience
+
         rows = await db.execute(
             select(
                 LoreEntry.id,
@@ -324,7 +343,17 @@ async def _load_things(
                 LoreEntry.id.in_(list(lore_ids)), LoreEntry.campaign_id == campaign_id
             )
         )
-        entries = {row.id: row for row in rows}
+        audiences = await wiki_audience.page_audiences(db, lore_ids)
+        entries = {
+            row.id: _Page(
+                id=row.id,
+                title=row.title,
+                deleted_at=row.deleted_at,
+                proposed_by_bot=row.proposed_by_bot,
+                audience=audiences.get(row.id),
+            )
+            for row in rows
+        }
     if quest_ids:
         rows = await db.execute(
             select(PlotThread.id, PlotThread.title, PlotThread.player_visible).where(
@@ -1326,13 +1355,15 @@ async def make_canon(
             entry_type = LoreType(payload.entry_type or "")
         except ValueError:
             raise _invalid("Choose what kind of article it is.") from None
+        # An answer is prose: its ":::" lines are text, never a block
+        # (lane 8's wiki_text).
         entry = await lore_service.create_lore_entry(
             db,
             thread.campaign_id,
             ctx.viewer.user_id,
             entry_type,
             payload.title,
-            post.body,
+            wiki_text.escape_markers(post.body),
             linked_session_id=thread.session_id,
         )
     else:
@@ -1343,12 +1374,28 @@ async def make_canon(
         )
         if entry is None or entry.proposed_by_bot:
             raise _invalid("Choose an article of this campaign's wiki.")
-        body = (entry.body or "").rstrip()
-        section = f"## {payload.heading}\n\n{post.body}"
+        # A new section at the end of what everyone at the table reads, put
+        # into the page by the wiki's merge so every block stays where it is
+        # (lane 8). The article's own audience is its own: canon can't widen
+        # a narrower page.
+        view = wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER).rstrip()
+        section = (
+            f"## {wiki_text.escape_markers(payload.heading)}\n\n"
+            f"{wiki_text.escape_markers(post.body)}"
+        )
+        try:
+            new_body = wiki_text.merge_edit(
+                entry.body,
+                f"{view}\n\n{section}" if view else section,
+                wiki_text.TABLE_VIEWER,
+                None,
+            )
+        except wiki_text.WikiTextError as exc:
+            raise DiscussionError(exc.status, exc.detail) from None
         entry = await lore_service.update_lore_entry(
             db,
             entry,
-            {"body": f"{body}\n\n{section}" if body else section},
+            {"body": new_body},
             editor_id=ctx.viewer.user_id,
         )
     post.canon_lore_entry_id = entry.id

@@ -24,6 +24,7 @@ from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_note import NOTE_GM, NOTE_MINE, NOTE_TABLE, SessionNote
 from app.models.user import User
+from app.services import wiki_text
 
 
 # ── List campaigns ─────────────────────────────────────────────────────────────
@@ -1024,13 +1025,16 @@ async def test_primary_owner_can_edit_player_character_private_notes(
     player_user: User,
     db: AsyncSession,
 ):
+    # Since lane 8 the private notes are a block at the foot of the text, for
+    # the primary owner (8a1b2c3d4e5f's shape).
     entry = LoreEntry(
         campaign_id=campaign_with_player.id,
         entry_type=LoreType.player_character,
         title="Zara",
         pronouns="she/her",
-        body="Old body",
-        player_private_notes="Old secret",
+        body=wiki_text.compose_legacy(
+            None, "Old body", "Old secret", ":::for @Test Player"
+        ),
     )
     db.add(entry)
     await db.flush()
@@ -1056,8 +1060,7 @@ async def test_primary_owner_can_edit_player_character_private_notes(
     assert data["viewer_owner_role"] == "primary"
 
     await db.refresh(entry)
-    assert entry.body == "New body"
-    assert entry.player_private_notes == "New secret"
+    assert entry.body == "New body\n\n:::for @Test Player\nNew secret\n:::"
 
 
 async def test_renaming_player_character_creates_alias(
@@ -1504,9 +1507,9 @@ async def test_primary_owner_can_view_filtered_lore_history(
         entry_type=LoreType.player_character,
         title="Zara",
         pronouns="she/her",
-        body="Current body",
-        gm_notes="GM-only",
-        player_private_notes="Current secret",
+        body=wiki_text.compose_legacy(
+            "GM-only", "Current body", "Current secret", ":::for @Test Player"
+        ),
     )
     db.add(entry)
     await db.flush()
@@ -1523,9 +1526,10 @@ async def test_primary_owner_can_view_filtered_lore_history(
             entry_type="player_character",
             title="Zara",
             pronouns="she/her",
-            body="Old body",
-            gm_notes="Old GM secret",
-            player_private_notes="Old secret",
+            # Versions were moved too (8a1b2c3d4e5f): History reads the same.
+            body=wiki_text.compose_legacy(
+                "Old GM secret", "Old body", "Old secret", ":::for @Test Player"
+            ),
             sidebar_fields=[{"id": "field-1", "label": "Rank", "value": "Captain"}],
             timeline_events=[
                 {"id": "event-1", "title": "Promoted", "details": "Rose to captain"}
@@ -1544,6 +1548,7 @@ async def test_primary_owner_can_view_filtered_lore_history(
     assert data[0]["body"] == "Old body"
     assert data[0]["player_private_notes"] == "Old secret"
     assert data[0]["gm_notes"] is None
+    assert "Old GM secret" not in str(data)
     assert data[0]["sidebar_fields"][0]["label"] == "Rank"
     assert data[0]["timeline_events"][0]["title"] == "Promoted"
 
@@ -1557,8 +1562,7 @@ async def test_gm_search_includes_player_private_notes(
         campaign_id=campaign.id,
         entry_type=LoreType.player_character,
         title="Zara",
-        body="Public body",
-        player_private_notes="Secret oath",
+        body=wiki_text.compose_legacy(None, "Public body", "Secret oath", ":::gm"),
     )
     db.add(entry)
     await db.flush()
@@ -1608,15 +1612,18 @@ async def test_primary_owner_search_includes_own_private_notes(
         campaign_id=campaign_with_player.id,
         entry_type=LoreType.player_character,
         title="Zara",
-        body="Public body",
-        player_private_notes="Hidden vow",
+        body=wiki_text.compose_legacy(
+            None, "Public body", "Hidden vow", ":::for @Test Player"
+        ),
     )
     other_entry = LoreEntry(
         campaign_id=campaign_with_player.id,
         entry_type=LoreType.player_character,
         title="Elira",
-        body="Public body",
-        player_private_notes="Different secret",
+        # Nobody owns it: its private notes are the GMs' (8a1b2c3d4e5f).
+        body=wiki_text.compose_legacy(
+            None, "Public body", "Different secret Hidden vow", ":::gm"
+        ),
     )
     db.add_all([owned_entry, other_entry])
     await db.flush()
@@ -1997,8 +2004,12 @@ async def test_approve_player_character_proposal_preserves_private_notes(
         entry_type=LoreType.player_character,
         title="Captain Zara",
         pronouns="she/her",
-        body="A careful naval officer.",
-        player_private_notes="Secretly planning a mutiny.",
+        body=wiki_text.compose_legacy(
+            None,
+            "A careful naval officer.",
+            "Secretly planning a mutiny.",
+            ":::for @Test GM",
+        ),
     )
     db.add(target)
     await db.flush()
@@ -2029,11 +2040,12 @@ async def test_approve_player_character_proposal_preserves_private_notes(
     assert data["player_private_notes"] == "Secretly planning a mutiny."
 
     await db.refresh(target)
+    # The private block stays at the foot, after the merged text (lane 8).
     assert target.body == (
         "A careful naval officer.\n\n"
-        "Captain Zara was publicly promoted after the battle."
+        "Captain Zara was publicly promoted after the battle.\n\n"
+        ":::for @Test GM\nSecretly planning a mutiny.\n:::"
     )
-    assert target.player_private_notes == "Secretly planning a mutiny."
 
     versions = (
         (
@@ -2047,7 +2059,7 @@ async def test_approve_player_character_proposal_preserves_private_notes(
         .all()
     )
     assert len(versions) == 1
-    assert versions[0].player_private_notes == "Secretly planning a mutiny."
+    assert "Secretly planning a mutiny." in versions[0].body
 
 
 async def test_create_npc(gm_client: AsyncClient, confirmed_session: Session):
@@ -2188,7 +2200,7 @@ async def test_export_data_json_schema_version(
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "13"
+    assert data["schema_version"] == "14"
     assert "exported_at" in data
 
 
@@ -2217,12 +2229,12 @@ async def test_export_data_json_includes_lore_gm_notes(
 ):
     import json
 
+    body = wiki_text.compose_legacy("Actually a spy.", "A mysterious figure.")
     entry = LoreEntry(
         campaign_id=campaign.id,
         entry_type=LoreType.npc,
         title="Mira",
-        body="A mysterious figure.",
-        gm_notes="Actually a spy.",
+        body=body,
         pronouns="she/her",
         created_by=gm_user.id,
     )
@@ -2234,19 +2246,18 @@ async def test_export_data_json_includes_lore_gm_notes(
     data = json.loads(zf.read("data.json"))
     lore = data["lore_entries"]
     assert len(lore) == 1
-    assert lore[0]["gm_notes"] == "Actually a spy."
+    # Since lane 8 the GM's notes travel inside the text, as a block.
+    assert lore[0]["body"] == body
+    assert lore[0]["gm_notes"] is None
+    assert lore[0]["audience"] == {"kind": "table"}
     assert lore[0]["pronouns"] == "she/her"
 
-    # Also check wiki Markdown includes gm_notes
-    wiki_text = zf.read(
-        f"wiki/npc_{lore[0]['key']}_Mira.md".replace(lore[0]["key"] + "_", "")
-    ).decode()
     # The wiki file path uses entry_type + safe title, not the key
     wiki_files = [n for n in zf.namelist() if n.startswith("wiki/")]
     assert len(wiki_files) == 1
-    wiki_text = zf.read(wiki_files[0]).decode()
-    assert "Actually a spy." in wiki_text
-    assert "she/her" in wiki_text
+    wiki_md = zf.read(wiki_files[0]).decode()
+    assert "Actually a spy." in wiki_md
+    assert "she/her" in wiki_md
 
 
 async def test_export_data_json_includes_members_with_character_info(
@@ -2297,8 +2308,9 @@ async def test_export_data_json_includes_character_lore_links_and_owners(
         campaign_id=campaign.id,
         entry_type=LoreType.player_character,
         title="Captain Zara",
-        body="A naval officer.",
-        player_private_notes="Private plan",
+        body=wiki_text.compose_legacy(
+            None, "A naval officer.", "Private plan", ":::for Captain Zara"
+        ),
         created_by=gm_user.id,
     )
     db.add(entry)
@@ -2336,7 +2348,7 @@ async def test_export_data_json_includes_character_lore_links_and_owners(
     assert exported_member is not None
     assert exported_entry is not None
     assert exported_member["character_lore_entry_key"] == exported_entry["key"]
-    assert exported_entry["player_private_notes"] == "Private plan"
+    assert "Private plan" in exported_entry["body"]
     assert exported_entry["owners"] == [
         {"member_key": exported_member["key"], "owner_role": "primary"}
     ]
@@ -3232,12 +3244,13 @@ async def test_import_restores_sessions(
 async def test_import_restores_lore_with_gm_notes(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
+    body = wiki_text.compose_legacy("Actually a spy.", "A mysterious figure.")
     entry = LoreEntry(
         campaign_id=campaign.id,
         entry_type=LoreType.npc,
         title="Mira",
-        body="A mysterious figure.",
-        gm_notes="Actually a spy.",
+        body=body,
+        audience_kind="gm",
         created_by=gm_user.id,
     )
     db.add(entry)
@@ -3256,7 +3269,51 @@ async def test_import_restores_lore_with_gm_notes(
     entries = result.scalars().all()
     assert len(entries) == 1
     assert entries[0].title == "Mira"
-    assert entries[0].gm_notes == "Actually a spy."
+    # The GM's block comes back as it went, and so does who sees the page.
+    assert entries[0].body == body
+    assert entries[0].audience_kind == "gm"
+
+
+async def test_import_of_an_old_export_moves_its_notes_into_the_text(
+    gm_client: AsyncClient, db: AsyncSession
+):
+    """An export from before lane 8 carries the notes beside the body, and
+    its body's ':::' lines were plain text: they stay text."""
+    import json
+
+    data = {
+        "schema_version": "13",
+        "campaign": {"name": "The Amberwake Accord"},
+        "lore_entries": [
+            {
+                "key": "1",
+                "entry_type": "npc",
+                "title": "Sister Quill",
+                "body": "Keeps the ledger.\n:::gm\nnot a block",
+                "gm_notes": "Forged three pages.",
+                "player_private_notes": "Bastian's debt.",
+            }
+        ],
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("data.json", json.dumps(data))
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", buf.getvalue(), "application/zip")},
+    )
+    assert resp.status_code in (200, 201), resp.text
+    entry = (
+        await db.execute(
+            select(LoreEntry).where(LoreEntry.campaign_id == resp.json()["id"])
+        )
+    ).scalar_one()
+    assert entry.body == (
+        ":::gm\nForged three pages.\n:::\n\n"
+        "Keeps the ledger.\n\\:::gm\nnot a block\n\n"
+        ":::gm\nBastian's debt.\n:::"
+    )
+    assert entry.audience_kind == "table"
 
 
 async def test_import_restores_lore_image_assets(

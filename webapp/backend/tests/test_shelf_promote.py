@@ -98,6 +98,8 @@ async def test_promote_generation_card_no_match_creates_stub_and_draft(
     assert entry.title == "Gerta Ironhand"
     assert entry.linked_session_id == confirmed_session.id
     assert "Blacksmith" in entry.body  # derived prose landed in the stub body
+    # D166 (lane 8): a page saved from a GM's tool starts at GMs only.
+    assert entry.audience_kind == "gm"
 
     # A promote draft was created (no new material → last_directive is None).
     draft = await db.get(LoreEntryDraft, draft_id)

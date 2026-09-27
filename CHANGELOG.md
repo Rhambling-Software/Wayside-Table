@@ -12,6 +12,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] The wiki's secrets live in its text, and every page has an audience**
+  (lane 8 wave 1 PR 1, #734; IS-028, IS-127, IS-128; D166, D167).
+  - **Blocks.** A page's text can hold `:::gm`, `:::party` and `:::for Ossian Vale,
+    @Priya` blocks (`app/services/wiki_text.py`). Each reader gets the text with every
+    block they are outside removed without a trace; a GM reads it as stored. Reading
+    fails closed (a name nobody has, or two characters share, is the GMs'; an unclosed
+    block runs to the end); saving is strict, with the line of every refusal.
+  - **Saving what you can see.** A player's save, an AI draft, a proposal's merge and
+    "Make it canon" all go through one merge that puts back every block the writer
+    couldn't see, where it was, and never lets their `:::` lines open, close or re-scope
+    one. Property tests and a seeded fuzzer hold it.
+  - **Page audiences.** A page is for everyone at the table (the default, and every
+    existing page), the party, chosen people or characters, or the GMs; the list is one
+    query, and a page outside your audience says "This page isn't shared with you" and
+    nothing else (D167). Facts and timeline rows read as audiences too. A page the
+    shelf saves starts at GMs only (D166). GMs can see a page as a player
+    (`?as_user=`, `?as_character=`).
+  - **The notes move in.** Migration `8a1b2c3d4e5f` moves every page's and every
+    version's GM notes into a `:::gm` block at the top and a character page's private
+    notes into a block at the foot, for exactly who read them before; old bodies'
+    `:::` lines are escaped first. The old article page keeps working on top of it.
+  - **Everything made from a page reads the table's view:** search and its excerpts,
+    Discord's `/ask`, the one-line summary, a shelf card's face, Whisper's vocabulary,
+    the campaign timeline, Talk's "about" chip, AI drafts and the lore pipeline's
+    context. A test lists every raw read of a page's text.
+  - **Export schema 14:** notes travel inside the body, with the page's audience; older
+    archives still import, their notes moved into the text.
 - **[webapp] Admin becomes a place with sections, not a page of ten tabs** (lane 9 page
   4a, D21, #735).
   - **The frame:** Home's Contents grows a "This instance" group for an administrator,
