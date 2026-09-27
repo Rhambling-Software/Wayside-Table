@@ -1364,6 +1364,9 @@ class Upcoming:
     weeks: int
     line: str = ""
     series: bool = False
+    #: The GM's beats, one a line (``sessions.beat_notes``; the prep sheet's
+    #: Beats, lane 6).
+    beats: str = ""
 
 
 UPCOMING: tuple[Upcoming, ...] = (
@@ -1374,14 +1377,34 @@ UPCOMING: tuple[Upcoming, ...] = (
         1,
         "Through the door, or back up the stair. The tide decides how long they have.",
         series=True,
+        beats=(
+            "Strong start: the sluice is draining and the door is dry. Odile got there first.\n"
+            "The plate on the door names a title, not a person\n"
+            "The split-key turns, and the tide starts back"
+        ),
     ),
-    Upcoming(25, None, "at_risk", 2, series=True),
+    Upcoming(
+        25,
+        None,
+        "at_risk",
+        2,
+        series=True,
+        beats=(
+            "Whatever is in the room with no windows\n"
+            "Mercy Adlam, if she is there at all\n"
+            "Out before the second tide"
+        ),
+    ),
     Upcoming(
         26,
         "A Civil Hearing",
         "vote",
         3,
         "Magistrate Ferrant hears the warrant at last. Pick an evening.",
+        beats=(
+            "Ferrant reads the warrant aloud, all of it\n"
+            "Halvard Crane speaks for the Company"
+        ),
     ),
     Upcoming(
         27,
@@ -2300,6 +2323,26 @@ ARCS: tuple[ArcDef, ...] = (
     ),
 )
 
+#: The arcs' order on Planning (lane 6, IS-351), by key: not the order they
+#: were made in, because the GM moved the Provost above the Tide-Gates once
+#: it became the next thing the table would meet.
+ARC_ORDER: tuple[str, ...] = (
+    "five-strangers",
+    "drowned-road",
+    "provost",
+    "tide-gates",
+    "salt-archive",
+)
+
+#: An arc the GM deleted from Planning (IS-351): soft-deleted, so its Undo
+#: works for as long as the row is kept, and nothing reads it.
+DELETED_ARC = ArcDef(
+    "bell-keepers",
+    "The Bell-Keepers' Debt",
+    "planned",
+    "Fogshore's bell-keepers, and who they ring for. Dropped: the table never went back to Fogshore.",
+)
+
 STORYLINE_CHAPTERS: tuple[str, ...] = (
     "Chapter 1 — Five Strangers",
     "It began in a storm, in the corner booth of the Brass Kettle, with a courier who died before he could say who his page was for. Nine strangers left by the kitchen door with it, and by the end of the week they had broken into a warehouse full of nothing, proved the public scale a liar, and sat through the Amberwake Accord read aloud in the square. The clause the reader skipped was the one about the coast below the tideline.",
@@ -2532,7 +2575,12 @@ SHELF_REVEALS: tuple[tuple[str, int, str, str, tuple[str, ...]], ...] = (
     ),
 )
 
-#: Workbench results: (key, tool id, params, output, pinned, session or None).
+#: Workbench results: (key, tool id, params, output, kept, session or None).
+#: ``kept`` is what was History's keep-pin before lane 6: D39 retired it, and
+#: P4(a)'s migration moved each pinned run into its session's sheet (or For
+#: later, for a run made for no session), and P12 then dropped the pin. The
+#: seed writes them as those migrations leave them: an item keeping each (see
+#: ``PREP_ITEMS``).
 GENERATIONS: tuple[tuple[str, str, dict, dict, bool, int | None], ...] = (
     (
         "names",
@@ -2654,6 +2702,342 @@ GENERATIONS: tuple[tuple[str, str, dict, dict, bool, int | None], ...] = (
         24,
     ),
 )
+
+
+# ── Prep and Planning (lane 6, #732, D38–D41) ────────────────────────────────
+
+#: More Workbench runs, for History (PREP-3), the sheets and Planning: (key,
+#: tool id, params, output or None, status, error, session or None, days
+#: before the run). **None is pending**: nothing would ever finish it, and it
+#: would say "Writing…" for ever.
+PREP_RUNS: tuple[
+    tuple[str, str, dict, dict | None, str, str | None, int | None, int], ...
+] = (
+    # The plan Session 24's sheet had before its redraft: replaced, and
+    # clearing 30 days after it was made (IS-332).
+    (
+        "prep-24-first",
+        "session_prep",
+        {"direction": "Get them through the door."},
+        {
+            "strong_start": "The door is dry. That is the whole of the first scene.",
+            "scenes": ["The drained sluice", "The Provost's Door"],
+            "secrets_and_clues": ["Odile got here first"],
+            "npcs": [],
+            "loose_ends": ["The Tidewright's due"],
+        },
+        "ready",
+        None,
+        24,
+        5,
+    ),
+    # Session 25's plan, drafted before its beats changed (the stale sheet).
+    (
+        "prep-25",
+        "session_prep",
+        {"direction": "What the Provost keeps dry, and whether they get out."},
+        {
+            "strong_start": "The room with no windows is warm, and somebody has just left it.",
+            "scenes": [
+                "The room with no windows",
+                "Mercy Adlam's ledger",
+                "The second tide",
+            ],
+            "secrets_and_clues": [
+                "The ledger is in Odile's hand, not the Provost's",
+                "The room floods from below, not from the door",
+            ],
+            "npcs": [{"name": "Mercy Adlam", "note": "polite, and in no hurry"}],
+            "loose_ends": ["Aldous and the second rod"],
+        },
+        "ready",
+        None,
+        25,
+        3,
+    ),
+    # Session 23's plan: a played session's sheet is a record (D39).
+    (
+        "prep-23",
+        "session_prep",
+        {"direction": "The fourth gate, and who opens it."},
+        {
+            "strong_start": "The fourth landing is already open when they get there.",
+            "scenes": ["The fourth landing", "The Provost's stair"],
+            "secrets_and_clues": ["Somebody opened it at the last slack water"],
+            "npcs": [
+                {"name": "Sim Ashgrove", "note": "rows them in, will not row them out"}
+            ],
+            "loose_ends": ["Who has the fifth rod"],
+        },
+        "ready",
+        None,
+        23,
+        9,
+    ),
+    # Kept by Session 23's sheet: "In Session 23's sheet".
+    (
+        "read-23",
+        "description",
+        {"subject": "The Provost's stair at the ninth bell"},
+        {
+            "one_liner": "A stair that goes down further than the building is tall.",
+            "paragraph": "The bell has stopped, but the stair still hums with it. Every twelfth step is dry, and somebody has chalked a tally on each of those.",
+        },
+        "ready",
+        None,
+        23,
+        8,
+    ),
+    # Kept by Session 21's sheet, pinned there and carried to Session 23.
+    (
+        "npc-21",
+        "instant_npc",
+        {"count": 1},
+        {
+            "npcs": [
+                {
+                    "name": "Wendel Hask",
+                    "pronouns": "he/him",
+                    "occupation": "Lock-keeper's boy",
+                    "want": "To see the Drowned Halls before he is old",
+                    "secret": "He has a key he should not have",
+                    "voice_cue": "Answers before you finish asking",
+                }
+            ]
+        },
+        "ready",
+        None,
+        21,
+        22,
+    ),
+    # Names for Session 23, made and not kept (IS-343): History's to clear.
+    (
+        "names-23",
+        "names",
+        {"category": "Salt Archive clerks", "count": 3},
+        {
+            "options": [
+                {
+                    "name": "Aurelie Stannard",
+                    "description": "Keeps the reading room's key.",
+                },
+                {"name": "Dunstan Pole", "description": "Copies the Accord by candle."},
+                {"name": "Merritt Vane", "description": "Says he is a clerk. Isn't."},
+            ]
+        },
+        "ready",
+        None,
+        23,
+        7,
+    ),
+    # Made nearly a month ago and never kept: "Clears in 3 days".
+    (
+        "rumours-old",
+        "rumor",
+        {"count": 3},
+        {
+            "rumors": [
+                {
+                    "text": "The Provost has never been seen at low water.",
+                    "truth": "true",
+                },
+                {"text": "The Company pays in salt, not silver.", "truth": "false"},
+                {"text": "Odile Marsh was a Signatory's clerk.", "truth": "distorted"},
+            ]
+        },
+        "ready",
+        None,
+        None,
+        27,
+    ),
+    # A run that failed (PR-150's Try again).
+    (
+        "loot-failed",
+        "loot_parcel",
+        {"source": "The Provost's strongroom", "party_level": "level 7, eight of them"},
+        None,
+        "failed",
+        "The model took too long.",
+        24,
+        1,
+    ),
+    # Two arc suggestions, waiting on Planning's margin (PR-055).
+    (
+        "arcs",
+        "arc_suggester",
+        {"count": 2},
+        {
+            "arcs": [
+                {
+                    "title": "The Fifth Rod",
+                    "premise": "Someone else is opening the gates, one slack water ahead of the Company.",
+                    "hooks": ["The chalk tallies on the stair", "Wendel Hask's key"],
+                    "related_threads": [],
+                },
+                {
+                    "title": "Salt for Silver",
+                    "premise": "The Company's pay chest is lighter every quarter, and the Signatories know why.",
+                    "hooks": ["Petronella Vay's assay", "The Provost's ledger"],
+                    "related_threads": [],
+                },
+            ]
+        },
+        "ready",
+        None,
+        None,
+        3,
+    ),
+    # Kept For later (IS-352, P11).
+    (
+        "table-later",
+        "random_table",
+        {"prompt": "What the Salt Archive's clerks are afraid of", "die_size": 6},
+        {
+            "die_size": 6,
+            "entries": [
+                {"roll": 1, "text": "The reading room's lock"},
+                {"roll": 2, "text": "Visitors who can read shorthand"},
+                {"roll": 3, "text": "The Provost's letters"},
+                {"roll": 4, "text": "The tide, obviously"},
+                {"roll": 5, "text": "Being asked their names"},
+                {"roll": 6, "text": "Nothing, which is the worrying part"},
+            ],
+        },
+        "ready",
+        None,
+        None,
+        6,
+    ),
+    # Kept For later, then moved onto Session 24's sheet.
+    (
+        "loot-moved",
+        "loot_parcel",
+        {"source": "A drowned clerk's satchel"},
+        {
+            "flavor": "Wet leather, and everything in it is dry.",
+            "items": [
+                {
+                    "name": "A sealed tally-book",
+                    "qty": 1,
+                    "est_value": "12",
+                    "currency": "gp",
+                    "notes": "Company shorthand; Read the Ledger opens it.",
+                },
+                {
+                    "name": "Survey chalk",
+                    "qty": 3,
+                    "est_value": "2",
+                    "currency": "sp",
+                    "notes": "The same chalk as the tallies on the stair.",
+                },
+            ],
+        },
+        "ready",
+        None,
+        None,
+        4,
+    ),
+)
+
+#: The prep sheets (D38–D40): (campaign, session number, what the GM wants,
+#: the plan's run key or None, days since it was drafted, days since its
+#: inputs changed or None, plan parts on the shelf as (part, index)).
+#: Session 27 (pencilled in) has **no sheet**, so Planning offers "Start its
+#: sheet"; The Tuesday Tide's Session 5 has a **blank** one.
+PREP_SHEETS: tuple[
+    tuple[
+        str, int, str, str | None, int | None, int | None, tuple[tuple[str, int], ...]
+    ],
+    ...,
+] = (
+    # Complete: what she wants, beats, a drafted plan, two secrets on the shelf.
+    (
+        CAMPAIGN_KEY,
+        24,
+        "They get through the door, and it costs them something they cannot buy back.",
+        "prep",
+        2,
+        None,
+        (("secrets", 0), ("secrets", 2)),
+    ),
+    # Stale: the beats changed after the plan was drafted (IS-329).
+    (
+        CAMPAIGN_KEY,
+        25,
+        "The Provost, face to face, and nobody draws steel first.",
+        "prep-25",
+        3,
+        1,
+        (),
+    ),
+    # What I want and beats only: "Nothing drafted yet".
+    (
+        CAMPAIGN_KEY,
+        26,
+        "A hearing the table argues about for a week.",
+        None,
+        None,
+        None,
+        (),
+    ),
+    # Played: the record (D39), with an ended pin carried onto it.
+    (
+        CAMPAIGN_KEY,
+        23,
+        "The fourth gate opens, and the Company sees who else has a rod.",
+        "prep-23",
+        9,
+        None,
+        (),
+    ),
+    # Played, where the ended pin started.
+    (CAMPAIGN_KEY, 21, "Wendel Hask, and a reason to trust him.", None, None, None, ()),
+    # The Tuesday Tide's next session: a sheet made and nothing on it yet.
+    (TUESDAY_KEY, 5, "", None, None, None, ()),
+)
+
+#: Carry-forward pins made on a sheet (D39, P3): (key, the session it was
+#: pinned on, the session it reached the shelves from or None for the sheets
+#: only, the session it ended at or None while it is carried).
+PREP_PINS: tuple[tuple[str, int, int | None, int | None], ...] = (
+    # An NPC travelling with the party: on every sheet, never on a shelf.
+    ("sim", 23, None, None),
+    # A rule pinned on a sheet and added to the shelf a session later.
+    ("warrant", 23, 24, None),
+    # Carried Sessions 21 to 23, then unpinned.
+    ("wendel", 21, None, 23),
+)
+
+#: What the sheets keep (D39): (key, session number or None for For later,
+#: section, kind, source, pin key or None, removed, days before the run).
+#: ``source`` is a generation key (``GENERATIONS`` or ``PREP_RUNS``), a wiki
+#: slug, or a house rule's name.
+PREP_ITEMS: tuple[tuple[str, int | None, str, str, str, str | None, bool, int], ...] = (
+    # The old keep-pins, where P4(a)'s migration put them.
+    ("read-aloud", 24, "generated", "generation", "read-aloud", None, False, 2),
+    ("table", 24, "generated", "generation", "table", None, False, 2),
+    ("names", None, "generated", "generation", "names", None, False, 2),
+    # Session 24's sheet: what else was inserted.
+    ("npcs", 24, "generated", "generation", "npcs", None, False, 1),
+    ("loot-moved", 24, "generated", "generation", "loot-moved", None, False, 1),
+    ("turning-tide", 24, "rules", "rule", "Turning tide", None, False, 1),
+    ("name-bound", 24, "rules", "rule", "Name-bound", None, False, 1),
+    ("odile", 24, "wiki", "lore", "odile-marsh", None, False, 1),
+    # Removed from the sheet: its run is back in History (IS-332).
+    ("rumours", 24, "generated", "generation", "rumours", None, True, 1),
+    # Session 23's record.
+    ("read-23", 23, "generated", "generation", "read-23", None, False, 8),
+    ("sim", 23, "wiki", "lore", "sim-ashgrove", "sim", False, 8),
+    ("warrant", 23, "rules", "rule", "Survey warrant", "warrant", False, 8),
+    # Session 21's, pinned and carried to 23.
+    ("wendel", 21, "generated", "generation", "npc-21", "wendel", False, 22),
+    # For later (IS-352).
+    ("table-later", None, "generated", "generation", "table-later", None, False, 6),
+)
+
+#: A scene made on a sheet is made for that session (IS-349): Planning says
+#: "Made for Session 24" until a card is filed in it.
+SCENE_MADE_FOR: dict[str, int] = {"The sluice-keeper's stair": 24}
 
 
 # ── House rules (a campaign content pack, already imported) ──────────────────

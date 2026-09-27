@@ -176,7 +176,7 @@ function Hero({ session, timezone, isGm, live, routed }) {
  * prep sheet is part-written — are the `gm` block, which is absent for
  * everybody else rather than empty.
  */
-function StillNeeded({ campaignId, session, roster, gm, routed }) {
+function StillNeeded({ session, roster, gm, routed }) {
   const undecided = roster.filter((r) => r.status == null || r.status === "maybe");
   const rows = [];
 
@@ -221,7 +221,7 @@ function StillNeeded({ campaignId, session, roster, gm, routed }) {
         .join(" · ") || "The sheet is empty",
       cta: {
         label: started ? "Continue" : "Start",
-        href: `/campaigns/${campaignId}/planning?tool=session_prep&session=${session.id}`,
+        href: `/sessions/${session.id}/prep`,
       },
     });
   }
@@ -855,7 +855,6 @@ export default function ThisWeek() {
           {!live && (
             <SectionBoundary name="Still needed">
               <StillNeeded
-                campaignId={id}
                 session={session}
                 roster={roster}
                 gm={gm}

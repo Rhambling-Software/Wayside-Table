@@ -19,10 +19,16 @@ export const fetchScenes = (campaignId, { sessionId } = {}) =>
     { cache: false },
   );
 
-export const createScene = (campaignId, { name, sort } = {}) =>
+// `sessionId` is the session it is made for, when it is made on that
+// session's prep sheet (lane 6): Planning reads it as "Made for Session 14".
+export const createScene = (campaignId, { name, sort, sessionId } = {}) =>
   request(`${BASE}/${campaignId}/scenes`, {
     method: "POST",
-    body: JSON.stringify(sort == null ? { name } : { name, sort }),
+    body: JSON.stringify({
+      name,
+      ...(sort == null ? {} : { sort }),
+      ...(sessionId ? { session_id: sessionId } : {}),
+    }),
   });
 
 // Rename or reorder: `{ name?, sort? }`. A taken name is the same 409 as

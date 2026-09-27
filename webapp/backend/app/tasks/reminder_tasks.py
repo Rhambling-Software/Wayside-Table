@@ -5483,12 +5483,14 @@ async def _prune_audit_log_async() -> None:
     name="app.tasks.reminder_tasks.prune_generation_results",
 )
 def prune_generation_results() -> None:
-    """Delete unpinned GM Workbench generation results past the retention window.
+    """Delete GM Workbench generation results past the retention window.
 
-    Runs daily via Celery Beat. Deletes only UNPINNED rows older than the
-    retention cutoff (default 30 days) — pinned rows are kept indefinitely (a GM
-    pins a run to keep it). Idempotent: rows already outside the window on a
-    prior run are gone, so a re-run deletes nothing further.
+    Runs daily via Celery Beat. Deletes rows older than the retention cutoff
+    (default 30 days) that nothing keeps — a run in a prep sheet or For later,
+    or a sheet's plan, is kept for good (D39, see
+    ``generation_result_service.delete_expired``). Idempotent: rows already
+    outside the window on a prior run are gone, so a re-run deletes nothing
+    further.
     """
     import asyncio
 
@@ -6338,6 +6340,9 @@ async def run_workbench_generation_core(db, result_id) -> None:
         return
 
     campaign = await generation_service.load_campaign(db, row.campaign_id)
+    # When the tool read its inputs: a prep sheet's plan is dated by this, so
+    # a change the GM makes while it drafts leaves it stale (lane 6, IS-329).
+    started_at = datetime.now(timezone.utc)
     try:
         result = await generation_service.run_tool(
             db, tool, campaign, row.params or {}, llm_cfg
@@ -6351,6 +6356,23 @@ async def run_workbench_generation_core(db, result_id) -> None:
         )
         await generation_result_service.mark_failed(
             db, result_id, error=str(exc)[:1000] or type(exc).__name__
+        )
+        return
+
+    # The plan lands in its prep sheet here, on the worker, not in the browser
+    # (lane 6, D38): a GM who closed the tab finds it on the sheet. Only if the
+    # sheet still names this run, so a redraft replaces it cleanly — and in the
+    # same commit that marks the run ready, because the sheet stops polling
+    # once it reads the run as ready (#732).
+    from app.services import prep_service
+
+    if row.tool_id == prep_service.PLAN_TOOL_ID:
+        await prep_service.land_plan(
+            db,
+            row.id,
+            output=result.output,
+            token_usage=result.token_usage,
+            drafted_at=started_at,
         )
         return
 

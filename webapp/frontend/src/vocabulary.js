@@ -29,7 +29,11 @@
  * (CAMP-2, lane 3). It was the campaign page itself until This week took that
  * address. */
 export const SESSIONS = "Sessions";
-/** The GM prep workspace, at `/campaigns/:id/planning`. Per session (D41). */
+/**
+ * The GM's prep sheet, one per session, at `/sessions/:id/prep` (PREP-1, P1).
+ * The old palette page is still at `/campaigns/:id/planning` until lane 6's
+ * PR 4c makes that address Planning (D41).
+ */
 export const PREP = "Prep";
 /** The campaign wiki. Never "lore", never "storyline". */
 export const WIKI = "Wiki";

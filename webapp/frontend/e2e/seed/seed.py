@@ -1171,6 +1171,127 @@ def seed_table(dana: httpx.Client) -> dict:
     return campaign
 
 
+# ── J3's campaign: a GM prepping the next session (#732) ──────────────────────
+
+
+def seed_prep(dana: httpx.Client) -> dict:
+    """The Saltglass Survey: what J3 preps a session of.
+
+    A campaign of its own, with no players and no Discord, for the reason
+    ``identities.json``'s ``prep`` block gives: J3 makes the sessions it preps,
+    and every session made tells its players — J2 reads Priya's bell and J4
+    Joaquín's. Here nobody is told anything.
+
+    What is here is what a GM has between sessions: one played session with a
+    recap (the sheet's "Where we left it"), two open quests (the Quests
+    drawer; one the players can see), and a rules pack with a creature and a
+    rule (Rules & bestiary, which groups them as Bestiary and Rules). It ends
+    by asking the rules search for the creature, so a pack the search cannot
+    see stops here rather than inside J3.
+    """
+    prep = FICTION["prep"]
+    info = prep["campaign"]
+    existing = find_campaign(dana, info["name"])
+    if existing:
+        log(f"campaign {info['name']!r} already exists — leaving it alone")
+        return existing
+
+    systems = expect(dana.get(f"{APP}/api/game-systems"), 200)
+    system = next((s for s in systems if s.get("key") == info["game_system_key"]), None)
+    if system is None:
+        fail(
+            f"no {info['game_system_key']!r} game system in the registry, and "
+            "the rules search needs one"
+        )
+    campaign = expect(
+        dana.post(
+            f"{APP}/api/campaigns",
+            json={
+                "name": info["name"],
+                "description": info["description"],
+                "timezone": info["timezone"],
+                "reminder_offsets_minutes": [1440],
+                "game_system_id": system["id"],
+                "game_system": system["name"],
+            },
+        ),
+        201,
+    )
+    cid = campaign["id"]
+
+    # One evening played, a fortnight ago, and its recap: the last lines of it
+    # are "Where we left it" on every sheet J3 opens.
+    played = prep["played"]
+    when = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    session = expect(
+        dana.post(
+            f"{APP}/api/campaigns/{cid}/sessions",
+            json={
+                "title": played["title"],
+                "scheduling_mode": "direct",
+                "proposed_times": [(when - timedelta(days=14)).isoformat()],
+            },
+        ),
+        201,
+    )
+    expect(dana.post(f"{APP}/api/sessions/{session['id']}/complete"), 200)
+    expect(
+        dana.patch(
+            f"{APP}/api/sessions/{session['id']}", json={"summary": played["recap"]}
+        ),
+        200,
+    )
+
+    for quest in prep["quests"]:
+        expect(
+            dana.post(f"{APP}/api/campaigns/{cid}/planning/threads", json=quest), 201
+        )
+
+    rules = prep["rules"]
+    affirmation = expect(dana.get(f"{APP}/api/content-packs/affirmation"), 200)
+    imported = expect(
+        dana.post(
+            f"{APP}/api/campaigns/{cid}/content-packs",
+            files={
+                "file": (
+                    rules["file"],
+                    json.dumps(rules["records"]).encode("utf-8"),
+                    "application/json",
+                )
+            },
+            data={
+                "system_key": info["game_system_key"],
+                "affirmed": "true",
+                "affirmation_version": affirmation["version"],
+                "default_visibility": "members",
+            },
+        ),
+        201,
+    )
+    got = (imported.get("pack") or {}).get("counts", {}).get("records")
+    if got != len(rules["records"]):
+        fail(
+            f"the prep rules pack imported {got} record(s), not {len(rules['records'])}"
+        )
+
+    creature = next(r for r in rules["records"] if r["kind"] == "creature")
+    found = expect(
+        dana.get(
+            f"{APP}/api/campaigns/{cid}/search-all",
+            params={"q": creature["name"], "kinds": "rule"},
+        ),
+        200,
+    )
+    if creature["name"] not in {item.get("title") for item in found.get("items", [])}:
+        fail(f"the rules search cannot find {creature['name']!r} in {info['name']!r}")
+    log(
+        f"created campaign {info['name']!r} ({system['short_name']}): "
+        f"{played['title']!r} played and recapped, {len(prep['quests'])} open "
+        f"quests, {got} rules"
+    )
+    return campaign
+
+
 def main() -> None:
     log(f"app={APP} oidc={OIDC}")
 
@@ -1220,6 +1341,8 @@ def main() -> None:
     # J4's. Last, so The Amberwake Accord's Sessions 1 to 6 are numbered as
     # they always were; this campaign numbers its own.
     seed_table(dana)
+    # J3's, which numbers its own sessions too.
+    seed_prep(dana)
 
     # Read the world back as the player, which is the assertion that matters:
     # the seed is only done when the person the journeys sign in as can see it.

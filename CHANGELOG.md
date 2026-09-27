@@ -12,6 +12,130 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] J3, a GM preps the next session** (lane 6, #732, #726): the sheet, the tools,
+  the shelf, Planning and History — on all three projects, WCAG 2.2 AA scans clean. Dana
+  finds her session under Planning's Sessions ahead and starts its sheet (IS-347); "Where
+  we left it" is the last recap's close. She writes what she wants and two beats (Enter
+  starts the next), and the sheet saves itself — "Saving…", then "Saved", and still there
+  after a reload (D40). She drafts the plan and waits for the worker to write it in (D38),
+  and puts a secret on the shelf (IS-330). From the margin — the Tools sheet on the phone
+  (D42) — an empty Read-aloud says what it needs and sends nothing to the model (PR-119);
+  a written one goes into the sheet, a creature from the campaign's rules pack goes under
+  Rules & bestiary, and a quest is added from the Quests drawer. She pins the read-aloud
+  ("Pinned · carries to Session n and on"), makes a scene for the evening and files the
+  creature in it (D43), and the next session's sheet carries the pin forward (IS-333).
+  Planning unpins it and Undo takes it back (P8); Generation history says which sheet
+  keeps the read-aloud, and deletes a run nothing keeps, with an Undo (IS-344). It runs
+  in a campaign of its own, **The Saltglass Survey**, with no players and no Discord, so
+  the sessions each project makes tell nobody; the e2e seed makes it with a recapped
+  session, two open quests and a rules pack. **The fake AI scripts the plan, the
+  read-aloud and names** from `identities.json`, recognised by each tool's output schema,
+  and a new **`aiRequests()`** fixture (with `aiNow()`) reads what it was asked. J3 found
+  one fault in lane 6, fixed: the worker marked the plan's run ready and wrote the plan in
+  two commits, so a poll landing between them stopped asking and the sheet said "Nothing
+  drafted yet" beside a plan that was already written. The run now turns ready in the
+  commit that lands its plan.
+- **[repo] Lane 6's rows in the dev demo seed** (#732, #821): six prep sheets, one per
+  state — Session 24 complete (what the GM wants, beats, a drafted plan with two secrets
+  on the shelf), 25 stale, 26 with what she wants and beats only, 23 and 21 played and
+  kept as the record, and a blank one in The Tuesday Tide, with Session 27 left without
+  one; fourteen items across Generated, Rules & bestiary and Wiki, For later (and one
+  moved from it), and one removed; three pins made on sheets (sheets only, on the shelves
+  a session later, and ended after carrying Sessions 21 to 23); eleven more runs for
+  History (in a sheet, replaced, clearing in three days, failed, Names, two arc
+  suggestions), none pending; the old keep-pinned runs written as the items P4(a)'s
+  migration makes them; the arcs in the GM's order with one soft-deleted; and the empty
+  scene made for Session 24. The README's coverage table moves Planning to Seeded, and
+  says that the GM pages don't show to the owner's account, which plays.
+- **[webapp] History's old keep-pin is gone** (lane 6, #732, D39, P12). Migration
+  `d6f8b0c2e4a7` drops `generation_results.pinned`, and with it the daily sweep's
+  exemption, `POST …/workbench/history/{id}/pin` and `…/unpin`, and the `pinned` field
+  and filter on History's rows. P4's migration had already moved every pinned run that
+  finished into a sheet; the ones it left pinned are runs that failed or never finished,
+  and they are now ordinary runs that clear 30 days after they were made, like any other
+  (one already older goes at the next sweep). Its downgrade puts the column back as
+  `NOT NULL DEFAULT false`.
+- **[webapp] Generation history keeps what a sheet keeps; the tools answer to a schema; Suggest
+  the next beat; the plan is editable** (lane 6 PR 2, #732, D38, D39, P4, P5).
+  Server only; the pages follow.
+  - **A run is kept by being in a sheet.** History's rows say where each run lives and when
+    it clears (`label`, `kept_by`, `clears_at`, `replaced`), take several tools at once and
+    a session, and Delete is soft with `…/restore` (a run a sheet keeps is removed from the
+    sheet instead). The daily sweep spares anything a sheet, For later or a plan keeps, and
+    counts 30 days from a removal. The sheet reads its own History section.
+  - **Migration `f6a8b0c2d4e5`** adds the soft delete and moves each pinned run into the
+    prep sheet of the session it was made for, under Generated (For later with no
+    session): kept, not carried forward, no pin (P4). A pinned run that never finished
+    has nothing to keep, and clears like any other once the pin is dropped (P12, below).
+    Nothing is deleted.
+  - **Every Workbench tool sends its output JSON schema**, a decoding grammar on llama.cpp
+    and Ollama.
+  - **Suggest the next beat** (`next_beat`, P5) proposes one beat from what the GM wants,
+    the beats, the last recap and the open arcs and quests.
+  - **Names and Instant NPC draws leave runs** (`result_id`), even from the cache or the
+    warm pool, so they can be inserted, pinned and found in History (#693).
+  - **The plan is editable** through `PATCH /api/sessions/{id}/prep {plan, plan_drafted_at}`
+    under the sheet's version; a draft that lands mid-edit is a 409, never overwritten.
+- **[webapp] Planning, the campaign-wide page's server** (lane 6 PR 3, #732, PREP-4).
+  Server only; the page follows.
+  - `GET /api/campaigns/{id}/planning` reads the whole page at once, and writes nothing:
+    the sessions ahead with what each sheet holds ("3 beats · the plan drafted · 5 cards on
+    the shelf", counting pins that ride a shelf nobody has opened), everything pinned and
+    whether it rides the shelves too (P3), the last few pins to end, the scene library
+    (which sessions' cards are filed in each scene, how many, and the session it was made
+    for), the arcs, the open quests and For later.
+  - **Unpin from Planning** (`POST /api/campaigns/{id}/pins/{pin}/unpin`, P8) stops a
+    pin at the last session played or being played, so the played sessions keep it and
+    every upcoming sheet and shelf drops it, and names that session for the undo banner;
+    `…/pin-again` is the Undo.
+  - **Arcs**: Delete is now a soft delete, undone with
+    `POST /api/campaigns/{id}/planning/arcs/{arc}/restore` rather than confirmed first,
+    and `PUT /api/campaigns/{id}/planning/arcs/order` moves an arc either way. A deleted
+    arc is in no list and not in the arc suggester's prompt.
+  - A scene can be made **for a session** (`session_id` on `POST …/scenes`).
+  - The campaign list gains `prep_session`, the Contents' "Prep · Session n", by the same
+    rule that orders Sessions ahead; This week's prep line gains `beats`, `plan_drafted`
+    and `has_sheet`, counted as Planning counts them.
+  - Migration `a7b9c1d3e5f6` adds `campaign_arcs.deleted_at` and `scenes.session_id`.
+    Its downgrade deletes an arc deleted since for good.
+- **[webapp] What goes into a prep sheet, its pins, and its plan** (lane 6 PR 1b, #732,
+  D38, D39). Server only; the page follows. No migration.
+  - **Insert into sheet** (`POST /api/sessions/{id}/prep/items`) keeps a finished run, a
+    wiki article, a content pack's record or a note in the sheet for good: a run under
+    Generated, a record under Rules & bestiary, an article under its own **Wiki** section
+    (P10). One item per source per sheet. **Remove** has an undo
+    (`DELETE /api/prep-items/{id}`, `…/restore`); a pinned item leaves only this sheet.
+  - **Keep for later** (`POST /api/campaigns/{id}/prep/later`, P11) keeps something for
+    no session yet; `PATCH /api/prep-items/{id} {session_id}` moves it onto a sheet.
+  - **Pin** (`POST /api/prep-items/{id}/pin`) makes one pin shared with the shelf (D39):
+    it rides every later sheet, and the shelves only from where the item reached one
+    (P3). **Add to shelf**, into a scene, from an item or a Carried forward block, starts
+    the pin's shelves there; **Unpin** and **Pin again** work on the same pin, from the
+    item or from a later sheet (`/api/sessions/{id}/prep/pins/{pin}/…`).
+  - **The plan** (`POST /api/sessions/{id}/prep/plan`) queues `session_prep` steered by
+    "What I want", and **the worker writes the plan into the sheet**, so closing the tab
+    loses nothing; a redraft replaces the run the sheet names. `…/plan/use` is "Use this
+    draft", and `…/plan/shelf` puts one scene, secret or NPC on the shelf (an NPC in the
+    wiki as its wiki card, anything else as a note). The sheet now reads `plan_run`,
+    `items`, and each plan part's `on_shelf`.
+  - A change to what the GM wants or the beats **while the plan is drafting** now leaves
+    it stale when it lands: the plan is dated by when the worker began.
+- **[webapp] A prep sheet for each session** (lane 6, #732, D38–D40). Server only; the
+  page follows. `GET` and `PATCH /api/sessions/{id}/prep`, for every GM of the campaign
+  (P7), read and save "What I want from this session" and the beats under the sheet's own
+  `version`: a save made on an older version is a `409` carrying the sheet as it now is,
+  so autosave can offer "Keep mine" or "Use the other window's". The beats stay in
+  `sessions.beat_notes`, and the old beat-notes endpoint and the sheet each move the
+  other's token. The sheet also reads "Where we left it" (the cold open's recap) and what
+  is **carried forward**: every pin, onto every later sheet. Migration `b8c0d2e4f6a7`
+  adds `prep_sheets`, `prep_items` (written from lane 6 PR 1b) and
+  `shelf_pins.shelf_start_session_id`.
+- **[webapp] A pin rides the shelves only from its shelf start** (D39, P3). A pin made at
+  the table starts there on both the sheets and the shelves, as before; the migration
+  backfills every existing pin that way. A pin made on a prep sheet will reach no shelf
+  until the GM puts it on one, and then only from that session on, so earlier shelves,
+  played ones included, never gain a card. Its downgrade deletes sheet-only pins and
+  starts a later-shelved pin at its shelf start, so no shelf changes.
 - **[webapp] Instance backups snapshot uploaded media too, on by default (#795, IS-396, A6,
   lane 9 B2).** `include_media` on `GET/PUT /api/admin/backup/config` — additive, defaulting
   to **true**, unlike `include_audio`: uploaded media (a scene's image, a handout) is content

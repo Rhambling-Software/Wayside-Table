@@ -203,7 +203,14 @@ def test_this_migration_is_still_in_the_chain():
     (lane 9 B1, D67, re-chained at merge), and on to
     ``test_server_owner_migration`` with ``f1a3c5e7b9d2`` (lane 9 A, D68), and
     on to ``test_media_archive_path_and_bot_token_removal_migration`` with
-    ``b3d5f7a9c1e4`` (lane 9 B2, #795, IS-396, D139, A2, re-chained at merge).
+    ``b3d5f7a9c1e4`` (lane 9 B2, #795, IS-396, D139, A2, re-chained at merge),
+    and on to ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6,
+    re-chained onto ``e5f7a9b1c3d4``, then ``c4e6a8b0d2f1`` and then
+    ``b3d5f7a9c1e4`` at merges), and on to
+    ``test_generation_history_migration`` with ``f6a8b0c2d4e5`` (lane 6 PR 2),
+    and on to ``test_planning_migration`` with ``a7b9c1d3e5f6`` (lane 6 PR 3),
+    and on to ``test_drop_generation_pinned_migration`` with ``d6f8b0c2e4a7``
+    (lane 6, P12).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

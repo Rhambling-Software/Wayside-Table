@@ -40,6 +40,9 @@ describe("the leave guard's callers", () => {
       'pages/Notifications.jsx: dirty, "your notifications"',
       'pages/Profile.jsx: dirty, "your profile"',
       'pages/SessionForm.jsx: dirty, editing ? "this session" : "the new session"',
+      // The prep sheet saves itself (D40): it asks only when a save failed or
+      // met another window, the drawing's "the one time it asks first".
+      'pages/prep/useSheet.js: state.save === "failed" || state.save === "conflict", "this sheet"',
       // The GM's Review tab (D22): the summary, the transcript, and a
       // rewording of an event still being typed — one guard for the page,
       // because the router consults only one.
@@ -55,11 +58,12 @@ describe("the leave guard's callers", () => {
     ]);
   });
 
-  it("leave the two unload-only editors as they were", () => {
+  it("leave the unload-only editor as it was", () => {
     expect(calls(/useUnsavedChangesWarning\(([^;{]*?)\);/g)).toEqual([
       // The prompt hook's own `beforeunload` half.
       "./useUnsavedChangesWarning.jsx: isDirty",
-      "components/BeatNotesEditor.jsx: isDirty",
+      // The old prep notes editor went with the old Prep page (lane 6, 4c):
+      // the prep sheet saves itself and guards through useLeaveGuard.
       // The shelf's notes, which moved into Table mode with the board (lane 5).
       "pages/table/TonightNotes.jsx: value !== stored",
     ]);

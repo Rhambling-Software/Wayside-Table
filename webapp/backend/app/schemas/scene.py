@@ -26,10 +26,13 @@ def _checked_name(value: str) -> str:
 
 
 class SceneCreate(BaseModel):
-    """Make a scene. ``sort`` defaults to the end of the scene bar."""
+    """Make a scene. ``sort`` defaults to the end of the scene bar.
+    ``session_id`` is the session it is made for, when it is made from that
+    session's prep sheet (lane 6: "Made for Session 14")."""
 
     name: str
     sort: int | None = Field(default=None, ge=0)
+    session_id: uuid.UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -59,6 +62,8 @@ class SceneOut(BaseModel):
     # Cards filed here on the session named by ``?session_id=`` ("3 cards
     # tonight", or "empty"); null when no session was asked about.
     card_count: int | None = None
+    # The session it was made for, from that session's prep sheet (lane 6).
+    made_for_session_id: uuid.UUID | None = None
     # Set on a deleted scene: what DELETE returns, for the undo.
     deleted_at: datetime | None = None
     created_at: datetime

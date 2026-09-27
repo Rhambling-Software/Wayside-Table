@@ -1,0 +1,298 @@
+/**
+ * Story arcs, edited where they live (IS-351, PR-047 to PR-058, PR-019, PR-053,
+ * PR-054): the Arc Board's successor on Planning.
+ *
+ * - **Reordering moves an arc either way** (PR-053). The handle is a button:
+ *   the arrow keys move the arc and say where it went (WCAG 2.5.7's
+ *   alternative to dragging, D117's pattern), and Move up and Move down are
+ *   there for a pointer.
+ * - **Editing is in place**: title, where it stands, notes; Save, Cancel, and
+ *   Delete in the row being edited.
+ * - **Delete asks nothing and has an Undo** (D12's third tier, PR-019): the
+ *   server keeps a deleted arc until the undo is no longer offered.
+ * - **A change that fails says so against the arcs**, and what was typed stays
+ *   (PR-054).
+ * - **Suggest arcs** is the arc suggester, with each suggestion to Accept.
+ */
+
+import { useState } from "react";
+import { Banner, Button, Icon, Section } from "../../../ui/index.js";
+import { createArc, deleteArc, reorderArcs, restoreArc, updateArc } from "../../../api/planning.js";
+import { ArcSuggester } from "../tools/ArcsQuests.jsx";
+
+export const ARC_STATUS = [
+  { value: "planned", label: "Planned" },
+  { value: "active", label: "Active" },
+  { value: "concluded", label: "Concluded" },
+];
+const statusWord = (s) => ARC_STATUS.find((x) => x.value === s)?.label ?? s;
+
+function ArcForm({ arc, busy, onSave, onCancel, onDelete }) {
+  const [title, setTitle] = useState(arc?.title ?? "");
+  const [status, setStatus] = useState(arc?.status ?? "planned");
+  const [notes, setNotes] = useState(arc?.notes ?? "");
+  const [error, setError] = useState(null);
+  const save = (e) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      setError("Give the arc a title.");
+      return;
+    }
+    setError(null);
+    onSave({ title: title.trim(), status, notes: notes.trim() || null });
+  };
+  return (
+    <form className="arcform" onSubmit={save}>
+      <label className="res__label">
+        <span>Title</span>
+        <input
+          className="field"
+          value={title}
+          maxLength={200}
+          aria-invalid={error ? true : undefined}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+      {error && (
+        <p className="tfield__err" role="alert">
+          {error}
+        </p>
+      )}
+      <label className="res__label">
+        <span>Where it stands</span>
+        <select className="field arcform__status" value={status} onChange={(e) => setStatus(e.target.value)}>
+          {ARC_STATUS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="res__label">
+        <span>Notes</span>
+        <textarea className="field" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </label>
+      <span className="drawer__acts">
+        <Button type="submit" size="sm" variant="primary" busy={busy}>
+          Save
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        {onDelete && (
+          <>
+            <span className="grow" />
+            <Button size="sm" variant="ghost" onClick={onDelete}>
+              Delete
+            </Button>
+          </>
+        )}
+      </span>
+    </form>
+  );
+}
+
+export function Arcs({ campaignId, arcs: given, onChanged }) {
+  const [order, setOrder] = useState(null); // an optimistic order, until the read catches up
+  const [editing, setEditing] = useState(null); // arc id | "new"
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [failed, setFailed] = useState(null); // { again }
+  const [said, setSaid] = useState("");
+  const [suggesting, setSuggesting] = useState(false);
+
+  const arcs = order ? order.map((id) => given.find((a) => a.id === id)).filter(Boolean) : given;
+
+  const attempt = async (fn) => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await fn();
+      return true;
+    } catch {
+      setFailed({ again: () => attempt(fn) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const move = async (arc, by) => {
+    const ids = arcs.map((a) => a.id);
+    const from = ids.indexOf(arc.id);
+    const to = from + by;
+    if (to < 0 || to >= ids.length) return;
+    ids.splice(from, 1);
+    ids.splice(to, 0, arc.id);
+    setOrder(ids);
+    setSaid(`${arc.title} moved to ${to + 1} of ${ids.length}.`);
+    await attempt(async () => {
+      await reorderArcs(campaignId, ids);
+      await onChanged();
+    });
+    // Back to the server's order either way: the new one when it saved, the
+    // old one when it did not (and the banner says so).
+    setOrder(null);
+    // Focus follows the arc it moved: the handle is drawn again in its new place.
+    requestAnimationFrame(() => document.getElementById(`arc-grip-${arc.id}`)?.focus());
+  };
+
+  const remove = async (arc) => {
+    const ok = await attempt(async () => {
+      await deleteArc(campaignId, arc.id);
+      await onChanged();
+    });
+    if (ok) {
+      setEditing(null);
+      setNotice({
+        title: `Deleted “${arc.title}”`,
+        body: "Its notes went with it.",
+        undo: async () => {
+          setNotice(null);
+          await attempt(async () => {
+            await restoreArc(campaignId, arc.id);
+            await onChanged();
+          });
+        },
+      });
+    }
+  };
+
+  const head = (
+    <>
+      <span className="grow" />
+      <span className="row-wrap sec__acts">
+        <Button size="sm" variant="ghost" aria-pressed={suggesting} onClick={() => setSuggesting((s) => !s)}>
+          Suggest arcs
+        </Button>
+        <Button size="sm" onClick={() => setEditing("new")}>
+          <Icon name="add" /> Add an arc
+        </Button>
+      </span>
+    </>
+  );
+
+  return (
+    <Section id="arcs" title="Story arcs" head={head}>
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
+      {failed && (
+        <Banner
+          kind="warn"
+          className="prep__notice"
+          title="The arc was not saved"
+          actions={
+            <Button size="sm" onClick={failed.again}>
+              Try again
+            </Button>
+          }
+        >
+          Quest Board did not answer. What you changed is still here.
+        </Banner>
+      )}
+      {notice && (
+        <Banner
+          kind="quiet"
+          className="prep__notice"
+          title={notice.title}
+          actions={
+            <Button size="sm" onClick={notice.undo}>
+              Undo
+            </Button>
+          }
+        >
+          {notice.body}
+        </Banner>
+      )}
+      {suggesting && (
+        <div className="drawer__res planning__suggest">
+          <ArcSuggester
+            onAccepted={onChanged}
+            heading="Suggested from the last three sessions, the open arcs and the wiki"
+          />
+        </div>
+      )}
+      {editing === "new" && (
+        <div className="arcnew">
+          <ArcForm
+            busy={busy}
+            onCancel={() => setEditing(null)}
+            onSave={async (fields) => {
+              const ok = await attempt(async () => {
+                await createArc(campaignId, fields);
+                await onChanged();
+              });
+              if (ok) setEditing(null);
+            }}
+          />
+        </div>
+      )}
+      {arcs.length ? (
+        <ul className="list arcs">
+          {arcs.map((arc, i) =>
+            editing === arc.id ? (
+              <li key={arc.id} className="arcs__editing">
+                <ArcForm
+                  arc={arc}
+                  busy={busy}
+                  onCancel={() => setEditing(null)}
+                  onDelete={() => remove(arc)}
+                  onSave={async (fields) => {
+                    const ok = await attempt(async () => {
+                      await updateArc(campaignId, arc.id, fields);
+                      await onChanged();
+                    });
+                    if (ok) setEditing(null);
+                  }}
+                />
+              </li>
+            ) : (
+              <li key={arc.id}>
+                <button
+                  type="button"
+                  id={`arc-grip-${arc.id}`}
+                  className="grip"
+                  aria-label={`Move ${arc.title}: ${i + 1} of ${arcs.length}. Use the arrow keys.`}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      move(arc, -1);
+                    } else if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      move(arc, 1);
+                    }
+                  }}
+                />
+                <div className="list__main">
+                  <div className="list__title">{arc.title}</div>
+                  {arc.notes && <div className="list__sub">{arc.notes}</div>}
+                </div>
+                <span className="list__end arcs__end">
+                  <span className="chip">{statusWord(arc.status)}</span>
+                  <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => move(arc, -1)} aria-label={`Move ${arc.title} up`}>
+                    Up
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={i === arcs.length - 1}
+                    onClick={() => move(arc, 1)}
+                    aria-label={`Move ${arc.title} down`}
+                  >
+                    Down
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(arc.id)} aria-label={`Edit ${arc.title}`}>
+                    Edit
+                  </Button>
+                </span>
+              </li>
+            ),
+          )}
+        </ul>
+      ) : (
+        editing !== "new" && <p className="muted">No arcs yet.</p>
+      )}
+    </Section>
+  );
+}
