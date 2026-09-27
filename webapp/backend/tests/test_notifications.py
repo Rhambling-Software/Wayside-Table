@@ -177,11 +177,24 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
     assert _values(widened.KINDS_SQL_BEFORE) == _values(_migration_module().KINDS_SQL)
 
 
-def test_the_widened_category_check_is_the_list_in_the_model():
-    """``recaps`` exists in both places or in neither (#727, D48)."""
+def test_the_widened_category_check_is_a_historical_fact():
+    """``recaps`` exists in both places or in neither (#727, D48).
+
+    ``b8c9d0e1f2a3``'s list was the one in force until ``10d4e5f6a7b8`` (D232,
+    lane 10 PR 3) widened it again with ``session_feedback`` —
+    ``test_session_feedback_category_migration`` holds that one, the list
+    actually in force, to the model. This one is a historical fact: the list
+    as it was, without ``session_feedback``.
+    """
     widened = _recaps_migration_module()
 
-    assert _values(widened.CATEGORIES_SQL) == NOTIFICATION_CATEGORIES
+    assert _values(widened.CATEGORIES_SQL) == (
+        "sessions",
+        "recaps",
+        "discussions",
+        "wiki",
+        "gm_tasks",
+    )
     # And what it narrows back to on a downgrade is what the older migration
     # wrote, so the two halves of the chain agree about the way out.
     assert _values(widened.CATEGORIES_SQL_BEFORE) == _values(

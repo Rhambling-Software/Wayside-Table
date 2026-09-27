@@ -29,7 +29,9 @@ RUN_OUT = "This link has run out."
 async def test_describing_a_stop_token_acts_on_nothing(
     anon_client: AsyncClient, player_user: User
 ):
-    token = email_tokens.make_stop_token(player_user.id, email_tokens.stop_what("sessions"))
+    token = email_tokens.make_stop_token(
+        player_user.id, email_tokens.stop_what("sessions")
+    )
 
     resp = await anon_client.get(STOP, params={"t": token})
 
@@ -50,7 +52,9 @@ async def test_stopping_writes_the_grid_cell_off(
         db, player_user, "sessions", "email", True
     )
     await db.commit()
-    token = email_tokens.make_stop_token(player_user.id, email_tokens.stop_what("sessions"))
+    token = email_tokens.make_stop_token(
+        player_user.id, email_tokens.stop_what("sessions")
+    )
 
     resp = await anon_client.post(STOP, json={"t": token})
 
@@ -98,7 +102,9 @@ async def test_stopping_calendar_invites_is_the_flag_not_a_grid_cell(
     assert player_user.calendar_invite_opt_in is False
 
 
-async def test_a_stop_link_never_needs_a_sign_in(anon_client: AsyncClient, player_user: User):
+async def test_a_stop_link_never_needs_a_sign_in(
+    anon_client: AsyncClient, player_user: User
+):
     """Not a 401: the whole point (module docstring)."""
     token = email_tokens.make_stop_token(player_user.id, email_tokens.stop_what("wiki"))
     resp = await anon_client.post(STOP, json={"t": token})
@@ -222,7 +228,13 @@ async def test_the_preview_renders_every_known_kind_in_development(
     anon_client: AsyncClient, monkeypatch
 ):
     monkeypatch.setattr(settings, "environment", "development")
-    for kind in ("notification", "reminder", "recap", "invite_request", "invite_cancel"):
+    for kind in (
+        "notification",
+        "reminder",
+        "recap",
+        "invite_request",
+        "invite_cancel",
+    ):
         resp = await anon_client.get(f"/api/dev/email-preview/{kind}")
         assert resp.status_code == 200, kind
         assert resp.text  # something rendered

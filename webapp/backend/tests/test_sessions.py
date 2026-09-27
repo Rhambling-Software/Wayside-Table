@@ -1141,7 +1141,11 @@ async def test_approve_content_does_not_requeue_the_recap_email_when_already_sen
     emailed — an approve → withdraw → re-approve cycle must not re-mail the
     whole party a second time."""
     ready_audio_session.post_session_tasks = {
-        "recap_email": {"status": "succeeded", "error": None, "at": "2026-09-01T00:00:00+00:00"}
+        "recap_email": {
+            "status": "succeeded",
+            "error": None,
+            "at": "2026-09-01T00:00:00+00:00",
+        }
     }
     await db.flush()
     mock_recap_task.delay = MagicMock(return_value=None)
@@ -1152,7 +1156,9 @@ async def test_approve_content_does_not_requeue_the_recap_email_when_already_sen
     mock_recap_task.delay.assert_not_called()
 
     await db.refresh(ready_audio_session)
-    assert ready_audio_session.post_session_tasks["recap_email"]["status"] == "succeeded"
+    assert (
+        ready_audio_session.post_session_tasks["recap_email"]["status"] == "succeeded"
+    )
 
 
 @patch("app.tasks.reminder_tasks.send_recap_email")
@@ -1266,7 +1272,10 @@ async def test_download_ics_carries_the_session_times(
     assert "DTSTAMP:" in body
     assert "DTSTART:20260501T183000Z" in body
     assert "DTEND:20260501T220000Z" in body
-    assert "SUMMARY:Confirmed Session — Test Campaign" in body
+    # The number, not the title, is what SUMMARY carries now (D86, lane 10
+    # #736) — the title moved into DESCRIPTION.
+    assert f"SUMMARY:Session {confirmed_session.number} \xb7 Test Campaign" in body
+    assert "DESCRIPTION:Confirmed Session" in body
     assert (
         'attachment; filename="Confirmed_Session.ics"'
         in (

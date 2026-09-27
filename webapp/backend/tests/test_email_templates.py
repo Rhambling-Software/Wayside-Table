@@ -56,7 +56,9 @@ def test_render_offers_several_buttons_instead_of_one():
 
 
 def test_unsubscribe_headers_are_rfc_8058():
-    headers = unsubscribe_headers("https://example.test/email/stop?t=abc", "noreply@example.test")
+    headers = unsubscribe_headers(
+        "https://example.test/email/stop?t=abc", "noreply@example.test"
+    )
 
     assert headers["List-Unsubscribe"] == (
         "<https://example.test/email/stop?t=abc>, <mailto:noreply@example.test>"

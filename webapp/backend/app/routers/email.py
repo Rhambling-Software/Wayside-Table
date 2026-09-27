@@ -93,11 +93,15 @@ def _label(what: str) -> str:
 async def _stop_user(db: AsyncSession, t: str) -> tuple[User, str]:
     parsed = email_tokens.read_stop_token(t)
     if parsed is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
+        )
     user_id, what = parsed
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
+        )
     return user, what
 
 
@@ -107,7 +111,9 @@ async def _set_stop(db: AsyncSession, user: User, what: str, enabled: bool) -> N
         await db.commit()
         return
     category, _, channel = what.partition(":")
-    await notification_settings_service.set_channel(db, user, category, channel, enabled)
+    await notification_settings_service.set_channel(
+        db, user, category, channel, enabled
+    )
     await db.commit()
 
 
@@ -125,7 +131,9 @@ async def describe_stop(
 @router.post("/api/email/stop", response_model=StopResponse)
 @limiter.limit("10/minute")
 async def stop_email(
-    request: Request, body: StopRequest, db: AsyncSession = Depends(get_db, scope="function")
+    request: Request,
+    body: StopRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StopResponse:
     user, what = await _stop_user(db, body.t)
     await _set_stop(db, user, what, False)
@@ -135,7 +143,9 @@ async def stop_email(
 @router.post("/api/email/stop/undo", response_model=StopResponse)
 @limiter.limit("10/minute")
 async def undo_stop_email(
-    request: Request, body: StopRequest, db: AsyncSession = Depends(get_db, scope="function")
+    request: Request,
+    body: StopRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StopResponse:
     user, what = await _stop_user(db, body.t)
     await _set_stop(db, user, what, True)
@@ -157,14 +167,20 @@ async def _answer_context(db: AsyncSession, t: str) -> tuple[User, Session]:
 
     parsed = email_tokens.read_answer_token(t)
     if parsed is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
+        )
     user_id, session_id = parsed
     user = await db.get(User, user_id)
     session = await db.get(Session, session_id)
     if user is None or session is None or session.confirmed_time is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
+        )
     if session.confirmed_time <= datetime.now(timezone.utc):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
+        )
     # The token pairs a real recipient with a real session, but membership can
     # lapse between the email going out and the click — checked live, the same
     # as every other fact this endpoint trusts nothing baked into the token for.
@@ -175,7 +191,9 @@ async def _answer_context(db: AsyncSession, t: str) -> tuple[User, Session]:
         )
     )
     if member is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
+        )
     return user, session
 
 
@@ -186,10 +204,12 @@ async def describe_answer(
 ) -> AnswerLookup:
     """What this token names, and the reader's current answer, if any. Acts
     on nothing."""
+    from app.models.campaign import Campaign
     from app.models.session_attendance import SessionAttendance
     from app.services import reader_time
 
     user, session = await _answer_context(db, t)
+    campaign = await db.get(Campaign, session.campaign_id)
     current = await db.scalar(
         select(SessionAttendance.rsvp_status).where(
             SessionAttendance.session_id == session.id,
@@ -199,7 +219,7 @@ async def describe_answer(
     return AnswerLookup(
         session_number=session.number,
         title=session.title or "Untitled Session",
-        when=reader_time.format_for_reader(session.confirmed_time, user),
+        when=reader_time.format_for_reader(session.confirmed_time, user, campaign),
         current_answer=current.value if current else None,
     )
 
@@ -207,7 +227,9 @@ async def describe_answer(
 @router.post("/api/email/answer", response_model=AnswerResponse)
 @limiter.limit("10/minute")
 async def answer_email(
-    request: Request, body: AnswerRequest, db: AsyncSession = Depends(get_db, scope="function")
+    request: Request,
+    body: AnswerRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AnswerResponse:
     """Record the RSVP, through the same writer as the web (D155)."""
     if body.rsvp not in _RSVP_VALUES:

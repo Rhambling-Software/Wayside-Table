@@ -66,7 +66,8 @@ def build_notification_email(
         footer_html=footer(
             why=_WHY_NOTIFICATION,
             unsubscribe_html=_stop_html(
-                stop_url, "Change what you are emailed about in Settings → Notifications."
+                stop_url,
+                "Change what you are emailed about in Settings → Notifications.",
             ),
         ),
     )
@@ -209,7 +210,9 @@ class EmailNotificationBackend:
         # Header-injection guard: a CR/LF in a campaign or session title would
         # split the headers.
         safe_subject = subject.replace("\r", " ").replace("\n", " ")
-        self._send(cfg, safe_subject, html_body, to_override=to_address, stop_url=stop_url)
+        self._send(
+            cfg, safe_subject, html_body, to_override=to_address, stop_url=stop_url
+        )
 
     def send_recap(
         self,

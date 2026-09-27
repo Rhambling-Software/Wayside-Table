@@ -118,9 +118,7 @@ def _build_vevent(session: Session, campaign_name: str) -> str:
         title,
         session.description,
         cancel_reason=(
-            session.cancel_reason
-            if session.status == SessionStatus.cancelled
-            else None
+            session.cancel_reason if session.status == SessionStatus.cancelled else None
         ),
     )
     # Monotonic and rises whenever the session row changes (reschedule,

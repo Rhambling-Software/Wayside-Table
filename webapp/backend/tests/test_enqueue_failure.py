@@ -138,7 +138,6 @@ def test_the_fan_out_reports_nothing_when_every_enqueue_lands():
         patch("app.tasks.reminder_tasks.update_campaign_storyline.delay"),
         patch("app.tasks.reminder_tasks.generate_journal_entry.delay"),
         patch("app.tasks.reminder_tasks.generate_session_title_suggestions.delay"),
-        patch("app.tasks.reminder_tasks.send_recap_email.delay"),
     ):
         failed = on_session_summary_available("s", "c", first_time=True)
 
@@ -146,7 +145,12 @@ def test_the_fan_out_reports_nothing_when_every_enqueue_lands():
 
 
 def test_one_broker_hiccup_still_does_not_block_the_other_enqueues():
-    """The original reason _safe_delay swallows, which must survive the change."""
+    """The original reason _safe_delay swallows, which must survive the change.
+
+    ``send_recap_email`` is not part of this fan-out any more (D162, lane 10
+    PR 3) — it fires from ``sessions.approve_session_content`` instead — so it
+    is absent from every patch here too.
+    """
     from app.services.summary_events import on_session_summary_available
 
     landed = []
@@ -167,12 +171,8 @@ def test_one_broker_hiccup_still_does_not_block_the_other_enqueues():
             "app.tasks.reminder_tasks.generate_session_title_suggestions.delay",
             side_effect=lambda *a: landed.append("titles"),
         ),
-        patch(
-            "app.tasks.reminder_tasks.send_recap_email.delay",
-            side_effect=lambda *a: landed.append("recap"),
-        ),
     ):
         failed = on_session_summary_available("s", "c", first_time=True)
 
     assert failed == {"update_campaign_storyline"}
-    assert landed == ["titles", "recap"]  # the journal entry is not queued (D98)
+    assert landed == ["titles"]  # the journal entry is not queued (D98)

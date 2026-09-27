@@ -187,7 +187,7 @@ async def test_upgrade_is_idempotent_against_a_replayed_deploy(engine):
                 )
             )
         ).scalar_one()
-        assert count == 2  # not 4 — the second INSERT touched nothing
+        assert count == 3  # not 6 — the second INSERT touched nothing
 
     await _in_scratch(
         engine,
@@ -259,7 +259,7 @@ async def test_downgrade_then_upgrade_again_restores_the_copy(engine):
                 )
             )
         ).scalar_one()
-        assert count == 2
+        assert count == 3
 
     await _in_scratch(
         engine,
