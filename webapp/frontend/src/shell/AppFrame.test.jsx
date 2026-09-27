@@ -134,7 +134,8 @@ vi.mock("../pages/session/SessionPage.jsx", async () => {
 });
 vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
-vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
+vi.mock("../pages/wiki/Front.jsx", () => page("Wiki page"));
+vi.mock("../pages/wiki/Group.jsx", () => page("Wiki group page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
 vi.mock("../pages/Members.jsx", () => page("Members page"));
 vi.mock("../pages/safety/TableRules.jsx", () => page("Table rules page"));

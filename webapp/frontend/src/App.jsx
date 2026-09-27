@@ -122,9 +122,12 @@ const CampaignSettingsArchive = lazy(() => import("./pages/CampaignSettingsArchi
 // them keeps micromark/mdast out of the entry chunk.
 const WikiArticle = lazy(() => import("./pages/WikiArticle.jsx"));
 const WikiNewEntry = lazy(() => import("./pages/WikiNewEntry.jsx"));
-// The wiki landing, which lane 8 replaces (WIKI-1). It was `CampaignStoryline`
-// until D47 gave the story and the timeline a page of their own.
-const WikiFront = lazy(() => import("./pages/WikiFront.jsx"));
+// The wiki's front page and a group (WIKI-1, WIKI-2, lane 8 PR P1, #734),
+// replacing `WikiFront.jsx` (deleted). Aliased: `Front` is also the public
+// landing page's name, and `Group` reads badly bare in this file's route
+// table beside every other page's own name.
+const WikiFrontPage = lazy(() => import("./pages/wiki/Front.jsx"));
+const WikiGroupPage = lazy(() => import("./pages/wiki/Group.jsx"));
 // Storyline: the story and the timeline (D47, CAMP-6, lane 3).
 const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 // Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
@@ -400,11 +403,13 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/settings/packs" element={<CampaignSettingsPacks />} />
       <Route path="/campaigns/:id/settings/archive" element={<CampaignSettingsArchive />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are
-          Storyline, at an address of their own, and the wiki keeps its
-          landing page until lane 8 rebuilds it. `/wiki` is unchanged — it is
-          in people's history and in the Contents. */}
+          Storyline, at an address of their own. `/wiki` is unchanged — it is
+          in people's history and in the Contents. Lane 8 PR P1 rebuilds the
+          front page and gives four of the six groups their own address
+          (`/wiki/g/:group`); the article page (`WikiArticle`) is P2's. */}
       <Route path="/campaigns/:id/storyline" element={<CampaignStoryline />} />
-      <Route path="/campaigns/:id/wiki" element={<WikiFront />} />
+      <Route path="/campaigns/:id/wiki" element={<WikiFrontPage />} />
+      <Route path="/campaigns/:id/wiki/g/:group" element={<WikiGroupPage />} />
       <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
       <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />
       <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle mode="edit" />} />

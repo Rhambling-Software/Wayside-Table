@@ -568,46 +568,38 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(loading).toHaveCount(0);
     await axe();
 
-    /* ── 5. The wiki — lane 8's, walked against what is there today ──────── */
+    /* ── 5. The wiki — lane 8's front page now, WikiArticle.jsx still ─────── */
     //
-    // The brief's J6 is "recap, wiki, highlights", and the wiki front is still
-    // `WikiFront.jsx`: pre-redesign markup that lane 8 replaces outright
-    // (WIKI-1, WIKI-2, WIKI-10). It is walked rather than stubbed, because a
-    // journey that does not walk a path cannot tell anyone the path broke —
-    // and lane 8's job is to keep these four assertions true while replacing
-    // everything underneath them. What they say is only what the act needs: a
-    // player reaches the wiki from the Contents, finds an entry, and reads it.
-    //
-    // It is scanned like every other page, and the first run of this journey
-    // is what found the one thing on it that failed: seeding a story made the
-    // front page print its "Last updated" line for the first time in this
-    // stack, at 2.6:1 (WCAG 2.2 AA 1.4.3). That is fixed in `WikiFront.jsx`
-    // rather than tolerated, because `a11y-baseline.js` could not have
-    // tolerated it anyway — its keys are exact pathnames and every address
-    // inside a campaign carries a UUID that changes with the run, so the only
-    // key that would have matched is `"*"`, which quietens a rule everywhere.
+    // The brief's J6 is "recap, wiki, highlights". Lane 8 PR P1 replaced the
+    // wiki's front page outright (`pages/wiki/Front.jsx`, WIKI-1, WIKI-2); the
+    // article a search result opens is still `WikiArticle.jsx`, pre-redesign,
+    // which a later PR replaces (P2). It is walked rather than stubbed, for
+    // the reason the note this replaces gave: a journey that does not walk a
+    // path cannot tell anyone the path broke. What it says is only what the
+    // act needs: a player reaches the wiki from the Contents, finds an entry
+    // by search, and reads it — with a GM's wiki event kept off what she
+    // reads, same as the timeline's own rule (act 3).
 
     await goVia("Front page & search", /\/wiki$/);
 
-    // Search rather than the category rail, and the reason is worth saying:
-    // the rail is `hidden md:flex`, so below 768px it is not there at all.
-    // Search is in the main column and is the only way in that all three
-    // projects share.
-    const search = page.getByRole("searchbox", { name: "Search the wiki" });
+    // The wiki's own search box, scoped to the wiki and the rules
+    // (`useWikiSearch.js`) — never the app bar's wider one, and never the
+    // category rail even before it existed, since the rail was `hidden
+    // md:flex` and had no route to it below 768px at all.
+    const search = page.getByRole("searchbox", { name: "Search the wiki and the rules" });
     await expect(search).toBeVisible();
     // **Wait for the slowest thing on the page before scanning it.** The
-    // searchbox is static markup and is there on the first paint; the story
-    // and its "Last updated" line are a second request, and the "Last updated"
-    // line is the element this page was failing on. A scan that ran before it
-    // arrived would pass against a page that had not finished arriving — which
-    // is exactly how J6's session-page scan certified thirteen violations as
-    // clean twelve times running. Asserting the late element first makes the
-    // scan's target deterministic.
-    await expect(page.getByText(canon.recaps.past)).toBeVisible();
-    await expect(page.getByText(/^Last updated /)).toBeVisible();
+    // whole front page waits on one fetch (the campaign's lore, sessions and
+    // members) before it draws anything at all — there is no second, slower
+    // request the way the old page's story was — so "Browse by group" being
+    // on screen is already proof the page has fully settled.
+    await expect(page.getByRole("heading", { name: "Browse by group" })).toBeVisible();
     await axe();
     await search.fill(canon.wiki.title);
-    const hit = page.getByRole("link", { name: canon.wiki.title, exact: true });
+    // A result is a button, not a link (`ui/Search`'s own shape), and its
+    // accessible name is the title *and* its one-line summary together, so
+    // the match is "contains", not exact.
+    const hit = page.getByRole("button", { name: canon.wiki.title });
     await expect(hit).toBeVisible();
     await hit.press("Enter");
     await page.waitForURL(/\/wiki\/[0-9a-f-]{36}$/);
