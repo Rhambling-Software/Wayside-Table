@@ -47,6 +47,12 @@ bot/                          ← bot/ subdirectory in monorepo
 │   ├── main.py               Entry point; Discord client + aiohttp HTTP server
 │   ├── config.py             Pydantic Settings (all env vars documented here)
 │   ├── api_client.py         Typed async httpx wrapper for all Quest Board endpoints
+│   ├── faces.py              The one shape every Discord post takes (lane 10, EXT-2):
+│   │                         six tones, kind-first titles, fields, one link. Every
+│   │                         channel post, recording post and DM is built here
+│   ├── face_fixtures.py      Every drawn post as an invented example (tests + preview)
+│   ├── preview.py            `python -m questboard_bot.preview --channel <id> --yes`:
+│   │                         posts every face into YOUR OWN test server (D164)
 │   ├── cogs/
 │   │   ├── notifications.py  Handles /notify payloads; sends embeds; seeds reactions
 │   │   ├── voting.py         on_raw_reaction_add/remove → votes + attendance API
@@ -148,6 +154,11 @@ sync" job). Run `make check-versions` from the repo root before a release commit
 - Slash command responses: ephemeral for private info, public for shared embeds
 - One active recording per guild — enforced via `_active` dict in `RecordingCog`
 - Redis is optional — all cogs fall back to in-memory state if `REDIS_URL` is blank
+- **Every post goes through `faces.py`** (lane 10). A new kind of post is a new
+  builder there, a specimen in `face_fixtures.py` and a row in
+  `tests/test_faces.py` — never a `discord.Embed(...)` built in a cog. Titles
+  put the kind first and name the session by number; times are Discord
+  timestamps; the one link is left off when the backend sent none.
 
 ## What NOT to do
 

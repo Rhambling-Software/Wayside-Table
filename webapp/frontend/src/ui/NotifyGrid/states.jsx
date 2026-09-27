@@ -1,6 +1,6 @@
 import { NotifyGrid } from "./index.jsx";
 
-/** The kit's six rows, in the drawing's order. */
+/** The kit's rows, in the drawing's order. */
 const ROWS = [
   {
     id: "sessions",
@@ -8,6 +8,13 @@ const ROWS = [
     sub: "times, votes, reminders, changes",
     email: "each",
     dm: true,
+  },
+  {
+    id: "session_feedback",
+    title: "One star, one wish",
+    sub: "the quick ask after a session (D232)",
+    email: "off",
+    dm: false,
   },
   {
     id: "recaps",

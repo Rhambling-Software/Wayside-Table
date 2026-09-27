@@ -13,7 +13,10 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 
-from questboard_bot.cogs.notifications import NotificationsCog, _dm_embed
+from questboard_bot import faces
+from questboard_bot.cogs.notifications import NotificationsCog
+
+_dm_embed = faces.notification_dm
 
 DISCORD_ID = "222333444555666777"
 CAMPAIGN_ID = "11111111-2222-3333-4444-555555555555"
@@ -69,8 +72,10 @@ async def test_a_dm_goes_to_the_person_it_names(cog, bot, person):
     bot.get_user.assert_called_once_with(int(DISCORD_ID))
     person.send.assert_awaited_once()
     embed = person.send.call_args.kwargs["embed"]
-    assert embed.title == "Session 14 is on: Mon 5 Oct, 8:00 PM"
-    assert embed.url == SESSION_URL
+    # The one shape (lane 10): the bell's line, then the campaign; the link is
+    # the post's one link line rather than the title.
+    assert embed.title == "Session 14 is on: Mon 5 Oct, 8:00 PM · The Amberwake Accord"
+    assert faces.link_in(embed) == f"[Open in Quest Board]({SESSION_URL})"
 
 
 async def test_a_person_not_in_the_cache_is_fetched(cog, bot):
@@ -134,20 +139,23 @@ def test_no_time_for_news_that_has_none():
 
 
 def test_the_line_the_link_the_campaign_and_nothing_else():
-    """No description: nothing of the session's content rides along."""
+    """No description: nothing of the session's content rides along (D152).
+    In the one shape (lane 10): the campaign follows the line in the title,
+    and the footer says why this arrived here."""
     embed = _dm_embed(_payload()["extra"])
     assert embed.description is None
-    assert {f.name for f in embed.fields} == {"When", "Quest Board"}
-    assert SESSION_URL in _field(embed, "Quest Board").value
-    assert embed.footer.text.startswith("The Amberwake Accord · ")
-    assert "notification settings" in embed.footer.text
+    assert embed.title.endswith(" · The Amberwake Accord")
+    assert {f.name for f in embed.fields} == {"When", faces.LINK_FIELD_NAME}
+    assert SESSION_URL in faces.link_in(embed)
+    assert embed.footer.text == faces.DM_FOOTER
+    assert "Notifications" in embed.footer.text
 
 
 def test_a_relative_link_is_left_out():
     """An instance with no APP_URL sends a path; an embed link must be absolute."""
     embed = _dm_embed(_payload(url="/sessions/abc")["extra"])
     assert embed.url is None
-    assert _field(embed, "Quest Board") is None
+    assert faces.link_in(embed) is None
 
 
 # ── When Discord refuses ──────────────────────────────────────────────────────

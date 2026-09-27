@@ -186,7 +186,8 @@ async def test_channel_test_reports_the_bots_real_answer(
     )
     await db.flush()
 
-    with patch("httpx.AsyncClient", return_value=_mock_bot({"ok": True})):
+    bot = _mock_bot({"ok": True})
+    with patch("httpx.AsyncClient", return_value=bot):
         resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/discord-test",
             json={"target": "channel", "channel_id": "123456789012345678"},
@@ -196,6 +197,10 @@ async def test_channel_test_reports_the_bots_real_answer(
     assert resp.json()["ok"] is True
     await db.refresh(campaign)
     assert campaign.discord_delivery_status["state"] == "ok"
+    # EX-036: "Dana sent this test. Posts for … will arrive in this channel."
+    sent = bot.post.await_args.kwargs["json"]
+    assert sent["sent_by"] == "Test GM"
+    assert sent["campaign_name"] == campaign.name
 
 
 async def test_a_failing_channel_test_raises_the_banner(

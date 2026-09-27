@@ -308,10 +308,15 @@ async def test_confirm_emails_only_opted_in_members_with_email(engine):
         assert f"UID:{seed['session_id']}@questboard" in body
         assert "STATUS:CONFIRMED" in body
         assert (
-            f"ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:{seed['opted_in_email']}"
+            f"ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=FALSE:mailto:{seed['opted_in_email']}"
             in body
         )
         assert "ORGANIZER;CN=Quest Board:mailto:organizer@test.example" in body
+        # The number, not the title, is what SUMMARY carries now (D86); the
+        # title moved into DESCRIPTION.
+        assert "SUMMARY:Session " in body
+        assert "Test Session" in body  # the title, in DESCRIPTION
+        assert "URL:" in body
 
         calendar_part = _calendar_part(msg)
         assert calendar_part.get_param("method") == "REQUEST"
@@ -415,12 +420,17 @@ async def test_cancel_email_says_why_escaped(engine):
             seed["campaign_name"],
             reason="Three of us are out & I have <no> voice",
         )
-        html_body = _html_body(_calendar_messages(raws)[0])
+        msg = _calendar_messages(raws)[0]
+        html_body = _html_body(msg)
 
         assert (
             "<strong>Why:</strong> Three of us are out &amp; I have &lt;no&gt; voice"
             in html_body
         )
+        # And at the top of the .ics DESCRIPTION too (lane 10, #736) — not
+        # only the email body.
+        ics_body = _calendar_body(msg)
+        assert "Cancelled: Three of us are out" in ics_body
     finally:
         await _cleanup(seed)
 

@@ -38,6 +38,7 @@ from app.routers import (
     content_notices,
     content_packs,
     discussions,
+    email,
     game_systems,
     invites,
     notifications,
@@ -227,6 +228,9 @@ app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(setup.router, prefix="/api", tags=["setup"])
 app.include_router(public.router, prefix="/public", tags=["public"])
 app.include_router(calendar.router, tags=["calendar"])
+# No prefix: its own routes already carry the full /api/email/... path
+# (lane 10 PR 3, #736) — public, unauthenticated, like calendar's feed above.
+app.include_router(email.router, tags=["email"])
 app.include_router(metrics_router, tags=["observability"])
 
 # ── Media file serving ─────────────────────────────────────────────────────────

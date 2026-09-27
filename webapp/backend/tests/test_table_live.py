@@ -225,6 +225,8 @@ async def test_starting_the_recording_makes_a_confirmed_session_live(
     assert body["started"] is True
     assert body["voice_channel"] == "Tavern"
     assert body["session"]["status"] == "in_progress"
+    # EX-010: "Dana has started recording in …" — who, for the announcement.
+    assert bot.post.await_args.kwargs["json"]["started_by"] == "Test GM"
     fresh = await _fresh(db, confirmed_session)
     assert fresh.status == SessionStatus.in_progress
     assert fresh.started_at is not None and fresh.started_at >= before
