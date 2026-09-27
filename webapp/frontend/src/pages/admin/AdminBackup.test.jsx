@@ -80,6 +80,22 @@ describe("AdminBackup", () => {
     expect(api.saveBackupConfig).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
   });
 
+  // Moved from `pages/Admin.test.jsx`'s "defaults 'Include uploaded media' on,
+  // and saves it unchecked" (#795, IS-396, A6; deleted with the legacy page,
+  // lane 9 page 4d).
+  it("defaults Include uploaded media on, and saves it off when unticked", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const media = await screen.findByRole("switch", { name: "Include uploaded media" });
+    expect(media).toHaveAttribute("aria-checked", "true");
+
+    await user.click(media);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.saveBackupConfig).toHaveBeenCalledWith(expect.objectContaining({ include_media: false })));
+  });
+
   it("runs a backup now with no confirmation dialog", async () => {
     const confirmSpy = vi.spyOn(window, "confirm");
     const user = userEvent.setup();

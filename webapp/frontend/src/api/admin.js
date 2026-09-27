@@ -92,3 +92,18 @@ export const reassignAdminCampaignOwner = (campaignId, userId) =>
     body: JSON.stringify({ user_id: userId }),
     errorMessage: "Could not hand the campaign on",
   });
+
+// ── Plans & entitlements (ADMIN-12, hosted only, A7, D144, IS-398) ──────────
+
+/** Answered on every instance, hosted or not — the read is never refused. */
+export const fetchPlanPricing = (options = {}) =>
+  request("/api/admin/settings/plan-pricing", { ...options, cache: false, errorMessage: "The prices could not be loaded" });
+
+/** 501 on a self-hosted instance (`NotHostedError`); the page never sends this
+ *  unless `fetchMyPlan` has already said this instance is hosted. */
+export const savePlanPricing = (data) =>
+  request("/api/admin/settings/plan-pricing", {
+    method: "PUT",
+    body: JSON.stringify(data),
+    errorMessage: "Could not save the prices",
+  });
