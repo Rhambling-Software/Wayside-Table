@@ -10,6 +10,7 @@ export { applyMode, resolveMode, currentMode, MODE_KEY } from "./theme.js";
 export { useAsync } from "./useAsync.js";
 export { useLeaveGuard } from "./useLeaveGuard.js";
 export { useOnClickOutside } from "./useOnClickOutside.js";
+export { jumpTo, prefersReducedMotion } from "./motion.js";
 export { Target } from "./Target/index.jsx";
 export { SectionBoundary } from "./SectionBoundary/index.jsx";
 

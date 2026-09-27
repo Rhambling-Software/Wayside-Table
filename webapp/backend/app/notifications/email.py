@@ -88,12 +88,21 @@ class EmailNotificationBackend:
         line: str,
         url: str,
         when: str | None = None,
+        smtp: "SmtpConfig | None" = None,  # noqa: F821
     ) -> None:
         """Email one notification: a short line and a link, never the content.
 
         ``when`` is the session's time in the reader's zone with its
         abbreviation (``reader_time``, #736), for session news: the line
         already has the time, but without the zone a reader cannot tell which.
+
+        ``smtp`` is the config, already read by a caller that has a database
+        session of its own. **``deliver_notification`` must pass it**: it runs
+        inside ``asyncio.run``, and ``_load_config`` spins up a second event
+        loop, which raises in a thread whose loop is running — caught, logged
+        as "Failed to load SMTP config" and taken as "no SMTP", so every
+        per-person notification email was silently dropped (#865). The same
+        trap the SMTP test in ``routers/users.py`` was taken out of (A10).
 
         Deliberately the thinnest message this codebase sends (#655). A
         notification email exists to get somebody back to the app; putting the
@@ -105,7 +114,7 @@ class EmailNotificationBackend:
 
         No-ops silently when SMTP is unconfigured, like every other send_*.
         """
-        cfg = self._load_config()
+        cfg = smtp if smtp is not None else self._load_config()
         if cfg is None:
             return
         line_safe = html.escape(line)

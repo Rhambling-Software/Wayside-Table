@@ -643,6 +643,43 @@ async def test_session_news_is_emailed_to_members_of_a_campaign_without_discord(
         assert [e["to_address"] for e in sent.emails] == [player_user.email], kind
 
 
+async def test_the_email_reaches_smtp_from_inside_the_delivery_tasks_loop(
+    db: AsyncSession,
+    same_task_session,
+    campaign_with_player: Campaign,
+    player_user: User,
+    confirmed_session: Session,
+):
+    """The real backend, only the socket faked (#865).
+
+    Every other delivery test patches ``send_notification`` away, and that is
+    how this went unseen: the task body runs inside ``asyncio.run``, and the
+    backend used to read its SMTP config on an event loop of its own, which
+    cannot start inside a running one. It raised, was logged as "Failed to load
+    SMTP config", and the email was dropped with the claim already written —
+    so J2's group without Discord was never emailed that its session was on.
+    This test's own loop is running, which is the task's situation exactly.
+    """
+    from app.tasks.notifications import _deliver as deliver
+
+    await _smtp(db)
+    notification = await _row(db, player_user, campaign_with_player, confirmed_session)
+
+    smtp = MagicMock()
+    with patch("app.notifications.email.smtplib.SMTP", return_value=smtp) as opened:
+        await deliver(str(notification.id))
+
+    opened.assert_called_once_with("smtp.test.example", 587, timeout=15)
+    server = smtp.__enter__.return_value
+    server.sendmail.assert_called_once()
+    from_address, to_address, message = server.sendmail.call_args.args
+    assert from_address == "noreply@test.example"
+    assert to_address == player_user.email
+    assert "Subject: [Quest Board] " in message
+    assert " is on: " in message
+    assert await _claims(db, notification) == {"email"}
+
+
 async def test_only_the_four_kinds_of_session_news(
     db: AsyncSession,
     same_task_session,
