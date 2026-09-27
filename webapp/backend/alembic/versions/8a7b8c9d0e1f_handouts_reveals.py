@@ -60,6 +60,13 @@ columns — its downgrade leaves them to ``10b2c3d4e5f6``'s. Every column it
 does add to ``shelf_reveals`` uses ``ADD COLUMN IF NOT EXISTS``, and the
 downgrade ``DROP COLUMN IF EXISTS``.
 
+**Downgrade** deletes the ``handout_shown`` and ``lore_entry`` bell rows, then
+**every handout reveal** (``lore_entry_id`` set), before narrowing
+``shelf_reveals`` back: the older schema has no reveal audience and lists every
+live reveal on a session for the whole table, so a handout shown to one player
+would otherwise have its title shown to everyone. Attachments, the people
+table, and "Make it ours" links are lost.
+
 Revision ID: 8a7b8c9d0e1f
 Revises: 8f6a7b8c9d0e
 Create Date: 2026-09-27
@@ -196,6 +203,22 @@ def upgrade() -> None:
         "CREATE INDEX IF NOT EXISTS ix_shelf_reveal_audience_people_reveal_id "
         "ON shelf_reveal_audience_people (reveal_id)"
     )
+    # The model's other indexes (``app.models.shelf_reveal``); a test holds a
+    # migrated database's to the model's.
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_shelf_reveal_audience_people_user_id "
+        "ON shelf_reveal_audience_people (user_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_shelf_reveal_audience_people_character_id "
+        "ON shelf_reveal_audience_people (character_id)"
+    )
+    # A handout's live reveals: "the union of every reveal naming this page
+    # that hasn't been revoked".
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_shelf_reveals_lore_entry_live "
+        "ON shelf_reveals (lore_entry_id, revealed_at) WHERE revoked_at IS NULL"
+    )
 
     # ── The bell (D61) ───────────────────────────────────────────────────
     _check("ck_notifications_kind", "kind", KINDS_SQL)
@@ -212,10 +235,17 @@ def downgrade() -> None:
     _check("ck_notifications_kind", "kind", KINDS_SQL_BEFORE)
     _check("ck_notifications_subject_type", "subject_type", SUBJECT_TYPES_SQL_BEFORE)
 
+    op.execute("DROP INDEX IF EXISTS ix_shelf_reveal_audience_people_character_id")
+    op.execute("DROP INDEX IF EXISTS ix_shelf_reveal_audience_people_user_id")
     op.execute("DROP TABLE IF EXISTS shelf_reveal_audience_people")
-    # A reveal made outside play (no session) cannot survive a downgrade back
-    # to session_id NOT NULL, so those rows go first — real data, not only an
-    # empty table: this is why the test seeds one.
+    op.execute("DROP INDEX IF EXISTS ix_shelf_reveals_lore_entry_live")
+    # Every handout reveal goes, not only the ones made outside play: the
+    # older schema has no audience column and shows every live reveal on a
+    # session to the whole table, so a handout shown to one player (or to the
+    # GMs) would otherwise have its title listed for everyone. The sessionless
+    # ones could not survive ``session_id NOT NULL`` either way. Real data,
+    # not only an empty table: this is why the test seeds both kinds.
+    op.execute("DELETE FROM shelf_reveals WHERE lore_entry_id IS NOT NULL")
     op.execute("DELETE FROM shelf_reveals WHERE session_id IS NULL")
     op.execute("ALTER TABLE shelf_reveals ALTER COLUMN session_id SET NOT NULL")
     op.execute("ALTER TABLE shelf_reveals DROP COLUMN IF EXISTS audience_party_id")

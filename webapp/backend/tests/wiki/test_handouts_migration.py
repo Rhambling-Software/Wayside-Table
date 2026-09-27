@@ -145,11 +145,44 @@ async def test_up_down_and_up_again(db):
     assert await _tables(db) == {"lore_attachments", "shelf_reveal_audience_people"}
 
 
+async def _indexes(db, tables: tuple[str, ...]) -> dict[str, str]:
+    rows = await db.execute(
+        text(
+            "SELECT indexname, indexdef FROM pg_indexes "
+            "WHERE schemaname = current_schema() AND tablename = ANY(:t)"
+        ),
+        {"t": list(tables)},
+    )
+    return dict(rows.all())
+
+
+async def test_the_migrations_indexes_are_the_models(db):
+    """The suite's schema is ``create_all``'s — the model's. Take this
+    migration down and up inside the test's transaction and every index on
+    the two tables it builds indexes on must come back exactly as the model
+    defines it, partial ``WHERE`` included: an index the model has and the
+    migration lacks is one production never gets."""
+    tables = ("shelf_reveals", "shelf_reveal_audience_people")
+    from app.database import Base
+
+    declared = {
+        index.name for table in tables for index in Base.metadata.tables[table].indexes
+    }
+    model = await _indexes(db, tables)
+    assert declared <= set(model), declared - set(model)
+
+    await _run(db, lambda module, conn: module.downgrade())
+    await _run(db, lambda module, conn: module.upgrade())
+
+    assert await _indexes(db, tables) == model
+
+
 async def test_up_down_up_with_seeded_rows(db, world):
     """Real rows, not an empty table (the spec's own requirement): a
-    ``lore_attachments`` row, a table-audience reveal on a session, and a
-    reveal made **outside play** (``session_id IS NULL``) — the one row a
-    downgrade cannot carry back through ``session_id NOT NULL``.
+    ``lore_attachments`` row, a handout reveal on a session, a handout reveal
+    made **outside play** (``session_id IS NULL``), and a shelf card's
+    reveal. The downgrade deletes both handout reveals — the older schema
+    would list either one's title for the whole table — and keeps the card's.
     """
     w = world
 
@@ -196,9 +229,19 @@ async def test_up_down_up_with_seeded_rows(db, world):
         audience_user_id=w.id("priya"),
         revealed_by=w.id("dana"),
     )
-    db.add_all([in_play, between_sessions])
+    # A shelf card's reveal (no page): the table's, and nothing to do with
+    # this migration — it must come through both ways untouched.
+    card_reveal = ShelfReveal(
+        session_id=w.played.id,
+        title="The ferryman's ledger",
+        player_text="A page of names, one crossed out.",
+        targets=["players"],
+        revealed_by=w.id("dana"),
+    )
+    db.add_all([in_play, between_sessions, card_reveal])
     await db.flush()
     in_play_id, between_id = in_play.id, between_sessions.id
+    card_reveal_id = card_reveal.id
 
     bell_row = Notification(
         user_id=w.id("priya"),
@@ -222,18 +265,27 @@ async def test_up_down_up_with_seeded_rows(db, world):
     ).scalar_one()
     assert still_there == 0
 
-    # shelf_reveals is back to session_id NOT NULL, which the between-
-    # sessions row cannot satisfy — it is deleted, not left dangling.
+    # Every handout reveal is gone — the in-play one too, since the older
+    # schema would list its title for the whole table (no audience column),
+    # and the between-sessions one could not satisfy session_id NOT NULL.
+    # The shelf card's reveal stays.
     remaining = {
         r[0]
         for r in (
             await db.execute(
-                text("SELECT id FROM shelf_reveals WHERE id IN (:a, :b)"),
-                {"a": in_play_id, "b": between_id},
+                text("SELECT id FROM shelf_reveals WHERE id IN (:a, :b, :c)"),
+                {"a": in_play_id, "b": between_id, "c": card_reveal_id},
             )
         ).all()
     }
-    assert remaining == {in_play_id}
+    assert remaining == {card_reveal_id}
+    handout_titles = (
+        await db.execute(
+            text("SELECT count(*) FROM shelf_reveals WHERE title = :t"),
+            {"t": handout.title},
+        )
+    ).scalar_one()
+    assert handout_titles == 0
 
     columns = {
         r[0]
@@ -281,14 +333,20 @@ async def test_up_down_up_with_seeded_rows(db, world):
         "audience_party_id",
     } <= columns
 
-    # The surviving reveal is untouched by the round trip.
+    # The card's reveal is untouched by the round trip, and reads as the
+    # table's (the column's default is what every card reveal meant).
     row = (
         await db.execute(
-            text("SELECT audience_kind FROM shelf_reveals WHERE id = :i"),
-            {"i": in_play_id},
+            text(
+                "SELECT audience_kind, lore_entry_id, player_text "
+                "FROM shelf_reveals WHERE id = :i"
+            ),
+            {"i": card_reveal_id},
         )
     ).one()
     assert row.audience_kind == "table"
+    assert row.lore_entry_id is None
+    assert row.player_text == "A page of names, one crossed out."
 
     # A fresh row proves the CHECK and the nullable session_id both came back.
     fresh = ShelfReveal(

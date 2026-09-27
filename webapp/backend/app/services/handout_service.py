@@ -92,6 +92,17 @@ def _reveal_audience(reveal: ShelfReveal) -> Audience:
     )
 
 
+def reveal_visible_to(reveal: ShelfReveal, viewer: Viewer) -> bool:
+    """Whether *viewer* may know this reveal happened — its title, that it
+    was shown. A GM always may (D97). A handout reveal (``lore_entry_id``
+    set) is then its own audience's alone, the same rule :func:`may_download`
+    applies to the file. A shelf card's reveal has no audience of its own:
+    it was always shown to the whole table (#245)."""
+    if viewer.is_gm or reveal.lore_entry_id is None:
+        return True
+    return viewer.can_see(_reveal_audience(reveal))
+
+
 async def may_download(
     db: AsyncSession,
     entry: LoreEntry,
@@ -110,7 +121,7 @@ async def may_download(
     if viewer.can_see(wiki_audience.page_audience(entry)):
         return True
     for reveal in await _live_reveals(db, entry.id):
-        if viewer.can_see(_reveal_audience(reveal)):
+        if reveal_visible_to(reveal, viewer):
             return True
     return False
 

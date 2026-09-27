@@ -5988,6 +5988,15 @@ async def create_handout_reveal(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    if body.session_id is not None:
+        # The reveal is listed on that session's page for its audience, so it
+        # has to be one of this campaign's sessions — never another's.
+        shown_in = await db.get(Session, body.session_id)
+        if shown_in is None or shown_in.campaign_id != campaign_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="That session is not one of this campaign's.",
+            )
 
     roster = await load_roster(db, campaign_id)
     try:

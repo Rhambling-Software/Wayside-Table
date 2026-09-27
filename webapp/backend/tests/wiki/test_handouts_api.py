@@ -321,3 +321,87 @@ async def test_the_discord_checkbox_dms_a_chosen_audience_instead_of_the_channel
     assert payload["event_type"] == "handout_shown"
     assert payload["extra"]["to"] == ["555"]
     assert payload["channel_id"] == ""
+
+
+# ── The session's reveal list (TABLE-1) respects a handout reveal's audience ──
+
+
+async def _reveal_in_session(api, world, entry, audience: dict) -> str:
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+        json={"audience": audience, "session_id": str(world.played.id)},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def _session_reveal_ids(api, world, who: str) -> set[str]:
+    response = await api(who, "GET", f"/api/sessions/{world.played.id}/revealed")
+    assert response.status_code == 200, response.text
+    return {r["id"] for r in response.json()}
+
+
+async def test_a_handout_shown_to_one_player_in_a_session_is_listed_for_them_alone(
+    api, world, db
+):
+    """A handout reveal made in a session sits on ``shelf_reveals`` beside the
+    shelf's card reveals, and ``GET /sessions/{id}/revealed`` is readable by
+    every member — so it must apply the reveal's own audience (the rule
+    ``handout_service.may_download`` uses), or its title reaches the whole
+    table."""
+    entry = await _handout(db, world, audience_kind="gm")
+    await db.commit()
+    reveal_id = await _reveal_in_session(
+        api,
+        world,
+        entry,
+        {"kind": "chosen", "people": [{"user_id": str(world.id("priya"))}]},
+    )
+
+    assert reveal_id in await _session_reveal_ids(api, world, "priya")
+    assert reveal_id in await _session_reveal_ids(api, world, "dana")
+    assert reveal_id in await _session_reveal_ids(api, world, "joss")
+    assert reveal_id not in await _session_reveal_ids(api, world, "marcus")
+    assert reveal_id not in await _session_reveal_ids(api, world, "tomas")
+
+
+async def test_a_handout_shown_to_the_gms_only_is_not_listed_for_a_player(
+    api, world, db
+):
+    entry = await _handout(db, world, audience_kind="gm")
+    await db.commit()
+    reveal_id = await _reveal_in_session(api, world, entry, {"kind": "gm"})
+
+    assert reveal_id in await _session_reveal_ids(api, world, "joss")
+    assert reveal_id not in await _session_reveal_ids(api, world, "priya")
+
+
+async def test_a_handout_shown_to_the_table_in_a_session_is_listed_for_everyone(
+    api, world, db
+):
+    entry = await _handout(db, world, audience_kind="gm")
+    await db.commit()
+    reveal_id = await _reveal_in_session(api, world, entry, {"kind": "table"})
+
+    for who in ("priya", "marcus", "tomas", "dana"):
+        assert reveal_id in await _session_reveal_ids(api, world, who)
+
+
+async def test_a_handout_cannot_be_shown_in_another_campaigns_session(api, world, db):
+    """The session a reveal names is where it is listed, so it must be this
+    campaign's: otherwise a GM could put a title on another table's page."""
+    entry = await _handout(db, world, audience_kind="gm")
+    await db.commit()
+
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+        json={
+            "audience": {"kind": "table"},
+            "session_id": str(world.other_session.id),
+        },
+    )
+    assert response.status_code == 422, response.text
