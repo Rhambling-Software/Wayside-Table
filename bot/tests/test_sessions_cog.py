@@ -42,8 +42,13 @@ async def test_next_shows_session_embed(cog, bot, interaction, next_session_resp
     interaction.followup.send.assert_called_once()
     embed = interaction.followup.send.call_args.kwargs.get("embed")
     assert embed is not None
-    assert "Next Session" in embed.title
-    assert "Next Big Adventure" in embed.title
+    # "Next: Session 14 · The Amberwake Accord" (EX-002, D86): the number and
+    # campaign, not the session's own title.
+    assert embed.title == "Next: Session 14 · Test Campaign"
+    fields = {f.name: f.value for f in embed.fields}
+    assert "3 yes" in fields["Who's in"]
+    assert "1 maybe" in fields["Who's in"]
+    assert "1 no" in fields["Who's in"]
 
 
 async def test_next_api_error_sends_ephemeral_error(cog, bot, interaction):
@@ -59,11 +64,95 @@ async def test_next_defers_before_api_call(cog, bot, interaction, next_session_r
     interaction.response.defer.assert_called_once()
 
 
+async def test_next_passes_the_channel_for_campaign_resolution(cog, bot, interaction, next_session_response):
+    bot.api.get_next_session.return_value = next_session_response
+    await cog.next_session(interaction)
+    bot.api.get_next_session.assert_called_once_with(
+        str(interaction.guild.id),
+        channel_id=str(interaction.channel_id),
+        campaign_id=None,
+    )
+
+
+async def test_next_reports_an_ambiguous_campaign(cog, bot, interaction):
+    from questboard_bot.api_client import AmbiguousCampaignError
+
+    resp = MagicMock()
+    resp.status_code = 409
+    resp.json = MagicMock(return_value={"detail": "Which campaign?"})
+    resp.request = MagicMock()
+    bot.api.get_next_session.side_effect = AmbiguousCampaignError(resp, "Which campaign?")
+
+    await cog.next_session(interaction)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "campaign:" in msg
+
+
+async def test_quests_reports_an_ambiguous_campaign(cog, bot, interaction):
+    from questboard_bot.api_client import AmbiguousCampaignError
+
+    resp = MagicMock()
+    resp.status_code = 409
+    resp.json = MagicMock(return_value={"detail": "Which campaign?"})
+    resp.request = MagicMock()
+    bot.api.get_guild_quests = AsyncMock(
+        side_effect=AmbiguousCampaignError(resp, "Which campaign?")
+    )
+
+    await cog.quests(interaction)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "campaign:" in msg
+
+
+# ── campaign_autocomplete (O9, #736) ───────────────────────────────────────────
+
+
+async def test_campaign_autocomplete_lists_the_guilds_campaigns(bot, interaction):
+    from questboard_bot.api_client import GuildCampaignItem
+    from questboard_bot.cogs.sessions import campaign_autocomplete
+
+    bot.api.get_guild_campaigns.return_value = [
+        GuildCampaignItem(campaign_id=uuid.uuid4(), name="The Amberwake Accord"),
+        GuildCampaignItem(campaign_id=uuid.uuid4(), name="Hollow & Ash"),
+    ]
+    interaction.client = bot
+
+    choices = await campaign_autocomplete(interaction, "")
+
+    assert {c.name for c in choices} == {"The Amberwake Accord", "Hollow & Ash"}
+
+
+async def test_campaign_autocomplete_filters_on_what_has_been_typed(bot, interaction):
+    from questboard_bot.api_client import GuildCampaignItem
+    from questboard_bot.cogs.sessions import campaign_autocomplete
+
+    bot.api.get_guild_campaigns.return_value = [
+        GuildCampaignItem(campaign_id=uuid.uuid4(), name="The Amberwake Accord"),
+        GuildCampaignItem(campaign_id=uuid.uuid4(), name="Hollow & Ash"),
+    ]
+    interaction.client = bot
+
+    choices = await campaign_autocomplete(interaction, "amber")
+
+    assert [c.name for c in choices] == ["The Amberwake Accord"]
+
+
+async def test_campaign_autocomplete_is_empty_in_a_dm(bot, interaction):
+    from questboard_bot.cogs.sessions import campaign_autocomplete
+
+    interaction.guild = None
+    interaction.client = bot
+
+    assert await campaign_autocomplete(interaction, "") == []
+
+
 # ── /recap ────────────────────────────────────────────────────────────────────
 
 
 async def test_recap_invalid_uuid(cog, interaction):
-    await cog.recap(interaction, "not-a-uuid")
+    await cog.recap(interaction, session_id="not-a-uuid")
     interaction.response.send_message.assert_called_once()
     assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
 
@@ -71,12 +160,12 @@ async def test_recap_invalid_uuid(cog, interaction):
 async def test_recap_shows_summary_embed(cog, bot, interaction, session_summary_response):
     bot.api.get_session_summary.return_value = session_summary_response
     session_id = str(session_summary_response.session_id)
-    await cog.recap(interaction, session_id)
+    await cog.recap(interaction, session_id=session_id)
     interaction.followup.send.assert_called_once()
     embed = interaction.followup.send.call_args.kwargs.get("embed")
     assert embed is not None
-    assert "Recap" in embed.title
-    assert "Epic Session" in embed.title
+    # "Session 13 · Epic Session" (EX-004, D86): the number leads.
+    assert embed.title == "Session 13 · Epic Session"
 
 
 async def test_recap_no_summary_no_notes_returns_ephemeral(
@@ -85,7 +174,7 @@ async def test_recap_no_summary_no_notes_returns_ephemeral(
     session_summary_response.summary = None
     session_summary_response.session_notes = None
     bot.api.get_session_summary.return_value = session_summary_response
-    await cog.recap(interaction, str(session_summary_response.session_id))
+    await cog.recap(interaction, session_id=str(session_summary_response.session_id))
     args = interaction.followup.send.call_args
     assert args.kwargs.get("ephemeral") is True
 
@@ -99,7 +188,7 @@ async def test_recap_of_a_summary_awaiting_approval_says_so(
     session_summary_response.session_notes = None
     session_summary_response.summary_status = "awaiting_approval"
     bot.api.get_session_summary.return_value = session_summary_response
-    await cog.recap(interaction, str(session_summary_response.session_id))
+    await cog.recap(interaction, session_id=str(session_summary_response.session_id))
     args = interaction.followup.send.call_args
     assert args.kwargs.get("ephemeral") is True
     message = args.args[0]
@@ -113,7 +202,7 @@ async def test_recap_with_notes_and_an_unapproved_summary_shows_no_summary_text(
     session_summary_response.summary = None
     session_summary_response.summary_status = "awaiting_approval"
     bot.api.get_session_summary.return_value = session_summary_response
-    await cog.recap(interaction, str(session_summary_response.session_id))
+    await cog.recap(interaction, session_id=str(session_summary_response.session_id))
     embed = interaction.followup.send.call_args.kwargs["embed"]
     assert embed.description is None
     fields = {f.name: f.value for f in embed.fields}
@@ -126,7 +215,7 @@ async def test_recap_of_an_approved_summary_shows_it(
 ):
     session_summary_response.summary_status = "approved"
     bot.api.get_session_summary.return_value = session_summary_response
-    await cog.recap(interaction, str(session_summary_response.session_id))
+    await cog.recap(interaction, session_id=str(session_summary_response.session_id))
     embed = interaction.followup.send.call_args.kwargs["embed"]
     assert embed.description == "The party defeated the dragon."
     assert "Summary" not in {f.name for f in embed.fields}
@@ -134,7 +223,7 @@ async def test_recap_of_an_approved_summary_shows_it(
 
 async def test_recap_api_error_sends_ephemeral_error(cog, bot, interaction):
     bot.api.get_session_summary.side_effect = Exception("not found")
-    await cog.recap(interaction, str(uuid.uuid4()))
+    await cog.recap(interaction, session_id=str(uuid.uuid4()))
     interaction.followup.send.assert_called_once()
     assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
@@ -184,9 +273,10 @@ async def test_note_saves_to_next_session(cog, bot, interaction, platform_link_r
     )
     msg = interaction.followup.send.call_args.args[0]
     assert "✅" in msg
-    # D97: a player's notes are "just me and the GM" — the reply says so.
-    assert "Saved to your notes for" in msg
-    assert "Your GM can read them." in msg
+    # D97/D106: a player's notes are "just me and the GM" — the reply says so,
+    # naming the session by number (EX-006).
+    assert "Saved on Session 14" in msg
+    assert "Just me and the GM" in msg
     assert "private" not in msg.lower()
 
 
@@ -216,7 +306,7 @@ async def test_recap_calls_the_session_notes_table_notes(
 ):
     """The recap's notes are the table note, which anyone at the table writes."""
     bot.api.get_session_summary.return_value = session_summary_response
-    await cog.recap(interaction, str(session_summary_response.session_id))
+    await cog.recap(interaction, session_id=str(session_summary_response.session_id))
     embed = interaction.followup.send.call_args.kwargs.get("embed")
     names = [field.name for field in embed.fields]
     assert "Table notes" in names
@@ -282,13 +372,69 @@ async def test_ask_returns_embed_with_answer(cog, bot, interaction):
     bot.api.ask_question.return_value = {
         "answer": "The party defeated Tiamat.",
         "sessions_searched": 5,
+        "sources": [{"number": 12, "title": "The Sunken Tower"}, {"number": 13, "title": "The Drowned Halls"}],
     }
     await cog.ask(interaction, "What happened last session?")
+    interaction.followup.send.assert_called_once()
+    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
     embed = interaction.followup.send.call_args.kwargs.get("embed")
     assert embed is not None
     assert "What happened" in embed.title
     assert "The party defeated Tiamat." in embed.description
-    assert "5 session summaries" in embed.footer.text
+    # "From Sessions 12 and 13. It can be wrong: check the session if it
+    # matters." (EX-007, O16) — worked out by Quest Board, not the AI.
+    assert "From Sessions 12 and 13." in embed.footer.text
+    assert "It can be wrong" in embed.footer.text
+
+
+async def test_ask_is_ephemeral(cog, bot, interaction):
+    """Private (EX-007): campaign memory can include things a player would
+    rather not surface mid-session in front of the table."""
+    bot.api.ask_question.return_value = {
+        "answer": "The party defeated Tiamat.",
+        "sessions_searched": 1,
+    }
+    await cog.ask(interaction, "What happened?")
+    assert interaction.response.defer.call_args.kwargs.get("ephemeral") is True
+    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
+
+
+async def test_ask_without_sources_says_the_campaigns_sessions(cog, bot, interaction):
+    """An older backend that predates O16 omits `sources` entirely."""
+    bot.api.ask_question.return_value = {
+        "answer": "The party defeated Tiamat.",
+        "sessions_searched": 1,
+    }
+    await cog.ask(interaction, "What happened?")
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert "From the campaign's sessions." in embed.footer.text
+
+
+async def test_ask_passes_the_channel_for_campaign_resolution(cog, bot, interaction):
+    bot.api.ask_question.return_value = {"answer": "x", "sessions_searched": 1}
+    await cog.ask(interaction, "What happened?")
+    bot.api.ask_question.assert_called_once_with(
+        str(interaction.guild.id),
+        "What happened?",
+        channel_id=str(interaction.channel_id),
+        campaign_id=None,
+    )
+
+
+async def test_ask_reports_an_ambiguous_campaign(cog, bot, interaction):
+    from questboard_bot.api_client import AmbiguousCampaignError
+
+    resp = MagicMock()
+    resp.status_code = 409
+    resp.json = MagicMock(return_value={"detail": "Which campaign?"})
+    resp.request = MagicMock()
+    bot.api.ask_question.side_effect = AmbiguousCampaignError(resp, "Which campaign?")
+
+    await cog.ask(interaction, "What happened?")
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "campaign:" in msg
+    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 async def test_ask_api_error_returns_ephemeral_error(cog, bot, interaction):
@@ -394,9 +540,8 @@ async def test_next_names_the_missing_campaign_binding(cog, bot, interaction):
     await cog.next_session(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "No Quest Board campaign is linked" in msg
-    assert "Discord Server ID / Guild ID" in msg
-    assert str(interaction.guild.id) in msg
+    assert "not connected to a Quest Board campaign" in msg
+    assert "Settings → Discord" in msg
 
 
 async def test_quests_names_the_missing_campaign_binding(cog, bot, interaction):
@@ -406,17 +551,17 @@ async def test_quests_names_the_missing_campaign_binding(cog, bot, interaction):
     await cog.quests(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "No Quest Board campaign is linked" in msg
+    assert "not connected to a Quest Board campaign" in msg
 
 
 async def test_history_names_the_missing_campaign_binding(cog, bot, interaction):
-    bot.api.get_session_list = AsyncMock(return_value=[])
+    bot.api.get_session_list = AsyncMock(return_value=([], 0))
     bot.api.get_guild_campaigns.return_value = []
 
     await cog.history(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "No Quest Board campaign is linked" in msg
+    assert "not connected to a Quest Board campaign" in msg
 
 
 async def test_a_linked_campaign_still_says_nothing_is_scheduled(cog, bot, interaction):
@@ -464,7 +609,7 @@ async def test_ask_surfaces_the_llm_not_configured_detail(cog, bot, interaction)
 async def test_recap_surfaces_a_404_detail(cog, bot, interaction):
     bot.api.get_session_summary.side_effect = _api_error(404, "Session not found")
 
-    await cog.recap(interaction, str(uuid.uuid4()))
+    await cog.recap(interaction, session_id=str(uuid.uuid4()))
 
     assert interaction.followup.send.call_args.args[0] == "Session not found"
 
@@ -498,3 +643,130 @@ async def test_ask_explains_an_unrecorded_campaign(cog, bot, interaction):
     msg = interaction.followup.send.call_args.args[0]
     assert "/record start" in msg
     assert "embed" not in (interaction.followup.send.call_args.kwargs or {})
+
+
+# ── /history: private, numbered, "… and six more" (EX-005, O9, #736) ──────────
+
+
+def _list_item(number, title, has_summary=False):
+    import uuid as _uuid
+    from datetime import datetime, timezone
+
+    from questboard_bot.api_client import SessionListItem
+
+    return SessionListItem(
+        session_id=_uuid.uuid4(),
+        number=number,
+        title=title,
+        confirmed_time=datetime(2026, 3, 8, 20, 0, tzinfo=timezone.utc),
+        has_summary=has_summary,
+    )
+
+
+async def test_history_is_ephemeral(cog, bot, interaction):
+    bot.api.get_session_list = AsyncMock(return_value=([_list_item(13, "The Drowned Halls")], 1))
+    await cog.history(interaction)
+    assert interaction.response.defer.call_args.kwargs.get("ephemeral") is True
+    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
+
+
+async def test_history_lists_sessions_by_number(cog, bot, interaction):
+    bot.api.get_session_list = AsyncMock(
+        return_value=([_list_item(13, "The Drowned Halls")], 1)
+    )
+    await cog.history(interaction)
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert embed.title == "The last ten sessions"
+    assert "13 · The Drowned Halls" in embed.description
+
+
+async def test_history_says_how_many_more(cog, bot, interaction):
+    bot.api.get_session_list = AsyncMock(
+        return_value=([_list_item(13, "The Drowned Halls")], 16)
+    )
+    await cog.history(interaction)
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert "… and 15 more" in embed.description
+
+
+async def test_history_says_nothing_more_when_the_total_matches(cog, bot, interaction):
+    bot.api.get_session_list = AsyncMock(
+        return_value=([_list_item(13, "The Drowned Halls")], 1)
+    )
+    await cog.history(interaction)
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert "more" not in embed.description
+
+
+async def test_history_reports_an_ambiguous_campaign(cog, bot, interaction):
+    from questboard_bot.api_client import AmbiguousCampaignError
+
+    resp = MagicMock()
+    resp.status_code = 409
+    resp.json = MagicMock(return_value={"detail": "Which campaign?"})
+    resp.request = MagicMock()
+    bot.api.get_session_list = AsyncMock(
+        side_effect=AmbiguousCampaignError(resp, "Which campaign?")
+    )
+
+    await cog.history(interaction)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "campaign:" in msg
+    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
+
+
+# ── /recap by number, with campaign resolution (O9, #736) ─────────────────────
+
+
+async def test_recap_by_number(cog, bot, interaction, session_summary_response):
+    bot.api.get_session_by_number = AsyncMock(return_value=session_summary_response)
+
+    await cog.recap(interaction, number=13)
+
+    bot.api.get_session_by_number.assert_called_once_with(
+        str(interaction.guild.id),
+        13,
+        channel_id=str(interaction.channel_id),
+        campaign_id=None,
+    )
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert embed.title == "Session 13 · Epic Session"
+
+
+async def test_recap_with_neither_number_nor_id_asks_for_one(cog, interaction):
+    await cog.recap(interaction)
+    interaction.response.send_message.assert_called_once()
+    assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
+
+
+async def test_recap_by_number_reports_an_ambiguous_campaign(cog, bot, interaction):
+    from questboard_bot.api_client import AmbiguousCampaignError
+
+    resp = MagicMock()
+    resp.status_code = 409
+    resp.json = MagicMock(return_value={"detail": "Which campaign?"})
+    resp.request = MagicMock()
+    bot.api.get_session_by_number = AsyncMock(
+        side_effect=AmbiguousCampaignError(resp, "Which campaign?")
+    )
+
+    await cog.recap(interaction, number=13)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "/recap 13 campaign:" in msg
+
+
+async def test_recap_by_number_surfaces_no_such_session(cog, bot, interaction):
+    """O9: "There is no Session 41 in The Amberwake Accord." — the backend's
+    own sentence, which `user_message_for` already surfaces for a 404."""
+    bot.api.get_session_by_number = AsyncMock(
+        side_effect=_api_error(
+            404, "There is no Session 41 in The Amberwake Accord. `/history` lists the numbers."
+        )
+    )
+
+    await cog.recap(interaction, number=41)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "There is no Session 41" in msg

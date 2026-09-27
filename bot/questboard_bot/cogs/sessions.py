@@ -25,10 +25,19 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from questboard_bot.api_client import user_message_for
+from questboard_bot.api_client import AmbiguousCampaignError, user_message_for
 from questboard_bot.utils.embed_budget import fit_embed
 
 log = logging.getLogger(__name__)
+
+#: Shown when a guild binds more than one campaign and neither the channel
+#: nor an explicit ``campaign:`` narrows a command to one (O9, #736). Named
+#: with the command's own invocation so the retry is a copy-paste, the same
+#: idea as the "no such session" refusal below.
+AMBIGUOUS_CAMPAIGN = (
+    "This server has more than one campaign. Say which one with `campaign:` "
+    "— it fills in as you type."
+)
 
 # Embed colours (shared with notifications.py conventions).
 _COLOR_SESSION = 0x57F287   # Green — confirmed / summary
@@ -42,11 +51,8 @@ _COLOR_QUEST = 0xE67E22     # Orange — quest log
 # and gives the GM nothing to act on. Naming the exact field and quoting the
 # guild's own id makes the fix a copy-paste.
 NO_CAMPAIGN_LINKED = (
-    "No Quest Board campaign is linked to this Discord server yet, so there is "
-    "nothing to show here.\n\n"
-    "A GM can connect one: open the campaign in Quest Board, choose **Edit**, "
-    "and put this server's ID into **Discord Server ID / Guild ID**:\n"
-    "`{guild_id}`"
+    "This server is not connected to a Quest Board campaign. A GM connects it "
+    "in the campaign's Settings → Discord."
 )
 
 
@@ -68,7 +74,60 @@ async def campaign_setup_notice(bot, guild) -> str | None:
         return None
     if campaigns:
         return None
-    return NO_CAMPAIGN_LINKED.format(guild_id=guild.id)
+    return NO_CAMPAIGN_LINKED
+
+
+async def campaign_autocomplete(
+    interaction: discord.Interaction, current: str
+) -> list[app_commands.Choice[str]]:
+    """Fill in a `campaign:` argument as it is typed (O9, #736).
+
+    Only offered for a server with more than one campaign is genuinely
+    useful, but it costs nothing to offer everywhere: the picker is empty in
+    a DM (no guild to ask) and one choice in a single-campaign server, which
+    a GM never needs to use.
+
+    Not a cog method, for the same reason as `/record start`'s picker
+    (``recording.session_id_autocomplete``): ``app_commands.autocomplete``
+    calls it as ``callback(interaction, value)`` with no ``self``.
+    """
+    guild = interaction.guild
+    client = getattr(interaction, "client", None)
+    if guild is None or client is None:
+        return []
+    try:
+        campaigns = await client.api.get_guild_campaigns(str(guild.id))
+    except Exception as exc:
+        log.warning(
+            "Could not load campaigns for guild %s: %s", guild.id, exc
+        )
+        return []
+    needle = (current or "").strip().lower()
+    choices = []
+    for c in campaigns:
+        if needle and needle not in c.name.lower():
+            continue
+        choices.append(app_commands.Choice(name=c.name[:100], value=str(c.campaign_id)))
+        if len(choices) == 25:
+            break
+    return choices
+
+
+def _source_footer(sources: list[dict]) -> str:
+    """"From Session 13." / "From Sessions 12 and 13." (O16, #736).
+
+    *sources* is every session fed to the model as context, in the order the
+    backend sent them — not what the model claims it drew on, which only
+    Quest Board can say reliably.
+    """
+    numbers = [str(s["number"]) for s in sources if s.get("number") is not None]
+    if not numbers:
+        return "From the campaign's sessions."
+    if len(numbers) == 1:
+        return f"From Session {numbers[0]}."
+    if len(numbers) == 2:
+        return f"From Sessions {numbers[0]} and {numbers[1]}."
+    return f"From Sessions {', '.join(numbers[:-1])} and {numbers[-1]}."
 
 
 class SessionsCog(commands.Cog, name="Sessions"):
@@ -83,7 +142,13 @@ class SessionsCog(commands.Cog, name="Sessions"):
         name="next",
         description="Show the next scheduled session for this server.",
     )
-    async def next_session(self, interaction: discord.Interaction) -> None:
+    @app_commands.describe(
+        campaign="Which campaign, if this server has more than one (autocomplete)."
+    )
+    @app_commands.autocomplete(campaign=campaign_autocomplete)
+    async def next_session(
+        self, interaction: discord.Interaction, campaign: str | None = None
+    ) -> None:
         """Post an embed showing the next confirmed session with a countdown."""
         if interaction.guild is None:
             await interaction.response.send_message(
@@ -92,9 +157,15 @@ class SessionsCog(commands.Cog, name="Sessions"):
             return
 
         await interaction.response.defer()
+        channel_id = str(interaction.channel_id) if interaction.channel_id else None
 
         try:
-            session = await self.bot.api.get_next_session(str(interaction.guild.id))
+            session = await self.bot.api.get_next_session(
+                str(interaction.guild.id), channel_id=channel_id, campaign_id=campaign
+            )
+        except AmbiguousCampaignError:
+            await interaction.followup.send(AMBIGUOUS_CAMPAIGN, ephemeral=True)
+            return
         except Exception as exc:
             log.warning("Failed to fetch next session for guild %s: %s", interaction.guild.id, exc)
             await interaction.followup.send(
@@ -115,20 +186,30 @@ class SessionsCog(commands.Cog, name="Sessions"):
             dt = dt.replace(tzinfo=timezone.utc)
         ts = int(dt.timestamp())
 
-        title = session.title or "Untitled Session"
+        # "Next: Session 14 · The Amberwake Accord" (EX-002, D86): the number
+        # and campaign, not the session's own title, which the drawing leaves
+        # out here — the table already knows what campaign this is.
+        if session.number is not None:
+            title = f"Next: Session {session.number} · {session.campaign_name}"
+        else:
+            title = f"Next: {session.title or 'Untitled Session'}"
         footer = session.campaign_name
         if session.game_system:
             footer += f" • {session.game_system}"
 
-        embed = discord.Embed(
-            title=f"📅 Next Session — {title}",
-            color=_COLOR_SESSION,
-        )
+        embed = discord.Embed(title=title, color=_COLOR_SESSION)
         embed.add_field(
             name="When",
-            value=f"<t:{ts}:F>\n<t:{ts}:R>",
+            value=f"<t:{ts}:F> · <t:{ts}:R>",
             inline=False,
         )
+        if session.rsvp_counts is not None:
+            counts = session.rsvp_counts
+            embed.add_field(
+                name="Who's in",
+                value=f"{counts.yes} yes · {counts.maybe} maybe · {counts.no} no",
+                inline=False,
+            )
         embed.set_footer(text=footer)
 
         await interaction.followup.send(embed=embed)
@@ -139,7 +220,13 @@ class SessionsCog(commands.Cog, name="Sessions"):
         name="quests",
         description="List the active quests visible to players for this server.",
     )
-    async def quests(self, interaction: discord.Interaction) -> None:
+    @app_commands.describe(
+        campaign="Which campaign, if this server has more than one (autocomplete)."
+    )
+    @app_commands.autocomplete(campaign=campaign_autocomplete)
+    async def quests(
+        self, interaction: discord.Interaction, campaign: str | None = None
+    ) -> None:
         """Post an embed listing the campaign's active, player-visible quests."""
         if interaction.guild is None:
             await interaction.response.send_message(
@@ -148,9 +235,15 @@ class SessionsCog(commands.Cog, name="Sessions"):
             return
 
         await interaction.response.defer()
+        channel_id = str(interaction.channel_id) if interaction.channel_id else None
 
         try:
-            quests = await self.bot.api.get_guild_quests(str(interaction.guild.id))
+            quests = await self.bot.api.get_guild_quests(
+                str(interaction.guild.id), channel_id=channel_id, campaign_id=campaign
+            )
+        except AmbiguousCampaignError:
+            await interaction.followup.send(AMBIGUOUS_CAMPAIGN, ephemeral=True)
+            return
         except Exception as exc:
             log.warning(
                 "Failed to fetch quests for guild %s: %s", interaction.guild.id, exc
@@ -194,29 +287,79 @@ class SessionsCog(commands.Cog, name="Sessions"):
         name="recap",
         description="Show the summary and table notes for a session.",
     )
-    @app_commands.describe(session_id="Quest Board session ID (UUID from the session page URL).")
-    async def recap(self, interaction: discord.Interaction, session_id: str) -> None:
+    @app_commands.describe(
+        number="The session's number, e.g. 13 (shown by /history).",
+        session_id="Quest Board session ID (UUID from the session page URL) — for an older link.",
+        campaign="Which campaign, if this server has more than one (autocomplete).",
+    )
+    @app_commands.autocomplete(campaign=campaign_autocomplete)
+    async def recap(
+        self,
+        interaction: discord.Interaction,
+        number: int | None = None,
+        session_id: str | None = None,
+        campaign: str | None = None,
+    ) -> None:
         """Fetch and post a session's stored summary and/or table notes.
 
         ``session_notes`` is the session's table note (D97): anyone at the
-        table can write it, so it is not labelled as the GM's.
+        table can write it, so it is not labelled as the GM's. *number* is
+        what `/history` shows and what the drawing means by "/recap 13"
+        (O9) — the UUID form stays for an old link or `/record start`'s own
+        picker, neither of which any command exposes a number for.
         """
-        try:
-            session_uuid = uuid.UUID(session_id)
-        except ValueError:
+        if number is None and session_id is None:
             await interaction.response.send_message(
-                f"`{session_id}` is not a valid session ID. "
-                "Copy the UUID from the Quest Board session page.",
+                "Give a session number (`/history` lists them) or a session ID.",
                 ephemeral=True,
             )
             return
 
+        session_uuid: uuid.UUID | None = None
+        if session_id is not None:
+            try:
+                session_uuid = uuid.UUID(session_id)
+            except ValueError:
+                await interaction.response.send_message(
+                    f"`{session_id}` is not a valid session ID. "
+                    "Copy the UUID from the Quest Board session page.",
+                    ephemeral=True,
+                )
+                return
+
         await interaction.response.defer()
 
         try:
-            session = await self.bot.api.get_session_summary(session_uuid)
+            if session_uuid is not None:
+                session = await self.bot.api.get_session_summary(session_uuid)
+            else:
+                if interaction.guild is None:
+                    await interaction.followup.send(
+                        "This command must be used in a server, or with a session ID.",
+                        ephemeral=True,
+                    )
+                    return
+                channel_id = (
+                    str(interaction.channel_id) if interaction.channel_id else None
+                )
+                session = await self.bot.api.get_session_by_number(
+                    str(interaction.guild.id),
+                    number,
+                    channel_id=channel_id,
+                    campaign_id=campaign,
+                )
+        except AmbiguousCampaignError:
+            await interaction.followup.send(
+                f"Which campaign? `/recap {number} campaign:` — it fills in as "
+                "you type.",
+                ephemeral=True,
+            )
+            return
         except Exception as exc:
-            log.warning("Failed to fetch session summary for %s: %s", session_id, exc)
+            log.warning(
+                "Failed to fetch session summary for %s: %s",
+                session_id or number, exc,
+            )
             await interaction.followup.send(
                 user_message_for(
                     exc,
@@ -249,15 +392,19 @@ class SessionsCog(commands.Cog, name="Sessions"):
             )
             return
 
+        # "Session 13 · The Drowned Halls" (EX-004, D86) — the number leads,
+        # the same convention as every other post since lane 10's one shape.
         title = session.title or "Untitled Session"
-        embed = discord.Embed(title=f"📜 Session Recap — {title}", color=_COLOR_SESSION)
+        if session.number is not None:
+            title = f"Session {session.number} · {title}"
+        embed = discord.Embed(title=title, color=_COLOR_SESSION)
 
         if session.confirmed_time:
             dt = session.confirmed_time
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             ts = int(dt.timestamp())
-            embed.add_field(name="Session date", value=f"<t:{ts}:F>", inline=False)
+            embed.add_field(name="Played", value=f"<t:{ts}:F>", inline=False)
 
         if has_summary:
             embed.description = session.summary
@@ -292,21 +439,37 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
     @app_commands.command(
         name="history",
-        description="List recent completed sessions with their IDs.",
+        description="List recent completed sessions with their numbers.",
     )
-    async def history(self, interaction: discord.Interaction) -> None:
-        """Post a compact list of the last 10 completed sessions."""
+    @app_commands.describe(
+        campaign="Which campaign, if this server has more than one (autocomplete)."
+    )
+    @app_commands.autocomplete(campaign=campaign_autocomplete)
+    async def history(
+        self, interaction: discord.Interaction, campaign: str | None = None
+    ) -> None:
+        """Post a private, compact list of the last 10 completed sessions.
+
+        Private (EX-005): the list is a reference for the reader, not the
+        table, and it once printed a UUID nobody at the table needed to see.
+        """
         if interaction.guild is None:
             await interaction.response.send_message(
                 "This command must be used in a server.", ephemeral=True
             )
             return
 
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
+        channel_id = str(interaction.channel_id) if interaction.channel_id else None
 
         guild_id = str(interaction.guild.id)
         try:
-            sessions = await self.bot.api.get_session_list(guild_id, limit=10)
+            sessions, total = await self.bot.api.get_session_list(
+                guild_id, limit=10, channel_id=channel_id, campaign_id=campaign
+            )
+        except AmbiguousCampaignError:
+            await interaction.followup.send(AMBIGUOUS_CAMPAIGN, ephemeral=True)
+            return
         except Exception as exc:
             log.warning("Failed to fetch session list for guild %s: %s", guild_id, exc)
             await interaction.followup.send(
@@ -327,11 +490,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             )
             return
 
-        embed = discord.Embed(
-            title="📋 Recent Sessions",
-            color=_COLOR_NOTE,
-        )
-
+        # "13 · The Drowned Halls · 8 Sep" (EX-005): numbered, for /recap.
         lines = []
         for s in sessions:
             title = s.title or "Untitled Session"
@@ -342,12 +501,19 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 date_str = f"<t:{int(dt.timestamp())}:d>"
             else:
                 date_str = "unknown date"
-            summary_marker = " ✦" if s.has_summary else ""
-            lines.append(f"**{title}**{summary_marker} — {date_str}\n`{s.session_id}`")
+            number_str = f"{s.number} · " if s.number is not None else ""
+            lines.append(f"{number_str}{title} · {date_str}")
 
-        embed.description = "\n\n".join(lines)
-        embed.set_footer(text="Use /recap <id> to view a session's summary  •  ✦ = has summary")
-        await interaction.followup.send(embed=embed)
+        more = total - len(sessions)
+        if more > 0:
+            lines.append(f"… and {more} more")
+
+        embed = discord.Embed(
+            title="The last ten sessions",
+            description="\n".join(lines),
+            color=_COLOR_NOTE,
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     # ── /note ─────────────────────────────────────────────────────────────────
 
@@ -395,15 +561,16 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         if link is None:
             await interaction.followup.send(
-                "Your Discord account isn't linked to Quest Board yet.\n"
-                "Run `/link` to connect your accounts, then try `/note` again.",
+                "Your Discord account is not linked to Quest Board yet, so "
+                "there is nowhere to save it. Run `/link` first; it takes a "
+                "minute.",
                 ephemeral=True,
             )
             return
 
         # Resolve the target session.
         resolved_session_id: uuid.UUID | None = None
-        session_title = "the session"
+        session_label = "the session"
 
         if session_id is not None:
             try:
@@ -445,7 +612,11 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 return
 
             resolved_session_id = next_session.session_id
-            session_title = f"*{next_session.title or 'Untitled Session'}*"
+            session_label = (
+                f"Session {next_session.number}"
+                if next_session.number is not None
+                else f"*{next_session.title or 'Untitled Session'}*"
+            )
 
         # Save the note.
         try:
@@ -466,8 +637,14 @@ class SessionsCog(commands.Cog, name="Sessions"):
             )
             return
 
+        # "Saved on Session 13, for you and Dana. It is in your notes there,
+        # under Just me and the GM." (EX-006, D97, D106). A GM's own note goes
+        # to the GMs' note instead, and this command has no way to know which
+        # it was without asking Quest Board again, so it names the shared
+        # section rather than a specific GM.
         await interaction.followup.send(
-            f"✅ Saved to your notes for {session_title}. Your GM can read them.",
+            f"✅ Saved on {session_label}. Your GM can read it there, "
+            "under Just me and the GM.",
             ephemeral=True,
         )
 
@@ -477,21 +654,40 @@ class SessionsCog(commands.Cog, name="Sessions"):
         name="ask",
         description="Ask a question about your campaign's history.",
     )
-    @app_commands.describe(question="Your question about the campaign.")
-    async def ask(self, interaction: discord.Interaction, question: str) -> None:
-        """Answer a question using session summaries stored in Quest Board."""
+    @app_commands.describe(
+        question="Your question about the campaign.",
+        campaign="Which campaign, if this server has more than one (autocomplete).",
+    )
+    @app_commands.autocomplete(campaign=campaign_autocomplete)
+    async def ask(
+        self,
+        interaction: discord.Interaction,
+        question: str,
+        campaign: str | None = None,
+    ) -> None:
+        """Answer a question using session summaries stored in Quest Board.
+
+        Private (EX-007): campaign memory can include things a player would
+        rather not surface mid-session in front of the table.
+        """
         if interaction.guild is None:
             await interaction.response.send_message(
                 "This command must be used in a server.", ephemeral=True
             )
             return
 
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
+        channel_id = str(interaction.channel_id) if interaction.channel_id else None
 
         guild_id = str(interaction.guild.id)
 
         try:
-            result = await self.bot.api.ask_question(guild_id, question)
+            result = await self.bot.api.ask_question(
+                guild_id, question, channel_id=channel_id, campaign_id=campaign
+            )
+        except AmbiguousCampaignError:
+            await interaction.followup.send(AMBIGUOUS_CAMPAIGN, ephemeral=True)
+            return
         except Exception as exc:
             log.warning("Q&A API call failed for guild %s: %s", guild_id, exc)
             await interaction.followup.send(
@@ -500,11 +696,12 @@ class SessionsCog(commands.Cog, name="Sessions"):
             return
 
         answer: str = result.get("answer", "")
-        sessions_searched: int = result.get("sessions_searched", 0)
-        lore_entries_searched: int = result.get("lore_entries_searched", 0)
         # Absent on a backend older than #426, which is why this defaults rather
         # than indexing — the field is additive and carries no contract bump.
         truncated: bool = bool(result.get("truncated", False))
+        # Every session fed to the model as context (O16). Absent on a
+        # backend that predates it.
+        sources: list[dict] = result.get("sources") or []
         # The backend says so explicitly since #373. It answers this case with
         # prose ("No session summaries are available yet…"), so the empty-answer
         # test below never fired and a campaign with nothing recorded got a
@@ -519,6 +716,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 "This campaign's session summaries are waiting for the GM's "
                 "approval. I can answer questions about a session once its "
                 "summary has been approved in Quest Board.",
+                ephemeral=True,
             )
             return
 
@@ -528,6 +726,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 "so there is no campaign memory to search.\n"
                 "Record a session with `/record start` and I'll be able to answer "
                 "questions about it once it has been transcribed.",
+                ephemeral=True,
             )
             return
 
@@ -547,23 +746,17 @@ class SessionsCog(commands.Cog, name="Sessions"):
             description = answer[:4000]
 
         embed = discord.Embed(
-            title=f"❓ {title_question}",
+            title=title_question,
             description=description,
             color=_COLOR_QA,
         )
-        session_part = (
-            f"{sessions_searched} session "
-            f"{'summary' if sessions_searched == 1 else 'summaries'}"
-        )
-        lore_part = (
-            f" and {lore_entries_searched} wiki "
-            f"{'entry' if lore_entries_searched == 1 else 'entries'}"
-            if lore_entries_searched
-            else ""
-        )
-        embed.set_footer(text=f"Answer drawn from {session_part}{lore_part}")
+        # "From Sessions 12 and 13. It can be wrong: check the session if it
+        # matters." (EX-007, O16) — worked out by Quest Board from what was
+        # actually fed to the model, never a time or number the AI wrote
+        # itself.
+        embed.set_footer(text=f"{_source_footer(sources)} It can be wrong: check the session if it matters.")
 
-        await interaction.followup.send(embed=embed)
+        await interaction.followup.send(embed=fit_embed(embed), ephemeral=True)
 
 
 async def setup(bot: commands.Bot) -> None:

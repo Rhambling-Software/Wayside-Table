@@ -535,6 +535,226 @@ async def test_bot_guild_session_history(
     assert items[0]["summary"] == "It was a dark and stormy night."
 
 
+# ── Campaign resolution on a guild that binds more than one (O9, #736) ─────────
+
+
+async def _two_campaigns(db: AsyncSession, gm_user: User, guild_id: str):
+    a = Campaign(name="The Amberwake Accord", guild_id=guild_id, owner_id=gm_user.id)
+    b = Campaign(name="Hollow & Ash", guild_id=guild_id, owner_id=gm_user.id)
+    db.add_all([a, b])
+    await db.flush()
+    db.add(CampaignMember(campaign_id=a.id, user_id=gm_user.id, role=MemberRole.gm))
+    db.add(CampaignMember(campaign_id=b.id, user_id=gm_user.id, role=MemberRole.gm))
+    await db.flush()
+    return a, b
+
+
+async def test_next_session_is_ambiguous_across_two_campaigns(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    a, b = await _two_campaigns(db, gm_user, "guild-two-1")
+    for c in (a, b):
+        db.add(
+            Session(
+                campaign_id=c.id,
+                title="Next",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.confirmed,
+                confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+                created_by=gm_user.id,
+            )
+        )
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/guilds/guild-two-1/next-session")
+    assert resp.status_code == 409
+    assert "Amberwake" in resp.json()["detail"]
+    assert "Hollow" in resp.json()["detail"]
+
+
+async def test_next_session_resolves_by_channel(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    a, b = await _two_campaigns(db, gm_user, "guild-two-2")
+    a.notification_channel_id = "chan-a"
+    s = Session(
+        campaign_id=a.id,
+        title="Next",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.get(
+        "/api/bot/guilds/guild-two-2/next-session", params={"channel_id": "chan-a"}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["campaign_id"] == str(a.id)
+
+
+async def test_next_session_resolves_by_explicit_campaign_id(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    a, b = await _two_campaigns(db, gm_user, "guild-two-3")
+    for c in (a, b):
+        db.add(
+            Session(
+                campaign_id=c.id,
+                title="Next",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.confirmed,
+                confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+                created_by=gm_user.id,
+            )
+        )
+    await db.flush()
+
+    resp = await bot_client.get(
+        "/api/bot/guilds/guild-two-3/next-session", params={"campaign_id": str(b.id)}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["campaign_id"] == str(b.id)
+
+
+async def test_next_session_carries_rsvp_counts(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    from app.models.session_attendance import RsvpStatus, SessionAttendance
+
+    campaign.guild_id = "guild-rsvp-1"
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
+        )
+    )
+    s = Session(
+        campaign_id=campaign.id,
+        title="Next",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+    db.add(
+        SessionAttendance(
+            session_id=s.id, user_id=gm_user.id, rsvp_status=RsvpStatus.yes
+        )
+    )
+    db.add(
+        SessionAttendance(
+            session_id=s.id, user_id=player_user.id, rsvp_status=RsvpStatus.maybe
+        )
+    )
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/guilds/guild-rsvp-1/next-session")
+    assert resp.status_code == 200
+    counts = resp.json()["rsvp_counts"]
+    assert counts == {"yes": 1, "maybe": 1, "no": 0}
+
+
+async def test_quests_is_ambiguous_across_two_campaigns(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    await _two_campaigns(db, gm_user, "guild-two-4")
+
+    resp = await bot_client.get("/api/bot/guilds/guild-two-4/quests")
+    assert resp.status_code == 409
+
+
+async def test_session_list_is_ambiguous_across_two_campaigns(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    await _two_campaigns(db, gm_user, "guild-two-5")
+
+    resp = await bot_client.get("/api/bot/guilds/guild-two-5/sessions/list")
+    assert resp.status_code == 409
+
+
+async def test_session_list_reports_the_total_count(
+    bot_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    campaign.guild_id = "guild-hist-total"
+    for i in range(3):
+        db.add(
+            Session(
+                campaign_id=campaign.id,
+                title=f"Old {i}",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                confirmed_time=datetime.now(timezone.utc) - timedelta(days=i + 1),
+                created_by=gm_user.id,
+            )
+        )
+    await db.flush()
+
+    resp = await bot_client.get(
+        "/api/bot/guilds/guild-hist-total/sessions/list", params={"limit": 2}
+    )
+    assert resp.status_code == 200
+    assert len(resp.json()) == 2
+    assert resp.headers["X-Total-Count"] == "3"
+
+
+# ── /recap by number (O9, #736) ─────────────────────────────────────────────────
+
+
+async def test_session_by_number(
+    bot_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    s = Session(
+        campaign_id=campaign.id,
+        title="The Drowned Halls",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime.now(timezone.utc) - timedelta(days=1),
+        created_by=gm_user.id,
+        session_notes="Bring the ledger.",
+    )
+    db.add(s)
+    await db.flush()
+    campaign.guild_id = "guild-bynum-1"
+    await db.flush()
+
+    resp = await bot_client.get(
+        f"/api/bot/guilds/guild-bynum-1/sessions/by-number/{s.number}"
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["session_id"] == str(s.id)
+    assert body["number"] == s.number
+    assert body["title"] == "The Drowned Halls"
+
+
+async def test_session_by_number_names_the_campaign_when_not_found(
+    bot_client: AsyncClient, db: AsyncSession, campaign: Campaign
+):
+    campaign.guild_id = "guild-bynum-2"
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/guilds/guild-bynum-2/sessions/by-number/41")
+    assert resp.status_code == 404
+    assert "There is no Session 41 in Test Campaign" in resp.json()["detail"]
+
+
+async def test_session_by_number_is_ambiguous_across_two_campaigns(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    await _two_campaigns(db, gm_user, "guild-two-6")
+
+    resp = await bot_client.get("/api/bot/guilds/guild-two-6/sessions/by-number/1")
+    assert resp.status_code == 409
+
+
 # ── Session summary ────────────────────────────────────────────────────────────
 
 
