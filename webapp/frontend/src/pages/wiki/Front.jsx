@@ -276,7 +276,7 @@ export default function Front() {
 
   if (core.status === "idle" || core.busy) {
     return (
-      <Doc label={WIKI} title={WIKI}>
+      <Doc className="qb qb-wiki" label={WIKI} title={WIKI}>
         <Busy>Loading the wiki…</Busy>
       </Doc>
     );
@@ -284,7 +284,7 @@ export default function Front() {
 
   if (core.failed) {
     return (
-      <Doc label={WIKI} title={WIKI}>
+      <Doc className="qb qb-wiki" label={WIKI} title={WIKI}>
         <Banner kind="warn" title="The wiki did not load" actions={<Button onClick={core.retry}>Try again</Button>}>
           Something went wrong on our side, and nothing in the wiki is lost.
         </Banner>
@@ -298,7 +298,7 @@ export default function Front() {
 
   if (entries.length === 0) {
     return (
-      <Doc label={WIKI} title={WIKI} lead={lead}>
+      <Doc className="qb qb-wiki" label={WIKI} title={WIKI} lead={lead}>
         <p className="muted">
           {gm
             ? "Nothing is written down yet. Pages appear here as you write them, and as you approve what each recording suggests."
@@ -384,7 +384,7 @@ export default function Front() {
   );
 
   return (
-    <Doc label={WIKI} title={WIKI} lead={lead} full>
+    <Doc className="qb qb-wiki" label={WIKI} title={WIKI} lead={lead} full>
       <Columns side={side}>{main}</Columns>
     </Doc>
   );

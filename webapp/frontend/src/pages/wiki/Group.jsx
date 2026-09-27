@@ -64,7 +64,7 @@ export default function Group() {
 
   if (!isWikiGroup(group)) {
     return (
-      <Doc label="The wiki" title="No such group">
+      <Doc className="qb qb-wiki" label="The wiki" title="No such group">
         <p className="muted">The wiki has no “{group}” group.</p>
         <div className="row-wrap" style={{ marginTop: "var(--sp-4)" }}>
           <Link className="btn" to={`/campaigns/${campaignId}/wiki`}>
@@ -77,7 +77,7 @@ export default function Group() {
 
   if (load.status === "idle" || load.busy) {
     return (
-      <Doc label="The wiki" title={group}>
+      <Doc className="qb qb-wiki" label="The wiki" title={group}>
         <Busy>Loading…</Busy>
       </Doc>
     );
@@ -85,7 +85,7 @@ export default function Group() {
 
   if (load.failed) {
     return (
-      <Doc label="The wiki" title={group}>
+      <Doc className="qb qb-wiki" label="The wiki" title={group}>
         <Banner kind="warn" title={`${group} could not be loaded`} actions={<Button onClick={load.retry}>Try again</Button>}>
           Something went wrong on our side, and nothing in the wiki is lost.
         </Banner>
@@ -101,6 +101,7 @@ export default function Group() {
 
   return (
     <Doc
+      className="qb qb-wiki"
       label={`The wiki · ${plural(all.length, "page")}`}
       title={group}
       lead={GROUP_LEAD[group]}
