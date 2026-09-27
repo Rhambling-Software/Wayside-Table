@@ -37,17 +37,17 @@ _COLOR_HELP = 0x5865F2  # Blurple — neutral info
 #: this replaces.
 COMMANDS: list[tuple[str, str]] = [
     ("/help", "Show this list of commands."),
-    ("/next", "The next confirmed session for this server, with a countdown."),
-    ("/quests", "The campaign's active quests, as the players see them."),
-    ("/history", "The last ten completed sessions, with their session IDs."),
-    ("/recap <session_id>", "The summary and table notes for one session."),
-    ("/ask <question>", "Ask a question about the campaign's history."),
+    ("/next", "The next session, and how long until it."),
+    ("/quests", "What the party is working on."),
+    ("/recap <number>", "A session's summary."),
+    ("/history", "The last ten sessions."),
     (
         "/note <text>",
-        "Add to your notes on the next session. Your GM can read them. Needs `/link`.",
+        "A note on a session, for you and the GM. Needs `/link`.",
     ),
-    ("/link", "Connect your Discord account to Quest Board."),
-    ("/unlink", "Disconnect your Discord account from Quest Board."),
+    ("/ask <question>", "A question about what happened."),
+    ("/link", "Connect your Quest Board account."),
+    ("/unlink", "Disconnect your Quest Board account."),
     (
         "/record start <session>",
         "Start recording your voice channel for transcription. GM only.",

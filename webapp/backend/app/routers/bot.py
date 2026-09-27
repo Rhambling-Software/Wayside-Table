@@ -24,15 +24,18 @@ from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.safety import SAFETY_CONCERN
 from app.models.session import Session, SessionStatus
 from app.models.session_attendance import RsvpStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
+from app.schemas.safety import SAFETY_SUBMISSION_TEXT_MAX, SafetySubmissionSent
 from app.services import (
     attendance_service,
     discord_delivery_service,
     game_system_service,
     notification_settings_service,
+    safety_service,
     session_service,
 )
 from app.services.discord_summary import (
@@ -102,6 +105,61 @@ async def _get_verified_discord_link(
             PlatformLink.platform_user_id == discord_user_id,
             PlatformLink.verified_at.is_not(None),
         )
+    )
+
+
+async def _resolve_guild_campaign(
+    db: AsyncSession,
+    guild_id: str,
+    *,
+    channel_id: str | None = None,
+    campaign_id: uuid.UUID | None = None,
+) -> Campaign | None:
+    """Which campaign a guild-scoped command means, in a server that may bind
+    more than one (O9, #736).
+
+    Returns ``None`` when no campaign names this guild at all — every caller
+    already has its own way of saying that ("no campaign is linked here"), so
+    this leaves it alone rather than inventing a shared one. Otherwise:
+
+    1. an explicit *campaign_id* wins, when it names one of this guild's own
+       campaigns (a stale one falls through to the rules below rather than
+       404ing — that reads as "ambiguous", not as an outage);
+    2. a guild with exactly one campaign always means it;
+    3. *channel_id* — the channel the command was typed in — narrows it to
+       the campaign whose notification channel that is;
+    4. failing all of that, the request is genuinely ambiguous: a 409 the bot
+       turns into "Which campaign?", with autocomplete from
+       ``GET /bot/guilds/{id}/campaigns``.
+    """
+    campaigns = (
+        (
+            await db.execute(
+                select(Campaign).where(
+                    Campaign.guild_id == guild_id,
+                    Campaign.deleted_at.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not campaigns:
+        return None
+    if campaign_id is not None:
+        for c in campaigns:
+            if c.id == campaign_id:
+                return c
+    if len(campaigns) == 1:
+        return campaigns[0]
+    if channel_id:
+        for c in campaigns:
+            if c.notification_channel_id == channel_id:
+                return c
+    names = ", ".join(sorted(c.name for c in campaigns))
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=f"This server holds more than one campaign: {names}. Say which one.",
     )
 
 
@@ -743,6 +801,12 @@ async def bot_unlink_discord(
 # ── Guild-scoped endpoints ─────────────────────────────────────────────────────
 
 
+class RsvpCounts(BaseModel):
+    yes: int = 0
+    maybe: int = 0
+    no: int = 0
+
+
 class NextSessionResponse(BaseModel):
     session_id: uuid.UUID
     campaign_id: uuid.UUID
@@ -752,37 +816,63 @@ class NextSessionResponse(BaseModel):
     number: int | None = None
     title: str | None
     confirmed_time: datetime
+    # "3 yes · 1 maybe · 1 no" (EX-002, #736). Additive: no contract bump.
+    rsvp_counts: RsvpCounts | None = None
 
 
 @router.get("/bot/guilds/{guild_id}/next-session", response_model=NextSessionResponse)
 async def bot_guild_next_session(
     guild_id: str,
+    channel_id: str | None = None,
+    campaign_id: uuid.UUID | None = None,
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NextSessionResponse:
-    """Return the next confirmed session for the Discord guild, or 404."""
+    """Return the next confirmed session for the Discord guild, or 404.
+
+    *channel_id* and *campaign_id* resolve which campaign is meant when the
+    guild binds more than one (O9) — see ``_resolve_guild_campaign``. Both are
+    optional and additive: an older bot that omits them still gets the right
+    answer for the (overwhelmingly common) single-campaign guild.
+    """
     from sqlalchemy.orm import selectinload
 
+    campaign = await _resolve_guild_campaign(
+        db, guild_id, channel_id=channel_id, campaign_id=campaign_id
+    )
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No upcoming confirmed session for this guild",
+        )
+    campaign = await db.get(
+        Campaign, campaign.id, options=[selectinload(Campaign.game_system_ref)]
+    )
     now = datetime.now(timezone.utc)
-    row = await db.execute(
-        select(Session, Campaign)
-        .options(selectinload(Campaign.game_system_ref))
-        .join(Campaign, Campaign.id == Session.campaign_id)
+    session = await db.scalar(
+        select(Session)
         .where(
-            Campaign.guild_id == guild_id,
+            Session.campaign_id == campaign.id,
             Session.status == SessionStatus.confirmed,
             Session.confirmed_time > now,
         )
         .order_by(Session.confirmed_time.asc())
         .limit(1)
     )
-    result = row.one_or_none()
-    if result is None:
+    if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No upcoming confirmed session for this guild",
         )
-    session, campaign = result
+    rsvps = await attendance_service.get_session_rsvps(db, session.id, campaign.id)
+    counts = RsvpCounts()
+    for entry in rsvps:
+        if entry.status == "yes":
+            counts.yes += 1
+        elif entry.status == "maybe":
+            counts.maybe += 1
+        elif entry.status == "no":
+            counts.no += 1
     return NextSessionResponse(
         session_id=session.id,
         campaign_id=campaign.id,
@@ -791,6 +881,7 @@ async def bot_guild_next_session(
         number=session.number,
         title=session.title,
         confirmed_time=session.confirmed_time,
+        rsvp_counts=counts,
     )
 
 
@@ -864,20 +955,28 @@ class GuildQuestItem(BaseModel):
 )
 async def bot_guild_quests(
     guild_id: str,
+    channel_id: str | None = None,
+    campaign_id: uuid.UUID | None = None,
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GuildQuestItem]:
-    """Return active, player-visible quests for the guild's campaign(s).
+    """Return active, player-visible quests for the guild's campaign.
 
     Purely additive endpoint — no contract bump. Only ``active`` quests that are
     flagged ``player_visible`` are returned; GM-only fields (e.g. ``notes``) are
-    never included.
+    never included. *channel_id* and *campaign_id* resolve which campaign is
+    meant in a guild that binds more than one (O9); an empty list, as before,
+    means no campaign names this guild at all.
     """
+    campaign = await _resolve_guild_campaign(
+        db, guild_id, channel_id=channel_id, campaign_id=campaign_id
+    )
+    if campaign is None:
+        return []
     rows = await db.execute(
         select(PlotThread.title, PlotThread.status, PlotThread.player_summary)
-        .join(Campaign, Campaign.id == PlotThread.campaign_id)
         .where(
-            Campaign.guild_id == guild_id,
+            PlotThread.campaign_id == campaign.id,
             PlotThread.player_visible.is_(True),
             PlotThread.status == QuestStatus.active,
         )
@@ -973,21 +1072,46 @@ class SessionListItem(BaseModel):
     response_model=list[SessionListItem],
 )
 async def bot_guild_session_list(
+    response: Response,
     guild_id: str,
     limit: int = 10,
+    channel_id: str | None = None,
+    campaign_id: uuid.UUID | None = None,
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SessionListItem]:
     """Return recent completed sessions for the guild (for /history command).
 
     Unlike /sessions/history, this includes sessions without summaries.
+    *channel_id* and *campaign_id* resolve which campaign is meant in a guild
+    that binds more than one (O9); an empty list, as before, means no
+    campaign names this guild at all. ``X-Total-Count`` carries how many
+    completed sessions the campaign has in all, so the drawn "… and six more"
+    (EX-005) can say a true number rather than just "more".
     """
     limit = min(limit, 20)
+    campaign = await _resolve_guild_campaign(
+        db, guild_id, channel_id=channel_id, campaign_id=campaign_id
+    )
+    if campaign is None:
+        response.headers["X-Total-Count"] = "0"
+        return []
+    total = int(
+        await db.scalar(
+            select(func.count())
+            .select_from(Session)
+            .where(
+                Session.campaign_id == campaign.id,
+                Session.status == SessionStatus.completed,
+            )
+        )
+        or 0
+    )
+    response.headers["X-Total-Count"] = str(total)
     rows = await db.execute(
         select(Session)
-        .join(Campaign, Campaign.id == Session.campaign_id)
         .where(
-            Campaign.guild_id == guild_id,
+            Session.campaign_id == campaign.id,
             Session.status == SessionStatus.completed,
         )
         .order_by(Session.confirmed_time.desc())
@@ -1203,6 +1327,32 @@ class SessionSummaryResponse(BaseModel):
     notification_channel_id: str | None = None
 
 
+def _session_summary_response(
+    session: Session, campaign: Campaign | None
+) -> SessionSummaryResponse:
+    """Build the ``/recap`` shape from a loaded session and its campaign.
+
+    Shared by the UUID and by-number lookups so the two commands' replies
+    cannot drift apart.
+    """
+    summary, summary_status = _summary_for_discord(session)
+    return SessionSummaryResponse(
+        session_id=session.id,
+        campaign_name=campaign.name if campaign else "",
+        number=session.number,
+        title=session.title,
+        confirmed_time=session.confirmed_time,
+        summary=summary,
+        session_notes=session.session_notes,
+        feedback_counts=None,
+        summary_status=summary_status,
+        guild_id=campaign.guild_id if campaign else None,
+        notification_channel_id=(
+            campaign.notification_channel_id if campaign else None
+        ),
+    )
+
+
 @router.get("/bot/sessions/{session_id}/summary", response_model=SessionSummaryResponse)
 async def bot_session_summary(
     session_id: uuid.UUID,
@@ -1233,23 +1383,55 @@ async def bot_session_summary(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
     campaign = await db.get(Campaign, session.campaign_id)
-    summary, summary_status = _summary_for_discord(session)
+    return _session_summary_response(session, campaign)
 
-    return SessionSummaryResponse(
-        session_id=session.id,
-        campaign_name=campaign.name if campaign else "",
-        number=session.number,
-        title=session.title,
-        confirmed_time=session.confirmed_time,
-        summary=summary,
-        session_notes=session.session_notes,
-        feedback_counts=None,
-        summary_status=summary_status,
-        guild_id=campaign.guild_id if campaign else None,
-        notification_channel_id=(
-            campaign.notification_channel_id if campaign else None
-        ),
+
+@router.get(
+    "/bot/guilds/{guild_id}/sessions/by-number/{number}",
+    response_model=SessionSummaryResponse,
+)
+async def bot_guild_session_by_number(
+    guild_id: str,
+    number: int,
+    channel_id: str | None = None,
+    campaign_id: uuid.UUID | None = None,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SessionSummaryResponse:
+    """`/recap 13` (O9, #736): a session named by its number rather than its
+    UUID, resolved to the campaign the command means.
+
+    A new route rather than a change to ``/bot/sessions/{id}/summary`` — an
+    old bot's ``/recap`` keeps taking a UUID unchanged (the contract table's
+    rule against redefining a parameter in place). *channel_id* and
+    *campaign_id* are ``_resolve_guild_campaign``'s (O9); a guild with no
+    campaign at all is a 404 in the same words as an unknown session, since
+    from the caller's side both mean "nothing here answers to that".
+    """
+    campaign = await _resolve_guild_campaign(
+        db, guild_id, channel_id=channel_id, campaign_id=campaign_id
     )
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"There is no Session {number} here. `/history` lists the numbers.",
+        )
+    session = (
+        await db.execute(
+            select(Session)
+            .where(Session.campaign_id == campaign.id, Session.number == number)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                f"There is no Session {number} in {campaign.name}. "
+                "`/history` lists the numbers."
+            ),
+        )
+    return _session_summary_response(session, campaign)
 
 
 class BotNoteRequest(BaseModel):
@@ -1783,17 +1965,193 @@ async def bot_create_lore_proposals(
     return {"detail": f"{len(created)} proposal(s) created", "count": len(created)}
 
 
+# ── Safety: /concern (O13, D160, #736) ──────────────────────────────────────
+
+
+async def _campaign_for_concern(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    guild_id: str | None,
+    campaign_id: uuid.UUID | None,
+) -> Campaign:
+    """Which campaign a Discord `/concern` means, and check the sender belongs
+    to it — a verified platform link is not itself membership.
+
+    In a server, the same rule as every other guild-scoped command (O9): the
+    guild's one campaign, or *campaign_id* from a prior autocomplete pick when
+    it has more than one. In a DM there is no guild, so *campaign_id* is
+    required unless the linked person happens to belong to exactly one
+    campaign, in which case that is the obvious answer.
+    """
+    campaign: Campaign | None = None
+    if guild_id:
+        campaign = await _resolve_guild_campaign(db, guild_id, campaign_id=campaign_id)
+        if campaign is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No Quest Board campaign is linked to this Discord server.",
+            )
+    elif campaign_id is not None:
+        campaign = await db.get(Campaign, campaign_id)
+        if campaign is None or campaign.deleted_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            )
+    else:
+        campaigns = (
+            (
+                await db.execute(
+                    select(Campaign)
+                    .join(CampaignMember, CampaignMember.campaign_id == Campaign.id)
+                    .where(
+                        CampaignMember.user_id == user_id,
+                        Campaign.deleted_at.is_(None),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if len(campaigns) == 1:
+            campaign = campaigns[0]
+        elif not campaigns:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="You are not a member of any Quest Board campaign.",
+            )
+        else:
+            names = ", ".join(sorted(c.name for c in campaigns))
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Which campaign? You are in more than one: {names}.",
+            )
+
+    is_member = await db.scalar(
+        select(CampaignMember.user_id).where(
+            CampaignMember.campaign_id == campaign.id,
+            CampaignMember.user_id == user_id,
+        )
+    )
+    if is_member is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a member of that campaign.",
+        )
+    return campaign
+
+
+class BotSafetySubmissionRequest(BaseModel):
+    """`/concern`'s body. *guild_id* is set when run in a server, *campaign_id*
+    when an ambiguous choice (either the server's, or a DM's) has already been
+    made; a DM with neither relies on the sender belonging to one campaign."""
+
+    guild_id: str | None = None
+    campaign_id: uuid.UUID | None = None
+    discord_user_id: str = Field(max_length=30)
+    text: str = Field(max_length=SAFETY_SUBMISSION_TEXT_MAX)
+    session_number: int | None = None
+
+
+@router.post(
+    "/bot/safety/submissions",
+    response_model=SafetySubmissionSent,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("30/hour")
+async def bot_safety_submission(
+    request: Request,
+    data: BotSafetySubmissionRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SafetySubmissionSent:
+    """`/concern` (O13, D160, IS-211, #736): what a player sends here reaches
+    only the GMs, never a channel — the same anonymous queue the web's Table
+    rules & safety flag uses (``app.routers.safety``).
+
+    **Anonymous the same way.** The row this writes carries no sender
+    (``safety_service.submit``). *discord_user_id* is used only to resolve
+    which campaign to write to and to check the sender belongs to it; it is
+    never stored, logged, or echoed back — it travels in the body, never the
+    path, and this route is kept out of the access log the same way as the
+    web one (``app.logging_config.UNLOGGED_PATHS``).
+    """
+    text = data.text.strip()
+    if not text:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="What you send can't be empty.",
+        )
+    if len(text) > SAFETY_SUBMISSION_TEXT_MAX:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"What you send can be at most {SAFETY_SUBMISSION_TEXT_MAX} characters.",
+        )
+
+    link = await _get_verified_discord_link(db, data.discord_user_id)
+    if link is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "Your Discord account isn't linked to Quest Board yet. "
+                "Run /link first; it takes a minute."
+            ),
+        )
+
+    campaign = await _campaign_for_concern(
+        db, link.user_id, data.guild_id, data.campaign_id
+    )
+
+    session_id: uuid.UUID | None = None
+    if data.session_number is not None:
+        session_id = await db.scalar(
+            select(Session.id).where(
+                Session.campaign_id == campaign.id,
+                Session.number == data.session_number,
+            )
+        )
+        if session_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"There is no Session {data.session_number} in {campaign.name}.",
+            )
+
+    await safety_service.submit(
+        db, campaign, kind=SAFETY_CONCERN, text=text, session_id=session_id
+    )
+    await db.commit()
+    return SafetySubmissionSent()
+
+
 # ── /ask endpoint ─────────────────────────────────────────────────────────────
 
 
 class AskRequest(BaseModel):
     question: str
+    # Which channel the question was asked in, and/or an explicit campaign
+    # (O9, #736): how ``/ask`` resolves which campaign is meant in a guild
+    # that binds more than one — see ``_resolve_guild_campaign``. Both
+    # optional and additive: a guild with exactly one campaign resolves the
+    # same whether or not an older bot sends either.
+    channel_id: str | None = None
+    campaign_id: uuid.UUID | None = None
+
+
+class AskSource(BaseModel):
+    """One session an ``/ask`` answer was drawn from (O16, #736)."""
+
+    number: int | None = None
+    title: str | None = None
 
 
 class AskResponse(BaseModel):
     answer: str
     sessions_searched: int
     lore_entries_searched: int = 0
+    # The sessions fed to the model as context (O16) — not what the model
+    # claims it used, because only Quest Board can say that reliably; the AI
+    # writes no session numbers or times of its own. Additive: an older bot
+    # ignores the field and shows the answer without it.
+    sources: list[AskSource] = Field(default_factory=list)
     #: True when the model ran out of output budget mid-answer (#426). Prose is
     #: returned rather than raised — half an answer beats none — but that is
     #: only defensible while the reader can *see* it was cut, and unlike the
@@ -1857,41 +2215,55 @@ async def bot_ask_question(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AskResponse:
-    """Answer a campaign Q&A question using recent session summaries as context."""
-    from sqlalchemy import select
+    """Answer a campaign Q&A question using recent session summaries as context.
 
-    from app.models.campaign import Campaign
-    from app.models.session import Session, SessionStatus
+    *channel_id* and *campaign_id* resolve which campaign is meant when the
+    guild binds more than one (O9); the question is answered from that
+    campaign's sessions alone, never a union across several.
+    """
     from app.services.audio_service import answer_question
     from app.services.settings_service import get_llm_config
 
-    # Fetch up to 10 completed sessions with summaries cleared for Discord
-    # for this guild (app.services.discord_summary). The answer is posted to
-    # the channel, so a summary not yet cleared must not be what it is drawn
-    # from (D96) — paraphrased is still published.
-    rows = await db.execute(
-        select(Session, Campaign)
-        .join(Campaign, Campaign.id == Session.campaign_id)
-        .where(
-            Campaign.guild_id == guild_id,
-            Session.status == SessionStatus.completed,
-            Session.summary.isnot(None),
-            summary_cleared_for_discord_sql(),
-        )
-        .order_by(Session.confirmed_time.desc())
-        .limit(10)
+    campaign = await _resolve_guild_campaign(
+        db, guild_id, channel_id=data.channel_id, campaign_id=data.campaign_id
     )
-    results = rows.all()
-    if not results:
+    if campaign is None:
+        return AskResponse(
+            answer="No session summaries are available yet for this campaign.",
+            sessions_searched=0,
+            reason="no_transcripts",
+        )
+
+    # Fetch up to 10 completed sessions with summaries cleared for Discord
+    # (app.services.discord_summary). The answer is posted to the channel, so
+    # a summary not yet cleared must not be what it is drawn from (D96) —
+    # paraphrased is still published.
+    session_objs = list(
+        (
+            await db.execute(
+                select(Session)
+                .where(
+                    Session.campaign_id == campaign.id,
+                    Session.status == SessionStatus.completed,
+                    Session.summary.isnot(None),
+                    summary_cleared_for_discord_sql(),
+                )
+                .order_by(Session.confirmed_time.desc())
+                .limit(10)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not session_objs:
         # Two different empties, and the bot says different things about
         # them: nothing recorded yet ("record a session"), or summaries that
         # exist and are waiting for the GM ("ask your GM").
         awaiting = await db.scalar(
             select(func.count())
             .select_from(Session)
-            .join(Campaign, Campaign.id == Session.campaign_id)
             .where(
-                Campaign.guild_id == guild_id,
+                Session.campaign_id == campaign.id,
                 Session.status == SessionStatus.completed,
                 Session.summary.isnot(None),
                 ~summary_cleared_for_discord_sql(),
@@ -1911,9 +2283,6 @@ async def bot_ask_question(
             sessions_searched=0,
             reason="no_transcripts",
         )
-
-    session_objs, campaign_objs = zip(*results)
-    campaign = campaign_objs[0]
 
     # Resolved *after* the campaign is known, not before, because which LLM
     # answers a question now depends on whose campaign is asking (#128). The
@@ -1958,4 +2327,5 @@ async def bot_ask_question(
         sessions_searched=len(summaries),
         lore_entries_searched=len(lore_entries),
         truncated=result.truncated,
+        sources=[AskSource(number=s.number, title=s.title) for s in session_objs],
     )

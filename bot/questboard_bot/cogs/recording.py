@@ -864,7 +864,13 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
 
 def _session_choice_label(item) -> str:
-    """"Tuesday's Heist — 12 Mar 2026" — a title and a date, inside 100 chars."""
+    """"Session 14 · Tuesday's Heist — 12 Mar 2026" (EX-011), inside 100 chars.
+
+    Leads with the number, the same convention as every other post since lane
+    10's one shape — a GM picking between two campaigns' sessions in one
+    server needs the number `/history` and the channel posts already use, not
+    just a title.
+    """
     title = (item.title or "Untitled session").strip()
     when = ""
     if item.confirmed_time is not None:
@@ -874,6 +880,8 @@ def _session_choice_label(item) -> str:
         when = dt.strftime("%d %b %Y")
     live = " • in progress" if str(item.status).endswith("in_progress") else ""
     label = f"{title} — {when}{live}" if when else f"{title}{live}"
+    if item.number is not None:
+        label = f"Session {item.number} · {label}"
     return label[:100]
 
 
