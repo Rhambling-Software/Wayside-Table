@@ -19,3 +19,14 @@
 .wiki-card__sub {
   align-items: center;
 }
+
+/* Wiki health's fold sits under a Section's own "Wiki health" <h2>, not
+   directly under `.doc` the way Fold's usual shape does (Home's archived
+   campaigns) — so its own rule and top margin only doubled the heading's own
+   spacing. Matches what `.doc > .fold:first-child` already zeroes for that
+   other shape. */
+.wiki-health-fold {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}

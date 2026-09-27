@@ -146,11 +146,31 @@ describe("Front — a populated wiki", () => {
     setup({
       role: GM,
       proposals: [{ id: "p1", title: "Surveyor Marsh", summary: "A Tidewatch surveyor on the coast road." }],
-      health: { wanted: ["A"], unlinked_mentions: [], possible_duplicates: [], orphans: [], stale: [] },
+      health: { wanted: ["A"], unlinked_mentions: [], possible_duplicates: ["B"], orphans: ["C"], stale: [] },
     });
     expect(await screen.findByText("Waiting for you · 1")).toBeInTheDocument();
     expect(screen.getByText("Surveyor Marsh")).toBeInTheDocument();
     expect(await screen.findByText(/1 wanted/)).toBeInTheDocument();
+    // Singular nouns, not "1 orphans"/"1 possible duplicates" (the plural
+    // helper from utils/when.js).
+    expect(screen.getByText(/1 orphan\b/)).toBeInTheDocument();
+    expect(screen.getByText(/1 possible duplicate\b/)).toBeInTheDocument();
+  });
+
+  it("pluralises Wiki health's counts", async () => {
+    setup({
+      role: GM,
+      health: { wanted: [], unlinked_mentions: [], possible_duplicates: ["a", "b"], orphans: ["a", "b"], stale: [] },
+    });
+    expect(await screen.findByText(/2 orphans/)).toBeInTheDocument();
+    expect(screen.getByText(/2 possible duplicates/)).toBeInTheDocument();
+  });
+
+  it("drops the review link from Waiting for you when nothing is waiting", async () => {
+    setup({ role: GM });
+    await screen.findByText("Waiting for you · 0");
+    expect(screen.getByText("Nothing waiting.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Review them/ })).not.toBeInTheDocument();
   });
 
   it("lists people the party has appeared with, most recent session first", async () => {

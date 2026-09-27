@@ -99,6 +99,23 @@ describe("Group — People (three built types)", () => {
     expect(screen.queryByRole("button", { name: "Artifact" })).not.toBeInTheDocument();
   });
 
+  it("pluralises the page count singular and plural", async () => {
+    setup({ items: [entry({ id: "e1", title: "Odile Marsh", entry_type: "npc" })] });
+    await screen.findByText("Odile Marsh");
+    expect(screen.getByText("The wiki · 1 page")).toBeInTheDocument();
+  });
+
+  it("pluralises the page count for more than one", async () => {
+    setup({
+      items: [
+        entry({ id: "e1", title: "Odile Marsh", entry_type: "npc" }),
+        entry({ id: "e2", title: "Wren Halloway", entry_type: "player_character" }),
+      ],
+    });
+    await screen.findByText("Odile Marsh");
+    expect(screen.getByText("The wiki · 2 pages")).toBeInTheDocument();
+  });
+
   it("shows 20 at a time, with Show more revealing the rest", async () => {
     const items = Array.from({ length: 25 }, (_, i) =>
       entry({ id: `e${i}`, title: `Person ${String(i).padStart(2, "0")}`, entry_type: "npc" }),

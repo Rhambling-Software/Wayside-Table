@@ -56,6 +56,7 @@ import {
 } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { agoText } from "../discussions/talk.js";
+import { plural } from "../../utils/when.js";
 import { sessionLabel, SUGGESTED_WIKI_UPDATES, WIKI } from "../../vocabulary.js";
 import { GROUP_ICON, WIKI_GROUPS, groupOfType } from "../../wiki/entryGroups.js";
 import { PreviewCard, displayTitle } from "../../wiki/PreviewCard.jsx";
@@ -189,12 +190,19 @@ function WaitingForYou({ campaignId, proposals, relProposals, error }) {
           ))}
         </ul>
       )}
-      {count === 0 && !error && <p className="muted">Nothing waiting.</p>}
-      <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
-        <Link className="btn btn--sm btn--ghost" to={`/campaigns/${campaignId}/wiki/proposals`}>
-          Review them in {SUGGESTED_WIKI_UPDATES}
-        </Link>
-      </div>
+      {count === 0 && !error ? (
+        <p className="muted">Nothing waiting.</p>
+      ) : (
+        // Only offered when there is something to review — with nothing
+        // waiting the link had nowhere useful to send a reader, and its
+        // button padding sat viewed against "Nothing waiting."'s flush left
+        // edge as a stray indent.
+        <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
+          <Link className="btn btn--sm btn--ghost" to={`/campaigns/${campaignId}/wiki/proposals`}>
+            Review them in {SUGGESTED_WIKI_UPDATES}
+          </Link>
+        </div>
+      )}
     </Section>
   );
 }
@@ -208,7 +216,15 @@ function HealthFold({ health }) {
   const n = (list) => list?.length ?? 0;
   return (
     <Fold
-      summary={`${n(h.wanted)} wanted · ${n(h.unlinked_mentions)} unlinked · ${n(h.orphans)} orphans · ${n(h.possible_duplicates)} possible duplicate · ${n(h.stale)} stale`}
+      // `.fold`'s own rule and top margin (`Fold.css`) are for the shape it
+      // was built for — sitting directly under `.doc` with no heading of its
+      // own above it (Home's archived campaigns). Here it is the body of a
+      // `Section` that already drew "Wiki health" as an `<h2>`, so that rule
+      // and gap only doubled up under the heading; `wiki-health-fold`
+      // (Front.css) zeroes them, the same way `.doc > .fold:first-child`
+      // already does for the other shape.
+      className="wiki-health-fold"
+      summary={`${n(h.wanted)} wanted · ${n(h.unlinked_mentions)} unlinked · ${plural(n(h.orphans), "orphan")} · ${plural(n(h.possible_duplicates), "possible duplicate")} · ${n(h.stale)} stale`}
     />
   );
 }

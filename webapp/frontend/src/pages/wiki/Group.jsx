@@ -31,6 +31,7 @@ import { fetchLoreEntriesPage } from "../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { GROUP_LEAD, GROUP_SINGULAR, isWikiGroup, typesInGroup } from "../../wiki/entryGroups.js";
 import { PreviewCard, displayTitle } from "../../wiki/PreviewCard.jsx";
+import { plural } from "../../utils/when.js";
 
 const PAGE = 20;
 
@@ -100,7 +101,7 @@ export default function Group() {
 
   return (
     <Doc
-      label={`The wiki · ${all.length} pages`}
+      label={`The wiki · ${plural(all.length, "page")}`}
       title={group}
       lead={GROUP_LEAD[group]}
       meta={
