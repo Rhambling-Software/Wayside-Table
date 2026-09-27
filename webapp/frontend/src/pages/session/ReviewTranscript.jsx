@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Banner, Button, FormActions, Textarea, useAsync } from "../../ui/index.js";
+import { Banner, Button, FormActions, Textarea, jumpTo, useAsync } from "../../ui/index.js";
 import { updateSession } from "../../api/sessions.js";
 import { lineAt, memberFor, transcriptLines } from "./review.js";
 
@@ -48,7 +48,7 @@ export default function ReviewTranscript({ session, members, canEdit, draft, set
     if (fold.current) fold.current.open = true;
     const el = list.current?.children?.[cited];
     el?.focus();
-    el?.scrollIntoView?.({ block: "center" });
+    jumpTo(el, { block: "center" });
   }, [jumpN, cited]);
 
   // A save; on a 409 the draft stays, and "Save mine anyway" saves it over
