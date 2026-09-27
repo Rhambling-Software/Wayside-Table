@@ -297,7 +297,15 @@ async def update_character(
             for c in siblings
         ):
             raise ValueError(f"This player already has a character called {cleaned}.")
+        old_name = character.name
         character.name = cleaned
+        if old_name != cleaned:
+            # Blocks written ":::for <old name>" follow the character (lane 8).
+            from app.services import wiki_links
+
+            await wiki_links.rename_character_in_blocks(
+                db, character.campaign_id, character.id, old_name, cleaned
+            )
 
     if fields.get("heard_as") is not None:
         # Checked against the name this character will have when the update
@@ -625,6 +633,10 @@ async def _ensure_lore_link(
             )
             db.add(entry)
             await db.flush()
+            # A link to this name written before the page existed finds it.
+            from app.services import wiki_links
+
+            await wiki_links.relink(db, character.campaign_id)
         elif not entry.pronouns and character.pronouns:
             entry.pronouns = character.pronouns
 

@@ -57,10 +57,85 @@ class DraftNotReadyError(Exception):
 async def get_draft_for_entry(
     db: AsyncSession, entry_id: uuid.UUID
 ) -> LoreEntryDraft | None:
-    """Return the active draft for a lore entry, or None if there is no draft."""
+    """Return the active GM draft for a lore entry, or None if there is none.
+    A player's suggestion (lane 8 PR 2a) is not the entry's draft."""
     return await db.scalar(
-        select(LoreEntryDraft).where(LoreEntryDraft.lore_entry_id == entry_id)
+        select(LoreEntryDraft).where(
+            LoreEntryDraft.lore_entry_id == entry_id,
+            LoreEntryDraft.suggested_by.is_(None),
+        )
     )
+
+
+# ── A player's suggestion (lane 8 PR 2a, IS-054) ─────────────────────────────
+
+
+async def suggest_edit(
+    db: AsyncSession,
+    entry: LoreEntry,
+    *,
+    suggested_by: uuid.UUID,
+    title: str,
+    pronouns: str | None,
+    text: str,
+    sidebar_fields: list[dict] | None,
+    timeline_events: list[dict] | None,
+) -> LoreEntryDraft:
+    """Keep a player's edit of *entry* as a suggestion, ready for a GM.
+
+    *text* is the page **as the player reads it**, edited (already checked
+    as theirs by the caller). A second suggestion from the same player for
+    the same page replaces the first. The caller commits.
+    """
+    draft = await db.scalar(
+        select(LoreEntryDraft).where(
+            LoreEntryDraft.lore_entry_id == entry.id,
+            LoreEntryDraft.suggested_by == suggested_by,
+        )
+    )
+    if draft is None:
+        draft = LoreEntryDraft(
+            lore_entry_id=entry.id,
+            suggested_by=suggested_by,
+            requested_by=suggested_by,
+            mode=LoreDraftMode.suggestion,
+            status=LoreDraftStatus.ready,
+            iteration_count=0,
+        )
+        db.add(draft)
+    draft.current_title = title
+    draft.current_pronouns = pronouns
+    draft.current_body = text
+    draft.current_linked_session_id = entry.linked_session_id
+    draft.current_sidebar_fields = sidebar_fields
+    draft.current_timeline_events = timeline_events
+    draft.base_version_id = entry.version_id
+    draft.last_error = None
+    await db.flush()
+    return draft
+
+
+async def list_suggestions(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> list[tuple[LoreEntryDraft, LoreEntry]]:
+    """Every pending suggestion in a campaign, oldest first, with its page."""
+    rows = (
+        await db.execute(
+            select(LoreEntryDraft, LoreEntry)
+            .join(LoreEntry, LoreEntry.id == LoreEntryDraft.lore_entry_id)
+            .where(
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+                LoreEntryDraft.suggested_by.is_not(None),
+            )
+            .order_by(LoreEntryDraft.updated_at, LoreEntryDraft.id)
+        )
+    ).all()
+    return [(row[0], row[1]) for row in rows]
+
+
+def is_suggestion(draft: LoreEntryDraft) -> bool:
+    return draft.suggested_by is not None
 
 
 async def get_draft(
@@ -371,6 +446,11 @@ async def iterate_draft(
     """Send the current draft body back to the LLM with GM feedback."""
     if draft.status == LoreDraftStatus.generating:
         raise DraftNotReadyError("Draft is still generating — wait for it to finish")
+    if is_suggestion(draft):
+        raise ValueError(
+            "A player's suggestion isn't sent to the LLM. Change it, accept it, "
+            "or discard it."
+        )
     if not comments or not comments.strip():
         raise ValueError("Iteration requires non-empty comments")
 
@@ -393,6 +473,10 @@ async def patch_draft(
     """Apply GM-side inline edits to the draft fields. No LLM call."""
     allowed = {"current_title", "current_pronouns", "current_body"}
     for key, value in updates.items():
+        if is_suggestion(draft) and key not in allowed:
+            # A suggestion's facts and timeline are the player's, audiences
+            # and all; the review changes its words (lane 8 PR 2a).
+            continue
         if key == "current_sidebar_fields":
             # Re-normalise edited stat-block rows: clamps each row's visibility
             # (defaulting to 'gm') so a GM's per-row player-visibility toggle
@@ -483,6 +567,8 @@ async def approve_draft(
     target = await db.get(LoreEntry, draft.lore_entry_id)
     if target is None:
         raise RuntimeError(f"Draft references missing lore entry {draft.lore_entry_id}")
+    if is_suggestion(draft):
+        return await _accept_suggestion(db, draft, target)
 
     proposal_id = draft.source_proposal_id
     from app.services.audience_service import load_roster
@@ -571,6 +657,57 @@ async def approve_draft(
             await db.delete(proposal)
     await db.commit()
 
+    refreshed = await lore_service.get_lore_entry(db, updated.id, updated.campaign_id)
+    return refreshed or updated
+
+
+async def _accept_suggestion(
+    db: AsyncSession, draft: LoreEntryDraft, target: LoreEntry
+) -> LoreEntry:
+    """A GM accepts a player's suggestion: it is merged into the page **as
+    that player**, so every block they couldn't see stays exactly as the page
+    has it now — including anything a GM wrote after the suggestion was made.
+    A block the GM added while reviewing is checked as the GM's."""
+    from app.services import lore_service, wiki_audience
+    from app.services.audience_service import load_roster
+
+    roster = await load_roster(db, target.campaign_id)
+    writer = roster.viewer(draft.suggested_by)
+    if not writer.is_member:
+        raise DraftNotReadyError(
+            "Whoever suggested this has left the campaign, so it can't be merged "
+            "as theirs. Copy what you want into the page, then discard it."
+        )
+    target = await lore_service.get_lore_entry(db, target.id, target.campaign_id)
+    body = wiki_text.merge_edit(
+        target.body,
+        draft.current_body or "",
+        writer,
+        roster,
+        writer=wiki_text.GM_VIEWER,
+    )
+    updates: dict[str, Any] = {
+        "title": draft.current_title,
+        "pronouns": draft.current_pronouns,
+        "body": body,
+    }
+    for field, staged in (
+        ("sidebar_fields", draft.current_sidebar_fields),
+        ("timeline_events", draft.current_timeline_events),
+    ):
+        if staged is None:
+            continue
+        hidden = [
+            item
+            for item in (getattr(target, field) or [])
+            if not wiki_audience.item_visible(writer, item, target)
+        ]
+        updates[field] = list(staged) + hidden
+    updated = await lore_service.update_lore_entry(
+        db, target, updates, editor_id=draft.suggested_by
+    )
+    await db.delete(draft)
+    await db.commit()
     refreshed = await lore_service.get_lore_entry(db, updated.id, updated.campaign_id)
     return refreshed or updated
 

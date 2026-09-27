@@ -69,7 +69,7 @@ async def _seed(api, world):
         return response.json()
 
     ledger = await create(
-        "The Tidewatch Ledger",
+        "The Harbour Ledger",
         f"Kept by the harbour office. {_m('public')}\n\n"
         f":::gm\nSister Quill forged the last pages. {_m('gmblock')}\n:::\n\n"
         f":::for Ossian Vale\nOssian's mother signed page forty. {_m('forossian')}\n:::\n\n"
@@ -250,7 +250,7 @@ async def test_what_the_ai_and_the_transcriber_are_given(api, world, db):
     terms = " ".join(
         c.term for c in await vocabulary_service._lore_candidates(db, cid, fetch=200)
     )
-    assert "The Tidewatch Ledger" in terms
+    assert "The Harbour Ledger" in terms
     assert "Mercy Adlam" not in terms and _m("partypage") not in terms
 
     from app.models.lore_entry import LoreEntry

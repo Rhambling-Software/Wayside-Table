@@ -189,6 +189,9 @@ class Character:
     name: str
     pronouns: str | None
     is_active: bool
+    lore_entry_id: uuid.UUID | None = None
+    """The character's wiki page, if one is linked (lane 8: "who plays a
+    character is one link", 6b:222)."""
 
 
 @dataclass(frozen=True)
@@ -237,6 +240,13 @@ class Roster:
         person = self.people.get(user_id) if user_id else None
         return person.name if person else None
 
+    def plays_page(self, user_id: uuid.UUID, lore_entry_id: uuid.UUID) -> bool:
+        """Whether *user_id* plays a character whose wiki page this is."""
+        return any(
+            c.user_id == user_id and c.lore_entry_id == lore_entry_id
+            for c in self.characters.values()
+        )
+
 
 async def load_roster(db: AsyncSession, campaign_id: uuid.UUID) -> Roster:
     """The campaign's members (with names and roles) and characters."""
@@ -267,6 +277,7 @@ async def load_roster(db: AsyncSession, campaign_id: uuid.UUID) -> Roster:
             CampaignCharacter.name,
             CampaignCharacter.pronouns,
             CampaignCharacter.is_active,
+            CampaignCharacter.lore_entry_id,
         ).where(CampaignCharacter.campaign_id == campaign_id)
     )
     characters = {
@@ -276,6 +287,7 @@ async def load_roster(db: AsyncSession, campaign_id: uuid.UUID) -> Roster:
             name=row.name,
             pronouns=row.pronouns,
             is_active=row.is_active,
+            lore_entry_id=row.lore_entry_id,
         )
         for row in rows
     }

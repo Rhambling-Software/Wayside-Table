@@ -11,7 +11,9 @@ from sqlalchemy import (
     Enum as SAEnum,
     ForeignKey,
     Index,
+    Integer,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -27,6 +29,16 @@ PAGE_AUDIENCE_CHECK_SQL = "audience_kind IN ({})".format(
 )
 #: A person row names exactly one user or character.
 PAGE_PERSON_WHO_CHECK_SQL = "num_nonnulls(user_id, character_id) = 1"
+#: ``lore_relationships.audience_kind``'s CHECK (lane 8 PR 2a).
+RELATIONSHIP_AUDIENCE_CHECK_SQL = PAGE_AUDIENCE_CHECK_SQL
+
+#: What a reference (a footnote in the text, IS-042, IS-130 to IS-134) points
+#: at: a web address, a Discussions thread or post ("decided in"), a moment in
+#: a session's recording, a rules record, or nothing (a footnote of words).
+REFERENCE_KINDS: tuple[str, ...] = ("url", "thread", "post", "session", "rule", "note")
+REFERENCE_KIND_CHECK_SQL = "kind IN ({})".format(
+    ", ".join(f"'{k}'" for k in REFERENCE_KINDS)
+)
 
 
 class LoreEntryAudiencePerson(Base):
@@ -106,6 +118,29 @@ class LoreRelationship(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # ── Who sees it, and when it held (lane 8 PR 2a, IS-085) ──────────────────
+    # Lane 7's audience model, like the page's own; read inside both pages'
+    # audiences. Every relationship made before this was public, so the
+    # default is the table.
+    audience_kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default=AUDIENCE_TABLE, server_default=AUDIENCE_TABLE
+    )
+    audience_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # "A client of, until Session 13": the sessions it started and ended in.
+    start_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    end_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     from_entry: Mapped["LoreEntry"] = relationship(
         foreign_keys="LoreRelationship.from_entry_id",
@@ -114,6 +149,189 @@ class LoreRelationship(Base):
     to_entry: Mapped["LoreEntry"] = relationship(
         foreign_keys="LoreRelationship.to_entry_id",
         back_populates="incoming_relationships",
+    )
+    audience_people: Mapped[list["LoreRelationshipAudiencePerson"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            RELATIONSHIP_AUDIENCE_CHECK_SQL,
+            name="ck_lore_relationships_audience_kind",
+        ),
+    )
+
+
+class LoreRelationshipAudiencePerson(Base):
+    """One named person or character of a relationship's ``chosen`` audience
+    (lane 8 PR 2a): lane 7's ``PeopleTable`` shape."""
+
+    __tablename__ = "lore_relationship_audience_people"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    relationship_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_relationships.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    character_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaign_characters.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            PAGE_PERSON_WHO_CHECK_SQL,
+            name="ck_lore_relationship_audience_people_who",
+        ),
+        Index(
+            "ix_lore_relationship_audience_people_relationship_id", "relationship_id"
+        ),
+        Index("ix_lore_relationship_audience_people_user_id", "user_id"),
+        Index("ix_lore_relationship_audience_people_character_id", "character_id"),
+    )
+
+
+class LoreLink(Base):
+    """One ``[[link]]`` in a page's text, as a record (IS-033, lane 8 PR 2a).
+
+    Written on every save of the text, in the same transaction, by
+    :func:`app.services.wiki_links.index_page`: they power "Mentioned in",
+    previews, Wiki health, the rename rewrite (IS-037) and D72's names.
+
+    ``to_title`` is the target as written, ``to_key`` its normalised form (how
+    it is matched), and ``to_entry_id`` the page it resolves to today — NULL
+    for a page nobody has written (a dashed link) or a name two pages share
+    (the disambiguation page). It is re-resolved whenever a title, an alias or
+    a name's target changes (``wiki_links.relink``).
+
+    ``block`` is the opening line of the block the link sits in (``:::gm``,
+    ``:::for Ossian Vale``), or NULL in the open text. It is resolved when
+    **read**, exactly as the renderer resolves it, so a link inside a GM block
+    never makes a page "Mentioned in" for a player.
+    """
+
+    __tablename__ = "lore_links"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    from_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    to_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    to_title: Mapped[str] = mapped_column(Text, nullable=False)
+    to_key: Mapped[str] = mapped_column(Text, nullable=False)
+    section: Mapped[str | None] = mapped_column(Text, nullable=True)
+    display: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    block: Mapped[str | None] = mapped_column(Text, nullable=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        Index("ix_lore_links_from_entry_id", "from_entry_id"),
+        Index("ix_lore_links_to_entry_id", "to_entry_id"),
+        Index("ix_lore_links_campaign_key", "campaign_id", "to_key"),
+    )
+
+
+class LoreReference(Base):
+    """One footnote in a page's text, as a record (IS-042, IS-130 to IS-134).
+
+    Written as Markdown footnotes with a typed target, so a reference lives
+    and hides with its block::
+
+        [^1]: https://example.org/the-survey
+        [^2]: thread:<id>          (or post:<id>: "decided in")
+        [^3]: session:<id>@0:42:10
+        [^4]: rule:<reference_entry_id>
+
+    Recorded on every save like links. **The server never fetches a URL.**
+    A reader gets only the references they may open, numbered for them.
+    """
+
+    __tablename__ = "lore_references"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    lore_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    target_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    at_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    block: Mapped[str | None] = mapped_column(Text, nullable=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(REFERENCE_KIND_CHECK_SQL, name="ck_lore_references_kind"),
+        Index("ix_lore_references_lore_entry_id", "lore_entry_id"),
+        Index("ix_lore_references_target", "kind", "target_id"),
+    )
+
+
+class LoreNameTarget(Base):
+    """D72: which page a bare name opens, when a GM has chosen one.
+
+    Without a row, a name two pages share opens the disambiguation page.
+    """
+
+    __tablename__ = "lore_name_targets"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    name_key: Mapped[str] = mapped_column(Text, nullable=False)
+    lore_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "campaign_id", "name_key", name="uq_lore_name_targets_campaign_name"
+        ),
     )
 
 
@@ -287,6 +505,17 @@ class LoreEntry(Base):
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    # ── One Save (lane 8 PR 2a, IS-049) ──────────────────────────────────────
+    # A new id every time the page's content changes (whatever
+    # ``update_lore_entry`` snapshots into History). A writer sends the one
+    # they started from as ``base_version_id``; a mismatch is a 409 with the
+    # page as it now stands, so two people editing see both and choose.
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
     )
     sidebar_fields: Mapped[list[dict]] = mapped_column(
         JSONB(astext_type=Text()),

@@ -129,9 +129,8 @@ ONE_SHOT_PRESET: dict[str, Any] = {
 #:   ``created_at``, and ``is_one_shot``: a new campaign is new, and whether
 #:   the source was a one-shot is a fact about the source.
 #:
-#: There is no per-campaign wiki configuration to copy. Wiki behaviour is
-#: instance-level plus per-entry; if a column for it ever lands on ``campaigns``
-#: it belongs in this tuple.
+#: The wiki's one column, ``wiki_edit_mode`` (Who may edit, lane 8), is copied;
+#: its templates and reputation levels are rows of their own and are not.
 SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "timezone",
     "reminder_offsets_minutes",
@@ -153,6 +152,7 @@ SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "transcript_retention_mode",
     "transcript_retention_months",
     "recording_start_window_minutes",
+    "wiki_edit_mode",
 )
 
 #: The settings ``CampaignCreate`` declares. All ten are applied when the

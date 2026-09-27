@@ -33,6 +33,7 @@ PAGE_TEXT_RAW = {
     ("routers/campaigns.py", "_legacy_view", "entry"): "rendered for the reader",
     ("routers/campaigns.py", "list_lore_versions", "v"): "rendered for the reader",
     ("services/draft_service.py", "_table_view", "entry"): "the table's view",
+    ("routers/campaigns.py", "get_lore_section", "entry"): "rendered for the reader",
     ("services/shelf_service.py", "_lore_snapshot", "entry"): "the table's view",
     ("services/lore_service.py", "enqueue_lore_entry_summary", "entry"): (
         "the table's view, to decide there is anything to summarise"
@@ -53,6 +54,19 @@ PAGE_TEXT_RAW = {
         "merge_edit (the model gets the table's view)"
     ),
     ("services/draft_service.py", "approve_draft", "target"): "merge_edit",
+    ("services/draft_service.py", "_accept_suggestion", "target"): (
+        "merge_edit, as the player who suggested it (lane 8 PR 2a)"
+    ),
+    # The records of a page's links and footnotes (lane 8 PR 2a): written
+    # from the stored text, each with its block, which is resolved per
+    # reader when read (wiki_text.blocks_visible).
+    ("services/wiki_links.py", "index_page", "entry"): "records links, with blocks",
+    ("services/wiki_links.py", "rename_character_in_blocks", "entry"): (
+        "rewrites the :::for lines that name a renamed character"
+    ),
+    ("routers/campaigns.py", "_rewrite_links_to", "page"): (
+        "IS-037: a link's name rewritten in place, blocks and all"
+    ),
     ("services/discussion_service.py", "make_canon", "entry"): (
         "merge_edit (the section is added to the table's view)"
     ),
