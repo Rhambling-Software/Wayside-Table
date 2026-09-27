@@ -65,6 +65,7 @@ from questboard_bot.api_client import (
     LinkStatusResponse,
     NextSessionResponse,
     PlatformLinkResponse,
+    RsvpCounts,
     SessionSummaryResponse,
     SessionTimeslotsResponse,
     TimeSlotItem,
@@ -235,8 +236,10 @@ def next_session_response():
         campaign_id=CAMPAIGN_ID,
         campaign_name="Test Campaign",
         game_system="D&D 5e",
+        number=14,
         title="Next Big Adventure",
         confirmed_time=datetime(2026, 4, 1, 19, 0, tzinfo=timezone.utc),
+        rsvp_counts=RsvpCounts(yes=3, maybe=1, no=1),
     )
 
 
@@ -245,6 +248,7 @@ def session_summary_response():
     return SessionSummaryResponse(
         session_id=SESSION_ID,
         campaign_name="Test Campaign",
+        number=13,
         title="Epic Session",
         confirmed_time=datetime(2026, 3, 15, 19, 0, tzinfo=timezone.utc),
         summary="The party defeated the dragon.",
