@@ -86,7 +86,10 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
     assert _values(module.KINDS_SQL) == tuple(
         k
         for k in NOTIFICATION_KINDS
-        if k not in later.DISCUSSION_KINDS and k not in lane_10.LANE_10_KINDS
+        if k not in later.DISCUSSION_KINDS
+        and k not in lane_10.LANE_10_KINDS
+        # Added later still, by lane 10's 10b2c3d4e5f6.
+        and k != "reveal_taken_back"
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS
