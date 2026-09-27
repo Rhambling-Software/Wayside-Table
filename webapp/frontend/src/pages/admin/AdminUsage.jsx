@@ -143,6 +143,10 @@ function Preflight() {
             <p style={{ margin: "var(--sp-1) 0 0" }}>
               <b>Transcribing:</b>{" "}
               {rtf == null ? <span className="faint">no transcription endpoint set</span> : `${rtf}× faster than real time`}
+              {/* D148.2: whatever the server names as the basis for this figure
+                  ("measured from the last recordings"), never "a 30-second
+                  clip" — the preflight has never benchmarked a fixed clip. */}
+              {rtf != null && ran.asr?.basis && <span className="faint"> · {ran.asr.basis}</span>}
               {health?.reachable === false && <span className="bad"> · unreachable{health.error ? ` — ${health.error}` : ""}</span>}
             </p>
             <p style={{ margin: "var(--sp-1) 0 0" }}>

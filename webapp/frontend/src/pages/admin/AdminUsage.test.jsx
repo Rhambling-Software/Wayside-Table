@@ -25,7 +25,7 @@ const MEASURED = {
   profile_label: "GPU",
   tokens_per_second: 38,
   llm: { model: "qwen3.5-32b" },
-  asr: { realtime_factor: 12, basis: "measured on the last recordings", health: { reachable: true, status_code: 200, elapsed_ms: 80 } },
+  asr: { realtime_factor: 12, basis: "measured from the last recordings", health: { reachable: true, status_code: 200, elapsed_ms: 80 } },
   expected_session: { total_seconds: 2460, asr_seconds: 1080, llm_seconds: 1380, complete: true, hours: 3.5, speakers: 5 },
   gaps: [],
 };
@@ -62,6 +62,9 @@ describe("AdminUsage", () => {
     await waitFor(() => expect(screen.getByText("GPU")).toBeVisible());
     expect(screen.getByText(/38 tokens a second/)).toBeVisible();
     expect(screen.getByText(/12× faster than real time/)).toBeVisible();
+    // D148.2: the drawing's "a 30-second clip" is false — the preflight never
+    // benchmarks a fixed clip — so this shows whatever basis the server names.
+    expect(screen.getByText(/measured from the last recordings/)).toBeVisible();
   });
 
   it("shows nothing has run in the usage window", async () => {
