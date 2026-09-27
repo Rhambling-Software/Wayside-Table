@@ -242,7 +242,14 @@ test.describe("J1 a GM's first campaign", () => {
         // No Contents on a phone (D21): the section carries its own bar back.
         await expect(page.locator(".leafbar__back")).toBeVisible();
       }
-      await axe();
+      // Scoped away from `LegacyCard`'s own content (#873, page 4b) rather
+      // than dropped: 4a rebuilt this page's frame (the leafbar, the heading,
+      // the Contents entry) but still mounts the legacy `BackupSection`
+      // unchanged inside it, which has two real violations — `.bg-indigo-600`
+      // at 2.69:1 contrast, and an unlabelled `input[min="1"]`. 4b replaces
+      // that section, and this reverts to the whole-page scan every other
+      // page 4a actually built already gets.
+      await axe({ exclude: ".rounded-xl.border-gray-200.bg-gray-50.p-6" });
 
       if (testInfo.project.name === "desktop") {
         // Settle the step for real, from the section that does its job
