@@ -50,6 +50,7 @@ _COGS = [
     "questboard_bot.cogs.recording",
     "questboard_bot.cogs.sessions",
     "questboard_bot.cogs.help",
+    "questboard_bot.cogs.safety",
 ]
 
 # What Discord shows under the bot's name in the member list. The only place

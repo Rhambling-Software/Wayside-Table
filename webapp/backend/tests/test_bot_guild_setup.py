@@ -150,3 +150,105 @@ async def test_ask_carries_no_reason_when_there_is_something_to_search(
     # the no_transcripts shortcut.
     assert resp.status_code == 503
     assert "Admin" in resp.json()["detail"]
+
+
+async def test_ask_is_ambiguous_across_two_campaigns(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    a = Campaign(
+        name="The Amberwake Accord", guild_id="guild-ask-2", owner_id=gm_user.id
+    )
+    b = Campaign(name="Hollow & Ash", guild_id="guild-ask-2", owner_id=gm_user.id)
+    db.add_all([a, b])
+    await db.flush()
+
+    resp = await bot_client.post(
+        "/api/bot/guilds/guild-ask-2/sessions/ask",
+        json={"question": "What happened?"},
+    )
+
+    assert resp.status_code == 409
+    assert "Amberwake" in resp.json()["detail"]
+    assert "Hollow" in resp.json()["detail"]
+
+
+async def test_ask_resolves_by_explicit_campaign_id(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    """The second campaign has nothing recorded; naming it must not silently
+    answer from the other one's sessions instead (O9)."""
+    a = Campaign(
+        name="The Amberwake Accord", guild_id="guild-ask-3", owner_id=gm_user.id
+    )
+    b = Campaign(name="Hollow & Ash", guild_id="guild-ask-3", owner_id=gm_user.id)
+    db.add_all([a, b])
+    await db.flush()
+    db.add(
+        Session(
+            campaign_id=a.id,
+            title="Session One",
+            scheduling_mode=SchedulingMode.direct,
+            status=SessionStatus.completed,
+            confirmed_time=datetime.now(timezone.utc) - timedelta(days=1),
+            created_by=gm_user.id,
+            summary="The party crossed the river.",
+            content_approved_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.flush()
+
+    resp = await bot_client.post(
+        "/api/bot/guilds/guild-ask-3/sessions/ask",
+        json={"question": "What happened?", "campaign_id": str(b.id)},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["reason"] == "no_transcripts"
+
+
+async def test_ask_returns_the_sessions_it_drew_on(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    """O16: the sources are worked out by Quest Board from what was actually
+    fed to the model, not claimed by the AI."""
+    from unittest.mock import AsyncMock, patch
+
+    from app.services import settings_service
+    from app.services.audio_service import QaAnswer
+
+    c = Campaign(
+        name="Sourced Campaign", guild_id="guild-ask-sources", owner_id=gm_user.id
+    )
+    db.add(c)
+    await db.flush()
+    s = Session(
+        campaign_id=c.id,
+        title="Session One",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime.now(timezone.utc) - timedelta(days=1),
+        created_by=gm_user.id,
+        summary="The party crossed the river.",
+        content_approved_at=datetime.now(timezone.utc),
+    )
+    db.add(s)
+    await db.flush()
+
+    answer = AsyncMock(return_value=QaAnswer(text="They crossed at the ford."))
+    with (
+        patch(
+            "app.services.settings_service.get_llm_config",
+            return_value=settings_service.LLMConfig(
+                endpoint_url="http://gpu:8080", api_key="k", model="m"
+            ),
+        ),
+        patch("app.services.audio_service.answer_question", answer),
+    ):
+        resp = await bot_client.post(
+            "/api/bot/guilds/guild-ask-sources/sessions/ask",
+            json={"question": "What happened?"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sources"] == [{"number": s.number, "title": "Session One"}]

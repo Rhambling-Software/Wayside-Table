@@ -117,9 +117,9 @@ After linking:
 | `/help` | List every command, one line each |
 | `/next` | Show the next confirmed session |
 | `/quests` | List the campaign's active, player-visible quests |
-| `/history` | List recent completed sessions with their IDs |
-| `/recap <session_id>` | Show the stored recap for a session |
-| `/ask <question>` | Ask about campaign history |
+| `/history` | Privately list the last ten completed sessions, with their numbers |
+| `/recap <number>` | Show a session's stored recap, by its number (`/history` lists them) |
+| `/ask <question>` | Privately ask about campaign history, with the sessions it drew on |
 | `/note <text>` | Add to your notes on the next session; your GM can read them (a GM's go to the GMs' note) |
 | `/link` | Connect your Discord account to Quest Board |
 | `/unlink` | Disconnect your Discord account |
@@ -128,6 +128,12 @@ After linking:
 
 Some commands require a linked account. This table is checked against the bot's
 own `/help` list by the bot test suite, so the two cannot drift apart.
+
+`/concern` is deliberately not in `/help` or the table above (nor is it drawn
+there) — it opens a private Discord form, works in a campaign's server or in
+a DM with the bot, and reaches only the campaign's GMs through the same
+anonymous queue as the web's Table rules & safety flag. Nothing it carries is
+ever echoed into a channel, logged, or stored with a sender.
 
 Slash commands are registered **globally**, and Discord propagates a global command
 set on its own schedule — up to an hour after the bot starts. A freshly invited
