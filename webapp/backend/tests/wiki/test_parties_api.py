@@ -599,3 +599,78 @@ async def test_pathfinder_offers_its_activities(api, world, db):
         "activities"
     ]
     assert activities == list(party_service.PF2E_ACTIVITIES)
+
+
+# ── Export and import ────────────────────────────────────────────────────────
+
+
+async def test_an_export_never_widens_what_it_carries(api, world, db):
+    """An import has one party and nobody else's account: another party's
+    page goes out as the GMs', an unidentified item stays unidentified, and a
+    removed award stays out."""
+    import io
+    import json
+    import zipfile
+
+    from sqlalchemy import select
+
+    from app.models.lore_entry import LoreEntry
+    from app.models.loot import XpAward
+
+    watch = await _watch(api, world)
+    await _page(
+        api,
+        world,
+        "The Watch's roster",
+        audience={"kind": "party", "party_id": watch["id"]},
+    )
+    await _page(api, world, "The bell rumour", audience={"kind": "party"})
+    ring = await _page(api, world, "Ring of the Drowned Tide", entry_type="artifact")
+    await api(
+        "dana",
+        "PUT",
+        _url(world, f"/lore/{ring['id']}/identity"),
+        json={"player_title": "A tarnished silver ring"},
+    )
+    award = (
+        await api(
+            "dana", "POST", _url(world, "/xp"), json={"amount": 5, "scope": "party"}
+        )
+    ).json()
+    await api("dana", "DELETE", _url(world, f"/xp/{award['id']}"))
+
+    response = await api("dana", "GET", _url(world, "/export"))
+    assert response.status_code == 200
+    data = json.loads(zipfile.ZipFile(io.BytesIO(response.content)).read("data.json"))
+    kinds = {e["title"]: e["audience"]["kind"] for e in data["lore_entries"]}
+    assert kinds["The Watch's roster"] == "gm"
+    assert kinds["The bell rumour"] == "party"
+    ring_out = next(e for e in data["lore_entries"] if e["title"] == ring["title"])
+    assert ring_out["player_title"] == "A tarnished silver ring"
+    assert ring_out["identified_at"] is None
+    assert data["xp_awards"] == []
+
+    response = await api(
+        "dana",
+        "POST",
+        "/api/campaigns/import",
+        files={"file": ("export.zip", response.content, "application/zip")},
+    )
+    assert response.status_code == 201, response.text
+    new_id = uuid.UUID(response.json()["id"])
+    imported = (
+        await db.execute(
+            select(LoreEntry).where(
+                LoreEntry.campaign_id == new_id,
+                LoreEntry.title == "Ring of the Drowned Tide",
+            )
+        )
+    ).scalar_one()
+    assert imported.player_title == "A tarnished silver ring"
+    assert imported.identified_at is None
+    assert (
+        await db.execute(select(XpAward).where(XpAward.campaign_id == new_id))
+    ).scalars().all() == []
+    # The new campaign has its own party, for "the party" to mean.
+    parties = await party_service.list_parties(db, new_id)
+    assert [p.is_main for p in parties] == [True]

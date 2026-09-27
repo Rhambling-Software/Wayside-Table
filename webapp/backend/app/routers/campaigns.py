@@ -6805,6 +6805,10 @@ async def export_campaign(
                 "entry_type": e.entry_type.value,
                 "title": e.title,
                 "pronouns": e.pronouns,
+                # An unidentified item (lane 8 PR 3, IS-122) keeps the name the
+                # party knows it by, so an import never shows players its true one.
+                "player_title": e.player_title,
+                "identified_at": _iso(e.identified_at),
                 # The whole text, blocks and all (lane 8): the notes are in it,
                 # so the two old keys are empty. An importer that predates
                 # blocks would show the blocks as text — to the GM who
