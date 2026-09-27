@@ -111,12 +111,12 @@ ABOUT_FOR_KIND: dict[str, tuple[tuple[str, ...], bool]] = {
 WRITERS_EDIT_OWN_POSTS = True
 #: Its starter may widen a thread; only a GM narrows one.
 STARTER_MAY_NARROW = False
-#: T7(a): what can be made canon now — only what everyone at the table can
-#: read. A canon answer goes into a wiki page the whole table reads, and the
-#: wiki has no audience-scoped blocks yet, so a party thread's answer would
-#: reach members outside the party (found by the lane 8 survey). Lane 8's
-#: party and visibility blocks (IS-148) widen this again: the party, then
-#: narrower audiences, each as a block with the thread's audience.
+#: T7(a): what needs **no block** to be made canon — the whole table already
+#: reads a plain page. Lane 8 PR 2b (IS-148, D219) lifted the wider
+#: restriction this used to hold (narrower answers were refused outright,
+#: since the wiki had no audience-scoped blocks yet): every answer may now be
+#: made canon, wrapped in the block its own audience needs
+#: (:func:`_canon_block_header`).
 CANON_AUDIENCES = (AUDIENCE_TABLE,)
 #: The picker's defaults, when a new thread names no audience.
 DEFAULT_AUDIENCE = {"player": AUDIENCE_MINE, "gm": AUDIENCE_TABLE}
@@ -1406,6 +1406,52 @@ async def delete_post(
 # ── Making it canon (IS-146) ─────────────────────────────────────────────────
 
 
+def _canon_block_header(audience: Audience, roster: Roster) -> str | None:
+    """The block a canon answer of *audience* needs, or ``None`` for the
+    table (prose, no block). D219: a private answer's block is pre-filled
+    with the thread's people, naming a player as well as a character — a
+    player's secret follows the player, a character's follows whoever plays
+    it now."""
+    if audience.kind == AUDIENCE_TABLE:
+        return None
+    if audience.kind == aud.AUDIENCE_GM:
+        return ":::gm"
+    if audience.kind == aud.AUDIENCE_PARTY:
+        main = roster.main_party_id
+        name = roster.party_name(audience.party_id)
+        if audience.party_id and audience.party_id != main and name:
+            return f":::party {name}"
+        return ":::party"
+    if audience.kind == AUDIENCE_MINE:
+        person = roster.people.get(audience.user_id)
+        return wiki_text.header_for(player_names=(person.name,)) if person else ":::gm"
+    if audience.kind == aud.AUDIENCE_CHOSEN:
+        character_names = tuple(
+            sorted(
+                {
+                    roster.characters[c].name
+                    for c in audience.character_ids
+                    if c in roster.characters
+                }
+            )
+        )
+        player_names = tuple(
+            sorted(
+                {
+                    roster.people[u].name
+                    for u in audience.user_ids
+                    if u in roster.people
+                }
+            )
+        )
+        if character_names or player_names:
+            return wiki_text.header_for(
+                character_names=character_names, player_names=player_names
+            )
+        return ":::gm"
+    return ":::gm"
+
+
 async def make_canon(
     db: AsyncSession, ctx: ThreadContext, post: DiscussionPost, payload: CanonIn
 ) -> uuid.UUID:
@@ -1413,10 +1459,14 @@ async def make_canon(
     article, or as a new section of one (recorded as a version, through the
     wiki's own paths). Returns the article's id.
 
-    T7(a): only what the whole table can read (:data:`CANON_AUDIENCES`). Any
-    narrower answer — the party's included — has to go in as a block with the
-    same audience (IS-148), which is the wiki lane's; until then it is refused
-    rather than made public.
+    D219: every answer may be made canon now, not only the table's
+    (:data:`CANON_AUDIENCES` records only what needs no block). A narrower one
+    goes in as a block of its own audience — the post's, if it has one
+    narrower than the thread's, else the thread's — pre-filled, and a GM may
+    choose a different one via ``payload.audience``. A brand-new page then
+    starts at that same audience too (D166), so its title doesn't leak to
+    someone who can't read the one block on it. A ``post:`` footnote is added
+    automatically (IS-147, "decided in").
     """
     from app.models.lore_entry import LoreType
     from app.services import lore_service
@@ -1433,13 +1483,26 @@ async def make_canon(
         raise _invalid(
             "Only a marked answer, or a confirmed rumour, can be made canon."
         )
-    if thread.audience_kind not in CANON_AUDIENCES or post.audience_kind is not None:
-        raise _invalid(
-            "Only an answer everyone at the table can read can be made canon "
-            "for now."
-        )
     if post.canon_lore_entry_id is not None:
         raise DiscussionError(409, "This is canon already.")
+
+    people = await _people_rows(db, post_ids=[post.id])
+    default_audience = _post_audience(post, people) or ctx.audience
+    if payload.audience is not None:
+        try:
+            audience = aud.from_wire(
+                payload.audience,
+                ctx.roster,
+                writer_id=ctx.viewer.user_id,
+                add_writer=False,
+            )
+        except AudienceError as exc:
+            raise DiscussionError(exc.status, exc.detail) from None
+    else:
+        audience = default_audience
+    header = _canon_block_header(audience, ctx.roster)
+    label = f"decided-in-{post.id}"
+    footnote = f"[^{label}]: post:{post.id}"
 
     if payload.target == "new":
         if not payload.title:
@@ -1449,15 +1512,20 @@ async def make_canon(
         except ValueError:
             raise _invalid("Choose what kind of article it is.") from None
         # An answer is prose: its ":::" lines are text, never a block
-        # (lane 8's wiki_text).
+        # (lane 8's wiki_text). The "decided in" footnote sits inside the
+        # same block, so it hides and shows with the answer.
+        body = f"{wiki_text.escape_markers(post.body)}[^{label}]\n\n{footnote}"
+        if header is not None:
+            body = f"{header}\n{body}\n:::"
         entry = await lore_service.create_lore_entry(
             db,
             thread.campaign_id,
             ctx.viewer.user_id,
             entry_type,
             payload.title,
-            wiki_text.escape_markers(post.body),
+            body,
             linked_session_id=thread.session_id,
+            audience=audience,
         )
     else:
         if not payload.heading or payload.lore_entry_id is None:
@@ -1472,16 +1540,21 @@ async def make_canon(
         # (lane 8). The article's own audience is its own: canon can't widen
         # a narrower page.
         view = wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER).rstrip()
-        section = (
-            f"## {wiki_text.escape_markers(payload.heading)}\n\n"
-            f"{wiki_text.escape_markers(post.body)}"
+        section_body = (
+            f"{wiki_text.escape_markers(post.body)}[^{label}]\n\n{footnote}"
         )
+        section = (
+            f"## {wiki_text.escape_markers(payload.heading)}\n\n{section_body}"
+        )
+        if header is not None:
+            section = f"{header}\n{section}\n:::"
         try:
             new_body = wiki_text.merge_edit(
                 entry.body,
                 f"{view}\n\n{section}" if view else section,
                 wiki_text.TABLE_VIEWER,
-                None,
+                ctx.roster,
+                writer=ctx.viewer,
             )
         except wiki_text.WikiTextError as exc:
             raise DiscussionError(exc.status, exc.detail) from None
