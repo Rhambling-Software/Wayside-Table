@@ -355,8 +355,18 @@ export const saveNotificationSettings = (data) =>
     body: JSON.stringify(data),
   });
 
-export const sendTestEmail = () =>
-  request("/api/admin/settings/notifications/test-email", { method: "POST" });
+/**
+ * Send a test email (admin only). With `typed`, sends through exactly what
+ * is in the form now — saved or not (A10, D147, lane 9 page 4c): `{host,
+ * port, username, password, from_address, use_tls}`. Without it, sends
+ * through the stored config, as before. Runs inline and answers
+ * `{sent, error}` rather than queuing.
+ */
+export const sendTestEmail = (typed) =>
+  request("/api/admin/settings/notifications/test-email", {
+    method: "POST",
+    ...(typed ? { body: JSON.stringify(typed) } : {}),
+  });
 
 // ── Admin recordings ────────────────────────────────────────────────────────────
 
@@ -388,6 +398,28 @@ export const updateRetentionPolicy = (data) =>
     method: "PUT",
     body: JSON.stringify(data),
   });
+
+/**
+ * Which campaigns a proposed instance cap would newly catch (IS-311, lane 9
+ * page 4b) — `GET /admin/settings/retention/preview`, run before a save that
+ * tightens (or otherwise changes) the cap so the confirm can name them first.
+ * Any of the four fields left `undefined` keeps today's stored cap for that
+ * one field, the same "omitted means unchanged" rule the PUT itself follows.
+ */
+export const previewRetentionCap = ({
+  maxAudioMode,
+  maxAudioDays,
+  maxTranscriptMode,
+  maxTranscriptMonths,
+} = {}) => {
+  const params = new URLSearchParams();
+  if (maxAudioMode != null) params.set("max_audio_mode", maxAudioMode);
+  if (maxAudioDays != null) params.set("max_audio_days", String(maxAudioDays));
+  if (maxTranscriptMode != null) params.set("max_transcript_mode", maxTranscriptMode);
+  if (maxTranscriptMonths != null) params.set("max_transcript_months", String(maxTranscriptMonths));
+  const qs = params.toString();
+  return request(`/api/admin/settings/retention/preview${qs ? `?${qs}` : ""}`, { cache: false });
+};
 
 // ── Admin backup ─────────────────────────────────────────────────────────────
 
@@ -449,9 +481,15 @@ export const setLorePipelineMode = (mode) =>
  * the `X-Total-Count` response header by the shared `requestList` helper.
  * Only params that are actually provided are sent (empty/`undefined` values
  * are omitted rather than sent as blank query params).
+ *
+ * `actor`/`campaign` are AD-134's name filters (case-insensitive, contains):
+ * distinct from `actorId`/`campaignId`, which stay for anything that already
+ * links by id. `category` is one of `audit_service.CATEGORY_EVENT_PREFIXES`
+ * ("accounts", "content", "retention_and_backup", "settings"); "Anything" is
+ * simply omitting it.
  */
 export const fetchAuditLog = (
-  { limit, offset, event, actorId, campaignId, since, until } = {},
+  { limit, offset, event, actorId, campaignId, actor, campaign, category, since, until } = {},
   options = {},
 ) => {
   const params = new URLSearchParams();
@@ -460,6 +498,9 @@ export const fetchAuditLog = (
   if (event) params.set("event", event);
   if (actorId) params.set("actor_id", actorId);
   if (campaignId) params.set("campaign_id", campaignId);
+  if (actor) params.set("actor", actor);
+  if (campaign) params.set("campaign", campaign);
+  if (category) params.set("category", category);
   if (since) params.set("since", since);
   if (until) params.set("until", until);
   const qs = params.toString();

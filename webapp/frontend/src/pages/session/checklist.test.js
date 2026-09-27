@@ -137,6 +137,49 @@ describe("the tasks", () => {
   });
 });
 
+describe("the recap email before it has a record (D162, #871)", () => {
+  const NO_RECAP_TASKS = {
+    campaign_storyline: { status: "succeeded", error: null, at: "2026-09-08T05:50:00Z" },
+    title_suggestions: { status: "queued", error: null, at: "2026-09-08T05:41:00Z" },
+  };
+  const before = (forecast) =>
+    row(
+      reviewSession({ post_session_tasks: NO_RECAP_TASKS, recap_email_forecast: forecast }),
+      "recap_email",
+    );
+
+  it("says who it will reach once the GM approves, not that there is no record", () => {
+    const r = before({ skip_reason: null, recipient_count: 4 });
+    expect(says(r)).toEqual(["Waiting for you", "To four people, once you approve"]);
+    expect(r.todo).toBe(false);
+  });
+
+  it("says 'once you approve' even for a single recipient", () => {
+    expect(says(before({ skip_reason: null, recipient_count: 1 }))).toEqual([
+      "Waiting for you",
+      "To one person, once you approve",
+    ]);
+  });
+
+  it("says Skipped, with why, when the campaign has recaps off or nobody would get one", () => {
+    expect(says(before({ skip_reason: "Recap emails are turned off for this campaign.", recipient_count: null }))).toEqual([
+      "Skipped",
+      "Recap emails are turned off for this campaign.",
+    ]);
+    expect(says(before({ skip_reason: "Nobody on the attendance list has opted in to recap emails.", recipient_count: null }))).toEqual([
+      "Skipped",
+      "Nobody on the attendance list has opted in to recap emails.",
+    ]);
+  });
+
+  it("falls back to No record when the server has not sent a forecast", () => {
+    expect(says(row(reviewSession({ post_session_tasks: NO_RECAP_TASKS }), "recap_email"))).toEqual([
+      "No record",
+      null,
+    ]);
+  });
+});
+
 describe("what is still to do (one source with the rows)", () => {
   it("is every row not finished, counted", () => {
     const s = reviewSession({ lore_generation_status: "failed" });

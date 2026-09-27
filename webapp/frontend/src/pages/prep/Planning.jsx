@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router";
-import { Banner, Busy, Button, Chip, Doc, Icon, Section, Stop } from "../../ui/index.js";
+import { Banner, Busy, Button, Chip, Doc, Icon, Section, Stop, jumpTo } from "../../ui/index.js";
 import { createScene, updateScene } from "../../api/scenes.js";
 import { fetchPlanning, pinAgainFromPlanning, unpinFromPlanning } from "../../api/planning.js";
 import { keepForLater, moveToSheet, removePrepItem, restorePrepItem } from "../../api/prep.js";
@@ -165,7 +165,7 @@ export default function Planning() {
   useEffect(() => {
     if (!ready) return;
     const name = hash.replace(/^#/, "");
-    if (name) document.getElementById(SECTION_ALIASES[name] ?? name)?.scrollIntoView?.({ block: "start" });
+    if (name) jumpTo(document.getElementById(SECTION_ALIASES[name] ?? name));
   }, [hash, ready]);
 
   const act = useCallback(

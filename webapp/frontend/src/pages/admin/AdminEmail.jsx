@@ -1,14 +1,140 @@
-/** ADMIN-3 · Email — legacy content, new address (`?tab=settings` → here). */
+/**
+ * ADMIN-3 · Email (AD-018 to AD-029).
+ *
+ * `NotificationSettings` without the Discord webhook, which D67 removed
+ * outright rather than moving here. The password is never sent back, and
+ * — per A10/D147 — the test sends through exactly what is typed, saved or
+ * not, so a wrong password is caught before it is saved rather than after.
+ *
+ * **Runs inline** (`POST /admin/settings/notifications/test-email`), and
+ * answers `{sent, error}` with the SMTP server's own refusal, instead of
+ * queuing a Celery task whose outcome nobody sees again.
+ */
 
-import { NotificationSettings } from "../Admin.jsx";
-import { AdminDoc, LegacyCard } from "./AdminDoc.jsx";
+import { useState } from "react";
+import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
+import { fetchNotificationSettings, saveNotificationSettings, sendTestEmail } from "../../api/sessions.js";
+import { AdminDoc } from "./AdminDoc.jsx";
+
+function EmailForm({ settings }) {
+  const [form, setForm] = useState(() => ({
+    host: settings.smtp.host || "",
+    port: settings.smtp.port || 587,
+    username: settings.smtp.username || "",
+    password: "",
+    from_address: settings.smtp.from_address || "",
+    use_tls: settings.smtp.use_tls !== false,
+  }));
+  const [configured, setConfigured] = useState(settings.smtp.configured);
+  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+
+  const save = useAsync(async () => {
+    const updated = await saveNotificationSettings({ smtp: form });
+    setConfigured(updated.smtp.configured);
+    setForm((f) => ({ ...f, password: "" }));
+  });
+  const test = useAsync(() =>
+    sendTestEmail({
+      host: form.host,
+      port: form.port,
+      username: form.username,
+      password: form.password,
+      from_address: form.from_address,
+      use_tls: form.use_tls,
+    }),
+  );
+
+  return (
+    <Form onSubmit={() => save.run()}>
+      <Section
+        first
+        title={<><Icon name="invite" /> The mail server</>}
+        head={configured ? <Chip kind="on">Set up</Chip> : <Chip>Not set up</Chip>}
+      >
+        <Field
+          label="Server"
+          placeholder="smtp.example.com"
+          value={form.host}
+          onChange={(e) => set("host")(e.target.value)}
+        />
+        <Field
+          label="Port"
+          type="number"
+          style={{ maxWidth: "7rem" }}
+          value={form.port}
+          onChange={(e) => set("port")(parseInt(e.target.value, 10) || 587)}
+        />
+        <Field
+          label="User name"
+          autoComplete="off"
+          value={form.username}
+          onChange={(e) => set("username")(e.target.value)}
+        />
+        <Field
+          label="Password"
+          type="password"
+          autoComplete="new-password"
+          placeholder={configured ? "A password is set. Leave blank to keep it." : ""}
+          value={form.password}
+          onChange={(e) => set("password")(e.target.value)}
+        />
+        <Field
+          label="Sent from"
+          type="email"
+          placeholder="questboard@example.com"
+          value={form.from_address}
+          onChange={(e) => set("from_address")(e.target.value)}
+        />
+        <Toggle label="Use STARTTLS" checked={form.use_tls} onChange={set("use_tls")} />
+
+        {save.status === "done" && <Banner kind="quiet" title="Saved" />}
+        {save.failed && <Banner kind="warn" title="Not saved">The server did not answer, so nothing changed. Try again.</Banner>}
+        {test.status === "done" && (
+          test.result.sent ? (
+            <Banner kind="quiet" title="Sent">Check your inbox.</Banner>
+          ) : (
+            <Banner kind="warn" title="Not sent">{test.result.error}</Banner>
+          )
+        )}
+        {test.status === "done" && test.result.detail && <p className="form__hint">{test.result.detail}</p>}
+        {test.failed && <Banner kind="warn" title="Not sent">The server did not answer. Try again.</Banner>}
+
+        <FormActions>
+          <Button type="submit" variant="primary" busy={save.busy}>
+            {save.busy ? "Saving…" : "Save"}
+          </Button>
+          <Button
+            type="button"
+            busy={test.busy}
+            onClick={() => test.run()}
+            why={!form.host.trim() ? "Set up a mail server first." : undefined}
+          >
+            {test.busy ? "Sending…" : "Send me a test"}
+          </Button>
+        </FormActions>
+        <p className="form__hint">The test uses what is typed here, saved or not.</p>
+      </Section>
+    </Form>
+  );
+}
 
 export default function AdminEmail() {
+  const load = useAsync(fetchNotificationSettings, { immediate: true });
+
   return (
-    <AdminDoc section="Email" lead="The mail server the instance sends from.">
-      <LegacyCard>
-        <NotificationSettings />
-      </LegacyCard>
+    <AdminDoc
+      section="Email"
+      lead="The mail server Quest Board sends from: invites, reminders and recaps. Without one, nobody gets email and the option does not appear for them."
+    >
+      {load.failed ? (
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+          Nothing has changed. Try again in a moment.
+        </Banner>
+      ) : load.status !== "done" ? (
+        <Busy>Loading…</Busy>
+      ) : (
+        <EmailForm settings={load.result} />
+      )}
     </AdminDoc>
   );
 }

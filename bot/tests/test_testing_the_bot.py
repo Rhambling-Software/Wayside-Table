@@ -121,9 +121,11 @@ async def test_a_test_is_announced_as_a_test_then_captured_under_tests(
 
     embed = _announcement(campaign_channel)
     assert embed is not None
-    assert embed.title == "🔴 Recording a test · The Amberwake Accord"
+    # IS-447, in the one shape: the voice channel as a mention, which Discord
+    # draws with its speaker icon and current name.
+    assert embed.title == "● Recording a test · The Amberwake Accord"
     assert embed.description == (
-        "Dana Whitlock is testing the bot in The Accord for 30 seconds. "
+        "Dana Whitlock is testing the bot in <#555444333222111000> for 30 seconds. "
         "Nothing from a test reaches the table."
     )
     assert result == {"voice_channel": "The Accord", "announced_in": "channel"}
@@ -352,9 +354,10 @@ async def test_stop_wraps_the_tracks_and_hands_them_over_like_a_session(
     assert [s["discord_user_id"] for s in kwargs["speakers"]] == ["111"]
     assert kwargs["speakers"][0]["seconds"] == pytest.approx(2.0, abs=0.05)
     assert {s["discord_user_id"] for s in kwargs["silent"]} == {"222", "333"}
-    channel.send.assert_awaited_with(
-        "⏹️ Test finished. The results are with Dana Whitlock in Quest Board."
-    )
+    # IS-448: one line, and nothing of what was said.
+    finished = channel.send.await_args.kwargs["embed"]
+    assert finished.title == "Test finished · The Amberwake Accord"
+    assert finished.description == "The results are with Dana Whitlock in Quest Board."
 
 
 async def test_a_short_stop_says_it_was_stopped_early(cog, bot, channel, tmp_path):
@@ -418,9 +421,9 @@ async def test_stopping_a_test_says_nothing_about_transcripts_and_hands_over(
             await task
 
     cleared.assert_not_called()
-    sent = [c.args[0] for c in channel.send.await_args_list if c.args]
-    assert not any("Processing transcript" in s for s in sent)
-    assert sent[-1].startswith("⏹️ Test finished.")
+    sent = channel.send.await_args_list
+    assert not any(c.args for c in sent)  # no plain "Processing transcript" line
+    assert sent[-1].kwargs["embed"].title.startswith("Test finished · ")
     bot.api.post_recording_test_audio.assert_awaited_once()
     bot.api.post_audio_tracks.assert_not_called()
 

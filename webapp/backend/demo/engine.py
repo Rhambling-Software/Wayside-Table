@@ -49,6 +49,7 @@ from app.models.campaign_invite import (
 )
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.campaign_storyline import CampaignStoryline
+from app.models.content_notice import ContentNotice
 from app.models.content_pack import ContentPack
 from app.models.discussion import (
     DiscussionAudiencePerson,
@@ -115,7 +116,20 @@ from demo.ids import DEMO_ISSUER, did, rng
 
 MAIN_ID = did(f"campaign:{world.CAMPAIGN_KEY}")
 TUESDAY_ID = did(f"campaign:{world.TUESDAY_KEY}")
-CAMPAIGN_IDS = (MAIN_ID, TUESDAY_ID)
+SALT_CROWN_ID = did(f"campaign:{world.SALT_CROWN_KEY}")
+BRINEWATCH_ID = did(f"campaign:{world.BRINEWATCH_KEY}")
+CAMPAIGN_IDS = (MAIN_ID, TUESDAY_ID, SALT_CROWN_ID, BRINEWATCH_ID)
+
+#: `content_notices` has no foreign key to a campaign at all (a notice must
+#: outlive whatever it names — see the model's own docstring), so unlike
+#: everything else the seed writes, a campaign's cascade never reaches these
+#: on ``--reset``. Named explicitly here so :func:`delete_demo` can find them.
+ADMIN_NOTICE_IDS = (
+    did("notice:house-rules-received"),
+    did("notice:house-rules-reviewing"),
+    did("notice:salt-crown-marginalia"),
+    did("notice:house-rules-rejected"),
+)
 
 #: Fake Discord ids for the transcript tracks. Below 2**22, so their snowflake
 #: timestamp is the Discord epoch itself: no real account has one.
@@ -200,6 +214,11 @@ async def delete_demo(db: AsyncSession) -> None:
             "demo. Remove them from it by hand first; the seed will not touch it."
         )
     await db.execute(delete(AuditLog).where(AuditLog.campaign_id.in_(CAMPAIGN_IDS)))
+    # content_notices has no foreign key to a campaign (see ADMIN_NOTICE_IDS'
+    # comment), so it is the one table the cascade below never reaches.
+    await db.execute(
+        delete(ContentNotice).where(ContentNotice.id.in_(ADMIN_NOTICE_IDS))
+    )
     # Every child table cascades from campaigns (sessions, lore, loot, notes,
     # notifications, packs, invites, …) — the same cascade trash-purge uses.
     await db.execute(delete(Campaign).where(Campaign.id.in_(CAMPAIGN_IDS)))
@@ -315,6 +334,7 @@ class Builder:
         await self.people()
         await self.main_campaign()
         await self.tuesday_campaign()
+        await self.admin_campaigns()
         await self.flush()
         # Last: a sheet names sessions in both campaigns, and runs, rules and
         # articles made above.
@@ -348,7 +368,18 @@ class Builder:
                     email=f"{person.key}@demo.invalid",
                     pronouns=person.pronouns,
                     timezone=person.timezone,
-                    created_at=start,
+                    created_at=(
+                        self.now - timedelta(days=person.created_days_ago)
+                        if person.created_days_ago is not None
+                        else start
+                    ),
+                    # NULL ("never signed in") for everyone except Rook, whose
+                    # story needs a stale owner (#879, D145).
+                    last_login_at=(
+                        self.now - timedelta(days=person.last_login_days_ago)
+                        if person.last_login_days_ago is not None
+                        else None
+                    ),
                 )
             )
             for weekday, begin, end in person.free:
@@ -3292,6 +3323,553 @@ class Builder:
                 muted_at=created + timedelta(days=3),
             )
         )
+        # A second GM (#879, D145): "2 GMs" has nowhere to draw from otherwise.
+        # Priya sits at both tables, the same way Jun and Ines already do.
+        self.add(
+            CampaignMember(
+                campaign_id=TUESDAY_ID,
+                user_id=did("user:priya"),
+                role=MemberRole.gm,
+                joined_at=created + timedelta(days=35),
+            )
+        )
+
+    # ── Admin's own surfaces (#879, D145) ────────────────────────────────────
+    #
+    # The Salt Crown (archived) and Brinewatch (binned), both owned and GM'd
+    # by Rook Tallis, who has not signed in since. See the comment beside
+    # ``SALT_CROWN_KEY`` in world.py for why these stay this thin: nobody
+    # plays these tables, they exist so Admin's own pages — Campaigns, Users,
+    # Recording & retention, Instance health, the audit log, Content notices —
+    # have more than one live row to show.
+
+    def _admin_session(
+        self,
+        campaign_id: uuid.UUID,
+        key: str,
+        session: world.SaltCrownSession,
+        owner_id: uuid.UUID,
+    ) -> None:
+        when = self.now - timedelta(weeks=session.weeks_ago)
+        start, end = self.times(when.astimezone(self.tz).date())
+        sid = self.sid(session.number, key)
+        common = dict(
+            id=sid,
+            campaign_id=campaign_id,
+            number=session.number,
+            title=session.title,
+            scheduling_mode=SchedulingMode.direct,
+            confirmed_time=start,
+            end_time=end,
+            created_by=owner_id,
+            created_at=start - timedelta(days=7),
+            updated_at=start,
+        )
+        if session.failed:
+            self.add(
+                Session(
+                    status=SessionStatus.completed,
+                    recorded_seconds=3600,
+                    audio_processing_status=AudioProcessingStatus.failed,
+                    audio_processing_error=(
+                        "The transcriber answered with an error: model not loaded"
+                    ),
+                    **common,
+                )
+            )
+            self.add(
+                SessionUsage(
+                    id=did(f"usage:admin:{key}:{session.number}"),
+                    session_id=sid,
+                    campaign_id=campaign_id,
+                    started_at=start + timedelta(minutes=5),
+                    finished_at=start + timedelta(minutes=6),
+                    wall_clock_seconds=60.0,
+                    retry_count=1,  # "Failed after 2 tries"
+                    audio_seconds_submitted=3600.0,
+                    audio_seconds_transcribed=0.0,
+                    asr_provider="whisper-local",
+                    asr_model="large-v3",
+                    asr_endpoint_host="whisper.demo.invalid",
+                    asr_seconds=6.0,
+                    cost_is_estimate=True,
+                    status="failed",
+                )
+            )
+            return
+        processed = end + timedelta(minutes=20)
+        self.add(
+            Session(
+                status=SessionStatus.completed,
+                summary=session.summary,
+                recorded_seconds=3600,
+                audio_processing_status=AudioProcessingStatus.approved,
+                audio_processed_at=processed,
+                transcript=session.transcript,
+                transcript_updated_at=processed,
+                audio_deleted_at=processed + timedelta(days=1),
+                content_approved_at=processed + timedelta(days=1),
+                content_approved_by_id=owner_id,
+                **common,
+            )
+        )
+        self.add(
+            SessionSummaryVersion(
+                id=did(f"summary-version:admin:{key}:{session.number}"),
+                session_id=sid,
+                text=session.summary,
+                source="legacy",
+                created_at=processed + timedelta(minutes=30),
+            )
+        )
+        # The last successful session bills like a hosted deployment would —
+        # "the cost/time split both draw" alongside the self-hosted rows the
+        # two main campaigns already write.
+        if session.number == len(world.SALT_CROWN_SESSIONS) - 1:
+            self.add(
+                SessionUsage(
+                    id=did(f"usage:admin:{key}:{session.number}:hosted"),
+                    session_id=sid,
+                    campaign_id=campaign_id,
+                    started_at=processed - timedelta(minutes=15),
+                    finished_at=processed,
+                    wall_clock_seconds=900.0,
+                    audio_seconds_submitted=3600.0,
+                    audio_seconds_transcribed=3600.0,
+                    asr_provider="openai",
+                    asr_model="whisper-large-v3-turbo",
+                    asr_endpoint_host="api.groq.com",
+                    asr_seconds=180.0,
+                    asr_cost_usd=Decimal("0.41"),
+                    llm_provider="openai",
+                    llm_model="gpt-4o-mini",
+                    llm_endpoint_host="api.openai.com",
+                    llm_calls=6,
+                    llm_prompt_tokens=41_000,
+                    llm_completion_tokens=2_100,
+                    llm_seconds=95.0,
+                    llm_cost_usd=Decimal("0.09"),
+                    cost_is_estimate=True,
+                    pricing_as_of=when.date(),
+                    status="succeeded",
+                )
+            )
+
+    async def salt_crown_campaign(self) -> None:
+        key = world.SALT_CROWN_KEY
+        rook = did("user:rook")
+        created = self.now - timedelta(
+            weeks=world.SALT_CROWN_SESSIONS[0].weeks_ago, days=7
+        )
+        # Archived a little after the last session, about when Rook's own
+        # last sign-in was (D145: "an archived one whose owner has been gone
+        # seven months").
+        archived_at = (
+            self.now
+            - timedelta(weeks=world.SALT_CROWN_SESSIONS[-1].weeks_ago)
+            + timedelta(days=2)
+        )
+        self.add(
+            Campaign(
+                id=SALT_CROWN_ID,
+                name=world.SALT_CROWN_NAME,
+                owner_id=rook,
+                game_system="Pathfinder 2e",
+                game_system_id=self.pf2e.id if self.pf2e else None,
+                description=world.SALT_CROWN_BLURB,
+                timezone=world.CAMPAIGN_TZ,
+                transcription_language="en",
+                reminder_offsets_minutes=list(REMINDER_OFFSETS),
+                # The retention override the survey asks for — "keep
+                # transcripts for good" — so a stricter instance cap has a
+                # real campaign to newly catch in the cap-confirm (IS-311).
+                transcript_retention_mode="retain_indefinitely",
+                is_archived=True,
+                archived_at=archived_at,
+                next_session_number=len(world.SALT_CROWN_SESSIONS) + 1,
+                created_at=created,
+            )
+        )
+        await self.flush()
+        self.add(
+            CampaignMember(
+                campaign_id=SALT_CROWN_ID,
+                user_id=rook,
+                role=MemberRole.gm,
+                joined_at=created,
+            )
+        )
+        for person in world.SALT_CROWN_MEMBERS:
+            self.add(
+                CampaignMember(
+                    campaign_id=SALT_CROWN_ID,
+                    user_id=did(f"user:{person}"),
+                    role=MemberRole.player,
+                    joined_at=created + timedelta(days=1),
+                )
+            )
+        await self.flush()
+        for session in world.SALT_CROWN_SESSIONS:
+            self._admin_session(SALT_CROWN_ID, key, session, rook)
+
+        if self.pf2e is not None:
+            self._salt_crown_pack(rook)
+
+    def _salt_crown_pack(self, rook: uuid.UUID) -> None:
+        """A second campaign pack, purely so a rightsholder notice and a
+        disable/enable pair have something real to name (#879, D145)."""
+        from app.reference import affirmation
+
+        pack_id = did("pack:salt-crown-marginalia")
+        imported = self.now - timedelta(weeks=world.SALT_CROWN_SESSIONS[0].weeks_ago)
+        self.add(
+            ContentPack(
+                id=pack_id,
+                scope="campaign",
+                campaign_id=SALT_CROWN_ID,
+                system_id=self.pf2e.id,
+                key="salt-crown-marginalia",
+                name="Salt Crown marginalia",
+                version="1",
+                publisher="Rook Tallis",
+                description="Notes in the margins of the Signatories' own ledger — a homebrew hazard and an item.",
+                language="en",
+                format="questboard",
+                source={
+                    "filename": "salt-crown-marginalia.json",
+                    "bytes": 980,
+                    "sha256": did("pack-bytes:salt-crown").hex * 2,
+                },
+                licence={
+                    "id": "custom",
+                    "name": "Table use only",
+                    "url": None,
+                    "notice": "Written by Rook Tallis for this table.",
+                    "redistributable": False,
+                },
+                counts={
+                    "records": 2,
+                    "by_kind": {"hazard": 1, "item": 1},
+                    "warnings": 0,
+                },
+                # Disabled below, by the notice the audit log names — content
+                # notices reads this back as "acted on" (#879, D145).
+                status="disabled",
+                status_detail="Disabled per a rightsholder notice — see Content notices.",
+                default_visibility="members",
+                affirmation={
+                    "version": affirmation.AFFIRMATION_VERSION,
+                    "accepted_at": imported.isoformat(),
+                    "user_id": str(rook),
+                    "text_sha256": affirmation.AFFIRMATION_TEXT_SHA256,
+                },
+                imported_by=rook,
+                imported_at=imported,
+                disabled_at=self.now - timedelta(days=14),
+                disabled_by=rook,
+                created_at=imported,
+                updated_at=self.now - timedelta(days=14),
+            )
+        )
+        self.add(
+            ReferenceEntry(
+                id=did("reference:salt-crown:tide-locked-hatch"),
+                pack_id=pack_id,
+                system_id=self.pf2e.id,
+                kind="hazard",
+                slug="tide-locked-hatch",
+                name="Tide-locked hatch",
+                summary="Opens only at low tide, and only from the outside.",
+                body_md="Opens only at low tide, and only from the outside.",
+                traits=["homebrew"],
+                visibility="members",
+                source_ref={
+                    "format": "questboard",
+                    "id": "tide-locked-hatch",
+                    "path": "salt-crown-marginalia.json",
+                },
+                created_at=imported,
+                updated_at=imported,
+            )
+        )
+        self.add(
+            ReferenceEntry(
+                id=did("reference:salt-crown:signatory-seal"),
+                pack_id=pack_id,
+                system_id=self.pf2e.id,
+                kind="item",
+                slug="signatory-seal",
+                name="Signatory's seal",
+                summary="Opens the Salt Archive's reading room. There are five. Nobody knows where the sixth went.",
+                body_md="Opens the Salt Archive's reading room. There are five. Nobody knows where the sixth went.",
+                traits=["homebrew"],
+                visibility="members",
+                source_ref={
+                    "format": "questboard",
+                    "id": "signatory-seal",
+                    "path": "salt-crown-marginalia.json",
+                },
+                created_at=imported,
+                updated_at=imported,
+            )
+        )
+
+    async def brinewatch_campaign(self) -> None:
+        key = world.BRINEWATCH_KEY
+        rook = did("user:rook")
+        session = world.BRINEWATCH_SESSION
+        when = self.now - timedelta(weeks=session.weeks_ago)
+        start, _ = self.times(when.astimezone(self.tz).date())
+        created = start - timedelta(days=10)
+        # In the bin recently — "a one-shot in the bin (deleted_at recent)".
+        binned_at = self.now - timedelta(days=5)
+        self.add(
+            Campaign(
+                id=BRINEWATCH_ID,
+                name=world.BRINEWATCH_NAME,
+                owner_id=rook,
+                game_system="Pathfinder 2e",
+                game_system_id=self.pf2e.id if self.pf2e else None,
+                description=world.BRINEWATCH_BLURB,
+                timezone=world.CAMPAIGN_TZ,
+                transcription_language="en",
+                reminder_offsets_minutes=list(REMINDER_OFFSETS),
+                is_one_shot=True,
+                next_session_number=2,
+                deleted_at=binned_at,
+                deleted_by_id=rook,
+                created_at=created,
+            )
+        )
+        await self.flush()
+        self.add(
+            CampaignMember(
+                campaign_id=BRINEWATCH_ID,
+                user_id=rook,
+                role=MemberRole.gm,
+                joined_at=created,
+            )
+        )
+        for person in world.SALT_CROWN_MEMBERS[:2]:
+            self.add(
+                CampaignMember(
+                    campaign_id=BRINEWATCH_ID,
+                    user_id=did(f"user:{person}"),
+                    role=MemberRole.player,
+                    joined_at=created,
+                )
+            )
+        await self.flush()
+        self._admin_session(BRINEWATCH_ID, key, session, rook)
+
+    def _admin_audit(self) -> None:
+        """Eight more audit-log events, all about the two campaigns above or
+        the people in them — none touches Amberwake or the Tuesday Tide."""
+        rook = did("user:rook")
+        events = [
+            (
+                "campaign.archived",
+                rook,
+                "The Salt Crown archived",
+                SALT_CROWN_ID,
+                "campaign",
+                SALT_CROWN_ID,
+                212,
+            ),
+            (
+                "campaign.trashed",
+                rook,
+                "Brinewatch moved to the bin",
+                BRINEWATCH_ID,
+                "campaign",
+                BRINEWATCH_ID,
+                5,
+            ),
+            (
+                "campaign.owner.reassigned",
+                did("user:yusuf"),
+                "Ownership of Brinewatch moved to Rook Tallis",
+                BRINEWATCH_ID,
+                "user",
+                rook,
+                60,
+            ),
+            (
+                "campaign.member.removed",
+                rook,
+                "Ade Bankole left the Salt Crown",
+                SALT_CROWN_ID,
+                "user",
+                did("user:ade"),
+                90,
+            ),
+            (
+                "content_pack.disable",
+                rook,
+                "Disabled content pack 'Salt Crown marginalia': a rightsholder notice named it",
+                SALT_CROWN_ID,
+                "content_pack",
+                did("pack:salt-crown-marginalia"),
+                14,
+            ),
+            (
+                "content_pack.enable",
+                None,
+                "Re-enabled content pack 'Amberwake house rules' after review",
+                MAIN_ID,
+                "content_pack",
+                did("pack:amberwake-house-rules"),
+                200,
+            ),
+            (
+                "content_notice.create",
+                None,
+                "Rightsholder notice filed against 'Salt Crown marginalia'",
+                SALT_CROWN_ID,
+                "content_notice",
+                did("notice:salt-crown-marginalia"),
+                16,
+            ),
+            (
+                "content_notice.update",
+                None,
+                "Notice against 'Amberwake house rules' moved to reviewing",
+                MAIN_ID,
+                "content_notice",
+                did("notice:house-rules-reviewing"),
+                9,
+            ),
+            (
+                "retention.enforced",
+                None,
+                "Retention sweep cleared 3 transcript(s) older than the instance cap",
+                SALT_CROWN_ID,
+                None,
+                None,
+                1,
+            ),
+        ]
+        for index, (
+            event,
+            actor,
+            text,
+            campaign_id,
+            target_type,
+            target,
+            days,
+        ) in enumerate(events):
+            self.add(
+                AuditLog(
+                    id=did(f"audit:admin:{index}"),
+                    created_at=self.now - timedelta(days=days),
+                    actor_id=actor,
+                    event=event,
+                    description=text,
+                    context={"demo_seed": True},
+                    campaign_id=campaign_id,
+                    target_type=target_type,
+                    target_id=str(target) if target is not None else None,
+                )
+            )
+
+    async def _admin_content_notices(self) -> None:
+        """Four notices, all about the seed's own campaign packs — never an
+        instance pack, which would appear in a friend's real campaign's
+        look-ups (#879, D145)."""
+        house_rules = did("pack:amberwake-house-rules")
+        marginalia = did("pack:salt-crown-marginalia")
+        rook = did("user:rook")
+        dana = did("user:dana")
+        self.add(
+            ContentNotice(
+                id=did("notice:house-rules-received"),
+                reporter_name="Aldric Voss",
+                reporter_organisation="Voss Tabletop Licensing",
+                reporter_contact="legal@voss-licensing.demo.invalid",
+                claim="Says the tide-gate house rule copies a published supplement's wording.",
+                targets={
+                    "pack_ids": [str(house_rules)],
+                    "record_ids": [],
+                    "text": None,
+                },
+                received_at=self.now - timedelta(days=6),
+                status="received",
+                created_at=self.now - timedelta(days=6),
+                updated_at=self.now - timedelta(days=6),
+            )
+        )
+        self.add(
+            ContentNotice(
+                id=did("notice:house-rules-reviewing"),
+                reporter_name="Wynn Caskett",
+                reporter_contact="wcaskett@demo.invalid",
+                claim="A second claim against the same pack's name-debt rule.",
+                targets={
+                    "pack_ids": [str(house_rules)],
+                    "record_ids": [],
+                    "text": None,
+                },
+                received_at=self.now - timedelta(days=9),
+                status="reviewing",
+                reviewer_id=dana,
+                created_at=self.now - timedelta(days=9),
+                updated_at=self.now - timedelta(days=9),
+            )
+        )
+        self.add(
+            ContentNotice(
+                id=did("notice:salt-crown-marginalia"),
+                reporter_name="Aldric Voss",
+                reporter_organisation="Voss Tabletop Licensing",
+                reporter_contact="legal@voss-licensing.demo.invalid",
+                claim="Says the tide-locked hatch hazard is lifted from the same supplement.",
+                targets={"pack_ids": [str(marginalia)], "record_ids": [], "text": None},
+                received_at=self.now - timedelta(days=16),
+                status="actioned",
+                reviewer_id=rook,
+                actioned_at=self.now - timedelta(days=14),
+                actions_taken=[
+                    {
+                        "op": "pack_disabled",
+                        "pack_id": str(marginalia),
+                        "pack_name": "Salt Crown marginalia",
+                        "scope": "campaign",
+                        "records_removed": 0,
+                        "at": (self.now - timedelta(days=14)).isoformat(),
+                        "actor_id": str(rook),
+                    }
+                ],
+                notes="Disabled the pack rather than remove the two records; nobody had used them at the table.",
+                created_at=self.now - timedelta(days=16),
+                updated_at=self.now - timedelta(days=14),
+            )
+        )
+        self.add(
+            ContentNotice(
+                id=did("notice:house-rules-rejected"),
+                reporter_name="Unaffiliated reporter",
+                reporter_contact="anon@demo.invalid",
+                claim="Says the whole pack should come down; names no specific record.",
+                targets={
+                    "pack_ids": [str(house_rules)],
+                    "record_ids": [],
+                    "text": "Take it all down.",
+                },
+                received_at=self.now - timedelta(days=40),
+                status="rejected",
+                reviewer_id=dana,
+                actioned_at=self.now - timedelta(days=38),
+                notes="No specific claim named; declined without action.",
+                created_at=self.now - timedelta(days=40),
+                updated_at=self.now - timedelta(days=38),
+            )
+        )
+
+    async def admin_campaigns(self) -> None:
+        await self.salt_crown_campaign()
+        await self.brinewatch_campaign()
+        self._admin_audit()
+        await self._admin_content_notices()
 
 
 _PRIVATE_NOTES = (

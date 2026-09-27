@@ -199,8 +199,14 @@ function youGroup({ pathname, billing }) {
  * is opened. Its sub-list is `adminSections.js`'s built sections, the same
  * list the index draws rows for, so the two can never disagree about what
  * exists yet.
+ *
+ * `hosted` is the same fact `billing` already is everywhere else in this file
+ * (`GET /api/me/plan`, `AppFrame.jsx`'s `useHostedPlan`): Plans & entitlements
+ * (`hostedOnly`, page 4d) is `built: true` but stays out of this sub-list on
+ * every server that exists today, the same extra gate `AdminIndex.jsx`'s
+ * `GROUPS` applies to the index itself, so the two can still never disagree.
  */
-function adminGroup({ isAdmin, at }) {
+function adminGroup({ isAdmin, at, hosted }) {
   if (!isAdmin) return null;
   return {
     label: "This instance",
@@ -213,7 +219,7 @@ function adminGroup({ isAdmin, at }) {
         // Current for every section under it (`IS-310`'s rule, as Settings'
         // own entry is), which is what puts the sub-list on screen.
         prefix: true,
-        sub: BUILT_ADMIN_SECTIONS.map((s) => ({
+        sub: BUILT_ADMIN_SECTIONS.filter((s) => !s.hostedOnly || hosted).map((s) => ({
           id: s.id,
           label: s.label,
           href: at(`/admin/${s.id}`),
@@ -234,7 +240,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
   // Admin's sub-list holds absolute addresses already (unlike a campaign's
   // sections, there is no id to interpolate under), so `at` is the identity —
   // named to read the same way `campaignContents`' does at its call site.
-  const admin = adminGroup({ isAdmin, at: (href) => href });
+  const admin = adminGroup({ isAdmin, at: (href) => href, hosted: billing });
   const defs = [
     {
       label: "Contents",

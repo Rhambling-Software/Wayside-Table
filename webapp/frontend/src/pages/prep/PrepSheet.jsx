@@ -32,6 +32,7 @@ import {
   SaveState,
   Section,
   Stop,
+  jumpTo,
 } from "../../ui/index.js";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { closingOf } from "../../components/session/PreviouslyOn.jsx";
@@ -544,7 +545,7 @@ function Sheet({ sessionId }) {
     }
     const name = hash.replace(/^#/, "");
     if (!name) return;
-    document.getElementById(SECTION_ALIASES[name] ?? name)?.scrollIntoView?.({ block: "start" });
+    jumpTo(document.getElementById(SECTION_ALIASES[name] ?? name));
   }, [hash]);
 
   /**

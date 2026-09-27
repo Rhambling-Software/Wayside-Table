@@ -67,6 +67,8 @@ GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
         # (D151, #736).
         NotificationKind.session_at_risk,
         NotificationKind.audio_deletion_pending,
+        # A reveal taken back down is the GM's business (O10, lane 10 PR 4b).
+        NotificationKind.reveal_taken_back,
     }
 )
 
@@ -285,6 +287,31 @@ async def notify_member_joined(
         subject_id=user_id,
         gm_only=True,
         actor_id=actor_id or user_id,
+    )
+
+
+async def notify_reveal_taken_back(
+    db: AsyncSession,
+    session: Session,
+    *,
+    actor_id: uuid.UUID | None,
+) -> list[Notification]:
+    """Tell the campaign's other GMs a reveal came back down (O10, #736).
+
+    The GM who did it already knows — pressing "take back" is confirmation
+    enough — and is dropped from the audience the same way
+    ``notify_member_joined`` drops the person who caused that event. A
+    campaign run by one GM gets no row at all, which is correct: there is
+    nobody else to tell.
+    """
+    return await notify_campaign(
+        db,
+        kind=NotificationKind.reveal_taken_back,
+        campaign_id=session.campaign_id,
+        subject_type="session",
+        subject_id=session.id,
+        gm_only=True,
+        actor_id=actor_id,
     )
 
 
@@ -763,6 +790,14 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
     if kind is NotificationKind.feedback_requested:
         # Home's own ask (IS-213), where it is answered. Never in the bell.
         return f"{title}: one star, one wish?", "/dashboard"
+
+    if kind is NotificationKind.reveal_taken_back:
+        # For the campaign's other GMs (O10): the one who took it back
+        # already knows, and is dropped from the audience (see
+        # ``notify_reveal_taken_back``). No detail from the reveal itself
+        # travels here — the row is a reference to the session, not to what
+        # was shown.
+        return f"A reveal was taken back · {title}", session_href
 
     if kind in DISCUSSION_KINDS:
         # Worked out by ``discussion_telling.bell_lines`` in ``render_many``;

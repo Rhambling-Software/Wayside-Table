@@ -1,6 +1,7 @@
 @import "tailwindcss";
-/* The design system (src/ui): the faces, the tokens, the base. An @import
-   must precede every other rule, @config included, or it is dropped. */
+/* The design system (src/ui): the tokens, the base (the faces come from
+   src/ui/fonts.js, #891). An @import must precede every other rule,
+   @config included, or it is dropped. */
 @import "./ui/index.css";
 @config "../tailwind.config.js";
 

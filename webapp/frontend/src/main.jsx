@@ -4,10 +4,15 @@ import ReactDOM from "react-dom/client";
 // in the order the modules are evaluated, and `index.css` is the design
 // system's base — the tokens and the type rules that a component's own
 // stylesheet is written to override (`src/ui/index.css` says as much: the
-// faces, the tokens, the base, *then* each component's file). Imported after
+// tokens, the base, *then* each component's file). Imported after
 // `App.jsx`, as it was, base.css landed last and won every tie against the
 // component it is meant to sit under — which is how `.qb` on the app bar would
 // have repainted the bar in paper.
+//
+// The faces come from JavaScript rather than an `@import` in the stylesheet,
+// because Tailwind's PostCSS pass loses the path Vite needs to find the font
+// files (#891; `src/ui/fonts.js` has the whole story).
+import "./ui/fonts.js";
 import "./index.css";
 import App from "./App.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
