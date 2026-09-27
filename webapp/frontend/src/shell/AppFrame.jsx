@@ -627,6 +627,22 @@ export default function AppFrame() {
     return rows;
   }, [user?.is_admin, hosted]);
 
+  // The phone sheet has no identity disc of its own, so it draws the account
+  // rows as its last group (SH-4) *alongside* whatever `contents.groups`
+  // already holds — and on Home, Admin's own "This instance" group is one of
+  // those (lane 9 page 4a). Both name a link "Admin" to the same address, and
+  // on a phone they land in the one `nav` together, which is what made
+  // `accountRow(you, "Admin")` resolve twice (#866). The desktop identity
+  // disc's dropdown is a landmark of its own — untouched, and still built
+  // from the unfiltered `accountItems` above — so this only ever changes what
+  // the sheet draws.
+  const sheetAccountItems = useMemo(() => {
+    if (contents.groups?.some((g) => g.label === "This instance")) {
+      return accountItems.filter((item) => item.label !== "Admin");
+    }
+    return accountItems;
+  }, [accountItems, contents.groups]);
+
   const theme = useMemo(() => ({ value: mode, onChange: setMode }), [mode, setMode]);
 
   // A real navigation, not a route: the server ends the session and decides
@@ -738,7 +754,7 @@ export default function AppFrame() {
         // The phone bar has no identity disc, so the sheet carries the account
         // menu instead (SH-4). The desktop rail deliberately has no "You" group
         // at all: the disc is two inches away on every page.
-        you={{ ...me, items: accountItems, theme, onSignOut: signOut }}
+        you={{ ...me, items: sheetAccountItems, theme, onSignOut: signOut }}
       />
     </AppShell>
   );
