@@ -61,6 +61,7 @@ from app.schemas.session import (
     ConfirmRequest,
     NameGenerationRequest,
     NameGenerationResponse,
+    RecapEmailForecast,
     ReopenForVotingRequest,
     RipplePreview,
     RsvpEntry,
@@ -84,6 +85,7 @@ from app.services import (
     lore_service,
     loot_service,
     pending_corrections_service,
+    post_session_tasks as pst,
     provider_slots,
     session_beat_service,
     session_feedback_service,
@@ -235,6 +237,7 @@ async def get_session(
                 Campaign.timezone,
                 Campaign.guild_id,
                 Campaign.notification_channel_id,
+                Campaign.recap_email_enabled,
             ).where(Campaign.id == session.campaign_id)
         )
     ).one()
@@ -272,6 +275,17 @@ async def get_session(
         response.wiki_suggestion_count = await session_service.wiki_suggestion_count(
             db, session.id
         )
+        # The recap email's pre-approval read (D162, #871): once it has a
+        # record — queued the moment a GM approves — that record is the
+        # truth and the checklist row reads it instead (see
+        # ``post_session_tasks_for``), so this only fires while there is none.
+        if not (session.post_session_tasks or {}).get(pst.RECAP_EMAIL):
+            skip_reason, recipient_count = await pst.recap_email_forecast(
+                db, session.id, session.campaign_id, where.recap_email_enabled
+            )
+            response.recap_email_forecast = RecapEmailForecast(
+                skip_reason=skip_reason, recipient_count=recipient_count
+            )
     return response
 
 
@@ -1398,8 +1412,6 @@ async def approve_session_content(
     # docstring. Guarded the same shape as lore generation just above: a
     # session that already has a ``recap_email`` record, whatever it says,
     # is never re-queued.
-    from app.services import post_session_tasks as pst
-
     if not (session.post_session_tasks or {}).get(pst.RECAP_EMAIL):
         from app.tasks.reminder_tasks import send_recap_email
 
