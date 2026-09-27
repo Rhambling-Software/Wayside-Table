@@ -117,12 +117,16 @@ function CapabilityPanel() {
         <Busy>Working out what your models can do…</Busy>
       ) : (
         <div className="caps">
-          <dl className="kv">
-            <dt>Turning speech into text</dt>
-            <dd>{sideLine(load.result.asr)}</dd>
-            <dt>Summaries, recaps and drafts</dt>
-            <dd>{sideLine(load.result.llm)}</dd>
-          </dl>
+          {/* Not `<dl className="kv">`: its two-column grid squeezes the
+              value column down to a sliver at 390px when the label is long,
+              wrapping "local_whisper · large-v3" one character per line. A
+              stacked line reads the same at every width. */}
+          <p style={{ margin: 0 }}>
+            <b>Turning speech into text:</b> {sideLine(load.result.asr)}
+          </p>
+          <p style={{ margin: "var(--sp-1) 0 0" }}>
+            <b>Summaries, recaps and drafts:</b> {sideLine(load.result.llm)}
+          </p>
           {load.result.gaps.length === 0 ? (
             <p style={{ margin: "var(--sp-3) 0 0" }}>
               <Icon name="good" /> Everything Quest Board asks of them, they can do.

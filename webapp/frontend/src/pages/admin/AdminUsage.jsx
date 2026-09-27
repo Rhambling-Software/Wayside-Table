@@ -34,7 +34,9 @@ function fmtDuration(seconds) {
 function fmtDate(iso) {
   if (!iso) return null;
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleDateString(undefined, { day: "numeric", month: "long" });
 }
 
 function fmtUsd(value) {
@@ -123,23 +125,28 @@ function Preflight() {
               Measure again
             </Button>
           </div>
-          <dl className="kv" style={{ marginTop: "var(--sp-3)" }}>
-            <dt>Writing</dt>
-            <dd>
+          {/* Not `<dl className="kv">`: its two-column grid squeezes the
+              value column to a sliver at 390px once a label runs this long
+              ("A 3½-hour session, five voices"), wrapping the figure one
+              character per line. A stacked line reads the same at every
+              width. */}
+          <div style={{ marginTop: "var(--sp-3)" }}>
+            <p style={{ margin: 0 }}>
+              <b>Writing:</b>{" "}
               {ran.tokens_per_second == null ? (
                 <span className="faint">probe failed</span>
               ) : (
                 `${ran.tokens_per_second} tokens a second`
               )}
               {ran.llm?.model ? ` · ${ran.llm.model}` : ""}
-            </dd>
-            <dt>Transcribing</dt>
-            <dd>
+            </p>
+            <p style={{ margin: "var(--sp-1) 0 0" }}>
+              <b>Transcribing:</b>{" "}
               {rtf == null ? <span className="faint">no transcription endpoint set</span> : `${rtf}× faster than real time`}
               {health?.reachable === false && <span className="bad"> · unreachable{health.error ? ` — ${health.error}` : ""}</span>}
-            </dd>
-            <dt>A 3½-hour session, five voices</dt>
-            <dd>
+            </p>
+            <p style={{ margin: "var(--sp-1) 0 0" }}>
+              <b>A 3½-hour session, five voices:</b>{" "}
               {expected?.total_seconds != null ? (
                 <>
                   <b>about {fmtDuration(expected.total_seconds)}</b> after it ends
@@ -150,8 +157,8 @@ function Preflight() {
               ) : (
                 <span className="faint">partial — one half is not yet measured</span>
               )}
-            </dd>
-          </dl>
+            </p>
+          </div>
           {probe?.retried_with_reasoning_budget && (
             <p className="form__hint">
               The first attempt spent its whole output budget thinking before it wrote anything, so the probe was

@@ -254,13 +254,22 @@
 
 /* A Test row's own result, and the capability panel above the forms: named
    gaps rather than a count, so a self-hoster reads which half of a session is
-   affected instead of guessing (#358). */
+   affected instead of guessing (#358).
+
+   `inline-block`, not `flex`: this holds an icon followed by running prose
+   that has to wrap like a sentence at 390px. `display: flex` was tried first
+   and broke exactly that — flexbox lays each text fragment out as its own
+   flex item along one axis rather than wrapping them as inline content, so
+   "Signed in as QuestBoard#0420 · in 2 servers" fractured into disconnected
+   lines instead of wrapping as a sentence. */
 .qb-adm .verdict {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-1);
+  display: inline-block;
   font-size: var(--step--1);
   max-width: 60ch;
+}
+.qb-adm .verdict .qi {
+  vertical-align: -0.15em;
+  margin-right: var(--sp-1);
 }
 .qb-adm .verdict ul {
   margin: var(--sp-2) 0 0;

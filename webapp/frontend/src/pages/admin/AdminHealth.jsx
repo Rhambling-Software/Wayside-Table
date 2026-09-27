@@ -29,9 +29,14 @@ function fmtWait(seconds) {
   return `about ${minutes} minute${minutes === 1 ? "" : "s"}`;
 }
 
-function fmtAgo(iso) {
+function minutesSince(iso) {
   if (!iso) return null;
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+}
+
+function fmtAgo(iso) {
+  const minutes = minutesSince(iso);
+  if (minutes === null) return null;
   if (minutes < 1) return "under a minute ago";
   return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
 }
@@ -39,9 +44,13 @@ function fmtAgo(iso) {
 function verdictLine(row) {
   const ago = fmtAgo(row.last_finished_at);
   if (row.verdict === "stuck") {
+    const minutes = minutesSince(row.last_finished_at);
     return (
       <span className="bad">
-        <Icon name="warning" /> {ago ? `Nothing has finished in ${fmtAgo(row.last_finished_at)}` : "Nothing has finished yet"}
+        <Icon name="warning" />{" "}
+        {minutes === null
+          ? "Nothing has finished yet"
+          : `Nothing has finished in ${minutes} minute${minutes === 1 ? "" : "s"}`}
         . This looks stuck, not busy.
       </span>
     );
