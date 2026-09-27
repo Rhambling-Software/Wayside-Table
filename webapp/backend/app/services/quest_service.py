@@ -31,7 +31,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audience import AUDIENCE_GM
-from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.plot_thread import QuestStatus
 from app.models.quest import QuestDetails
@@ -245,21 +244,21 @@ class BotQuest:
     player_summary: str | None
 
 
-async def list_active_table_quests_for_guild(
-    db: AsyncSession, guild_id: str
+async def list_active_table_quests(
+    db: AsyncSession, campaign_id: uuid.UUID
 ) -> list[BotQuest]:
-    """Active, table-audience quests for a guild's campaign(s) — the bot's
-    ``/quests`` (#115). Same shape as before the move: title, status, the
-    page's summary. Never a GM-only quest."""
+    """Active, table-audience quests for one campaign — the bot's ``/quests``
+    (#115), once ``bot_guild_quests`` has resolved which of a guild's
+    campaigns is meant (O9). Same shape as before the move: title, status,
+    the page's summary. Never a GM-only quest."""
     rows = await db.execute(
         select(LoreEntry.title, QuestDetails.status, LoreEntry.summary)
         .select_from(LoreEntry)
         .join(QuestDetails, QuestDetails.lore_entry_id == LoreEntry.id)
-        .join(Campaign, Campaign.id == LoreEntry.campaign_id)
         .where(
             LoreEntry.entry_type == LoreType.quest,
             LoreEntry.deleted_at.is_(None),
-            Campaign.guild_id == guild_id,
+            LoreEntry.campaign_id == campaign_id,
             wiki_audience.sql_table_pages(),
             QuestDetails.status == QuestStatus.active,
         )

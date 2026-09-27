@@ -38,8 +38,16 @@ user_id_ctx: ContextVar[str] = ContextVar("user_id", default="-")
 # names the address), and — in ``webapp/frontend/nginx.conf`` — out of nginx's.
 # ``docs/OPERATIONS.md`` tells an operator with their own reverse proxy to do
 # the same there. A path added here needs the same treatment in nginx.
+#
+# ``/api/bot/safety/submissions`` (`/concern`, #736) is the same submission
+# from Discord. It never crosses nginx — the bot talks straight to the
+# backend container — so only the uvicorn/slowapi half applies, but it gets
+# the same regex treatment for the same reason: the client address and moment
+# of an anonymous concern are worth dropping even when the address is the
+# bot's own rather than the player's.
 UNLOGGED_PATHS: re.Pattern[str] = re.compile(
     r"^/api/campaigns/[^/?#]+/safety/submissions/?(?:[?#].*)?$"
+    r"|^/api/bot/safety/submissions/?(?:[?#].*)?$"
 )
 
 

@@ -105,6 +105,16 @@ class QuestBoardApiError(httpx.HTTPStatusError):
 _VOTING_CLOSED_FALLBACK = "Voting on this session is closed."
 
 
+class AmbiguousCampaignError(QuestBoardApiError):
+    """The guild binds more than one campaign, and nothing said which (O9, #736).
+
+    A subclass of :class:`QuestBoardApiError` so it carries ``detail`` like
+    every other refusal, but a distinct type because the right response is
+    not "try again" — it is to ask which campaign, with the picker
+    ``bot/guilds/{id}/campaigns`` already fills in.
+    """
+
+
 class VotingClosedError(QuestBoardApiError):
     """Quest Board refused the vote because the poll is no longer open (#371).
 
@@ -208,6 +218,12 @@ class SessionTimeslotsResponse(BaseModel):
     number: int | None = None
 
 
+class RsvpCounts(BaseModel):
+    yes: int = 0
+    maybe: int = 0
+    no: int = 0
+
+
 class NextSessionResponse(BaseModel):
     """Returned by GET /api/bot/guilds/{guild_id}/next-session (added in v0.9.0)."""
 
@@ -215,8 +231,13 @@ class NextSessionResponse(BaseModel):
     campaign_id: uuid.UUID
     campaign_name: str
     game_system: str | None
+    # "Session 14" (D86). Additive: an older backend omits it.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime
+    # "3 yes · 1 maybe · 1 no" (EX-002, #736). Additive: an older backend
+    # omits it, and /next just shows When without Who's in.
+    rsvp_counts: RsvpCounts | None = None
 
 
 class GuildCampaignItem(BaseModel):
@@ -242,10 +263,13 @@ class FeedbackCounts(BaseModel):
 
 
 class SessionSummaryResponse(BaseModel):
-    """Returned by GET /api/bot/sessions/{session_id}/summary (added in v0.9.0)."""
+    """Returned by GET /api/bot/sessions/{session_id}/summary (added in v0.9.0),
+    and by GET /api/bot/guilds/{guild_id}/sessions/by-number/{n} (#736)."""
 
     session_id: uuid.UUID
     campaign_name: str
+    # "Session 14" (D86). Additive: an older backend omits it.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     summary: str | None
@@ -272,6 +296,8 @@ class SessionListItem(BaseModel):
     """One item in the list returned by GET /api/bot/guilds/{guild_id}/sessions/list."""
 
     session_id: uuid.UUID
+    # "Session 14" (D86). Additive: an older backend omits it.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     has_summary: bool
@@ -284,6 +310,8 @@ class RecordableSession(BaseModel):
     """
 
     session_id: uuid.UUID
+    # "Session 14" (D86). Additive: an older backend omits it.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     status: str
@@ -645,19 +673,35 @@ class QuestBoardClient:
         )
         _raise_for_status(resp)
 
-    async def ask_question(self, guild_id: str, question: str) -> dict:
+    async def ask_question(
+        self,
+        guild_id: str,
+        question: str,
+        channel_id: str | None = None,
+        campaign_id: uuid.UUID | str | None = None,
+    ) -> dict:
         """Ask a Q&A question answered by the backend using session summaries.
 
         Returns {"answer": str, "sessions_searched": int,
-        "lore_entries_searched": int, "truncated": bool}.
+        "lore_entries_searched": int, "truncated": bool, "sources": [...]}.
 
         ``truncated`` is absent on a backend older than #426; treat a missing
-        value as False rather than indexing it.
+        value as False rather than indexing it. ``sources`` (O16, #736) is
+        similarly absent on a backend that predates it. *channel_id* and
+        *campaign_id* are O9's campaign resolution; raises
+        :class:`AmbiguousCampaignError` on the backend's 409.
         """
+        body: dict = {"question": question}
+        if channel_id:
+            body["channel_id"] = channel_id
+        if campaign_id:
+            body["campaign_id"] = str(campaign_id)
         resp = await self._http.post(
             f"/api/bot/guilds/{guild_id}/sessions/ask",
-            json={"question": question},
+            json=body,
         )
+        if resp.status_code == 409:
+            raise AmbiguousCampaignError(resp, _detail_of(resp))
         _raise_for_status(resp)
         return resp.json()
 
@@ -703,24 +747,84 @@ class QuestBoardClient:
 
     # ── Endpoints added in Quest Board v0.9.0 ─────────────────────────────────
 
-    async def get_next_session(self, guild_id: str) -> NextSessionResponse | None:
+    async def get_next_session(
+        self,
+        guild_id: str,
+        channel_id: str | None = None,
+        campaign_id: uuid.UUID | str | None = None,
+    ) -> NextSessionResponse | None:
         """Return the next confirmed session for the campaign linked to this guild.
 
         Returns None if no campaign has this guild_id or no upcoming session exists.
+        *channel_id* and *campaign_id* pick which campaign a guild that binds
+        more than one means (O9); raises :class:`AmbiguousCampaignError` on the
+        backend's 409 when neither narrows it to one.
         """
-        resp = await self._http.get(f"/api/bot/guilds/{guild_id}/next-session")
+        params = {}
+        if channel_id:
+            params["channel_id"] = channel_id
+        if campaign_id:
+            params["campaign_id"] = str(campaign_id)
+        resp = await self._http.get(
+            f"/api/bot/guilds/{guild_id}/next-session", params=params
+        )
         if resp.status_code == 404:
             return None
+        if resp.status_code == 409:
+            raise AmbiguousCampaignError(resp, _detail_of(resp))
         _raise_for_status(resp)
         return NextSessionResponse.model_validate(resp.json())
 
-    async def get_guild_quests(self, guild_id: str) -> list[GuildQuestItem]:
-        """Return active, player-visible quests for the guild's campaign(s).
+    async def get_session_by_number(
+        self,
+        guild_id: str,
+        number: int,
+        channel_id: str | None = None,
+        campaign_id: uuid.UUID | str | None = None,
+    ) -> SessionSummaryResponse:
+        """`/recap 13` (O9, #736): a session named by number, not UUID.
 
+        Raises :class:`AmbiguousCampaignError` on the backend's 409, and
+        :class:`QuestBoardApiError` (404) with a ready-made sentence when the
+        campaign is known but has no session with that number.
+        """
+        params = {}
+        if channel_id:
+            params["channel_id"] = channel_id
+        if campaign_id:
+            params["campaign_id"] = str(campaign_id)
+        resp = await self._http.get(
+            f"/api/bot/guilds/{guild_id}/sessions/by-number/{number}",
+            params=params,
+        )
+        if resp.status_code == 409:
+            raise AmbiguousCampaignError(resp, _detail_of(resp))
+        _raise_for_status(resp)
+        return SessionSummaryResponse.model_validate(resp.json())
+
+    async def get_guild_quests(
+        self,
+        guild_id: str,
+        channel_id: str | None = None,
+        campaign_id: uuid.UUID | str | None = None,
+    ) -> list[GuildQuestItem]:
+        """Return active, player-visible quests for the guild's campaign.
+
+        *channel_id* and *campaign_id* are O9's campaign resolution; raises
+        :class:`AmbiguousCampaignError` on the backend's 409.
         A guild with no linked campaign, or no visible active quests, yields an
         empty list — the caller shows a friendly "no active quests" message.
         """
-        resp = await self._http.get(f"/api/bot/guilds/{guild_id}/quests")
+        params = {}
+        if channel_id:
+            params["channel_id"] = channel_id
+        if campaign_id:
+            params["campaign_id"] = str(campaign_id)
+        resp = await self._http.get(
+            f"/api/bot/guilds/{guild_id}/quests", params=params
+        )
+        if resp.status_code == 409:
+            raise AmbiguousCampaignError(resp, _detail_of(resp))
         _raise_for_status(resp)
         return [GuildQuestItem.model_validate(q) for q in resp.json()]
 
@@ -788,15 +892,36 @@ class QuestBoardClient:
     # ── Endpoints added in Quest Board v0.10.0 ────────────────────────────────
 
     async def get_session_list(
-        self, guild_id: str, limit: int = 10
-    ) -> list[SessionListItem]:
-        """Return the most recent completed sessions for the guild (all, not just summarised)."""
+        self,
+        guild_id: str,
+        limit: int = 10,
+        channel_id: str | None = None,
+        campaign_id: uuid.UUID | str | None = None,
+    ) -> tuple[list[SessionListItem], int]:
+        """Return the most recent completed sessions for the guild, and how
+        many there are in all (all, not just summarised).
+
+        The total (from ``X-Total-Count``, absent on an older backend and then
+        just the number returned) is what lets `/history` say "… and six
+        more" (EX-005) with a real count. *channel_id* and *campaign_id* are
+        O9's campaign resolution; raises :class:`AmbiguousCampaignError` on
+        the backend's 409.
+        """
+        params = {"limit": limit}
+        if channel_id:
+            params["channel_id"] = channel_id
+        if campaign_id:
+            params["campaign_id"] = str(campaign_id)
         resp = await self._http.get(
             f"/api/bot/guilds/{guild_id}/sessions/list",
-            params={"limit": limit},
+            params=params,
         )
+        if resp.status_code == 409:
+            raise AmbiguousCampaignError(resp, _detail_of(resp))
         _raise_for_status(resp)
-        return [SessionListItem.model_validate(item) for item in resp.json()]
+        items = [SessionListItem.model_validate(item) for item in resp.json()]
+        total = int(resp.headers.get("X-Total-Count", len(items)))
+        return items, total
 
     async def get_recordable_sessions(
         self, guild_id: str, limit: int = 25
@@ -891,3 +1016,32 @@ class QuestBoardClient:
         )
         _raise_for_status(resp)
         return resp.json()
+
+    # ── /concern (O13, D160, #736) ────────────────────────────────────────────
+
+    async def post_safety_submission(
+        self,
+        discord_user_id: str,
+        text: str,
+        *,
+        guild_id: str | None = None,
+        campaign_id: uuid.UUID | str | None = None,
+        session_number: int | None = None,
+    ) -> None:
+        """Send a `/concern` to the GMs, anonymously (IS-211).
+
+        What a player sends here reaches only the GMs, and Quest Board never
+        stores who sent it — see ``app.routers.safety.send_to_the_gms`` for
+        the same web flow. *guild_id* is set when run in a server; a DM sends
+        neither it nor *campaign_id* unless a prior campaign pick resolved
+        one. Additive route, so no contract bump.
+        """
+        body: dict = {"discord_user_id": discord_user_id, "text": text}
+        if guild_id:
+            body["guild_id"] = guild_id
+        if campaign_id:
+            body["campaign_id"] = str(campaign_id)
+        if session_number is not None:
+            body["session_number"] = session_number
+        resp = await self._http.post("/api/bot/safety/submissions", json=body)
+        _raise_for_status(resp)

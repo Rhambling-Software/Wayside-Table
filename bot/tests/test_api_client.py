@@ -201,7 +201,9 @@ async def test_get_next_session_found(client, http):
         "confirmed_time": NOW,
     })
     result = await client.get_next_session("guild-123")
-    http.get.assert_called_once_with("/api/bot/guilds/guild-123/next-session")
+    http.get.assert_called_once_with(
+        "/api/bot/guilds/guild-123/next-session", params={}
+    )
     assert isinstance(result, NextSessionResponse)
     assert result.title == "Next Session"
 
