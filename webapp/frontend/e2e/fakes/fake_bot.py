@@ -334,7 +334,13 @@ async def health(request: Request) -> Any:
 async def identity(request: Request) -> Any:
     """IS-394: the fake is always ready, under an invented name and guild
     count — Discord itself is not modelled, so there is no "disabled" or
-    "starting" state to fake here."""
+    "starting" state to fake here.
+
+    ``features`` is the real bot's ``BOT_FEATURES`` (``bot/questboard_bot/
+    main.py``, lane 10, #736): the backend offers the Discord DM column and
+    sends ``notification_dm`` events only to a bot that lists ``dm``, and
+    without it this stack would be an instance whose bot predates DMs — the
+    grid would say "The bot needs updating to send DMs" to everybody."""
     entry = await _record(request)
     if not entry["authorised"]:
         return _unauthorised()
@@ -343,6 +349,7 @@ async def identity(request: Request) -> Any:
         "user": "QuestBoard Dev#0000",
         "user_id": "000000000000000000",
         "guild_count": 1,
+        "features": ["dm"],
     }
 
 
