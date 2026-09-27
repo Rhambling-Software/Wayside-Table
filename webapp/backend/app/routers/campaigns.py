@@ -4901,13 +4901,19 @@ async def _rewrite_links_to(
             or reader.right(page) != wiki_edit.EDIT
         ):
             continue
-        body = wiki_links.rewrite_link_names(page.body, old_title, new_title)
-        if body == wiki_text.normalise(page.body):
+        before = page.body
+        body = wiki_links.rewrite_link_names(before, old_title, new_title)
+        if body == wiki_text.normalise(before):
             continue
         await lore_service.update_lore_entry(
             db, page, {"body": body}, editor_id=reader.viewer.user_id
         )
-        rewritten += 1
+        # Counted only where the writer can see the change: a link inside a
+        # block they can't read is renamed too, but they aren't told of it.
+        if wiki_text.render_for(
+            body, reader.viewer, reader.roster
+        ) != wiki_text.render_for(before, reader.viewer, reader.roster):
+            rewritten += 1
     return rewritten
 
 

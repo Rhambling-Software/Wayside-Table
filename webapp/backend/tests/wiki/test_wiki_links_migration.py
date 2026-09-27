@@ -101,7 +101,7 @@ def test_the_frozen_parser_is_the_apps(body):
     frozen_links, frozen_refs = _module().parse(body)
     links, refs = wiki_links.parse(body)
     assert frozen_links == [
-        (l.title, l.section, l.display, l.embed, l.block, l.position) for l in links
+        (k.title, k.section, k.display, k.embed, k.block, k.position) for k in links
     ]
     assert frozen_refs == [
         (
@@ -235,7 +235,9 @@ async def test_every_live_page_gets_its_links_and_footnotes(db, world):
         ("The Tidewatch Company", company.id, None),
         ("Mercy Adlam", mercy.id, ":::gm"),
     ]
-    company_links = {r.to_title: r.to_entry_id for r in by_from["The Tidewatch Company"]}
+    company_links = {
+        r.to_title: r.to_entry_id for r in by_from["The Tidewatch Company"]
+    }
     assert company_links["odile marsh"] == odile.id  # case is ignored
     assert company_links["The Surveyor"] == odile.id  # an alias
     assert company_links["Kettlebridge"] is None  # two pages share it
@@ -289,14 +291,17 @@ async def test_up_down_and_up_again(db, world):
             )
         )
     }
-    assert not {
-        "lore_links",
-        "lore_references",
-        "lore_name_targets",
-        "wiki_templates",
-        "reputation_levels",
-        "lore_relationship_audience_people",
-    } & tables
+    assert (
+        not {
+            "lore_links",
+            "lore_references",
+            "lore_name_targets",
+            "wiki_templates",
+            "reputation_levels",
+            "lore_relationship_audience_people",
+        }
+        & tables
+    )
     # A relationship narrower than the table waits for a GM again, rather
     # than being public in a schema that can't hide it.
     rels = dict(
@@ -331,7 +336,9 @@ async def test_up_down_and_up_again(db, world):
     assert ("Odile Marsh", "Mercy Adlam", mercy.id, ":::gm") in [tuple(r) for r in rows]
     version_ids = (
         await db.execute(
-            text("SELECT count(DISTINCT version_id) FROM lore_entries WHERE campaign_id = :c"),
+            text(
+                "SELECT count(DISTINCT version_id) FROM lore_entries WHERE campaign_id = :c"
+            ),
             {"c": world.campaign.id},
         )
     ).scalar_one()

@@ -159,9 +159,7 @@ async def test_a_rename_keeps_the_old_name_and_can_change_the_links(api, world, 
     assert renamed["links_rewritten"] == 2
     assert [a["alias"] for a in renamed["aliases"]] == ["Odile Marsh"]
     company_text = (await _article(api, world, "dana", company["id"]))["entry"]["text"]
-    assert company_text == (
-        "Employs [[Surveyor Odile]] ([[Surveyor Odile|her]])."
-    )
+    assert company_text == ("Employs [[Surveyor Odile]] ([[Surveyor Odile|her]]).")
     town_text = (await _article(api, world, "dana", town["id"]))["entry"]["text"]
     assert town_text == ":::gm\n[[Surveyor Odile#Wants]]\n:::"
 
@@ -173,7 +171,9 @@ async def test_a_rename_keeps_the_old_name_and_can_change_the_links(api, world, 
     assert links[0]["entry_id"] == odile["id"]
     aliases = (
         await db.execute(
-            select(LoreEntryAlias.alias).where(LoreEntryAlias.lore_entry_id == odile["id"])
+            select(LoreEntryAlias.alias).where(
+                LoreEntryAlias.lore_entry_id == odile["id"]
+            )
         )
     ).scalars()
     assert set(aliases) == {"Odile Marsh", "Surveyor Odile"}
@@ -203,7 +203,10 @@ async def test_two_pages_with_one_name_each_carry_their_kind(api, world, db):
         "Kettlebridge",
         "",
         entry_type="artifact",
-        name_clash={"title": "Kettlebridge (boat)", "other_title": "Kettlebridge (town)"},
+        name_clash={
+            "title": "Kettlebridge (boat)",
+            "other_title": "Kettlebridge (town)",
+        },
     )
     assert boat["title"] == "Kettlebridge (boat)"
     town_now = await _article(api, world, "dana", town["id"])
@@ -289,9 +292,7 @@ async def test_a_player_qualifies_only_their_own_page(api, world):
     )
     assert response.status_code == 409
     assert response.json()["clash"]["suggested_other_title"] is None
-    mine = await _create(
-        api, world, "Kettlebridge", "", who="priya", name_clash={}
-    )
+    mine = await _create(api, world, "Kettlebridge", "", who="priya", name_clash={})
     assert mine["title"] == "Kettlebridge (person)"
     assert (await _article(api, world, "dana", town["id"]))["entry"][
         "title"
@@ -339,7 +340,12 @@ async def test_footnotes_are_numbered_for_each_reader(api, world):
     dana = (await _article(api, world, "dana", page["id"]))["references"]
     assert [r["label"] for r in dana] == ["a", "b", "c", "d", "e", "f"]
     assert dana[3]["thread_id"] == open_thread["id"]
-    assert dana[5] == {"label": "f", "kind": "note", "note": "Dana made this up.", "number": 6}
+    assert dana[5] == {
+        "label": "f",
+        "kind": "note",
+        "note": "Dana made this up.",
+        "number": 6,
+    }
 
 
 # ── Relationships (IS-085) ───────────────────────────────────────────────────

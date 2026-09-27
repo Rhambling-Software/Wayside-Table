@@ -26,7 +26,7 @@ def test_links_carry_their_name_section_words_and_block():
     )
     links, refs = wiki_links.parse(text)
     assert refs == []
-    assert [(l.title, l.section, l.display, l.embed, l.block) for l in links] == [
+    assert [(k.title, k.section, k.display, k.embed, k.block) for k in links] == [
         ("The Tidewatch Company", None, "the Company", False, None),
         ("Mercy Adlam", "Payments", None, False, ":::gm"),
         ("Blackfen adder", None, None, True, ":::for Ossian Vale"),
@@ -36,21 +36,30 @@ def test_links_carry_their_name_section_words_and_block():
 def test_code_and_escapes_are_text():
     text = "`[[code]]` and \\[[escaped]]\n```\n[[fenced]]\n```\n~~~\n[[tilde]]\n~~~\n[[real]]"
     links, _ = wiki_links.parse(text)
-    assert [l.title for l in links] == ["real"]
+    assert [k.title for k in links] == ["real"]
 
 
 @pytest.mark.parametrize(
     "target, expected",
     [
-        ("https://example.org/survey", ("url", "https://example.org/survey", None, None)),
+        (
+            "https://example.org/survey",
+            ("url", "https://example.org/survey", None, None),
+        ),
         ("HTTP://EXAMPLE.ORG words after", ("url", "HTTP://EXAMPLE.ORG", None, None)),
         ("javascript:alert(1)", ("note", None, None, None)),
         ("ftp://example.org", ("note", None, None, None)),
         (f"thread:{uuid.UUID(int=1)}", ("thread", None, uuid.UUID(int=1), None)),
         (f"post:{uuid.UUID(int=2)}", ("post", None, uuid.UUID(int=2), None)),
         (f"rule:{uuid.UUID(int=3)}", ("rule", None, uuid.UUID(int=3), None)),
-        (f"session:{uuid.UUID(int=4)}@0:42:10", ("session", None, uuid.UUID(int=4), 2530)),
-        (f"session:{uuid.UUID(int=4)}@42:10", ("session", None, uuid.UUID(int=4), 2530)),
+        (
+            f"session:{uuid.UUID(int=4)}@0:42:10",
+            ("session", None, uuid.UUID(int=4), 2530),
+        ),
+        (
+            f"session:{uuid.UUID(int=4)}@42:10",
+            ("session", None, uuid.UUID(int=4), 2530),
+        ),
         (f"session:{uuid.UUID(int=4)}@95", ("session", None, uuid.UUID(int=4), 95)),
         (f"session:{uuid.UUID(int=4)}", ("session", None, uuid.UUID(int=4), None)),
         ("thread:not-an-id", ("note", None, None, None)),

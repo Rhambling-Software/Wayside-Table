@@ -25,13 +25,19 @@ def _wiki(world, *parts) -> str:
 
 
 async def _mode(api, world, mode: str) -> None:
-    response = await api("dana", "PATCH", _wiki(world, "settings"), json={"edit_mode": mode})
+    response = await api(
+        "dana", "PATCH", _wiki(world, "settings"), json={"edit_mode": mode}
+    )
     assert response.status_code == 200, response.text
     assert response.json()["edit_mode"] == mode
 
 
 async def _create(api, world, title, body="", who="dana", expect=201, **extra):
-    payload = {"entry_type": extra.pop("entry_type", "npc"), "title": title, "body": body}
+    payload = {
+        "entry_type": extra.pop("entry_type", "npc"),
+        "title": title,
+        "body": body,
+    }
     payload.update(extra)
     response = await api(who, "POST", _lore(world), json=payload)
     assert response.status_code == expect, response.text
@@ -50,7 +56,9 @@ async def _save(api, world, who, entry_id, **payload):
 
 async def _ossians_page(api, world, db) -> dict:
     """Ossian Vale's page, linked to the character Priya plays."""
-    page = await _create(api, world, "Ossian Vale", "A cartographer.", entry_type="player_character")
+    page = await _create(
+        api, world, "Ossian Vale", "A cartographer.", entry_type="player_character"
+    )
     world.characters["Ossian Vale"].lore_entry_id = page["id"]
     await db.flush()
     return page
@@ -72,7 +80,9 @@ async def test_players_write_their_own_pages_by_default(api, world, db):
 
     # Her character's page (she plays it), and the page she made.
     for page in (ossian, mine):
-        response = await _save(api, world, "priya", page["id"], text="Changed by Priya.")
+        response = await _save(
+            api, world, "priya", page["id"], text="Changed by Priya."
+        )
         assert response.status_code == 200, response.text
         assert (await _read(api, world, "priya", page["id"]))["edit_as"] == "edit"
     # Nothing else.
@@ -100,7 +110,10 @@ async def test_where_the_gms_write_the_wiki_players_write_nothing(api, world, db
     settings = (await api("priya", "GET", _wiki(world, "settings"))).json()
     assert settings["viewer_may_create"] is None
     response = await api(
-        "priya", "POST", _lore(world), json={"entry_type": "npc", "title": "X", "body": ""}
+        "priya",
+        "POST",
+        _lore(world),
+        json={"entry_type": "npc", "title": "X", "body": ""},
     )
     assert response.status_code == 403
     assert response.json()["detail"] == wiki_edit.REFUSALS["gm_only"]
@@ -114,7 +127,9 @@ async def test_where_the_gms_write_the_wiki_players_write_nothing(api, world, db
 
 async def test_where_players_write_anything_they_can_see(api, world):
     await _mode(api, world, "everyone")
-    odile = await _create(api, world, "Odile Marsh", "A surveyor.\n\n:::gm\nA spy.\n:::")
+    odile = await _create(
+        api, world, "Odile Marsh", "A surveyor.\n\n:::gm\nA spy.\n:::"
+    )
     mercy = await _create(api, world, "Mercy Adlam", "", audience={"kind": "gm"})
     response = await _save(api, world, "ade", odile["id"], text="A tall surveyor.")
     assert response.status_code == 200, response.text
@@ -182,12 +197,16 @@ async def test_a_suggested_edit_is_merged_as_its_writer(api, world, db):
         "priya",
         odile["id"],
         text="A surveyor with a limp.\n\nTall.",
-        sidebar_fields=[{"id": "f1", "label": "Works for", "value": "The Tidewatch Company"}],
+        sidebar_fields=[
+            {"id": "f1", "label": "Works for", "value": "The Tidewatch Company"}
+        ],
     )
     assert response.status_code == 202, response.text
     assert response.json()["suggested"] is True
     # The page is as it was.
-    assert (await _read(api, world, "dana", odile["id"]))["text"].startswith("A surveyor.")
+    assert (await _read(api, world, "dana", odile["id"]))["text"].startswith(
+        "A surveyor."
+    )
     # A second suggestion from her replaces the first.
     response = await _save(
         api,
@@ -195,7 +214,9 @@ async def test_a_suggested_edit_is_merged_as_its_writer(api, world, db):
         "priya",
         odile["id"],
         text="A surveyor with a limp and a grey coat.\n\nTall.",
-        sidebar_fields=[{"id": "f1", "label": "Works for", "value": "The Tidewatch Company"}],
+        sidebar_fields=[
+            {"id": "f1", "label": "Works for", "value": "The Tidewatch Company"}
+        ],
     )
     assert response.status_code == 202
     suggestions = (await api("dana", "GET", _lore(world, "suggestions"))).json()
@@ -207,7 +228,9 @@ async def test_a_suggested_edit_is_merged_as_its_writer(api, world, db):
     assert "Reports to Mercy" not in suggestion["current_body"]
     # Players can't see the queue; it isn't the page's GM draft either.
     assert (await api("priya", "GET", _lore(world, "suggestions"))).status_code == 403
-    assert (await api("dana", "GET", _lore(world, odile["id"], "draft"))).status_code == 404
+    assert (
+        await api("dana", "GET", _lore(world, odile["id"], "draft"))
+    ).status_code == 404
     # No LLM runs on a suggestion.
     response = await api(
         "dana",
@@ -349,13 +372,15 @@ async def test_changing_who_may_edit_is_recorded(api, world, db):
 
 async def test_templates_start_a_page_as_the_reader_may_write_it(api, world):
     templates = {
-        t["entry_type"]: t for t in (await api("priya", "GET", _wiki(world, "templates"))).json()
+        t["entry_type"]: t
+        for t in (await api("priya", "GET", _wiki(world, "templates"))).json()
     }
     assert templates["npc"]["is_default"] is True
     # A player starting an NPC gets it without the GMs' Secrets block.
     assert templates["npc"]["text"] == "## Appearance\n\n## Personality\n\n## Wants"
     dana = {
-        t["entry_type"]: t for t in (await api("dana", "GET", _wiki(world, "templates"))).json()
+        t["entry_type"]: t
+        for t in (await api("dana", "GET", _wiki(world, "templates"))).json()
     }
     assert dana["npc"]["text"].endswith(":::gm\n## Secrets\n\n:::")
 
@@ -374,7 +399,8 @@ async def test_templates_start_a_page_as_the_reader_may_write_it(api, world):
     )
     assert response.status_code == 200
     templates = {
-        t["entry_type"]: t for t in (await api("priya", "GET", _wiki(world, "templates"))).json()
+        t["entry_type"]: t
+        for t in (await api("priya", "GET", _wiki(world, "templates"))).json()
     }
     assert templates["settlement"] == {
         "entry_type": "settlement",
@@ -387,7 +413,9 @@ async def test_templates_start_a_page_as_the_reader_may_write_it(api, world):
     assert response.status_code == 403
     response = await api("dana", "DELETE", _wiki(world, "templates", "settlement"))
     assert response.json()["is_default"] is True
-    response = await api("dana", "PUT", _wiki(world, "templates", "spaceship"), json={"text": ""})
+    response = await api(
+        "dana", "PUT", _wiki(world, "templates", "spaceship"), json={"text": ""}
+    )
     assert response.status_code == 404
 
 
@@ -445,7 +473,9 @@ async def test_the_wiki_settings_travel_in_an_export(api, world, db):
     assert data["wiki"]["templates"] == [
         {"entry_type": "npc", "text": "## Face\n\n:::gm\n## Truth\n\n:::"}
     ]
-    rel = next(r for r in data["lore_relationships"] if r["relation_label"] == "starts in")
+    rel = next(
+        r for r in data["lore_relationships"] if r["relation_label"] == "starts in"
+    )
     assert rel["audience"] == {"kind": "gm"} and rel["start_session_key"] is not None
 
     response = await api(
@@ -456,11 +486,18 @@ async def test_the_wiki_settings_travel_in_an_export(api, world, db):
     )
     assert response.status_code == 201, response.text
     new_id = uuid.UUID(response.json()["id"])
-    settings = (await api("dana", "GET", f"/api/campaigns/{new_id}/wiki/settings")).json()
+    settings = (
+        await api("dana", "GET", f"/api/campaigns/{new_id}/wiki/settings")
+    ).json()
     assert settings["edit_mode"] == "suggest"
-    assert [level["name"] for level in settings["reputation_levels"]] == ["Friends", "Foes"]
+    assert [level["name"] for level in settings["reputation_levels"]] == [
+        "Friends",
+        "Foes",
+    ]
     target = (
-        await db.execute(select(LoreNameTarget).where(LoreNameTarget.campaign_id == new_id))
+        await db.execute(
+            select(LoreNameTarget).where(LoreNameTarget.campaign_id == new_id)
+        )
     ).scalar_one()
     assert target.name == "Kettlebridge"
     new_rel = (
