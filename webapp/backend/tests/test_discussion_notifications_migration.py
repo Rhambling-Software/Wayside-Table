@@ -64,13 +64,16 @@ def test_the_lists_are_the_models():
     Its kind CHECK was the one in force until lane 10's ``10a1b2c3d4e5``
     (#736) widened it with four more; it is a historical fact now, the model's
     list without those, and exactly what ``10a1b2c3d4e5`` narrows back to.
-    ``test_outbound_notifications_migration`` holds the one in force."""
+    ``test_outbound_notifications_migration`` holds the one in force. Kinds
+    added later still (``reveal_taken_back``, lane 10's ``10b2c3d4e5f6``) are
+    left out the same way."""
     from app.models.notification import NOTIFICATION_KINDS, SUBJECT_TYPES
 
     module = _module()
     lane_10 = _load(VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5")
+    later = set(lane_10.LANE_10_KINDS) | {"reveal_taken_back"}
     assert _values(module.KINDS_SQL) == tuple(
-        k for k in NOTIFICATION_KINDS if k not in lane_10.LANE_10_KINDS
+        k for k in NOTIFICATION_KINDS if k not in later
     )
     assert _values(module.KINDS_SQL) == _values(lane_10.KINDS_SQL_BEFORE)
     assert _values(module.KINDS_SQL_BEFORE) == _values(

@@ -232,11 +232,12 @@ async def test_handle_confirmed_posts_embed_and_seeds_reactions(cog, channel, me
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
     assert embed.title == "On: Boss Fight · Westmarch"
-    # Attendance reactions seeded: ✅ and ❌
-    assert message.add_reaction.call_count == 2
+    # Attendance reactions seeded: ✅, ❌ and ❔ (EX-023, D50)
+    assert message.add_reaction.call_count == 3
     reaction_emojis = [call.args[0] for call in message.add_reaction.call_args_list]
     assert "✅" in reaction_emojis
     assert "❌" in reaction_emojis
+    assert "❔" in reaction_emojis
 
 
 async def test_handle_confirmed_stores_attendance_mapping(cog, channel, message):
@@ -956,3 +957,89 @@ async def test_handle_shelf_reveal_without_player_text_posts_nothing(cog, channe
         )
     )
     channel.send.assert_not_called()
+
+
+async def test_handle_shelf_reveal_reports_its_message_id(cog, channel, bot):
+    """O10: so "take it back" later knows what to delete."""
+    channel.send.return_value.id = 555
+    await cog.on_bot_notify(
+        _base_payload(
+            "shelf_reveal",
+            {
+                "title": "The Whispering Lantern",
+                "player_text": "A lantern swings over the door.",
+                "campaign_name": "Westmarch",
+                "reveal_id": "reveal-1",
+            },
+        )
+    )
+    bot.api.post_reveal_message.assert_called_once_with(
+        "reveal-1", str(channel.id), 555
+    )
+
+
+async def test_handle_shelf_reveal_without_a_reveal_id_reports_nothing(
+    cog, channel, bot
+):
+    """An older backend never sends ``reveal_id``; nothing to call back with."""
+    await cog.on_bot_notify(
+        _base_payload(
+            "shelf_reveal",
+            {
+                "title": "The Whispering Lantern",
+                "player_text": "A lantern swings over the door.",
+                "campaign_name": "Westmarch",
+            },
+        )
+    )
+    bot.api.post_reveal_message.assert_not_called()
+
+
+async def test_handle_shelf_reveal_swallows_a_failed_report(cog, channel, bot):
+    """The reveal already posted; a failed callback must not raise."""
+    bot.api.post_reveal_message.side_effect = Exception("network error")
+    await cog.on_bot_notify(
+        _base_payload(
+            "shelf_reveal",
+            {
+                "title": "The Whispering Lantern",
+                "player_text": "A lantern swings over the door.",
+                "campaign_name": "Westmarch",
+                "reveal_id": "reveal-1",
+            },
+        )
+    )
+    channel.send.assert_called_once()
+
+
+# ── _handle_reveal_taken_back (O10, lane 10 PR 4b) ────────────────────────────
+
+
+async def test_handle_reveal_taken_back_deletes_the_message(cog, channel):
+    old_message = AsyncMock()
+    channel.fetch_message = AsyncMock(return_value=old_message)
+
+    await cog.on_bot_notify(
+        _base_payload("reveal_taken_back", {"message_id": "555"})
+    )
+
+    channel.fetch_message.assert_called_once_with(555)
+    old_message.delete.assert_called_once()
+    # No embed of its own — this event only ever removes something.
+    channel.send.assert_not_called()
+
+
+async def test_handle_reveal_taken_back_with_no_message_id_does_nothing(cog, channel):
+    channel.fetch_message = AsyncMock()
+    await cog.on_bot_notify(_base_payload("reveal_taken_back", {}))
+    channel.fetch_message.assert_not_called()
+
+
+async def test_handle_reveal_taken_back_swallows_an_already_gone_message(
+    cog, channel
+):
+    channel.fetch_message = AsyncMock(side_effect=discord.NotFound(MagicMock(), "gone"))
+    # Must not raise.
+    await cog.on_bot_notify(
+        _base_payload("reveal_taken_back", {"message_id": "555"})
+    )

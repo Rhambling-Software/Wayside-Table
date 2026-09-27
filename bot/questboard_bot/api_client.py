@@ -431,15 +431,45 @@ class QuestBoardClient:
         self,
         session_id: uuid.UUID,
         discord_user_id: str,
-        attended: bool,
+        attended: bool | None = None,
+        rsvp: Literal["yes", "maybe", "no"] | None = None,
     ) -> dict:
-        """Mark a Discord user as attended/not attended for a session."""
+        """Mark a Discord user's attendance and/or RSVP for a session.
+
+        ``attended`` alone is the ✅/❌ shape this always sent. ``rsvp`` adds
+        ❔ (EX-023, D50) without touching ``attended`` — see
+        ``BotAttendanceRequest`` on the backend. At least one is given; the
+        voting cog never calls this with neither.
+        """
+        body: dict = {}
+        if attended is not None:
+            body["attended"] = attended
+        if rsvp is not None:
+            body["rsvp"] = rsvp
         resp = await self._http.put(
             f"/api/bot/sessions/{session_id}/attendance/{discord_user_id}",
-            json={"attended": attended},
+            json=body,
         )
         _raise_for_status(resp)
         return resp.json()
+
+    async def post_reveal_message(
+        self,
+        reveal_id: str,
+        channel_id: str,
+        message_id: int,
+    ) -> None:
+        """Store the Discord message a shelf reveal was posted as (O10).
+
+        So Quest Board knows what to delete when the GM takes the card back
+        down (``revoke_reveal``). The same pattern as
+        :meth:`post_summary_message_id`.
+        """
+        resp = await self._http.post(
+            f"/api/bot/reveals/{reveal_id}/message",
+            json={"channel_id": channel_id, "message_id": str(message_id)},
+        )
+        _raise_for_status(resp)
 
     async def post_delivery_status(
         self,

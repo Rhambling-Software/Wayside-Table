@@ -274,8 +274,10 @@ async def test_the_preview_posts_each_face_under_its_row_and_pings_nobody(by_key
     assert first.kwargs["allowed_mentions"].users is False
     assert second.kwargs["embed"] is None
     assert second.kwargs["content"].startswith(heading(by_key["nudge"]) + "\n<@")
-    # The confirmed post's ✅ ❌, so it looks as it will.
-    assert [c.args[0] for c in message.add_reaction.await_args_list] == ["✅", "❌"]
+    # The confirmed post's ✅ ❌ ❔, so it looks as it will.
+    assert [c.args[0] for c in message.add_reaction.await_args_list] == [
+        "✅", "❌", "❔",
+    ]
 
 
 def test_the_preview_only_lists_without_a_channel(capsys):

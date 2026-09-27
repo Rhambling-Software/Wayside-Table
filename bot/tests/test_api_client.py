@@ -127,6 +127,28 @@ async def test_put_attendance(client, http):
     assert result == {"attended": True}
 
 
+async def test_put_attendance_with_rsvp_maybe(client, http):
+    """EX-023, D50: ❔ carries ``rsvp`` and never touches ``attended``."""
+    http.put.return_value = _mock_resp(200, {"detail": "Attendance recorded"})
+    await client.put_attendance(SESSION_UUID, "discord-123", rsvp="maybe")
+    http.put.assert_called_once_with(
+        f"/api/bot/sessions/{SESSION_UUID}/attendance/discord-123",
+        json={"rsvp": "maybe"},
+    )
+
+
+# ── post_reveal_message (O10) ─────────────────────────────────────────────────
+
+
+async def test_post_reveal_message(client, http):
+    http.post.return_value = _mock_resp(200, {"detail": "ok"})
+    await client.post_reveal_message("reveal-1", "456", 999)
+    http.post.assert_called_once_with(
+        "/api/bot/reveals/reveal-1/message",
+        json={"channel_id": "456", "message_id": "999"},
+    )
+
+
 # ── get_platform_link ─────────────────────────────────────────────────────────
 
 

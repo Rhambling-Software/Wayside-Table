@@ -91,7 +91,14 @@ extra fields by event_type:
     vote_update             — (no extra fields required; bot fetches from API)
     shelf_reveal            — title: str, campaign_name: str, player_text: str
                               (the card's player-safe layer only — the GM-only
-                              side of a shelf card never leaves Quest Board)
+                              side of a shelf card never leaves Quest Board),
+                              reveal_id: str (optional; echoed back on
+                              `POST /api/bot/reveals/{id}/message` once posted)
+    reveal_taken_back        — message_id: str (top-level channel_id is the
+                              message's own channel, not necessarily the
+                              campaign's current one). O10: the GM took a
+                              reveal back down in Quest Board; this deletes
+                              the bot's own post. No embed, nothing rendered.
     audio_deletion_pending  — title, campaign_name, deletion_at: ISO-8601 str,
                               processing_failed: bool
     test                    — sent_by: str, campaign_name: str (both optional)
@@ -124,8 +131,10 @@ log = logging.getLogger(__name__)
 # Regional indicator letters A–E, one per time slot.
 _SLOT_EMOJIS = ["🇦", "🇧", "🇨", "🇩", "🇪"]
 
-# Attendance RSVP reactions seeded on session_confirmed embeds.
-_ATTENDANCE_EMOJIS = ["✅", "❌"]
+# Attendance RSVP reactions seeded on session_confirmed embeds. ❔ (EX-023,
+# D50) is a soft "maybe": VotingCog enforces mutual exclusion between all
+# three, so only one ever stands for a given player.
+_ATTENDANCE_EMOJIS = ["✅", "❌", "❔"]
 
 # What the reactions on a poll mean (#371) is written on the poll itself, in its
 # footer (``faces.POLL_FOOTER``): adding a slot's letter records "yes" for that
@@ -472,6 +481,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_summary_approved": self._handle_summary_approved,
             "vote_update": self._handle_vote_update,
             "shelf_reveal": self._handle_shelf_reveal,
+            "reveal_taken_back": self._handle_reveal_taken_back,
             "audio_deletion_pending": self._handle_audio_deletion_pending,
             "test": self._handle_test,
         }
@@ -1048,13 +1058,51 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             )
             return
 
-        await channel.send(embed=faces.revealed(extra))
+        message = await channel.send(embed=faces.revealed(extra))
         # Never log the revealed text itself — same rule as transcripts/summaries.
         log.info(
             "Posted shelf_reveal (session_id=%s chars=%d)",
             session_id,
             len(player_text),
         )
+
+        # So "take it back" (O10) knows which message to delete. Best-effort:
+        # a reveal already reads as shown in Quest Board either way, and an
+        # older backend has no such route to call (it never sends reveal_id).
+        reveal_id = extra.get("reveal_id")
+        if reveal_id:
+            try:
+                await self.bot.api.post_reveal_message(
+                    reveal_id, str(channel.id), message.id
+                )
+            except Exception as exc:
+                log.warning(
+                    "Could not report the reveal message id for session %s: %s",
+                    session_id, exc,
+                )
+
+    async def _handle_reveal_taken_back(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """O10: the GM took a reveal back down — delete the bot's own post too.
+
+        Best-effort and silent either way: the message may already be gone (a
+        moderator deleted it, the channel was cleared), and there is nothing
+        further to do — the row in Quest Board is already the record of the
+        reveal having happened and having been taken back.
+        """
+        message_id = extra.get("message_id")
+        if not message_id:
+            return
+        try:
+            message = await channel.fetch_message(int(message_id))
+            await message.delete()
+            log.info("Deleted a taken-back reveal (session_id=%s)", session_id)
+        except (discord.NotFound, discord.Forbidden, ValueError) as exc:
+            log.warning(
+                "Could not delete taken-back reveal message %s for session %s: %s",
+                message_id, session_id, exc,
+            )
 
     async def _handle_session_summarised(
         self, channel: discord.TextChannel, session_id: str, extra: dict

@@ -81,6 +81,12 @@ class ShelfReveal(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The bot's own post, if this reveal went to Discord (O10, lane 10 PR 4b).
+    # Set by ``POST /api/bot/reveals/{id}/message`` right after the bot posts
+    # the embed, so ``revoke_reveal`` knows what to delete when the GM takes
+    # the card back down. NULL for a reveal shown only in Quest Board.
+    discord_message_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    discord_channel_id: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         # The player view's only query: this session's live reveals, newest

@@ -112,12 +112,12 @@ def specimens(
         Specimen(
             "confirmed", "EX-022", "Confirmed",
             {**voiced, "confirmed_time": iso(session_at)},
-            lambda e: Post(faces.confirmed(e), reactions=("✅", "❌")),
+            lambda e: Post(faces.confirmed(e), reactions=("✅", "❌", "❔")),
         ),
         Specimen(
             "confirmed-no-voice", "IS-456", "Confirmed, no voice channel set",
             {**base, "confirmed_time": iso(session_at)},
-            lambda e: Post(faces.confirmed(e), reactions=("✅", "❌")),
+            lambda e: Post(faces.confirmed(e), reactions=("✅", "❌", "❔")),
         ),
         Specimen(
             "reminder", "EX-026", "A reminder",

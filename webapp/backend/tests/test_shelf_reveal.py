@@ -10,11 +10,14 @@ import uuid
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.campaign import Campaign
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.lore_entry import LoreEntry, LoreType
+from app.models.notification import Notification, NotificationKind
 from app.models.session import Session
+from app.models.shelf_reveal import ShelfReveal
 from app.models.user import User
 from app.schemas.shelf import ShelfCardCreate, ShelfRevealCreate
 from app.services import generation_result_service as results_svc
@@ -460,3 +463,142 @@ async def test_reveal_unknown_card_is_404(
         json={"targets": ["players"]},
     )
     assert resp.status_code == 404
+
+
+# ── Taking it back down reaches Discord too (O10, lane 10 PR 4b) ────────────
+
+
+async def test_revoking_deletes_the_bots_own_post(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    card_id = await _lore_card(gm_client, confirmed_session, campaign, db, gm_user)
+    created = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal",
+        json={"targets": ["players"]},
+    )
+    reveal_id = created.json()["id"]
+    # As if the bot had already reported back where it posted the embed
+    # (``POST /api/bot/reveals/{id}/message``).
+    reveal = await db.get(ShelfReveal, uuid.UUID(reveal_id))
+    reveal.discord_channel_id = "456"
+    reveal.discord_message_id = "999"
+    campaign.guild_id = "123"
+    await db.flush()
+
+    with patch(_PUBLISH, new=AsyncMock()) as publish:
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/revealed/{reveal_id}/revoke"
+        )
+    assert resp.status_code == 200
+
+    publish.assert_awaited_once()
+    payload = publish.await_args.args[0]
+    assert payload["event_type"] == "reveal_taken_back"
+    assert payload["channel_id"] == "456"
+    assert payload["extra"] == {"message_id": "999"}
+
+
+async def test_revoking_a_reveal_with_no_discord_message_publishes_nothing(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """A reveal shown only in Quest Board has nothing in Discord to take back."""
+    card_id = await _lore_card(gm_client, confirmed_session, campaign, db, gm_user)
+    created = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal",
+        json={"targets": ["players"]},
+    )
+    reveal_id = created.json()["id"]
+
+    with patch(_PUBLISH, new=AsyncMock()) as publish:
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/revealed/{reveal_id}/revoke"
+        )
+    assert resp.status_code == 200
+    publish.assert_not_awaited()
+
+
+async def test_revoking_tells_the_other_gms_but_not_the_one_who_did_it(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    other_gm = User(
+        oidc_sub=f"gm-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name="Second GM",
+        email="second-gm@test.example",
+    )
+    db.add(other_gm)
+    await db.flush()
+    db.add(
+        CampaignMember(campaign_id=campaign.id, user_id=other_gm.id, role=MemberRole.gm)
+    )
+    await db.flush()
+
+    card_id = await _lore_card(gm_client, confirmed_session, campaign, db, gm_user)
+    created = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal",
+        json={"targets": ["players"]},
+    )
+    reveal_id = created.json()["id"]
+
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/revealed/{reveal_id}/revoke"
+    )
+    assert resp.status_code == 200
+
+    rows = (
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.kind == NotificationKind.reveal_taken_back.value
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {r.user_id for r in rows} == {other_gm.id}
+
+
+async def test_revoking_is_idempotent_about_its_side_effects(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """A second revoke of the same reveal fires neither side effect again."""
+    card_id = await _lore_card(gm_client, confirmed_session, campaign, db, gm_user)
+    created = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal",
+        json={"targets": ["players"]},
+    )
+    reveal_id = created.json()["id"]
+    reveal = await db.get(ShelfReveal, uuid.UUID(reveal_id))
+    reveal.discord_channel_id = "456"
+    reveal.discord_message_id = "999"
+    campaign.guild_id = "123"
+    await db.flush()
+
+    with patch(_PUBLISH, new=AsyncMock()) as publish:
+        await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/revealed/{reveal_id}/revoke"
+        )
+        publish.assert_awaited_once()
+
+        second = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/revealed/{reveal_id}/revoke"
+        )
+        assert second.status_code == 200
+        publish.assert_awaited_once()  # still once — the second revoke fired nothing
