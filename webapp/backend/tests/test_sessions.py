@@ -1105,6 +1105,79 @@ async def test_approve_content_no_summary_rejected(
     assert resp.json()["detail"] == "Session has no summary to approve."
 
 
+# ── The recap email fires on approval, once (D162, O15, lane 10 PR 3, #736) ────
+
+
+@patch("app.tasks.reminder_tasks.send_recap_email")
+async def test_approve_content_queues_the_recap_email(
+    mock_recap_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """It used to fire the moment the summary was first written — before the
+    GM had even seen it. It now fires here instead, exactly once."""
+    mock_recap_task.delay = MagicMock(return_value=None)
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+
+    assert resp.status_code == 200
+    mock_recap_task.delay.assert_called_once_with(str(ready_audio_session.id))
+
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.post_session_tasks["recap_email"]["status"] == "queued"
+
+
+@patch("app.tasks.reminder_tasks.send_recap_email")
+async def test_approve_content_does_not_requeue_the_recap_email_when_already_sent(
+    mock_recap_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """D105's rule, carried over to email: a summary already emailed stays
+    emailed — an approve → withdraw → re-approve cycle must not re-mail the
+    whole party a second time."""
+    ready_audio_session.post_session_tasks = {
+        "recap_email": {
+            "status": "succeeded",
+            "error": None,
+            "at": "2026-09-01T00:00:00+00:00",
+        }
+    }
+    await db.flush()
+    mock_recap_task.delay = MagicMock(return_value=None)
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+
+    assert resp.status_code == 200
+    mock_recap_task.delay.assert_not_called()
+
+    await db.refresh(ready_audio_session)
+    assert (
+        ready_audio_session.post_session_tasks["recap_email"]["status"] == "succeeded"
+    )
+
+
+@patch("app.tasks.reminder_tasks.send_recap_email")
+async def test_a_broker_failure_queueing_the_recap_does_not_fail_the_approval(
+    mock_recap_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    mock_recap_task.delay = MagicMock(side_effect=RuntimeError("broker down"))
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+
+    assert resp.status_code == 200
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.post_session_tasks["recap_email"]["status"] == "failed"
+
+
 # ── Audio pipeline — retry ─────────────────────────────────────────────────────
 
 
@@ -1199,7 +1272,10 @@ async def test_download_ics_carries_the_session_times(
     assert "DTSTAMP:" in body
     assert "DTSTART:20260501T183000Z" in body
     assert "DTEND:20260501T220000Z" in body
-    assert "SUMMARY:Confirmed Session — Test Campaign" in body
+    # The number, not the title, is what SUMMARY carries now (D86, lane 10
+    # #736) — the title moved into DESCRIPTION.
+    assert f"SUMMARY:Session {confirmed_session.number} \xb7 Test Campaign" in body
+    assert "DESCRIPTION:Confirmed Session" in body
     assert (
         'attachment; filename="Confirmed_Session.ics"'
         in (

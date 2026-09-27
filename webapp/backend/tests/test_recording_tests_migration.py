@@ -34,20 +34,19 @@ def _values(sql: str) -> tuple[str, ...]:
 
 
 def test_this_migration_is_still_in_the_chain():
-    """Where this revision sits. The "one head" pin follows the newest
-    migration (see test_notifications).
+    """Where this revision sits (see test_notifications).
 
     Written on top of ``c4e6a8b0d2f1``, and re-chained at merge onto lane 10
     PR 2's ``10a1b2c3d4e5``; the pin moved here from
     ``test_outbound_notifications_migration``, and on to
-    ``tests/wiki/test_wiki_links_migration`` when lane 8 PR 2a's
-    ``8b2c3d4e5f6a`` was written on top of this.
+    ``test_session_feedback_category_migration`` when lane 10 PR 3's
+    ``10d4e5f6a7b8`` (D232) was chained on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_revision("8b2c3d4e5f6a").down_revision == "10c3d4e5f6a7"
+    assert scripts.get_revision("10d4e5f6a7b8").down_revision == "10c3d4e5f6a7"
     assert scripts.get_revision("10c3d4e5f6a7").down_revision == "10a1b2c3d4e5"
 
 

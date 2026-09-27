@@ -56,6 +56,9 @@ import "./You.css";
 /** The grid's rows, in the drawing's order, with the kit's words. */
 export const CATEGORIES = [
   { id: "sessions", title: "Sessions", sub: "times, votes, reminders, changes" },
+  // D232 (O29): the star-and-wish ask, split out of Sessions so wanting one
+  // says nothing about wanting the other.
+  { id: "session_feedback", title: "One star, one wish", sub: "the quick ask after a session" },
   { id: "recaps", title: "Session recaps", sub: "after each session is summarised" },
   {
     id: "discussions",

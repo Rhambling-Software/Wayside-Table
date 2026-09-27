@@ -1,0 +1,208 @@
+/**
+ * ADMIN-14 · Instance health (API-010, API-011).
+ *
+ * Split out of Bot Settings so "is something broken?" is not at the end of a
+ * long form. "Right now" reads `GET /admin/ai/queue`, polled every 10 s while
+ * the tab is visible (`usePoll`); the server already tells stuck from busy
+ * (`verdict`, #356/#859), so this page only has to say it, not compute a
+ * 40-minute threshold of its own. "Secrets this server can read" catches a
+ * backup restored onto a host with a different `SECRET_KEY` (#428/#430).
+ *
+ * **#879 item 2.** The drawing's fifth secrets row, "Campaigns' own keys
+ * (N)", is real now: `audit_encrypted_settings` also counts every
+ * `campaign_ai_settings` key column that is set and reports how many of
+ * those this host's SECRET_KEY can no longer read. It is one row, not one
+ * per campaign — a GM's own key is that GM's business, not a list an admin
+ * reads names off. Absent entirely when no campaign has brought its own,
+ * same as the other rows only show when something is configured.
+ */
+
+import { Banner, Busy, Button, Icon, Section, useAsync } from "../../ui/index.js";
+import { usePoll } from "../../shell/usePoll.js";
+import { fetchAiQueue, fetchSecretsHealth } from "../../api/users.js";
+import { AdminDoc } from "./AdminDoc.jsx";
+
+const KIND_LABEL = { asr: "Turning speech into text", llm: "Summaries, recaps and drafts" };
+
+function fmtWait(seconds) {
+  if (!seconds) return null;
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return `about ${minutes} minute${minutes === 1 ? "" : "s"}`;
+}
+
+function minutesSince(iso) {
+  if (!iso) return null;
+  return Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+}
+
+function fmtAgo(iso) {
+  const minutes = minutesSince(iso);
+  if (minutes === null) return null;
+  if (minutes < 1) return "under a minute ago";
+  return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+}
+
+function verdictLine(row) {
+  const ago = fmtAgo(row.last_finished_at);
+  if (row.verdict === "stuck") {
+    const minutes = minutesSince(row.last_finished_at);
+    return (
+      <span className="bad">
+        <Icon name="warning" />{" "}
+        {minutes === null
+          ? "Nothing has finished yet"
+          : `Nothing has finished in ${minutes} minute${minutes === 1 ? "" : "s"}`}
+        . This looks stuck, not busy.
+      </span>
+    );
+  }
+  if (row.verdict === "busy") {
+    const wait = fmtWait(row.estimated_wait_seconds);
+    return (
+      <span>
+        {wait ? `${wait} for the next. ` : ""}
+        Busy, not stuck{ago ? `: one finished ${ago}` : ""}.
+      </span>
+    );
+  }
+  return "Free";
+}
+
+function Queue() {
+  const load = useAsync(fetchAiQueue, { immediate: true });
+  usePoll(load.retry, 10000, { on: true });
+  const rows = load.status === "done" ? load.result : [];
+
+  return (
+    <Section first title={<><Icon name="live" /> Right now</>}>
+      {load.failed ? (
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+          Try again in a moment.
+        </Banner>
+      ) : load.status !== "done" ? (
+        <Busy>Loading…</Busy>
+      ) : rows.length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>Nothing has run against any provider yet.</p>
+      ) : (
+        <>
+          <div className="tscroll">
+            <table className="atbl">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>In use</th>
+                  <th>Waiting</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={`${r.kind}-${r.provider}-${r.host}-${i}`}>
+                    <td>
+                      <b>{KIND_LABEL[r.kind] ?? r.kind}</b>
+                      <span className="atbl__sub2">{r.provider} · {r.host}</span>
+                    </td>
+                    <td>{r.in_use}{r.limit != null ? ` of ${r.limit}` : ""} busy</td>
+                    <td>{r.waiting === 0 ? "none waiting" : `${r.waiting} waiting`}</td>
+                    <td>{verdictLine(r)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="form__hint">Refreshes every 10 seconds.</p>
+        </>
+      )}
+    </Section>
+  );
+}
+
+const SECRET_LABELS = {
+  bot_api_key: "The bot's key for Quest Board",
+  whisper_config: "The transcriber's key",
+  llm_config: "The summariser's key",
+  smtp_config: "The mail server's password",
+};
+
+function Secrets() {
+  const load = useAsync(fetchSecretsHealth, { immediate: true });
+
+  if (load.failed) {
+    return (
+      <Section title={<><Icon name="lock" /> Secrets this server can read</>}>
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+          Try again in a moment.
+        </Banner>
+      </Section>
+    );
+  }
+  if (load.status !== "done") {
+    return (
+      <Section title={<><Icon name="lock" /> Secrets this server can read</>}>
+        <Busy>Loading…</Busy>
+      </Section>
+    );
+  }
+
+  const {
+    encrypted,
+    plaintext,
+    undecryptable,
+    campaign_keys_total: campaignKeysTotal = 0,
+    campaign_keys_undecryptable: campaignKeysUndecryptable = 0,
+  } = load.result;
+  const readable = new Set([...encrypted, ...plaintext]);
+  const configured = [...readable, ...undecryptable];
+  const rows = Object.keys(SECRET_LABELS)
+    .filter((key) => configured.includes(key))
+    .map((key) => ({ key, label: SECRET_LABELS[key], ok: readable.has(key) }));
+  if (campaignKeysTotal > 0) {
+    rows.push({
+      key: "campaign_keys",
+      label: `Campaigns' own keys (${campaignKeysTotal})`,
+      ok: campaignKeysUndecryptable === 0,
+    });
+  }
+
+  return (
+    <Section title={<><Icon name="lock" /> Secrets this server can read</>}>
+      {rows.length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>Nothing is stored here yet.</p>
+      ) : (
+        <ul className="caps">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <Icon name={r.ok ? "good" : "warning"} />
+              <span>
+                {r.label}
+                {!r.ok && <span className="bad"> — cannot be read</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(undecryptable.length > 0 || campaignKeysUndecryptable > 0) && (
+        <Banner kind="warn" title="One or more saved secrets cannot be read">
+          They were saved under a different <code>SECRET_KEY</code>, which usually means a backup was restored onto
+          a new server. Re-enter them where each is set — the mail password in Email, the instance's AI keys in AI
+          models
+          {campaignKeysUndecryptable > 0 &&
+            `, and ${campaignKeysUndecryptable} campaign key${campaignKeysUndecryptable === 1 ? "" : "s"} in each campaign's own AI settings`}
+          .
+        </Banner>
+      )}
+    </Section>
+  );
+}
+
+export default function AdminHealth() {
+  return (
+    <AdminDoc
+      section="Instance health"
+      lead="Is anything broken? Two questions the rest of Admin cannot answer at a glance."
+    >
+      <Queue />
+      <Secrets />
+    </AdminDoc>
+  );
+}

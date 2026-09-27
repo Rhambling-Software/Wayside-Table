@@ -13,7 +13,11 @@
  * 2. **Suggested wiki updates** — reading, matching, ready (with how many),
  *    failed, stuck, or not looked for yet; each with what can be done.
  * 3. **Campaign storyline**, 4. **Next-session titles**, 5. **Recap email** —
- *    the post-session tasks (#380), the email "Sent" and to how many.
+ *    the post-session tasks (#380), the email "Sent" and to how many. Since
+ *    D162 the recap only fires on approval, so before that the row has no
+ *    record to read at all; it reads `session.recap_email_forecast` instead
+ *    (#871) — "To four people, once you approve" or "Skipped", the same
+ *    truth the send would find, computed without sending anything.
  *
  * Each row is `{ id, label, pill, note, action, todo }`. `pill` is a key of
  * `CHECK_WORDS` — always a word, never a colour alone. `note` is the line
@@ -199,6 +203,17 @@ function taskRow(session, task) {
     case "failed":
       return { ...row, pill: "failed", note: sentence(entry.error) || "It did not finish.", todo: true };
     default:
+      // The recap email alone has something truthful to say before it has a
+      // record at all (D162, #871): it no longer fires until the GM
+      // approves, so "no record" here would read as if nothing were ever
+      // going to happen, when really it is only waiting on the one action
+      // the "Transcript & summary" row above is already asking for.
+      if (task.key === "recap_email" && session.recap_email_forecast) {
+        const { skip_reason: skipReason, recipient_count: n } = session.recap_email_forecast;
+        if (skipReason) return { ...row, pill: "skipped", note: sentence(skipReason), todo: false };
+        const who = n != null ? `To ${countWord(n)} ${n === 1 ? "person" : "people"}` : "Sent";
+        return { ...row, pill: "waiting", note: `${who}, once you approve`, todo: false };
+      }
       return { ...row, pill: "none", note: null, todo: false };
   }
 }

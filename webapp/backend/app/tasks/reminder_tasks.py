@@ -16,6 +16,7 @@ from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services import campaign_service, post_session_tasks as pst, wiki_text
+from app.services.bot_post_facts import played_facts, rsvp_facts, session_facts
 from app.services.bot_pubsub import (
     publish_bot_event,
     session_url_extra,
@@ -339,7 +340,10 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
 
             title = session.title or "Untitled Session"
             verb = "Cancelled" if method == "CANCEL" else "Confirmed"
-            subject = f"[Quest Board] Session {verb} — {title}"
+            # The number in the subject (D86, O8): a mailbox with several
+            # campaigns' worth of "Session Confirmed" lines needs it at a
+            # glance as much as the calendar grid does.
+            subject = f"[Quest Board] Session {session.number} {verb} — {title}"
             if method == "CANCEL":
                 heading = "❌ Session Cancelled"
                 action = (
@@ -347,7 +351,14 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                 )
             else:
                 heading = "📅 Calendar Invite"
-                action = "Add this session to your calendar with the attached invite."
+                # No reply-asking here (O8): the invite's own RSVP=FALSE says
+                # the same thing to the calendar client. A "Yes" pressed in
+                # Gmail or Outlook would go to Quest Board's own from-address,
+                # which nothing reads.
+                action = (
+                    "Add this session to your calendar with the attached invite. "
+                    "Answer in Quest Board."
+                )
             # HTML-escape the GM-controlled campaign name and session title
             # before interpolating them into the email body (they are free text).
             campaign_name_safe = html.escape(campaign.name)
@@ -359,8 +370,9 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                 if method == "CANCEL" and reason
                 else ""
             )
+            session_url = f"{settings.app_url.rstrip('/')}/sessions/{session.id}"
 
-            def html_body(reader: User) -> str:
+            def html_body(reader: User, stop_url: str) -> str:
                 # The reader's zone, else the campaign's, else UTC, with the
                 # abbreviation (#736): it used to be UTC for everybody.
                 when = html.escape(
@@ -375,27 +387,43 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                     f"<p><strong>When:</strong> {when}</p>"
                     f"{why}"
                     f"<p>{action}</p>"
+                    f"<p><a href='{html.escape(session_url, quote=True)}'>"
+                    f"Open it in Quest Board</a></p>"
                     f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
-                    f"To unsubscribe, uncheck <em>Email me calendar invites</em> in "
-                    f"your Profile settings.</p>"
+                    f"<a href='{html.escape(stop_url, quote=True)}'>"
+                    f"Change what you get</a>.</p>"
                 )
 
-            return [
-                {
-                    "to_address": email,
-                    "organizer_email": organizer_email,
-                    "subject": subject,
-                    "html_body": html_body(recipients[email]),
-                    "ics_text": calendar_service.build_itip_invite(
-                        session,
-                        campaign.name,
-                        organizer_email=organizer_email,
-                        attendee_email=email,
-                        method=method,
-                    ),
-                }
-                for email in recipient_emails
-            ]
+            built = []
+            for email in recipient_emails:
+                stop_url = stop_url_for(recipients[email])
+                built.append(
+                    {
+                        "to_address": email,
+                        "organizer_email": organizer_email,
+                        "subject": subject,
+                        "html_body": html_body(recipients[email], stop_url),
+                        "ics_text": calendar_service.build_itip_invite(
+                            session,
+                            campaign.name,
+                            organizer_email=organizer_email,
+                            attendee_email=email,
+                            method=method,
+                            reason=reason,
+                        ),
+                        "stop_url": stop_url,
+                    }
+                )
+            return built
+
+    from app.config import settings
+    from app.services import email_tokens
+
+    def stop_url_for(reader: User) -> str:
+        token = email_tokens.make_stop_token(
+            reader.id, email_tokens.CALENDAR_INVITES_WHAT
+        )
+        return f"{settings.app_url.rstrip('/')}/email/stop?t={token}"
 
     loop = asyncio.new_event_loop()
     try:
@@ -411,6 +439,7 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
             html_body=invite["html_body"],
             ics_text=invite["ics_text"],
             method=method,
+            stop_url=invite["stop_url"],
         )
 
 
@@ -450,11 +479,17 @@ def send_session_confirmed(
     campaign_id: str = "",
     bot_url: str = "",
     bot_key: str = "",
+    post_extra: dict | None = None,
 ) -> None:
     """Notify members immediately when a session is confirmed.
 
     If the campaign has a guild_id, the notification is published to the bot
     over Redis instead of routed to the webhook.
+
+    ``post_extra`` is what the post needs beyond this task's own arguments —
+    the session's number and the campaign's voice channel (lane 10,
+    ``bot_post_facts``). A keyword with a default, so a task queued before
+    lane 10 still runs, and its post simply has no number or Where.
     """
     try:
         confirmed_time = datetime.fromisoformat(confirmed_time_iso).replace(
@@ -478,6 +513,7 @@ def send_session_confirmed(
                         "guild_id": guild_id,
                         "channel_id": notification_channel_id,
                         "extra": {
+                            **(post_extra or {}),
                             "confirmed_time": confirmed_time_iso,
                             "title": title,
                             "campaign_name": campaign_name,
@@ -613,7 +649,7 @@ def send_recap_email(self, session_id: str) -> None:
                         db, wants, session.campaign_id
                     )
                     recipients = [
-                        (user.email, user.effective_display_name)
+                        (user.id, user.email)
                         for uid, user in attendees.items()
                         if uid in wants
                     ]
@@ -639,53 +675,24 @@ def send_recap_email(self, session_id: str) -> None:
         if not data or not data["recipients"]:
             return
 
-        import smtplib
-        import ssl
-        from email.mime.multipart import MIMEMultipart
-        from email.mime.text import MIMEText
-
-        cfg = data["smtp_cfg"]
-        # Header-injection guard: a CR/LF in the title would split the headers.
-        subject_title = data["session_title"].replace("\r", " ").replace("\n", " ")
-        subject = f"[Quest Board] Session Recap — {subject_title}"
-
-        # GM-controlled (title, campaign) and LLM-generated (summary) values are
-        # escaped before the newline→<br> conversion so the <br> tags survive.
-        safe_title = html.escape(data["session_title"])
-        safe_campaign = html.escape(data["campaign_name"])
-        safe_summary = html.escape(data["summary"]).replace(chr(10), "<br>")
+        from app.config import settings
+        from app.services import email_tokens
 
         sent = 0
         refused: list[str] = []
-        for to_email, display_name in data["recipients"]:
-            html_body = (
-                f"<h2>Session Recap: {safe_title}</h2>"
-                f"<p><strong>Campaign:</strong> {safe_campaign}</p>"
-                f"<hr>"
-                f"<h3>Summary</h3>"
-                f"<p>{safe_summary}</p>"
-                f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
-                f"To unsubscribe, uncheck <em>Recap emails</em> in your Profile settings.</p>"
+        for user_id, to_email in data["recipients"]:
+            stop_url = (
+                f"{settings.app_url.rstrip('/')}/email/stop?t="
+                f"{email_tokens.make_stop_token(user_id, email_tokens.stop_what('recaps'))}"
             )
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = subject
-            msg["From"] = cfg.from_address
-            msg["To"] = to_email
-            msg.attach(MIMEText(html_body, "html"))
             try:
-                if cfg.use_tls:
-                    context = ssl.create_default_context()
-                    with smtplib.SMTP(cfg.host, cfg.port, timeout=15) as server:
-                        server.ehlo()
-                        server.starttls(context=context)
-                        if cfg.username:
-                            server.login(cfg.username, cfg.password)
-                        server.sendmail(cfg.from_address, to_email, msg.as_string())
-                else:
-                    with smtplib.SMTP(cfg.host, cfg.port, timeout=15) as server:
-                        if cfg.username:
-                            server.login(cfg.username, cfg.password)
-                        server.sendmail(cfg.from_address, to_email, msg.as_string())
+                email_backend.send_recap(
+                    to_address=to_email,
+                    session_title=data["session_title"],
+                    campaign_name=data["campaign_name"],
+                    summary=data["summary"],
+                    stop_url=stop_url,
+                )
                 sent += 1
             except Exception as exc:
                 logger.warning("Recap email to %s failed: %s", to_email, exc)
@@ -1642,12 +1649,14 @@ def send_vote_notification(
     notification_channel_id: str = "",
     bot_url: str = "",
     bot_key: str = "",
+    post_extra: dict | None = None,
 ) -> None:
     """Post a vote notification to the campaign's webhook or bot.
 
     mode="each_vote" — sent after every individual vote cast.
     mode="all_voted"  — sent once when all campaign members have voted.
     If guild_id is set, publishes to the bot for a rich embed.
+    ``post_extra``: the session's number (lane 10, ``bot_post_facts``).
     """
     import httpx
 
@@ -1663,6 +1672,7 @@ def send_vote_notification(
                     "guild_id": guild_id,
                     "channel_id": notification_channel_id,
                     "extra": {
+                        **(post_extra or {}),
                         "mode": mode,
                         "voter_name": voter_name,
                         "title": title,
@@ -1802,8 +1812,13 @@ def send_session_completed(
     bot_key: str = "",
     attended: list[str] | None = None,
     absent: list[str] | None = None,
+    post_extra: dict | None = None,
 ) -> None:
     """Notify the bot when a session auto-completes (transitions confirmed → completed).
+
+    ``post_extra``: the session's number and, when it was recorded, its
+    length as ``duration_s`` — "Played: Session 14 · 3 hours 40 minutes"
+    (lane 10, EX-029).
 
     The bot uses this to prompt the GM to start a recording or post a
     "session complete" embed, and to check whether a transcript is still needed.
@@ -1820,6 +1835,7 @@ def send_session_completed(
                 "guild_id": guild_id,
                 "channel_id": notification_channel_id,
                 "extra": {
+                    **(post_extra or {}),
                     "title": session_title,
                     "campaign_name": campaign_name,
                     "attended": attended or [],
@@ -2065,6 +2081,22 @@ async def _poll_session_reminders_async() -> None:
                         in_bell=offset_minutes == final_offset_minutes,
                     )
                     if campaign.guild_id:
+                        # "Who's in" and Where (lane 10, EX-026), read before
+                        # the publish so a failure to read them is a failure
+                        # of the reminder's facts, never of the reminder.
+                        try:
+                            post_facts = {
+                                **session_facts(session, campaign),
+                                **await rsvp_facts(db, session.id, campaign.id),
+                            }
+                        except Exception as exc:
+                            logger.warning(
+                                "poll_session_reminders: no RSVP line for "
+                                "session=%s: %s",
+                                session.id,
+                                exc,
+                            )
+                            post_facts = session_facts(session, campaign)
                         try:
                             publish_bot_event(
                                 {
@@ -2075,6 +2107,7 @@ async def _poll_session_reminders_async() -> None:
                                     "channel_id": campaign.notification_channel_id
                                     or "",
                                     "extra": {
+                                        **post_facts,
                                         "confirmed_time": confirmed_iso,
                                         "hours_until": hours_until,
                                         "title": title,
@@ -2251,6 +2284,7 @@ async def _poll_session_at_risk_async() -> None:
                             "guild_id": campaign.guild_id,
                             "channel_id": campaign.notification_channel_id or "",
                             "extra": {
+                                **session_facts(session, campaign),
                                 "title": session.title or "Untitled Session",
                                 "campaign_name": campaign.name,
                                 "confirmed_time": confirmed_time.isoformat(),
@@ -2413,6 +2447,7 @@ async def _auto_complete_sessions_async() -> None:
                     bot_key=bot_key,
                     attended=attended_names,
                     absent=absent_names,
+                    post_extra=played_facts(session, campaign),
                 )
 
 
@@ -2433,8 +2468,13 @@ def send_session_proposed(
     slot_ids: list[str],
     bot_url: str = "",
     bot_key: str = "",
+    post_extra: dict | None = None,
 ) -> None:
-    """Notify the bot when a vote-mode session is proposed."""
+    """Notify the bot when a vote-mode session is proposed.
+
+    ``post_extra``: the session's number, and ``closes_at`` when the campaign
+    closes votes itself (lane 10, EX-019: "Voting closes Thursday").
+    """
     if not guild_id:
         return
     payload = {
@@ -2444,6 +2484,7 @@ def send_session_proposed(
         "guild_id": guild_id,
         "channel_id": notification_channel_id,
         "extra": {
+            **(post_extra or {}),
             "slot_ids": slot_ids,
             "title": session_title,
             "campaign_name": campaign_name,
@@ -2589,6 +2630,7 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
             "guild_id": campaign.guild_id,
             "channel_id": campaign.notification_channel_id,
             "extra": {
+                **session_facts(session, campaign),
                 "title": session.title or "Untitled Session",
                 "campaign_name": campaign.name,
                 "discord_user_ids": discord_user_ids,
@@ -4654,6 +4696,7 @@ async def _warn_before_audio_deletion_async(
                             "guild_id": campaign.guild_id,
                             "channel_id": campaign.notification_channel_id,
                             "extra": {
+                                **session_facts(session, campaign),
                                 "title": session.title or "Untitled Session",
                                 "campaign_name": campaign.name,
                                 "deletion_at": deletion_at.isoformat(),
@@ -5667,9 +5710,13 @@ def send_session_cancelled(
     bot_url: str = "",
     bot_key: str = "",
     reason: str = "",
+    post_extra: dict | None = None,
 ) -> None:
     """Notify the bot when a session is cancelled, and email calendar
     cancellations to opted-in members (issue #189).
+
+    ``post_extra``: the session's number, who cancelled it and when it was
+    to be — "Dana cancelled Session 14, planned for …" (lane 10, EX-028).
 
     The bot notification only fires when the campaign has a guild_id — the
     calendar step below fires unconditionally, since it's independent of
@@ -5691,6 +5738,7 @@ def send_session_cancelled(
                     "guild_id": guild_id,
                     "channel_id": notification_channel_id,
                     "extra": {
+                        **(post_extra or {}),
                         "title": session_title,
                         "campaign_name": campaign_name,
                         "reason": reason or None,

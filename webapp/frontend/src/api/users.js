@@ -164,8 +164,37 @@ export const fetchCampaignAiUsage = (campaignId, days = 30) =>
     `/api/admin/ai/usage/campaigns/${campaignId}?days=${encodeURIComponent(days)}`,
   );
 
-export const testLlm = () =>
-  request("/api/admin/settings/llm/test", { method: "POST" });
+/**
+ * Probe the LLM (admin only). With `typed`, probes exactly what is in the
+ * form now — saved or not (A10, D147, lane 9 page 4c). Without it, probes
+ * the stored config, as before. `typed` is `{endpoint_url, provider, model,
+ * api_key}`; any field may be blank.
+ */
+export const testLlm = (typed) =>
+  request("/api/admin/settings/llm/test", {
+    method: "POST",
+    ...(typed ? { body: JSON.stringify(typed) } : {}),
+  });
 
-export const testWhisper = () =>
-  request("/api/admin/settings/whisper/test", { method: "POST" });
+/** The same shape, for the transcriber. */
+export const testWhisper = (typed) =>
+  request("/api/admin/settings/whisper/test", {
+    method: "POST",
+    ...(typed ? { body: JSON.stringify(typed) } : {}),
+  });
+
+// ── AI queue and modes (ADMIN-4, ADMIN-14, lane 9 page 4c) ──────────────────
+
+/** What is running against each AI endpoint right now, and the server's own
+ *  free/busy/stuck verdict (#356, #859). Reads Redis only. */
+export const fetchAiQueue = (options = {}) =>
+  request("/api/admin/ai/queue", { ...options, cache: false });
+
+export const fetchSummarisationMode = () =>
+  request("/api/admin/settings/summarisation");
+
+export const saveSummarisationMode = (mode) =>
+  request("/api/admin/settings/summarisation", {
+    method: "PUT",
+    body: JSON.stringify({ mode }),
+  });

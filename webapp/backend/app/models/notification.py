@@ -119,6 +119,11 @@ class NotificationKind(str, enum.Enum):
     # shows, and never ``in_bell`` — Home already asks — so it exists only to
     # go by email or DM for the people whose settings say so.
     feedback_requested = "feedback_requested"
+    # The GM took a reveal back down and Discord's own post went with it
+    # (O10, lane 10 PR 4b). GM-only, and never to the GM who did it — see
+    # ``notify_reveal_taken_back``. Widened into the CHECK by
+    # ``10b2c3d4e5f6``.
+    reveal_taken_back = "reveal_taken_back"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -132,6 +137,13 @@ class NotificationCategory(str, enum.Enum):
     """
 
     sessions = "sessions"
+    # One star, one wish, split out of ``sessions`` (D232, O29, #736 lane 10
+    # PR 3): a sub-row under Sessions in the grid rather than a peer of it,
+    # because the ask is a different kind of news from "there is a session
+    # coming up", even though it is about the same thing. Migration
+    # ``10d4e5f6a7b8`` widens the CHECK and carries every explicit
+    # ``(sessions, channel)`` row over as this row's starting value.
+    session_feedback = "session_feedback"
     recaps = "recaps"
     discussions = "discussions"  # new threads, replies, verdicts (#654, T5)
     wiki = "wiki"
@@ -151,9 +163,9 @@ class NotificationChannel(str, enum.Enum):
 
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
-#: ``NOTIFICATION_CATEGORIES`` matches ``b8c9d0e1f2a3``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``10a1b2c3d4e5``'s, the ones in force
-#: (``7f2d0c1a3b4e``'s union, plus lane 10's four).
+#: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
+#: and ``NOTIFICATION_KINDS`` matches ``10b2c3d4e5f6``'s, the ones in force
+#: (``10a1b2c3d4e5``'s union, plus ``reveal_taken_back``).
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)

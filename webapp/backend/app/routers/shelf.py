@@ -252,9 +252,16 @@ async def revoke_session_reveal(
     reveal_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
+    user: User = Depends(get_current_user),
 ):
-    """Take a reveal back down; the row stays as history of it having been shown."""
-    reveal = await shelf_service.revoke_reveal(db, session.id, reveal_id)
+    """Take a reveal back down; the row stays as history of it having been shown.
+
+    O10: the bot deletes its own Discord post too, and the campaign's other
+    GMs are told.
+    """
+    reveal = await shelf_service.revoke_reveal(
+        db, session, reveal_id, revoked_by=user.id
+    )
     if reveal is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Reveal not found"

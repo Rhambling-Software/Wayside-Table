@@ -64,6 +64,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
     <Modal
       open={open}
       onClose={() => !reassign.busy && onClose()}
+      tier="confirm"
       title={`Hand ${campaign.name} on`}
       confirmLabel={reassign.busy ? "Handing it on…" : "Hand it on"}
       confirmVariant="primary"
@@ -119,7 +120,7 @@ export default function AdminCampaigns() {
                   <th>Members · sessions</th>
                   <th>Discord</th>
                   <th>Keeps its own</th>
-                  <th>Started</th>
+                  <th className="atbl__date">Started</th>
                   <th />
                 </tr>
               </thead>
@@ -158,7 +159,7 @@ export default function AdminCampaigns() {
                       )}
                     </td>
                     <td>{keepsText(c)}</td>
-                    <td>{fmt(c.created_at)}</td>
+                    <td className="atbl__date">{fmt(c.created_at)}</td>
                     <td className="rowacts">
                       <Button size="sm" variant="ghost" onClick={() => setHandingOn(c)}>
                         Hand it on…

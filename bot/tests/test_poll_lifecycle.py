@@ -55,6 +55,9 @@ def _payload(event_type: str, extra: dict | None = None) -> dict:
 def _rendered(embed: discord.Embed) -> str:
     parts = [embed.title or "", embed.description or ""]
     parts += [f"{f.name} {f.value}" for f in embed.fields]
+    # The reaction legend lives in the footer since lane 10 (EX-019).
+    if embed.footer and embed.footer.text:
+        parts.append(embed.footer.text)
     return " ".join(parts)
 
 
@@ -71,8 +74,9 @@ async def test_the_poll_says_what_removing_a_reaction_does(
     )
 
     said = _rendered(channel.send.call_args.kwargs["embed"])
-    assert "Removing" in said
-    assert "no" in said
+    # Taking a letter off is a "no" for that time, not a blank (#371), in the
+    # drawn words (EX-019).
+    assert "Taking a reaction off means that time does not" in said
     # And where the answer the reactions cannot express actually lives.
     assert "maybe" in said.lower()
     assert "Quest Board" in said
@@ -107,7 +111,10 @@ async def test_confirming_a_session_relabels_its_poll(
 
     poll_message.edit.assert_awaited_once()
     edited = poll_message.edit.call_args.kwargs["embed"]
-    assert "Voting closed" in (edited.title or "")
+    # EX-021: relabelled and grey — this poll predates the one shape, and is
+    # relabelled all the same.
+    assert edited.title == "Closed: When should T be?"
+    assert "Voting has closed: T is **<t:" in edited.description
     assert "no longer counted" in _rendered(edited)
     # What the table was asked stays — the winning time means less without it.
     assert "Option A" in _rendered(edited)

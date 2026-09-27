@@ -1728,13 +1728,16 @@ async def admin_bot_identity(
     whether this server's key still works or whether the bot ever logged in
     (headline 3). This calls the bot's own authenticated `/identity` instead.
 
-    Returns ``{reachable, key_ok, discord, user, guild_count, detail}``:
+    Returns ``{reachable, key_ok, discord, user, guild_count, detail, reason}``:
     - unreachable or timed out: ``reachable: false``
     - `401` from the bot (its stored key does not match ours): ``reachable:
       true, key_ok: false``
     - `404` (an older bot with no `/identity` route): ``reachable: true,
       key_ok: null``
-    - `200`: ``key_ok: true`` plus whatever the bot reported
+    - `200`: ``key_ok: true`` plus whatever the bot reported. When
+      ``discord == "disabled"``, ``reason`` passes through the bot's own
+      ``"no token"``/``"token refused"`` (#879 item 1) so Admin can tell them
+      apart; ``None`` for an older bot whose `/identity` has no `reason` key.
     """
     import httpx
 
@@ -1809,6 +1812,10 @@ async def admin_bot_identity(
         "user": body.get("user"),
         "guild_count": body.get("guild_count"),
         "detail": None,
+        # The bot's own reason for "disabled" (#879 item 1) — "no token" or
+        # "token refused". Optional: an older bot's /identity response has no
+        # "reason" key, and .get() then leaves this None, same as "starting".
+        "reason": body.get("reason"),
     }
 
 

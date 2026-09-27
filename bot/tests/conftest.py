@@ -139,6 +139,8 @@ def mock_api():
     api.post_delivery_status = AsyncMock(return_value=None)
     # Whether Discord let the bot DM someone (#736).
     api.post_dm_status = AsyncMock(return_value=None)
+    # Reports where a shelf_reveal embed landed, for "take it back" (O10).
+    api.post_reveal_message = AsyncMock(return_value=None)
     api.ask_question = AsyncMock(return_value={"answer": "", "sessions_searched": 0})
     api.close = AsyncMock()
     return api
@@ -164,6 +166,8 @@ def bot(settings, mock_api):
     b.get_guild = MagicMock(return_value=None)
     b.fetch_user = AsyncMock()
     b.dispatch = MagicMock()
+    # The status line (D158) is switched by the recording cog.
+    b.change_presence = AsyncMock()
     return b
 
 

@@ -352,6 +352,9 @@ async def get_secrets_health(
         "plaintext": audit.reencrypted,
         "undecryptable": audit.undecryptable,
         "needs_attention": audit.needs_attention,
+        # #879 item 2 — Instance health's "Campaigns' own keys (N)" line.
+        "campaign_keys_total": audit.campaign_keys_total,
+        "campaign_keys_undecryptable": audit.campaign_keys_undecryptable,
     }
 
 

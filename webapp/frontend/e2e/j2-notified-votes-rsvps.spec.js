@@ -171,6 +171,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     test("Priya votes on a time, is told it is confirmed, and says she is in", async ({
       botRequests,
       mail,
+      mailMessage,
     }, testInfo) => {
       const project = testInfo.project.name;
 
@@ -247,10 +248,13 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       ).toBeVisible();
 
       // The seeded campaign has a guild, so the confirmation takes the durable
-      // stream — and because the bot took it, the email fallback does not
-      // fire. Asserted in that order on purpose: `send_session_confirmed`
-      // decides on email only after the publish, so once the event is here
-      // the decision is made and the absence below is not a race.
+      // stream. Nobody is emailed about it: a campaign with a Discord channel
+      // emails session news only to people who turned Sessions email on
+      // (D153), and nobody in the seed has. Each email is its notification's
+      // own delivery task: the vote's ran minutes ago, so its absence is
+      // settled; the confirmation's may still be queued, so for that one the
+      // absence says "not yet" — the group without Discord below is where the
+      // same path is shown to send.
       await expect
         .poll(
           async () =>
@@ -259,9 +263,9 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         )
         .toContain("session_confirmed");
       expect(
-        (await mail()).map((m) => m.Subject),
+        await mailAbout(mail, mailMessage, session.id),
         "a Discord group is told on Discord, not also by email",
-      ).not.toContainEqual(expect.stringContaining(`Session Confirmed — ${title}`));
+      ).toEqual([]);
 
       // ── 5. Priya is told, answers Yes, and Needs you lets go ─────────────
       await priya.page.goto("/dashboard");
@@ -464,6 +468,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     test("a group without Discord schedules the same way, by email", async ({
       botRequests,
       mail,
+      mailMessage,
     }, testInfo) => {
       const project = testInfo.project.name;
 
@@ -503,16 +508,24 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         dana.page.getByRole("heading", { level: 2, name: "Are you in?" }),
       ).toBeVisible();
 
-      // ── The notice goes by email, and nothing goes to a bot ──────────────
-      // With no guild, `send_session_confirmed` has no bot to publish to and
-      // falls back to the mail backend: what `botRequests()` carried for the
-      // Discord group, `mail()` carries here.
+      // ── The notice goes by email, to Priya, and nothing goes to a bot ────
+      // A campaign with no Discord channel emails its members their session
+      // news unless they have turned Sessions email off (D153): the time vote
+      // and the confirmation, each to her own address, with the bell's line as
+      // the subject (#736). What `botRequests()` carried for the Discord group,
+      // `mail()` carries here. It used to be one "Session Confirmed — <title>"
+      // sent to the server's own from-address, which no player reads.
       await expect
-        .poll(async () => (await mail()).map((m) => m.Subject), {
-          message: "the confirmation should arrive by email",
+        .poll(() => mailAbout(mail, mailMessage, session.id, people.priya.email), {
+          message: "the vote and the confirmation should reach Priya by email",
           timeout: 30_000,
         })
-        .toContainEqual(`[Quest Board] Session Confirmed — ${title}`);
+        .toEqual(
+          expect.arrayContaining([
+            `[Quest Board] A time vote opened for ${label} — 2 options`,
+            expect.stringMatching(new RegExp(`^\\[Quest Board\\] ${label} is on: `)),
+          ]),
+        );
       expect(
         eventsFor(await botRequests(), session.id),
         "a campaign with no guild has nothing to tell a bot",
@@ -653,6 +666,25 @@ function eventsFor(requests, sessionId) {
   return requests
     .filter((entry) => entry.body?.session_id === sessionId)
     .map((entry) => entry.body?.event_type);
+}
+
+/**
+ * The subjects of the mail about one session, to `address` or to anybody.
+ *
+ * By the link in the body rather than by the subject: a notification email's
+ * subject is the bell's line (#736), and each project's own campaign without
+ * Discord has a "Session 1" of its own.
+ */
+async function mailAbout(mail, mailMessage, sessionId, address = null) {
+  const subjects = [];
+  for (const summary of await mail()) {
+    if (address && !(summary.To ?? []).some((to) => to.Address === address)) continue;
+    const message = await mailMessage(summary.ID);
+    if ((message.HTML ?? "").includes(`/sessions/${sessionId}`)) {
+      subjects.push(message.Subject);
+    }
+  }
+  return subjects;
 }
 
 /**
