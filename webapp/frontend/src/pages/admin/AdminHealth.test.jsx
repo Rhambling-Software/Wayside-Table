@@ -1,0 +1,95 @@
+/**
+ * ADMIN-14 · Instance health — the queue's own free/busy/stuck verdict
+ * (API-010, #859) and which secrets this server can read (API-011, #428/#430).
+ */
+
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import AdminHealth from "./AdminHealth.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchAiQueue: vi.fn(),
+  fetchSecretsHealth: vi.fn(),
+}));
+vi.mock("../../api/users.js", () => api);
+vi.mock("../../hooks/useAuth.jsx", () => ({
+  useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
+}));
+
+function renderPage() {
+  render(
+    <MemoryRouter>
+      <AdminHealth />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.fetchSecretsHealth.mockResolvedValue({
+    encrypted: ["whisper_config", "llm_config", "bot_api_key"],
+    plaintext: [],
+    undecryptable: [],
+    needs_attention: false,
+  });
+});
+
+describe("AdminHealth", () => {
+  it("says nothing has run when the queue is empty", async () => {
+    api.fetchAiQueue.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText(/Nothing has run against any provider yet/)).toBeVisible();
+  });
+
+  it("tells busy from stuck", async () => {
+    api.fetchAiQueue.mockResolvedValue([
+      {
+        kind: "asr",
+        provider: "local_whisper",
+        host: "10.3.0.28",
+        limit: 1,
+        in_use: 1,
+        waiting: 3,
+        estimated_wait_seconds: 0,
+        last_finished_at: new Date(Date.now() - 40 * 60_000).toISOString(),
+        verdict: "stuck",
+      },
+      {
+        kind: "llm",
+        provider: "llama_cpp",
+        host: "10.3.0.28",
+        limit: 2,
+        in_use: 0,
+        waiting: 0,
+        estimated_wait_seconds: 0,
+        last_finished_at: null,
+        verdict: "free",
+      },
+    ]);
+    renderPage();
+    expect(await screen.findByText(/This looks stuck, not busy/)).toBeVisible();
+    expect(screen.getByText("Free")).toBeVisible();
+  });
+
+  it("lists the readable secrets", async () => {
+    api.fetchAiQueue.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText("The transcriber's key")).toBeVisible();
+    expect(screen.getByText("The summariser's key")).toBeVisible();
+    expect(screen.getByText("The bot's key for Quest Board")).toBeVisible();
+  });
+
+  it("warns when a secret cannot be read", async () => {
+    api.fetchAiQueue.mockResolvedValue([]);
+    api.fetchSecretsHealth.mockResolvedValue({
+      encrypted: ["whisper_config", "llm_config", "bot_api_key"],
+      plaintext: [],
+      undecryptable: ["smtp_config"],
+      needs_attention: true,
+    });
+    renderPage();
+    expect(await screen.findByText("The mail server's password")).toBeVisible();
+    expect(screen.getByText("— cannot be read")).toBeVisible();
+    expect(screen.getByText(/One or more saved secrets cannot be read/)).toBeVisible();
+  });
+});

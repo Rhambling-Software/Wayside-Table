@@ -90,6 +90,14 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    // Never inline a font as a data: URI. Vite inlines any asset under 4 KiB,
+    // and one fontsource subset (Unbounded's cyrillic-ext, 1.8 KB) is that
+    // small; the CSP's `font-src 'self'` blocks a data: font, so it would be
+    // refused the moment a page needed it. Other assets keep the default.
+    // scripts/check-dist-urls.mjs fails the build on an inlined font (#891).
+    assetsInlineLimit: (filePath) => (/\.(woff2?|ttf|otf|eot)$/i.test(filePath) ? false : undefined),
+  },
   test: {
     environment: "jsdom",
     globals: true,
