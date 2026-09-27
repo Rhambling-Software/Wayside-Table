@@ -794,25 +794,22 @@ async def title_clash(
     to know of, and both names then open the disambiguation page for the
     GMs only."""
     rows = (
-        (
-            await db.execute(
-                select(LoreEntry).where(
-                    LoreEntry.campaign_id == campaign_id,
-                    LoreEntry.deleted_at.is_(None),
-                    LoreEntry.proposed_by_bot.is_(False),
-                    *([LoreEntry.id != exclude] if exclude else []),
-                )
+        await db.execute(
+            select(LoreEntry.id, LoreEntry.title).where(
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+                LoreEntry.proposed_by_bot.is_(False),
+                *([LoreEntry.id != exclude] if exclude else []),
             )
         )
-        .scalars()
-        .all()
-    )
+    ).all()
     wanted = key(title)
-    matches = [e for e in rows if key(e.title) == wanted]
+    matches = [row.id for row in rows if key(row.title) == wanted]
     if not matches:
         return None
-    visible = await wiki_audience.visible_page_ids(db, viewer, [e.id for e in matches])
-    return next((e for e in matches if e.id in visible), None)
+    visible = await wiki_audience.visible_page_ids(db, viewer, matches)
+    first = next((m for m in matches if m in visible), None)
+    return await db.get(LoreEntry, first) if first is not None else None
 
 
 __all__ = [

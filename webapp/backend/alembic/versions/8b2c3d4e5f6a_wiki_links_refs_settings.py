@@ -264,18 +264,14 @@ def index_every_page(bind) -> dict:
             )
         ]
         resolve = resolver(named, aliases)
+        link_rows: list[dict] = []
+        ref_rows: list[dict] = []
         for page in live:
             links, refs = parse(page.body)
             counts["pages"] += 1
             for title, section, display, embed, block, position in links:
                 to_entry = resolve(key(title))
-                bind.execute(
-                    text(
-                        "INSERT INTO lore_links (id, campaign_id, from_entry_id, "
-                        "to_entry_id, to_title, to_key, section, display, embed, "
-                        "block, position) VALUES (:id, :c, :f, :t, :title, :k, "
-                        ":s, :d, :e, :b, :p)"
-                    ),
+                link_rows.append(
                     {
                         "id": uuid.uuid4(),
                         "c": campaign_id,
@@ -288,18 +284,11 @@ def index_every_page(bind) -> dict:
                         "e": embed,
                         "b": block,
                         "p": position,
-                    },
+                    }
                 )
-                counts["links"] += 1
                 counts["resolved"] += to_entry is not None
             for label, kind, url, target, at, note, block, position in refs:
-                bind.execute(
-                    text(
-                        "INSERT INTO lore_references (id, campaign_id, "
-                        "lore_entry_id, label, kind, url, target_id, at_seconds, "
-                        "note, block, position) VALUES (:id, :c, :e, :l, :k, :u, "
-                        ":t, :a, :n, :b, :p)"
-                    ),
+                ref_rows.append(
                     {
                         "id": uuid.uuid4(),
                         "c": campaign_id,
@@ -312,9 +301,31 @@ def index_every_page(bind) -> dict:
                         "n": note,
                         "b": block,
                         "p": position,
-                    },
+                    }
                 )
-                counts["references"] += 1
+        # One statement per campaign each (executemany), not one per row.
+        if link_rows:
+            bind.execute(
+                text(
+                    "INSERT INTO lore_links (id, campaign_id, from_entry_id, "
+                    "to_entry_id, to_title, to_key, section, display, embed, "
+                    "block, position) VALUES (:id, :c, :f, :t, :title, :k, "
+                    ":s, :d, :e, :b, :p)"
+                ),
+                link_rows,
+            )
+        if ref_rows:
+            bind.execute(
+                text(
+                    "INSERT INTO lore_references (id, campaign_id, "
+                    "lore_entry_id, label, kind, url, target_id, at_seconds, "
+                    "note, block, position) VALUES (:id, :c, :e, :l, :k, :u, "
+                    ":t, :a, :n, :b, :p)"
+                ),
+                ref_rows,
+            )
+        counts["links"] += len(link_rows)
+        counts["references"] += len(ref_rows)
     return counts
 
 
