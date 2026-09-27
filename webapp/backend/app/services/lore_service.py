@@ -943,6 +943,7 @@ async def get_lore_entry(
     campaign_id: uuid.UUID,
     *,
     include_deleted: bool = False,
+    fresh: bool = False,
 ) -> LoreEntry | None:
     """Fetch a single lore entry with session appearances eagerly loaded.
 
@@ -965,6 +966,9 @@ async def get_lore_entry(
     )
     if not include_deleted:
         query = query.where(LoreEntry.deleted_at.is_(None))
+    if fresh:
+        # Past whatever this session already holds (a save that lost a race).
+        query = query.execution_options(populate_existing=True)
     return await db.scalar(query)
 
 
@@ -1295,6 +1299,10 @@ async def update_lore_entry(
                 timeline_events=entry.timeline_events or [],
                 stats=entry.stats,
                 edited_by=editor_id,
+                # The clock, not the transaction's start: two saves in one
+                # transaction (a rename and the links it rewrites) still
+                # order, and "who saved last" (IS-049's 409) is the last.
+                created_at=datetime.now(timezone.utc),
             )
         )
         entry.version_id = uuid.uuid4()

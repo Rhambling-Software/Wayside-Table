@@ -234,7 +234,9 @@ def test_this_migration_is_still_in_the_chain():
     at merge; its kind CHECK is the union of everything before it), and on to
     ``test_recording_tests_migration`` with ``10c3d4e5f6a7`` (lane 10 PR 6,
     D124: written on ``c4e6a8b0d2f1``, re-chained onto ``10a1b2c3d4e5`` at
-    merge).
+    merge), and on to ``tests/wiki/test_wiki_links_migration`` with
+    ``8b2c3d4e5f6a`` (lane 8 PR 2a: links, references, names, one Save and
+    who may edit; it touches no notification CHECK).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

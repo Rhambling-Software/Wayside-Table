@@ -4178,7 +4178,7 @@ async def lore_by_name(
     if not pages:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No page is called {name.strip()}.",
+            detail="No page has that name.",
         )
     return {"name": name.strip(), "pages": pages}
 
@@ -4858,8 +4858,7 @@ async def _conflict(db: AsyncSession, entry_id: uuid.UUID, campaign_id, reader):
         .order_by(LoreEntryVersion.created_at.desc())
         .limit(1)
     )
-    db.expire_all()
-    current = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    current = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
     name = reader.roster.name(latest) if latest else None
     if current is None:
         detail = "This page was deleted while you were editing. Nothing was saved."
@@ -6382,6 +6381,7 @@ async def export_campaign(
         LoreEntry,
         LoreEntryAlias,
         LoreEntryOwner,
+        LoreNameTarget,
         LoreRelationship,
         LoreSessionAppearance,
     )
@@ -6853,6 +6853,11 @@ async def export_campaign(
                 "to_key": lore_key.get(r.to_entry_id),
                 "relation_label": r.relation_label,
                 "inverse_label": r.inverse_label,
+                # Lane 8 PR 2a: who sees it (by kind; a chosen one comes back
+                # as the GMs', like a page's), and its span (IS-085).
+                "audience": {"kind": r.audience_kind},
+                "start_session_key": session_key.get(r.start_session_id),
+                "end_session_key": session_key.get(r.end_session_id),
             }
             for r in relationships
             if lore_key.get(r.from_entry_id) is not None
@@ -6876,6 +6881,35 @@ async def export_campaign(
         }
         if storyline and storyline.body
         else None,
+        # Settings → Wiki (lane 8 PR 2a). Links and footnotes aren't here:
+        # they are read back out of each page's text on import.
+        "wiki": {
+            "edit_mode": campaign.wiki_edit_mode,
+            "templates": [
+                {"entry_type": kind, "text": text}
+                for kind, text in sorted(
+                    (await wiki_settings_service.templates(db, campaign_id)).items()
+                )
+            ],
+            "reputation_levels": [
+                level.name
+                for level in await wiki_settings_service.reputation_levels(
+                    db, campaign_id
+                )
+            ]
+            or None,
+            "name_targets": [
+                {"name": t.name, "entry_key": lore_key[t.lore_entry_id]}
+                for t in (
+                    await db.execute(
+                        sel(LoreNameTarget).where(
+                            LoreNameTarget.campaign_id == campaign_id
+                        )
+                    )
+                ).scalars()
+                if t.lore_entry_id in lore_key
+            ],
+        },
         "loot_entries": [
             {
                 "name": entry.name,
