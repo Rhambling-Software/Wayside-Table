@@ -43,6 +43,7 @@ from app.models.session_attendance import SessionAttendance
 from app.models.timeslot import TimeSlot
 from app.models.vote import Vote
 from app.schemas.attention import AttentionItem
+from app.services import ownership_service
 
 # How far ahead an un-RSVPed session is worth nagging about. Beyond this the
 # honest answer is "you do not know yet", and an item you cannot usefully act on
@@ -53,6 +54,9 @@ RSVP_HORIZON = timedelta(days=14)
 # soonest, then the GM's review queue. Ties break on ``when``, then title, so
 # two calls with the same data return the same list.
 _KIND_ORDER = {
+    # D141: rare, time-boxed (seven days), and about the server rather than a
+    # game — first, ahead of a session already being played.
+    "server_owner_offer": -1,
     "in_progress": 0,
     "vote": 1,
     "rsvp": 2,
@@ -97,15 +101,30 @@ async def get_attention_items(
     db: AsyncSession, user_id: uuid.UUID
 ) -> list[AttentionItem]:
     """Everything currently waiting on ``user_id``, newest concern first."""
+    items: list[AttentionItem] = []
+
+    # ── The server itself, offered to you (D141) ──────────────────────────────
+    # Independent of campaign membership — an administrator with no campaigns
+    # of their own can still be the server's owner-to-be — so this is checked
+    # before the membership short-circuit below.
+    offer = await ownership_service.get_open_server_offer(db)
+    if offer is not None and offer.to_user_id == user_id:
+        items.append(
+            AttentionItem(
+                kind="server_owner_offer",
+                title="This server",
+                href="/admin",
+            )
+        )
+
     memberships = await _memberships(db, user_id)
     if not memberships:
-        return []
+        return sorted(items, key=_sort_key)
 
     all_ids = list(memberships)
     gm_ids = [
         cid for cid, (_, role, _tz) in memberships.items() if role == MemberRole.gm
     ]
-    items: list[AttentionItem] = []
 
     def _name(campaign_id: uuid.UUID) -> str:
         return memberships[campaign_id][0]

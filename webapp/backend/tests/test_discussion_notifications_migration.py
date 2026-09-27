@@ -38,22 +38,16 @@ def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (see test_notifications).
-
-    It moved here from ``test_discussions_migration`` when this landed on top
-    of ``7d15c0a1b2e3`` (lane 7 PR 1), and came back here from lane 6's
-    ``test_drop_generation_pinned_migration`` when ``7d15c0a1b2e3`` was
-    re-chained onto ``d6f8b0c2e4a7`` in the merge train. A second head is how a
-    deploy ends up with half a schema, and Alembic reports it as a warning
-    rather than an error.
-    """
+def test_this_migration_is_still_in_the_chain():
+    """Where this revision sits. The "one head" pin moved on to
+    ``tests/wiki/test_wiki_migration`` when ``8a1b2c3d4e5f`` (lane 8 PR 1)
+    landed on top of it (see test_notifications for the whole history)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["7f2d0c1a3b4e"]
     assert scripts.get_revision("7f2d0c1a3b4e").down_revision == "7d15c0a1b2e3"
+    assert scripts.get_revision("8a1b2c3d4e5f").down_revision == "7f2d0c1a3b4e"
 
 
 def test_the_migration_follows_the_house_style():
@@ -64,12 +58,21 @@ def test_the_migration_follows_the_house_style():
 
 
 def test_the_lists_are_the_models():
-    """The CHECKs in force are the model's lists; a downgrade narrows back to
-    exactly what the migration before wrote."""
+    """The CHECKs this wrote are the model's lists; a downgrade narrows back to
+    exactly what the migration before wrote.
+
+    Its kind CHECK was the one in force until lane 10's ``10a1b2c3d4e5``
+    (#736) widened it with four more; it is a historical fact now, the model's
+    list without those, and exactly what ``10a1b2c3d4e5`` narrows back to.
+    ``test_outbound_notifications_migration`` holds the one in force."""
     from app.models.notification import NOTIFICATION_KINDS, SUBJECT_TYPES
 
     module = _module()
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
+    lane_10 = _load(VERSIONS / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5")
+    assert _values(module.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k not in lane_10.LANE_10_KINDS
+    )
+    assert _values(module.KINDS_SQL) == _values(lane_10.KINDS_SQL_BEFORE)
     assert _values(module.KINDS_SQL_BEFORE) == _values(
         _load(BEFORE, "f1a3c5e7b9d2").KINDS_SQL
     )

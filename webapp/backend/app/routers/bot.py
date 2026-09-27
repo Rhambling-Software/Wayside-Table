@@ -31,6 +31,7 @@ from app.services import (
     attendance_service,
     discord_delivery_service,
     game_system_service,
+    notification_settings_service,
     session_service,
 )
 from app.services.discord_summary import (
@@ -291,6 +292,45 @@ async def bot_report_delivery_status(
         )
         return {"detail": "Campaign not found", "recorded": False}
     return {"detail": "Delivery status recorded", "recorded": True}
+
+
+class BotDmStatusRequest(BaseModel):
+    """What happened to the last DM the bot tried to send someone (#736)."""
+
+    status: Literal["ok", "closed", "no_shared_server"]
+
+
+@router.post("/bot/users/discord/{discord_user_id}/dm-status")
+@limiter.limit("120/minute")
+async def bot_report_dm_status(
+    request: Request,
+    discord_user_id: str,
+    data: BotDmStatusRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Record whether Discord let the bot DM this person (lane 10, #736).
+
+    Additive: a new route, so the bot contract version is unchanged.
+
+    ``closed`` — they share a server with the bot but do not accept DMs from
+    its members; ``no_shared_server`` — they share none, so no bot can DM
+    them; ``ok`` — a DM landed, which clears either. The Notifications page
+    reads it and says "Discord couldn't deliver your last message" beside the
+    DM column, rather than leaving a switch on that Discord is refusing; and a
+    GM whose DMs are refused no longer counts as reachable, so the GM's
+    warnings go back to the campaign's channel (D151).
+
+    Like the delivery status, an unknown account is reported back rather than
+    raised: the bot cannot act on a 404, and it would only log a second
+    failure about the first.
+    """
+    recorded = await notification_settings_service.record_dm_status(
+        db, discord_user_id, data.status
+    )
+    if not recorded:
+        return {"detail": "No linked account", "recorded": False}
+    return {"detail": "DM status recorded", "recorded": True}
 
 
 @router.put("/bot/sessions/{session_id}/timeslots/{slot_id}/vote")
@@ -1422,6 +1462,96 @@ async def bot_upload_audio(
     return {"detail": "processing queued"}
 
 
+# ── Test the bot: the handoff (D124, #824) ─────────────────────────────────────
+
+
+class RecordingTestHeard(BaseModel):
+    # The tracks the bot wrote: ``{discord_user_id, name, seconds}``.
+    speakers: list[dict] = Field(default_factory=list)
+    # In the voice channel, never heard: ``{discord_user_id, name}``.
+    silent: list[dict] = Field(default_factory=list)
+
+
+class RecordingTestAudioRequest(BaseModel):
+    # ``{audio_temp}/tests/{test_id}`` and nowhere else: a test's audio lives
+    # apart from every session's, so crash recovery and the orphan sweep
+    # never mistake it for one.
+    path: str
+    guild_id: str
+    duration_seconds: int = 0
+    # Stopped before its time was up (Discord's /record stop, or the page's
+    # Stop early), so nobody having spoken yet is not a failure.
+    stopped_early: bool = False
+    heard: RecordingTestHeard = Field(default_factory=RecordingTestHeard)
+
+
+@router.post(
+    "/bot/recording-tests/{test_id}/audio", status_code=status.HTTP_202_ACCEPTED
+)
+@limiter.limit("30/minute")
+async def bot_recording_test_audio(
+    request: Request,
+    test_id: uuid.UUID,
+    data: RecordingTestAudioRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Take a test's per-speaker WAVs and queue ``process_recording_test``.
+
+    New and additive (no contract bump): an older bot never calls it. 404 for
+    a test that is gone — the GM closed it while it recorded — or that is not
+    this server's, and the bot then deletes what it captured. 409 for a test
+    already handed over. Nothing here or in the task notifies anyone (D124).
+    """
+    from app.models.recording_test import (
+        TEST_HANDING_OVER,
+        TEST_RECORDING,
+        RecordingTest,
+    )
+    from app.services import recording_test_service
+    from app.services.audio_path_service import validate_audio_path
+
+    test = await db.get(RecordingTest, test_id)
+    campaign = await db.get(Campaign, test.campaign_id) if test is not None else None
+    if test is None or campaign is None or campaign.guild_id != data.guild_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Test run not found"
+        )
+
+    try:
+        folder = validate_audio_path(data.path)
+    except Exception:
+        folder = None
+    if folder is None or folder != recording_test_service.audio_dir_for(test.id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="path must be this test's folder under audio_temp/tests",
+        )
+
+    if test.status not in (TEST_RECORDING, TEST_HANDING_OVER):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This test has already been handed over.",
+        )
+
+    transcribe = await recording_test_service.accept_handoff(
+        db,
+        test,
+        speakers=list(data.heard.speakers),
+        silent=list(data.heard.silent),
+        duration_seconds=data.duration_seconds,
+        stopped_early=data.stopped_early,
+    )
+    await db.commit()
+
+    if transcribe:
+        from app.tasks.reminder_tasks import process_recording_test
+
+        await enqueue(process_recording_test, str(test.id))
+        return {"detail": "processing queued"}
+    return {"detail": "nothing to transcribe"}
+
+
 # ── Summary message ID ────────────────────────────────────────────────────────
 
 
@@ -1627,6 +1757,41 @@ class AskResponse(BaseModel):
     reason: str | None = None
 
 
+async def ask_lore_context(db: AsyncSession, campaign_id) -> list[dict]:
+    """The wiki as ``/ask`` may use it (lane 8).
+
+    Capped well above what answer_question will actually use so it has
+    something to rank (#340) — but capped, because this used to load an
+    entire campaign wiki into memory to build one prompt, and a wiki has no
+    upper bound.
+
+    An answer is posted to a channel, so only what everyone at the table
+    reads goes in: pages whose audience is the table, and of each only the
+    table's view of the text, every block removed.
+    """
+    from sqlalchemy import select
+
+    from app.models.lore_entry import LoreEntry
+    from app.services import wiki_audience
+
+    rows = await db.execute(
+        select(LoreEntry)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.proposed_by_bot == False,  # noqa: E712
+            # A trashed entry must not answer a player's question (#408).
+            LoreEntry.deleted_at.is_(None),
+            wiki_audience.sql_table_pages(),
+        )
+        .order_by(LoreEntry.entry_type, LoreEntry.title)
+        .limit(_ASK_LORE_FETCH_LIMIT)
+    )
+    return [
+        {"type": e.entry_type, "title": e.title, "body": wiki_audience.table_text(e)}
+        for e in rows.scalars().all()
+    ]
+
+
 @router.post(
     "/bot/guilds/{guild_id}/sessions/ask",
     response_model=AskResponse,
@@ -1641,7 +1806,6 @@ async def bot_ask_question(
     from sqlalchemy import select
 
     from app.models.campaign import Campaign
-    from app.models.lore_entry import LoreEntry
     from app.models.session import Session, SessionStatus
     from app.services.audio_service import answer_question
     from app.services.settings_service import get_llm_config
@@ -1716,26 +1880,7 @@ async def bot_ask_question(
         for s in session_objs
     ]
 
-    # Fetch lore entries for additional context. Capped well above what
-    # answer_question will actually use so it has something to rank (#340) —
-    # but capped, because this used to load an entire campaign wiki into memory
-    # to build one prompt, and a wiki has no upper bound.
-    lore_rows = await db.execute(
-        select(LoreEntry)
-        .where(
-            LoreEntry.campaign_id == campaign.id,
-            LoreEntry.proposed_by_bot == False,  # noqa: E712
-            LoreEntry.body.isnot(None),
-            # A trashed entry must not answer a player's question (#408).
-            LoreEntry.deleted_at.is_(None),
-        )
-        .order_by(LoreEntry.entry_type, LoreEntry.title)
-        .limit(_ASK_LORE_FETCH_LIMIT)
-    )
-    lore_entries = [
-        {"type": e.entry_type, "title": e.title, "body": e.body}
-        for e in lore_rows.scalars().all()
-    ]
+    lore_entries = await ask_lore_context(db, campaign.id)
 
     try:
         result = await answer_question(

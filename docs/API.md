@@ -278,9 +278,9 @@ Archived and trashed campaigns contribute nothing.
 {
   "items": [
     {
-      "kind": "in_progress | vote | rsvp | approve_transcript | wiki_suggestions | question_for_you | question_for_party | rumours_to_decide | questions_waiting",
-      "campaign_id": "uuid",
-      "campaign_name": "string",
+      "kind": "in_progress | vote | rsvp | approve_transcript | wiki_suggestions | question_for_you | question_for_party | rumours_to_decide | questions_waiting | server_owner_offer",
+      "campaign_id": "uuid | null",
+      "campaign_name": "string | null",
       "session_id": "uuid | null",
       "title": "string",
       "href": "/sessions/{id}",
@@ -302,10 +302,15 @@ Archived and trashed campaigns contribute nothing.
 | `question_for_party` | a player | The same, for a question to the table or the party | when it was asked |
 | `rumours_to_decide` | GM only | Rumours not yet confirmed or denied, one row per campaign with a `count`; `href` the board filtered to them | null |
 | `questions_waiting` | GM only | Players' open questions no GM has posted in, one row per campaign with a `count` | null |
+| `server_owner_offer` | the offer's recipient | D68/D141: the server itself has been offered to this administrator; `href` is `/admin`, where the index draws the accept/decline banner | null |
 
 `title` is the *subject* (a session title, or the campaign name for
 `wiki_suggestions`), not a rendered sentence — the per-kind label is the
 client's, so that the app keeps one name per concept (#379).
+
+`campaign_id`/`campaign_name` are `null` only for `server_owner_offer` — every
+other kind is a campaign's own. It is not scoped by campaign membership, so it
+can appear even for an administrator in no campaigns at all.
 
 `href` is a client-side route, not an absolute URL.
 
@@ -499,7 +504,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -553,8 +558,8 @@ badge does not count.
 {
   "categories": ["sessions", "recaps", "discussions", "wiki", "gm_tasks"],
   "channels": [
-    { "id": "email", "available": true, "why": null },
-    { "id": "discord_dm", "available": false, "why": "Discord DMs arrive with a later release." }
+    { "id": "email", "available": true, "why": null, "warning": null },
+    { "id": "discord_dm", "available": false, "why": "Link your Discord under Connected accounts", "warning": null }
   ],
   "grid": {
     "sessions": { "email": true, "discord_dm": false },
@@ -618,19 +623,33 @@ an instance upgrading to #655 keeps mailing exactly the people it mailed before.
 `available: false` means the channel cannot be used and `why` says so. Email is
 the instance's answer alone (SMTP configured or not).
 
-**`discord_dm` is always unavailable today**, with
-`why: "Discord DMs arrive with a later release."` — nothing delivers a Discord
-DM until lane 10 (#736) builds the bot's DM path, and D36 says a control exists
-only where it can work, so the grid draws no column and `PUT` refuses to switch
-the cell on with that same sentence. The same one switch makes the delivery
-task skip the channel, so no `notification_deliveries` row is ever claimed for
-a message nothing sends.
+**`discord_dm`** (lane 10, #736) is the instance's answer *and* the caller's,
+and `why` names the first thing missing: `"The bot is not configured"`, `"The
+bot isn't answering"` (it has never answered this server process), `"The bot
+needs updating to send DMs"` (its `/identity` does not list `dm` in
+`features`), or `"Link your Discord under Connected accounts"`. D36: a control
+exists only where it can work, so the grid draws no DM column while it is
+unavailable, and `PUT` refuses to switch a cell on with the same sentence. A
+client should read `available` and `why` rather than assuming either shape.
 
-When it lands, `discord_dm` becomes the instance's answer *and* the caller's:
-the bot has to be configured and this person's Discord link verified, and the
-reason is then `"The bot is not configured"` or `"Link your Discord under
-Connected accounts"`. A client should read `available` and `why` rather than
-assuming either shape.
+`warning` is set on an **available** channel that went wrong last time: for
+`discord_dm`, `"Discord couldn't deliver your last message: allow DMs from the
+server's members, or rejoin it."` — the bot reported that Discord refused a DM.
+The next DM that lands clears it.
+
+Two defaults are not "off" (#736): `(gm_tasks, discord_dm)` is on (D151), so a
+GM who links Discord gets their warnings privately; and for a campaign with no
+Discord channel, its session news (`vote_opened`, `session_confirmed`,
+`session_reminder`, `session_cancelled`) is emailed to every member unless they
+have an explicit `(sessions, email)` row saying otherwise (D153). The second
+depends on the campaign, so the grid cannot show it; it shows the person's own
+choice.
+
+Lane 10's kinds: `session_reminder` (sessions; "Tomorrow: Session 14 at 8:00 PM ·
+You said you're in", or "· Are you in?" to someone with no answer — only the
+last reminder before a session is in the bell), `feedback_requested` (sessions;
+the star-and-wish ask, D161, never in the bell), and the GM-only
+`session_at_risk` and `audio_deletion_pending` (gm_tasks, D151).
 
 `calendar_invites` is the grid's mail-only row (SH-133): the self-updating
 `.ics` a confirmed or rescheduled session sends, stored as
@@ -643,15 +662,20 @@ than raising a notification. It is `null` on an instance that cannot send mail
 ### `PUT /api/me/notification-settings`
 
 **Request body:** `{ "grid": { "wiki": { "email": true } } }` — partial; only
-the cells present are changed. `calendar_invites` may ride along in the same
-body (`{ "calendar_invites": { "email": true } }`) and is likewise left alone
-when absent.
+the cells present, and of those only the ones whose value **changes**, are
+written (#736). An echoed default is not a decision: saving the whole grid back
+does not turn D153's "emailed unless you've turned Sessions email off" into an
+explicit off. `calendar_invites` may ride along in the same body
+(`{ "calendar_invites": { "email": true } }`) and is likewise left alone when
+absent.
 
 **Response `200`:** the same shape as `GET`.
 
 **Errors:** `400` for a category or channel that does not exist, and `400` with
 the channel's `why` for switching **on** a channel this instance cannot use.
-Switching one *off* is always allowed, so a client may echo the whole grid back.
+Switching one *off* is always allowed, and a cell sent back unchanged is never
+refused (GM tasks × Discord DM is on by default whether or not DMs are
+available), so a client may echo the whole grid back.
 `calendar_invites` accepts `email` only; anything else is `400`.
 
 ---
@@ -1056,9 +1080,17 @@ Updates campaign fields. Requires GM role. Only supplied fields are changed (par
 ```json
 {
   "quorum_min_players": "integer >= 1 | null",
-  "recording_start_window_minutes": "integer 0–1440"
+  "recording_start_window_minutes": "integer 0–1440",
+  "voice_channel_id": "string | null"
 }
 ```
+
+`voice_channel_id` (D159, #736) is the campaign's Discord voice channel, a
+numeric snowflake like `notification_channel_id` (anything else is `422`;
+`null` clears it). It comes back on `CampaignResponse` to GMs only, like the
+other Discord ids, and is `null` for everyone else. It is stored and shown
+only, for now: "Where" on posts, DMs and calendar events, and which channel a
+recording started from the web joins, are built by later lane 10 PRs.
 
 `recording_start_window_minutes` (D123, #731) is how many minutes before a
 session's confirmed start a recording may begin — see
@@ -5117,6 +5149,69 @@ Re-queues a failed audio processing job. Requires `audio_processing_status` to b
 
 ---
 
+### Test the bot (D124)
+
+A full-pipeline check attached to no session: the bot records 30 seconds (D150) in the
+campaign's voice channel, then the backend transcribes and summarises it. GMs of the
+campaign only (never Admin, D146). A test is not a session: no number, no analytics, not in
+exports, and it notifies nobody. **Its audio is deleted as soon as it is transcribed**; `keep`
+is about the results (transcript, summary, who was heard).
+
+`RecordingTest`:
+
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "started_by_name": "Dana Whitlock",
+  "keep": false,
+  "seconds": 30,
+  "status": "recording | handing_over | transcribing | summarising | done | failed | stopped",
+  "failed_stage": "recording | handing_over | transcribing | summarising | null",
+  "error": "A plain sentence naming who can fix it, or null",
+  "stages": {"recording": {"started_at": "…", "finished_at": "…", "announced_in": "channel"}},
+  "heard": {"speakers": [{"name": "Priya", "seconds": 11.5}], "silent": ["Marcus"], "unlinked": 1},
+  "voice_channel": "The Accord",
+  "announced_in": "channel | voice_chat | null",
+  "transcript": "…",
+  "summary": "…",
+  "audio_deleted": true,
+  "created_at": "…",
+  "finished_at": "…",
+  "live": {"elapsed_seconds": 18, "heard": {"speakers": [], "silent": [], "unlinked": 0}}
+}
+```
+
+`announced_in: null` means the bot recorded but could not post the announcement anywhere
+(D171). `stopped` is a test stopped early before anyone spoke: nothing went wrong.
+
+#### `POST /api/campaigns/{campaign_id}/recording-tests`
+
+Body `{"keep": false}`. **`202`** with the `RecordingTest`. Refusals, each with a `detail`
+sentence: `400` no Discord server; `503` the bot is not set up (naming the server's
+administrator) or unreachable; `409` already recording in that server (a session or a test,
+and whose), nobody in a voice channel, or a bot too old to run tests.
+
+#### `GET /api/campaigns/{campaign_id}/recording-tests`
+
+The kept runs and any still running, newest first.
+
+#### `GET /api/campaigns/{campaign_id}/recording-tests/{test_id}`
+
+One run. Poll every two seconds while it runs: `live` carries what the bot hears now, and a
+run the bot has stopped reporting reads `handing_over` until its audio arrives.
+
+#### `POST /api/campaigns/{campaign_id}/recording-tests/{test_id}/stop`
+
+Stop early; what was captured is still transcribed.
+
+#### `DELETE /api/campaigns/{campaign_id}/recording-tests/{test_id}`
+
+**`204`.** Closes the results of an unkept run, or deletes a kept one, with any audio.
+Irreversible.
+
+---
+
 ## Calendar
 
 Per-user iCalendar subscription feed (#107) and optional emailed invites
@@ -5446,6 +5541,16 @@ Every field defaults to empty (or `true` for `show_numbers`) on a fresh server.
 Saving resets the public front door's cached numbers, so a changed
 `show_numbers` takes effect immediately rather than after the cache's minute-
 long TTL. Audited as `admin.about.updated`.
+
+---
+
+### `GET /api/admin/settings/member-search-scope`
+
+Who a GM's member search can find (D56, IS-382) — the radio cards' current
+setting. The getter has existed since #855; this is its first admin-facing
+read (lane 9 page 4a).
+
+**Response `200`:** `{ "scope": "anyone" | "played_with" }`
 
 ---
 
@@ -6605,6 +6710,32 @@ Despite the endpoint's name this is the Discord **RSVP** path, so it writes both
 
 ---
 
+### `POST /api/bot/users/discord/{discord_user_id}/dm-status`
+
+What Discord did with the last notification DM the bot tried to send this person
+(#736). Additive — a new route, so the contract version is unchanged; an older
+backend answers `404` and the bot logs it.
+
+**Request body:** `{ "status": "ok" | "closed" | "no_shared_server" }`
+
+- `closed` — they share a server with the bot but take no DMs from its members
+- `no_shared_server` — they share none (or Discord does not know the account)
+- `ok` — a DM landed, which clears either
+
+A failure sets `platform_links.dm_failed_at` and `dm_failed_reason`; the
+notification settings then carry
+`"warning": "Discord couldn't deliver your last message: …"` on the `discord_dm`
+channel, and a GM with a recorded failure no longer counts as reachable by DM, so
+the GM's warnings go to the campaign's channel instead (D151).
+
+**Response `200`:** `{"detail": "DM status recorded", "recorded": true}`, or
+`{"detail": "No linked account", "recorded": false}` for a Discord id no account
+is linked to (reported back rather than raised: the bot cannot act on a 404).
+
+**Error responses:** `422` for any other `status`.
+
+---
+
 ### `POST /api/bot/sessions/{session_id}/recording-started`
 
 Discord's `/record start` is about to capture this session (#731). Called
@@ -6656,6 +6787,36 @@ The session's campaign must belong to `guild_id`; a mismatch returns `404` (indi
 
 **Error responses:**
 - `404` — Session not found, or its campaign does not belong to `guild_id`
+
+---
+
+### `POST /api/bot/recording-tests/{test_id}/audio`
+
+Test the bot's handoff (D124). Additive; no contract bump. The bot has written one 16 kHz
+mono WAV per speaker and a `speakers.json` to `{audio_temp}/tests/{test_id}` — that folder and
+no other — and the backend queues `process_recording_test`, which notifies nobody.
+
+**Request body:**
+```json
+{
+  "path": "/audio_temp/tests/<test_id>",
+  "guild_id": "string",
+  "duration_seconds": 30,
+  "stopped_early": false,
+  "heard": {
+    "speakers": [{"discord_user_id": "string", "name": "string", "seconds": 11.5}],
+    "silent": [{"discord_user_id": "string", "name": "string"}]
+  }
+}
+```
+
+**Response `202`:** `{"detail": "processing queued"}`, or `{"detail": "nothing to transcribe"}`
+when nobody was heard (the test then ends `failed` at recording, or `stopped` if it was
+stopped early).
+
+**Error responses:** `400` a path other than this test's folder; `404` no such test (the GM
+closed it), or not this guild's — the bot then deletes what it captured; `409` already handed
+over.
 
 ---
 

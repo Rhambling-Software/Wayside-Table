@@ -82,7 +82,8 @@ import { PUBLIC_LINKS } from "./publicLinks.js";
 import "./AppFrame.css";
 
 /**
- * The server's eighteen notification kinds (#655, D96; lane 7's five) against the
+ * The server's twenty-four notification kinds (#655, D96; lane 7's five, lane
+ * 9's two, lane 10's four) against the
  * kinds the kit's bell draws (`NOTE_ICON`). `AppFrame.test.jsx` holds the
  * server's list and fails when a kind has no entry here.
  *
@@ -126,9 +127,20 @@ export const NOTE_KIND = {
   // Table rules & safety (#121): the GM's, and never more than "something is
   // waiting" — the row carries no words from what was sent.
   safety_waiting: "safety",
+  // Lane 10 (#736). The last reminder before a session, and the GM's two
+  // warnings that used to go to the whole table's channel (D151).
+  session_reminder: "session",
+  session_at_risk: "rsvp",
+  audio_deletion_pending: "transcript",
+  // The star-and-wish ask (D161) is never a bell row (Home asks), but it is
+  // a server kind, and the bell covers every server kind: should one ever
+  // reach the list it reads as session news rather than vanishing.
+  feedback_requested: "session",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;
+/** Which of Admin's sections an address is, if it is one (lane 9 page 4a). */
+const ADMIN_PATH = /^\/admin\/([^/]+)$/;
 /** The page's `<main>`, which the skip link names. One frame, so one id. */
 const MAIN_ID = "main";
 const UNREAD_EVERY = 60_000;
@@ -561,8 +573,9 @@ export default function AppFrame() {
   // A settings section is a page, not a place on one (`IS-310`), so which one
   // you are in is a fact about the address and never about a scroll position.
   const settingsSection = SETTINGS_PATH.exec(pathname)?.[1] ?? null;
+  const adminSectionId = ADMIN_PATH.exec(pathname)?.[1] ?? null;
   // A page that is one of those sections says which without being scrolled.
-  const section = settingsSection ?? SECTION_FOR_PATH[pathname] ?? inView;
+  const section = settingsSection ?? adminSectionId ?? SECTION_FOR_PATH[pathname] ?? inView;
 
   const { contents, bar } = useShellPlace({
     pathname,
@@ -613,6 +626,22 @@ export default function AppFrame() {
     if (user?.is_admin) rows.push({ label: "Admin", icon: "settings", href: "/admin" });
     return rows;
   }, [user?.is_admin, hosted]);
+
+  // The phone sheet has no identity disc of its own, so it draws the account
+  // rows as its last group (SH-4) *alongside* whatever `contents.groups`
+  // already holds — and on Home, Admin's own "This instance" group is one of
+  // those (lane 9 page 4a). Both name a link "Admin" to the same address, and
+  // on a phone they land in the one `nav` together, which is what made
+  // `accountRow(you, "Admin")` resolve twice (#866). The desktop identity
+  // disc's dropdown is a landmark of its own — untouched, and still built
+  // from the unfiltered `accountItems` above — so this only ever changes what
+  // the sheet draws.
+  const sheetAccountItems = useMemo(() => {
+    if (contents.groups?.some((g) => g.label === "This instance")) {
+      return accountItems.filter((item) => item.label !== "Admin");
+    }
+    return accountItems;
+  }, [accountItems, contents.groups]);
 
   const theme = useMemo(() => ({ value: mode, onChange: setMode }), [mode, setMode]);
 
@@ -725,7 +754,7 @@ export default function AppFrame() {
         // The phone bar has no identity disc, so the sheet carries the account
         // menu instead (SH-4). The desktop rail deliberately has no "You" group
         // at all: the disc is two inches away on every page.
-        you={{ ...me, items: accountItems, theme, onSignOut: signOut }}
+        you={{ ...me, items: sheetAccountItems, theme, onSignOut: signOut }}
       />
     </AppShell>
   );

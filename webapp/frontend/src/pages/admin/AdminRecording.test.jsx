@@ -1,0 +1,133 @@
+/**
+ * ADMIN-5/6 · Recording & retention — the cap confirm (IS-311) runs against
+ * the preview endpoint before every save, and the on-disk table's actions.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import AdminRecording from "./AdminRecording.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchRetentionPolicy: vi.fn(),
+  fetchAudioRetention: vi.fn(),
+  previewRetentionCap: vi.fn(),
+  updateRetentionPolicy: vi.fn(),
+  setAudioRetention: vi.fn(),
+  fetchAdminRecordings: vi.fn(),
+  adminRestoreAudio: vi.fn(),
+  adminRetryAudio: vi.fn(),
+}));
+vi.mock("../../api/sessions.js", () => api);
+vi.mock("../../hooks/useAuth.jsx", () => ({
+  useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
+}));
+
+const POLICY = {
+  audio_mode: "trash_after_approval",
+  audio_days: 30,
+  transcript_mode: "retain_indefinitely",
+  transcript_months: 6,
+  max_audio_mode: "retain_indefinitely",
+  max_audio_days: null,
+  max_transcript_mode: "retain_indefinitely",
+  max_transcript_months: null,
+};
+
+const RECORDING = (over = {}) => ({
+  session_id: "s1",
+  session_title: "Session 8",
+  campaign_id: "c1",
+  campaign_name: "Hollow & Ash",
+  audio_processing_status: "failed",
+  audio_processing_error: "model not loaded",
+  audio_trashed_at: null,
+  audio_trashed_by_display_name: null,
+  permanent_deletion_at: null,
+  audio_file_path: "/audio/s1",
+  ...over,
+});
+
+function renderPage() {
+  render(
+    <MemoryRouter>
+      <AdminRecording />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.fetchRetentionPolicy.mockResolvedValue(POLICY);
+  api.fetchAudioRetention.mockResolvedValue({ days: 7 });
+  api.previewRetentionCap.mockResolvedValue([]);
+  api.updateRetentionPolicy.mockResolvedValue(POLICY);
+  api.setAudioRetention.mockResolvedValue({ days: 7 });
+  api.fetchAdminRecordings.mockResolvedValue([RECORDING()]);
+  api.adminRetryAudio.mockResolvedValue({ detail: "queued" });
+  api.adminRestoreAudio.mockResolvedValue({ detail: "restored" });
+});
+
+describe("AdminRecording", () => {
+  it("saves straight away when the cap catches nothing new", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
+    expect(api.previewRetentionCap).toHaveBeenCalled();
+    expect(api.updateRetentionPolicy).toHaveBeenCalled();
+    expect(api.setAudioRetention).toHaveBeenCalledWith(7);
+  });
+
+  it("confirms first when the cap would catch a campaign, and saves once confirmed", async () => {
+    api.previewRetentionCap.mockResolvedValue([
+      {
+        campaign_id: "camp-1",
+        name: "The Salt Crown",
+        owner_name: "Rook Tallis",
+        owner_last_seen_at: null,
+        audio_sessions: 0,
+        transcript_sessions: 9,
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Cap retention now?" });
+    expect(within(dialog).getByText("The Salt Crown")).toBeVisible();
+    expect(api.updateRetentionPolicy).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Cap it" }));
+    await waitFor(() => expect(api.updateRetentionPolicy).toHaveBeenCalled());
+  });
+
+  it("retries a failed recording", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.adminRetryAudio).toHaveBeenCalledWith("s1"));
+  });
+
+  it("puts a binned recording back, and says who binned it and when it goes for good", async () => {
+    api.fetchAdminRecordings.mockResolvedValue([
+      RECORDING({
+        audio_processing_status: "trashed",
+        audio_processing_error: null,
+        audio_trashed_by_display_name: "Tomás",
+        audio_trashed_at: "2026-09-14T00:00:00Z",
+        permanent_deletion_at: "2026-09-21T00:00:00Z",
+      }),
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText(/Binned by Tomás/)).toBeVisible();
+    expect(screen.getByText(/goes for good/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Put it back" }));
+    await waitFor(() => expect(api.adminRestoreAudio).toHaveBeenCalledWith("s1"));
+  });
+});

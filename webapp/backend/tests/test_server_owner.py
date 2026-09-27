@@ -236,6 +236,23 @@ async def test_an_expired_offer_cannot_be_accepted(admin_user: User, db: AsyncSe
 # ── D56: who a GM can find by name ──────────────────────────────────────────
 
 
+async def test_member_search_scope_read_defaults_to_anyone(admin_client: AsyncClient):
+    """The getter has existed since #855; this is its first admin-facing read
+    (lane 9 page 4a, D56's radio cards need it to pre-select the saved one)."""
+    resp = await admin_client.get("/api/admin/settings/member-search-scope")
+    assert resp.status_code == 200
+    assert resp.json() == {"scope": "anyone"}
+
+
+async def test_member_search_scope_read_reflects_a_write(admin_client: AsyncClient):
+    await admin_client.put(
+        "/api/admin/settings/member-search-scope", json={"scope": "played_with"}
+    )
+    resp = await admin_client.get("/api/admin/settings/member-search-scope")
+    assert resp.status_code == 200
+    assert resp.json() == {"scope": "played_with"}
+
+
 async def test_member_search_scope_write(admin_client: AsyncClient, db: AsyncSession):
     resp = await admin_client.put(
         "/api/admin/settings/member-search-scope", json={"scope": "played_with"}

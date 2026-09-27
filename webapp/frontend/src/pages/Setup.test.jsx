@@ -355,11 +355,11 @@ describe("Ready", () => {
     expect(screen.getByText("No transcriber.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Set them up" })).toHaveAttribute(
       "href",
-      "/admin?tab=backup",
+      "/admin/backup",
     );
     expect(screen.getByRole("link", { name: "Set it up" })).toHaveAttribute(
       "href",
-      "/admin?tab=bot",
+      "/admin/ai",
     );
     // The key is only ever asked here, and nothing in Admin does it: said,
     // with no link into a wizard that is now closed.

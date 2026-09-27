@@ -765,6 +765,31 @@ describe("the bell", () => {
     expect(within(panel).queryByText("Nothing needs you.")).not.toBeInTheDocument();
   });
 
+  it("draws lane 10's reminder and the GM's two warnings", async () => {
+    // #736: a reminder, and the two warnings D151 moved out of the whole
+    // table's channel into the GMs' bell. Unmapped, each is "N unread ·
+    // Nothing needs you" again.
+    const user = userEvent.setup();
+    api.fetchUnreadCount.mockResolvedValue({ unread: 3 });
+    api.fetchNotifications.mockResolvedValue({
+      items: [
+        { id: "n1", kind: "session_reminder", what: "Tomorrow: Session 14 at 8:00 PM · You said you're in", meta: "The Amberwake Accord · just now", href: "/sessions/s1", unread: true },
+        { id: "n2", kind: "session_at_risk", what: "Session 14 may be short of players · Mon 22 Sep", meta: "The Amberwake Accord · 1 hour ago", href: "/sessions/s1", unread: true },
+        { id: "n3", kind: "audio_deletion_pending", what: "Session 12's recording will be deleted soon", meta: "The Amberwake Accord · a day ago", href: "/sessions/s2/review", unread: true },
+      ],
+      unread: 3,
+    });
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Notifications, 3 unread" }));
+    const panel = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(
+      await within(panel).findByText("Tomorrow: Session 14 at 8:00 PM · You said you're in"),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText("Session 14 may be short of players · Mon 22 Sep")).toBeInTheDocument();
+    expect(within(panel).getByText("Session 12's recording will be deleted soon")).toBeInTheDocument();
+  });
+
   it("draws lane 7's kinds — discussions, and the GM's safety row", async () => {
     // The same trap again: five kinds the server learned in lane 7, which the
     // badge would have counted and the list dropped.
@@ -819,6 +844,12 @@ describe("the bell", () => {
       "thread_reply",
       "rumour_decided",
       "thread_widened",
+      "server_ownership_offer",
+      "campaign_handed_on",
+      "session_reminder",
+      "session_at_risk",
+      "audio_deletion_pending",
+      "feedback_requested",
     ];
     for (const kind of SERVER_KINDS) {
       expect(NOTE_KIND[kind], kind).toBeDefined();

@@ -212,6 +212,8 @@ class CampaignUpdate(BaseModel):
     discord_webhook_url: str | None = Field(default=None, max_length=500)
     guild_id: str | None = Field(default=None, max_length=30)
     notification_channel_id: str | None = Field(default=None, max_length=30)
+    # The campaign's Discord voice channel (D159). Null clears it.
+    voice_channel_id: str | None = Field(default=None, max_length=30)
     timezone: str | None = Field(default=None, max_length=100)
     reminder_offsets_minutes: list[int] | None = None
     vote_notification_mode: str | None = None
@@ -278,7 +280,7 @@ class CampaignUpdate(BaseModel):
     def validate_transcript_retention_mode(cls, v: str | None) -> str | None:
         return _validate_transcript_retention_mode(v)
 
-    @field_validator("guild_id", "notification_channel_id")
+    @field_validator("guild_id", "notification_channel_id", "voice_channel_id")
     @classmethod
     def validate_discord_snowflake(cls, v: str | None) -> str | None:
         if v is not None and not v.isdigit():
@@ -526,6 +528,10 @@ class CampaignResponse(BaseModel):
     discord_webhook_url: str | None
     guild_id: str | None
     notification_channel_id: str | None
+    # The campaign's Discord voice channel (D159), GM-only like the two ids
+    # above. Nothing member-facing reads the id: the "Where" that uses it is
+    # built by the lanes that draw posts, DMs and calendar events.
+    voice_channel_id: str | None = None
     # Whether the bot can actually reach notification_channel_id (#369).
     # Written by the bot, read by the campaign page's warning banner. Contains
     # no secrets — a channel ID, a reason code and a sentence — so it is

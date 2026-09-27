@@ -69,18 +69,24 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
 
     ``7e5afe7a1b2c``'s list was the one in force until this migration, and
     this one's until lane 7 PR 2's ``7f2d0c1a3b4e`` widened it with the
-    discussion kinds (``test_discussion_notifications_migration`` holds that
-    union to the model). So this CHECK is the model's list less those, and the
-    next migration narrows back to exactly it.
+    discussion kinds, and lane 10's ``10a1b2c3d4e5`` with its four
+    (``test_outbound_notifications_migration`` holds that union to the model).
+    So this CHECK is the model's list less those, and the next migration
+    narrows back to exactly it.
     """
     from app.models.notification import NOTIFICATION_KINDS
 
     module = _module()
     before = _load(BEFORE_KINDS, "7e5afe7a1b2c")
     later = _load(LATER, "7f2d0c1a3b4e")
+    lane_10 = _load(
+        LATER.parent / "10a1b2c3d4e5_outbound_notifications.py", "10a1b2c3d4e5"
+    )
 
     assert _values(module.KINDS_SQL) == tuple(
-        k for k in NOTIFICATION_KINDS if k not in later.DISCUSSION_KINDS
+        k
+        for k in NOTIFICATION_KINDS
+        if k not in later.DISCUSSION_KINDS and k not in lane_10.LANE_10_KINDS
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS

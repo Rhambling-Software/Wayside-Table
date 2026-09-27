@@ -15,7 +15,7 @@ from app.models.lore_entry import LoreEntry
 from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
-from app.services import campaign_service, post_session_tasks as pst
+from app.services import campaign_service, post_session_tasks as pst, wiki_text
 from app.services.bot_pubsub import (
     publish_bot_event,
     session_url_extra,
@@ -25,8 +25,11 @@ from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
 from app.tasks.llm_task import LlmPolicy, llm_task, task_body
 
-# All active notification backends — add new ones here as they are implemented.
-_BACKENDS = [discord_backend, email_backend]
+# The channel-wide backends: a campaign's own Discord webhook. Email is not one
+# of them any more (#736, D153) — it had no recipient, so it mailed the
+# server's own from-address. Session news reaches each member as a
+# notification (``notification_service``), by email or DM per their settings.
+_BACKENDS = [discord_backend]
 logger = logging.getLogger(__name__)
 
 _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
@@ -294,7 +297,7 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
     from app.models.campaign import CampaignMember
     from app.models.session import Session as _Session
     from app.models.user import User
-    from app.services import calendar_service, settings_service
+    from app.services import calendar_service, reader_time, settings_service
 
     async def _build() -> list[dict]:
         session_uuid = _uuid.UUID(session_id)
@@ -315,9 +318,12 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                     User.calendar_invite_opt_in == True,  # noqa: E712
                 )
             )
-            recipient_emails = sorted(
-                {user.email for _member, user in rows.all() if user.email}
-            )
+            # One invite per address, each with its reader's own time (#736).
+            recipients: dict[str, User] = {}
+            for _member, user in rows.all():
+                if user.email:
+                    recipients.setdefault(user.email, user)
+            recipient_emails = sorted(recipients)
             if not recipient_emails:
                 return []
 
@@ -334,9 +340,6 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
             title = session.title or "Untitled Session"
             verb = "Cancelled" if method == "CANCEL" else "Confirmed"
             subject = f"[Quest Board] Session {verb} — {title}"
-            when = session.confirmed_time.astimezone(timezone.utc).strftime(
-                "%A, %B %-d %Y at %H:%M UTC"
-            )
             if method == "CANCEL":
                 heading = "❌ Session Cancelled"
                 action = (
@@ -356,24 +359,33 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                 if method == "CANCEL" and reason
                 else ""
             )
-            html_body = (
-                f"<h2>{heading}</h2>"
-                f"<p><strong>Campaign:</strong> {campaign_name_safe}</p>"
-                f"<p><strong>Session:</strong> {title_safe}</p>"
-                f"<p><strong>When:</strong> {when}</p>"
-                f"{why}"
-                f"<p>{action}</p>"
-                f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
-                f"To unsubscribe, uncheck <em>Email me calendar invites</em> in your "
-                f"Profile settings.</p>"
-            )
+
+            def html_body(reader: User) -> str:
+                # The reader's zone, else the campaign's, else UTC, with the
+                # abbreviation (#736): it used to be UTC for everybody.
+                when = html.escape(
+                    reader_time.format_for_reader(
+                        session.confirmed_time, reader, campaign
+                    )
+                )
+                return (
+                    f"<h2>{heading}</h2>"
+                    f"<p><strong>Campaign:</strong> {campaign_name_safe}</p>"
+                    f"<p><strong>Session:</strong> {title_safe}</p>"
+                    f"<p><strong>When:</strong> {when}</p>"
+                    f"{why}"
+                    f"<p>{action}</p>"
+                    f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
+                    f"To unsubscribe, uncheck <em>Email me calendar invites</em> in "
+                    f"your Profile settings.</p>"
+                )
 
             return [
                 {
                     "to_address": email,
                     "organizer_email": organizer_email,
                     "subject": subject,
-                    "html_body": html_body,
+                    "html_body": html_body(recipients[email]),
                     "ics_text": calendar_service.build_itip_invite(
                         session,
                         campaign.name,
@@ -483,7 +495,10 @@ def send_session_confirmed(
                     exc,
                 )
 
-        if not bot_notified:
+        # The campaign's own webhook, if it has one. The email leg that used to
+        # run here too is gone (#736): each member's confirmation is the
+        # ``session_confirmed`` notification written beside this task.
+        if not bot_notified and webhook_url:
             for backend in _BACKENDS:
                 backend.send_confirmation(
                     campaign_name=campaign_name,
@@ -1317,7 +1332,12 @@ def lore_match_category(
         from app.database import task_session
         from app.models.lore_entry import LoreType
         from app.models.lore_extract_cache import LoreExtractCache
-        from app.services import audio_service, lore_service, settings_service
+        from app.services import (
+            audio_service,
+            lore_service,
+            settings_service,
+            wiki_audience,
+        )
 
         async def _run():
             import uuid as _uuid
@@ -1340,7 +1360,11 @@ def lore_match_category(
                 approved = await lore_service.list_lore_entries(db, session.campaign_id)
                 same_type = [e for e in approved if e.entry_type == lore_type]
                 existing_for_prompt = [
-                    {"id": str(e.id), "title": e.title, "body": (e.body or "")[:800]}
+                    {
+                        "id": str(e.id),
+                        "title": e.title,
+                        "body": wiki_audience.table_text(e)[:800],
+                    }
                     for e in same_type
                 ]
 
@@ -1927,8 +1951,10 @@ async def _poll_session_reminders_async() -> None:
     from sqlalchemy.exc import IntegrityError
 
     from app.database import task_session
+    from app.models.notification import NotificationKind
     from app.models.session import Session, SessionStatus
     from app.models.session_reminder_sent import SessionReminderSent
+    from app.services import notification_service
     from app.services.session_service import _effective_webhook
 
     now = datetime.now(timezone.utc)
@@ -2024,6 +2050,19 @@ async def _poll_session_reminders_async() -> None:
                     recap = await _build_reminder_recap(db, campaign, session.id)
 
                 try:
+                    # Every member, by email or DM per their own settings —
+                    # and by email by default where the campaign has no
+                    # Discord channel (D153). Beside the channel post, never
+                    # instead of it. Only the last reminder before the session
+                    # goes in the bell; the earlier ones are delivered only.
+                    await notification_service.notify_campaign(
+                        db,
+                        kind=NotificationKind.session_reminder,
+                        campaign_id=campaign.id,
+                        subject_type="session",
+                        subject_id=session.id,
+                        in_bell=offset_minutes == final_offset_minutes,
+                    )
                     if campaign.guild_id:
                         try:
                             publish_bot_event(
@@ -2096,12 +2135,19 @@ async def _poll_session_reminders_async() -> None:
 def poll_session_at_risk() -> None:
     """Warn GMs when a confirmed session's likely attendance is below quorum.
 
-    Runs every 5 minutes via Celery Beat. For each confirmed, upcoming,
-    bot-connected session on a campaign with a quorum set, evaluates likely
-    attendance and — if the session is at risk and no marker exists for the
-    current (session_id, confirmed_time) pair — publishes exactly one
-    ``session_at_risk`` bot event and records the marker. A reschedule changes
-    confirmed_time, producing a new key that re-arms the warning once more.
+    Runs every 5 minutes via Celery Beat. For each confirmed, upcoming session
+    on a campaign with a quorum set, evaluates likely attendance and — if the
+    session is at risk and no marker exists for the current (session_id,
+    confirmed_time) pair — tells the GMs once and records the marker. A
+    reschedule changes confirmed_time, producing a new key that re-arms the
+    warning once more.
+
+    "Tells the GMs" is D151 (#736): a ``session_at_risk`` notification in each
+    GM's bell, delivered by DM or email per their own settings, and a post in
+    the campaign's channel **only** when no GM of the campaign can get it by
+    DM. It used to be the channel post alone, which warned the whole table
+    about something only a GM can act on and never warned the GM of a campaign
+    without Discord — which is why this runs for campaigns with no guild too.
     """
     import asyncio
 
@@ -2115,8 +2161,10 @@ async def _poll_session_at_risk_async() -> None:
     from sqlalchemy.exc import IntegrityError
 
     from app.database import task_session
+    from app.models.notification import NotificationKind
     from app.models.session import Session, SessionStatus
     from app.models.session_at_risk_notified import SessionAtRiskNotified
+    from app.services import notification_service, notification_settings_service
     from app.services.availability_service import evaluate_session_at_risk
 
     now = datetime.now(timezone.utc)
@@ -2139,12 +2187,9 @@ async def _poll_session_at_risk_async() -> None:
 
         for session in sessions:
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-            # Only bot-connected campaigns with a quorum configured can be at risk.
-            if (
-                not campaign
-                or not campaign.guild_id
-                or campaign.quorum_min_players is None
-            ):
+            # Only campaigns with a quorum configured can be at risk. With or
+            # without Discord (D151): the GMs' bell is where it lands first.
+            if not campaign or campaign.quorum_min_players is None:
                 continue
             if _archived_so_stays_quiet(campaign, "poll_session_at_risk", session.id):
                 continue
@@ -2181,29 +2226,47 @@ async def _poll_session_at_risk_async() -> None:
                 continue
 
             try:
-                publish_bot_event(
-                    {
-                        "event_type": "session_at_risk",
-                        "session_id": str(session.id),
-                        "campaign_id": str(campaign.id),
-                        "guild_id": campaign.guild_id,
-                        "channel_id": campaign.notification_channel_id or "",
-                        "extra": {
-                            "title": session.title or "Untitled Session",
-                            "campaign_name": campaign.name,
-                            "confirmed_time": confirmed_time.isoformat(),
-                            "likely_attendance": likely_attendance,
-                            "quorum": quorum,
-                            **session_url_extra(session.id),
-                        },
-                    },
+                await notification_service.notify_campaign(
+                    db,
+                    kind=NotificationKind.session_at_risk,
+                    campaign_id=campaign.id,
+                    subject_type="session",
+                    subject_id=session.id,
+                    gm_only=True,
                 )
+                # The whole table's channel only when no GM can be told
+                # privately (D151).
+                to_channel = bool(
+                    campaign.guild_id
+                ) and not await notification_settings_service.gms_reachable_by_dm(
+                    db, campaign.id
+                )
+                if to_channel:
+                    publish_bot_event(
+                        {
+                            "event_type": "session_at_risk",
+                            "session_id": str(session.id),
+                            "campaign_id": str(campaign.id),
+                            "guild_id": campaign.guild_id,
+                            "channel_id": campaign.notification_channel_id or "",
+                            "extra": {
+                                "title": session.title or "Untitled Session",
+                                "campaign_name": campaign.name,
+                                "confirmed_time": confirmed_time.isoformat(),
+                                "likely_attendance": likely_attendance,
+                                "quorum": quorum,
+                                **session_url_extra(session.id),
+                            },
+                        },
+                    )
                 await db.commit()
                 logger.info(
-                    "poll_session_at_risk: warned session=%s likely=%d quorum=%s",
+                    "poll_session_at_risk: warned session=%s likely=%d quorum=%s "
+                    "channel=%s",
                     session.id,
                     likely_attendance,
                     quorum,
+                    to_channel,
                 )
             except Exception as exc:
                 # Roll back the marker so the warning re-arms on the next run.
@@ -2295,11 +2358,13 @@ async def _auto_complete_sessions_async() -> None:
             .all()
         )
 
-        from app.services import shelf_service
+        from app.services import session_feedback_service, shelf_service
 
         for session in finishing:
             session.status = SessionStatus.completed
             await shelf_service.harvest_notes_on_complete(db, session)
+            # The star-and-wish ask, by email or DM to whoever wants it (D161).
+            await session_feedback_service.notify_asked(db, session)
 
         if not starting and not finishing:
             return
@@ -3839,9 +3904,9 @@ async def _notify_gms_processing_failed(db, session) -> None:
     one that never got a turn on the transcriber (#356). Until D96 they
     published ``session_summarised`` with an ``error``, and the bot posted a
     "Summary Failed" notice to the campaign's channel (#372): to the whole
-    table, about something only a GM can retry. Nothing goes to Discord now.
-    A DM would be the other place for it, and the bot has no notification DM
-    path yet (lane 10, #736) — when it does, this row is what it delivers.
+    table, about something only a GM can retry. Nothing goes to the channel
+    now; since lane 10 (#736) this row is also what a GM's DM or email
+    carries, per their own settings (D151).
 
     Called after the commit that marked the session failed, so the row is
     written about a failure that is already true. Best-effort: the failure is
@@ -4396,6 +4461,53 @@ async def _reconcile_audio_directories_async(
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.process_recording_test",
+)
+def process_recording_test(test_id: str) -> None:
+    """Transcribe and summarise one Test the bot run (D124, #824).
+
+    The same pieces a session's recording goes through — the campaign's own
+    transcription and summary models where it has them, the VAD trim, the
+    hallucination filter, the attributed merge — then a short summary prompt.
+    The audio is deleted the moment it is transcribed (D150).
+
+    **Calls nothing that notifies**: no ``notify``, no bot event, no wiki
+    suggestions, no highlights, no storyline. A test is not a session. No
+    retries either: a test that fails has found what it was run to find, and
+    the GM reads why. See ``app.services.recording_test_service``.
+    """
+    import asyncio
+
+    from app.services import recording_test_service
+
+    asyncio.run(recording_test_service.run_in_task(test_id))
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.sweep_recording_tests",
+)
+def sweep_recording_tests() -> None:
+    """Settle lost tests and forget unkept results (D124, D150).
+
+    A test the bot never handed over (it crashed mid-test: startup recovery
+    ignores ``audio_temp/tests/`` on purpose) or whose worker was lost is marked
+    ``failed``; an unkept run older than a day is deleted, for a page that was
+    never closed; any finished run's leftover audio is removed.
+    """
+    import asyncio
+
+    asyncio.run(_sweep_recording_tests_async())
+
+
+async def _sweep_recording_tests_async() -> dict[str, int]:
+    from app import database
+    from app.services import recording_test_service
+
+    async with database.task_session() as db:
+        return await recording_test_service.sweep(db)
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.check_bot_event_stream",
 )
 def check_bot_event_stream() -> None:
@@ -4463,9 +4575,15 @@ async def _warn_before_audio_deletion_async(
     from sqlalchemy import select
 
     from app.database import task_session
+    from app.models.notification import NotificationKind
     from app.models.session import AudioProcessingStatus, Session
     from app.retention import permanent_deletion_at
-    from app.services import audit_service, settings_service
+    from app.services import (
+        audit_service,
+        notification_service,
+        notification_settings_service,
+        settings_service,
+    )
     from app.services.bot_pubsub import publish_bot_event_async
 
     logger = logging.getLogger(__name__)
@@ -4505,7 +4623,28 @@ async def _warn_before_audio_deletion_async(
             session.audio_deletion_warned_at = datetime.now(timezone.utc)
             sent += 1
 
-            if campaign and campaign.guild_id and campaign.notification_channel_id:
+            # The GMs' bell first, delivered by DM or email per their own
+            # settings (D151, #736). With or without Discord.
+            if campaign is not None:
+                await notification_service.notify_campaign(
+                    db,
+                    kind=NotificationKind.audio_deletion_pending,
+                    campaign_id=campaign.id,
+                    subject_type="session",
+                    subject_id=session.id,
+                    gm_only=True,
+                )
+
+            # The channel only when no GM can be told privately (D151): it is
+            # the whole table, and only a GM can keep the recording.
+            if (
+                campaign
+                and campaign.guild_id
+                and campaign.notification_channel_id
+                and not await notification_settings_service.gms_reachable_by_dm(
+                    db, campaign.id
+                )
+            ):
                 try:
                     await publish_bot_event_async(
                         {
@@ -4534,12 +4673,12 @@ async def _warn_before_audio_deletion_async(
                         exc,
                     )
             else:
-                # No Discord routing configured. The countdown on the session
-                # page is the fallback, and the marker still moves so this does
-                # not retry forever against a campaign that cannot be reached.
+                # No channel post: no Discord routing, or a GM who will get the
+                # DM. The bell row above is the warning either way, and the
+                # marker still moves so this does not repeat tomorrow.
                 logger.info(
-                    "warn_before_audio_deletion: session %s has no Discord routing; "
-                    "countdown is visible in-app only",
+                    "warn_before_audio_deletion: session %s warned in the GMs' "
+                    "bell, no channel post",
                     session.id,
                 )
 
@@ -5846,7 +5985,11 @@ def generate_lore_entry_summary(self, entry_id: str) -> None:
     llm=LlmPolicy.SKIP,
 )
 async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
-    if not entry.body or not entry.body.strip():
+    # The one-line summary is shown in lists, previews and cards to everyone
+    # who can see the page, so it is written from the table's view of the
+    # text: never from a block (lane 8).
+    text = wiki_text.table_view(entry.body).strip()
+    if not text:
         return
 
     # Policy 3 (skip, with a warning) — optional enrichment nobody requested
@@ -5866,7 +6009,7 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
         f"for a tabletop RPG campaign. Be concise and factual. "
         f"Do not include headings or bullet points — plain prose only.\n\n"
         f"Title: {entry.title}\n\n"
-        f"{entry.body.strip()}"
+        f"{text}"
     )
 
     try:
@@ -5911,6 +6054,24 @@ def generate_lore_entry_draft(self, draft_id: str) -> None:
     import asyncio
 
     asyncio.run(_generate_lore_entry_draft_async(draft_id))
+
+
+def _draft_view(draft) -> str:
+    """What a model reads of a draft: the table's view of it (lane 8). A
+    block the GM wrote in the review never reaches the model."""
+    return wiki_text.render_for(draft.current_body, wiki_text.TABLE_VIEWER)
+
+
+def _draft_merge(draft, output: str) -> str:
+    """The model's rewrite, escaped, put back into the draft around any
+    block the GM wrote in the review (``wiki_text.merge_edit``)."""
+    return wiki_text.merge_edit(
+        draft.current_body,
+        wiki_text.escape_markers(output),
+        wiki_text.TABLE_VIEWER,
+        None,
+        writer=wiki_text.GM_VIEWER,
+    )
 
 
 @task_body(task_name="generate_lore_entry_draft", subject="draft")
@@ -5997,7 +6158,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 if hasattr(entry.entry_type, "value")
                 else str(entry.entry_type)
             )
-            base_body = entry.body or ""
+            base_body = wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER)
 
             if mode_value == "expand_backstory":
                 from app.services.audio_service import expand_lore_entry_backstory
@@ -6010,7 +6171,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                     draft.last_directive,
                     llm_cfg,
                 )
-                draft.current_body = new_body
+                draft.current_body = wiki_text.escape_markers(new_body)
             else:  # generate_statblock
                 # Schema-targeted path (#142): if the campaign links a system
                 # whose active schema covers this entry type, ask the LLM for a
@@ -6055,7 +6216,9 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         llm_cfg,
                     )
 
-                markdown = (result.get("markdown") or "").strip()
+                markdown = wiki_text.escape_markers(
+                    result.get("markdown") or ""
+                ).strip()
                 draft.current_body = (
                     f"{base_body}\n\n{markdown}" if base_body else markdown
                 )
@@ -6153,7 +6316,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             from app.services.audio_service import convert_lore_entry_stats
 
             result = await convert_lore_entry_stats(
-                entry.body or "",
+                wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
                 entry.sidebar_fields or [],
                 draft.current_title,
                 entry_type,
@@ -6215,13 +6378,15 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             )
             from app.services.audio_service import promote_lore_entry_body
 
-            draft.current_body = await promote_lore_entry_body(
-                entry.body or "",
-                draft.last_directive or "",
-                draft.current_title,
-                entry_type,
-                system_context,
-                llm_cfg,
+            draft.current_body = wiki_text.escape_markers(
+                await promote_lore_entry_body(
+                    wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
+                    draft.last_directive or "",
+                    draft.current_title,
+                    entry_type,
+                    system_context,
+                    llm_cfg,
+                )
             )
         elif mode_value == "merge" or draft.source_proposal_id is not None:
             # Merge case: pull the proposal's body and merge into target body.
@@ -6238,12 +6403,12 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             from app.services.audio_service import merge_lore_entry_body
 
             merged = await merge_lore_entry_body(
-                (draft.current_body or "").strip(),
-                (proposal.body or "").strip(),
+                _draft_view(draft).strip(),
+                wiki_text.escape_markers(proposal.body or "").strip(),
                 draft.current_title,
                 llm_cfg,
             )
-            draft.current_body = merged
+            draft.current_body = _draft_merge(draft, merged)
         else:
             # Rephrase case: rewrite the current body, optionally with directives /
             # iteration feedback (`last_directive` carries both — directive on the
@@ -6252,13 +6417,13 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
 
             is_first_pass = (draft.iteration_count or 0) == 0
             rewritten = await rephrase_lore_entry_body(
-                draft.current_body or "",
+                _draft_view(draft),
                 draft.current_title,
                 llm_cfg,
                 directives=draft.last_directive if is_first_pass else None,
                 feedback=draft.last_directive if not is_first_pass else None,
             )
-            draft.current_body = rewritten
+            draft.current_body = _draft_merge(draft, rewritten)
 
         draft.status = LoreDraftStatus.ready
         draft.last_error = None

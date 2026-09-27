@@ -45,6 +45,7 @@ from app.routers import (
     planning,
     prep,
     public,
+    recording_tests,
     safety,
     scenes,
     search,
@@ -211,6 +212,8 @@ app.include_router(prep.router, prefix="/api", tags=["prep"])
 app.include_router(planning.router, prefix="/api", tags=["planning"])
 # Table rules & safety (CAMP-18, #121): lines, veils and the anonymous queue.
 app.include_router(safety.router, prefix="/api", tags=["safety"])
+# Test the bot (D124, #824): a full-pipeline check attached to no session.
+app.include_router(recording_tests.router, prefix="/api", tags=["recording-tests"])
 app.include_router(series.router, prefix="/api", tags=["series"])
 app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])
 app.include_router(votes.router, prefix="/api", tags=["votes"])

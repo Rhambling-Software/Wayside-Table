@@ -62,6 +62,9 @@ class ChannelInfo(BaseModel):
     available: bool
     # Why not, when it is not. A disabled toggle with no reason is a bug report.
     why: str | None = None
+    # Usable, but something went wrong last time (#736): Discord refused the
+    # last DM. The column stays; this sentence goes beside it.
+    warning: str | None = None
 
 
 class MutedCampaign(BaseModel):

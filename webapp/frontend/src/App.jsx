@@ -83,7 +83,25 @@ const Notifications = lazy(() => import("./pages/Notifications.jsx"));
 // exists and says "nothing to pay here" is better than a 404 for somebody who
 // followed a link (#642).
 const Plan = lazy(() => import("./pages/Plan.jsx"));
-const Admin = lazy(() => import("./pages/Admin.jsx"));
+// Admin: the index, and a page per section (D21, lane 9 page 4a). The same
+// rollout as Settings' own (CAMP-9…17 below) — each section keeps its own
+// address, and a section not yet rebuilt mounts `pages/Admin.jsx`'s legacy
+// component at its new one rather than at the old page's tab bar, which is
+// gone. Three sections have no page yet at all (Content notices, Instance
+// health, Plans & entitlements) and are not mounted, the same PUB-7 rule
+// Settings' wiki/Foundry follow.
+const AdminIndex = lazy(() => import("./pages/admin/AdminIndex.jsx"));
+const AdminAbout = lazy(() => import("./pages/admin/AdminAbout.jsx"));
+const AdminUsers = lazy(() => import("./pages/admin/AdminUsers.jsx"));
+const AdminCampaigns = lazy(() => import("./pages/admin/AdminCampaigns.jsx"));
+const AdminRecording = lazy(() => import("./pages/admin/AdminRecording.jsx"));
+const AdminBackup = lazy(() => import("./pages/admin/AdminBackup.jsx"));
+const AdminPacks = lazy(() => import("./pages/admin/AdminPacks.jsx"));
+const AdminAi = lazy(() => import("./pages/admin/AdminAi.jsx"));
+const AdminDiscord = lazy(() => import("./pages/admin/AdminDiscord.jsx"));
+const AdminEmail = lazy(() => import("./pages/admin/AdminEmail.jsx"));
+const AdminAudit = lazy(() => import("./pages/admin/AdminAudit.jsx"));
+const AdminImport = lazy(() => import("./pages/admin/AdminImport.jsx"));
 const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // Settings: the index, and a page per section (CAMP-9…17, lane 3). Each
 // section keeps its own address, which is what makes it linkable, makes Back
@@ -400,7 +418,22 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/discussions" element={<DiscussionsBoard />} />
       <Route path="/campaigns/:id/discussions/new" element={<NewThread />} />
       <Route path="/campaigns/:id/discussions/:threadId" element={<DiscussionThread />} />
-      <Route path="/admin" element={<Admin />} />
+      {/* `/admin` also answers `?tab=x`, redirecting to its section — R1-8
+          published those addresses, and paths are contracts (build plan
+          §2.4). `AdminIndex` reads the query itself, the same way legacy
+          `Admin.jsx` used to read it to pick a tab. */}
+      <Route path="/admin" element={<AdminIndex />} />
+      <Route path="/admin/about" element={<AdminAbout />} />
+      <Route path="/admin/users" element={<AdminUsers />} />
+      <Route path="/admin/campaigns" element={<AdminCampaigns />} />
+      <Route path="/admin/recording" element={<AdminRecording />} />
+      <Route path="/admin/backup" element={<AdminBackup />} />
+      <Route path="/admin/packs" element={<AdminPacks />} />
+      <Route path="/admin/ai" element={<AdminAi />} />
+      <Route path="/admin/discord" element={<AdminDiscord />} />
+      <Route path="/admin/email" element={<AdminEmail />} />
+      <Route path="/admin/audit" element={<AdminAudit />} />
+      <Route path="/admin/import" element={<AdminImport />} />
     </Route>
 
     {DesignReference && <Route path="/design" element={<DesignReference />} />}

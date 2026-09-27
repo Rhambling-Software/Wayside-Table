@@ -12,6 +12,84 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **Notifications leave the instance properly: Discord DMs, the GM's warnings, and
+  email that reaches people** (lane 10 PR 2, #736, #840). Server and bot; no pages yet.
+  - **[bot] Discord DMs.** Anyone with a verified Discord link can have any row of their
+    notifications sent as a DM: the bell's line, a link, and for session news the time,
+    never campaign content (D152). A `notification_dm` event on the durable stream,
+    claimed before it is sent; offered only to a bot whose `GET /identity` lists `dm` in
+    its new `features`. When Discord refuses (DMs closed, no server in common) the bot
+    reports it to the new `POST /api/bot/users/discord/{id}/dm-status`, and the settings
+    say "Discord couldn't deliver your last message" until the next DM lands.
+  - **[webapp] The GM's warnings are the GM's** (D151). "Session at risk" and "audio about
+    to be deleted" are GM-only bell rows (`session_at_risk`, `audio_deletion_pending`),
+    DM'd per the GM's settings — GM tasks × Discord DM is on by default — and posted to
+    the campaign's channel only when no GM can get a DM. The at-risk warning now runs for
+    campaigns without Discord too.
+  - **[webapp] A group without Discord hears about its sessions by email** (D153, #840).
+    Its session news — a time vote, confirmed, reminders, cancelled — is emailed to every
+    member unless they've turned Sessions email off. The old fallback, which mailed the
+    server's own from-address rather than anyone in the group, is gone. Reminders are
+    notifications (`session_reminder`), so they go by email or DM like the rest, and say
+    what you answered ("You said you're in") or ask only if you haven't; only the last one
+    before a session goes in the bell.
+  - **[webapp] Times in emails are the reader's**: their zone, else the campaign's, else
+    UTC, with the abbreviation — in notification emails and calendar invites.
+  - **[webapp] One star, one wish by DM or email** (D161): a line under Sessions, the
+    player's own choice, sent once when the session completes and never in the bell.
+  - **[webapp] A campaign's Discord voice channel** (D159) can be stored and read by its
+    GMs (`voice_channel_id`); what it drives follows in later PRs.
+  - Migration `10a1b2c3d4e5`. Bot contract unchanged (additive).
+- **[webapp] The wiki's secrets live in its text, and every page has an audience**
+  (lane 8 wave 1 PR 1, #734; IS-028, IS-127, IS-128; D166, D167).
+  - **Blocks.** A page's text can hold `:::gm`, `:::party` and `:::for Ossian Vale,
+    @Priya` blocks (`app/services/wiki_text.py`). Each reader gets the text with every
+    block they are outside removed without a trace; a GM reads it as stored. Reading
+    fails closed (a name nobody has, or two characters share, is the GMs'; an unclosed
+    block runs to the end); saving is strict, with the line of every refusal.
+  - **Saving what you can see.** A player's save, an AI draft, a proposal's merge and
+    "Make it canon" all go through one merge that puts back every block the writer
+    couldn't see, where it was, and never lets their `:::` lines open, close or re-scope
+    one. Property tests and a seeded fuzzer hold it.
+  - **Page audiences.** A page is for everyone at the table (the default, and every
+    existing page), the party, chosen people or characters, or the GMs; the list is one
+    query, and a page outside your audience says "This page isn't shared with you" and
+    nothing else (D167). Facts and timeline rows read as audiences too. A page the
+    shelf saves starts at GMs only (D166). GMs can see a page as a player
+    (`?as_user=`, `?as_character=`).
+  - **The notes move in.** Migration `8a1b2c3d4e5f` moves every page's and every
+    version's GM notes into a `:::gm` block at the top and a character page's private
+    notes into a block at the foot, for exactly who read them before; old bodies'
+    `:::` lines are escaped first. The old article page keeps working on top of it.
+  - **Everything made from a page reads the table's view:** search and its excerpts,
+    Discord's `/ask`, the one-line summary, a shelf card's face, Whisper's vocabulary,
+    the campaign timeline, Talk's "about" chip, AI drafts and the lore pipeline's
+    context. A test lists every raw read of a page's text.
+  - **Export schema 14:** notes travel inside the body, with the page's audience; older
+    archives still import, their notes moved into the text.
+- **[webapp] Admin becomes a place with sections, not a page of ten tabs** (lane 9 page
+  4a, D21, #735).
+  - **The frame:** Home's Contents grows a "This instance" group for an administrator,
+    the crumb reads "Admin › the section", `/admin?tab=…` redirects to the new
+    addresses (paths are contracts, R1-8), and a non-administrator who types `/admin`
+    gets "You have strayed from the path" (IS-377) instead of a silent bounce.
+  - **The index:** every section's status in one read, grouped by what it is for, with
+    D142's quiet box naming what setting up skipped and D141's banner offering the
+    server to whoever it was handed to.
+  - **About this server (ADMIN-15):** the name, who runs it and how to reach them, the
+    privacy words, and the numbers switch, all writable for the first time.
+  - **Users (ADMIN-1):** the owner's chip, "Hand the server on…", Make/Remove
+    administrator as a dialog and an undo, deleting with the typed name, and D56's
+    "who a GM can find by name" radio cards.
+  - **Campaigns (ADMIN-2):** every campaign's owner, GMs, Discord status and retention
+    override, with an immediate (never an offer) hand-on for a campaign whose owner has
+    moved on or vanished.
+  - **D141's server-scoped Needs you item:** `AttentionItem.campaign_id` is now optional,
+    for the one kind — an offered server — that is not about a campaign.
+  - Every other section not yet rebuilt keeps working at its new address, mounting
+    `pages/Admin.jsx`'s existing legacy component rather than a dead tab bar; three with
+    no legacy screen at all (Content notices, Instance health, Plans & entitlements)
+    wait for their own PR.
 - **[repo] J2 and J6 talk, and the demo seed has discussions and lines and veils** (lane
   7, #733, #726, #821).
   - **J2's question:** on the session she has just said yes to, Priya opens **Talk**
@@ -335,6 +413,36 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and
   WK-149's world column deferred to #126, two new IS rows for "Suggest the next beat" and "Make
   this a wiki page").
+- **[webapp] Test the bot: a full-pipeline check attached to no session** (D124, #824,
+  lane 10). Server only; the page (Settings → Recording, retention & AI) follows.
+  - `POST /api/campaigns/{id}/recording-tests {keep}` asks the bot to record 30 seconds
+    (D150) in the campaign's voice channel; `GET …` (the kept runs and any running),
+    `GET …/{tid}` (polled while it runs, with who the bot hears right now), `POST
+    …/{tid}/stop` (stop early) and `DELETE …/{tid}`. GMs only; never Admin (D146).
+    Refusals are in words: no Discord server, the bot not set up (naming the server's
+    administrator), the bot too old, nobody in voice, or already recording in that
+    server — a session or a test, and whose.
+  - `process_recording_test` transcribes with the campaign's own models where it has
+    them, drops Whisper's hallucinations, merges, and writes a short summary. **The audio
+    is deleted as soon as it is transcribed**, whatever the GM chose; "keep" keeps the
+    transcript, summary and who was heard. It **notifies nobody** — no bell, no Discord,
+    no wiki suggestions, no highlights. Each stage's time is kept, and a failure says in
+    plain words who can fix it: the GM for the campaign's own models, the server's
+    administrator for the server's.
+  - A sweep every five minutes marks a test the bot never handed over (or whose worker
+    was lost) as failed, and deletes an unkept test's results after a day.
+  - A test is never *this* session: the recording panel says "Dana is testing the bot
+    for The Amberwake Accord", and the live bar never says recording. Migration
+    `10c3d4e5f6a7`.
+- **[bot] `/record/test`, and the handoff for a test** (D124, #824). The bot records a
+  test exactly as it records a session — straight to disk, every track placed against
+  one start time — but under `audio_temp/tests/{id}/`, where crash recovery never
+  looks. It announces "Recording a test", saying nothing from a test reaches the table
+  (and records anyway if the post fails, D171); stops after 30 seconds, on `/record
+  stop`, or on the page's Stop early; hands the audio over through the new `POST
+  /api/bot/recording-tests/{id}/audio`; and says "Test finished" where it announced.
+  A test's audio that the backend never took is deleted, not kept. Additive: the bot
+  contract stays at 2.
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,

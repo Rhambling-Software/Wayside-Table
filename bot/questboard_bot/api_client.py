@@ -476,6 +476,27 @@ class QuestBoardClient:
         # Board", not as a bare status error with the reason discarded.
         _raise_for_status(resp)
 
+    async def post_dm_status(
+        self,
+        discord_user_id: str,
+        *,
+        status: Literal["ok", "closed", "no_shared_server"],
+        timeout: float = 5.0,
+    ) -> None:
+        """Tell Quest Board what Discord did with the last DM to this person (#736).
+
+        Additive route, like the delivery status — the contract version is
+        unchanged — so it may 404 against an older backend; the caller logs.
+        The same short timeout, for the same reason: this runs on the
+        notification path.
+        """
+        resp = await self._http.post(
+            f"/api/bot/users/discord/{discord_user_id}/dm-status",
+            json={"status": status},
+            timeout=timeout,
+        )
+        _raise_for_status(resp)
+
     async def post_audio_tracks(
         self,
         session_id: uuid.UUID,
@@ -515,6 +536,41 @@ class QuestBoardClient:
             # what actually happened — this is a deliberate refusal that
             # preserved their existing work, not an outage to retry.
             raise AudioAlreadySubmittedError(_detail_of(resp))
+        _raise_for_status(resp)
+        return resp.json()
+
+    async def post_recording_test_audio(
+        self,
+        test_id: uuid.UUID,
+        path: str,
+        guild_id: str,
+        duration_seconds: int,
+        speakers: list[dict],
+        silent: list[dict],
+        stopped_early: bool = False,
+    ) -> dict:
+        """Hand a Test the bot run's WAVs to the backend (D124, #824).
+
+        *path* is ``{audio_temp}/tests/{test_id}``, holding one WAV per
+        speaker and a ``speakers.json`` exactly as a session's directory does.
+        *speakers* are ``{discord_user_id, name, seconds}`` for each track
+        written, and *silent* ``{discord_user_id, name}`` for each person in the
+        channel who was never heard. *stopped_early* says it was stopped
+        before its time was up, so nobody having spoken yet is not a failure.
+        Additive: a route of its own, so no
+        contract bump. Raises :class:`QuestBoardApiError` on a refusal — 404
+        when the GM has already closed the test.
+        """
+        resp = await self._http.post(
+            f"/api/bot/recording-tests/{test_id}/audio",
+            json={
+                "path": path,
+                "guild_id": guild_id,
+                "duration_seconds": duration_seconds,
+                "stopped_early": bool(stopped_early),
+                "heard": {"speakers": list(speakers), "silent": list(silent)},
+            },
+        )
         _raise_for_status(resp)
         return resp.json()
 

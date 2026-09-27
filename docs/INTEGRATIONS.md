@@ -160,7 +160,9 @@ bot is down is delivered when it comes back rather than lost.
 | `session_vote_reminder` | A vote-mode session still has non-responders |
 | `session_cancelled` | A session is cancelled |
 | `session_completed` | A session auto-transitions to completed |
-| `session_at_risk` | A confirmed session is likely below quorum |
+| `session_at_risk` | A confirmed session is likely below quorum, **and no GM of the campaign can be told by DM** (D151) — otherwise it goes only to the GMs |
+| `audio_deletion_pending` | A trashed recording is about to be deleted for good, with the same rule as `session_at_risk` |
+| `notification_dm` | Not a post: one person's notification, sent to them as a Discord DM (see below) |
 | `session_summarised` | No longer sent since D96. It posted a draft summary, with 👍/⚠️/❌ accuracy reactions, when processing finished |
 | `session_summary_approved` | The GM approves the summary — since D96 the first and only time a summary is posted |
 | `vote_update` | A vote is cast, or all members have voted |
@@ -174,6 +176,37 @@ enriching it from any other source. See the
 Adding an event is additive and does **not** require a `BOT_CONTRACT_VERSION` bump —
 that version governs the `/api/bot/*` request/response shapes, not the event
 vocabulary. An older bot simply logs and ignores an event type it does not know.
+
+### Direct messages (#736)
+
+A person who links and verifies their Discord can choose **Discord DM** for any row of
+their notification settings. GM tasks by DM is on by default, so a GM who links
+Discord gets their warnings privately from then on (D151).
+
+- **What a DM says** (D152): the same line as the bell, a link to the page, and for
+  session news the time (a Discord timestamp, so it reads in the reader's own zone).
+  Never a summary, a transcript or a wiki suggestion.
+- **How it travels:** a `notification_dm` event on the same durable stream as every
+  post, claimed in Quest Board before it is sent, so a retry never sends it twice.
+- **Only to a bot that can.** The bot lists what it can do in `features` on its
+  `GET /identity` (`["dm", "record_test"]`; `record_test` is Test the bot, D124).
+  Quest Board offers the DM column, and sends
+  `notification_dm`, only to a bot that lists `dm`; with an older bot the settings
+  page says "The bot needs updating to send DMs".
+- **When Discord refuses.** A bot can DM only someone who shares a server with it and
+  accepts DMs from its members. The bot reports a refusal to
+  `POST /api/bot/users/discord/{discord_user_id}/dm-status`, the settings page says
+  "Discord couldn't deliver your last message", and the next DM that lands clears it.
+  A GM whose DMs are refused no longer counts as reachable, so the GM's warnings go
+  back to the campaign's channel.
+
+### A group without Discord (D153)
+
+For a campaign with no Discord channel (no bot channel and no webhook), session news —
+a time vote, confirmed, reminders, cancelled — is **emailed to every member** with an
+address, unless they have turned Sessions email off. Everywhere else, email follows
+each person's settings. Times in emails are in the reader's zone, else the campaign's,
+else UTC, always with the zone's abbreviation.
 
 ---
 

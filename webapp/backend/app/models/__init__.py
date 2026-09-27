@@ -26,6 +26,7 @@ from app.models.transcript_feedback import TranscriptFeedback as TranscriptFeedb
 from app.models.lore_entry import (
     LoreEntry as LoreEntry,
     LoreEntryAlias as LoreEntryAlias,
+    LoreEntryAudiencePerson as LoreEntryAudiencePerson,
     LoreEntryOwner as LoreEntryOwner,
     LoreSessionAppearance as LoreSessionAppearance,
     LoreRelationship as LoreRelationship,
@@ -80,6 +81,7 @@ from app.models.generation_result import (
     GenerationResult as GenerationResult,
 )  # noqa: F401
 from app.models.scene import Scene as Scene  # noqa: F401
+from app.models.recording_test import RecordingTest as RecordingTest  # noqa: F401
 from app.models.safety import (
     SafetyEntry as SafetyEntry,
     SafetySubmission as SafetySubmission,

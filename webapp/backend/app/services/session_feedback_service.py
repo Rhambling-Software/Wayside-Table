@@ -7,9 +7,11 @@ Two rules do most of the work here, and both are about **not nagging**:
 
 1. **The window closes on its own.** The prompt is offered for 36 hours after a
    session, and then it is gone whether it was answered or not. Nothing
-   re-surfaces it, nothing reminds anyone about it, and there is no
-   notification kind for it. "Gone from here tomorrow either way" is a promise
-   the endpoint keeps by construction, not a setting.
+   re-surfaces it and nothing reminds anyone about it. "Gone from here
+   tomorrow either way" is a promise the endpoint keeps by construction, not a
+   setting. Since lane 10 (D161) the *first* ask can also go by email or DM to
+   a player who has turned that on — once, when the session completes, and
+   never into the bell (:func:`notify_asked`).
 2. **One ask per person per session.** Any ``session_feedback`` row — an
    answer, or a "Not this time" — ends the asking. That is why the refusal is
    stored: a missing row and a declined prompt would otherwise be the same
@@ -169,6 +171,49 @@ async def _gm_name(db: AsyncSession, campaign_id: uuid.UUID) -> str | None:
         )
     ).scalar_one_or_none()
     return gm.effective_display_name if gm is not None else None
+
+
+async def notify_asked(db: AsyncSession, session: Session) -> list:
+    """Write ``feedback_requested`` for the players Home now asks (D161, #736).
+
+    Called where a session becomes completed — the moment Home's prompt would
+    first show — for exactly the people the prompt is for: the campaign's
+    non-GM members with no answer or dismissal yet, while the window is open,
+    in a live, unarchived campaign.
+
+    **Never in the bell** (``in_bell=False``): Home already asks, and a second
+    ask beside it would be the nagging this module exists to avoid. The row
+    exists so the ask can go by email or Discord DM to somebody whose
+    notification settings say so — it is a line under Sessions, the player's
+    own choice, and off unless they turn it on (D161). The caller commits.
+    """
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    if not is_open(session):
+        return []
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign is None or campaign.deleted_at is not None or campaign.is_archived:
+        return []
+    answered = select(SessionFeedback.user_id).where(
+        SessionFeedback.session_id == session.id
+    )
+    players = await db.execute(
+        select(CampaignMember.user_id).where(
+            CampaignMember.campaign_id == campaign.id,
+            CampaignMember.role != MemberRole.gm,
+            CampaignMember.user_id.not_in(answered),
+        )
+    )
+    return await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.feedback_requested,
+        campaign_id=campaign.id,
+        subject_type="session",
+        subject_id=session.id,
+        recipients=players.scalars().all(),
+        in_bell=False,
+    )
 
 
 async def _existing(

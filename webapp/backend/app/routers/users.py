@@ -956,6 +956,21 @@ class MemberSearchScopeResponse(BaseModel):
     scope: str
 
 
+@router.get(
+    "/admin/settings/member-search-scope", response_model=MemberSearchScopeResponse
+)
+async def admin_get_member_search_scope(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> MemberSearchScopeResponse:
+    """Who a GM's "Add someone" may find by name (D56) — the radio cards'
+    current setting. The getter has existed since #855; this is its first
+    admin-facing read (lane 9, page 4a)."""
+    return MemberSearchScopeResponse(
+        scope=await settings_service.get_member_search_scope(db)
+    )
+
+
 @router.put(
     "/admin/settings/member-search-scope", response_model=MemberSearchScopeResponse
 )
