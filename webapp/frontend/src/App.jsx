@@ -147,6 +147,9 @@ const WikiArticlePage = lazy(() => import("./pages/wiki/Article.jsx"));
 const WikiHistoryPage = lazy(() => import("./pages/wiki/History.jsx"));
 const WikiRecentPage = lazy(() => import("./pages/wiki/Recent.jsx"));
 const WikiDeletedPage = lazy(() => import("./pages/wiki/Deleted.jsx"));
+// Handouts and Rules & bestiary (WIKI-14, WIKI-15, lane 8 page P6, #734).
+const WikiHandoutsPage = lazy(() => import("./pages/wiki/Handouts.jsx"));
+const WikiRulesPage = lazy(() => import("./pages/wiki/Rules.jsx"));
 // Storyline: the story and the timeline (D47, CAMP-6, lane 3).
 const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 // Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
@@ -442,6 +445,8 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
       <Route path="/campaigns/:id/wiki/recent" element={<WikiRecentPage />} />
       <Route path="/campaigns/:id/wiki/deleted" element={<WikiDeletedPage />} />
+      <Route path="/campaigns/:id/wiki/handouts" element={<WikiHandoutsPage />} />
+      <Route path="/campaigns/:id/wiki/rules" element={<WikiRulesPage />} />
       <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />
       <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle />} />
       <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />

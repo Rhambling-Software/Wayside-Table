@@ -1,0 +1,189 @@
+/*
+ * Handouts (WIKI-14, lane 8 page P6): the tiles of the Handouts page and a
+ * handout's file on its own page. The drawing's `.qbw-hos`/`.qbw-ho`
+ * (shared/kit.css) and `.pdfprev` (lane6d.html).
+ */
+
+.houts-page {
+  max-width: 56rem;
+  margin-top: var(--sp-4);
+}
+.houts {
+  display: grid;
+  gap: var(--sp-5);
+}
+.houts__h {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.houts__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hout {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+}
+/* Not shown yet: the GM's own, hatched as every GM-only row is. */
+.hout--prep {
+  border: 1px dashed var(--gm);
+  background: repeating-linear-gradient(135deg, var(--gm-hatch) 0 5px, transparent 5px 10px), var(--gm-soft);
+  box-shadow: inset 3px 0 0 var(--gm);
+}
+.hout__thumb {
+  width: 3rem;
+  height: 3.8rem;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-1);
+  background: var(--paper-sunk);
+  color: var(--ink-soft);
+}
+.hout__thumb .qi {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.hout__body {
+  display: grid;
+  gap: var(--sp-1);
+  align-content: start;
+  min-width: 0;
+}
+.hout__title {
+  font: 600 var(--step-0) / 1.3 var(--serif);
+  overflow-wrap: anywhere;
+}
+.hout__meta,
+.hout__vis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: var(--step--1);
+}
+.hout__tag {
+  display: inline-block;
+  padding: 0.16rem 0.32rem;
+  font: 600 0.6875rem / 1 var(--sans);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.hout__shown {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+.hout__shown li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+/* ── A handout's file, on its own page ─────────────────────────────────── */
+
+.hpanel {
+  display: grid;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0 var(--sp-5);
+  max-width: 48rem;
+}
+.hpanel__line {
+  margin: 0;
+  color: var(--ink-soft);
+}
+.hpanel__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.hpanel__pieces {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hpanel__pieces li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}
+.hpanel__pieces .faint {
+  flex: 1;
+  font-size: var(--step--1);
+}
+
+.hfile {
+  margin: 0;
+}
+.hfile--image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--r-2);
+}
+.hfile--pdf {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.hfile__frame {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: 80vh;
+  border: 0;
+  background: var(--paper-sunk);
+}
+.hfile__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-raised);
+  font-size: var(--step--1);
+}
+.hfile__text {
+  white-space: pre-wrap;
+  font: var(--step-0) / 1.6 var(--serif);
+  padding: var(--sp-4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  max-height: 70vh;
+  overflow: auto;
+}
+/* Phone browsers show one page of a framed PDF, or none: the download is
+   the reading there (survey §2.10). */
+@media (max-width: 40rem) {
+  .hfile__frame {
+    display: none;
+  }
+}

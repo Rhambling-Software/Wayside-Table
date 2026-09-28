@@ -62,6 +62,7 @@ import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { WIKI } from "../../vocabulary.js";
 import { ArticleMore, DeletedBanner } from "./ArticleMore.jsx";
+import { ArticleHandout } from "./ArticleHandout.jsx";
 import "./Article.css";
 
 /* ── "See it as…" (IS-128, GM only) ────────────────────────────────────── */
@@ -452,6 +453,10 @@ export default function Article() {
 
       <div className="leaf">
         <div className="leaf__main">
+          {/* A handout's file (WIKI-14, P6): a handout is a document page
+              with a file (IS-095). Not while seeing it as someone: the files
+              route answers for the reader, not for the preview. */}
+          {entry.entry_type === "document" && !viewingAs && <ArticleHandout campaignId={campaignId} entry={entry} isGm={isGm} sessions={sessions} />}
           <WikiText
             text={entry.text}
             resolveLink={resolveLink}

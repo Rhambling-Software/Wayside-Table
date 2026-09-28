@@ -22,6 +22,7 @@ import {
   ALL_CAMPAIGNS,
   DISCUSSIONS,
   HIGHLIGHTS,
+  HANDOUTS,
   HOME,
   MEMBERS,
   NEEDS_YOU,
@@ -35,6 +36,7 @@ import {
   PROFILE,
   QUESTS_AND_LOOT,
   REVIEW,
+  RULES_AND_BESTIARY,
   SESSIONS,
   SETTINGS,
   STORYLINE,
@@ -293,9 +295,9 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * A campaign's Contents.
  *
  * Three groups and the way out. What is *not* here is the point: four of the
- * wiki's six browsing groups have pages now (lane 8 PR P1); Quests, The map,
- * The party, Handouts, Rules & bestiary and Wiki health are still drawn only,
- * and wait on the PRs that build them. Discussions is lane 7's, with its
+ * wiki's six browsing groups have pages now (lane 8 PR P1), and so do
+ * Handouts and Rules & bestiary (P6); Quests, The map, The party and Wiki
+ * health are still drawn only, and wait on the PRs that build them. Discussions is lane 7's, with its
  * count from the frame's `talk` counts.
  *
  * `talk` is the frame's one read of `…/talk-counts`: Discussions' unread
@@ -438,9 +440,8 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // Four of the drawing's six groups (lane 8 PR P1, WIKI-2): Events and
         // Lore are reached only from the front page's Browse by group
         // (§2.1), not from here — the drawing's own split. Quests, The map,
-        // The party, Handouts, Rules & bestiary and Wiki health are drawn
-        // too, and wait on the PRs that build their pages (3 through 6, P4
-        // through P7). No `crumb` override, unlike `wiki` above: each reads
+        // The party and Wiki health are drawn too, and wait on the PRs that
+        // build their pages (P4, P5 and P7). No `crumb` override, unlike `wiki` above: each reads
         // its own name in the breadcrumb ("Campaign › People"), the same as
         // every other flat entry here (Members, Highlights) — a group page
         // is not a child of the front page's address the way an article is.
@@ -448,6 +449,10 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         { id: "w-places", label: PLACES, href: at("/wiki/g/Places") },
         { id: "w-groups", label: THE_GROUPS, href: at("/wiki/g/Groups") },
         { id: "w-things", label: THINGS, href: at("/wiki/g/Things") },
+        // Handouts and Rules & bestiary (lane 8 page P6, WIKI-14, WIKI-15):
+        // chapters of their own, every member's.
+        { id: "w-handouts", label: HANDOUTS, icon: "handouts", href: at("/wiki/handouts") },
+        { id: "w-rules", label: RULES_AND_BESTIARY, icon: "rules", href: at("/wiki/rules") },
       ],
     },
     {
