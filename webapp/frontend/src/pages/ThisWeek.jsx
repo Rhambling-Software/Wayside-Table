@@ -2,9 +2,9 @@
  * This week — the page a campaign is opened on (CAMP-1; #729, lane 3).
  *
  * Design A's screen 2, and the address `/campaigns/:id` has become: the
- * campaign's landing role moves here from `CampaignDetail`, whose remaining
- * parts — members, settings, milestones, the new-session form — keep working
- * at `/campaigns/:id/manage` until the PRs that own them land. Paths are
+ * campaign's landing role moves here from the old `CampaignDetail`, whose
+ * parts went to pages of their own a lane at a time (the last, the quest log
+ * and the loot ledger, to the wiki in lane 8 PR P5). Paths are
  * contracts (build plan §2.4), so the address people have bookmarked still
  * opens the campaign; what they read there is what changed.
  *

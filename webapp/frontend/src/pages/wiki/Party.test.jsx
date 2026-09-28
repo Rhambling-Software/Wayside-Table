@@ -1,0 +1,371 @@
+/**
+ * The party (WIKI-12, lane 8 PR P5, #734): who is in it, what it carries, XP
+ * and gold, downtime, where it stands — and who may change what (D6, D236).
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import Party from "./Party.jsx";
+
+const loot = vi.hoisted(() => ({
+  createGold: vi.fn(),
+  createLoot: vi.fn(),
+  createXp: vi.fn(),
+  deleteGold: vi.fn(),
+  deleteLoot: vi.fn(),
+  deleteXp: vi.fn(),
+  fetchGold: vi.fn(),
+  fetchLoot: vi.fn(),
+  fetchXp: vi.fn(),
+  restoreGold: vi.fn(),
+  restoreLoot: vi.fn(),
+  restoreXp: vi.fn(),
+  transferLoot: vi.fn(),
+  updateLoot: vi.fn(),
+}));
+const parties = vi.hoisted(() => ({
+  addPartyMember: vi.fn(),
+  approveDowntime: vi.fn(),
+  createParty: vi.fn(),
+  fetchDowntime: vi.fn(),
+  fetchParties: vi.fn(),
+  fetchReputation: vi.fn(),
+  leavePartyMember: vi.fn(),
+  logDowntime: vi.fn(),
+}));
+const other = vi.hoisted(() => ({
+  fetchCampaign: vi.fn(),
+  fetchSessions: vi.fn(),
+  fetchQuestPages: vi.fn(),
+}));
+const who = vi.hoisted(() => ({ gm: true, user: { id: "u-dana" } }));
+
+vi.mock("../../api/loot.js", () => loot);
+vi.mock("../../api/parties.js", () => parties);
+vi.mock("../../api/campaigns.js", () => ({ fetchCampaign: other.fetchCampaign }));
+vi.mock("../../api/sessions.js", () => ({ fetchSessions: other.fetchSessions }));
+vi.mock("../../api/planning.js", () => ({ fetchQuestPages: other.fetchQuestPages }));
+vi.mock("../../hooks/useCampaignRole.js", () => ({ useIsGm: () => ({ gm: who.gm, known: true }) }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: who.user }) }));
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual("react-router");
+  return { ...actual, useParams: () => ({ id: "c-1" }) };
+});
+
+const OSSIAN = {
+  id: "ch-ossian",
+  name: "Ossian Vale",
+  pronouns: "he/him",
+  is_active: true,
+  page: null,
+  player: { user_id: "u-priya", name: "Priya Raghunathan" },
+};
+const WREN = {
+  id: "ch-wren",
+  name: "Wren Halloway",
+  pronouns: "she/her",
+  is_active: true,
+  page: null,
+  player: { user_id: "u-marcus", name: "Marcus" },
+};
+const S13 = { id: "s-13", number: 13, title: "The Drowned Road" };
+
+function member(id, character, extra = {}) {
+  return {
+    id,
+    kind: "character",
+    character,
+    role: "member",
+    of_character: null,
+    current: true,
+    joined: { session_id: null, session_number: null, at: null, reason: "joined" },
+    left: null,
+    place: null,
+    note: null,
+    ...extra,
+  };
+}
+
+const MAIN = {
+  id: "p-main",
+  name: "The Lowmoor Irregulars",
+  is_main: true,
+  page: null,
+  home: { id: "e-kettle", title: "Kettlebridge" },
+  yours: true,
+  members: [
+    member("m-1", OSSIAN),
+    member("m-2", WREN),
+    member("m-3", { ...WREN, id: "ch-bastian", name: "Bastian Crowe", pronouns: null }, {
+      current: false,
+      left: { session_id: "s-13", session_number: 13, at: null, reason: "died" },
+    }),
+  ],
+};
+const WATCH = { id: "p-watch", name: "The Tuesday Watch", is_main: false, page: null, home: null, yours: false, members: [] };
+
+function lootRow(id, name, extra = {}) {
+  return {
+    id,
+    name,
+    qty: 1,
+    est_value: null,
+    notes: null,
+    holder: { kind: "pool", character_id: null, entry_id: null, name: null },
+    party_id: null,
+    page: null,
+    created_by_id: "u-dana",
+    ...extra,
+  };
+}
+
+function setUp() {
+  parties.fetchParties.mockResolvedValue([MAIN, WATCH]);
+  loot.fetchLoot.mockResolvedValue([
+    lootRow("l-1", "Brass split-key", {
+      holder: { kind: "character", character_id: "ch-ossian", entry_id: null, name: "Ossian Vale" },
+      created_by_id: "u-priya",
+    }),
+    lootRow("l-2", "Rope, 50 ft"),
+    lootRow("l-3", "The Watch's lantern", { party_id: "p-watch" }),
+  ]);
+  loot.fetchXp.mockResolvedValue([
+    { id: "x-1", amount: 480, scope: "party", character_id: null, party_id: null, note: "The ledge", session_id: "s-13", created_by_id: "u-dana" },
+    { id: "x-2", amount: 40, scope: "member", character_id: "ch-ossian", party_id: null, note: null, session_id: null, created_by_id: "u-dana" },
+  ]);
+  loot.fetchGold.mockResolvedValue([
+    { id: "g-1", amount: "1250", currency: "sp", character_id: null, party_id: null, description: "An abandoned camp", session_id: null, created_by_id: "u-dana" },
+    { id: "g-2", amount: "-12", currency: "sp", character_id: null, party_id: null, description: "Rope", session_id: null, created_by_id: "u-dana" },
+  ]);
+  parties.fetchReputation.mockResolvedValue({
+    levels: ["Revered", "Admired", "Liked", "Ignored", "Disliked", "Hated", "Hunted"],
+    tracks: [
+      {
+        party_id: "p-main",
+        org: { id: "e-tidewatch", title: "The Tidewatch Company" },
+        level_position: 5,
+        level: "Disliked",
+        history: [{ id: "r-1", level_position: 5, level: "Disliked", session_id: "s-13", session_number: 13, note: "The ledger", created_at: "" }],
+      },
+    ],
+  });
+  parties.fetchDowntime.mockResolvedValue({
+    activities: ["Earn Income", "Retrain"],
+    entries: [
+      { id: "d-1", character: OSSIAN, session_id: null, session_number: null, activity: "Earn Income", days: 4, note: null, status: "pending" },
+    ],
+    totals: [],
+  });
+  other.fetchQuestPages.mockResolvedValue([
+    { id: "q-1", title: "The Tidewatch Ledger", status: "active", player_summary: "Find the second ledger." },
+    { id: "q-2", title: "The Rigged Scale", status: "failed", player_summary: null },
+  ]);
+  other.fetchCampaign.mockResolvedValue({ id: "c-1", players_can_add_loot: false });
+  other.fetchSessions.mockResolvedValue([S13]);
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <Party />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  who.gm = true;
+  who.user = { id: "u-dana" };
+  setUp();
+});
+
+describe("The party, as the GM", () => {
+  it("draws the party: home base, fund, members with pronouns, active quests", async () => {
+    renderPage();
+    expect(await screen.findByRole("heading", { level: 1, name: "The Lowmoor Irregulars" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Kettlebridge" })).toHaveAttribute("href", "/campaigns/c-1/wiki/e-kettle");
+    // 1250 in, 12 out: the fund is the net.
+    const sum = screen.getByRole("region", { name: "The Lowmoor Irregulars" });
+    expect(within(sum).getByText("1,238")).toBeInTheDocument();
+    expect(within(sum).getByText("(he/him)")).toBeInTheDocument();
+    // Active quests only; the failed one is not "active".
+    expect(within(sum).getByRole("link", { name: "The Tidewatch Ledger" })).toBeInTheDocument();
+    expect(within(sum).queryByText("The Rigged Scale")).not.toBeInTheDocument();
+  });
+
+  it("keeps each party's rows apart, and an unplaced row in the main party (D236)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: /What The Lowmoor Irregulars carries/ });
+    expect(within(table).getByText("Brass split-key")).toBeInTheDocument();
+    expect(within(table).getByText("Rope, 50 ft")).toBeInTheDocument();
+    expect(within(table).queryByText("The Watch's lantern")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "The Tuesday Watch" }));
+    const other = await screen.findByRole("table", { name: /What The Tuesday Watch carries/ });
+    expect(within(other).getByText("The Watch's lantern")).toBeInTheDocument();
+    expect(within(other).queryByText("Rope, 50 ft")).not.toBeInTheDocument();
+  });
+
+  it("filters the ledger by who holds it", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: /carries/ });
+    await userEvent.selectOptions(screen.getByLabelText("Held by"), "The party pool");
+    expect(within(table).queryByText("Brass split-key")).not.toBeInTheDocument();
+    expect(within(table).getByText("Rope, 50 ft")).toBeInTheDocument();
+  });
+
+  it("removes a line with an undo, not a confirm (D12)", async () => {
+    loot.deleteLoot.mockResolvedValue(undefined);
+    loot.restoreLoot.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Rope, 50 ft" }));
+    await waitFor(() => expect(loot.deleteLoot).toHaveBeenCalledWith("c-1", "l-2"));
+    expect(await screen.findByText("Rope, 50 ft was removed")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(loot.restoreLoot).toHaveBeenCalledWith("c-1", "l-2"));
+    await waitFor(() => expect(screen.queryByText("Rope, 50 ft was removed")).not.toBeInTheDocument());
+  });
+
+  it("adds something to a character, in this party", async () => {
+    loot.createLoot.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Add something" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add something" });
+    await userEvent.type(within(dialog).getByLabelText(/What/), "Ring of the Drowned Tide");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Who holds it"), "Wren Halloway");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add it" }));
+    await waitFor(() =>
+      expect(loot.createLoot).toHaveBeenCalledWith(
+        "c-1",
+        expect.objectContaining({
+          name: "Ring of the Drowned Tide",
+          party_id: "p-main",
+          holder: { kind: "character", character_id: "ch-wren" },
+        }),
+      ),
+    );
+  });
+
+  it("says where a save failed (CA-179)", async () => {
+    loot.createLoot.mockRejectedValue(new Error("The server said no."));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Add something" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add something" });
+    await userEvent.type(within(dialog).getByLabelText(/What/), "Rope");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add it" }));
+    expect(await within(dialog).findByText(/It did not save/)).toBeInTheDocument();
+  });
+
+  it("shows XP and gold with each character's total", async () => {
+    renderPage();
+    expect(await screen.findByText("480 XP")).toBeInTheDocument();
+    expect(screen.getByText("Each: Ossian Vale 40")).toBeInTheDocument();
+    expect(screen.getByText("+1,250 sp")).toBeInTheDocument();
+    expect(screen.getByText("−12 sp")).toBeInTheDocument();
+  });
+
+  it("awards XP to one character, for a session", async () => {
+    loot.createXp.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Award XP" }));
+    const dialog = await screen.findByRole("dialog", { name: "Award XP" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("To"), "Ossian Vale");
+    await userEvent.type(within(dialog).getByLabelText(/^XP/), "40");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Session"), "Session 13");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Award it" }));
+    await waitFor(() =>
+      expect(loot.createXp).toHaveBeenCalledWith(
+        "c-1",
+        expect.objectContaining({ amount: 40, scope: "member", character_id: "ch-ossian", session_id: "s-13", party_id: "p-main" }),
+      ),
+    );
+  });
+
+  it("approves downtime waiting for a GM (IS-220)", async () => {
+    parties.approveDowntime.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Approve Ossian Vale: Earn Income" }));
+    await waitFor(() => expect(parties.approveDowntime).toHaveBeenCalledWith("c-1", "d-1"));
+    expect(screen.getByText("Days spent: Ossian Vale 4")).toBeInTheDocument();
+  });
+
+  it("moves a character to another party, with why (IS-110)", async () => {
+    parties.addPartyMember.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Move Wren Halloway" }));
+    const dialog = await screen.findByRole("dialog", { name: "Move Wren Halloway to another party" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Why"), "Swapped characters");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move them" }));
+    await waitFor(() =>
+      expect(parties.addPartyMember).toHaveBeenCalledWith(
+        "c-1",
+        "p-watch",
+        expect.objectContaining({ character_id: "ch-wren", left_reason: "swapped", joined_reason: "swapped" }),
+      ),
+    );
+  });
+
+  it("lists who has been in it: current, then former, with how they left", async () => {
+    renderPage();
+    expect(await screen.findByText("Former · 1")).toBeInTheDocument();
+    expect(screen.getByText(/Died in Session 13/)).toBeInTheDocument();
+  });
+
+  it("shows where the party stands, against the scale and the session", async () => {
+    renderPage();
+    const side = await screen.findByRole("complementary", { name: "Where we stand" });
+    expect(within(side).getByRole("link", { name: "The Tidewatch Company" })).toBeInTheDocument();
+    expect(within(side).getByText("Disliked", { selector: "[aria-current=step]" })).toBeInTheDocument();
+    expect(within(side).getByText("Session 13")).toBeInTheDocument();
+  });
+
+  it("says so when a section did not load, and keeps the rest", async () => {
+    loot.fetchLoot.mockRejectedValue(new Error("no"));
+    renderPage();
+    expect(await screen.findByText("What the party carries did not load")).toBeInTheDocument();
+    expect(screen.getByText("480 XP")).toBeInTheDocument();
+  });
+});
+
+describe("The party, as Priya on a phone", () => {
+  beforeEach(() => {
+    who.gm = false;
+    who.user = { id: "u-priya" };
+  });
+
+  it("changes only her own lines, and adds nothing unless the campaign allows it (D6)", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Remove Brass split-key" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove Rope, 50 ft" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add something" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Move/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Waiting for the GM")).toBeInTheDocument();
+  });
+
+  it("adds what she carries where the campaign allows it", async () => {
+    other.fetchCampaign.mockResolvedValue({ id: "c-1", players_can_add_loot: true });
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Add something" })).toBeInTheDocument();
+  });
+
+  it("logs downtime for her own character, picking a Pathfinder activity (IS-218, IS-219)", async () => {
+    parties.logDowntime.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Log downtime" }));
+    const dialog = await screen.findByRole("dialog", { name: "Logging downtime" });
+    // One character of her own: no "Who" to choose.
+    expect(within(dialog).queryByLabelText("Who")).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByLabelText("What they did"), "Retrain");
+    await userEvent.clear(within(dialog).getByLabelText("Days"));
+    await userEvent.type(within(dialog).getByLabelText("Days"), "3");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Log it" }));
+    await waitFor(() =>
+      expect(parties.logDowntime).toHaveBeenCalledWith(
+        "c-1",
+        expect.objectContaining({ character_id: "ch-ossian", activity: "Retrain", days: 3 }),
+      ),
+    );
+  });
+});

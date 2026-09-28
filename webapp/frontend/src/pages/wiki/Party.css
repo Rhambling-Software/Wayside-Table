@@ -1,0 +1,176 @@
+/* The party (WIKI-12, lane 8 PR P5). The drawing's `qbw-party`, `qbw-rep`
+   and ledger pieces (lane6d `party`, shared/kit.css), in the app's tokens.
+   The page is D110's `.leaf` (Article.css): the text column, with Where we
+   stand in the margin, one column at 1180px or narrower. */
+
+.pty-sum {
+  display: grid;
+  gap: var(--sp-4);
+}
+
+.pty-sum__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--sp-3);
+}
+
+.pty-sum__cell {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  min-width: 0;
+}
+
+.pty-sum__big {
+  font: 600 var(--step-1) / 1.2 var(--serif);
+  overflow-wrap: anywhere;
+}
+
+.pty-who {
+  display: grid;
+  gap: var(--sp-1);
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pty-filter {
+  max-width: 18rem;
+  margin-bottom: var(--sp-3);
+}
+
+.pty-note {
+  display: block;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.pty-acts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  justify-content: flex-end;
+}
+
+/* XP and gold side by side, each character's total above the entries. */
+.pty-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--sp-5);
+}
+
+.pty-two__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.pty-two__head h3 {
+  margin: 0;
+}
+
+.pty-total {
+  margin: var(--sp-2) 0 0;
+}
+
+.pty-each {
+  margin: var(--sp-1) 0 var(--sp-3);
+  font-size: var(--step--1);
+}
+
+.pty-moves {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+}
+
+.pty-moves li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-raised);
+}
+
+.pty-moves__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Signed, green in and red out (CA-176); the sign carries it, not colour. */
+.pty-in {
+  color: var(--good);
+}
+
+.pty-out {
+  color: var(--live);
+}
+
+.pty-former {
+  display: block;
+  margin-top: var(--sp-4);
+}
+
+/* Where we stand: the scale, the current step marked, each change below. */
+.rep {
+  display: grid;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-3);
+}
+
+.rep + .rep {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--sp-3);
+}
+
+.rep__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.rep__track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .75rem;
+}
+
+.rep__track li {
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  color: var(--ink-faint);
+}
+
+.rep__track li.is-now {
+  color: var(--ink);
+  font-weight: 700;
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.rep__hist {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}

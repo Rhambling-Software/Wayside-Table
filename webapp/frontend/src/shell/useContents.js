@@ -319,8 +319,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * you are in Settings. `section` is which of them you are on, and it comes
  * from the address rather than from a scroll position — these are pages. Only
  * the sections that exist are listed, which is `settingsSections.js`'s `built`
- * flag; the rest are still on the old campaign page at `…/manage`, which
- * lane 3 is taking apart a surface at a time.
+ * flag.
  */
 export function campaignContents({ campaign, campaignId, pathname, section, session = null, talk = null }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
@@ -443,11 +442,11 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         { id: "w-places", label: PLACES, href: at("/wiki/g/Places") },
         { id: "w-groups", label: THE_GROUPS, href: at("/wiki/g/Groups") },
         { id: "w-things", label: THINGS, href: at("/wiki/g/Things") },
-        // WIKI-12 and WIKI-13 (lane 8 PR P5, #734): the party and the quest
-        // log both read by every member, replacing the old campaign page's
-        // quest log and loot ledger.
-        { id: "w-party", label: PARTY, icon: "party", href: at("/wiki/party") },
-        { id: "w-quests", label: QUESTS, icon: "quests", href: at("/wiki/quests") },
+        // WIKI-13 and WIKI-12 (lane 8 PR P5, #734), in the drawing's order:
+        // the quest log and the party, both read by every member, replacing
+        // the old campaign page's quest log and loot ledger.
+        { id: "w-quests", label: QUESTS, href: at("/wiki/quests") },
+        { id: "w-party", label: PARTY, href: at("/wiki/party") },
       ],
     },
     {

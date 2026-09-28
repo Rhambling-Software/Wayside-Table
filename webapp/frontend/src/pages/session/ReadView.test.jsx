@@ -530,7 +530,7 @@ describe("loot & XP", () => {
     expect(within(ledger).queryByRole("button", { name: /Edit|Delete|Add/ })).not.toBeInTheDocument();
     expect(within(ledger).getByRole("link", { name: /Everything the party carries/ })).toHaveAttribute(
       "href",
-      "/campaigns/c-1/manage",
+      "/campaigns/c-1/wiki/party",
     );
   });
 

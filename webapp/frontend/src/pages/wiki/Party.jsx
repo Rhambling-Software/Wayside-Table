@@ -1,42 +1,53 @@
 /**
- * The party (WIKI-12, lane 8 PR P5, #734, lane6d:551-590). Redraws the old
- * `LootLedger.jsx` as a wiki page, and adds what only lived server-side
- * before this lane: members over time, the home base, reputation and
- * downtime (PR 3, `app/routers/parties.py`).
+ * The party (WIKI-12, lane 8 PR P5, #734; the drawing is lane6d `party`).
+ * Redraws the old `LootLedger.jsx` as a wiki page and adds what only lived
+ * server-side before it: parties and who has been in them, the home base,
+ * where the party stands, and downtime (lane 8 PR 3, `app/routers/parties.py`).
  *
- * **A campaign can have more than one party (IS-107).** `GET .../parties`
- * always returns at least one — the server makes a "Main party" the first
- * time anybody asks — so this page never has to draw "no party yet"; empty
- * states are per-section (no members, nothing carried, nothing logged).
+ * **One read per thing, kept while it reloads.** Each list (parties, loot, XP,
+ * gold, reputation, downtime) is its own request with its own failure, so a
+ * section that did not load says so in place (CA-179, SE-134's pattern) and
+ * the rest of the page stays. A reload after a change keeps the old rows on
+ * screen rather than dropping the page back to "Loading" — `useAsync` clears
+ * its result while busy, which is right for a first read and wrong here.
  *
- * **What it carries is filtered client-side.** `GET .../loot`, `.../xp` and
- * `.../gold` are campaign-wide (lane 8 PR 3 gave each row a `party_id`, but
- * no endpoint filters by it), so this page reads them once and keeps the
- * rows whose `party_id` matches the party on screen. A campaign's real row
- * count is the drawing's own yardstick (a few dozen, at most), so one extra
- * client-side filter costs nothing a per-party endpoint would meaningfully
- * save.
+ * **Which party a row belongs to (D236).** The ledger's rows carry a
+ * `party_id` since PR 3, but older rows and quick adds leave it empty, and D236
+ * is explicit that "an unplaced character counts in the main party". So a row
+ * with a party is that party's; a row without one belongs to the party its
+ * character is in; and anything left is the main party's.
  *
- * **Not built here, for want of a contract (say so rather than add one):**
- * "Allies and enemies" has no backend concept — reputation is a level
- * against an organisation page, not a for/against tag — so it is left off
- * rather than invented. NPC- and place-held loot (`HolderIn`'s `npc` and
- * `place` kinds) needs a page picker this page doesn't build yet; giving to
- * a character or back to the pool both work.
+ * **Removal is undone, never confirmed (D12).** The server hides a removed
+ * line from its lists at once, so the page remembers what it removed this
+ * visit and offers the Undo itself (loot, XP, gold all have `…/restore`).
+ *
+ * **Who may do what** mirrors the server rather than deciding anything: a GM
+ * does everything; a player adds to the ledger only when the campaign allows
+ * it (`players_can_add_loot`, CAMP-13) and changes only lines they added (D6);
+ * a player logs downtime for their own characters, a GM approves it (IS-220).
+ *
+ * **Not built, for want of a server (say so rather than add one):**
+ * "Allies and enemies" (IS-117) and the party's level (IS-115) have no backend
+ * concept; an NPC or a place as a holder (IS-120) and "Make it a page"
+ * (IS-119) need a page picker this page doesn't have yet; Handouts in the
+ * margin are lane 8 P6's; "Who has been in it" is a list rather than the
+ * drawing's bars over sessions, because sessions have no numbers yet (lane 1's
+ * finding) and the bars are drawn against them.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import {
   Banner,
   Busy,
   Button,
+  Chip,
+  ChipButton,
   Doc,
   Field,
   Form,
   FormActions,
   InlineError,
-  KV,
   List,
   Modal,
   Section,
@@ -48,6 +59,8 @@ import {
 } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
+import { fetchCampaign } from "../../api/campaigns.js";
+import { fetchSessions } from "../../api/sessions.js";
 import {
   createGold,
   createLoot,
@@ -65,6 +78,9 @@ import {
   updateLoot,
 } from "../../api/loot.js";
 import {
+  addPartyMember,
+  approveDowntime,
+  createParty,
   fetchDowntime,
   fetchParties,
   fetchReputation,
@@ -72,41 +88,195 @@ import {
   logDowntime,
 } from "../../api/parties.js";
 import { fetchQuestPages } from "../../api/planning.js";
-import { PARTY } from "../../vocabulary.js";
+import { PARTY, WIKI } from "../../vocabulary.js";
+import "./Article.css";
+import "./Party.css";
 
 const LEAVE_REASONS = [
+  { value: "swapped", label: "Swapped characters" },
   { value: "left", label: "Left" },
   { value: "retired", label: "Retired" },
   { value: "died", label: "Died" },
   { value: "captured", label: "Captured" },
-  { value: "swapped", label: "Swapped characters" },
 ];
+const REASON_WORD = {
+  joined: "Joined",
+  swapped: "Swapped",
+  left: "Left",
+  retired: "Retired",
+  died: "Died",
+  captured: "Captured",
+};
+const ROLE_WORD = { companion: "Companion", hireling: "Hireling", mount: "Mount", vehicle: "Vehicle" };
+
+/* ── Small helpers ────────────────────────────────────────────────────── */
+
+/**
+ * A read that keeps its last answer while it reloads. `data` is null until
+ * the first answer; `failed` is true only when the latest read failed.
+ */
+function useKept(fetcher, campaignId) {
+  const [state, setState] = useState({ data: null, failed: false, loaded: false });
+  const load = useCallback(async () => {
+    try {
+      const data = await fetcher(campaignId);
+      setState({ data, failed: false, loaded: true });
+    } catch {
+      setState((s) => ({ ...s, failed: true, loaded: true }));
+    }
+  }, [fetcher, campaignId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  return { ...state, reload: load };
+}
+
+function sessionName(s) {
+  if (!s) return null;
+  if (s.number != null) return `Session ${s.number}`;
+  return s.title || "A session";
+}
+
+function sessionWord(id, number, sessions) {
+  if (number != null) return `Session ${number}`;
+  if (!id) return null;
+  return sessionName(sessions.find((s) => s.id === id));
+}
+
+function signed(n) {
+  const v = Number(n) || 0;
+  const abs = Math.abs(v).toLocaleString("en-GB", { maximumFractionDigits: 2 });
+  return v < 0 ? `−${abs}` : `+${abs}`;
+}
+
+function plain(n) {
+  return (Number(n) || 0).toLocaleString("en-GB", { maximumFractionDigits: 2 });
+}
 
 function memberName(m) {
   if (m.kind === "character") return m.character?.name ?? "Someone";
   return m.page?.title ?? "Someone";
 }
 
-function holderLabel(holder) {
-  if (!holder || holder.kind === "pool") return "The party pool";
-  return holder.name ?? "Someone";
+/** characterId → the party they are in now (else the last one they left). */
+function partyOfCharacters(parties) {
+  const now = new Map();
+  const before = new Map();
+  for (const p of parties) {
+    for (const m of p.members) {
+      if (m.kind !== "character" || !m.character) continue;
+      (m.current ? now : before).set(m.character.id, p.id);
+    }
+  }
+  return (id) => now.get(id) ?? before.get(id) ?? null;
 }
 
-/* ── The ledger (what we carry) ───────────────────────────────────────── */
+function SessionSelect({ sessions, value, onChange, label = "Session" }) {
+  return (
+    <Select
+      label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      options={[{ value: "", label: "Between sessions" }, ...sessions.map((s) => ({ value: s.id, label: sessionName(s) }))]}
+    />
+  );
+}
 
-function AddLootForm({ campaignId, partyId, members, onDone, onCancel }) {
+/* ── The party at a glance ────────────────────────────────────────────── */
+
+function Overview({ campaignId, party, fund, poolXp, quests }) {
+  const current = party.members.filter((m) => m.current);
+  return (
+    <section className="sec sec--first pty-sum" aria-label={party.name}>
+      <div className="pty-sum__grid">
+        <div className="pty-sum__cell">
+          <span className="label">Home base</span>
+          <div className="pty-sum__big">
+            {party.home ? <Link to={`/campaigns/${campaignId}/wiki/${party.home.id}`}>{party.home.title}</Link> : "—"}
+          </div>
+        </div>
+        <div className="pty-sum__cell">
+          <span className="label">Party fund</span>
+          <div className="pty-sum__big tnum">{plain(fund)}</div>
+        </div>
+        <div className="pty-sum__cell">
+          <span className="label">XP in the party’s pool</span>
+          <div className="pty-sum__big tnum">{plain(poolXp)}</div>
+        </div>
+      </div>
+      <div>
+        <span className="label">Members</span>
+        {current.length === 0 ? (
+          <p className="muted">Nobody yet.</p>
+        ) : (
+          <ul className="pty-who">
+            {current.map((m) => (
+              <li key={m.id}>
+                {m.character?.page || m.page ? (
+                  <Link to={`/campaigns/${campaignId}/wiki/${(m.character?.page ?? m.page).id}`}>{memberName(m)}</Link>
+                ) : (
+                  <b>{memberName(m)}</b>
+                )}
+                {m.character?.pronouns && <span className="faint"> ({m.character.pronouns})</span>}
+                {m.role !== "member" && (
+                  <span className="faint">
+                    {" "}
+                    · {ROLE_WORD[m.role] ?? m.role}
+                    {m.of_character ? ` of ${m.of_character.name}` : ""}
+                  </span>
+                )}
+                {m.character?.player && <span className="faint"> · {m.character.player.name}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {quests.length > 0 && (
+        <div>
+          <span className="label">Active quests</span>
+          <ul className="pty-who">
+            {quests.map((q) => (
+              <li key={q.id}>
+                <Link to={`/campaigns/${campaignId}/wiki/${q.id}`}>{q.title}</Link>
+                {q.player_summary && <span className="faint"> · {q.player_summary}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ── What we carry ────────────────────────────────────────────────────── */
+
+function holderOptions(characters) {
+  return [
+    { value: "", label: "The party pool" },
+    ...characters.map((c) => ({ value: c.id, label: c.name })),
+  ];
+}
+
+function holderOf(characterId) {
+  return characterId ? { kind: "character", character_id: characterId } : { kind: "pool" };
+}
+
+function AddLootForm({ campaignId, partyId, characters, sessions, onDone, onCancel }) {
   const [name, setName] = useState("");
   const [qty, setQty] = useState(1);
   const [value, setValue] = useState("");
-  const [holderChar, setHolderChar] = useState("");
+  const [holder, setHolder] = useState("");
+  const [session, setSession] = useState("");
+  const [notes, setNotes] = useState("");
   const create = useAsync(async () => {
-    const holder = holderChar ? { kind: "character", character_id: holderChar } : { kind: "pool" };
     await createLoot(campaignId, {
       name: name.trim(),
       qty: Number(qty) || 1,
-      est_value: value || null,
+      est_value: value.trim() || null,
       party_id: partyId,
-      holder,
+      holder: holderOf(holder),
+      session_id: session || null,
+      notes: notes.trim() || null,
     });
     onDone();
   });
@@ -114,39 +284,32 @@ function AddLootForm({ campaignId, partyId, members, onDone, onCancel }) {
     <Form
       onSubmit={(e) => {
         e.preventDefault();
-        create.run();
+        if (name.trim()) create.run();
       }}
     >
       <Field label="What" required value={name} onChange={(e) => setName(e.target.value)} />
       <Field label="How many" type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} />
-      <Field label="Worth (optional)" value={value} onChange={(e) => setValue(e.target.value)} />
-      <Select
-        label="Who holds it"
-        value={holderChar}
-        onChange={(e) => setHolderChar(e.target.value)}
-        options={[
-          { value: "", label: "The party pool" },
-          ...members.map((m) => ({ value: m.character.id, label: m.character.name })),
-        ]}
-      />
-      {create.failed && <InlineError onRetry={create.retry}>It didn't save.</InlineError>}
+      <Field label="Worth" value={value} onChange={(e) => setValue(e.target.value)} />
+      <Select label="Who holds it" value={holder} onChange={(e) => setHolder(e.target.value)} options={holderOptions(characters)} />
+      <SessionSelect sessions={sessions} value={session} onChange={setSession} label="Found in" />
+      <Textarea label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      {create.failed && <InlineError onRetry={create.retry}>It did not save. {create.error?.message}</InlineError>}
       <FormActions>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
         <Button type="submit" variant="primary" busy={create.busy} why={!name.trim() ? "Say what it is." : undefined}>
           Add it
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
         </Button>
       </FormActions>
     </Form>
   );
 }
 
-function GiveForm({ campaignId, item, members, onDone, onCancel }) {
-  const [target, setTarget] = useState("");
+function GiveForm({ campaignId, item, characters, onDone, onCancel }) {
+  const [target, setTarget] = useState(item.holder?.kind === "character" ? "" : characters[0]?.id ?? "");
   const give = useAsync(async () => {
-    const holder = target ? { kind: "character", character_id: target } : { kind: "pool" };
-    await transferLoot(campaignId, item.id, holder);
+    await transferLoot(campaignId, item.id, holderOf(target));
     onDone();
   });
   return (
@@ -156,22 +319,14 @@ function GiveForm({ campaignId, item, members, onDone, onCancel }) {
         give.run();
       }}
     >
-      <Select
-        label="Give it to"
-        value={target}
-        onChange={(e) => setTarget(e.target.value)}
-        options={[
-          { value: "", label: "The party pool" },
-          ...members.map((m) => ({ value: m.character.id, label: m.character.name })),
-        ]}
-      />
-      {give.failed && <InlineError onRetry={give.retry}>It didn't save.</InlineError>}
+      <Select label="Give it to" value={target} onChange={(e) => setTarget(e.target.value)} options={holderOptions(characters)} />
+      {give.failed && <InlineError onRetry={give.retry}>It did not save. {give.error?.message}</InlineError>}
       <FormActions>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
         <Button type="submit" variant="primary" busy={give.busy}>
           Give it
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
         </Button>
       </FormActions>
     </Form>
@@ -187,8 +342,8 @@ function EditLootForm({ campaignId, item, onDone, onCancel }) {
     await updateLoot(campaignId, item.id, {
       name: name.trim(),
       qty: Number(qty) || 1,
-      est_value: value || null,
-      notes: notes || null,
+      est_value: value.trim() || null,
+      notes: notes.trim() || null,
     });
     onDone();
   });
@@ -196,102 +351,195 @@ function EditLootForm({ campaignId, item, onDone, onCancel }) {
     <Form
       onSubmit={(e) => {
         e.preventDefault();
-        save.run();
+        if (name.trim()) save.run();
       }}
     >
       <Field label="What" required value={name} onChange={(e) => setName(e.target.value)} />
       <Field label="How many" type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} />
       <Field label="Worth" value={value} onChange={(e) => setValue(e.target.value)} />
       <Textarea label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-      {save.failed && <InlineError onRetry={save.retry}>It didn't save.</InlineError>}
+      {save.failed && <InlineError onRetry={save.retry}>It did not save. {save.error?.message}</InlineError>}
       <FormActions>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" busy={save.busy}>
+        <Button type="submit" variant="primary" busy={save.busy} why={!name.trim() ? "Say what it is." : undefined}>
           Save
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
         </Button>
       </FormActions>
     </Form>
   );
 }
 
-function Ledger({ campaignId, party, members, gm, reload, loot }) {
+/** Removed lines this visit, each with its Undo (D12). */
+function Removed({ items, onUndo }) {
+  return items.map((r) => (
+    <Banner
+      key={r.id}
+      kind="quiet"
+      title={`${r.label} was removed`}
+      actions={
+        <Button size="sm" busy={r.busy} onClick={() => onUndo(r)}>
+          Undo
+        </Button>
+      }
+    >
+      {r.failed ? "It did not come back. Try again." : null}
+    </Banner>
+  ));
+}
+
+/**
+ * Remove-with-undo for one kind of ledger row. `remove(id)` and
+ * `restore(id)` are the API calls; `reload` refreshes the list after either.
+ */
+function useRemoval(remove, restore, reload) {
+  const [removed, setRemoved] = useState([]);
+  const [error, setError] = useState(null);
+  const drop = async (id, label) => {
+    setError(null);
+    try {
+      await remove(id);
+      setRemoved((rs) => [...rs.filter((r) => r.id !== id), { id, label }]);
+      await reload();
+    } catch (e) {
+      setError(e?.message || "It did not save.");
+    }
+  };
+  const undo = async (r) => {
+    setRemoved((rs) => rs.map((x) => (x.id === r.id ? { ...x, busy: true, failed: false } : x)));
+    try {
+      await restore(r.id);
+      setRemoved((rs) => rs.filter((x) => x.id !== r.id));
+      await reload();
+    } catch {
+      setRemoved((rs) => rs.map((x) => (x.id === r.id ? { ...x, busy: false, failed: true } : x)));
+    }
+  };
+  return { removed, error, drop, undo };
+}
+
+function Ledger({ campaignId, party, rows, failed, retry, characters, sessions, canAdd, canChange, reload }) {
   const [modal, setModal] = useState(null); // { kind: "add" | "give" | "edit", item? }
-  const remove = useAsync(async (id) => {
-    await deleteLoot(campaignId, id);
-    await reload();
-  });
-  const undo = useAsync(async (id) => {
-    await restoreLoot(campaignId, id);
-    await reload();
-  });
-
-  const rows = loot.filter((l) => l.party_id === party.id && !l.deleted_at);
-  const justRemoved = loot.filter((l) => l.party_id === party.id && l.deleted_at);
-
+  const [filter, setFilter] = useState("all");
+  const { removed, error, drop, undo } = useRemoval(
+    (id) => deleteLoot(campaignId, id),
+    (id) => restoreLoot(campaignId, id),
+    reload,
+  );
   const close = () => setModal(null);
   const afterChange = async () => {
     close();
     await reload();
   };
 
+  const notable = rows.filter((l) => l.page);
+  const shown = rows.filter((l) => {
+    if (filter === "all") return true;
+    if (filter === "pool") return !l.holder || l.holder.kind === "pool";
+    return l.holder?.character_id === filter;
+  });
+  const anyActions = shown.some(canChange);
+
   return (
-    <Section title="What we carry">
-      {rows.length === 0 ? (
-        <p className="muted">Nothing yet.</p>
-      ) : (
-        <Table
-          columns={[
-            { key: "name", label: "Item" },
-            { key: "qty", label: "Qty", align: "right" },
-            { key: "value", label: "Worth" },
-            { key: "holder", label: "Held by" },
-            ...(gm ? [{ key: "actions", label: "" }] : []),
-          ]}
-          rows={rows.map((l) => ({
-            name: l.page ? <Link to={`/campaigns/${campaignId}/wiki/${l.page.id}`}>{l.name}</Link> : l.name,
-            qty: l.qty,
-            value: l.est_value ?? "—",
-            holder: holderLabel(l.holder),
-            actions: gm && (
-              <span className="row-wrap">
-                <Button size="sm" variant="ghost" onClick={() => setModal({ kind: "give", item: l })}>
-                  Give
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setModal({ kind: "edit", item: l })}>
-                  Change
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => remove.run(l.id)}>
-                  Remove
-                </Button>
-              </span>
-            ),
-            id: l.id,
-          }))}
-          rowKey={(r) => r.id}
-        />
-      )}
-      {justRemoved.map((l) => (
-        <Banner key={l.id} kind="quiet" title={`${l.name} was removed`} actions={<Button size="sm" onClick={() => undo.run(l.id)}>Undo</Button>} />
-      ))}
-      {gm && (
-        <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
+    <Section
+      title="What we carry"
+      head={
+        canAdd && (
           <Button size="sm" onClick={() => setModal({ kind: "add" })}>
             Add something
           </Button>
-        </div>
+        )
+      }
+    >
+      {failed && (
+        <Banner kind="warn" title="What the party carries did not load" actions={<Button onClick={retry}>Try again</Button>}>
+          Nothing in it has changed.
+        </Banner>
       )}
-      <Modal open={Boolean(modal)} onClose={close} title={modal?.kind === "add" ? "Add something" : modal?.kind === "give" ? `Give ${modal.item.name}` : `Change ${modal?.item?.name}`}>
+      {notable.length > 0 && (
+        <>
+          <span className="label">Notable items · {notable.length}</span>
+          <ul className="pty-who">
+            {notable.map((l) => (
+              <li key={l.id}>
+                <Link to={`/campaigns/${campaignId}/wiki/${l.page.id}`}>{l.page.title}</Link>
+                <span className="faint"> · {l.holder?.name ?? "The party pool"}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {rows.length === 0 && !failed ? (
+        <p className="muted">Nothing yet.</p>
+      ) : (
+        rows.length > 0 && (
+          <>
+            <div className="pty-filter">
+              <Select
+                label="Held by"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                options={[
+                  { value: "all", label: "Everyone" },
+                  { value: "pool", label: "The party pool" },
+                  ...characters.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
+            </div>
+            <Table
+              caption={`What ${party.name} carries`}
+              columns={[
+                { key: "name", label: "Item" },
+                { key: "qty", label: "How many", align: "right" },
+                { key: "worth", label: "Worth" },
+                { key: "holder", label: "Held by" },
+                ...(anyActions ? [{ key: "actions", label: <span className="sr-only">Changes</span> }] : []),
+              ]}
+              rows={shown.map((l) => ({
+                id: l.id,
+                name: (
+                  <>
+                    {l.page ? <Link to={`/campaigns/${campaignId}/wiki/${l.page.id}`}>{l.name}</Link> : l.name}
+                    {l.notes && <span className="pty-note">{l.notes}</span>}
+                  </>
+                ),
+                qty: <span className="tnum">{l.qty}</span>,
+                worth: l.est_value ?? "—",
+                holder: l.holder?.kind === "character" || l.holder?.kind === "npc" || l.holder?.kind === "place" ? l.holder.name ?? "Someone" : "The party pool",
+                actions: canChange(l) && (
+                  <span className="pty-acts">
+                    <Button size="sm" variant="ghost" onClick={() => setModal({ kind: "give", item: l })} aria-label={`Give ${l.name}`}>
+                      Give
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setModal({ kind: "edit", item: l })} aria-label={`Change ${l.name}`}>
+                      Change
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => drop(l.id, l.name)} aria-label={`Remove ${l.name}`}>
+                      Remove
+                    </Button>
+                  </span>
+                ),
+              }))}
+              rowKey={(r) => r.id}
+            />
+          </>
+        )
+      )}
+      {error && <InlineError>It did not save. {error}</InlineError>}
+      <Removed items={removed} onUndo={undo} />
+      <Modal
+        open={Boolean(modal)}
+        onClose={close}
+        title={modal?.kind === "add" ? "Add something" : modal?.kind === "give" ? `Give ${modal.item.name}` : `Change ${modal?.item?.name ?? ""}`}
+      >
         {modal?.kind === "add" && (
-          <AddLootForm campaignId={campaignId} partyId={party.id} members={members} onDone={afterChange} onCancel={close} />
+          <AddLootForm campaignId={campaignId} partyId={party.id} characters={characters} sessions={sessions} onDone={afterChange} onCancel={close} />
         )}
         {modal?.kind === "give" && (
-          <GiveForm campaignId={campaignId} item={modal.item} members={members} onDone={afterChange} onCancel={close} />
+          <GiveForm campaignId={campaignId} item={modal.item} characters={characters} onDone={afterChange} onCancel={close} />
         )}
-        {modal?.kind === "edit" && (
-          <EditLootForm campaignId={campaignId} item={modal.item} onDone={afterChange} onCancel={close} />
-        )}
+        {modal?.kind === "edit" && <EditLootForm campaignId={campaignId} item={modal.item} onDone={afterChange} onCancel={close} />}
       </Modal>
     </Section>
   );
@@ -299,17 +547,19 @@ function Ledger({ campaignId, party, members, gm, reload, loot }) {
 
 /* ── XP and gold ──────────────────────────────────────────────────────── */
 
-function AwardForm({ campaignId, members, onDone, onCancel }) {
-  const [scope, setScope] = useState("party");
-  const [characterId, setCharacterId] = useState("");
-  const [amount, setAmount] = useState(0);
+function AwardForm({ campaignId, partyId, characters, sessions, onDone, onCancel }) {
+  const [to, setTo] = useState("");
+  const [amount, setAmount] = useState("");
+  const [session, setSession] = useState("");
   const [note, setNote] = useState("");
   const award = useAsync(async () => {
     await createXp(campaignId, {
       amount: Number(amount) || 0,
-      scope,
-      character_id: scope === "member" ? characterId : null,
-      note: note || null,
+      scope: to ? "member" : "party",
+      character_id: to || null,
+      party_id: partyId,
+      session_id: session || null,
+      note: note.trim() || null,
     });
     onDone();
   });
@@ -317,50 +567,47 @@ function AwardForm({ campaignId, members, onDone, onCancel }) {
     <Form
       onSubmit={(e) => {
         e.preventDefault();
-        award.run();
+        if (amount) award.run();
       }}
     >
       <Select
         label="To"
-        value={scope}
-        onChange={(e) => setScope(e.target.value)}
-        options={[
-          { value: "party", label: "The whole party" },
-          { value: "member", label: "One character" },
-        ]}
+        value={to}
+        onChange={(e) => setTo(e.target.value)}
+        options={[{ value: "", label: "The whole party" }, ...characters.map((c) => ({ value: c.id, label: c.name }))]}
       />
-      {scope === "member" && (
-        <Select
-          label="Which character"
-          value={characterId}
-          onChange={(e) => setCharacterId(e.target.value)}
-          options={members.map((m) => ({ value: m.character.id, label: m.character.name }))}
-        />
-      )}
-      <Field label="XP" type="number" value={amount} onChange={(e) => setAmount(e.target.value)} />
-      <Field label="For (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-      {award.failed && <InlineError onRetry={award.retry}>It didn't save.</InlineError>}
+      <Field label="XP" type="number" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <SessionSelect sessions={sessions} value={session} onChange={setSession} />
+      <Field label="What it was for" value={note} onChange={(e) => setNote(e.target.value)} />
+      {award.failed && <InlineError onRetry={award.retry}>It did not save. {award.error?.message}</InlineError>}
       <FormActions>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" busy={award.busy} why={scope === "member" && !characterId ? "Choose who." : undefined}>
+        <Button type="submit" variant="primary" busy={award.busy} why={!amount ? "Say how much." : undefined}>
           Award it
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
         </Button>
       </FormActions>
     </Form>
   );
 }
 
-function GoldForm({ campaignId, members, onDone, onCancel }) {
-  const [characterId, setCharacterId] = useState("");
+function GoldForm({ campaignId, partyId, characters, sessions, onDone, onCancel }) {
+  const [whose, setWhose] = useState("");
+  const [way, setWay] = useState("in");
   const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [session, setSession] = useState("");
   const [description, setDescription] = useState("");
   const add = useAsync(async () => {
+    const n = Math.abs(Number(amount) || 0);
     await createGold(campaignId, {
-      amount,
-      character_id: characterId || null,
-      description: description || null,
+      amount: String(way === "out" ? -n : n),
+      currency: currency.trim() || null,
+      character_id: whose || null,
+      party_id: partyId,
+      session_id: session || null,
+      description: description.trim() || null,
     });
     onDone();
   });
@@ -368,97 +615,169 @@ function GoldForm({ campaignId, members, onDone, onCancel }) {
     <Form
       onSubmit={(e) => {
         e.preventDefault();
-        add.run();
+        if (amount) add.run();
       }}
     >
       <Select
-        label="Whose"
-        value={characterId}
-        onChange={(e) => setCharacterId(e.target.value)}
+        label="In or out"
+        value={way}
+        onChange={(e) => setWay(e.target.value)}
         options={[
-          { value: "", label: "The party fund" },
-          ...members.map((m) => ({ value: m.character.id, label: m.character.name })),
+          { value: "in", label: "In" },
+          { value: "out", label: "Out" },
         ]}
       />
-      <Field label="Amount (negative to spend it)" value={amount} onChange={(e) => setAmount(e.target.value)} />
-      <Field label="What for (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
-      {add.failed && <InlineError onRetry={add.retry}>It didn't save.</InlineError>}
+      <Field label="How much" type="number" min={0} step="any" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <Field label="Coin" value={currency} placeholder="gp" onChange={(e) => setCurrency(e.target.value)} />
+      <Select label="Whose" value={whose} onChange={(e) => setWhose(e.target.value)} options={[{ value: "", label: "The party fund" }, ...characters.map((c) => ({ value: c.id, label: c.name }))]} />
+      <SessionSelect sessions={sessions} value={session} onChange={setSession} />
+      <Field label="What for" value={description} onChange={(e) => setDescription(e.target.value)} />
+      {add.failed && <InlineError onRetry={add.retry}>It did not save. {add.error?.message}</InlineError>}
       <FormActions>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
         <Button type="submit" variant="primary" busy={add.busy} why={!amount ? "Say how much." : undefined}>
           Add it
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
         </Button>
       </FormActions>
     </Form>
   );
 }
 
-function XpAndGold({ campaignId, party, members, gm, reload, xp, gold }) {
-  const [modal, setModal] = useState(null); // "xp" | "gold" | null
-
-  const partyCharacterIds = new Set(members.map((m) => m.character?.id).filter(Boolean));
-  const xpRows = xp.filter((x) => !x.deleted_at && (x.party_id === party.id || (x.character_id && partyCharacterIds.has(x.character_id))));
-  const goldRows = gold.filter((g) => !g.deleted_at && (g.party_id === party.id || (g.character_id && partyCharacterIds.has(g.character_id))));
-
-  const xpByCharacter = new Map();
-  let partyXp = 0;
-  for (const x of xpRows) {
-    if (x.character_id) xpByCharacter.set(x.character_id, (xpByCharacter.get(x.character_id) ?? 0) + x.amount);
-    else partyXp += x.amount;
-  }
-  const goldByCharacter = new Map();
-  let fundGold = 0;
-  for (const g of goldRows) {
-    const amt = Number(g.amount);
-    if (g.character_id) goldByCharacter.set(g.character_id, (goldByCharacter.get(g.character_id) ?? 0) + amt);
-    else fundGold += amt;
-  }
-
+function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, sessions, canAdd, canChange, reload }) {
+  const [modal, setModal] = useState(null); // "xp" | "gold"
+  const xpRemoval = useRemoval((id) => deleteXp(campaignId, id), (id) => restoreXp(campaignId, id), reload);
+  const goldRemoval = useRemoval((id) => deleteGold(campaignId, id), (id) => restoreGold(campaignId, id), reload);
   const close = () => setModal(null);
   const afterChange = async () => {
     close();
     await reload();
   };
+  const nameOf = (id) => characters.find((c) => c.id === id)?.name ?? "Someone";
+
+  const xpEach = new Map();
+  let xpPool = 0;
+  for (const x of xp) {
+    if (x.character_id) xpEach.set(x.character_id, (xpEach.get(x.character_id) ?? 0) + x.amount);
+    else xpPool += x.amount;
+  }
+  const goldEach = new Map();
+  let fund = 0;
+  let all = 0;
+  for (const g of gold) {
+    const n = Number(g.amount) || 0;
+    all += n;
+    if (g.character_id) goldEach.set(g.character_id, (goldEach.get(g.character_id) ?? 0) + n);
+    else fund += n;
+  }
 
   return (
     <Section title="XP and gold">
-      <KV
-        rows={[
-          ["Party XP", partyXp],
-          ["Party fund", fundGold],
-        ]}
-      />
-      {members.length > 0 && (
-        <Table
-          columns={[
-            { key: "name", label: "Character" },
-            { key: "xp", label: "XP", align: "right" },
-            { key: "gold", label: "Gold", align: "right" },
-          ]}
-          rows={members.map((m) => ({
-            name: m.character.name,
-            xp: xpByCharacter.get(m.character.id) ?? 0,
-            gold: goldByCharacter.get(m.character.id) ?? 0,
-            id: m.character.id,
-          }))}
-          rowKey={(r) => r.id}
-        />
+      {failed && (
+        <Banner kind="warn" title="XP and gold did not load" actions={<Button onClick={retry}>Try again</Button>}>
+          Nothing in them has changed.
+        </Banner>
       )}
-      {gm && (
-        <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
-          <Button size="sm" onClick={() => setModal("xp")}>
-            Award XP
-          </Button>
-          <Button size="sm" onClick={() => setModal("gold")}>
-            Add gold
-          </Button>
+      <div className="pty-two">
+        <div>
+          <div className="pty-two__head">
+            <h3>XP</h3>
+            {canAdd && (
+              <Button size="sm" onClick={() => setModal("xp")}>
+                Award XP
+              </Button>
+            )}
+          </div>
+          <p className="pty-total">
+            <b className="tnum">{plain(xpPool)} XP</b> in the party’s pool
+          </p>
+          {xpEach.size > 0 && (
+            <p className="faint pty-each">
+              Each: {[...xpEach].map(([id, n]) => `${nameOf(id)} ${plain(n)}`).join(" · ")}
+            </p>
+          )}
+          {xp.length === 0 ? (
+            <p className="muted">No XP yet.</p>
+          ) : (
+            <ul className="pty-moves">
+              {xp.map((x) => (
+                <li key={x.id}>
+                  <span className="pty-moves__what">
+                    {x.character_id ? nameOf(x.character_id) : "The party"}
+                    {x.note ? ` · ${x.note}` : ""}
+                    {x.session_id ? <span className="faint"> · {sessionWord(x.session_id, null, sessions)}</span> : null}
+                  </span>
+                  <span className="tnum">{plain(x.amount)}</span>
+                  {canChange(x) && (
+                    <Button size="sm" variant="ghost" aria-label={`Remove ${plain(x.amount)} XP`} onClick={() => xpRemoval.drop(x.id, `${plain(x.amount)} XP`)}>
+                      Remove
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {xpRemoval.error && <InlineError>It did not save. {xpRemoval.error}</InlineError>}
+          <Removed items={xpRemoval.removed} onUndo={xpRemoval.undo} />
         </div>
-      )}
+        <div>
+          <div className="pty-two__head">
+            <h3>Gold</h3>
+            {canAdd && (
+              <Button size="sm" onClick={() => setModal("gold")}>
+                Add gold
+              </Button>
+            )}
+          </div>
+          <p className="pty-total">
+            <b className="tnum">{plain(all)}</b> in all · <b className="tnum">{plain(fund)}</b> in the party fund
+          </p>
+          {goldEach.size > 0 && (
+            <p className="faint pty-each">
+              Each: {[...goldEach].map(([id, n]) => `${nameOf(id)} ${plain(n)}`).join(" · ")}
+            </p>
+          )}
+          {gold.length === 0 ? (
+            <p className="muted">No gold yet.</p>
+          ) : (
+            <ul className="pty-moves">
+              {gold.map((g) => (
+                <li key={g.id}>
+                  <span className="pty-moves__what">
+                    {g.description || (g.character_id ? nameOf(g.character_id) : "The party fund")}
+                    {g.description && g.character_id ? <span className="faint"> · {nameOf(g.character_id)}</span> : null}
+                    {g.session_id ? <span className="faint"> · {sessionWord(g.session_id, null, sessions)}</span> : null}
+                  </span>
+                  <span className={`tnum ${Number(g.amount) < 0 ? "pty-out" : "pty-in"}`}>
+                    {signed(g.amount)}
+                    {g.currency ? ` ${g.currency}` : ""}
+                  </span>
+                  {canChange(g) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Remove ${signed(g.amount)}${g.currency ? ` ${g.currency}` : ""}`}
+                      onClick={() => goldRemoval.drop(g.id, `${signed(g.amount)}${g.currency ? ` ${g.currency}` : ""}`)}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {goldRemoval.error && <InlineError>It did not save. {goldRemoval.error}</InlineError>}
+          <Removed items={goldRemoval.removed} onUndo={goldRemoval.undo} />
+        </div>
+      </div>
       <Modal open={Boolean(modal)} onClose={close} title={modal === "xp" ? "Award XP" : "Add gold"}>
-        {modal === "xp" && <AwardForm campaignId={campaignId} members={members} onDone={afterChange} onCancel={close} />}
-        {modal === "gold" && <GoldForm campaignId={campaignId} members={members} onDone={afterChange} onCancel={close} />}
+        {modal === "xp" && (
+          <AwardForm campaignId={campaignId} partyId={party.id} characters={characters} sessions={sessions} onDone={afterChange} onCancel={close} />
+        )}
+        {modal === "gold" && (
+          <GoldForm campaignId={campaignId} partyId={party.id} characters={characters} sessions={sessions} onDone={afterChange} onCancel={close} />
+        )}
       </Modal>
     </Section>
   );
@@ -466,15 +785,23 @@ function XpAndGold({ campaignId, party, members, gm, reload, xp, gold }) {
 
 /* ── Downtime ─────────────────────────────────────────────────────────── */
 
-function DowntimeForm({ campaignId, myCharacters, onDone, onCancel }) {
-  const [characterId, setCharacterId] = useState(myCharacters[0]?.id ?? "");
-  const [activity, setActivity] = useState("");
+const OWN_ACTIVITY = "__own__";
+
+function DowntimeForm({ campaignId, loggable, activities, sessions, onDone, onCancel }) {
+  const [characterId, setCharacterId] = useState(loggable[0]?.id ?? "");
+  const [picked, setPicked] = useState(activities.length ? activities[0] : OWN_ACTIVITY);
+  const [own, setOwn] = useState("");
   const [days, setDays] = useState(1);
+  const [session, setSession] = useState("");
+  const [note, setNote] = useState("");
+  const activity = picked === OWN_ACTIVITY ? own.trim() : picked;
   const log = useAsync(async () => {
     await logDowntime(campaignId, {
       character_id: characterId,
-      activity: activity.trim(),
+      activity,
       days: Number(days) || 0,
+      session_id: session || null,
+      note: note.trim() || null,
     });
     onDone();
   });
@@ -482,106 +809,202 @@ function DowntimeForm({ campaignId, myCharacters, onDone, onCancel }) {
     <Form
       onSubmit={(e) => {
         e.preventDefault();
-        log.run();
+        if (activity && characterId) log.run();
       }}
     >
-      {myCharacters.length > 1 && (
+      {loggable.length > 1 && (
+        <Select label="Who" value={characterId} onChange={(e) => setCharacterId(e.target.value)} options={loggable.map((c) => ({ value: c.id, label: c.name }))} />
+      )}
+      {activities.length > 0 && (
         <Select
-          label="Which character"
-          value={characterId}
-          onChange={(e) => setCharacterId(e.target.value)}
-          options={myCharacters.map((c) => ({ value: c.id, label: c.name }))}
+          label="What they did"
+          value={picked}
+          onChange={(e) => setPicked(e.target.value)}
+          options={[...activities.map((a) => ({ value: a, label: a })), { value: OWN_ACTIVITY, label: "Something else" }]}
         />
       )}
-      <Field label="What they did" required value={activity} onChange={(e) => setActivity(e.target.value)} />
+      {picked === OWN_ACTIVITY && (
+        <Field label={activities.length ? "Something else" : "What they did"} required value={own} onChange={(e) => setOwn(e.target.value)} />
+      )}
       <Field label="Days" type="number" min={0} value={days} onChange={(e) => setDays(e.target.value)} />
-      {log.failed && <InlineError onRetry={log.retry}>It didn't save.</InlineError>}
+      <SessionSelect sessions={sessions} value={session} onChange={setSession} label="After" />
+      <Textarea label="Notes" value={note} onChange={(e) => setNote(e.target.value)} />
+      {log.failed && <InlineError onRetry={log.retry}>It did not save. {log.error?.message}</InlineError>}
       <FormActions>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" busy={log.busy} why={!activity.trim() ? "Say what they did." : undefined}>
+        <Button type="submit" variant="primary" busy={log.busy} why={!activity ? "Say what they did." : undefined}>
           Log it
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
         </Button>
       </FormActions>
     </Form>
   );
 }
 
-function Downtime({ campaignId, entries, myCharacters }) {
+function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable, gm, sessions, reload }) {
   const [open, setOpen] = useState(false);
-  const reload = useAsync(() => fetchDowntime(campaignId));
-  const { run } = reload;
+  const [approving, setApproving] = useState(null);
+  const [error, setError] = useState(null);
+  const entries = (data?.entries ?? []).filter((e) => !e.character || partyCharacterIds.has(e.character.id));
+  const days = new Map();
+  for (const e of entries) {
+    if (!e.character) continue;
+    const k = e.character.id;
+    days.set(k, { name: e.character.name, days: (days.get(k)?.days ?? 0) + e.days });
+  }
+  const approve = async (e) => {
+    setApproving(e.id);
+    setError(null);
+    try {
+      await approveDowntime(campaignId, e.id);
+      await reload();
+    } catch (err) {
+      setError(err?.message || "It did not save.");
+    } finally {
+      setApproving(null);
+    }
+  };
 
   return (
-    <Section title="Downtime">
-      {entries.length === 0 ? (
-        <p className="muted">Nothing logged yet.</p>
-      ) : (
-        <List>
-          {entries.map((e) => (
-            <li key={e.id}>
-              <div className="list__main">
-                <div className="list__title">
-                  {e.character?.name ?? "Someone"} — {e.activity} ({e.days} day{e.days === 1 ? "" : "s"})
-                </div>
-                <div className="list__sub">
-                  {e.status === "pending" ? "Waiting for a GM" : "Approved"}
-                  {e.session_number ? ` · Session ${e.session_number}` : ""}
-                </div>
-              </div>
-            </li>
-          ))}
-        </List>
-      )}
-      {myCharacters.length > 0 && (
-        <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
+    <Section
+      title="Downtime"
+      head={
+        loggable.length > 0 && (
           <Button size="sm" onClick={() => setOpen(true)}>
             Log downtime
           </Button>
-        </div>
+        )
+      }
+    >
+      {failed && (
+        <Banner kind="warn" title="Downtime did not load" actions={<Button onClick={retry}>Try again</Button>}>
+          Nothing in it has changed.
+        </Banner>
       )}
-      <Modal open={open} onClose={() => setOpen(false)} title="Log downtime">
-        <DowntimeForm
-          campaignId={campaignId}
-          myCharacters={myCharacters}
-          onDone={() => {
-            setOpen(false);
-            run();
-          }}
-          onCancel={() => setOpen(false)}
-        />
+      {entries.length === 0 && !failed ? (
+        <p className="muted">Nothing logged yet.</p>
+      ) : (
+        <>
+          {days.size > 0 && (
+            <p className="faint pty-each">
+              Days spent: {[...days.values()].map((d) => `${d.name} ${d.days}`).join(" · ")}
+            </p>
+          )}
+          <List>
+            {entries.map((e) => (
+              <li key={e.id}>
+                <div className="list__main">
+                  <div className="list__title">
+                    {e.character?.name ?? "Someone"} · {e.activity}
+                  </div>
+                  <div className="list__sub">
+                    {e.days} day{e.days === 1 ? "" : "s"}
+                    {e.session_id ? ` · after ${sessionWord(e.session_id, e.session_number, sessions)}` : ""}
+                    {e.note ? ` · ${e.note}` : ""}
+                  </div>
+                </div>
+                <span className="list__end">
+                  {e.status === "pending" ? (
+                    gm ? (
+                      <Button size="sm" busy={approving === e.id} onClick={() => approve(e)} aria-label={`Approve ${e.character?.name ?? "this"}: ${e.activity}`}>
+                        Approve
+                      </Button>
+                    ) : (
+                      <Chip kind="warn">Waiting for the GM</Chip>
+                    )
+                  ) : (
+                    <Chip>Approved</Chip>
+                  )}
+                </span>
+              </li>
+            ))}
+          </List>
+        </>
+      )}
+      {error && <InlineError>It did not save. {error}</InlineError>}
+      <Modal open={open} onClose={() => setOpen(false)} title="Logging downtime">
+        {open && (
+          <DowntimeForm
+            campaignId={campaignId}
+            loggable={loggable}
+            activities={data?.activities ?? []}
+            sessions={sessions}
+            onDone={async () => {
+              setOpen(false);
+              await reload();
+            }}
+            onCancel={() => setOpen(false)}
+          />
+        )}
       </Modal>
     </Section>
   );
 }
 
-/* ── Where it stands (reputation, in the margin) ─────────────────────── */
+/* ── Where we stand ───────────────────────────────────────────────────── */
 
-function Standing({ reputation }) {
-  if (!reputation || reputation.tracks.length === 0) return null;
+function Standing({ campaignId, data, failed, retry, party, sessions }) {
+  const tracks = (data?.tracks ?? []).filter((t) => (t.party_id ? t.party_id === party.id : party.is_main));
+  const levels = data?.levels ?? [];
   return (
-    <Section title="Where we stand">
-      <List>
-        {reputation.tracks.map((t) => (
-          <li key={`${t.party_id}-${t.org.id}`}>
-            <div className="list__main">
-              <div className="list__title">{t.org.title}</div>
-              <div className="list__sub">{t.level}</div>
+    <Section title="Where we stand" first>
+      {failed ? (
+        <Banner kind="warn" title="Where the party stands did not load" actions={<Button onClick={retry}>Try again</Button>}>
+          Nothing in it has changed.
+        </Banner>
+      ) : tracks.length === 0 ? (
+        <p className="muted">No standings yet.</p>
+      ) : (
+        tracks.map((t) => (
+          <div className="rep" key={`${t.party_id}-${t.org.id}`}>
+            <div className="rep__head">
+              <Link to={`/campaigns/${campaignId}/wiki/${t.org.id}`}>{t.org.title}</Link>
+              <b>{t.level}</b>
             </div>
-          </li>
-        ))}
-      </List>
+            <ol className="rep__track" aria-label={`${t.org.title}: standing, from best to worst`}>
+              {levels.map((lvl, i) => (
+                <li key={lvl} className={i + 1 === t.level_position ? "is-now" : undefined} aria-current={i + 1 === t.level_position ? "step" : undefined}>
+                  {lvl}
+                </li>
+              ))}
+            </ol>
+            <ol className="rep__hist">
+              {[...t.history].reverse().map((h) => (
+                <li key={h.id}>
+                  <span className="faint">{sessionWord(h.session_id, h.session_number, sessions) ?? "Between sessions"}</span>{" "}
+                  <b>{h.level}</b>
+                  {h.note ? <span className="faint"> · {h.note}</span> : null}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))
+      )}
     </Section>
   );
 }
 
-/* ── Membership ───────────────────────────────────────────────────────── */
+/* ── Who has been in it ───────────────────────────────────────────────── */
 
-function MoveModal({ campaignId, party, member, otherParties, onDone, onCancel }) {
-  const [reason, setReason] = useState("left");
+function MoveForm({ campaignId, party, member, parties, sessions, onDone, onCancel }) {
+  const others = parties.filter((p) => p.id !== party.id);
+  const [to, setTo] = useState(others[0]?.id ?? "");
+  const [session, setSession] = useState("");
+  const [reason, setReason] = useState(others.length ? "swapped" : "left");
   const move = useAsync(async () => {
-    await leavePartyMember(campaignId, party.id, member.id, { reason });
+    if (to) {
+      await addPartyMember(campaignId, to, {
+        character_id: member.kind === "character" ? member.character.id : null,
+        lore_entry_id: member.kind === "page" ? member.page.id : null,
+        role: member.role,
+        session_id: session || null,
+        joined_reason: reason === "swapped" ? "swapped" : "joined",
+        left_reason: reason,
+      });
+    } else {
+      await leavePartyMember(campaignId, party.id, member.id, { reason, session_id: session || null });
+    }
     onDone();
   });
   return (
@@ -591,102 +1014,124 @@ function MoveModal({ campaignId, party, member, otherParties, onDone, onCancel }
         move.run();
       }}
     >
-      <p className="muted">
-        {otherParties.length > 0
-          ? "Moving someone to another party is done there, by adding them — this only records why they left here."
-          : undefined}
-      </p>
+      <Select
+        label="To"
+        value={to}
+        onChange={(e) => setTo(e.target.value)}
+        options={[...others.map((p) => ({ value: p.id, label: p.name })), { value: "", label: "No party — they leave" }]}
+      />
+      <SessionSelect sessions={sessions} value={session} onChange={setSession} label="From" />
       <Select label="Why" value={reason} onChange={(e) => setReason(e.target.value)} options={LEAVE_REASONS} />
-      {move.failed && <InlineError onRetry={move.retry}>It didn't save.</InlineError>}
+      {move.failed && <InlineError onRetry={move.retry}>It did not save. {move.error?.message}</InlineError>}
       <FormActions>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
         <Button type="submit" variant="primary" busy={move.busy}>
-          Confirm
+          {to ? "Move them" : "They leave"}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
         </Button>
       </FormActions>
     </Form>
   );
 }
 
-function Members({ campaignId, party, parties, gm, reload }) {
-  const [leaving, setLeaving] = useState(null);
+function spanText(m, sessions) {
+  const joined = m.joined;
+  const parts = [];
+  const at = sessionWord(joined?.session_id, joined?.session_number, sessions);
+  parts.push(`${REASON_WORD[joined?.reason] ?? "Joined"} ${at ? `in ${at}` : "before play"}`);
+  if (m.left) {
+    const out = sessionWord(m.left.session_id, m.left.session_number, sessions);
+    parts.push(`${REASON_WORD[m.left.reason] ?? "Left"}${out ? ` ${m.left.reason === "died" ? "in" : "after"} ${out}` : ""}`);
+  }
+  if (m.place) parts.push(`at ${m.place.title}`);
+  if (m.note) parts.push(m.note);
+  return parts.join(" · ");
+}
+
+function Members({ campaignId, party, parties, gm, sessions, reload }) {
+  const [moving, setMoving] = useState(null);
   const current = party.members.filter((m) => m.current);
   const former = party.members.filter((m) => !m.current);
-
+  const row = (m) => (
+    <li key={m.id}>
+      <div className="list__main">
+        <div className="list__title">
+          {memberName(m)}
+          {m.character?.pronouns && <span className="faint"> ({m.character.pronouns})</span>}
+          {m.role !== "member" && (
+            <span className="faint">
+              {" "}
+              · {ROLE_WORD[m.role] ?? m.role}
+              {m.of_character ? ` of ${m.of_character.name}` : ""}
+            </span>
+          )}
+        </div>
+        <div className="list__sub">{spanText(m, sessions)}</div>
+      </div>
+      {gm && m.current && (
+        <span className="list__end">
+          <Button size="sm" variant="ghost" onClick={() => setMoving(m)} aria-label={`Move ${memberName(m)}`}>
+            Move…
+          </Button>
+        </span>
+      )}
+    </li>
+  );
   return (
-    <>
-      <KV
-        rows={[
-          ["Home base", party.home ? <Link to={`/campaigns/${campaignId}/wiki/${party.home.id}`}>{party.home.title}</Link> : "Not set"],
-        ]}
-      />
-      <Section title="Who has been in it">
-        <h3 className="faint" style={{ fontSize: "var(--step--1)" }}>
-          Current
-        </h3>
-        {current.length === 0 ? (
-          <p className="muted">Nobody yet.</p>
-        ) : (
-          <List>
-            {current.map((m) => (
-              <li key={m.id}>
-                <div className="list__main">
-                  <div className="list__title">
-                    {memberName(m)}
-                    {m.role !== "member" && <span className="chip"> {m.role}</span>}
-                  </div>
-                  {m.character?.pronouns && <div className="list__sub">{m.character.pronouns}</div>}
-                </div>
-                {gm && (
-                  <span className="list__end">
-                    <Button size="sm" variant="ghost" onClick={() => setLeaving(m)}>
-                      Left the party…
-                    </Button>
-                  </span>
-                )}
-              </li>
-            ))}
-          </List>
-        )}
-        {former.length > 0 && (
-          <>
-            <h3 className="faint" style={{ fontSize: "var(--step--1)", marginTop: "var(--sp-3)" }}>
-              Former
-            </h3>
-            <List>
-              {former.map((m) => (
-                <li key={m.id}>
-                  <div className="list__main">
-                    <div className="list__title">{memberName(m)}</div>
-                    <div className="list__sub">
-                      {m.left?.reason ?? "Left"}
-                      {m.left?.session_number ? ` · Session ${m.left.session_number}` : ""}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </List>
-          </>
-        )}
-      </Section>
-      <Modal open={Boolean(leaving)} onClose={() => setLeaving(null)} title={leaving ? `${memberName(leaving)} leaves the party` : ""}>
-        {leaving && (
-          <MoveModal
+    <Section title="Who has been in it">
+      <span className="label">Current · {current.length}</span>
+      {current.length === 0 ? <p className="muted">Nobody yet.</p> : <List>{current.map(row)}</List>}
+      {former.length > 0 && (
+        <>
+          <span className="label pty-former">Former · {former.length}</span>
+          <List>{former.map(row)}</List>
+        </>
+      )}
+      <Modal open={Boolean(moving)} onClose={() => setMoving(null)} title={moving ? `Move ${memberName(moving)} to another party` : ""}>
+        {moving && (
+          <MoveForm
             campaignId={campaignId}
             party={party}
-            member={leaving}
-            otherParties={parties.filter((p) => p.id !== party.id)}
+            member={moving}
+            parties={parties}
+            sessions={sessions}
             onDone={async () => {
-              setLeaving(null);
+              setMoving(null);
               await reload();
             }}
-            onCancel={() => setLeaving(null)}
+            onCancel={() => setMoving(null)}
           />
         )}
       </Modal>
-    </>
+    </Section>
+  );
+}
+
+function NewPartyForm({ campaignId, onDone, onCancel }) {
+  const [name, setName] = useState("");
+  const create = useAsync(async () => {
+    const party = await createParty(campaignId, { name: name.trim() });
+    onDone(party);
+  });
+  return (
+    <Form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name.trim()) create.run();
+      }}
+    >
+      <Field label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
+      {create.failed && <InlineError onRetry={create.retry}>It did not save. {create.error?.message}</InlineError>}
+      <FormActions>
+        <Button type="submit" variant="primary" busy={create.busy} why={!name.trim() ? "Give it a name." : undefined}>
+          Make it
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </FormActions>
+    </Form>
   );
 }
 
@@ -696,148 +1141,177 @@ export default function Party() {
   const { id: campaignId } = useParams();
   const { user } = useAuth();
   const { gm } = useIsGm(campaignId);
+  const me = user?.id;
 
-  const parties = useAsync(fetchParties);
-  const loot = useAsync(fetchLoot);
-  const xp = useAsync(fetchXp);
-  const gold = useAsync(fetchGold);
-  const reputation = useAsync(fetchReputation);
-  const downtime = useAsync(fetchDowntime);
-  const quests = useAsync(fetchQuestPages);
-
-  const { run: runParties } = parties;
-  const { run: runLoot } = loot;
-  const { run: runXp } = xp;
-  const { run: runGold } = gold;
-  const { run: runReputation } = reputation;
-  const { run: runDowntime } = downtime;
-  const { run: runQuests } = quests;
-
-  useEffect(() => {
-    runParties(campaignId);
-    runLoot(campaignId);
-    runXp(campaignId);
-    runGold(campaignId);
-    runReputation(campaignId);
-    runDowntime(campaignId);
-    runQuests(campaignId);
-  }, [campaignId, runParties, runLoot, runXp, runGold, runReputation, runDowntime, runQuests]);
+  const parties = useKept(fetchParties, campaignId);
+  const loot = useKept(fetchLoot, campaignId);
+  const xp = useKept(fetchXp, campaignId);
+  const gold = useKept(fetchGold, campaignId);
+  const reputation = useKept(fetchReputation, campaignId);
+  const downtime = useKept(fetchDowntime, campaignId);
+  const quests = useKept(fetchQuestPages, campaignId);
+  const campaign = useKept(fetchCampaign, campaignId);
+  const sessionsRead = useKept(fetchSessions, campaignId);
 
   const [selected, setSelected] = useState(null);
+  const [adding, setAdding] = useState(false);
 
-  const reloadParties = async () => {
-    await runParties(campaignId);
-  };
-  const reloadLedger = async () => {
-    await Promise.all([runLoot(campaignId), runXp(campaignId), runGold(campaignId)]);
-  };
+  const all = useMemo(() => parties.data ?? [], [parties.data]);
+  const party = all.find((p) => p.id === selected) ?? all.find((p) => p.is_main) ?? all[0] ?? null;
+  const partyOf = useMemo(() => partyOfCharacters(all), [all]);
+  const sessions = useMemo(() => (Array.isArray(sessionsRead.data) ? sessionsRead.data : []), [sessionsRead.data]);
 
-  const loading = parties.status === "idle" || parties.busy;
-
-  if (loading) {
+  if (!parties.loaded) {
     return (
-      <Doc className="qb qb-wiki" label="The wiki" title={PARTY}>
+      <Doc className="qb qb-wiki" label={WIKI} title={PARTY}>
         <Busy>Loading the party…</Busy>
       </Doc>
     );
   }
-
-  if (parties.failed) {
+  if (!party) {
     return (
-      <Doc className="qb qb-wiki" label="The wiki" title={PARTY}>
-        <Banner kind="warn" title="The party could not be loaded" actions={<Button onClick={parties.retry}>Try again</Button>}>
+      <Doc className="qb qb-wiki" label={WIKI} title={PARTY}>
+        <Banner kind="warn" title="The party did not load" actions={<Button onClick={parties.reload}>Try again</Button>}>
           Nothing about it has changed.
         </Banner>
       </Doc>
     );
   }
 
-  const all = parties.result ?? [];
-  const party = all.find((p) => p.id === selected) ?? all.find((p) => p.is_main) ?? all[0];
-  if (!party) {
-    return (
-      <Doc className="qb qb-wiki" label="The wiki" title={PARTY}>
-        <p className="muted">No party yet.</p>
-      </Doc>
-    );
-  }
+  // D236: a row's party is its own, else its character's, else the main one.
+  const belongs = (row, characterId) => {
+    const pid = row.party_id ?? (characterId ? partyOf(characterId) : null);
+    return pid ? pid === party.id : party.is_main;
+  };
+  const lootRows = (loot.data ?? []).filter((l) => belongs(l, l.holder?.character_id));
+  const xpRows = (xp.data ?? []).filter((x) => belongs(x, x.character_id));
+  const goldRows = (gold.data ?? []).filter((g) => belongs(g, g.character_id));
 
-  const members = party.members.filter((m) => m.current && m.kind === "character" && m.role === "member");
-  const myCharacters = members
-    .filter((m) => m.character?.player?.user_id === user?.id)
+  const characters = party.members
+    .filter((m) => m.current && m.kind === "character" && m.character)
     .map((m) => m.character);
+  const partyCharacterIds = new Set(
+    party.members.filter((m) => m.kind === "character" && m.character).map((m) => m.character.id),
+  );
+  // Unplaced characters count in the main party (D236).
+  const inParty = (id) => partyCharacterIds.has(id) || (party.is_main && !partyOf(id));
+  const partyCharacterSet = { has: inParty };
+  const mine = characters.filter((c) => c.player?.user_id === me);
+  const loggable = gm ? characters : mine;
 
-  const openQuests = (quests.result ?? []).filter((q) => q.status === "active" || q.status === "rumored");
+  const canAdd = gm || Boolean(campaign.data?.players_can_add_loot);
+  const canChange = (row) => gm || (me != null && row.created_by_id === me);
+  const reloadLedger = async () => {
+    await Promise.all([loot.reload(), xp.reload(), gold.reload()]);
+  };
 
-  return (
-    <Doc
-      className="qb qb-wiki"
-      label="The wiki"
-      title={party.page ? <Link to={`/campaigns/${campaignId}/wiki/${party.page.id}`}>{party.name}</Link> : party.name}
-      lead={all.length > 1 ? undefined : "Who is in it, what it carries, and how it stands."}
-    >
-      {all.length > 1 && (
-        <div className="row-wrap" role="group" aria-label="Choose a party" style={{ margin: "var(--sp-4) 0" }}>
-          {all.map((p) => (
-            <Button key={p.id} size="sm" variant={p.id === party.id ? "primary" : "ghost"} onClick={() => setSelected(p.id)}>
-              {p.name}
-            </Button>
-          ))}
-        </div>
-      )}
+  const fund = goldRows.filter((g) => !g.character_id).reduce((n, g) => n + (Number(g.amount) || 0), 0);
+  const poolXp = xpRows.filter((x) => !x.character_id).reduce((n, x) => n + x.amount, 0);
+  const activeQuests = (quests.data ?? []).filter((q) => q.status === "active");
 
-      <SectionBoundary name="Members">
-        <Members campaignId={campaignId} party={party} parties={all} gm={gm} reload={reloadParties} />
+  const main = (
+    <div className="leaf__main">
+      <SectionBoundary name="The party">
+        <Overview campaignId={campaignId} party={party} fund={fund} poolXp={poolXp} quests={activeQuests} />
       </SectionBoundary>
-
-      {openQuests.length > 0 && (
-        <SectionBoundary name="Active quests">
-          <Section title="Active quests">
-            <List>
-              {openQuests.map((q) => (
-                <li key={q.id}>
-                  <Link to={`/campaigns/${campaignId}/wiki/${q.id}`}>{q.title}</Link>
-                </li>
-              ))}
-            </List>
-          </Section>
-        </SectionBoundary>
-      )}
-
       <SectionBoundary name="What we carry">
         <Ledger
           campaignId={campaignId}
           party={party}
-          members={members}
-          gm={gm}
+          rows={lootRows}
+          failed={loot.failed}
+          retry={loot.reload}
+          characters={characters}
+          sessions={sessions}
+          canAdd={canAdd}
+          canChange={canChange}
           reload={reloadLedger}
-          loot={loot.result ?? []}
         />
       </SectionBoundary>
-
       <SectionBoundary name="XP and gold">
         <XpAndGold
           campaignId={campaignId}
           party={party}
-          members={members}
-          gm={gm}
+          xp={xpRows}
+          gold={goldRows}
+          failed={xp.failed || gold.failed}
+          retry={reloadLedger}
+          characters={characters}
+          sessions={sessions}
+          canAdd={canAdd}
+          canChange={canChange}
           reload={reloadLedger}
-          xp={xp.result ?? []}
-          gold={gold.result ?? []}
         />
       </SectionBoundary>
-
       <SectionBoundary name="Downtime">
         <Downtime
           campaignId={campaignId}
-          entries={(downtime.result?.entries ?? []).filter((e) => !e.deleted_at)}
-          myCharacters={gm ? members.map((m) => m.character) : myCharacters}
+          data={downtime.data}
+          failed={downtime.failed}
+          retry={downtime.reload}
+          partyCharacterIds={partyCharacterSet}
+          loggable={loggable}
+          gm={gm}
+          sessions={sessions}
+          reload={downtime.reload}
         />
       </SectionBoundary>
-
-      <SectionBoundary name="Where we stand">
-        <Standing reputation={reputation.result} />
+      <SectionBoundary name="Who has been in it">
+        <Members campaignId={campaignId} party={party} parties={all} gm={gm} sessions={sessions} reload={parties.reload} />
       </SectionBoundary>
+    </div>
+  );
+
+  return (
+    <Doc
+      className="qb qb-wiki pty"
+      label={WIKI}
+      title={party.page ? <Link to={`/campaigns/${campaignId}/wiki/${party.page.id}`}>{party.name}</Link> : party.name}
+      full
+      meta={
+        (all.length > 1 || gm) && (
+          <div className="row-wrap" role="group" aria-label="Parties">
+            {all.length > 1 &&
+              all.map((p) => (
+                <ChipButton key={p.id} pressed={p.id === party.id} onClick={() => setSelected(p.id)}>
+                  {p.name}
+                </ChipButton>
+              ))}
+            {gm && (
+              <Button size="sm" variant="ghost" onClick={() => setAdding(true)}>
+                A new party
+              </Button>
+            )}
+          </div>
+        )
+      }
+    >
+      {parties.failed && (
+        <Banner kind="warn" title="The party did not reload" actions={<Button onClick={parties.reload}>Try again</Button>}>
+          What is shown is how it was a moment ago.
+        </Banner>
+      )}
+      <div className="leaf">
+        {main}
+        <aside className="leaf__side" aria-label="Where we stand">
+          <SectionBoundary name="Where we stand">
+            <Standing campaignId={campaignId} data={reputation.data} failed={reputation.failed} retry={reputation.reload} party={party} sessions={sessions} />
+          </SectionBoundary>
+        </aside>
+      </div>
+      <Modal open={adding} onClose={() => setAdding(false)} title="A new party">
+        {adding && (
+          <NewPartyForm
+            campaignId={campaignId}
+            onDone={async (p) => {
+              setAdding(false);
+              await parties.reload();
+              if (p?.id) setSelected(p.id);
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        )}
+      </Modal>
     </Doc>
   );
 }
