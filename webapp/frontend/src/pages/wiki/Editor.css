@@ -273,8 +273,11 @@
 }
 
 /* A phone: the toolbar scrolls sideways, and Write | Preview is full width. */
+/* One line, not wrapping: a wrapping column's line is as wide as its widest
+   item, which let the toolbar push the phone page sideways. */
 .ed-pane--phone .ed-pane__bar {
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
 }
 

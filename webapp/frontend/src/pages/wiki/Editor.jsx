@@ -959,7 +959,8 @@ export default function Editor() {
 
       {!isNew && !section && (
         <>
-          {statsApply && (
+          {/* Only where there is a stat block to show or a system to write one in. */}
+          {statsApply && (schema || entry.stats) && (
             <Section title="Stat block">
               <StatBlockEditor
                 campaignId={campaignId}
