@@ -53,6 +53,13 @@ stops by itself after its ``seconds`` or on ``/record/stop`` with its
 "Handing over" until the backend's sweep calls it lost — a journey that wants
 results posts the handoff itself.
 
+**The D226 pickers.** ``GET /discord/guilds`` and ``GET /discord/channels``
+answer from a small fixed table, keyed by Discord user id
+(``DISCORD_PICKER_GUILDS``/``DISCORD_PICKER_CHANNELS``) — there is no Discord
+membership to compute here, so the fake just holds the answer the real bot
+would compute. A guild the fixture does not list for that user 404s, the same
+as the real bot's re-check of actual guild membership.
+
 ``POST /__e2e/reset`` stops every recording. The three Playwright projects share
 one stack, so a project that died mid-recording would otherwise leave the next
 one's Start refused; J4 calls it before it begins.
@@ -517,6 +524,69 @@ async def record_stop(request: Request) -> Any:
             status_code=409,
         )
     return {"stopped": True}
+
+
+#: D226's picker fixture (Settings -> Discord's server/channel/voice-channel
+#: pickers). Keyed by Discord user id, so "nothing for anyone else" is simply
+#: a missing key -- the same shape the real bot answers, built from
+#: ``guild.get_member`` rather than a fixed table, but a fixed table is all a
+#: journey needs: the seeded people never change which Discord account they
+#: hold. No identity in ``identities.json`` owns this id on purpose (see
+#: ``e2e/README.md``'s picker note) -- it is given to whichever GM a spec or
+#: an operator links, one operation outside the seed itself.
+DISCORD_PICKER_GUILDS: dict[str, list[dict[str, Any]]] = {
+    "900000000000000201": [
+        {"id": "900000000000000301", "name": "Amberwake & Friends", "member_count": 6},
+        {"id": "900000000000000302", "name": "Hollow & Ash table", "member_count": 4},
+    ],
+}
+DISCORD_PICKER_CHANNELS: dict[str, dict[str, list[dict[str, str]]]] = {
+    "900000000000000301": {
+        "text_channels": [
+            {"id": "900000000000000401", "name": "the-accord"},
+            {"id": "900000000000000402", "name": "general"},
+        ],
+        "voice_channels": [
+            {"id": "900000000000000403", "name": "The Accord (voice)"},
+        ],
+    },
+    "900000000000000302": {
+        "text_channels": [{"id": "900000000000000404", "name": "table-talk"}],
+        "voice_channels": [],
+    },
+}
+
+
+@app.get("/discord/guilds")
+async def discord_guilds(request: Request) -> Any:
+    entry = await _record(request)
+    if not entry["authorised"]:
+        return _unauthorised()
+    override = _override("/discord/guilds")
+    if override:
+        return JSONResponse(override["body"], status_code=override["status"])
+    user_id = str(request.query_params.get("user_id") or "")
+    return {"guilds": DISCORD_PICKER_GUILDS.get(user_id, [])}
+
+
+@app.get("/discord/channels")
+async def discord_channels(request: Request) -> Any:
+    entry = await _record(request)
+    if not entry["authorised"]:
+        return _unauthorised()
+    override = _override("/discord/channels")
+    if override:
+        return JSONResponse(override["body"], status_code=override["status"])
+    user_id = str(request.query_params.get("user_id") or "")
+    guild_id = str(request.query_params.get("guild_id") or "")
+    # The real bot's re-check: a guild it knows, that this particular Discord
+    # user is not a member of, answers exactly as one it has never heard of.
+    guilds = DISCORD_PICKER_GUILDS.get(user_id, [])
+    if not any(g["id"] == guild_id for g in guilds):
+        return JSONResponse({"detail": "Guild not found"}, status_code=404)
+    return DISCORD_PICKER_CHANNELS.get(
+        guild_id, {"text_channels": [], "voice_channels": []}
+    )
 
 
 @app.post("/record/test")

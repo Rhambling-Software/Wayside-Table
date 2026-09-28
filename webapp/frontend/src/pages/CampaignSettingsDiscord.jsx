@@ -262,19 +262,23 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
   const [manualIds, setManualIds] = useState(false);
   const showPicker = linked && !manualIds && guildList.length > 0;
 
+  // A guild the picker doesn't list is a guild this GM's own Discord id isn't
+  // a member of any more (the server's own "gone" warning already says so) —
+  // asking the bot for its channels would only 404 a second time and read as
+  // an unrelated, retryable failure. So a known guild is the gate, not just
+  // "a guild is chosen".
+  const guildKnown = guildList.some((g) => g.id === form.guild.trim());
   const channels = useAsync((guildId) => fetchDiscordChannels(campaignId, guildId));
   // Refetched whenever the chosen server changes, but only while a picker is
   // actually in use — a typed server ID never triggers a bot round trip.
   useEffect(() => {
-    if (!showPicker) return;
-    const g = form.guild.trim();
-    if (!g) return;
-    channels.run(g);
+    if (!showPicker || !guildKnown) return;
+    channels.run(form.guild.trim());
     // channels.run is a stable useAsync identity; only the server should
     // restart the fetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showPicker, form.guild]);
-  const channelsReady = showPicker && form.guild.trim() !== "" && channels.status === "done";
+  }, [showPicker, guildKnown, form.guild]);
+  const channelsReady = showPicker && guildKnown && channels.status === "done";
   const textChannelList = useMemo(
     () => (channelsReady ? channels.result.text_channels.map((c) => ({ id: c.id, label: c.name })) : []),
     [channelsReady, channels.result],
@@ -403,14 +407,14 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           </div>
         )}
 
-        {showPicker && form.guild.trim() !== "" && channels.busy ? (
+        {showPicker && guildKnown && channels.busy ? (
           <div className="form__row">
             <span className="form__lab" id="qb-set__channel-loading">
               Channel
             </span>
             <Busy aria-labelledby="qb-set__channel-loading">Asking the bot which channels it can see…</Busy>
           </div>
-        ) : showPicker && form.guild.trim() !== "" && channels.failed ? (
+        ) : showPicker && guildKnown && channels.failed ? (
           <InlineError onRetry={channels.retry}>
             Could not ask the bot which channels it can see in that server. Type the ID below, or
             try again.
