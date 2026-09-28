@@ -1676,6 +1676,12 @@ SECTIONS.push(`<section class="screen" id="camp12">
   <p class="screen__cap">Lane 2 drew Discord once, working. Each of its four controls has a way of going wrong that
     drawing never showed: a channel ID that is not one, a test the bot cannot pass, a webhook Discord no longer knows,
     and the server left blank on purpose.</p>
+  <div class="ask">
+    <p><b>Since D226 (26 September):</b> the server, the channel and a new voice channel (D159) are chosen from pickers
+      that list only the GM&rsquo;s own Discord servers and the channels the bot can see &mdash; drawn, with their states,
+      on <a href="lane8?only=voice">lane 8</a>. The typed IDs drawn here stay as the fallback for a GM who hasn&rsquo;t
+      linked Discord, so their errors still apply to it.</p>
+  </div>
   <div class="grid grid--wide">
     ${shot('When it has gone wrong', 'A mistyped channel and a webhook that was deleted in Discord, together. Each says what is wrong and what to do about it. A failed test also updates the campaign’s delivery status, so the SH-8 Discord banner agrees with this page.',
       appPage({ viewer: 'gm', set: 'discord', setName: 'Discord' }, discordDoc({ chanErr: true, hookTest: 'failed' })), 'shot--page')}

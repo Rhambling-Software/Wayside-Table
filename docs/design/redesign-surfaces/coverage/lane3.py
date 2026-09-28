@@ -47,6 +47,7 @@ A = {
     'SE-003': (D, 'Prep this session'), 'SE-005': (D, 'Being played now: At the table'), 'SE-011': (D, 'Editing it'), 'SE-023': (D, 'Cancelling'),
     'SE-024': (D, 'Taking it out of the series'), 'SE-114': (D, 'When'), 'SE-116': (D, 'How the time was picked'), 'SE-132': (D, 'Notes'),
     'SH-043': (E, 'HOME-1, lane 1b'), 'SH-065': (E, 'CAMP-1, lane 2'), 'IS-378': (D, 'Just confirmed'),
+    'IS-449': (E, 'lane8.html ?only=testelse, lane 10: Test the bot on the recording panel while the window is shut (D149)'),
   },
   'SESS-3': {
     'SE-028': (D, 'Recording deleted, with its date'), 'SE-048': (D, 'nine states incl. approved, in the bin'), 'SE-049': (D, 'timestamps'),

@@ -132,6 +132,8 @@ A = {
     'IS-169': (D, 'Discussions’ email choice reads ‘Weekly digest’, one of email’s settings'),
     'IS-361': (D, 'Everything available; Discord not linked; No mail on this instance; and on a phone'),
     'SH-132': (C, 'D48: the old toggle is the grid’s Session recaps row'),
+    'IS-453': (E, 'lane8.html ?only=dmgrid, lane 10: the DM column switched on, and the star and wish under Sessions (D151, D161)'),
+    'IS-454': (E, 'lane8.html ?only=dmgrid, lane 10: Discord can’t reach you'),
   },
   'HOME-7': {
     'IS-362': (D, 'No slots yet'), 'IS-376': (D, 'The first slot: Continue to payment ↗; Adding a later slot only asks'),
