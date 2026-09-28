@@ -32,8 +32,13 @@ PAGE_TEXT_RAW = {
     ("services/wiki_audience.py", "table_text", "entry"): "the table's view",
     ("routers/campaigns.py", "_legacy_view", "entry"): "rendered for the reader",
     ("routers/campaigns.py", "list_lore_versions", "v"): "rendered for the reader",
+    ("routers/campaigns.py", "list_lore_versions", "entry"): (
+        "rendered for the reader, to compare against the newest version"
+    ),
     ("services/draft_service.py", "_table_view", "entry"): "the table's view",
     ("routers/campaigns.py", "get_lore_section", "entry"): "rendered for the reader",
+    ("services/wiki_feed.py", "list_recent", "entry"): "rendered for the reader",
+    ("services/wiki_feed.py", "list_recent", "version"): "rendered for the reader",
     ("services/shelf_service.py", "_lore_snapshot", "entry"): "the table's view",
     ("services/lore_service.py", "enqueue_lore_entry_summary", "entry"): (
         "the table's view, to decide there is anything to summarise"
@@ -50,6 +55,10 @@ PAGE_TEXT_RAW = {
         "the version snapshot, and the old page's notes boxes"
     ),
     ("services/lore_service.py", "restore_lore_version", "version"): "a restore",
+    ("routers/campaigns.py", "restore_lore_version", "version"): (
+        "merge_edit (a player's own restore, headline 3)"
+    ),
+    ("routers/campaigns.py", "restore_lore_version", "entry"): "merge_edit",
     ("services/lore_service.py", "approve_lore_proposal", "target"): (
         "merge_edit (the model gets the table's view)"
     ),
@@ -83,6 +92,9 @@ PAGE_TEXT_RAW = {
     ("services/generation_service.py", "lore_context", "entry"): (
         "the GM's Prep: a GM reads every block"
     ),
+    ("services/wiki_health.py", "_unlinked_mentions", "mentioner"): (
+        "Wiki health is GM-only: a GM reads every block"
+    ),
     # A comparison whose result is never shown.
     ("services/lore_service.py", "_prepare_lore_proposals", "target"): (
         "de-duplication: a proposal repeating a GM block is dropped, not shown"
@@ -114,6 +126,9 @@ NOT_A_PAGE = {
         "storyline",
     ),
     ("tasks/reminder_tasks.py", "run_lore_entry_draft_generation", "proposal"),
+    # A personal note's own body (IS-105), not a wiki page's.
+    ("routers/campaigns.py", "_note_out", "note"),
+    ("routers/campaigns.py", "set_lore_personal_note", "data"),
 }
 
 

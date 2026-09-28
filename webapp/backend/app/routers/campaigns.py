@@ -103,7 +103,10 @@ from app.services import (
     timeline_service,
     wiki_audience,
     wiki_edit,
+    wiki_feed,
+    wiki_health,
     wiki_links,
+    wiki_notes,
     wiki_settings_service,
     wiki_text,
 )
@@ -352,6 +355,12 @@ class LoreOwnerAssignmentResponse(BaseModel):
     owner_role: str
 
     model_config = {"from_attributes": True}
+
+
+class PersonalNoteIn(BaseModel):
+    """``PUT /lore/{entry_id}/notes`` (IS-105): the caller's own notes."""
+
+    body: str = Field(default="", max_length=20000)
 
 
 class LoreSidebarFieldInput(BaseModel):
@@ -4390,6 +4399,74 @@ async def update_wiki_settings(
     return await _wiki_settings_out(db, campaign_id, reader)
 
 
+@router.get("/{campaign_id}/wiki/recent")
+async def get_wiki_recent(
+    campaign_id: uuid.UUID,
+    filter: str | None = Query(default=None),
+    cursor: str | None = Query(default=None, max_length=200),
+    limit: int = Query(
+        default=wiki_feed.DEFAULT_LIMIT, ge=1, le=wiki_feed.DEFAULT_LIMIT
+    ),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Recent changes (IS-051, D60): one feed, filtered per reader. Nobody
+    learns that something they cannot see has changed."""
+    if filter is not None and filter not in wiki_feed.FILTER_KINDS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unknown filter",
+        )
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    try:
+        changes, next_cursor = await wiki_feed.list_recent(
+            db,
+            campaign_id,
+            reader.viewer,
+            reader.roster,
+            filter=filter,
+            cursor=cursor,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from None
+    return {
+        "items": [
+            {
+                "id": str(c.id),
+                "kind": c.kind,
+                "lore_entry_id": str(c.lore_entry_id),
+                "title": c.title,
+                "actor_id": str(c.actor_id) if c.actor_id else None,
+                "session_id": str(c.session_id) if c.session_id else None,
+                "created_at": c.created_at.isoformat(),
+                "is_gm_only": c.is_gm_only,
+            }
+            for c in changes
+        ],
+        "next_cursor": next_cursor,
+    }
+
+
+@router.get("/{campaign_id}/wiki/health")
+async def get_wiki_health(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Wiki health (IS-055 to IS-060): five lists, GM-only."""
+    report = await wiki_health.report(db, campaign_id)
+    return {
+        "wanted": report.wanted,
+        "unlinked_mentions": report.unlinked_mentions,
+        "possible_duplicates": report.possible_duplicates,
+        "orphans": report.orphans,
+        "stale": report.stale,
+    }
+
+
 def _template_kind(entry_type: str) -> str:
     if not wiki_settings_service.known_kind(entry_type):
         raise HTTPException(
@@ -4693,18 +4770,42 @@ async def list_lore_versions(
 
     Every version's text is rendered for the reader, as the page is: an old
     version never shows a block the reader couldn't read today (lane 8).
+
+    D69: anyone who may edit the page sees its History — not only the GM and
+    the primary owner, as it was before wiki_edit_mode existed. A version
+    whose rendered text, facts and timeline equal the one right after it (or
+    the live page, for the newest) is left out: "the change that was only to
+    a GM block is not hers to see" (6b's "four of the five").
     """
     reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await _readable_entry(db, campaign_id, entry_id, reader)
-    owner_role = _lore_owner_role(entry, current_user.id)
-    if not reader.is_gm and owner_role != "primary":
+    if not reader.is_gm and reader.right(entry) != wiki_edit.EDIT:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot view edit history for this lore entry",
         )
     versions = await lore_service.list_lore_versions(db, entry_id)
+    newer_view = wiki_feed.reader_view(
+        entry.body,
+        entry.sidebar_fields,
+        entry.timeline_events,
+        entry,
+        reader.viewer,
+        reader.roster,
+    )
     out = []
     for v in versions:
+        this_view = wiki_feed.reader_view(
+            v.body,
+            v.sidebar_fields,
+            v.timeline_events,
+            entry,
+            reader.viewer,
+            reader.roster,
+        )
+        if this_view == newer_view:
+            continue
+        newer_view = this_view
         rendered, split = _legacy_view(entry, reader, stored_text=v.body)
         out.append(
             {
@@ -5217,6 +5318,60 @@ async def get_lore_section(
     }
 
 
+def _note_out(note) -> dict:
+    return {
+        "body": note.body if note else "",
+        "updated_at": note.updated_at.isoformat() if note else None,
+    }
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/notes")
+async def get_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """ "Your notes" (IS-105): the caller's own, private notes on this page."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    await _readable_entry(db, campaign_id, entry_id, reader)
+    note = await wiki_notes.get_note(db, current_user.id, entry_id)
+    return _note_out(note)
+
+
+@router.put("/{campaign_id}/lore/{entry_id}/notes")
+async def set_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    data: PersonalNoteIn,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    await _readable_entry(db, campaign_id, entry_id, reader)
+    note = await wiki_notes.set_note(db, current_user.id, entry_id, data.body)
+    return _note_out(note)
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/notes/{user_id}")
+async def get_someone_elses_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """D197: a GM may read anyone's notes, the same rule as D97's session
+    notes ("Just you and Dana")."""
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    note = await wiki_notes.get_note(db, user_id, entry_id)
+    return _note_out(note)
+
+
 @router.post(
     "/{campaign_id}/lore/{entry_id}/versions/{version_id}/restore",
     status_code=status.HTTP_200_OK,
@@ -5225,7 +5380,7 @@ async def restore_lore_version(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     version_id: uuid.UUID,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Roll a lore entry back to one of its earlier versions (#408).
@@ -5236,13 +5391,20 @@ async def restore_lore_version(
     JSON left to reconstruct by hand, or simply lost.
 
     Restoring snapshots the current state first, so the restore is itself a
-    version and is itself undoable. GM-only, matching every other write to an
-    entry.
+    version and is itself undoable. D69: the GM, and a character's own
+    player on their own page (matching who may see History in the first
+    place); everyone else's write path stays through the ordinary save.
     """
+    reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if not reader.is_gm and not reader.roster.plays_page(current_user.id, entry.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot restore an earlier version of this lore entry",
         )
 
     # Scoped to this entry, so a version id belonging to another entry — or
@@ -5253,9 +5415,29 @@ async def restore_lore_version(
             status_code=status.HTTP_404_NOT_FOUND, detail="Version not found"
         )
 
-    entry = await lore_service.restore_lore_version(
-        db, entry, version, editor_id=current_user.id
-    )
+    if reader.is_gm:
+        entry = await lore_service.restore_lore_version(
+            db, entry, version, editor_id=current_user.id
+        )
+    else:
+        # A player's restore is her own save wearing a different hat: it must
+        # keep every block she can't see exactly as the live page has it,
+        # never the old version's — the same guarantee an ordinary PATCH
+        # gives (headline 3). Only the text moves; the facts, timeline and
+        # stats she can't fully audit stay as they are.
+        try:
+            merged_body = wiki_text.merge_edit(
+                entry.body,
+                wiki_text.render_for(version.body, reader.viewer, reader.roster),
+                reader.viewer,
+                reader.roster,
+                writer=reader.viewer,
+            )
+        except wiki_text.WikiTextError as exc:
+            raise _text_error(exc) from None
+        entry = await lore_service.update_lore_entry(
+            db, entry, {"body": merged_body}, editor_id=current_user.id
+        )
 
     from app.services import audit_service
 
@@ -5379,7 +5561,9 @@ async def restore_lore_entry(
             detail="That entry is not in the trash",
         )
 
-    entry = await lore_service.restore_lore_entry(db, entry)
+    entry = await lore_service.restore_lore_entry(
+        db, entry, restored_by=current_user.id
+    )
 
     from app.services import audit_service
 
@@ -5672,6 +5856,55 @@ def _draft_response(draft) -> LoreDraftResponse:
         requested_at=draft.requested_at,
         updated_at=draft.updated_at,
     )
+
+
+class LoreMergeCreate(BaseModel):
+    """``POST /lore/{entry_id}/merge`` (IS-060)."""
+
+    from_entry_id: uuid.UUID
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/merge",
+    response_model=LoreDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_lore_merge(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: LoreMergeCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LoreDraftResponse:
+    """IS-060: "Merge or Keep both", from Wiki health. Starts a review draft
+    that folds *from_entry_id*'s body into this page's; approving it
+    (``POST .../drafts/{id}/approve``) also moves its aliases, links,
+    relationships, references, appearances, owners and threads onto this
+    page, and trashes it (:mod:`app.services.wiki_merge`)."""
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if payload.from_entry_id == entry_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A page can't be merged into itself.",
+        )
+    other = await lore_service.get_lore_entry(db, payload.from_entry_id, campaign_id)
+    if other is None or other.proposed_by_bot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    try:
+        draft = await draft_service.start_merge_draft(
+            db, entry, other, requested_by=current_user.id
+        )
+    except draft_service.DraftAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return _draft_response(draft)
 
 
 class ConvertStatsQueueItem(BaseModel):

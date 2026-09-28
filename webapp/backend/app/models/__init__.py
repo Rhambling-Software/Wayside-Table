@@ -154,6 +154,10 @@ from app.models.discussion import (
     DiscussionRead as DiscussionRead,
     DiscussionThread as DiscussionThread,
 )  # noqa: F401
+from app.models.wiki_event import WikiEvent as WikiEvent  # noqa: F401
+from app.models.lore_personal_note import (
+    LorePersonalNote as LorePersonalNote,
+)  # noqa: F401
 
 # Last, once every model is mapped: registers the before-flush hook that gives
 # a new session its number (#760, D86), wherever in the app it was made.

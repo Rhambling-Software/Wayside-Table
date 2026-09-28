@@ -1,9 +1,13 @@
-"""Making an answer canon (IS-146, T7(a); lane 7 PR 2).
+"""Making an answer canon (IS-146, T7(a), IS-148, D219; lane 7 PR 2, lane 8
+PR 2b).
 
-T7(a): canon now only for what everyone at the table can read. A narrower
-answer — the party's included, since the wiki page it would land in is read by
-the whole table — waits for the wiki lane's party and visibility blocks
-(IS-148), so it is refused rather than made public.
+Lane 7 built canon for what everyone at the table can read; a narrower
+answer — the party's included — was refused outright, since the wiki had no
+audience-scoped blocks yet to put it in without leaking it wider (the lane 8
+survey's find). Lane 8 PR 2b lifts that: every answer may be made canon now,
+wrapped in the block its own audience needs, pre-filled from the thread's or
+post's own audience, with a ``post:`` footnote added automatically ("decided
+in").
 """
 
 from __future__ import annotations
@@ -53,9 +57,13 @@ async def test_an_answer_becomes_a_new_article(api, db):
         .execution_options(populate_existing=True)
     )
     assert entry.title == "The twelfth landing"
-    assert entry.body == "The twelfth landing was the ferry."
+    assert entry.body == (
+        "The twelfth landing was the ferry.[^decided-in-"
+        f"{reply['id']}]\n\n[^decided-in-{reply['id']}]: post:{reply['id']}"
+    )
     assert entry.campaign_id == api.world.campaign.id
     assert entry.proposed_by_bot is False
+    assert entry.audience_kind == "table"  # no block: nothing narrower than it
 
     read = await api("marcus", "GET", f"/api/discussions/{thread['id']}")
     post = next(p for p in read.json()["posts"] if p["id"] == reply["id"])
@@ -93,7 +101,8 @@ async def test_an_answer_becomes_a_section_with_a_version(api, db):
     )
     assert entry.body == (
         "Kept by the harbour office.\n\n## The twelfth landing\n\n"
-        "The twelfth landing was the ferry."
+        "The twelfth landing was the ferry.[^decided-in-"
+        f"{reply['id']}]\n\n[^decided-in-{reply['id']}]: post:{reply['id']}"
     )
     versions = (
         (
@@ -143,20 +152,77 @@ async def test_a_confirmed_rumour_is_canon_able(api):
     assert (await api("dana", "POST", url, json=body)).status_code == 201
 
 
+async def test_a_partys_answer_becomes_a_party_block(api, db):
+    _, reply = await _answered(api, audience={"kind": "party"})
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/discussion-posts/{reply['id']}/canon",
+        json={
+            "target": "new",
+            "title": "The party's own account",
+            "entry_type": "concept",
+        },
+    )
+    assert response.status_code == 201, response.text
+    entry = await db.scalar(
+        select(LoreEntry)
+        .where(LoreEntry.id == response.json()["lore_entry_id"])
+        .execution_options(populate_existing=True)
+    )
+    assert entry.body.startswith(":::party\nThe twelfth landing was the ferry.")
+    assert entry.body.endswith(":::")
+    # The page itself narrows too (D166): its title doesn't leak to Ines and
+    # Ade, outside the party.
+    assert entry.audience_kind == "party"
+
+
+async def test_a_privates_answer_becomes_a_for_block_naming_the_player(api, db):
+    _, reply = await _answered(api, audience={"kind": "mine"})
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/discussion-posts/{reply['id']}/canon",
+        json={"target": "new", "title": "Just for her", "entry_type": "concept"},
+    )
+    assert response.status_code == 201, response.text
+    entry = await db.scalar(
+        select(LoreEntry)
+        .where(LoreEntry.id == response.json()["lore_entry_id"])
+        .execution_options(populate_existing=True)
+    )
+    assert entry.body.startswith(":::for @")
+    assert "The twelfth landing was the ferry." in entry.body
+    assert entry.audience_kind == "mine"
+
+
+async def test_a_gm_may_choose_a_different_audience_when_making_it_canon(api, db):
+    """D219: "Make it canon" pre-fills the block, and a GM may change it."""
+    _, reply = await _answered(api, audience={"kind": "table"})
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/discussion-posts/{reply['id']}/canon",
+        json={
+            "target": "new",
+            "title": "Chosen instead",
+            "entry_type": "concept",
+            "audience": {"kind": "gm"},
+        },
+    )
+    assert response.status_code == 201, response.text
+    entry = await db.scalar(
+        select(LoreEntry)
+        .where(LoreEntry.id == response.json()["lore_entry_id"])
+        .execution_options(populate_existing=True)
+    )
+    assert entry.body.startswith(":::gm\n")
+    assert entry.audience_kind == "gm"
+
+
 async def test_what_cannot_be_made_canon(api):
     w = api.world
-    # A narrower answer waits for the wiki lane (T7(a)) — the party's too: a
-    # canon answer lands in a page the whole table reads, and Ines and Ade,
-    # outside the party, would read it there (the lane 8 survey's leak).
     body = {"target": "new", "title": "T", "entry_type": "concept"}
-    for audience in ({"kind": "mine"}, {"kind": "party"}):
-        _, narrower = await _answered(api, audience=audience)
-        response = await api(
-            "dana", "POST", f"/api/discussion-posts/{narrower['id']}/canon", json=body
-        )
-        assert response.status_code == 422, audience
-        assert "everyone at the table" in response.json()["detail"]
-
     thread, answer = await _answered(api)
     other = await api.reply("marcus", thread["id"], "Not the answer.")
     url = f"/api/discussion-posts/{other['id']}/canon"
