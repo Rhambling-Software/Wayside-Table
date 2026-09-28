@@ -111,13 +111,6 @@ describe("App routes", () => {
     expect(await screen.findByText("Wiki Editor")).toBeInTheDocument();
   });
 
-  // WIKI-7 (lane 8 PR P3): the same editor, on a page.
-  it("routes /wiki/:entryId/edit to the editor", async () => {
-    renderAt("/campaigns/campaign-1/wiki/entry-1/edit");
-
-    expect(await screen.findByText("Wiki Editor")).toBeInTheDocument();
-  });
-
   // D72: "name" outranks the article route's `:entryId`.
   it("routes /wiki/name/:title to the page for a shared name", async () => {
     renderAt("/campaigns/campaign-1/wiki/name/Kettlebridge");
@@ -159,7 +152,7 @@ describe("App routes", () => {
   it("routes article edit URLs to the article editor", async () => {
     renderAt("/campaigns/campaign-1/wiki/entry-1/edit");
 
-    expect(await screen.findByText("Wiki Article edit")).toBeInTheDocument();
+    expect(await screen.findByText("Wiki Editor")).toBeInTheDocument();
   });
 
   // Lane 8 PR P2: the read view, History, Recent changes and Deleted

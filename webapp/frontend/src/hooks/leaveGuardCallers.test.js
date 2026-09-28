@@ -34,6 +34,8 @@ describe("the leave guard's callers", () => {
       "pages/CampaignSettingsGeneral.jsx: dirty, SECTION.label",
       "pages/CampaignSettingsRecording.jsx: dirty, SECTION.label",
       "pages/CampaignSettingsRecording.jsx: dirty, SECTION.label",
+      // Settings → Wiki's three parts, each saved on its own (lane 8 PR P3).
+      "pages/CampaignSettingsWiki.jsx: Object.values(dirty).some(Boolean), SECTION.label",
       'pages/CampaignStoryline.jsx: dirty, "the story"',
       'pages/Members.jsx: dirty, editing?.characterId ? "this character" : "the new character"',
       'pages/Notifications.jsx: dirty, "your notifications"',
@@ -52,6 +54,8 @@ describe("the leave guard's callers", () => {
       // rewording of an event still being typed — one guard for the page,
       // because the router consults only one.
       "pages/session/ReviewView.jsx: unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined",
+      // The wiki's editor (lane 8 PR P3), naming the page being edited.
+      'pages/wiki/Editor.jsx: dirty, entry ? displayTitle(entry) : "this page"',
     ]);
   });
 
