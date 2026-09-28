@@ -57,8 +57,16 @@ import "./You.css";
 export const CATEGORIES = [
   { id: "sessions", title: "Sessions", sub: "times, votes, reminders, changes" },
   // D232 (O29): the star-and-wish ask, split out of Sessions so wanting one
-  // says nothing about wanting the other.
-  { id: "session_feedback", title: "One star, one wish", sub: "the quick ask after a session" },
+  // says nothing about wanting the other, and drawn as its own indented line
+  // under it. D225: Home asks it, not the bell, so its In Quest Board cell
+  // says where rather than "Always".
+  {
+    id: "session_feedback",
+    title: "One star, one wish",
+    sub: "the quick ask after a session",
+    inApp: "On Home",
+    indent: true,
+  },
   { id: "recaps", title: "Session recaps", sub: "after each session is summarised" },
   {
     id: "discussions",
@@ -196,8 +204,8 @@ export function NotificationsSection({ state }) {
   const rows = useMemo(() => {
     if (!draft) return [];
     const list = CATEGORIES.map((category) => ({
-      ...category,
       inApp: true,
+      ...category,
       email: mail ? choice(draft.grid?.[category.id]?.email) : null,
       dm: dm ? Boolean(draft.grid?.[category.id]?.discord_dm) : null,
     }));
@@ -287,6 +295,16 @@ export function NotificationsSection({ state }) {
 
   return (
     <>
+      {/* HOME-6: "Discord can't reach you." The switch stays as it is — the
+          next DM that lands clears this — so it is a warning beside the
+          column, not a reason to hide it (D36 governs whether the column
+          exists at all; this is about a column that does but isn't working
+          right now). */}
+      {discord?.warning && (
+        <Banner kind="warn" title="Discord can't reach you">
+          {discord.warning}
+        </Banner>
+      )}
       <NotifyGrid
         email={mail}
         dm={dm}

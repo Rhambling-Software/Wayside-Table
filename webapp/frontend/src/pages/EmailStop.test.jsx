@@ -1,0 +1,87 @@
+/**
+ * `/email/stop?t=` (D154). Signed out, so no `useAuth` mock is needed — the
+ * page never asks who is signed in — and every call goes through
+ * `api/email.js` rather than the shared session.
+ */
+
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import EmailStop from "./EmailStop.jsx";
+import * as emailApi from "../api/email.js";
+
+vi.mock("../api/email.js", () => ({
+  describeStop: vi.fn(),
+  stopEmail: vi.fn(),
+  undoStopEmail: vi.fn(),
+}));
+
+const meta = vi.hoisted(() => ({ fetchMeta: vi.fn() }));
+vi.mock("../api/meta.js", () => ({ fetchMeta: meta.fetchMeta }));
+
+function renderAt(url) {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <EmailStop />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  meta.fetchMeta.mockResolvedValue({ version: "4.5.0" });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("EmailStop", () => {
+  it("says what a bad or expired token means, and nothing more", async () => {
+    emailApi.describeStop.mockRejectedValue(new Error("gone"));
+    renderAt("/email/stop?t=bad");
+
+    expect(await screen.findByText("This link has run out")).toBeInTheDocument();
+    expect(
+      screen.getByText("Change what you get in Quest Board → Notifications."),
+    ).toBeInTheDocument();
+    expect(emailApi.stopEmail).not.toHaveBeenCalled();
+  });
+
+  it("names only the kind the token carries, and stops it on a click", async () => {
+    emailApi.describeStop.mockResolvedValue({ what: "session times, votes, reminders and changes" });
+    emailApi.stopEmail.mockResolvedValue({ what: "session times, votes, reminders and changes" });
+    const user = userEvent.setup();
+    renderAt("/email/stop?t=good");
+
+    await screen.findByText(/Stop emails about session times/);
+    // Never anybody's address, and never any other kind (D154).
+    expect(screen.queryByText(/@/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Stop these emails" }));
+    expect(emailApi.stopEmail).toHaveBeenCalledWith("good");
+    expect(await screen.findByText("Stopped")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("puts it back on Undo", async () => {
+    emailApi.describeStop.mockResolvedValue({ what: "session recap emails" });
+    emailApi.stopEmail.mockResolvedValue({ what: "session recap emails" });
+    emailApi.undoStopEmail.mockResolvedValue({ what: "session recap emails" });
+    const user = userEvent.setup();
+    renderAt("/email/stop?t=good");
+
+    await user.click(await screen.findByRole("button", { name: "Stop these emails" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(emailApi.undoStopEmail).toHaveBeenCalledWith("good");
+    expect(await screen.findByText("Back on")).toBeInTheDocument();
+  });
+
+  it("never acts from the GET alone", async () => {
+    emailApi.describeStop.mockResolvedValue({ what: "session times, votes, reminders and changes" });
+    renderAt("/email/stop?t=good");
+
+    await waitFor(() => expect(emailApi.describeStop).toHaveBeenCalled());
+    expect(emailApi.stopEmail).not.toHaveBeenCalled();
+  });
+});

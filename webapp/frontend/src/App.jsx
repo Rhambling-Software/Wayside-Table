@@ -149,6 +149,9 @@ const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
 const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
 const JoinCampaign = lazy(() => import("./pages/JoinCampaign.jsx"));
+// The two pages an email opens, signed out (D154, D155, lane 10 PR 7b, #736).
+const EmailStop = lazy(() => import("./pages/EmailStop.jsx"));
+const EmailAnswer = lazy(() => import("./pages/EmailAnswer.jsx"));
 // The second consumer of react-markdown, and lazy for the same reason
 // WikiArticle is: the guides are read once, and the markdown toolchain should
 // not ride along in the entry chunk for everyone else.
@@ -280,6 +283,11 @@ export const routes = createRoutesFromElements(
         one most likely has no account yet, and AuthGuard would bounce
         them to a login page that never says what they were invited to. */}
     <Route path="/join/:code" element={<JoinCampaign />} />
+    {/* The two pages an email opens (D154, D155, #736). Public, and outside
+        the shell: the reader who clicks either is, by construction, not
+        signed in anywhere the browser that opens the link. */}
+    <Route path="/email/stop" element={<EmailStop />} />
+    <Route path="/email/answer" element={<EmailAnswer />} />
     {/* The end-user guides (#390). Public: a player reads "Joining a
         campaign" before they have an account, and the login page links
         to both. */}

@@ -44,6 +44,18 @@
   background: var(--paper);
 }
 
+/* The installed app's two standing notices (EX-053, EX-054, D13): full width,
+   like LiveBar, and stacked with a small gap when both are showing at once —
+   offline and a waiting update are independent facts. */
+.qb-statusbanners {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4) 0;
+}
+.qb-statusbanners:empty {
+  display: none;
+}
+
 /* Where focus is put after a change of page (`useRouteFocus.js`, #780): the
    page's heading, which takes focus so that it is read out and so the next Tab
    starts below it — not because it can be pressed. A ring round a heading

@@ -64,6 +64,25 @@ describe("NotifyGrid", () => {
     expect(within(calendar).getAllByLabelText("not available")).toHaveLength(2);
   });
 
+  it("draws a sub-row indented, with a custom in-app label (D232, D225)", () => {
+    const rows = [
+      ...ROWS,
+      {
+        id: "session_feedback",
+        title: "One star, one wish",
+        inApp: "On Home",
+        email: "off",
+        dm: false,
+        indent: true,
+      },
+    ];
+    render(<NotifyGrid email dm rows={rows} />);
+
+    const feedback = screen.getByRole("row", { name: /One star, one wish/ });
+    expect(within(feedback).getByText("On Home")).toBeInTheDocument();
+    expect(within(feedback).queryByText("Always")).toBeNull();
+  });
+
   it("reports a changed email choice and a flipped switch", async () => {
     const onEmail = vi.fn();
     const onDm = vi.fn();

@@ -9,9 +9,12 @@
  *       id: "sessions",
  *       title: "Sessions",
  *       sub: "times, votes, reminders, changes",
- *       inApp: true,              // "Always"; false draws an em dash
+ *       inApp: true,              // "Always"; false draws an em dash; a
+ *                                  // string draws that word instead, faint
+ *                                  // and with no check (D225's "On Home")
  *       email: "each",            // "each" | "off", or null for an em dash
  *       dm: false,                // the switch, or null for an em dash
+ *       indent: false,            // D232: a sub-row of the one above it
  *     }]}
  *     onEmail={(id, value) => …}
  *     onDm={(id, on) => …}
@@ -124,18 +127,30 @@ export function NotifyGrid({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id}>
+            <tr key={row.id} className={cx(row.indent && "ngrid__sub")}>
               {/* The id is on the *name*, not on the whole cell: the sub-line
                   says what the kind covers and is worth reading, but a control
                   called "Sessions times, votes, reminders, changes Email" is a
                   control nobody can pick out of a list of five. */}
               <th scope="row">
+                {/* D232: the star-and-wish ask is its own line under
+                    Sessions, indented, so wanting one says nothing about
+                    wanting the other. */}
+                {row.indent && (
+                  <span className="ngrid__arrow" aria-hidden="true">
+                    ↳
+                  </span>
+                )}
                 <span id={rowId(row.id)}>{row.title}</span>
                 {row.sub && <span className="sub">{row.sub}</span>}
               </th>
               <td className="ngrid__app">
                 {row.inApp === false ? (
                   DASH
+                ) : typeof row.inApp === "string" ? (
+                  // D225: Home asks the star-and-wish itself, so its cell
+                  // says where rather than claiming the bell has it too.
+                  <span className="faint">{row.inApp}</span>
                 ) : (
                   <span className="always">
                     <Icon name="good" /> Always

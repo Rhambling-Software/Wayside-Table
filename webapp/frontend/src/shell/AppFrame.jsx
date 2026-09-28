@@ -51,6 +51,7 @@ import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { useActiveCampaignId, useActiveSession } from "../components/CampaignContext.jsx";
 import { changesCampaignList, fetchCampaignLive, fetchCampaigns } from "../api/campaigns.js";
 import { onApiWrite } from "../api/client.js";
+import { StatusBanners } from "./StatusBanners.jsx";
 import { changesAttention, fetchAttention } from "../api/users.js";
 import { fetchMeta } from "../api/meta.js";
 import { fetchMyPlan } from "../api/plan.js";
@@ -718,6 +719,7 @@ export default function AppFrame() {
       />
 
       {liveProps && <LiveBar className="qb" {...liveProps} />}
+      <StatusBanners className="qb qb-statusbanners" />
 
       <Book
         mainId={MAIN_ID}
