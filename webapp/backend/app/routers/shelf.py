@@ -38,6 +38,7 @@ from app.schemas.shelf import (
     ShelfRevealOut,
 )
 from app.services import shelf_service
+from app.services.audience_service import load_roster
 
 router = APIRouter(tags=["shelf"])
 
@@ -239,9 +240,15 @@ async def reveal_shelf_card(
 async def list_session_reveals(
     session: Session = Depends(get_session_for_member),
     db: AsyncSession = Depends(get_db, scope="function"),
+    user: User = Depends(get_current_user),
 ):
-    """What the GM has shown the table this session, newest first. Members only."""
-    return await shelf_service.list_reveals(db, session.id)
+    """What the GM has shown this session, newest first. Members only; a
+    handout shown to some of the table is listed only for them (and the
+    GMs)."""
+    roster = await load_roster(db, session.campaign_id)
+    return await shelf_service.list_reveals(
+        db, session.id, viewer=roster.viewer(user.id)
+    )
 
 
 @router.post(

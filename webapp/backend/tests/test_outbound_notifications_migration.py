@@ -80,7 +80,11 @@ def test_the_check_is_the_union_and_the_models_list():
 
     module = _module()
     in_force = _values(module.KINDS_SQL)
-    later = {"reveal_taken_back"}
+    # Widened again since (lane 10's ``10b2c3d4e5f6``, ``reveal_taken_back``,
+    # then lane 8 PR 5's ``8a7b8c9d0e1f``, ``handout_shown``): this
+    # migration's own list is a historical fact, not the union in force any
+    # more — the same reasoning test_notifications gives its "later" set.
+    later = {"reveal_taken_back", "handout_shown"}
     assert tuple(
         k for k in in_force if k not in module.CARRIED_KINDS or k in NOTIFICATION_KINDS
     ) == tuple(k for k in NOTIFICATION_KINDS if k not in later)

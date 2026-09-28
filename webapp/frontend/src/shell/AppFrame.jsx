@@ -139,6 +139,9 @@ export const NOTE_KIND = {
   // The GM took a reveal back down (O10, lane 10 PR 4b) — news about a
   // session, for its other GMs.
   reveal_taken_back: "session",
+  // A handout shown to them (lane 8 PR 5, D61): wiki news, the same icon as
+  // a suggestion waiting to be reviewed.
+  handout_shown: "suggestions",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

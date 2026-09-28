@@ -29,7 +29,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,7 +40,7 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.database import get_db
-from app.models.campaign import CampaignMember
+from app.models.campaign import CampaignMember, MemberRole
 from app.models.content_pack import ContentPack, utcnow
 from app.models.game_system import GameSystem
 from app.models.user import User
@@ -219,6 +219,23 @@ async def _require_membership(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You are not a member of this campaign",
+        )
+
+
+async def _require_gm_of(db: AsyncSession, campaign_id: uuid.UUID, user: User) -> None:
+    """Same gate as :func:`_require_membership`, plus the ``gm`` role — for
+    "Make it ours" (lane 8 PR 5), which writes a new page."""
+    await _reject_if_trashed(db, campaign_id)
+    member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == user.id,
+        )
+    )
+    if member is None or member.role != MemberRole.gm:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a GM can do this.",
         )
 
 
@@ -604,6 +621,66 @@ async def get_reference_entry(
             status_code=status.HTTP_404_NOT_FOUND, detail="Reference entry not found"
         )
     return ReferenceEntryResponse(**entry)
+
+
+class MakeOursRequest(BaseModel):
+    campaign_id: uuid.UUID
+    title: str = Field(min_length=1, max_length=300)
+
+
+class MakeOursResponse(BaseModel):
+    lore_entry_id: uuid.UUID
+
+
+@router.post(
+    "/reference/{entry_id}/make-ours",
+    response_model=MakeOursResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["content-packs"],
+)
+async def make_reference_entry_ours(
+    entry_id: uuid.UUID,
+    body: MakeOursRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> MakeOursResponse:
+    """ "Make it ours" (IS-068, IS-123): a new campaign page that starts from
+    a rules-pack entry ("Marsh viper") and keeps a link back
+    (``source_reference_entry_id``), so the page can say "Based on Marsh
+    viper" and needs no new endpoint of its own to read the source again —
+    ``GET /reference/{id}`` already does. GM only, since it writes a page.
+    """
+    await _require_gm_of(db, body.campaign_id, current_user)
+
+    entry = await search_service.get_entry(
+        db, entry_id, user=current_user, campaign_id=body.campaign_id
+    )
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Reference entry not found"
+        )
+
+    from app.models.lore_entry import LoreEntry, LoreType
+    from app.services.audience_service import AUDIENCE_GM
+
+    # D166: a page made from a Prep-adjacent tool starts at GMs only, the
+    # same default quick-added quests use — a GM decides when the players
+    # meet "their own" version of a rules-pack creature or item.
+    lore_entry = LoreEntry(
+        campaign_id=body.campaign_id,
+        entry_type=LoreType.creature
+        if entry.get("kind") == "creature"
+        else LoreType.artifact,
+        title=body.title,
+        body="",
+        summary=entry.get("summary") or None,
+        audience_kind=AUDIENCE_GM,
+        source_reference_entry_id=entry_id,
+        created_by=current_user.id,
+    )
+    db.add(lore_entry)
+    await db.commit()
+    return MakeOursResponse(lore_entry_id=lore_entry.id)
 
 
 # ── Admin (instance scope, plus authority over every pack) ────────────────────

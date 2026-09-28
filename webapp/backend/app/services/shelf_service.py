@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.audience import AUDIENCE_TABLE
 from app.models.generation_result import GenerationResult
@@ -43,6 +44,7 @@ from app.models.shelf_reveal import (
 )
 from app.schemas.shelf import ShelfCardCreate, ShelfCardUpdate, ShelfRevealCreate
 from app.services import wiki_links, wiki_text
+from app.services.audience_service import Viewer
 
 _SUMMARY_MAX = 500
 
@@ -1583,17 +1585,30 @@ async def reveal_card(
     return reveal
 
 
-async def list_reveals(db: AsyncSession, session_id: uuid.UUID) -> list[ShelfReveal]:
-    """This session's live reveals, newest first. Readable by every member."""
+async def list_reveals(
+    db: AsyncSession, session_id: uuid.UUID, *, viewer: Viewer
+) -> list[ShelfReveal]:
+    """This session's live reveals *viewer* may know about, newest first.
+
+    A shelf card's reveal was shown to the whole table, so every member
+    sees it. A handout shown during the session (lane 8 PR 5, §3.8) sits on
+    the same table with an audience of its own, and is listed only for the
+    people in it and the GMs — ``handout_service.reveal_visible_to``, the
+    rule the file itself is guarded by. *viewer* is required so no caller
+    can list them unfiltered by accident.
+    """
+    from app.services.handout_service import reveal_visible_to
+
     rows = await db.execute(
         select(ShelfReveal)
+        .options(selectinload(ShelfReveal.audience_people))
         .where(
             ShelfReveal.session_id == session_id,
             ShelfReveal.revoked_at.is_(None),
         )
         .order_by(ShelfReveal.revealed_at.desc())
     )
-    return list(rows.scalars().all())
+    return [r for r in rows.scalars().all() if reveal_visible_to(r, viewer)]
 
 
 async def _take_back_discord(

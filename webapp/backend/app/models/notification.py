@@ -124,6 +124,11 @@ class NotificationKind(str, enum.Enum):
     # ``notify_reveal_taken_back``. Widened into the CHECK by
     # ``10b2c3d4e5f6``.
     reveal_taken_back = "reveal_taken_back"
+    # A handout shown to them (D61, lane 8 PR 5, §3.8). Widened into the CHECK
+    # by ``8a7b8c9d0e1f``, which sits after ``10b2c3d4e5f6`` on the chain, so
+    # it comes after ``reveal_taken_back`` here too. Its ``subject_id`` is the
+    # handout's own page (``subject_type = "lore_entry"``, also widened there).
+    handout_shown = "handout_shown"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -164,8 +169,8 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``10b2c3d4e5f6``'s, the ones in force
-#: (``10a1b2c3d4e5``'s union, plus ``reveal_taken_back``).
+#: and ``NOTIFICATION_KINDS`` matches ``8a7b8c9d0e1f``'s, the ones in force
+#: (``10b2c3d4e5f6``'s union, plus ``handout_shown``).
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
@@ -185,6 +190,8 @@ SUBJECT_TYPES: tuple[str, ...] = (
     # Lane 7's discussions (``7f2d0c1a3b4e``).
     "discussion_thread",
     "discussion_post",
+    # A handout's own page (lane 8 PR 5, ``8a7b8c9d0e1f``).
+    "lore_entry",
 )
 
 
