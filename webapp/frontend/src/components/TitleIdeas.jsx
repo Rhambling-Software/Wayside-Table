@@ -23,12 +23,9 @@
  *   yet" (#377) — is the shared failure pattern: what happened, and a way to
  *   try again.
  *
- * This is not `components/TitleSuggestions.jsx`, which is the same feature in
- * the old pages' Tailwind and is still what `CampaignDetail` draws (the old
- * session page drew it too, until lane 4 deleted it). The two meet when lane 6
- * finishes with that page (the build plan sends `TitleSuggestions` to lane 6,
- * `IS-342`); until then a kit-classed component inside a Tailwind page would
- * draw as neither.
+ * It replaced `components/TitleSuggestions.jsx`, the same feature in the old
+ * pages' Tailwind, which went with the last of `CampaignDetail` (lane 8 PR
+ * P5).
  */
 
 import { Fragment, useCallback, useEffect, useId, useState } from "react";

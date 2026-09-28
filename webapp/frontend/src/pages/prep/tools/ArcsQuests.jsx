@@ -189,9 +189,8 @@ export function QuestsDrawer({ open }) {
           {state.error}
         </p>
       )}
-      {/* The quest log is lane 8's (WIKI-13); until it is built, quests are
-          managed on the campaign's Quests & loot page. */}
-      <a className="linkish drawer__foot" {...routed(`/campaigns/${campaignId}/manage`)}>
+      {/* The wiki's own quest log (WIKI-13, lane 8 PR P5, #734). */}
+      <a className="linkish drawer__foot" {...routed(`/campaigns/${campaignId}/wiki/quests`)}>
         The quest log
       </a>
     </>

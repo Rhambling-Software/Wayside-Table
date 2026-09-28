@@ -135,7 +135,7 @@ export default function Ledger({ read, members, campaignId, routed }) {
         </div>
       )}
       <p className="ledger__all">
-        <a className="linkish" {...routed(`/campaigns/${campaignId}/manage`)}>
+        <a className="linkish" {...routed(`/campaigns/${campaignId}/wiki/party`)}>
           Everything the party carries <span aria-hidden="true">→</span>
         </a>
       </p>

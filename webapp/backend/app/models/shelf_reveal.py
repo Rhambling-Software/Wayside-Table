@@ -163,6 +163,36 @@ class ShelfReveal(Base):
     )
 
 
+class ShelfRevealMessage(Base):
+    """One Discord message a reveal was posted or DMed as (lane 8, #896).
+
+    A reveal shown as a single channel post (a shelf card, or a handout shown
+    to the table or a party) uses the columns above —
+    ``discord_message_id`` / ``discord_channel_id`` — because there is only
+    ever one. A handout DMed to a ``chosen`` audience is not: it goes to each
+    named person's own DM channel, so each gets a row here instead. Taking the
+    reveal back walks both — the single pair and this table — so nothing is
+    left behind whichever shape the reveal took.
+    """
+
+    __tablename__ = "shelf_reveal_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    reveal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("shelf_reveals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    channel_id: Mapped[str] = mapped_column(Text, nullable=False)
+    message_id: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class ShelfRevealAudiencePerson(Base):
     """One named person or character of a reveal's ``chosen`` audience (lane
     8 PR 5): lane 7's ``PeopleTable`` shape."""
