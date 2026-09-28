@@ -30,15 +30,20 @@
  * one reason the kit wrote words for — Discord not linked yet — and a caller
  * with a different reason passes it instead.
  *
- * **In-app is always on**, because the bell is the record and there is no
- * version of Quest Board where something happened and nothing wrote it down.
- * The column says so rather than offering a switch that is stuck.
+ * **In-app is on for every row except one told apart by a string `inApp`**
+ * (D225/D232): the star-and-wish ask does not go to the bell at all, so its
+ * cell reads "On Home" instead of "Always" and carries no check. The column
+ * says so rather than offering a switch that is stuck.
  *
  * Phone and desktop are one markup, as everything here is: `.nbox` is a
  * container, and under 32rem the kit's own stylesheet turns each row into a
- * block with its controls beneath and labels beside them, hides the `In Quest
- * Board` column and says "always in the bell" once above. Nothing branches in
- * JavaScript.
+ * block with its controls beneath and labels beside them, and hides the `In
+ * Quest Board` column — which is why the note above the table (`note`) has to
+ * say, in words, whatever that column would otherwise have shown per row.
+ * Its default covers the ordinary case and is amended automatically for any
+ * row whose `inApp` is a string, so a narrow phone is never told everything
+ * reaches the bell when a row on the same page says otherwise. Nothing
+ * branches in JavaScript beyond building that sentence.
  *
  * ## Why the controls are not `Select` and `Toggle`
  *
@@ -77,11 +82,24 @@ const DASH = (
   </span>
 );
 
+/** The narrow-screen note's default: what the hidden "In Quest Board" column
+ *  would have said, once, for the whole grid — amended for any row whose
+ *  `inApp` is a string rather than left to say "always" when one row is not
+ *  (D225/D232's "On Home"). */
+function defaultNote(rows) {
+  const exceptions = rows.filter((row) => typeof row.inApp === "string");
+  if (exceptions.length === 0) {
+    return "Everything also comes to the bell in Quest Board, always.";
+  }
+  const named = exceptions.map((row) => `${row.title} (${row.inApp})`).join(", ");
+  return `Everything also comes to the bell in Quest Board, except ${named}.`;
+}
+
 export function NotifyGrid({
   rows = [],
   email = false,
   dm = false,
-  note = "Everything also comes to the bell in Quest Board, always.",
+  note,
   dmHint = "Discord DMs become a choice here once your Discord is linked, under Connected accounts.",
   onEmail,
   onDm,
@@ -93,6 +111,7 @@ export function NotifyGrid({
   const emailId = `${auto}email`;
   const dmId = `${auto}dm`;
   const rowId = (id) => `${auto}r-${id}`;
+  const noteText = note ?? defaultNote(rows);
 
   return (
     <div className={cx("nbox", className)} {...rest}>
@@ -100,7 +119,7 @@ export function NotifyGrid({
           hidden: the same fact, said once instead of once a row. */}
       <p className="ngrid__note">
         <Icon name="bell" />
-        {note}
+        {noteText}
       </p>
       <table className="ngrid">
         <thead>
