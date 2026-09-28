@@ -6,6 +6,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
+  /* Its own room above and below: in Settings it sits between a field's hint
+     and "Test runs", neither of which brings any margin of its own, and on a
+     phone the three ran together (#902's phone render check). */
+  margin-block: var(--sp-4);
 }
 
 .tbx__lead {
@@ -59,6 +63,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+  margin-top: var(--sp-4);
 }
 
 .tbx__runs h3 {
