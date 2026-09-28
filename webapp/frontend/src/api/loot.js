@@ -35,12 +35,13 @@ export const updateLoot = (campaignId, lootId, data, options = {}) =>
     body: JSON.stringify(data),
   });
 
-/** `holderUserId` null moves the entry back to the party pool. */
-export const transferLoot = (campaignId, lootId, holderUserId, options = {}) =>
+/** Give a line to a holder (lane 8 PR 3, IS-120): `{kind, character_id?,
+ * entry_id?}` — `kind: "pool"` moves it back to the party pool. */
+export const transferLoot = (campaignId, lootId, holder, options = {}) =>
   request(`${campaignBase(campaignId)}/loot/${lootId}/transfer`, {
     ...options,
     method: "POST",
-    body: JSON.stringify({ holder_user_id: holderUserId }),
+    body: JSON.stringify({ holder }),
   });
 
 export const deleteLoot = (campaignId, lootId, options = {}) =>
@@ -48,6 +49,15 @@ export const deleteLoot = (campaignId, lootId, options = {}) =>
     ...options,
     method: "DELETE",
   });
+
+export const restoreLoot = (campaignId, lootId, options = {}) =>
+  request(`${campaignBase(campaignId)}/loot/${lootId}/restore`, {
+    ...options,
+    method: "POST",
+  });
+
+export const fetchLootCustody = (campaignId, lootId, options = {}) =>
+  request(`${campaignBase(campaignId)}/loot/${lootId}/custody`, options);
 
 // ── XP ────────────────────────────────────────────────────────────────────
 
@@ -67,6 +77,12 @@ export const deleteXp = (campaignId, xpId, options = {}) =>
     method: "DELETE",
   });
 
+export const restoreXp = (campaignId, xpId, options = {}) =>
+  request(`${campaignBase(campaignId)}/xp/${xpId}/restore`, {
+    ...options,
+    method: "POST",
+  });
+
 // ── Gold ──────────────────────────────────────────────────────────────────
 
 export const fetchGold = (campaignId, options = {}) =>
@@ -83,6 +99,12 @@ export const deleteGold = (campaignId, goldId, options = {}) =>
   request(`${campaignBase(campaignId)}/gold/${goldId}`, {
     ...options,
     method: "DELETE",
+  });
+
+export const restoreGold = (campaignId, goldId, options = {}) =>
+  request(`${campaignBase(campaignId)}/gold/${goldId}/restore`, {
+    ...options,
+    method: "POST",
   });
 
 // ── Totals ────────────────────────────────────────────────────────────────

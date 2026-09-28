@@ -1,0 +1,90 @@
+/* The quest log (WIKI-13, lane 8 PR P5): the drawing's `qbw-qlog` /
+   `qbw-qrow` (shared/kit.css), in the app's tokens. Each status has its own
+   dot, and a failed quest is struck through (PR-074) — the chip beside it
+   says the status in words, so colour never carries it alone. */
+
+.qlist {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+}
+
+.qlog__rumours .qlist {
+  border: 1px dashed var(--warn);
+}
+
+.qrow {
+  display: grid;
+  grid-template-columns: .75rem minmax(0, 1fr) auto;
+  gap: var(--sp-3);
+  align-items: start;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+}
+
+.qrow__dot {
+  width: .6rem;
+  height: .6rem;
+  margin-top: .45rem;
+  border-radius: 50%;
+  background: var(--rule-strong);
+}
+
+.qrow--active .qrow__dot { background: var(--accent); }
+.qrow--completed .qrow__dot { background: var(--good); }
+.qrow--failed .qrow__dot { background: var(--live); }
+.qrow--abandoned .qrow__dot { background: transparent; border: 1.5px solid var(--ink-faint); }
+.qrow--rumored .qrow__dot { background: transparent; border: 1.5px dashed var(--warn); }
+
+.qrow__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qrow__title {
+  font: 600 var(--step-0) / 1.3 var(--serif);
+  overflow-wrap: anywhere;
+}
+
+.qrow--completed .qrow__title,
+.qrow--abandoned .qrow__title {
+  color: var(--ink-soft);
+}
+
+.qrow--failed .qrow__title {
+  text-decoration-line: line-through;
+}
+
+.qrow__sum {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.qrow__end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-1);
+  font-size: .75rem;
+}
+
+/* A phone: the status and when go under the title rather than beside it. */
+@media (max-width: 560px) {
+  .qrow {
+    grid-template-columns: .75rem minmax(0, 1fr);
+  }
+
+  .qrow__end {
+    grid-column: 2;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}

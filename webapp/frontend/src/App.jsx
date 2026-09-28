@@ -65,11 +65,6 @@ const Sessions = lazy(() => import("./pages/Sessions.jsx"));
 // The session form (CAMP-3, lane 3), at two addresses and in one chunk: it is
 // a page and not a dialog, which is what makes Cancel the way back.
 const SessionForm = lazy(() => import("./pages/SessionForm.jsx"));
-// What is left of the old campaign page: members and characters, settings,
-// the milestone timeline, the new-session form, the notes and wiki tabs. Its
-// parts are CAMP-3, CAMP-8 and CAMP-9…17, none of which is built yet, so it
-// keeps working at an address of its own until they are and then it goes.
-const CampaignDetail = lazy(() => import("./pages/CampaignDetail.jsx"));
 // The session page (lane 4, #730): every state of a session, and a played
 // one's Read and Review tabs. The old `SessionDetail` it replaced a state at a
 // time, at the same address, is gone.
@@ -147,6 +142,11 @@ const WikiArticlePage = lazy(() => import("./pages/wiki/Article.jsx"));
 const WikiHistoryPage = lazy(() => import("./pages/wiki/History.jsx"));
 const WikiRecentPage = lazy(() => import("./pages/wiki/Recent.jsx"));
 const WikiDeletedPage = lazy(() => import("./pages/wiki/Deleted.jsx"));
+// The party and the quest log (WIKI-12, WIKI-13, lane 8 PR P5, #734),
+// replacing `LootLedger.jsx`, `QuestLog.jsx` and what was left of
+// `CampaignDetail.jsx`.
+const WikiPartyPage = lazy(() => import("./pages/wiki/Party.jsx"));
+const WikiQuestsPage = lazy(() => import("./pages/wiki/Quests.jsx"));
 // Handouts and Rules & bestiary (WIKI-14, WIKI-15, lane 8 page P6, #734).
 const WikiHandoutsPage = lazy(() => import("./pages/wiki/Handouts.jsx"));
 const WikiRulesPage = lazy(() => import("./pages/wiki/Rules.jsx"));
@@ -202,6 +202,16 @@ const DesignReference = import.meta.env.DEV ? lazy(() => import("./pages/DesignR
 function LegacyWikiRedirect() {
   const { id } = useParams();
   return <Navigate to={`/campaigns/${id}/wiki`} replace />;
+}
+
+// The old campaign page's last address (lane 8 PR P5, #734): the quest log
+// and the loot ledger moved to the wiki's own Party and Quests pages, and
+// `OwnershipNotices` moved to This week's banner and Settings → Ownership.
+// The party page is the closest of the three to what `/manage` used to open
+// on (the member roster it drew above the ledger).
+function LegacyManageRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/campaigns/${id}/wiki/party`} replace />;
 }
 
 /**
@@ -380,14 +390,9 @@ export const routes = createRoutesFromElements(
           list's "New session" and its "Reuse", and from This week's
           checklist. */}
       <Route path="/campaigns/:id/sessions/new" element={<SessionForm />} />
-      {/* What is left of the old campaign page after lane 3: the quest log,
-          the loot ledger, and accepting or declining an ownership offer
-          (`OwnershipNotices`), none of which has a home of its own yet. The
-          Contents reaches it as Settings' "Everything else"; nothing inside
-          the app links to its `?open=` panels any more, but it still honours
-          them for anybody holding an old link. Deleted with the last of what
-          it carries. */}
-      <Route path="/campaigns/:id/manage" element={<CampaignDetail />} />
+      {/* `/manage` is bookmarked and linked from Discord, so it keeps
+          working — see `LegacyManageRedirect` (lane 8 PR P5, #734). */}
+      <Route path="/campaigns/:id/manage" element={<LegacyManageRedirect />} />
       <Route path="/sessions/:id" element={<SessionPage />} />
       {/* A played session's Review tab (D27, SESS-4): the GM's, beside Read.
           A player who opens it is sent to the session itself. */}
@@ -445,6 +450,11 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
       <Route path="/campaigns/:id/wiki/recent" element={<WikiRecentPage />} />
       <Route path="/campaigns/:id/wiki/deleted" element={<WikiDeletedPage />} />
+      {/* The party and the quest log (WIKI-12, WIKI-13, lane 8 PR P5, #734):
+          static segments, so they need to come before `/wiki/:entryId`
+          the same way `/wiki/deleted` and `/wiki/new` do. */}
+      <Route path="/campaigns/:id/wiki/party" element={<WikiPartyPage />} />
+      <Route path="/campaigns/:id/wiki/quests" element={<WikiQuestsPage />} />
       <Route path="/campaigns/:id/wiki/handouts" element={<WikiHandoutsPage />} />
       <Route path="/campaigns/:id/wiki/rules" element={<WikiRulesPage />} />
       <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />

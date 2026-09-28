@@ -1840,6 +1840,60 @@ async def bot_set_reveal_message(
     return {"detail": "ok"}
 
 
+# ── Reveal DM message (lane 8, #896) ─────────────────────────────────────────
+
+
+class RevealDMMessageRequest(BaseModel):
+    channel_id: str
+    message_id: str
+
+
+@router.post(
+    "/bot/reveals/{reveal_id}/dm-message",
+    status_code=status.HTTP_200_OK,
+)
+@limiter.limit("120/minute")
+async def bot_add_reveal_dm_message(
+    request: Request,
+    reveal_id: uuid.UUID,
+    data: RevealDMMessageRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Record one DM a handout reveal was sent as (D157, #896).
+
+    A handout DMed to a ``chosen`` audience is not the single post
+    ``POST /bot/reveals/{id}/message`` assumes — it may be several, one per
+    named person, each in their own DM channel — so the bot calls this once
+    per successful DM instead, and ``shelf_service.take_back`` walks every
+    row it wrote here alongside that single pair. Idempotent: a redelivered
+    ``handout_shown`` that reports the same message again adds nothing.
+    """
+    from app.models.shelf_reveal import ShelfReveal, ShelfRevealMessage
+
+    reveal = await db.get(ShelfReveal, reveal_id)
+    if reveal is None:
+        raise HTTPException(status_code=404, detail="Reveal not found.")
+    seen = await db.scalar(
+        select(ShelfRevealMessage.id).where(
+            ShelfRevealMessage.reveal_id == reveal.id,
+            ShelfRevealMessage.channel_id == data.channel_id,
+            ShelfRevealMessage.message_id == data.message_id,
+        )
+    )
+    if seen is not None:
+        return {"detail": "ok"}
+    db.add(
+        ShelfRevealMessage(
+            reveal_id=reveal.id,
+            channel_id=data.channel_id,
+            message_id=data.message_id,
+        )
+    )
+    await db.commit()
+    return {"detail": "ok"}
+
+
 # ── Transcript feedback ────────────────────────────────────────────────────────
 
 

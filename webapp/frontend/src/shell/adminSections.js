@@ -36,8 +36,8 @@
  * they never had, and **Instance health** got a screen for the first time.
  * **Content packs, Content notices and Plans & entitlements** are page 4d's:
  * Content packs takes lane 3's kit pieces (`contentPacksShared.jsx`) rather
- * than the legacy `components/ContentPacks.jsx`, which stays for the legacy
- * `/campaigns/:id/manage` alone.
+ * than the legacy `components/ContentPacks.jsx` (deleted with the old
+ * campaign page in lane 8 PR P5).
  */
 
 export const ADMIN_SECTIONS = [

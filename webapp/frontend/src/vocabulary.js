@@ -43,12 +43,9 @@ export const WIKI_HOME = "Wiki home";
 export const WIKI_FRONT = "Front page & search";
 /** Plot threads, player-visible or not. Never "loose ends" or "open loops". */
 export const QUESTS = "Quests";
-/**
- * The Contents' door to what lane 3 left on the old campaign page — the quest
- * log and the loot ledger, both read by players (#729). Temporary: it goes,
- * with this constant, when those two have homes of their own.
- */
-export const QUESTS_AND_LOOT = `${QUESTS} & loot`;
+/** The party's own wiki page (WIKI-12, lane 8 PR P5): who is in it, what it
+ * carries, XP and gold, reputation, downtime. */
+export const PARTY = "The party";
 /** Approved session quotes. Formerly the "Quote Board". */
 export const HIGHLIGHTS = "Highlights";
 /** Imported rules and bestiary reference material (#553). Never "library". */
