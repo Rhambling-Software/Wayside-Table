@@ -1,0 +1,297 @@
+"""Handouts: attachments, reveals with audience, and "who may download this
+file right now" (lane 8 PR 5, #734, §3.8, W7, W8).
+
+A handout is a ``document`` :class:`~app.models.lore_entry.LoreEntry` with one
+or more :class:`~app.models.lore_entry.LoreAttachment` rows. **A handout's own
+audience is the union of its live (unrevoked) reveals** (§3.8): the page's own
+``audience_kind`` (usually ``gm``, since a handout starts as GM prep) says who
+may *manage* it; a :class:`~app.models.shelf_reveal.ShelfReveal` naming the
+page says who has actually been shown it, and that reveal's own audience —
+not the page's — is what :func:`may_download` checks for anyone but a GM.
+
+Taking a reveal back down (:func:`revoke_reveal`) narrows who can download the
+file on the very next request — nothing is cached against the old audience —
+but "anything he wrote about it stays his" (§2.10): this module never touches
+anything a player wrote elsewhere.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.lore_entry import LoreAttachment, LoreEntry
+from app.models.shelf_reveal import ShelfReveal, ShelfRevealAudiencePerson
+from app.services import files_service, wiki_audience
+from app.services.audience_service import Audience, PeopleTable, Viewer, audience_of
+
+#: For a future list-query reader (a "who has this been shown to" board that
+#: wants one query rather than N): ``sql_can_see(..., people=_REVEAL_PEOPLE)``.
+_REVEAL_PEOPLE = PeopleTable(model=ShelfRevealAudiencePerson, owner="reveal_id")
+
+
+class HandoutError(ValueError):
+    """A handout action that cannot be done as asked (422)."""
+
+
+async def add_attachment(
+    db: AsyncSession,
+    entry: LoreEntry,
+    data: bytes,
+    *,
+    created_by: uuid.UUID | None,
+) -> LoreAttachment:
+    """Validate and store *data* as a new attachment on *entry*."""
+    kind, path, size, pages = files_service.save_attachment(data, entry.campaign_id)
+    attachment = LoreAttachment(
+        lore_entry_id=entry.id,
+        kind=kind,
+        path=path,
+        bytes=size,
+        pages=pages,
+        created_by=created_by,
+    )
+    db.add(attachment)
+    await db.flush()
+    return attachment
+
+
+async def list_attachments(
+    db: AsyncSession, entry_id: uuid.UUID
+) -> list[LoreAttachment]:
+    rows = await db.execute(
+        select(LoreAttachment)
+        .where(LoreAttachment.lore_entry_id == entry_id)
+        .order_by(LoreAttachment.created_at)
+    )
+    return list(rows.scalars().all())
+
+
+async def _live_reveals(db: AsyncSession, entry_id: uuid.UUID) -> list[ShelfReveal]:
+    rows = await db.execute(
+        select(ShelfReveal)
+        .options(selectinload(ShelfReveal.audience_people))
+        .where(
+            ShelfReveal.lore_entry_id == entry_id,
+            ShelfReveal.revoked_at.is_(None),
+        )
+    )
+    return list(rows.scalars().all())
+
+
+def _reveal_audience(reveal: ShelfReveal) -> Audience:
+    return audience_of(
+        reveal.audience_kind,
+        reveal.audience_user_id,
+        reveal.audience_people,
+        party_id=reveal.audience_party_id,
+    )
+
+
+def reveal_visible_to(reveal: ShelfReveal, viewer: Viewer) -> bool:
+    """Whether *viewer* may know this reveal happened — its title, that it
+    was shown. A GM always may (D97). A handout reveal (``lore_entry_id``
+    set) is then its own audience's alone, the same rule :func:`may_download`
+    applies to the file. A shelf card's reveal has no audience of its own:
+    it was always shown to the whole table (#245)."""
+    if viewer.is_gm or reveal.lore_entry_id is None:
+        return True
+    return viewer.can_see(_reveal_audience(reveal))
+
+
+async def may_download(
+    db: AsyncSession,
+    entry: LoreEntry,
+    viewer: Viewer,
+) -> bool:
+    """Whether *viewer* may download a file on *entry* right now (W7).
+
+    A GM always may (D97: nothing is hidden from the GMs). Anyone else needs
+    either to be inside the page's own audience (a page narrower than the
+    table that names them directly, e.g. ``mine``/``chosen``) or inside a
+    **live** reveal naming this page — the file's real gate, since a handout
+    usually starts life at ``gm`` and only a reveal opens it (§3.8).
+    """
+    if viewer.is_gm:
+        return True
+    if viewer.can_see(wiki_audience.page_audience(entry)):
+        return True
+    for reveal in await _live_reveals(db, entry.id):
+        if reveal_visible_to(reveal, viewer):
+            return True
+    return False
+
+
+async def create_reveal(
+    db: AsyncSession,
+    entry: LoreEntry,
+    audience: Audience,
+    *,
+    revealed_by: uuid.UUID,
+    session_id: uuid.UUID | None = None,
+    piece_label: str | None = None,
+) -> ShelfReveal:
+    """Show *entry* (or one piece of it, IS-098) to *audience* (W8).
+
+    *session_id* is optional (W8: a handout may be shown between sessions).
+    Discord and the bell are the caller's job — see
+    ``app.routers.campaigns`` and ``_dispatch_handout_discord`` — because
+    this function has no request context to decide "and post it to
+    Discord?" from.
+    """
+    reveal = ShelfReveal(
+        session_id=session_id,
+        lore_entry_id=entry.id,
+        piece_label=piece_label,
+        title=entry.title,
+        player_text="",
+        targets=[],
+        audience_kind=audience.kind,
+        audience_user_id=audience.user_id,
+        audience_party_id=audience.party_id,
+        revealed_by=revealed_by,
+    )
+    # Always touched, even for an empty ``chosen``-less audience: an
+    # untouched relationship on a freshly created row is not "loaded" the
+    # way one just queried back would be, and reading it in async code
+    # without awaiting a query raises MissingGreenlet.
+    reveal.audience_people = []
+    if audience.kind == "chosen":
+        # Appended to the relationship, not a separate db.add: this keeps
+        # reveal.audience_people correct in memory without a re-fetch, which
+        # matters immediately below (Discord/DM dispatch reads it).
+        for uid in audience.user_ids:
+            reveal.audience_people.append(ShelfRevealAudiencePerson(user_id=uid))
+        for cid in audience.character_ids:
+            reveal.audience_people.append(ShelfRevealAudiencePerson(character_id=cid))
+    db.add(reveal)
+    await db.flush()
+    return reveal
+
+
+async def revoke_reveal(
+    db: AsyncSession, campaign_id: uuid.UUID, reveal_id: uuid.UUID
+) -> ShelfReveal | None:
+    """Take a handout reveal back down (the Undo, §2.10).
+
+    Idempotent, like the shelf's own ``revoke_reveal``. Nothing a player
+    wrote elsewhere about the handout is touched. ``None`` for a reveal that
+    isn't a handout's, or isn't this campaign's.
+    """
+    reveal = (
+        await db.execute(
+            select(ShelfReveal)
+            .options(selectinload(ShelfReveal.audience_people))
+            .where(ShelfReveal.id == reveal_id)
+        )
+    ).scalar_one_or_none()
+    if reveal is None or reveal.lore_entry_id is None:
+        return None
+    entry = await db.get(LoreEntry, reveal.lore_entry_id)
+    if entry is None or entry.campaign_id != campaign_id:
+        return None
+    if reveal.revoked_at is None:
+        reveal.revoked_at = datetime.now(timezone.utc)
+        await db.flush()
+    return reveal
+
+
+async def dispatch_discord(
+    db: AsyncSession,
+    campaign,
+    entry: LoreEntry,
+    reveal: ShelfReveal,
+    roster,
+    *,
+    attachment_id: uuid.UUID | None,
+) -> None:
+    """ "Post it in the campaign's Discord channel" (checked by default,
+    §2.10) — or, for a reveal to named people, DM each of them the file
+    instead of posting it to the channel ("a handout for one player is
+    posted to them, not the channel", 6d:644).
+
+    This is the explicit, one-time act the GM's checkbox triggers — separate
+    from (and in addition to) the ordinary bell/notification-settings
+    delivery every ``handout_shown`` row also gets through
+    ``notification_service.notify_campaign``, which is gated by each
+    person's own settings the way every other kind is. This is not: the GM
+    asked for it once, for everyone the reveal names.
+
+    Raises :class:`HandoutError` when the campaign has no Discord channel
+    configured and the audience is the table or a party (there is nowhere to
+    post it); a chosen audience with nobody linked is silently a no-op —
+    W8's bell already reaches them.
+    """
+    from app.services.bot_pubsub import app_url_for, publish_bot_event_async
+
+    url = app_url_for(f"/wiki/{entry.id}")
+    extra = {
+        "title": entry.title,
+        "file_id": str(attachment_id) if attachment_id else None,
+    }
+    if url:
+        extra["url"] = url
+
+    if reveal.audience_kind in ("table", "party"):
+        if not campaign.guild_id or not campaign.notification_channel_id:
+            raise HandoutError(
+                "This campaign has no Discord channel configured, so it "
+                "cannot be posted there."
+            )
+        await publish_bot_event_async(
+            {
+                "event_type": "handout_shown",
+                "campaign_id": str(campaign.id),
+                "guild_id": campaign.guild_id,
+                "channel_id": campaign.notification_channel_id,
+                "extra": {**extra, "to": "channel"},
+            }
+        )
+        return
+
+    from app.models.platform_link import PlatformLink, PlatformType
+
+    audience = _reveal_audience(reveal)
+    member_ids = roster.members_of(audience) - roster.gm_ids
+    if not member_ids:
+        return
+    links = await db.execute(
+        select(PlatformLink.platform_user_id).where(
+            PlatformLink.user_id.in_(member_ids),
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.verified_at.is_not(None),
+        )
+    )
+    discord_ids = [row[0] for row in links.all()]
+    if not discord_ids:
+        return  # Nobody chosen is linked; the bell still reaches them (W8).
+    await publish_bot_event_async(
+        {
+            "event_type": "handout_shown",
+            "campaign_id": str(campaign.id),
+            "guild_id": campaign.guild_id or "",
+            "channel_id": "",
+            "extra": {**extra, "to": discord_ids},
+        }
+    )
+
+
+async def list_handout_reveals(
+    db: AsyncSession, entry_id: uuid.UUID
+) -> list[ShelfReveal]:
+    """Every live reveal of this page, newest first — the GM's own "who has
+    this been shown to" list."""
+    rows = await db.execute(
+        select(ShelfReveal)
+        .options(selectinload(ShelfReveal.audience_people))
+        .where(
+            ShelfReveal.lore_entry_id == entry_id,
+            ShelfReveal.revoked_at.is_(None),
+        )
+        .order_by(ShelfReveal.revealed_at.desc())
+    )
+    return list(rows.scalars().all())

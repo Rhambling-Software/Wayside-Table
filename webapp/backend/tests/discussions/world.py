@@ -37,7 +37,7 @@ from app.main import app
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
 from app.models.lore_entry import LoreEntry, LoreType
-from app.models.plot_thread import PlotThread
+from app.models.quest import QuestDetails
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 
@@ -85,8 +85,10 @@ class World:
     article: LoreEntry
     proposal: LoreEntry
     trashed_article: LoreEntry
-    quest: PlotThread
-    secret_quest: PlotThread
+    quest: LoreEntry
+    """A quest page (lane 8 PR 4): ``table``-audience, so players can see it."""
+    secret_quest: LoreEntry
+    """A GM-only quest page."""
     other_campaign: Campaign
     other_session: Session
     extra: dict = field(default_factory=dict)
@@ -173,15 +175,25 @@ async def build_world(db: AsyncSession) -> World:
     article = _entry("The Tidewatch Ledger")
     proposal = _entry("A ledger the bot guessed at", proposed_by_bot=True)
     trashed = _entry("A torn page", deleted_at=datetime.now(timezone.utc))
-    quest = PlotThread(
+    quest = LoreEntry(
         campaign_id=campaign.id,
+        entry_type=LoreType.quest,
         title="Where Sister Quill has been",
-        player_visible=True,
+        body="",
+        audience_kind="table",
     )
-    secret_quest = PlotThread(
-        campaign_id=campaign.id, title="The Survey Office's debt", player_visible=False
+    secret_quest = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.quest,
+        title="The Survey Office's debt",
+        body="",
+        audience_kind="gm",
     )
     db.add_all([quest, secret_quest])
+    await db.flush()
+    quest_details = QuestDetails(lore_entry_id=quest.id)
+    secret_quest_details = QuestDetails(lore_entry_id=secret_quest.id)
+    db.add_all([quest_details, secret_quest_details])
     await db.flush()
 
     return World(
@@ -198,6 +210,10 @@ async def build_world(db: AsyncSession) -> World:
         secret_quest=secret_quest,
         other_campaign=other,
         other_session=other_session,
+        extra={
+            "quest_details": quest_details,
+            "secret_quest_details": secret_quest_details,
+        },
     )
 
 

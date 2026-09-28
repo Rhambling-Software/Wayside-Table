@@ -92,8 +92,15 @@ PAGE_TEXT_RAW = {
     ("services/generation_service.py", "lore_context", "entry"): (
         "the GM's Prep: a GM reads every block"
     ),
+    ("services/quest_service.py", "gm_open_quests_context", "entry"): (
+        "the GM's Prep: a GM reads every block (lane 8 PR 4)"
+    ),
     ("services/wiki_health.py", "_unlinked_mentions", "mentioner"): (
         "Wiki health is GM-only: a GM reads every block"
+    ),
+    ("services/planning_service.py", "planning_view", "entry"): (
+        "the GM's own Planning page (require_gm): the top ':::gm' block is "
+        "the old notes box (lane 8 PR 4)"
     ),
     # A comparison whose result is never shown.
     ("services/lore_service.py", "_prepare_lore_proposals", "target"): (
@@ -191,4 +198,5 @@ def test_no_prompt_module_reads_a_page_raw_but_the_gms_prep():
         ("services/lore_service.py", "enqueue_lore_entry_summary"),
         ("services/lore_service.py", "update_lore_entry"),
         ("services/lore_service.py", "restore_lore_version"),
+        ("services/quest_service.py", "gm_open_quests_context"),
     }, raw

@@ -98,8 +98,13 @@ def get_entry_image_path(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path | 
     return sorted(files)[0]
 
 
-def _validate_and_save(data: bytes, campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str:
-    """Validate MIME type, re-encode through Pillow, strip EXIF, save, return public URL."""
+def validate_and_reencode(data: bytes) -> tuple[str, bytes]:
+    """Validate *data* is an allowed image type and re-encode it clean.
+
+    Returns ``(extension, bytes)``. Shared by a page's own picture
+    (below) and lane 8 PR 5's attachments (``app.services.files_service``),
+    so EXIF stripping and polyglot rejection live in exactly one place.
+    """
     if len(data) > settings.media_max_upload_bytes:
         raise ImageError(
             f"Image exceeds maximum size of {settings.media_max_upload_bytes // (1024 * 1024)} MB"
@@ -154,7 +159,12 @@ def _validate_and_save(data: bytes, campaign_id: uuid.UUID, entry_id: uuid.UUID)
         img.save(out, **save_kwargs)
 
     out.seek(0)
-    clean_bytes = out.read()
+    return ext, out.read()
+
+
+def _validate_and_save(data: bytes, campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str:
+    """Validate MIME type, re-encode through Pillow, strip EXIF, save, return public URL."""
+    ext, clean_bytes = validate_and_reencode(data)
 
     dest_dir = _media_dir(campaign_id, entry_id)
     dest_dir.mkdir(parents=True, exist_ok=True)

@@ -61,13 +61,20 @@ def test_the_migration_follows_the_house_style():
 
 
 def test_the_check_is_the_union_and_the_models_list():
+    """A historical fact since lane 8 PR 5's ``8a7b8c9d0e1f`` widened the
+    CHECK again with ``handout_shown`` (``tests/wiki/test_handouts_migration``
+    holds that one, the union in force, to the model): the model's list
+    without any kind added later on the chain."""
     from app.models.notification import NOTIFICATION_KINDS
 
+    later = {"handout_shown"}
     module = _module()
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
+    assert _values(module.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k not in later
+    )
     # And a downgrade narrows back to exactly the union without this one.
     assert _values(module.KINDS_SQL_BEFORE) == tuple(
-        k for k in NOTIFICATION_KINDS if k != module.NEW_KIND
+        k for k in NOTIFICATION_KINDS if k != module.NEW_KIND and k not in later
     )
 
 

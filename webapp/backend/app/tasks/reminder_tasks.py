@@ -1950,14 +1950,14 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     started trashing audio the moment processing finished: an unreviewed
     summary could open the next session's reminder.
 
-    ``open_threads`` is filtered to ``player_visible == True`` threads only —
-    the reminder is posted to the players' Discord channel, so GM-private
-    threads (``player_visible == False``) must never be included here.
+    ``open_threads`` is filtered to table-audience quest pages only (lane 8
+    PR 4, #734) — the reminder is posted to the players' Discord channel, so
+    a GM-only quest must never be included here.
     """
     from sqlalchemy import select
 
-    from app.models.plot_thread import PlotThread, QuestStatus
     from app.models.session import Session
+    from app.services import quest_service
     from app.services.discord_summary import summary_cleared_for_discord_sql
 
     recap: dict = {}
@@ -1981,17 +1981,9 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     if previous_session is not None and previous_session.summary:
         recap["recap_excerpt"] = _truncate_recap_excerpt(previous_session.summary)
 
-    threads_result = await db.execute(
-        select(PlotThread)
-        .where(
-            PlotThread.campaign_id == campaign.id,
-            PlotThread.player_visible.is_(True),
-            PlotThread.status.in_((QuestStatus.active, QuestStatus.rumored)),
-        )
-        .order_by(PlotThread.updated_at.desc())
-        .limit(_RECAP_MAX_THREADS)
+    open_threads = await quest_service.list_open_quest_titles(
+        db, campaign.id, limit=_RECAP_MAX_THREADS
     )
-    open_threads = [t.title for t in threads_result.scalars().all()]
     if open_threads:
         recap["open_threads"] = open_threads
 

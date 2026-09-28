@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "../../../ui/index.js";
-import { createArc, createThread, fetchArcs, fetchThreads } from "../../../api/planning.js";
+import { createArc, createQuestPage, fetchArcs, fetchQuestPages } from "../../../api/planning.js";
 import { NextBeat } from "./NextBeat.jsx";
 import { RunState, TextField } from "./bits.jsx";
 import { Done, KeepIt } from "./ResultActions.jsx";
@@ -26,7 +26,7 @@ export function useOpen(campaignId, what) {
   const [rows, setRows] = useState(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    const read = what === "arcs" ? fetchArcs : fetchThreads;
+    const read = what === "arcs" ? fetchArcs : fetchQuestPages;
     read(campaignId)
       .then((d) =>
         setRows(
@@ -147,7 +147,7 @@ export function QuestsDrawer({ open }) {
     }
     setState({ busy: true, error: null });
     try {
-      await createThread(campaignId, { title: title.trim(), status: "active", player_visible: false });
+      await createQuestPage(campaignId, { title: title.trim(), status: "active", audience_kind: "gm" });
       setTitle("");
       setState({ busy: false, error: null });
       open.reload();

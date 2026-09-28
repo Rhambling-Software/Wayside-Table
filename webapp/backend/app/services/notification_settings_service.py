@@ -121,6 +121,9 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.audio_deletion_pending: NotificationCategory.gm_tasks,
     # Taking a reveal back is the GM's business (O10, lane 10 PR 4b).
     NotificationKind.reveal_taken_back: NotificationCategory.gm_tasks,
+    # A handout shown to them (lane 8 PR 5, D61) — wiki news, like a
+    # suggestion waiting to be reviewed.
+    NotificationKind.handout_shown: NotificationCategory.wiki,
 }
 
 CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)

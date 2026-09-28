@@ -21,8 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign
 from app.models.campaign_arc import ArcStatus, CampaignArc
 from app.models.generation_result import GenerationResult
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.plot_thread import QuestStatus
 from app.models.prep_sheet import PrepSheet
+from app.models.quest import QuestDetails
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.providers.llm import LLMConfig
@@ -91,13 +93,18 @@ async def _setting(db: AsyncSession, campaign: Campaign, gm_user: User) -> Sessi
                 title="The forged warrant",
                 status=ArcStatus.active,
             ),
-            PlotThread(
-                campaign_id=campaign.id,
-                title="Who cut the bridge chain",
-                status=QuestStatus.active,
-            ),
         ]
     )
+    quest = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.quest,
+        title="Who cut the bridge chain",
+        body="",
+        audience_kind="gm",
+    )
+    db.add(quest)
+    await db.flush()
+    db.add(QuestDetails(lore_entry_id=quest.id, status=QuestStatus.active))
     await db.flush()
     return upcoming
 

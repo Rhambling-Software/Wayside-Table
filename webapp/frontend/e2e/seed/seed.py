@@ -1357,9 +1357,19 @@ def seed_prep(dana: httpx.Client) -> dict:
         200,
     )
 
+    # Quests are wiki pages now (lane 8 PR 4): "player_visible" became the
+    # page's own audience — table for a quest the players can see, else GM-only.
     for quest in prep["quests"]:
         expect(
-            dana.post(f"{APP}/api/campaigns/{cid}/planning/threads", json=quest), 201
+            dana.post(
+                f"{APP}/api/campaigns/{cid}/lore/quests",
+                json={
+                    "title": quest["title"],
+                    "status": quest["status"],
+                    "audience_kind": "table" if quest["player_visible"] else "gm",
+                },
+            ),
+            201,
         )
 
     rules = prep["rules"]

@@ -596,5 +596,12 @@ def downgrade() -> None:
     )
     for table in AUDIENCE_TABLES:
         op.execute(f"ALTER TABLE {table} DROP COLUMN IF EXISTS audience_party_id")
+    # shelf_reveals.audience_party_id is lane 8 PR 5's (8a7b8c9d0e1f, after
+    # this one): not in AUDIENCE_TABLES because a real deploy downgrades PR 5
+    # first, dropping it before ever reaching this migration. The test suite
+    # builds its schema with create_all, though — the *final* shape, PR 5's
+    # column included — and calls this downgrade in isolation, so it must
+    # tolerate a column no upgrade of *this* migration ever created.
+    op.execute("ALTER TABLE shelf_reveals DROP COLUMN IF EXISTS audience_party_id")
     op.execute("DROP TABLE IF EXISTS party_members")
     op.execute("DROP TABLE IF EXISTS parties")

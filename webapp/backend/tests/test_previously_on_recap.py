@@ -15,7 +15,9 @@ from unittest.mock import patch
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.plot_thread import QuestStatus
+from app.models.quest import QuestDetails
 from app.models.session import (
     AudioProcessingStatus,
     SchedulingMode,
@@ -24,6 +26,31 @@ from app.models.session import (
 )
 from app.models.user import User
 from app.tasks.reminder_tasks import _build_reminder_recap, _truncate_recap_excerpt
+
+
+async def _quest(
+    db: AsyncSession,
+    campaign: Campaign,
+    title: str,
+    status: QuestStatus,
+    *,
+    player_visible: bool,
+) -> LoreEntry:
+    """A quest page (lane 8 PR 4) — the old ``PlotThread`` scenery this file
+    used before quests became pages. *player_visible* is the page's
+    audience: ``table`` lets the whole campaign read it, ``gm`` nobody else."""
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.quest,
+        title=title,
+        body="",
+        audience_kind="table" if player_visible else "gm",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(QuestDetails(lore_entry_id=entry.id, status=status))
+    await db.flush()
+    return entry
 
 
 # ── _truncate_recap_excerpt ─────────────────────────────────────────────────
@@ -257,32 +284,26 @@ async def test_recap_open_threads_filters_player_visible_and_status(
         summary="Something happened.",
     )
 
-    visible_active = PlotThread(
-        campaign_id=campaign.id,
-        title="The Missing Heir",
-        status=QuestStatus.active,
-        player_visible=True,
+    await _quest(
+        db, campaign, "The Missing Heir", QuestStatus.active, player_visible=True
     )
-    visible_rumored = PlotThread(
-        campaign_id=campaign.id,
-        title="Rumors of a Dragon",
-        status=QuestStatus.rumored,
-        player_visible=True,
+    await _quest(
+        db, campaign, "Rumors of a Dragon", QuestStatus.rumored, player_visible=True
     )
-    gm_private = PlotThread(
-        campaign_id=campaign.id,
-        title="Secret Villain Identity",
-        status=QuestStatus.active,
+    await _quest(
+        db,
+        campaign,
+        "Secret Villain Identity",
+        QuestStatus.active,
         player_visible=False,  # must never leak to players
     )
-    completed_visible = PlotThread(
-        campaign_id=campaign.id,
-        title="Already Resolved Quest",
-        status=QuestStatus.completed,
+    await _quest(
+        db,
+        campaign,
+        "Already Resolved Quest",
+        QuestStatus.completed,
         player_visible=True,
     )
-    db.add_all([visible_active, visible_rumored, gm_private, completed_visible])
-    await db.flush()
 
     recap = await _build_reminder_recap(db, campaign, upcoming.id)
 
@@ -298,15 +319,9 @@ async def test_recap_open_threads_capped_at_five(
         db, campaign, gm_user, audio_processing_status=None, summary=None
     )
     for i in range(8):
-        db.add(
-            PlotThread(
-                campaign_id=campaign.id,
-                title=f"Quest {i}",
-                status=QuestStatus.active,
-                player_visible=True,
-            )
+        await _quest(
+            db, campaign, f"Quest {i}", QuestStatus.active, player_visible=True
         )
-    await db.flush()
 
     recap = await _build_reminder_recap(db, campaign, upcoming.id)
     assert len(recap["open_threads"]) == 5
@@ -318,15 +333,9 @@ async def test_recap_omits_open_threads_key_when_none_match(
     upcoming = await _make_session(
         db, campaign, gm_user, audio_processing_status=None, summary=None
     )
-    db.add(
-        PlotThread(
-            campaign_id=campaign.id,
-            title="GM Private Thread",
-            status=QuestStatus.active,
-            player_visible=False,
-        )
+    await _quest(
+        db, campaign, "GM Private Thread", QuestStatus.active, player_visible=False
     )
-    await db.flush()
 
     recap = await _build_reminder_recap(db, campaign, upcoming.id)
     assert "open_threads" not in recap
