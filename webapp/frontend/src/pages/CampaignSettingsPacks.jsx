@@ -3,10 +3,11 @@
  * for this campaign alone, and the form that loads one.
  *
  * **Built fresh, not on top of `components/ContentPacks.jsx`.** That component
- * still serves the legacy `/campaigns/:id/manage` (`CampaignDetail.jsx`) for as
- * long as that route exists, with its own tests. Giving it a design-system
- * skin here would change that page mid-lane; leaving it alone and building
- * this section in the kit keeps both honest. What the two share is the API
+ * served the legacy `/campaigns/:id/manage` (`CampaignDetail.jsx`, deleted by
+ * lane 8 PR P5, #734 — `/manage` now redirects to the wiki's Party page), with
+ * its own tests, and giving it a design-system skin here would have changed
+ * that page mid-lane; leaving it alone and building this section in the kit
+ * kept both honest at the time. What the two share is the API
  * module (`api/contentPacks.js`) and the rules that make this screen careful —
  * the affirmation's words are the server's, it re-arms on a 422 instead of
  * asking for a reload, and it is unticked after every import — so neither can

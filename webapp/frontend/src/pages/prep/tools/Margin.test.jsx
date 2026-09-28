@@ -358,7 +358,7 @@ describe("the arcs and quests drawers (IS-345)", () => {
       status: "active",
       audience_kind: "gm",
     });
-    expect(within(drawer).getByRole("link", { name: "The quest log" })).toHaveAttribute("href", "/campaigns/c-1/manage");
+    expect(within(drawer).getByRole("link", { name: "The quest log" })).toHaveAttribute("href", "/campaigns/c-1/wiki/quests");
   });
 
   it("suggests new arcs, queued, and accepts one as planned", async () => {

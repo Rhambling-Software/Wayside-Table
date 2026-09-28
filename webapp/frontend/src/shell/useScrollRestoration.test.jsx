@@ -6,7 +6,7 @@
  * real navigations rather than a pathname passed in by hand.
  *
  * jsdom has no layout, so `scrollIntoView` does not exist on an element at
- * all (`CampaignDetail.jsx` already works around that with `?.()`) — there is
+ * all (callers work around that with `?.()`) — there is
  * nothing here a real scroll position could be asserted against. What can be
  * asserted is the two things the hook actually does: it sets `scrollTop`
  * directly for the "top" case, and it calls `scrollIntoView` for the fragment
