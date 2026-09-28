@@ -152,6 +152,63 @@ describe("Article — See it as (IS-128)", () => {
   });
 });
 
+describe("Article — See it as a character (IS-128, lane 8 PR P3)", () => {
+  it("asks the server as whoever plays the character now", async () => {
+    setup({
+      role: GM_ROLE,
+      text: GM_TEXT,
+      members: [
+        { user_id: "u-dana", role: "gm", display_name: "Dana Whitlock", characters: [] },
+        {
+          user_id: "u-priya",
+          role: "player",
+          display_name: "Priya Raghunathan",
+          characters: [{ id: "c-ossian", name: "Ossian Vale", is_active: true }],
+        },
+      ],
+    });
+    await screen.findByRole("heading", { name: "Odile Marsh" });
+
+    mockArticle({ text: PLAYER_TEXT, viewingAs: { name: "Priya Raghunathan", user_id: "u-priya" } });
+    await userEvent.click(screen.getByRole("button", { name: /see it as/i }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Ossian Vale/ }));
+
+    await waitFor(() =>
+      expect(api.fetchLoreEntry).toHaveBeenLastCalledWith("campaign-1", "entry-1", { asCharacter: "c-ossian" }),
+    );
+    expect(screen.queryByText("She is secretly loyal to the Tidewatch.")).not.toBeInTheDocument();
+  });
+});
+
+describe("Article — a name two pages share (D72)", () => {
+  it("links it to the page that lists both", async () => {
+    api.fetchCampaigns.mockResolvedValue([GM_ROLE]);
+    api.fetchMembers.mockResolvedValue([]);
+    api.fetchLoreDraft.mockRejectedValue(Object.assign(new Error("No draft"), { status: 404 }));
+    api.fetchLoreEntryCustody.mockResolvedValue([]);
+    sessionsApi.fetchSessions.mockResolvedValue([]);
+    discussionsApi.fetchTalkCounts.mockResolvedValue({ about: { open: 0 } });
+    api.fetchLoreEntry.mockResolvedValue({
+      entry: { ...ENTRY, text: "She lives in [[Kettlebridge]]." },
+      relationships: [],
+      sessions: [],
+      viewing_as: null,
+      mentioned_in: [],
+      links: [{ title: "Kettlebridge", state: "name" }],
+      references: [],
+    });
+    render(
+      <MemoryRouter>
+        <Article />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: "Kettlebridge" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/name/Kettlebridge",
+    );
+  });
+});
+
 describe("Article — W3, a page outside the reader's audience", () => {
   it("says the page isn't shared, and nothing else about it", async () => {
     api.fetchCampaigns.mockResolvedValue([PLAYER_ROLE]);

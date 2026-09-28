@@ -520,6 +520,98 @@ async def test_a_section_saves_alone_and_keeps_what_the_writer_cannot_see(api, w
     assert response.status_code == 404
 
 
+async def test_a_players_keep_mine_after_a_conflict_keeps_what_she_cannot_see(
+    api, world
+):
+    """Lane 8 PR P3's editor: Priya's save 409s because Dana saved since and
+    added a GM block; the 409's page is Priya's copy (no block), and her
+    "Keep mine" sends her own copy again over that version. Dana's new block,
+    and the old one, survive — the merge is against the page as it now is."""
+    page = await _create(
+        api,
+        world,
+        "Odile Marsh",
+        "Odile surveys the coast.\n\n:::gm\nReports to Mercy.\n:::\n\nShe keeps a ledger.",
+    )
+    settings = f"/api/campaigns/{world.campaign.id}/wiki/settings"
+    await api("dana", "PATCH", settings, json={"edit_mode": "everyone"})
+
+    priya = (await _article(api, world, "priya", page["id"]))["entry"]
+    assert "Mercy" not in priya["text"]
+
+    dana = (await _article(api, world, "dana", page["id"]))["entry"]
+    await _patch(
+        api,
+        world,
+        "dana",
+        page["id"],
+        text=dana["text"] + "\n\n:::gm\nMercy pays her in amber.\n:::",
+        base_version_id=dana["version_id"],
+    )
+
+    mine = priya["text"].replace("a ledger.", "a ledger, bound in sealskin.")
+    response = await api(
+        "priya",
+        "PATCH",
+        _lore(world, page["id"]),
+        json={"text": mine, "base_version_id": priya["version_id"]},
+    )
+    assert response.status_code == 409
+    current = response.json()["current"]
+    assert "Mercy" not in current["text"]
+    assert "amber" not in current["text"]
+
+    saved = await _patch(
+        api,
+        world,
+        "priya",
+        page["id"],
+        text=mine,
+        base_version_id=current["version_id"],
+    )
+    assert saved["text"] == mine
+    stored = (await _article(api, world, "dana", page["id"]))["entry"]["text"]
+    assert ":::gm\nReports to Mercy.\n:::" in stored
+    assert ":::gm\nMercy pays her in amber.\n:::" in stored
+    assert "a ledger, bound in sealskin." in stored
+
+
+async def test_the_editors_whole_save_keeps_a_players_hidden_facts(api, world):
+    """What the editor sends for a player who changed one fact: her copy of
+    the facts, the GM-only one absent from it. The server keeps it."""
+    page = await _create(
+        api,
+        world,
+        "Odile Marsh",
+        "Odile surveys the coast.",
+        sidebar_fields=[
+            {"label": "Works for", "value": "The Tidewatch Company"},
+            {"label": "Paid by", "value": "Mercy Adlam", "audience": {"kind": "gm"}},
+        ],
+    )
+    settings = f"/api/campaigns/{world.campaign.id}/wiki/settings"
+    await api("dana", "PATCH", settings, json={"edit_mode": "everyone"})
+    priya = (await _article(api, world, "priya", page["id"]))["entry"]
+    assert [f["label"] for f in priya["sidebar_fields"]] == ["Works for"]
+
+    facts = [
+        {**priya["sidebar_fields"][0], "value": "The Tidewatch Company, Lowmoor"},
+    ]
+    await _patch(
+        api,
+        world,
+        "priya",
+        page["id"],
+        sidebar_fields=facts,
+        base_version_id=priya["version_id"],
+    )
+    stored = (await _article(api, world, "dana", page["id"]))["entry"]
+    assert {f["label"]: f["value"] for f in stored["sidebar_fields"]} == {
+        "Works for": "The Tidewatch Company, Lowmoor",
+        "Paid by": "Mercy Adlam",
+    }
+
+
 # ── A renamed character keeps their blocks (§3.1) ────────────────────────────
 
 

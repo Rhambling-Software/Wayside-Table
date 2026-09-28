@@ -352,6 +352,25 @@ describe("Editor — the rest of the page", () => {
     expect(screen.getByText(/You are editing what players can see/)).toBeInTheDocument();
   });
 
+  it("◐ opens lane 7's picker, characters first, and writes the block for whoever was chosen", async () => {
+    setup({ who: "gm", entry: { text: "Plain." } });
+    const box = await source();
+    box.setSelectionRange(6, 6);
+    await userEvent.click(screen.getByRole("button", { name: "A block for some people" }));
+    const dialog = await screen.findByRole("dialog", { name: "Who is this block for?" });
+    await userEvent.click(within(dialog).getByRole("radio", { name: /Chosen people/ }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Ossian Vale/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Add the block" }));
+    expect(await source()).toHaveValue("Plain.\n\n:::for Ossian Vale\n\n:::\n");
+  });
+
+  it("GMs only is one press", async () => {
+    setup({ who: "gm", entry: { text: "" } });
+    await source();
+    await userEvent.click(screen.getByRole("button", { name: "GM-only block" }));
+    expect(await source()).toHaveValue(":::gm\n\n:::\n");
+  });
+
   it("autocompletes a [[ link from the pages this reader can see", async () => {
     setup({ who: "gm" });
     const box = await source();
