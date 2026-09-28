@@ -67,7 +67,7 @@ vi.mock("../api/loot.js", () => ({
 }));
 
 vi.mock("../api/planning.js", () => ({
-  fetchQuests: vi.fn(),
+  fetchQuestPages: vi.fn(),
 }));
 
 vi.mock("../api/gameSystems.js", () => ({
@@ -264,7 +264,7 @@ async function renderPage(
   });
 
   const planningApi = await import("../api/planning.js");
-  planningApi.fetchQuests.mockResolvedValue([]);
+  planningApi.fetchQuestPages.mockResolvedValue([]);
 
   return render(
     <MemoryRouter initialEntries={[`/campaigns/campaign-1/manage${search}`]}>

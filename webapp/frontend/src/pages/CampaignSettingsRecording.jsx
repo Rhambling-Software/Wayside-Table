@@ -95,6 +95,7 @@ import {
   useLeaveGuard,
 } from "../ui/index.js";
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
+import TestTheBot from "./recording-test/TestTheBot.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
 import { plainError } from "../utils/plainError.js";
 import {
@@ -1225,9 +1226,9 @@ export function startWindowError(value) {
  * itself rather than what comes after it, so it comes first. A session being
  * played can always record; this is only how early a confirmed one may.
  */
-function StartWindow({ form, set, error }) {
+function StartWindow({ form, set, error, campaignId, campaign }) {
   return (
-    <Section first title={<><Icon name="record" /> Starting a recording</>}>
+    <Section first id="testbot" title={<><Icon name="record" /> Starting a recording</>}>
       <div className="qb-set__rows">
         <Field
           className="qb-set__short"
@@ -1243,6 +1244,9 @@ function StartWindow({ form, set, error }) {
           hint="Minutes before a session’s start time, here and from Discord. Up to 1440, a whole day; 0 means not before the start. A session being played can always record."
         />
       </div>
+      {/* CAMP-13, D124, D149, D150: beside the window that made an early
+          practice recording impossible. */}
+      <TestTheBot campaignId={campaignId} campaign={campaign} />
     </Section>
   );
 }
@@ -1501,7 +1505,13 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     <>
       <Form onSubmit={() => submit.run()}>
         <SectionBoundary name="Starting a recording">
-          <StartWindow form={form} set={set} error={showWindowError ? windowError : null} />
+          <StartWindow
+            form={form}
+            set={set}
+            error={showWindowError ? windowError : null}
+            campaignId={campaignId}
+            campaign={campaign}
+          />
         </SectionBoundary>
 
         <SectionBoundary name="After a session">

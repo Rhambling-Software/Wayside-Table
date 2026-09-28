@@ -38,7 +38,7 @@ export default function RecordingSection({ session, lead = true, first, routed, 
           </Button>
         </div>
       )}
-      <RecordingPanel session={session} onChanged={onChanged} />
+      <RecordingPanel session={session} onChanged={onChanged} routed={routed} />
     </Section>
   );
 }

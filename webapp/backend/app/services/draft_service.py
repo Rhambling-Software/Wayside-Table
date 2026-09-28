@@ -653,8 +653,20 @@ async def approve_draft(
     await db.delete(draft)
     if proposal_id is not None:
         proposal = await db.get(LoreEntry, proposal_id)
-        if proposal is not None and proposal.proposed_by_bot:
-            await db.delete(proposal)
+        if proposal is not None:
+            if proposal.proposed_by_bot:
+                await db.delete(proposal)
+            else:
+                # IS-060, from Wiki health's "Merge or Keep both": not a bot's
+                # duplicate proposal but a GM merging two real pages. Fold
+                # `proposal`'s aliases, links, relationships, references,
+                # appearances, owners and threads onto `updated`, and trash it
+                # (lane 8 PR 2b).
+                from app.services import wiki_merge
+
+                await wiki_merge.merge_pages(
+                    db, target=updated, source=proposal, actor_id=editor_id
+                )
     await db.commit()
 
     refreshed = await lore_service.get_lore_entry(db, updated.id, updated.campaign_id)

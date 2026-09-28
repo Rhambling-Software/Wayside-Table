@@ -64,8 +64,8 @@ const LIVE = {
   here: { players_present: 3, players_total: 4 },
 };
 
-function renderPanel({ session = SESSION, onChanged = vi.fn() } = {}) {
-  render(<RecordingPanel session={session} onChanged={onChanged} />);
+function renderPanel({ session = SESSION, onChanged = vi.fn(), routed } = {}) {
+  render(<RecordingPanel session={session} onChanged={onChanged} routed={routed} />);
   return { onChanged };
 }
 
@@ -203,6 +203,23 @@ describe("before it starts", () => {
     await waitFor(() => expect(start()).toHaveAttribute("aria-disabled", "true"));
     expect(screen.getByText(/^Recording opens at /)).toBeInTheDocument();
     expect(start()).toHaveAccessibleDescription(/Recording opens at/);
+    // No `routed` given: the D149 link is simply absent, not a crash.
+    expect(screen.queryByRole("link", { name: /Test the bot/ })).not.toBeInTheDocument();
+  });
+
+  it("offers Test the bot while the window is shut (D149, D222)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+    const later = new Date(Date.now() + 3 * 3600_000);
+    const routed = vi.fn((href) => ({ href, onClick: vi.fn() }));
+    renderPanel({
+      session: { ...SESSION, status: "confirmed", confirmed_time: later.toISOString() },
+      routed,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Start recording/ })).toHaveAttribute("aria-disabled", "true"),
+    );
+    const link = screen.getByRole("link", { name: /Test the bot/ });
+    expect(link).toHaveAttribute("href", "/campaigns/camp-1/settings/recording#testbot");
   });
 
   it("shows the server's sentence when a start is refused anyway", async () => {

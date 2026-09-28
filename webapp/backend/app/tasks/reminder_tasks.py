@@ -1294,15 +1294,22 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                     session.lore_generation_progress_at = datetime.now(timezone.utc)
                     await db.commit()
 
+                expected_types = list(by_type.keys())
                 for entry_type, candidates in by_type.items():
-                    lore_match_category.delay(session_id, entry_type, candidates)
+                    lore_match_category.delay(
+                        session_id, entry_type, candidates, expected_types
+                    )
 
-                # Fire consolidation after all match tasks — use a chord
-                # callback via a short-delay consolidate task. We can't use
-                # Celery chord easily without a result backend group; instead
-                # consolidate polls until all match tasks are done.
+                # The 60 s wait (lane 8 #734, the reminder deferral). Every
+                # ``lore_match_category`` checks, once it has written its own
+                # row, whether every expected type is now in — and if so fires
+                # consolidation itself, at ``countdown=0``. This call is the
+                # *backstop*: a match task that fails after writing its row
+                # (or a worker that dies mid-check) would otherwise leave
+                # consolidation stuck forever, so it still runs unconditionally.
+                # #609's lock makes a double delivery of consolidate harmless.
                 lore_consolidate_proposals.apply_async(
-                    args=[session_id, list(by_type.keys())],
+                    args=[session_id, expected_types],
                     countdown=60,  # give match tasks time to complete
                 )
 
@@ -1323,12 +1330,22 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
     name="app.tasks.reminder_tasks.lore_match_category",
 )
 def lore_match_category(
-    self, session_id: str, entry_type: str, candidates: list[dict]
+    self,
+    session_id: str,
+    entry_type: str,
+    candidates: list[dict],
+    expected_types: list[str] | None = None,
 ) -> None:
     """Phase 4 — match candidates for one entry_type against existing approved lore.
 
     Writes matched proposals to lore_extract_cache under a stable negative
     chunk_index per type so consolidate can collect them in one query.
+
+    ``expected_types`` (lane 8 #734, the 60 s wait): once this task's own row
+    is written, if every other expected type's row is already in too, this
+    fires ``lore_consolidate_proposals`` immediately (``countdown=0``) rather
+    than waiting for the 60 s backstop. ``None`` (an older-shaped call) skips
+    the check — the backstop still runs.
     """
     import asyncio
     import logging as _logging
@@ -1441,6 +1458,28 @@ def lore_match_category(
                 )
                 await db.commit()
 
+                # The 60 s wait: this row may be the last one expected. If so,
+                # fire consolidation now instead of leaving it to the 60 s
+                # backstop scheduled in lore_deduplicate_extracts.
+                if expected_types:
+                    from sqlalchemy import select as _select
+
+                    expected_indices = {
+                        lore_match_chunk_index(t) for t in expected_types
+                    }
+                    completed = await db.execute(
+                        _select(LoreExtractCache.chunk_index).where(
+                            LoreExtractCache.session_id == _uuid.UUID(session_id),
+                            LoreExtractCache.chunk_index < 0,
+                        )
+                    )
+                    completed_indices = {row[0] for row in completed}
+                    if expected_indices <= completed_indices:
+                        lore_consolidate_proposals.apply_async(
+                            args=[session_id, expected_types],
+                            countdown=0,
+                        )
+
         asyncio.run(_run())
 
     except Exception as exc:
@@ -1453,7 +1492,12 @@ def lore_match_category(
 @celery_app.task(
     bind=True,
     base=LoreGenerationTask,
-    max_retries=3,
+    # Raised from 3 (lane 8 #734): the fast path (lore_match_category firing
+    # this at countdown=0 once every type is in) makes this only a backstop
+    # now, so it can afford to wait longer for a slow local model before
+    # giving up. 3 retries at 30/60/120 s gave up after about 4.5 minutes
+    # total; 6 at 30/60/120/240/480/960 s gives about 31.5.
+    max_retries=6,
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.lore_consolidate_proposals",
 )
@@ -1906,14 +1950,14 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     started trashing audio the moment processing finished: an unreviewed
     summary could open the next session's reminder.
 
-    ``open_threads`` is filtered to ``player_visible == True`` threads only —
-    the reminder is posted to the players' Discord channel, so GM-private
-    threads (``player_visible == False``) must never be included here.
+    ``open_threads`` is filtered to table-audience quest pages only (lane 8
+    PR 4, #734) — the reminder is posted to the players' Discord channel, so
+    a GM-only quest must never be included here.
     """
     from sqlalchemy import select
 
-    from app.models.plot_thread import PlotThread, QuestStatus
     from app.models.session import Session
+    from app.services import quest_service
     from app.services.discord_summary import summary_cleared_for_discord_sql
 
     recap: dict = {}
@@ -1937,17 +1981,9 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     if previous_session is not None and previous_session.summary:
         recap["recap_excerpt"] = _truncate_recap_excerpt(previous_session.summary)
 
-    threads_result = await db.execute(
-        select(PlotThread)
-        .where(
-            PlotThread.campaign_id == campaign.id,
-            PlotThread.player_visible.is_(True),
-            PlotThread.status.in_((QuestStatus.active, QuestStatus.rumored)),
-        )
-        .order_by(PlotThread.updated_at.desc())
-        .limit(_RECAP_MAX_THREADS)
+    open_threads = await quest_service.list_open_quest_titles(
+        db, campaign.id, limit=_RECAP_MAX_THREADS
     )
-    open_threads = [t.title for t in threads_result.scalars().all()]
     if open_threads:
         recap["open_threads"] = open_threads
 

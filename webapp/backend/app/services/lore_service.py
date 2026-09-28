@@ -24,7 +24,7 @@ from app.models.lore_entry import (
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
-from app.services import audio_service, wiki_audience, wiki_links, wiki_text
+from app.services import audio_service, wiki_audience, wiki_feed, wiki_links, wiki_text
 from app.services.audience_service import Audience, Roster, Viewer
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
@@ -925,6 +925,7 @@ async def create_lore_entry(
     # this name before the page existed now finds it (lane 8 PR 2a).
     await wiki_links.index_page(db, entry)
     await wiki_links.relink(db, campaign_id)
+    await wiki_feed.record_event(db, entry, "created", actor_id=creator_id)
     await db.commit()
     await db.refresh(entry)
     await db.execute(
@@ -1286,14 +1287,17 @@ async def update_lore_entry(
         "timeline_events",
         "stats",
     }
+    snapshotted_version_id: uuid.UUID | None = None
     if any(k in updates for k in snapshot_fields):
         entry_type_str = (
             entry.entry_type.value
             if hasattr(entry.entry_type, "value")
             else str(entry.entry_type)
         )
+        snapshotted_version_id = uuid.uuid4()
         db.add(
             LoreEntryVersion(
+                id=snapshotted_version_id,
                 lore_entry_id=entry.id,
                 entry_type=entry_type_str,
                 title=entry.title,
@@ -1355,6 +1359,16 @@ async def update_lore_entry(
         await wiki_links.index_page(db, entry)
     if renamed and not getattr(entry, "proposed_by_bot", False):
         await wiki_links.relink(db, entry.campaign_id)
+    if snapshotted_version_id is not None and not getattr(
+        entry, "proposed_by_bot", False
+    ):
+        await wiki_feed.record_event(
+            db,
+            entry,
+            "renamed" if renamed else "updated",
+            actor_id=editor_id,
+            version_id=snapshotted_version_id,
+        )
     await db.commit()
     if body_changed:
         await enqueue_lore_entry_summary(entry)
@@ -1454,15 +1468,21 @@ async def delete_lore_entry(
     # recorded, for when it comes back.
     await db.flush()
     await wiki_links.relink(db, entry.campaign_id)
+    if not getattr(entry, "proposed_by_bot", False):
+        await wiki_feed.record_event(db, entry, "deleted", actor_id=deleted_by)
     await db.commit()
 
 
-async def restore_lore_entry(db: AsyncSession, entry: LoreEntry) -> LoreEntry:
+async def restore_lore_entry(
+    db: AsyncSession, entry: LoreEntry, *, restored_by: uuid.UUID | None = None
+) -> LoreEntry:
     """Take a lore entry back out of the trash (#408)."""
     entry.deleted_at = None
     entry.deleted_by_id = None
     await db.flush()
     await wiki_links.relink(db, entry.campaign_id)
+    if not getattr(entry, "proposed_by_bot", False):
+        await wiki_feed.record_event(db, entry, "restored", actor_id=restored_by)
     await db.commit()
     await db.refresh(entry)
     return entry

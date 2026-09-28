@@ -377,6 +377,7 @@ class LoreType(str, enum.Enum):
     creature = "creature"
     concept = "concept"
     document = "document"
+    quest = "quest"
 
 
 class LoreEntryOwnerRole(str, enum.Enum):

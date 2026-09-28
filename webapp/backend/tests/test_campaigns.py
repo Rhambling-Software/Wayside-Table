@@ -1676,12 +1676,17 @@ async def test_secondary_owner_search_does_not_include_private_notes(
     assert resp.json() == []
 
 
-async def test_secondary_owner_cannot_view_lore_history(
+async def test_a_secondary_owner_may_view_lore_history_too(
     campaign_with_player: Campaign,
     player_client: AsyncClient,
     player_user: User,
     db: AsyncSession,
 ):
+    """D69 (lane 8 PR 2b): History opens to anyone who may edit the page, not
+    only the GM and the primary owner. A secondary owner already has the
+    ``own_pages`` right to save this page (``wiki_edit.owns_page`` counts any
+    owner role) — she could edit it before this change and could not see its
+    History, which this closes."""
     entry = LoreEntry(
         campaign_id=campaign_with_player.id,
         entry_type=LoreType.player_character,
@@ -1711,7 +1716,8 @@ async def test_secondary_owner_cannot_view_lore_history(
     resp = await player_client.get(
         f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}/versions"
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 200
+    assert resp.json()[0]["body"] == "Old body"
 
 
 async def test_gm_can_replace_player_character_owners(

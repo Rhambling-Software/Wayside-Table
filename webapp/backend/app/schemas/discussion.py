@@ -115,6 +115,10 @@ class VerdictIn(BaseModel):
     """A rumour's verdict, or ``None`` to take it back."""
 
     verdict: Literal["confirmed", "denied"] | None
+    make_quest_title: str | None = None
+    """D196/W10: confirming a rumour about no quest yet may make one, titled
+    this. Ignored otherwise (denying, taking a verdict back, or a rumour
+    that already names a quest)."""
 
 
 class FollowIn(BaseModel):
@@ -192,6 +196,12 @@ class CanonIn(BaseModel):
 
     ``target: "new"`` takes ``title`` and ``entry_type``; ``target:
     "section"`` takes ``lore_entry_id`` and ``heading``.
+
+    ``audience`` (D219, lane 8 PR 2b): who reads it in the page. Defaults to
+    the answer's own audience (the post's, if it has one narrower than the
+    thread's; else the thread's) — pre-filled, and a GM may choose a
+    different one here. Anything narrower than everyone at the table is
+    written as a block (``:::party``, ``:::for``, or ``:::gm``).
     """
 
     target: Literal["new", "section"]
@@ -199,6 +209,7 @@ class CanonIn(BaseModel):
     entry_type: str | None = None
     lore_entry_id: uuid.UUID | None = None
     heading: str | None = None
+    audience: AudienceIn | None = None
 
     @field_validator("title", "heading")
     @classmethod

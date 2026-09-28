@@ -1,0 +1,32 @@
+/* Front — the wiki's front page (WIKI-1, lane 8 PR P1). */
+
+/* A GM-only line in Recent changes reads narrower than the rest at a glance
+   (the drawing's "the GM's own GM-only lines marked"), the same soft accent
+   `Chip`'s own `gm` kind wears. */
+.wiki-recent--gm {
+  background: var(--gm-soft);
+  border-radius: var(--r-2);
+}
+
+.wiki-recent__chip {
+  margin-left: var(--sp-2);
+}
+
+.wiki-groups .list a {
+  text-decoration: none;
+}
+
+.wiki-card__sub {
+  align-items: center;
+}
+
+/* Wiki health's fold sits under a Section's own "Wiki health" <h2>, not
+   directly under `.doc` the way Fold's usual shape does (Home's archived
+   campaigns) — so its own rule and top margin only doubled the heading's own
+   spacing. Matches what `.doc > .fold:first-child` already zeroes for that
+   other shape. */
+.wiki-health-fold {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}

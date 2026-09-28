@@ -1,0 +1,153 @@
+/**
+ * Group — a group of the wiki, browsed A to Z (WIKI-2, lane 8 PR P1, #734).
+ */
+
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import Group from "./Group.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchCampaigns: vi.fn(),
+  fetchLoreEntriesPage: vi.fn(),
+}));
+
+vi.mock("../../api/campaigns.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  ...api,
+}));
+
+let group = "People";
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual("react-router");
+  return { ...actual, useParams: () => ({ id: "campaign-1", group }) };
+});
+
+const PLAYER = { id: "campaign-1", my_role: "player" };
+const GM = { id: "campaign-1", my_role: "gm" };
+
+const entry = (over = {}) => ({
+  id: "e1",
+  title: "Odile Marsh",
+  entry_type: "npc",
+  pronouns: "she/her",
+  summary: "A Tidewatch surveyor.",
+  unidentified: false,
+  player_title: null,
+  session_appearance_ids: [],
+  ...over,
+});
+
+function byType(items) {
+  return ({ entryType }) => Promise.resolve({ items: items.filter((e) => e.entry_type === entryType), total: 0 });
+}
+
+function setup({ role = PLAYER, items = [entry()] } = {}) {
+  api.fetchCampaigns.mockResolvedValue([role]);
+  api.fetchLoreEntriesPage.mockImplementation((_id, opts) => byType(items)(opts));
+  render(
+    <MemoryRouter>
+      <Group />
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => {
+  group = "People";
+});
+
+describe("Group — an unknown group", () => {
+  it("says the wiki has no such group", async () => {
+    group = "Sundries";
+    setup({ items: [] });
+    expect(await screen.findByText(/no “Sundries” group/)).toBeInTheDocument();
+  });
+});
+
+describe("Group — People (three built types)", () => {
+  it("merges every type the group covers, sorted A to Z", async () => {
+    setup({
+      items: [
+        entry({ id: "e1", title: "Wren Halloway", entry_type: "player_character" }),
+        entry({ id: "e2", title: "Odile Marsh", entry_type: "npc" }),
+        entry({ id: "e3", title: "A minor god", entry_type: "deity" }),
+      ],
+    });
+    const rows = await screen.findAllByRole("link", { name: /Wren Halloway|Odile Marsh|A minor god/ });
+    expect(rows.map((r) => r.textContent)).toEqual(["A minor god", "Odile Marsh", "Wren Halloway"]);
+  });
+
+  it("narrows by type with a chip, and All shows everything again", async () => {
+    setup({
+      items: [
+        entry({ id: "e1", title: "Wren Halloway", entry_type: "player_character" }),
+        entry({ id: "e2", title: "Odile Marsh", entry_type: "npc" }),
+      ],
+    });
+    await screen.findByText("Wren Halloway");
+    await userEvent.click(screen.getByRole("button", { name: "NPC" }));
+    expect(screen.queryByText("Wren Halloway")).not.toBeInTheDocument();
+    expect(screen.getByText("Odile Marsh")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(screen.getByText("Wren Halloway")).toBeInTheDocument();
+  });
+
+  it("shows no type chips for a single-type group", async () => {
+    group = "Things";
+    setup({ items: [entry({ id: "e1", title: "The split-key", entry_type: "artifact" })] });
+    await screen.findByText("The split-key");
+    expect(screen.queryByRole("button", { name: "Artifact" })).not.toBeInTheDocument();
+  });
+
+  it("pluralises the page count singular and plural", async () => {
+    setup({ items: [entry({ id: "e1", title: "Odile Marsh", entry_type: "npc" })] });
+    await screen.findByText("Odile Marsh");
+    expect(screen.getByText("The wiki · 1 page")).toBeInTheDocument();
+  });
+
+  it("pluralises the page count for more than one", async () => {
+    setup({
+      items: [
+        entry({ id: "e1", title: "Odile Marsh", entry_type: "npc" }),
+        entry({ id: "e2", title: "Wren Halloway", entry_type: "player_character" }),
+      ],
+    });
+    await screen.findByText("Odile Marsh");
+    expect(screen.getByText("The wiki · 2 pages")).toBeInTheDocument();
+  });
+
+  it("shows 20 at a time, with Show more revealing the rest", async () => {
+    const items = Array.from({ length: 25 }, (_, i) =>
+      entry({ id: `e${i}`, title: `Person ${String(i).padStart(2, "0")}`, entry_type: "npc" }),
+    );
+    setup({ items });
+    await screen.findByText("Person 00");
+    expect(screen.getByText(/Showing 20 of 25/)).toBeInTheDocument();
+    expect(screen.queryByText("Person 24")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Show 5 more/ }));
+    expect(screen.getByText("Person 24")).toBeInTheDocument();
+  });
+});
+
+describe("Group — empty and GM-only controls", () => {
+  it("tells a player nothing here is written yet", async () => {
+    setup({ role: PLAYER, items: [] });
+    expect(await screen.findByText(/People appear as Dana writes them/)).toBeInTheDocument();
+  });
+
+  it("tells the GM how to write the first page of a group", async () => {
+    setup({ role: GM, items: [] });
+    expect(await screen.findByText(/No people yet/)).toBeInTheDocument();
+  });
+
+  it("offers New person only to a GM", async () => {
+    setup({ role: GM, items: [entry()] });
+    expect(await screen.findByRole("link", { name: /New person/ })).toBeInTheDocument();
+  });
+
+  it("never offers New person to a player", async () => {
+    setup({ role: PLAYER, items: [entry()] });
+    await screen.findByText("Odile Marsh");
+    expect(screen.queryByRole("link", { name: /New person/ })).not.toBeInTheDocument();
+  });
+});

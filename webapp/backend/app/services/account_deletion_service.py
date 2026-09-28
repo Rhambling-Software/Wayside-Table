@@ -53,6 +53,7 @@ from app.models.session import Session
 from app.models.session_attendance import SessionAttendance
 from app.models.session_feedback import SessionFeedback
 from app.models.session_highlight import SessionHighlight
+from app.models.lore_personal_note import LorePersonalNote
 from app.models.session_note import NOTE_MINE, SessionNote, SessionNoteVersion
 from app.models.session_series import SessionSeries
 from app.models.session_summary_version import SessionSummaryVersion
@@ -330,6 +331,10 @@ async def delete_user_account(
         db,
         SessionNote,
         (SessionNote.user_id == uid) & (SessionNote.visibility == NOTE_MINE),
+    )
+    # Their own notes on a wiki page (lane 8, IS-105, D197): the same rule.
+    counts["lore_personal_notes"] = await _delete_where(
+        db, LorePersonalNote, LorePersonalNote.user_id == uid
     )
     counts["campaign_memberships"] = await _delete_where(
         db, CampaignMember, CampaignMember.user_id == uid

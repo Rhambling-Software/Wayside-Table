@@ -29,6 +29,9 @@ ALLOWED = {
     "services/discussion_telling.py",
     "services/discussion_archive.py",
     "services/account_deletion_service.py",
+    # Lane 8 PR 2b: a merge repoints threads onto the surviving page; it never
+    # reads what they say.
+    "services/wiki_merge.py",
 }
 
 #: Modules that build prompts or feed a model. None may ever be in ALLOWED.
@@ -41,6 +44,7 @@ AI_MODULES = {
     "services/summary_recompose_service.py",
     "services/vocabulary_service.py",
     "services/campaign_ai_service.py",
+    "services/quest_service.py",
 }
 
 MENTION = re.compile(

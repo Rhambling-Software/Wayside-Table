@@ -24,7 +24,7 @@ from fastapi import (
 )
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import case as sa_case, func, select as sel
+from sqlalchemy import func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue, off_loop
@@ -95,6 +95,7 @@ from app.services import (
     ownership_service,
     planning_service,
     prep_service,
+    quest_service,
     relationship_service,
     session_note_service,
     session_service,
@@ -103,7 +104,10 @@ from app.services import (
     timeline_service,
     wiki_audience,
     wiki_edit,
+    wiki_feed,
+    wiki_health,
     wiki_links,
+    wiki_notes,
     wiki_settings_service,
     wiki_text,
 )
@@ -352,6 +356,12 @@ class LoreOwnerAssignmentResponse(BaseModel):
     owner_role: str
 
     model_config = {"from_attributes": True}
+
+
+class PersonalNoteIn(BaseModel):
+    """``PUT /lore/{entry_id}/notes`` (IS-105): the caller's own notes."""
+
+    body: str = Field(default="", max_length=20000)
 
 
 class LoreSidebarFieldInput(BaseModel):
@@ -4390,6 +4400,74 @@ async def update_wiki_settings(
     return await _wiki_settings_out(db, campaign_id, reader)
 
 
+@router.get("/{campaign_id}/wiki/recent")
+async def get_wiki_recent(
+    campaign_id: uuid.UUID,
+    filter: str | None = Query(default=None),
+    cursor: str | None = Query(default=None, max_length=200),
+    limit: int = Query(
+        default=wiki_feed.DEFAULT_LIMIT, ge=1, le=wiki_feed.DEFAULT_LIMIT
+    ),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Recent changes (IS-051, D60): one feed, filtered per reader. Nobody
+    learns that something they cannot see has changed."""
+    if filter is not None and filter not in wiki_feed.FILTER_KINDS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unknown filter",
+        )
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    try:
+        changes, next_cursor = await wiki_feed.list_recent(
+            db,
+            campaign_id,
+            reader.viewer,
+            reader.roster,
+            filter=filter,
+            cursor=cursor,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from None
+    return {
+        "items": [
+            {
+                "id": str(c.id),
+                "kind": c.kind,
+                "lore_entry_id": str(c.lore_entry_id),
+                "title": c.title,
+                "actor_id": str(c.actor_id) if c.actor_id else None,
+                "session_id": str(c.session_id) if c.session_id else None,
+                "created_at": c.created_at.isoformat(),
+                "is_gm_only": c.is_gm_only,
+            }
+            for c in changes
+        ],
+        "next_cursor": next_cursor,
+    }
+
+
+@router.get("/{campaign_id}/wiki/health")
+async def get_wiki_health(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Wiki health (IS-055 to IS-060): five lists, GM-only."""
+    report = await wiki_health.report(db, campaign_id)
+    return {
+        "wanted": report.wanted,
+        "unlinked_mentions": report.unlinked_mentions,
+        "possible_duplicates": report.possible_duplicates,
+        "orphans": report.orphans,
+        "stale": report.stale,
+    }
+
+
 def _template_kind(entry_type: str) -> str:
     if not wiki_settings_service.known_kind(entry_type):
         raise HTTPException(
@@ -4544,6 +4622,106 @@ async def _as_someone(
     )
 
 
+# ── Quests as pages (lane 8 PR 4, #734, §3.7) ───────────────────────────────
+#
+# A quest is a wiki page of kind ``quest`` (app.services.quest_service), not a
+# ``plot_threads`` row: its audience does what ``player_visible`` did (D166),
+# and its GM-private truth is a ``:::gm`` block rather than a ``notes``
+# column. Replaces the removed ``GET/POST/PATCH/DELETE .../planning/threads``
+# and ``GET .../quests``. Full editing (objectives, status, the giver, the
+# reward) is the wiki lane's own page; this is the quick add the old Quests
+# drawer had, and the player-facing list.
+#
+# Declared here, before ``GET .../lore/{entry_id}``: FastAPI matches routes in
+# registration order, and a literal path must come before a parameterised one
+# that would otherwise swallow it (this file's own routing-order rule).
+
+
+class QuestPageCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    notes: str | None = Field(default=None)
+    player_summary: str | None = Field(default=None)
+    status: QuestStatus = Field(default=QuestStatus.active)
+    #: D166: a page written by hand starts at the table; one from a Prep
+    #: tool's quick add stays GM-only until the GM says otherwise — the same
+    #: default the old Quests drawer's quick add used (``player_visible:
+    #: false``).
+    audience_kind: Literal["table", "gm"] = "gm"
+
+
+class QuestPageResponse(BaseModel):
+    id: uuid.UUID
+    title: str
+    status: QuestStatus
+    player_summary: str | None
+    audience_kind: str
+    introduced_session_id: uuid.UUID | None
+    resolved_session_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+
+def _quest_page_response(q) -> QuestPageResponse:
+    return QuestPageResponse(
+        id=q.id,
+        title=q.title,
+        status=q.status,
+        player_summary=q.summary,
+        audience_kind=q.audience_kind,
+        introduced_session_id=q.started_session_id,
+        resolved_session_id=q.resolved_session_id,
+        created_at=q.created_at,
+        updated_at=q.updated_at,
+    )
+
+
+@router.get("/{campaign_id}/lore/quests", response_model=list[QuestPageResponse])
+async def list_quest_pages(
+    campaign_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[QuestPageResponse]:
+    """The wiki's quest log: every quest this member's audience lets them see
+    (D166/D167) — the player-facing replacement for the old
+    ``GET .../quests``. A GM sees every quest, GM-only ones included."""
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(user.id)
+    quests = await quest_service.list_quests_for_viewer(db, campaign_id, viewer)
+    return [_quest_page_response(q) for q in quests]
+
+
+@router.post(
+    "/{campaign_id}/lore/quests",
+    response_model=QuestPageResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_quest_page(
+    campaign_id: uuid.UUID,
+    data: QuestPageCreate,
+    user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> QuestPageResponse:
+    """The Quests drawer's quick add (IS-345), or the start of a proper one —
+    replaces the old ``POST .../planning/threads``."""
+    quest = await quest_service.create_quest(
+        db,
+        campaign_id,
+        title=data.title,
+        notes=data.notes,
+        player_summary=data.player_summary,
+        status=data.status,
+        audience_kind=data.audience_kind,
+        created_by=user.id,
+    )
+    await db.commit()
+    roster = await load_roster(db, campaign_id)
+    quests = await quest_service.list_quests_for_viewer(
+        db, campaign_id, roster.viewer(user.id)
+    )
+    page = next(q for q in quests if q.id == quest.id)
+    return _quest_page_response(page)
+
+
 @router.get("/{campaign_id}/lore/{entry_id}", response_model=LoreArticleResponse)
 async def get_lore_entry(
     campaign_id: uuid.UUID,
@@ -4693,18 +4871,42 @@ async def list_lore_versions(
 
     Every version's text is rendered for the reader, as the page is: an old
     version never shows a block the reader couldn't read today (lane 8).
+
+    D69: anyone who may edit the page sees its History — not only the GM and
+    the primary owner, as it was before wiki_edit_mode existed. A version
+    whose rendered text, facts and timeline equal the one right after it (or
+    the live page, for the newest) is left out: "the change that was only to
+    a GM block is not hers to see" (6b's "four of the five").
     """
     reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await _readable_entry(db, campaign_id, entry_id, reader)
-    owner_role = _lore_owner_role(entry, current_user.id)
-    if not reader.is_gm and owner_role != "primary":
+    if not reader.is_gm and reader.right(entry) != wiki_edit.EDIT:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot view edit history for this lore entry",
         )
     versions = await lore_service.list_lore_versions(db, entry_id)
+    newer_view = wiki_feed.reader_view(
+        entry.body,
+        entry.sidebar_fields,
+        entry.timeline_events,
+        entry,
+        reader.viewer,
+        reader.roster,
+    )
     out = []
     for v in versions:
+        this_view = wiki_feed.reader_view(
+            v.body,
+            v.sidebar_fields,
+            v.timeline_events,
+            entry,
+            reader.viewer,
+            reader.roster,
+        )
+        if this_view == newer_view:
+            continue
+        newer_view = this_view
         rendered, split = _legacy_view(entry, reader, stored_text=v.body)
         out.append(
             {
@@ -5217,6 +5419,60 @@ async def get_lore_section(
     }
 
 
+def _note_out(note) -> dict:
+    return {
+        "body": note.body if note else "",
+        "updated_at": note.updated_at.isoformat() if note else None,
+    }
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/notes")
+async def get_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """ "Your notes" (IS-105): the caller's own, private notes on this page."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    await _readable_entry(db, campaign_id, entry_id, reader)
+    note = await wiki_notes.get_note(db, current_user.id, entry_id)
+    return _note_out(note)
+
+
+@router.put("/{campaign_id}/lore/{entry_id}/notes")
+async def set_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    data: PersonalNoteIn,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    await _readable_entry(db, campaign_id, entry_id, reader)
+    note = await wiki_notes.set_note(db, current_user.id, entry_id, data.body)
+    return _note_out(note)
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/notes/{user_id}")
+async def get_someone_elses_lore_personal_note(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """D197: a GM may read anyone's notes, the same rule as D97's session
+    notes ("Just you and Dana")."""
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    note = await wiki_notes.get_note(db, user_id, entry_id)
+    return _note_out(note)
+
+
 @router.post(
     "/{campaign_id}/lore/{entry_id}/versions/{version_id}/restore",
     status_code=status.HTTP_200_OK,
@@ -5225,7 +5481,7 @@ async def restore_lore_version(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     version_id: uuid.UUID,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Roll a lore entry back to one of its earlier versions (#408).
@@ -5236,13 +5492,20 @@ async def restore_lore_version(
     JSON left to reconstruct by hand, or simply lost.
 
     Restoring snapshots the current state first, so the restore is itself a
-    version and is itself undoable. GM-only, matching every other write to an
-    entry.
+    version and is itself undoable. D69: the GM, and a character's own
+    player on their own page (matching who may see History in the first
+    place); everyone else's write path stays through the ordinary save.
     """
+    reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if not reader.is_gm and not reader.roster.plays_page(current_user.id, entry.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot restore an earlier version of this lore entry",
         )
 
     # Scoped to this entry, so a version id belonging to another entry — or
@@ -5253,9 +5516,29 @@ async def restore_lore_version(
             status_code=status.HTTP_404_NOT_FOUND, detail="Version not found"
         )
 
-    entry = await lore_service.restore_lore_version(
-        db, entry, version, editor_id=current_user.id
-    )
+    if reader.is_gm:
+        entry = await lore_service.restore_lore_version(
+            db, entry, version, editor_id=current_user.id
+        )
+    else:
+        # A player's restore is her own save wearing a different hat: it must
+        # keep every block she can't see exactly as the live page has it,
+        # never the old version's — the same guarantee an ordinary PATCH
+        # gives (headline 3). Only the text moves; the facts, timeline and
+        # stats she can't fully audit stay as they are.
+        try:
+            merged_body = wiki_text.merge_edit(
+                entry.body,
+                wiki_text.render_for(version.body, reader.viewer, reader.roster),
+                reader.viewer,
+                reader.roster,
+                writer=reader.viewer,
+            )
+        except wiki_text.WikiTextError as exc:
+            raise _text_error(exc) from None
+        entry = await lore_service.update_lore_entry(
+            db, entry, {"body": merged_body}, editor_id=current_user.id
+        )
 
     from app.services import audit_service
 
@@ -5379,7 +5662,9 @@ async def restore_lore_entry(
             detail="That entry is not in the trash",
         )
 
-    entry = await lore_service.restore_lore_entry(db, entry)
+    entry = await lore_service.restore_lore_entry(
+        db, entry, restored_by=current_user.id
+    )
 
     from app.services import audit_service
 
@@ -5672,6 +5957,55 @@ def _draft_response(draft) -> LoreDraftResponse:
         requested_at=draft.requested_at,
         updated_at=draft.updated_at,
     )
+
+
+class LoreMergeCreate(BaseModel):
+    """``POST /lore/{entry_id}/merge`` (IS-060)."""
+
+    from_entry_id: uuid.UUID
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/merge",
+    response_model=LoreDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_lore_merge(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: LoreMergeCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LoreDraftResponse:
+    """IS-060: "Merge or Keep both", from Wiki health. Starts a review draft
+    that folds *from_entry_id*'s body into this page's; approving it
+    (``POST .../drafts/{id}/approve``) also moves its aliases, links,
+    relationships, references, appearances, owners and threads onto this
+    page, and trashes it (:mod:`app.services.wiki_merge`)."""
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if payload.from_entry_id == entry_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A page can't be merged into itself.",
+        )
+    other = await lore_service.get_lore_entry(db, payload.from_entry_id, campaign_id)
+    if other is None or other.proposed_by_bot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    try:
+        draft = await draft_service.start_merge_draft(
+            db, entry, other, requested_by=current_user.id
+        )
+    except draft_service.DraftAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return _draft_response(draft)
 
 
 class ConvertStatsQueueItem(BaseModel):
@@ -7663,252 +7997,6 @@ async def update_beat_notes(
     # next save will need.
     await db.refresh(session)
     return {"beat_notes": session.beat_notes, "updated_at": session.updated_at}
-
-
-# ── Plot threads ───────────────────────────────────────────────────────────────
-
-
-class ThreadCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=300)
-    notes: str | None = Field(default=None)
-    status: QuestStatus = Field(default=QuestStatus.active)
-    player_visible: bool = Field(default=False)
-    player_summary: str | None = Field(default=None)
-    introduced_session_id: uuid.UUID | None = Field(default=None)
-    linked_lore_entry_id: uuid.UUID | None = Field(default=None)
-
-
-class ThreadUpdate(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=300)
-    notes: str | None = Field(default=None)
-    status: QuestStatus | None = Field(default=None)
-    player_visible: bool | None = Field(default=None)
-    player_summary: str | None = Field(default=None)
-    resolved_session_id: uuid.UUID | None = Field(default=None)
-    introduced_session_id: uuid.UUID | None = Field(default=None)
-    linked_lore_entry_id: uuid.UUID | None = Field(default=None)
-
-
-class ThreadResponse(BaseModel):
-    id: uuid.UUID
-    campaign_id: uuid.UUID
-    title: str
-    notes: str | None
-    status: QuestStatus
-    player_visible: bool
-    player_summary: str | None
-    introduced_session_id: uuid.UUID | None
-    resolved_session_id: uuid.UUID | None
-    linked_lore_entry_id: uuid.UUID | None
-    created_at: datetime
-    updated_at: datetime
-    model_config = {"from_attributes": True}
-
-
-class QuestResponse(BaseModel):
-    """Player-facing view of a plot thread (#115).
-
-    Deliberately excludes ``notes`` (and every other GM-only field). Built by
-    explicit mapping in the endpoint rather than ORM dump so a GM-private column
-    can never leak into a player response by accident.
-    """
-
-    id: uuid.UUID
-    title: str
-    status: QuestStatus
-    player_summary: str | None
-    introduced_session_id: uuid.UUID | None
-    resolved_session_id: uuid.UUID | None
-    linked_lore_entry_id: uuid.UUID | None
-    created_at: datetime
-
-
-@router.get("/{campaign_id}/planning/threads", response_model=list[ThreadResponse])
-async def list_threads(
-    campaign_id: uuid.UUID,
-    response: Response,
-    page: Pagination = Depends(pagination),
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> list[ThreadResponse]:
-    from app.models.plot_thread import PlotThread
-
-    total = int(
-        await db.scalar(
-            sel(func.count())
-            .select_from(PlotThread)
-            .where(PlotThread.campaign_id == campaign_id)
-        )
-        or 0
-    )
-    response.headers["X-Total-Count"] = str(total)
-    # Surface open work first: completed/failed/abandoned threads sort after the
-    # live ones (rumored/active), then by creation order. Replaces the old
-    # order-by-`resolved` now that the boolean is gone (#115).
-    closed_status = sa_case(
-        (
-            PlotThread.status.in_(
-                (QuestStatus.completed, QuestStatus.failed, QuestStatus.abandoned)
-            ),
-            1,
-        ),
-        else_=0,
-    )
-    rows = await db.scalars(
-        sel(PlotThread)
-        .where(PlotThread.campaign_id == campaign_id)
-        .order_by(closed_status, PlotThread.created_at, PlotThread.id)
-        .limit(page.limit)
-        .offset(page.offset)
-    )
-    return [ThreadResponse.model_validate(r) for r in rows]
-
-
-@router.post(
-    "/{campaign_id}/planning/threads",
-    response_model=ThreadResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_thread(
-    campaign_id: uuid.UUID,
-    data: ThreadCreate,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> ThreadResponse:
-    from app.models.plot_thread import PlotThread
-
-    thread = PlotThread(
-        campaign_id=campaign_id,
-        title=data.title,
-        notes=data.notes,
-        status=data.status,
-        player_visible=data.player_visible,
-        player_summary=data.player_summary,
-        introduced_session_id=data.introduced_session_id,
-        linked_lore_entry_id=data.linked_lore_entry_id,
-    )
-    db.add(thread)
-    await db.commit()
-    await db.refresh(thread)
-    return ThreadResponse.model_validate(thread)
-
-
-@router.patch(
-    "/{campaign_id}/planning/threads/{thread_id}", response_model=ThreadResponse
-)
-async def update_thread(
-    campaign_id: uuid.UUID,
-    thread_id: uuid.UUID,
-    data: ThreadUpdate,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> ThreadResponse:
-    from app.models.plot_thread import PlotThread
-
-    thread = await db.scalar(
-        sel(PlotThread).where(
-            PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id
-        )
-    )
-    if thread is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found."
-        )
-    if data.title is not None:
-        thread.title = data.title
-    if data.notes is not None:
-        thread.notes = data.notes
-    if data.status is not None:
-        thread.status = data.status
-    if data.player_visible is not None:
-        thread.player_visible = data.player_visible
-    if data.player_summary is not None:
-        thread.player_summary = data.player_summary
-    if data.resolved_session_id is not None:
-        thread.resolved_session_id = data.resolved_session_id
-    if data.introduced_session_id is not None:
-        thread.introduced_session_id = data.introduced_session_id
-    if data.linked_lore_entry_id is not None:
-        thread.linked_lore_entry_id = data.linked_lore_entry_id
-    thread.updated_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(thread)
-    return ThreadResponse.model_validate(thread)
-
-
-@router.delete(
-    "/{campaign_id}/planning/threads/{thread_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def delete_thread(
-    campaign_id: uuid.UUID,
-    thread_id: uuid.UUID,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> None:
-    from app.models.plot_thread import PlotThread
-
-    thread = await db.scalar(
-        sel(PlotThread).where(
-            PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id
-        )
-    )
-    if thread is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found."
-        )
-    await db.delete(thread)
-    await db.commit()
-
-
-# ── Player-facing quest log (#115) ─────────────────────────────────────────────
-#
-# The player "quest log" is a read-only projection of the GM's plot threads:
-# only rows with player_visible=true are returned, and only the player-safe
-# fields (never `notes`). Any campaign member may read it.
-
-
-@router.get("/{campaign_id}/quests", response_model=list[QuestResponse])
-async def list_quests(
-    campaign_id: uuid.UUID,
-    _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> list[QuestResponse]:
-    from app.models.plot_thread import PlotThread
-
-    # Open quests first (rumored/active), then closed; stable by creation order.
-    closed_status = sa_case(
-        (
-            PlotThread.status.in_(
-                (QuestStatus.completed, QuestStatus.failed, QuestStatus.abandoned)
-            ),
-            1,
-        ),
-        else_=0,
-    )
-    rows = await db.scalars(
-        sel(PlotThread)
-        .where(
-            PlotThread.campaign_id == campaign_id,
-            PlotThread.player_visible.is_(True),
-        )
-        .order_by(closed_status, PlotThread.created_at, PlotThread.id)
-    )
-    # Explicit field mapping — never dump the ORM object, so GM-only columns
-    # (notably `notes`) cannot leak into the player response.
-    return [
-        QuestResponse(
-            id=r.id,
-            title=r.title,
-            status=r.status,
-            player_summary=r.player_summary,
-            introduced_session_id=r.introduced_session_id,
-            resolved_session_id=r.resolved_session_id,
-            linked_lore_entry_id=r.linked_lore_entry_id,
-            created_at=r.created_at,
-        )
-        for r in rows
-    ]
 
 
 # ── Campaign quote board (#116) ────────────────────────────────────────────────
