@@ -421,12 +421,15 @@ export const fetchLoreEntriesPage = (
  * that reader, or whoever plays that character now, would be answered,
  * including its own 403 when the page isn't shared with them.
  */
-export const fetchLoreEntry = (campaignId, entryId, { asUser, asCharacter, signal } = {}) => {
+export const fetchLoreEntry = (campaignId, entryId, { asUser, asCharacter, signal, fresh } = {}) => {
   const params = new URLSearchParams();
   if (asUser) params.set("as_user", asUser);
   if (asCharacter) params.set("as_character", asCharacter);
   const qs = params.toString();
-  return request(`${BASE}/${campaignId}/lore/${entryId}${qs ? `?${qs}` : ""}`, { signal });
+  // `fresh`: the editor's read, which a save's `base_version_id` comes from,
+  // is never answered out of the read cache.
+  const options = fresh ? { signal, cache: false } : { signal };
+  return request(`${BASE}/${campaignId}/lore/${entryId}${qs ? `?${qs}` : ""}`, options);
 };
 
 export const createLoreEntry = (campaignId, data) =>
@@ -642,6 +645,43 @@ export const uploadLoreImage = (campaignId, entryId, file) => {
   // Don't set Content-Type — the browser sets it automatically with the boundary.
   return requestUpload(`${BASE}/${campaignId}/lore/${entryId}/image`, form);
 };
+
+/**
+ * A file attached to a page (lane 8 PR 5): `{id, lore_entry_id, kind, bytes,
+ * pages, created_at}`. Never a public address: it is read back through
+ * `/api/campaigns/:cid/files/:id`, which checks the reader against the
+ * page's audience on every request. The editor's pasted pictures use it
+ * (IS-044), so a picture on a GM-only page is as private as the page.
+ */
+export const uploadLoreAttachment = (campaignId, entryId, file) => {
+  const form = new FormData();
+  form.append("file", file);
+  return requestUpload(`${BASE}/${campaignId}/lore/${entryId}/attachments`, form);
+};
+
+/** Where an attachment is read from (the authorised files route). */
+export const loreFileUrl = (campaignId, attachmentId) => `${BASE}/${campaignId}/files/${attachmentId}`;
+
+/**
+ * One heading's section of a page, as this reader reads it (IS-048):
+ * `{index, level, title, text, version_id}`. Saved back with
+ * `updateLoreEntry(…, {section, text, base_version_id})`.
+ */
+export const fetchLoreSection = (campaignId, entryId, index, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/sections/${index}`, { ...options, cache: false });
+
+/** What a name means to this reader (D72): `{name, pages: [{id, title,
+ * entry_type, summary}]}`, or a 404 when it means nothing they can see. */
+export const fetchLoreByName = (campaignId, name, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/by-name/${encodeURIComponent(name)}`, options);
+
+/** "Make one of these the page '<name>' opens" (D72, GM only); a null
+ * `entryId` goes back to listing them all. */
+export const setLoreNameTarget = (campaignId, name, entryId) =>
+  request(`${BASE}/${campaignId}/lore/name-targets`, {
+    method: "PUT",
+    body: JSON.stringify({ name, entry_id: entryId }),
+  });
 
 export const importLoreImageFromUrl = (campaignId, entryId, url) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/image/from-url`, {

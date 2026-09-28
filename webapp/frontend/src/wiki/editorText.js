@@ -1,0 +1,390 @@
+/**
+ * editorText — the wiki editor's pure pieces (WIKI-7, WIKI-8, lane 8 PR P3,
+ * #734): what a toolbar button does to the text, the `[[` autocomplete's
+ * query, a pasted document turned into Markdown, the `:::` line an audience
+ * opens a block with, and — the one that matters most — **what a save sends**.
+ *
+ * Kept out of the components so each can be tested as a function of its
+ * inputs, the save payload above all (`savePayload`, below).
+ */
+
+import { sameAudience, toWire } from "../ui/index.js";
+
+/* ── A block's opening line, from the picker's answer ──────────────────────── */
+
+/**
+ * The `:::` line a chosen audience opens a block with, in the server's own
+ * shape (`wiki_text.header_for`): characters by name, then players as
+ * `@Name`, comma-joined. Each person is written as what they *are* — a
+ * character or a player — not as what the picker's Players | Characters
+ * switch happened to be on: a player's own choice always carries her as a
+ * player (the picker adds her, the server requires her), so a
+ * characters-only line from a player would name a character called "Priya"
+ * and be refused.
+ *
+ * `table` and `mine` name no block (a block for everyone is just text), so
+ * they give null.
+ */
+export function markerFor(audience) {
+  if (!audience) return null;
+  if (audience.kind === "gm") return ":::gm";
+  if (audience.kind === "party") return ":::party";
+  if (audience.kind !== "chosen") return null;
+  const people = audience.people ?? [];
+  const characters = people.filter((p) => p.character_id).map((p) => p.name);
+  const players = people.filter((p) => !p.character_id && p.name).map((p) => `@${p.name}`);
+  const names = [...characters, ...players];
+  return names.length ? `:::for ${names.join(", ")}` : null;
+}
+
+/* ── The toolbar ───────────────────────────────────────────────────────────── */
+
+/** Wrapped around the selection (or a placeholder, selected so typing
+ * replaces it). */
+const WRAP = {
+  bold: ["**", "**", "bold text"],
+  italic: ["*", "*", "italic text"],
+  strike: ["~~", "~~", "struck text"],
+  link: ["[[", "]]", "Page title"],
+  url: ["[", "](https://)", "link text"],
+  img: ["![", "](https://)", "what it shows"],
+};
+
+/** Put at the start of the caret's line. */
+const LINE = { h2: "## ", list: "- ", olist: "1. ", task: "- [ ] ", quote: "> " };
+
+/**
+ * One toolbar button's edit: `{ value, start, end }` — the new text and
+ * what to select afterwards. `tool` is one of `WRAP`'s or `LINE`'s keys,
+ * `table`, or `block` (with `marker`, the `:::` line `markerFor` made).
+ */
+export function applyTool(value, start, end, tool, marker = null) {
+  const v = value ?? "";
+  if (WRAP[tool]) {
+    const [before, after, placeholder] = WRAP[tool];
+    const sel = v.slice(start, end) || placeholder;
+    const a = start + before.length;
+    return { value: v.slice(0, start) + before + sel + after + v.slice(end), start: a, end: a + sel.length };
+  }
+  if (LINE[tool]) {
+    const ls = v.lastIndexOf("\n", start - 1) + 1;
+    const p = LINE[tool];
+    return { value: v.slice(0, ls) + p + v.slice(ls), start: start + p.length, end: end + p.length };
+  }
+  if (tool === "table") {
+    const lead = end > 0 && v[end - 1] !== "\n" ? "\n\n" : end > 0 && v[end - 2] !== "\n" ? "\n" : "";
+    const t = `${lead}| Column | Column |\n| --- | --- |\n|  |  |\n`;
+    const at = end + t.length;
+    return { value: v.slice(0, end) + t + v.slice(end), start: at, end: at };
+  }
+  if (tool === "block" && marker) {
+    const sel = v.slice(start, end);
+    const body = sel || "";
+    const lead = start > 0 && v[start - 1] !== "\n" ? "\n\n" : start > 0 && v[start - 2] !== "\n" ? "\n" : "";
+    const opening = `${lead}${marker}\n`;
+    const t = `${opening}${body}\n:::\n`;
+    const a = start + opening.length;
+    return { value: v.slice(0, start) + t + v.slice(end), start: a, end: a + body.length };
+  }
+  return { value: v, start, end };
+}
+
+/* ── `[[` autocomplete ─────────────────────────────────────────────────────── */
+
+/** What is being typed after an unclosed `[[` before the caret, or null. */
+export function acQuery(value, caret) {
+  const m = /\[\[([^[\]\n|#]{0,40})$/.exec((value ?? "").slice(0, caret));
+  return m ? m[1] : null;
+}
+
+/** The link the autocomplete picked, replacing the `[[query` it came from. */
+export function acInsert(value, caret, title) {
+  const v = value ?? "";
+  let start = v.lastIndexOf("[[", caret);
+  if (start < 0 || v.slice(start, caret).includes("]]")) start = caret;
+  const ins = `[[${title}]]`;
+  // A `]]` already typed straight after the caret belongs to this link.
+  const tail = v.slice(caret).startsWith("]]") ? caret + 2 : caret;
+  return { value: v.slice(0, start) + ins + v.slice(tail), caret: start + ins.length };
+}
+
+const norm = (s) => (s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/**
+ * The pages a `[[query` could mean (the drawing's `acItems`): names that
+ * start with it first, then names that contain it, six at most. `entries`
+ * is the list this reader was given, so a page they can't see is never
+ * offered.
+ */
+export function acItems(query, entries) {
+  const q = norm(query);
+  const out = [];
+  const seen = new Set();
+  const push = (e) => {
+    if (seen.has(e.id)) return;
+    seen.add(e.id);
+    out.push(e);
+  };
+  const names = (e) => [e.title, ...(e.aliases ?? []).map((a) => a.alias)];
+  for (const e of entries ?? []) if (names(e).some((n) => norm(n).startsWith(q))) push(e);
+  if (q) for (const e of entries ?? []) if (norm(e.title).indexOf(q) > 0) push(e);
+  return out.slice(0, 6);
+}
+
+/* ── Pasting from a document (IS-045) ──────────────────────────────────────── */
+
+const SAFE_HREF = /^(https?:|mailto:)/i;
+
+function inlineMd(node) {
+  let out = "";
+  for (const child of node.childNodes) {
+    if (child.nodeType === 3) {
+      out += child.nodeValue.replace(/\s+/g, " ");
+      continue;
+    }
+    if (child.nodeType !== 1) continue;
+    const tag = child.tagName.toLowerCase();
+    const inner = inlineMd(child);
+    const style = (child.getAttribute("style") ?? "").toLowerCase();
+    if (tag === "br") out += "\n";
+    else if (tag === "strong" || tag === "b" || /font-weight:\s*(bold|[6-9]00)/.test(style)) out += inner.trim() ? `**${inner.trim()}**` : inner;
+    else if (tag === "em" || tag === "i" || /font-style:\s*italic/.test(style)) out += inner.trim() ? `*${inner.trim()}*` : inner;
+    else if (tag === "s" || tag === "del" || tag === "strike") out += inner.trim() ? `~~${inner.trim()}~~` : inner;
+    else if (tag === "code") out += `\`${child.textContent}\``;
+    else if (tag === "a") {
+      const href = child.getAttribute("href") ?? "";
+      out += SAFE_HREF.test(href) && inner.trim() ? `[${inner.trim()}](${href})` : inner;
+    } else out += inner;
+  }
+  return out;
+}
+
+function blockMd(node, out, depth = 0) {
+  for (const child of node.childNodes) {
+    if (child.nodeType === 3) {
+      const t = child.nodeValue.replace(/\s+/g, " ").trim();
+      if (t) out.push(t);
+      continue;
+    }
+    if (child.nodeType !== 1) continue;
+    const tag = child.tagName.toLowerCase();
+    const h = /^h([1-6])$/.exec(tag);
+    if (h) {
+      // A pasted document's title is not the page's: its top heading drops
+      // to the page's section level, the way the editor's own Heading is.
+      const level = Math.max(2, Number(h[1]));
+      out.push(`${"#".repeat(level)} ${inlineMd(child).trim()}`);
+    } else if (tag === "ul" || tag === "ol") {
+      const items = [];
+      let n = 1;
+      for (const li of child.children) {
+        if (li.tagName.toLowerCase() !== "li") continue;
+        const nested = [];
+        const text = [];
+        for (const part of li.childNodes) {
+          if (part.nodeType === 1 && /^(ul|ol)$/i.test(part.tagName)) blockMd({ childNodes: [part] }, nested, depth + 1);
+          else text.push(part.nodeType === 3 ? part.nodeValue.replace(/\s+/g, " ") : inlineMd({ childNodes: [part] }));
+        }
+        const mark = tag === "ol" ? `${n++}.` : "-";
+        items.push(`${"  ".repeat(depth)}${mark} ${text.join("").trim()}`);
+        items.push(...nested);
+      }
+      out.push(items.join("\n"));
+    } else if (tag === "blockquote") {
+      const inner = [];
+      blockMd(child, inner, depth);
+      out.push(inner.map((b) => b.split("\n").map((l) => `> ${l}`).join("\n")).join("\n>\n"));
+    } else if (tag === "p" || tag === "li") {
+      const t = inlineMd(child).trim();
+      if (t) out.push(t);
+    } else if (tag === "div" || tag === "section" || tag === "article" || tag === "body" || tag === "span" || tag === "b") {
+      // Google Docs wraps the whole paste in a <b> with a font-weight of
+      // normal; a wrapper is walked, not bolded.
+      const hasBlocks = [...child.children].some((c) => /^(p|h[1-6]|ul|ol|div|blockquote|table)$/i.test(c.tagName));
+      if (hasBlocks) blockMd(child, out, depth);
+      else {
+        const t = inlineMd(child).trim();
+        if (t) out.push(t);
+      }
+    } else if (tag === "table") {
+      const rows = [...child.querySelectorAll("tr")].map((tr) =>
+        [...tr.children].map((c) => inlineMd(c).trim().replace(/\|/g, "\\|")),
+      );
+      if (rows.length) {
+        const width = Math.max(...rows.map((r) => r.length));
+        const line = (r) => `| ${Array.from({ length: width }, (_, i) => r[i] ?? "").join(" | ")} |`;
+        out.push([line(rows[0]), `|${" --- |".repeat(width)}`, ...rows.slice(1).map(line)].join("\n"));
+      }
+    } else if (tag === "script" || tag === "style" || tag === "meta" || tag === "title") {
+      // Never text.
+    } else {
+      const t = inlineMd(child).trim();
+      if (t) out.push(t);
+    }
+  }
+}
+
+/**
+ * A document's HTML clipboard (Docs, Word, a web page) as Markdown:
+ * headings, bold, italics, strikethrough, lists, quotes, tables and web
+ * links come across; colours, fonts and anything executable do not. Null
+ * when the paste carries nothing worth converting (plain text, which the
+ * textarea takes as it is).
+ */
+export function htmlToMarkdown(html) {
+  if (!html || typeof DOMParser === "undefined") return null;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const body = doc.body;
+  if (!body || !body.querySelector("h1,h2,h3,h4,h5,h6,strong,b,em,i,ul,ol,a,blockquote,table,s,del,p")) return null;
+  const out = [];
+  blockMd(body, out);
+  const md = out.join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
+  return md || null;
+}
+
+/* ── The device copy (IS-047) ──────────────────────────────────────────────── */
+
+/**
+ * Where this tab's unsaved copy is kept. **Per person**, not per device: a
+ * GM's draft of a page holds her GM blocks, and a player who signs in on the
+ * same computer must never be offered it.
+ */
+export function draftKey(campaignId, userId, entryId, section = null) {
+  return `qb:wiki-draft:${campaignId}:${userId ?? "anon"}:${entryId ?? "new"}${section == null ? "" : `#${section}`}`;
+}
+
+/* ── What a save sends ─────────────────────────────────────────────────────── */
+
+/**
+ * Facts or timeline rows as `PATCH` takes them, a row with nothing in it
+ * left out. A row's `audience` goes back **exactly as the server gave it**
+ * unless someone changed it here (`withAudience`): cutting an untouched one
+ * down to the picker's wire shape would drop what the picker can't say (a
+ * named party's `party_id`), and the server would store the row as the main
+ * party's.
+ */
+export function rowsOnWire(rows, required) {
+  return (rows ?? [])
+    .filter((r) => required.some((k) => String(r[k] ?? "").trim()))
+    .map((r) => {
+      const out = {};
+      for (const [k, v] of Object.entries(r)) if (!k.startsWith("_")) out[k] = v;
+      return out;
+    });
+}
+
+/** A row with the audience the picker chose: stored on the wire, and the
+ * picker's own value kept beside it (`_picked`) so its pill keeps the names. */
+export function withAudience(row, picked) {
+  const next = { ...row, audience: toWire(picked), _picked: picked };
+  delete next.visibility;
+  return next;
+}
+
+/**
+ * A stored row's audience as the picker reads it. The server keeps a row's
+ * audience in the wire shape (ids, no names), or — a row from before lane 8
+ * — only an old `visibility` word; the names come from the roster.
+ */
+export function rowAudience(row, roster) {
+  if (row._picked) return row._picked;
+  const gms = roster?.gms ?? [];
+  const wire = row.audience;
+  if (wire && typeof wire === "object") {
+    const name = (p) => {
+      if (p.character_id) {
+        const c = (roster?.characters ?? []).find((x) => x.character_id === p.character_id);
+        return { character_id: p.character_id, name: c?.name ?? "A character" };
+      }
+      const u = [...(roster?.players ?? []), ...gms].find((x) => x.user_id === p.user_id);
+      return { user_id: p.user_id, name: u?.name ?? "Someone" };
+    };
+    const people = (wire.people ?? []).map(name);
+    const by = people.some((p) => p.character_id) ? "characters" : "players";
+    const user = wire.user_id ? name({ user_id: wire.user_id }) : null;
+    return { kind: wire.kind, people, by, gms, user };
+  }
+  if (row.visibility === "gm") return { kind: "gm", people: [], by: "players", gms };
+  if (row.visibility === "player_private") return { kind: "chosen", people: [], by: "players", gms };
+  return { kind: "table", people: [], by: "players", gms };
+}
+
+const FACT_KEYS = ["label", "value"];
+const EVENT_KEYS = ["title", "details"];
+
+/** A fact or timeline row the server would refuse for a blank required
+ * field (`LoreSidebarFieldInput`, `LoreTimelineEventInput`). */
+export function incompleteRows(facts, events) {
+  const bad = [];
+  for (const f of rowsOnWire(facts, FACT_KEYS)) {
+    if (!String(f.label ?? "").trim() || !String(f.value ?? "").trim()) bad.push("fact");
+  }
+  for (const e of rowsOnWire(events, EVENT_KEYS)) {
+    if (!String(e.title ?? "").trim()) bad.push("event");
+  }
+  return bad;
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * **What one Save sends** — the rule this editor exists to get right.
+ *
+ * `entry` is the page as `GET /lore/:id` gave it **to this reader**: its
+ * `text` is already `wiki_text.render_for`'s copy, with every block she is
+ * outside of gone. `draft` is what the editor holds now. The text sent is
+ * `draft.text` and nothing else: an edit of the reader's own copy, never a
+ * body rebuilt from parts, never anything this component was not given. The
+ * server's `merge_edit` puts every block she can't see back where it was.
+ *
+ * Only what changed is sent, beside `base_version_id` (IS-049): a field left
+ * alone is not rewritten from a copy that may be older than the server's,
+ * and an unchanged save doesn't write a version into History. Kind and the
+ * page's own audience are a GM's (the server 403s a player who sends them).
+ *
+ * With `section` (IS-048), the text is that section only, as
+ * `GET …/sections/:index` gave it, and nothing else of the page is sent.
+ *
+ * Returns null when nothing has changed.
+ */
+export function savePayload({ entry, draft, isGm, section = null, rewriteLinks = false }) {
+  const base = { base_version_id: entry.version_id };
+  if (section != null) {
+    if (draft.text === section.text) return null;
+    return { ...base, section: section.index, text: draft.text };
+  }
+  const out = {};
+  if (draft.text !== (entry.text ?? "")) out.text = draft.text;
+  const title = draft.title.trim();
+  if (title !== entry.title) {
+    out.title = title;
+    if (rewriteLinks) out.rewrite_links = true;
+  }
+  const pronouns = draft.pronouns.trim() || null;
+  if (pronouns !== (entry.pronouns || null)) out.pronouns = pronouns;
+  if (isGm && draft.entryType !== entry.entry_type) out.entry_type = draft.entryType;
+  const facts = rowsOnWire(draft.sidebarFields, FACT_KEYS);
+  if (!same(facts, rowsOnWire(entry.sidebar_fields, FACT_KEYS))) out.sidebar_fields = facts;
+  const events = rowsOnWire(draft.timelineEvents, EVENT_KEYS);
+  if (!same(events, rowsOnWire(entry.timeline_events, EVENT_KEYS))) out.timeline_events = events;
+  if (isGm && draft.audienceChanged && draft.audience && !sameAudience(draft.audience, entry.audience ?? { kind: "table" })) {
+    out.audience = toWire(draft.audience);
+  }
+  return Object.keys(out).length ? { ...base, ...out } : null;
+}
+
+/** The editor's fields as they start, from the page this reader was given. */
+export function draftFrom(entry) {
+  return {
+    entryType: entry.entry_type,
+    title: entry.title ?? "",
+    pronouns: entry.pronouns ?? "",
+    text: entry.text ?? "",
+    sidebarFields: entry.sidebar_fields ?? [],
+    timelineEvents: entry.timeline_events ?? [],
+    audience: entry.audience ?? { kind: "table" },
+  };
+}
+
+/** Kinds whose page has pronouns (the old editor's rule, WK-096). */
+export const HAS_PRONOUNS = new Set(["npc", "player_character"]);

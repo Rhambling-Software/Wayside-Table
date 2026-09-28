@@ -1,66 +1,42 @@
 /**
- * Editor — the wiki's editor, and a new page (WIKI-7, WIKI-8, lane 8 PR P3,
- * #734). `/campaigns/:id/wiki/new` and `/campaigns/:id/wiki/:entryId/edit`.
+ * Editor — the wiki's editor, and a new page (WIKI-7, WIKI-8, D72, lane 8
+ * PR P3, #734). `/campaigns/:id/wiki/:entryId/edit` and
+ * `/campaigns/:id/wiki/new`. Replaces the old `WikiArticle.jsx` edit form and
+ * `WikiNewEntry.jsx`.
  *
- * **The one rule this file exists to get right (IS-049's other half, and the
- * whole reason PR 3 is not just "a bigger textarea"):** a save is never built
- * from more than the writer's own view.
+ * **The one rule this page exists to get right: a save is only ever the
+ * writer's own copy, edited.** The text in the editor is `entry.text` from
+ * `GET /lore/:id` — the server's `render_for` of the page **for this
+ * reader**, every block she is outside of already gone without a trace —
+ * read fresh, and never with "See it as" (a GM seeing it as Priya who then
+ * saved that copy would be deleting her own GM blocks). A save sends that
+ * text back, edited, as `text` (`savePayload` in `wiki/editorText.js`), and
+ * the server's `merge_edit` puts back every block she can't see, where it
+ * was. Nothing here rebuilds a body from parts or holds any text it was not
+ * given. `Editor.test.jsx` pins this down for a GM and for a player, and
+ * the backend's `test_wiki_links_api.py` pins the server's half (the player's
+ * save, and a player's "Keep mine" after someone else saved).
  *
- * On load, the buffer this component edits is `entry.text` —
- * `GET /lore/:id`'s rendered body **for this reader**
- * (`wiki_text.render_for`, PR 1). A player's `text` already has every GM
- * block and every `:::for` block that doesn't name her removed, without a
- * trace. On save, this component sends that same buffer back, edited,
- * verbatim, as `text` — it never re-adds a marker, never reaches for a block
- * it did not receive, and never has the raw stored body in memory to build
- * one from even by accident (`GET /lore/:id` never sends it to anyone but a
- * GM, and this page never asks for it). The server's `wiki_text.merge_edit`
- * (`PATCH /lore/:id`) is what puts the hidden blocks back, each after the
- * visible line it followed; this component's only job is to not try to do
- * that itself. See `Editor.test.jsx` for the contract this enforces: the
- * saved payload is deep-equal to "what GET returned, with the edit applied",
- * for a GM and for a player, and the two are asserted to differ (so the test
- * cannot pass by accident on an unfiltered fixture).
+ * **Saving** (D58, IS-047, IS-049): the text is kept on this device as it is
+ * typed (per person — a GM's draft holds her GM blocks), and Save (or
+ * Ctrl+S) sends one request with everything that changed — the text, the
+ * fields, the facts and the timeline — and `base_version_id`. A save that
+ * started from an older version is a 409 carrying the page as it now is, for
+ * this reader: she sees both and chooses (merge by hand, use theirs, keep
+ * mine). A save is explicit rather than every second, because every save is
+ * a version in History and, where players suggest, a suggestion in the GM's
+ * queue.
  *
- * **Autosave** (IS-047): a second after typing stops, the same way the prep
- * sheet saves itself (D40) — no Save button, `SaveState` in the header says
- * where the document stands, and a failure keeps the text in the editor and
- * in this tab's `localStorage` backup (`draftKey`), read back on the next
- * mount of this same page if the server's copy is not newer.
+ * **One section** (IS-048): `?section=N` edits that heading's section alone
+ * (`GET …/sections/N`, saved with `section`), with nothing else of the page.
  *
- * **Conflict** (IS-049): `base_version_id` is the version this edit started
- * from; a mismatch is a 409 carrying the page as it now is, for this reader.
- * "She sees both and chooses" — `Keep mine` re-saves over the new version
- * (still merged, never a raw overwrite: the server intersects the writer's
- * rights all over again); `Use the other version's` discards this tab's
- * edit and loads the other one.
- *
- * **D72** (name clash): creating or renaming to a name another page already
- * has is a 409 of its own shape (`body.clash`, not `body.current`); this
- * page offers the server's suggested qualified names as a one-click choice.
- *
- * **Folded in from the old edit page** (this PR): "Who plays them"
- * (`OwnerManager`) and outgoing/incoming relationships (`RelationshipManager`)
- * — both write straight through their own pre-lane-8 endpoints, unchanged.
- *
- * **Not built here, and said so rather than half-built:**
- * - Per-section save (`PATCH … {section, text}`, IS-048) has a server
- *   (`GET /lore/:id/sections/:index`) but no dedicated control on this page;
- *   the whole-page textarea is the only surface. A phone edits the whole
- *   page, same as desktop, until a follow-up wires the per-heading view.
- * - Pasting a picture from a document (Word/Docs HTML) is not converted —
- *   a native `<textarea>` only ever receives a paste as plain text, which is
- *   the drawing's fallback already and needs no code here. Pasting an actual
- *   image file (a screenshot) *is* wired: it uploads and inserts a Markdown
- *   image link, but only once the page exists (an unsaved new page has
- *   nowhere to attach it — paste an image after the first save).
- * - `:::party Name` (a named party, not the main one) is not offered by the
- *   ◐ picker; it inserts the main party's `:::party` only. A GM can still
- *   type the named form by hand — `check_writable` accepts it.
+ * **D72**: a name another page already has is a 409 of its own shape
+ * (`clash`); the banner says what the two pages will be called before
+ * anything changes, and one press does it.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   AudienceControl,
   Banner,
@@ -68,9 +44,8 @@ import {
   Button,
   Doc,
   Field,
+  Fold,
   Icon,
-  InlineError,
-  SaveState,
   Section,
   Select,
   toWire,
@@ -79,1022 +54,955 @@ import {
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { useRoster } from "../discussions/useTalk.js";
+import { usePhone } from "../table/usePhone.js";
 import {
   createLoreEntry,
-  createRelationship,
-  deleteRelationship,
+  fetchCampaign,
   fetchLoreEntries,
   fetchLoreEntry,
   fetchLoreOwners,
+  fetchLoreSection,
   fetchMembers,
+  fetchWikiSettings,
   fetchWikiTemplates,
-  replaceLoreOwners,
   updateLoreEntry,
-  updateRelationship,
-  uploadLoreImage,
 } from "../../api/campaigns.js";
-import { ENTRY_TYPES, ENTRY_TYPE_LABELS } from "../../entryTypes.js";
+import { fetchGameSystemSchema } from "../../api/gameSystems.js";
+import StatBlockEditor from "../../components/StatBlockEditor.jsx";
+import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
+import { WIKI_GROUPS, typesInGroup } from "../../wiki/entryGroups.js";
+import { displayTitle } from "../../wiki/PreviewCard.jsx";
+import {
+  HAS_PRONOUNS,
+  draftFrom,
+  draftKey,
+  incompleteRows,
+  rowsOnWire,
+  savePayload,
+} from "../../wiki/editorText.js";
 import { WIKI } from "../../vocabulary.js";
+import EditorPane from "./EditorPane.jsx";
+import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
 import "./Editor.css";
 
-const DEBOUNCE = 1200;
+const FACT_COLUMNS = [
+  { key: "label", label: "Fact" },
+  { key: "value", label: "Value", wide: true },
+];
+const EVENT_COLUMNS = [
+  { key: "title", label: "What happened", wide: true },
+  { key: "details", label: "More" },
+];
 
-function makeId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  return `tmp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
+const TABLE = { kind: "table", people: [], by: "players" };
 
-/* ── The audience picker turned into a ``:::`` marker (WIKI-7/8) ─────────── */
+/* ── The device copy (IS-047) ────────────────────────────────────────────── */
 
-/**
- * The header line a chosen audience opens a block with, matching
- * `wiki_text.header_for`'s shape exactly (``:::for`` names characters, then
- * ``@player``, comma-joined). ``table``/``mine`` name no block: this picker
- * offers only `gm`, `party` and `chosen`.
- */
-export function markerFor(audience) {
-  if (!audience) return null;
-  if (audience.kind === "gm") return ":::gm";
-  if (audience.kind === "party") return ":::party";
-  if (audience.kind === "chosen") {
-    const people = audience.people ?? [];
-    if (!people.length) return null;
-    const names =
-      audience.by === "characters"
-        ? people.map((p) => p.name)
-        : people.map((p) => `@${p.name}`);
-    return `:::for ${names.join(", ")}`;
+function readDevice(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
   }
-  return null;
+}
+function writeDevice(key, value) {
+  try {
+    if (value == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage full or unavailable: the tab still holds the text */
+  }
 }
 
-/* ── Format toolbar (bold/italic/heading/lists/link/table), + ◐ ──────────── */
+/* ── The fields above the text (WK-093 to WK-096) ────────────────────────── */
 
-function ToolbarButton({ title, onClick, children }) {
+function KindSelect({ value, onChange, disabled }) {
   return (
-    <Button type="button" variant="ghost" size="sm" title={title} onClick={onClick}>
-      {children}
-    </Button>
+    <Select label="Kind" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      {WIKI_GROUPS.map((g) => {
+        const types = typesInGroup(g);
+        return types.length ? (
+          <optgroup key={g} label={g}>
+            {types.map((t) => (
+              <option key={t} value={t}>
+                {ENTRY_TYPE_LABELS[t] ?? t}
+              </option>
+            ))}
+          </optgroup>
+        ) : null;
+      })}
+    </Select>
   );
 }
 
-function EditorToolbar({ textareaRef, value, onChange, roster, isGm }) {
-  const [audOpen, setAudOpen] = useState(false);
-  const [audValue, setAudValue] = useState({ kind: "gm", people: [], by: "players", gms: roster?.gms ?? [] });
+/* ── Someone else saved (IS-049) ─────────────────────────────────────────── */
 
-  function wrap(before, after = before, placeholder = "") {
-    const el = textareaRef.current;
-    if (!el) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const selected = value.slice(start, end) || placeholder;
-    const next = value.slice(0, start) + before + selected + after + value.slice(end);
-    onChange(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + before.length, start + before.length + selected.length);
-    });
+function ConflictPanel({ conflict, mine, onMerge, onTheirs, onMine, onBack }) {
+  if (!conflict.current) {
+    return (
+      <Banner kind="warn" title={conflict.detail} actions={<Button onClick={onBack}>Back to the wiki</Button>}>
+        Your text is still here, and on this device, if you want to copy it.
+      </Banner>
+    );
   }
-
-  function insertAtLineStart(prefix) {
-    const el = textareaRef.current;
-    if (!el) return;
-    const start = el.selectionStart;
-    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-    const next = value.slice(0, lineStart) + prefix + value.slice(lineStart);
-    onChange(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + prefix.length, start + prefix.length);
-    });
-  }
-
-  function insertBlock(text) {
-    const el = textareaRef.current;
-    if (!el) return;
-    const start = el.selectionStart;
-    const needsNewline = start > 0 && value[start - 1] !== "\n";
-    const insertion = (needsNewline ? "\n" : "") + text + "\n";
-    const next = value.slice(0, start) + insertion + value.slice(start);
-    onChange(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      const pos = start + insertion.length;
-      el.setSelectionRange(pos, pos);
-    });
-  }
-
-  function insertLink() {
-    const el = textareaRef.current;
-    if (!el) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const text = value.slice(start, end) || "link text";
-    const next = value.slice(0, start) + `[${text}](https://)` + value.slice(end);
-    onChange(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      const urlStart = start + text.length + 3;
-      el.setSelectionRange(urlStart, urlStart + "https://".length);
-    });
-  }
-
-  function insertBlockAudience(audience) {
-    setAudOpen(false);
-    const marker = markerFor(audience);
-    if (!marker) return;
-    const el = textareaRef.current;
-    if (!el) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const selected = value.slice(start, end);
-    const body = `${marker}\n${selected}\n:::`;
-    const needsNewline = start > 0 && value[start - 1] !== "\n";
-    const insertion = (needsNewline ? "\n" : "") + body + "\n";
-    const next = value.slice(0, start) + insertion + value.slice(end);
-    onChange(next);
-    requestAnimationFrame(() => el.focus());
-  }
-
   return (
-    <div className="ed-toolbar" role="toolbar" aria-label="Formatting">
-      <ToolbarButton title="Bold" onClick={() => wrap("**", "**", "bold text")}>
-        <strong>B</strong>
-      </ToolbarButton>
-      <ToolbarButton title="Italic" onClick={() => wrap("_", "_", "italic text")}>
-        <em>I</em>
-      </ToolbarButton>
-      <ToolbarButton title="Strikethrough" onClick={() => wrap("~~", "~~", "struck text")}>
-        <s>S</s>
-      </ToolbarButton>
-      <ToolbarButton title="Heading" onClick={() => insertAtLineStart("## ")}>
-        H
-      </ToolbarButton>
-      <ToolbarButton title="Bullet list" onClick={() => insertAtLineStart("- ")}>
-        • List
-      </ToolbarButton>
-      <ToolbarButton title="Numbered list" onClick={() => insertAtLineStart("1. ")}>
-        1. List
-      </ToolbarButton>
-      <ToolbarButton title="Link" onClick={insertLink}>
-        Link
-      </ToolbarButton>
-      <ToolbarButton
-        title="Table"
-        onClick={() => insertBlock("| Column 1 | Column 2 |\n| --- | --- |\n| Cell | Cell |")}
-      >
-        Table
-      </ToolbarButton>
-      <span className="anchor ed-toolbar__aud">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          title="Who can see this block"
-          aria-haspopup="dialog"
-          aria-expanded={audOpen}
-          onClick={() => setAudOpen((v) => !v)}
-        >
-          ◐ Block for…
+    <div className="ed-conflict" role="alert">
+      <p className="ed-conflict__msg">
+        <b>{conflict.detail}</b> <span>Your changes are safe.</span>
+      </p>
+      <Fold summary="See both versions">
+        <div className="ed-conflict__vers">
+          <div className="ed-ver">
+            <span className="label">Your version</span>
+            <pre>{mine}</pre>
+          </div>
+          <div className="ed-ver ed-ver--theirs">
+            <span className="label">The page as it is now</span>
+            <pre>{conflict.current.text}</pre>
+          </div>
+        </div>
+      </Fold>
+      <div className="row-wrap">
+        <Button size="sm" variant="primary" onClick={onMerge}>
+          Merge by hand
         </Button>
-        {audOpen && (
-          <AudienceControl
-            open={audOpen}
-            onOpen={() => setAudOpen(true)}
-            onClose={() => setAudOpen(false)}
-            value={audValue}
-            onChange={setAudValue}
-            onDone={insertBlockAudience}
-            roster={roster}
-            gm={isGm}
-            use="article"
-            options={isGm ? ["gm", "party", "chosen"] : ["party", "chosen"]}
-            label="Who can see this block"
-          />
-        )}
-      </span>
+        <Button size="sm" onClick={onTheirs}>
+          Use theirs
+        </Button>
+        <Button size="sm" onClick={onMine}>
+          Keep mine
+        </Button>
+      </div>
     </div>
   );
 }
 
-/* ── "Who plays them" (owners) ────────────────────────────────────────────── */
+/* ── The save line (WK-109) ──────────────────────────────────────────────── */
 
-function OwnerManager({ members, owners, onChange, saving, error }) {
-  const [selectedUserId, setSelectedUserId] = useState("");
-  const [selectedRole, setSelectedRole] = useState("secondary");
-  const memberOptions = members.filter((m) => m.role !== "gm");
-  const assignedIds = new Set(owners.map((o) => o.user_id));
-
-  function handleAdd() {
-    if (!selectedUserId || assignedIds.has(selectedUserId)) return;
-    const member = memberOptions.find((m) => m.user_id === selectedUserId);
-    if (!member) return;
-    onChange([...owners, { user_id: member.user_id, display_name: member.display_name, owner_role: selectedRole }]);
-    setSelectedUserId("");
-    setSelectedRole("secondary");
+function SaveLine({ state, at, dirty, detail, onRetry }) {
+  if (state === "saving") {
+    return (
+      <p className="save" role="status" aria-live="polite">
+        <span className="spin" aria-hidden="true" /> Saving…
+      </p>
+    );
   }
-
+  if (state === "failed") {
+    return (
+      <p className="form__err ed-saveline" role="alert">
+        <Icon name="warning" />
+        <span>
+          Not saved{detail ? `: ${detail}` : "."} Your changes are still here, and on this device.{" "}
+          {onRetry && (
+            <button type="button" className="linkish" onClick={onRetry}>
+              Try again
+            </button>
+          )}
+        </span>
+      </p>
+    );
+  }
   return (
-    <Section title="Who plays them">
-      <p className="faint">Primary owners can read the page's private notes. Secondary owners can also edit it.</p>
-      {owners.length > 0 ? (
-        <ul className="ed-owners">
-          {owners.map((owner) => (
-            <li key={owner.user_id} className="ed-owners__row">
-              <span>{owner.display_name}</span>
-              <Select
-                label="Role"
-                className="sr-only-label"
-                value={owner.owner_role}
-                disabled={saving}
-                onChange={(e) =>
-                  onChange(owners.map((o) => (o.user_id === owner.user_id ? { ...o, owner_role: e.target.value } : o)))
-                }
-                options={[
-                  { value: "primary", label: "Primary" },
-                  { value: "secondary", label: "Secondary" },
-                ]}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={saving}
-                onClick={() => onChange(owners.filter((o) => o.user_id !== owner.user_id))}
-              >
-                Remove
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="faint">Nobody explicitly owns this page.</p>
-      )}
-      <div className="ed-owners__add">
-        <Select
-          label="Add a member"
-          value={selectedUserId}
-          disabled={saving}
-          onChange={(e) => setSelectedUserId(e.target.value)}
-          options={[
-            { value: "", label: "Choose…" },
-            ...memberOptions.filter((m) => !assignedIds.has(m.user_id)).map((m) => ({ value: m.user_id, label: m.display_name })),
-          ]}
-        />
-        <Select
-          label="As"
-          value={selectedRole}
-          disabled={saving}
-          onChange={(e) => setSelectedRole(e.target.value)}
-          options={[
-            { value: "secondary", label: "Secondary" },
-            { value: "primary", label: "Primary" },
-          ]}
-        />
-        <Button type="button" onClick={handleAdd} disabled={saving || !selectedUserId}>
-          Add
-        </Button>
-      </div>
-      {error && <InlineError>{error}</InlineError>}
-    </Section>
+    <p className="save" role="status" aria-live="polite">
+      <Icon name="good" />{" "}
+      {dirty
+        ? "Kept on this device as you type"
+        : at
+          ? `Saved at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`
+          : "Saved"}
+    </p>
   );
 }
 
-/* ── Relationships ─────────────────────────────────────────────────────────── */
-
-const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
-
-function RelationshipManager({ entryId, campaignId, relationships, entries, canEdit, onChanged }) {
-  const [editing, setEditing] = useState(null); // "new" | relationship id | null
-  const [form, setForm] = useState(BLANK_REL_FORM);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-
-  const outgoing = relationships.filter((r) => r.from_entry_id === entryId);
-  const incoming = relationships.filter((r) => r.to_entry_id === entryId);
-  const targets = entries.filter((e) => e.id !== entryId).sort((a, b) => a.title.localeCompare(b.title));
-
-  const startEdit = (rel) => {
-    setEditing(rel.id);
-    setForm({ to_entry_id: rel.to_entry_id, relation_label: rel.relation_label, inverse_label: rel.inverse_label ?? "" });
-  };
-  const startAdd = () => {
-    setEditing("new");
-    setForm(BLANK_REL_FORM);
-  };
-  const cancel = () => {
-    setEditing(null);
-    setError(null);
-  };
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      if (editing === "new") {
-        await createRelationship(campaignId, { from_entry_id: entryId, ...form });
-      } else {
-        await updateRelationship(campaignId, editing, form);
-      }
-      setEditing(null);
-      onChanged();
-    } catch (err) {
-      setError(err.message ?? "That didn't save.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const remove = async (rel) => {
-    await deleteRelationship(campaignId, rel.id);
-    onChanged();
-  };
-
-  return (
-    <Section title="Relationships">
-      {canEdit && !editing && (
-        <Button type="button" variant="ghost" size="sm" onClick={startAdd}>
-          <Icon name="add" /> Add a relationship
-        </Button>
-      )}
-      <ul className="ed-rels">
-        {outgoing.map((rel) => (
-          <li key={rel.id} className="ed-rels__row">
-            {editing === rel.id ? (
-              <form onSubmit={submit} className="ed-rels__form">
-                <Select
-                  label="Points at"
-                  value={form.to_entry_id}
-                  onChange={(e) => setForm({ ...form, to_entry_id: e.target.value })}
-                  options={[{ value: "", label: "Choose…" }, ...targets.map((t) => ({ value: t.id, label: t.title }))]}
-                  required
-                />
-                <Field
-                  label="Label"
-                  value={form.relation_label}
-                  onChange={(e) => setForm({ ...form, relation_label: e.target.value })}
-                  placeholder="member of"
-                  required
-                />
-                <Field
-                  label="Inverse label"
-                  value={form.inverse_label}
-                  onChange={(e) => setForm({ ...form, inverse_label: e.target.value })}
-                  placeholder="has member"
-                />
-                {error && <InlineError>{error}</InlineError>}
-                <div className="row-wrap">
-                  <Button type="button" variant="ghost" onClick={cancel}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" variant="primary" busy={saving}>
-                    Save
-                  </Button>
-                </div>
-              </form>
-            ) : (
-              <>
-                <span>
-                  <span className="faint">{rel.relation_label}:</span> {rel.to_entry_title}
-                </span>
-                {canEdit && (
-                  <span className="row-wrap">
-                    <Button type="button" variant="ghost" size="sm" onClick={() => startEdit(rel)}>
-                      Edit
-                    </Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => remove(rel)}>
-                      Delete
-                    </Button>
-                  </span>
-                )}
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      {editing === "new" && (
-        <form onSubmit={submit} className="ed-rels__form">
-          <Select
-            label="Points at"
-            value={form.to_entry_id}
-            onChange={(e) => setForm({ ...form, to_entry_id: e.target.value })}
-            options={[{ value: "", label: "Choose…" }, ...targets.map((t) => ({ value: t.id, label: t.title }))]}
-            required
-          />
-          <Field
-            label="Label"
-            value={form.relation_label}
-            onChange={(e) => setForm({ ...form, relation_label: e.target.value })}
-            placeholder="member of"
-            required
-          />
-          <Field
-            label="Inverse label"
-            value={form.inverse_label}
-            onChange={(e) => setForm({ ...form, inverse_label: e.target.value })}
-            placeholder="has member"
-          />
-          {error && <InlineError>{error}</InlineError>}
-          <div className="row-wrap">
-            <Button type="button" variant="ghost" onClick={cancel}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={saving}>
-              Add relationship
-            </Button>
-          </div>
-        </form>
-      )}
-      {incoming.length > 0 && (
-        <>
-          <h3 className="faint">Incoming</h3>
-          <ul className="ed-rels">
-            {incoming.map((rel) => (
-              <li key={`in-${rel.id}`}>
-                <span className="faint">{rel.inverse_label || `← ${rel.relation_label}`}:</span> {rel.from_entry_title}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </Section>
-  );
-}
-
-/* ── Facts and Timeline, each row with "Who sees it" (IS-046's tables) ───── */
-
-function blankFact() {
-  return { id: makeId(), label: "", value: "", audience: { kind: "table" } };
-}
-function blankEvent() {
-  return { id: makeId(), title: "", details: "", audience: { kind: "table" } };
-}
-
-function FactsTable({ title, rows, onChange, fields, roster, isGm, use }) {
-  const set = (id, patch) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-  const remove = (id) => onChange(rows.filter((r) => r.id !== id));
-  return (
-    <Section title={title}>
-      <ul className="ed-facts">
-        {rows.map((row) => (
-          <li key={row.id} className="ed-facts__row">
-            {fields.map((f) => (
-              <Field
-                key={f.key}
-                label={f.label}
-                className="sr-only-label"
-                placeholder={f.label}
-                value={row[f.key] ?? ""}
-                onChange={(e) => set(row.id, { [f.key]: e.target.value })}
-              />
-            ))}
-            <AudienceControl
-              value={row.audience}
-              onChange={(a) => set(row.id, { audience: a })}
-              roster={roster}
-              gm={isGm}
-              use={use}
-              label="Who sees it"
-            />
-            <Button type="button" variant="ghost" size="sm" onClick={() => remove(row.id)}>
-              Remove
-            </Button>
-          </li>
-        ))}
-      </ul>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => onChange([...rows, use === "article" && title === "Timeline" ? blankEvent() : blankFact()])}
-      >
-        <Icon name="add" /> Add a row
-      </Button>
-    </Section>
-  );
-}
-
-/* ── The page itself ──────────────────────────────────────────────────────── */
-
-/** Facts/timeline rows for the wire: each row's read-shape `audience`
- * (the picker's own value, extra fields and all) reduced to what the server
- * accepts. */
-function onWire(rows) {
-  return (rows ?? []).map((r) => ({ ...r, audience: r.audience ? toWire(r.audience) : undefined }));
-}
-
-function draftKey(campaignId, entryId) {
-  return `qb:wiki-draft:${campaignId}:${entryId ?? "new"}`;
-}
+/* ── The page ────────────────────────────────────────────────────────────── */
 
 export default function Editor() {
   const { id: campaignId, entryId } = useParams();
+  const [search] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
   const me = user?.id ?? null;
-  const { gm: isGm } = useIsGm(campaignId);
+  const { gm: isGm, known: gmKnown } = useIsGm(campaignId);
   const roster = useRoster(campaignId, me);
+  const phone = usePhone();
   const isNew = !entryId;
+  const sectionParam = search.get("section");
+  const sectionIndex = !isNew && sectionParam != null && /^\d+$/.test(sectionParam) ? Number(sectionParam) : null;
 
   const [status, setStatus] = useState("loading"); // loading | ready | failed
-  const [error, setError] = useState(null);
-  const [entry, setEntry] = useState(null); // the last-loaded server entry, for diffing/version_id
-  const [members, setMembers] = useState([]);
-  const [entries, setEntries] = useState([]);
-  const [owners, setOwners] = useState([]);
+  const [loadError, setLoadError] = useState(null);
+  const [entry, setEntry] = useState(null); // the base this edit started from
   const [relationships, setRelationships] = useState([]);
+  const [section, setSection] = useState(null); // {index, title, text, version_id}
+  const [draft, setDraft] = useState(null);
+  const [entries, setEntries] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [owners, setOwners] = useState([]);
   const [templates, setTemplates] = useState(null);
+  const [mayCreate, setMayCreate] = useState(undefined); // "edit" | "suggest" | null
+  const [campaign, setCampaign] = useState(null);
+  const [schema, setSchema] = useState(null);
 
-  const [entryType, setEntryType] = useState("npc");
-  const [title, setTitle] = useState("");
-  const [pronouns, setPronouns] = useState("");
-  const [text, setText] = useState("");
-  const [sidebarFields, setSidebarFields] = useState([]);
-  const [timelineEvents, setTimelineEvents] = useState([]);
-  const [audience, setAudience] = useState(null);
-  const [rewriteLinks, setRewriteLinks] = useState(true);
-
-  const [saveState, setSaveState] = useState("saved"); // saving | saved | failed | conflict
+  const [saveState, setSaveState] = useState("idle"); // idle | saving | failed | conflict
+  const [saveDetail, setSaveDetail] = useState(null);
   const [savedAt, setSavedAt] = useState(null);
-  const [conflict, setConflict] = useState(null); // {current, mine}
-  const [nameClash, setNameClash] = useState(null);
-  const [creating, setCreating] = useState(false);
-  const [restoreOffer, setRestoreOffer] = useState(null);
+  const [conflict, setConflict] = useState(null);
+  const [theirs, setTheirs] = useState(null); // "merge by hand": their text, kept beside mine
+  const [clash, setClash] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [restore, setRestore] = useState(null);
+  const [rewriteLinks, setRewriteLinks] = useState(true);
+  const [upload, setUpload] = useState(null);
+  const [suggested, setSuggested] = useState(false);
 
-  const textareaRef = useRef(null);
-  const dirtyRef = useRef(false);
+  const key = draftKey(campaignId, me, entryId, sectionIndex);
 
   /* ── Load ──────────────────────────────────────────────────────────────── */
 
   const load = useCallback(async () => {
     setStatus("loading");
-    setError(null);
+    setLoadError(null);
     try {
-      const [memberList, entriesPage] = await Promise.all([
-        fetchMembers(campaignId),
-        fetchLoreEntries(campaignId),
-      ]);
-      setMembers(memberList);
-      setEntries(entriesPage ?? []);
+      const [list, memberList] = await Promise.all([fetchLoreEntries(campaignId), fetchMembers(campaignId)]);
+      setEntries(list ?? []);
+      setMembers(memberList ?? []);
       if (isNew) {
+        const [settings, tpl] = await Promise.all([
+          fetchWikiSettings(campaignId),
+          fetchWikiTemplates(campaignId).catch(() => []),
+        ]);
+        setMayCreate(settings?.viewer_may_create ?? null);
+        setTemplates(tpl ?? []);
+        const kind = search.get("kind") ?? "npc";
+        const start = (tpl ?? []).find((t) => t.entry_type === kind)?.text ?? "";
+        const fresh = {
+          entryType: kind,
+          title: search.get("title") ?? "",
+          pronouns: "",
+          text: start,
+          sidebarFields: [],
+          timelineEvents: [],
+          audience: TABLE,
+          fromTemplate: start,
+        };
+        setDraft(fresh);
         setEntry(null);
         setStatus("ready");
         return;
       }
-      const data = await fetchLoreEntry(campaignId, entryId);
+      // Never `asUser`: see the module docstring.
+      const data = await fetchLoreEntry(campaignId, entryId, { fresh: true });
       const e = data.entry;
       setEntry(e);
-      setEntryType(e.entry_type);
-      setTitle(e.title);
-      setPronouns(e.pronouns ?? "");
-      setText(e.text ?? "");
-      setSidebarFields(e.sidebar_fields ?? []);
-      setTimelineEvents(e.timeline_events ?? []);
-      setAudience(e.audience ?? { kind: "table" });
       setRelationships(data.relationships ?? []);
-      if (e.can_edit) {
-        try {
-          setOwners(await fetchLoreOwners(campaignId, entryId));
-        } catch {
-          setOwners([]);
-        }
+      let sec = null;
+      if (sectionIndex != null && e.can_edit) {
+        sec = await fetchLoreSection(campaignId, entryId, sectionIndex);
+        setSection(sec);
+      } else {
+        setSection(null);
       }
-      // The backup left on this device (IS-047): only offered when it looks
-      // like an edit that never made it to the server — the same version the
-      // page just loaded, and different text.
-      try {
-        const raw = localStorage.getItem(draftKey(campaignId, entryId));
-        const saved = raw ? JSON.parse(raw) : null;
-        if (saved && saved.baseVersionId === e.version_id && saved.text !== e.text) {
-          setRestoreOffer(saved);
-        } else if (saved) {
-          localStorage.removeItem(draftKey(campaignId, entryId));
-        }
-      } catch {
-        /* a corrupt backup is simply ignored */
-      }
-      setSavedAt(new Date(e.updated_at));
+      const base = { ...draftFrom(e), text: sec ? sec.text : e.text ?? "" };
+      setDraft(base);
+      setSavedAt(null);
+      setSaveState("idle");
+      setConflict(null);
+      setTheirs(null);
+      // The copy left on this device, if it differs from what just loaded.
+      const kept = readDevice(draftKey(campaignId, me, entryId, sectionIndex));
+      if (kept?.draft && JSON.stringify(kept.draft) !== JSON.stringify(base)) setRestore(kept);
+      else if (kept) writeDevice(draftKey(campaignId, me, entryId, sectionIndex), null);
       setStatus("ready");
-      dirtyRef.current = false;
     } catch (err) {
-      setError(err);
+      setLoadError(err);
       setStatus("failed");
     }
-  }, [campaignId, entryId, isNew]);
+    // `search` is read for the new page's starting values only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaignId, entryId, isNew, sectionIndex, me]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  // "Who plays them" is a GM's, on a player's character.
+  const ownersApply = !isNew && isGm && entry?.entry_type === "player_character";
   useEffect(() => {
-    if (!isNew) return;
-    fetchWikiTemplates(campaignId)
-      .then(setTemplates)
-      .catch(() => setTemplates([]));
-  }, [campaignId, isNew]);
+    if (!ownersApply) return undefined;
+    const ctrl = new AbortController();
+    fetchLoreOwners(campaignId, entryId, { signal: ctrl.signal })
+      .then(setOwners)
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [ownersApply, campaignId, entryId]);
 
-  // A brand-new page starts from its kind's template — only while the writer
-  // has not yet typed anything of their own, so picking a kind twice never
-  // clobbers what they wrote.
+  // The stat block (WK-110 to WK-118): a GM's, on an NPC or a creature.
+  const statsApply = !isNew && isGm && (entry?.entry_type === "npc" || entry?.entry_type === "creature");
   useEffect(() => {
-    if (!isNew || !templates || text) return;
-    const t = templates.find((x) => x.entry_type === entryType);
-    if (t?.text) setText(t.text);
-  }, [isNew, templates, entryType, text]);
+    if (!statsApply) return undefined;
+    const ctrl = new AbortController();
+    fetchCampaign(campaignId, { signal: ctrl.signal })
+      .then((c) => {
+        setCampaign(c);
+        const systemId = c?.game_system_ref?.id;
+        if (!systemId) return null;
+        return fetchGameSystemSchema(systemId, { signal: ctrl.signal }).then(setSchema);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [statsApply, campaignId]);
 
-  /* ── Autosave (existing pages only; a new page is created once, by hand) ── */
+  /* ── What changed ──────────────────────────────────────────────────────── */
 
-  const dirtyKey = isNew
-    ? ""
-    : JSON.stringify([title, pronouns, text, sidebarFields, timelineEvents]);
+  const payload = useMemo(() => {
+    if (!draft || isNew || !entry) return null;
+    return savePayload({ entry, draft, isGm, section, rewriteLinks });
+  }, [draft, isNew, entry, isGm, section, rewriteLinks]);
 
-  const doSave = useCallback(
-    async (forceVersion, extra) => {
-      if (isNew || !entry) return;
+  const newDirty =
+    isNew &&
+    Boolean(draft) &&
+    (draft.title.trim() !== (search.get("title") ?? "") ||
+      draft.text !== draft.fromTemplate ||
+      draft.pronouns.trim() !== "" ||
+      rowsOnWire(draft.sidebarFields, ["label", "value"]).length > 0 ||
+      rowsOnWire(draft.timelineEvents, ["title", "details"]).length > 0);
+  const dirty = isNew ? newDirty && !suggested : Boolean(payload);
+
+  // Kept on the device as it is typed, and dropped once it is saved.
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  });
+  useEffect(() => {
+    if (status !== "ready" || !draft) return undefined;
+    if (!dirty) {
+      if (!restore) writeDevice(key, null);
+      return undefined;
+    }
+    const t = setTimeout(() => {
+      writeDevice(key, {
+        draft: draftRef.current,
+        baseVersionId: section?.version_id ?? entry?.version_id ?? null,
+        at: Date.now(),
+      });
+    }, 400);
+    return () => clearTimeout(t);
+  }, [draft, dirty, status, key, entry, section, restore]);
+
+  useLeaveGuard(dirty, entry ? displayTitle(entry) : "this page");
+
+  const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
+
+  /* ── Save (an existing page) ───────────────────────────────────────────── */
+
+  const save = useCallback(
+    async (over = {}) => {
+      const base = over.entry ?? entry;
+      const sec = over.section === undefined ? section : over.section;
+      const current = draftRef.current;
+      if (!base || !current) return;
+      if (incompleteRows(current.sidebarFields, current.timelineEvents).length) {
+        setSaveState("failed");
+        setSaveDetail("every fact needs a name and a value, and every event a line saying what happened");
+        return;
+      }
+      const body = savePayload({ entry: base, draft: current, isGm, section: sec, rewriteLinks });
+      if (!body) return;
+      if (over.nameClash) body.name_clash = over.nameClash;
       setSaveState("saving");
+      setSaveDetail(null);
+      setNotice(null);
       try {
-        const payload = {
-          title,
-          pronouns,
-          text,
-          sidebar_fields: onWire(sidebarFields),
-          timeline_events: onWire(timelineEvents),
-          base_version_id: forceVersion ?? entry.version_id,
-          ...extra,
-        };
-        if (entryType !== entry.entry_type) payload.entry_type = entryType;
-        if (isGm && audience) payload.audience = toWire(audience);
-        if (title !== entry.title && !("rewrite_links" in payload)) payload.rewrite_links = rewriteLinks;
-        const updated = await updateLoreEntry(campaignId, entryId, payload);
-        setEntry(updated);
-        setSaveState("saved");
-        setSavedAt(new Date());
+        const res = await updateLoreEntry(campaignId, entryId, body);
+        writeDevice(key, null);
+        setRestore(null);
+        setClash(null);
         setConflict(null);
-        setNameClash(null);
-        dirtyRef.current = false;
-        localStorage.removeItem(draftKey(campaignId, entryId));
-      } catch (err) {
-        if (err.status === 409 && err.body?.clash) {
-          setNameClash(err.body.clash);
-          setSaveState("failed");
+        setTheirs(null);
+        if (res?.suggested) {
+          // Where players suggest (IS-054, D233): kept for the GMs, and the
+          // page is as it was.
+          setSuggested(true);
+          setSaveState("idle");
+          setDraft(sec ? { ...draftFrom(base), text: sec.text } : draftFrom(base));
           return;
         }
-        if (err.status === 409) {
-          setConflict({ current: err.body?.current ?? null, mine: text });
+        setEntry(res);
+        if (sec) {
+          const fresh = await fetchLoreSection(campaignId, entryId, sec.index).catch(() => null);
+          setSection(fresh ?? { ...sec, text: current.text, version_id: res.version_id });
+          if (fresh && draftRef.current === current) setDraft((d) => ({ ...d, text: fresh.text }));
+        } else if (draftRef.current === current) {
+          // The server's copy is the one to go on from (its text is
+          // normalised); only if nothing was typed while it saved.
+          setDraft((d) => ({ ...draftFrom(res), audience: d.audience }));
+        }
+        setSavedAt(new Date());
+        setSaveState("idle");
+        if (res.links_rewritten) {
+          setNotice(
+            `Also changed on ${res.links_rewritten} page${res.links_rewritten === 1 ? "" : "s"} that linked to the old name.`,
+          );
+        }
+      } catch (err) {
+        if (err?.status === 409 && err.body?.clash) {
+          setClash(err.body.clash);
+          setSaveState("idle");
+          return;
+        }
+        if (err?.status === 409) {
+          setConflict({ detail: err.body?.detail ?? err.message, current: err.body?.current ?? null });
           setSaveState("conflict");
           return;
         }
         setSaveState("failed");
+        setSaveDetail(err?.status && err.status < 500 ? err.message : null);
       }
     },
-    [isNew, entry, title, pronouns, text, sidebarFields, timelineEvents, entryType, isGm, audience, rewriteLinks, campaignId, entryId],
+    [entry, section, isGm, rewriteLinks, campaignId, entryId, key],
   );
 
-  useEffect(() => {
-    if (isNew || status !== "ready" || !dirtyKey) return undefined;
-    dirtyRef.current = true;
-    // The device backup: written on every keystroke's settle, read back only
-    // if the server never got it (see `load`).
-    try {
-      localStorage.setItem(
-        draftKey(campaignId, entryId),
-        JSON.stringify({ text, title, pronouns, baseVersionId: entry?.version_id, at: Date.now() }),
-      );
-    } catch {
-      /* storage full or unavailable: the tab still holds the text */
-    }
-    if (saveState === "conflict") return undefined;
-    const timer = setTimeout(() => doSave(), DEBOUNCE);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirtyKey, status]);
+  /* ── Someone else saved: she chooses (IS-049) ─────────────────────────── */
 
-  useLeaveGuard(saveState === "failed" || saveState === "conflict", "this page");
-
-  /* ── Conflict resolution ──────────────────────────────────────────────── */
-
-  const keepMine = () => {
-    const theirVersion = conflict?.current?.version_id;
-    setConflict(null);
-    doSave(theirVersion);
+  const adoptBase = (current) => {
+    if (section) return { ...section, version_id: current.version_id };
+    return null;
   };
-  const useTheirs = () => {
-    const current = conflict?.current;
+  const mergeByHand = () => {
+    const current = conflict.current;
+    setTheirs(current.text);
+    setEntry(current);
+    if (section) setSection(adoptBase(current));
     setConflict(null);
-    if (!current) {
-      // Deleted, or gone out of this reader's audience while editing.
-      navigate(`/campaigns/${campaignId}/wiki`);
+    setSaveState("idle");
+  };
+  const useTheirs = async () => {
+    const current = conflict.current;
+    setConflict(null);
+    setSaveState("idle");
+    writeDevice(key, null);
+    if (section) {
+      await load();
       return;
     }
     setEntry(current);
-    setTitle(current.title);
-    setPronouns(current.pronouns ?? "");
-    setText(current.text ?? "");
-    setSidebarFields(current.sidebar_fields ?? []);
-    setTimelineEvents(current.timeline_events ?? []);
-    setSaveState("saved");
-    dirtyRef.current = false;
+    setDraft(draftFrom(current));
+  };
+  const keepMine = () => {
+    const current = conflict.current;
+    const sec = section ? adoptBase(current) : null;
+    setEntry(current);
+    if (sec) setSection(sec);
+    setConflict(null);
+    // Saved again over the version she has now seen; still merged on the
+    // server, never a raw overwrite of what she can't see.
+    save({ entry: current, section: sec });
   };
 
-  /* ── Create ────────────────────────────────────────────────────────────── */
+  /* ── Create (a new page) ───────────────────────────────────────────────── */
 
-  const submitNew = async (e) => {
-    e.preventDefault();
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState(null);
+  const create = async (nameClash = null) => {
+    if (!draft.title.trim()) return;
+    if (incompleteRows(draft.sidebarFields, draft.timelineEvents).length) {
+      setCreateError("Every fact needs a name and a value, and every event a line saying what happened.");
+      return;
+    }
     setCreating(true);
-    setError(null);
+    setCreateError(null);
     try {
-      const payload = {
-        entry_type: entryType,
-        title,
-        pronouns,
-        body: text,
-        sidebar_fields: onWire(sidebarFields),
-        timeline_events: onWire(timelineEvents),
+      const body = {
+        entry_type: draft.entryType,
+        title: draft.title.trim(),
+        pronouns: HAS_PRONOUNS.has(draft.entryType) ? draft.pronouns.trim() || null : null,
+        body: draft.text,
+        sidebar_fields: rowsOnWire(draft.sidebarFields, ["label", "value"]),
+        timeline_events: rowsOnWire(draft.timelineEvents, ["title", "details"]),
       };
-      // `audience` (who sees the whole page) is the GM's alone to set on
-      // create (the server 403s a player who sends one at all).
-      if (isGm && audience) payload.audience = toWire(audience);
-      const created = await createLoreEntry(campaignId, payload);
+      // Who sees a page is a GM's to say (D166); the server refuses it from
+      // anyone else.
+      if (isGm && draft.audience && draft.audience.kind !== "table") body.audience = toWire(draft.audience);
+      if (nameClash) body.name_clash = nameClash;
+      const created = await createLoreEntry(campaignId, body);
+      writeDevice(key, null);
       if (created?.suggested) {
-        navigate(`/campaigns/${campaignId}/wiki/proposals`);
+        setSuggested(true);
         return;
       }
-      navigate(`/campaigns/${campaignId}/wiki/${created.id}`);
+      navigate(`/campaigns/${campaignId}/wiki/${created.id}`, { replace: true });
     } catch (err) {
-      if (err.status === 409 && err.body?.clash) {
-        setNameClash(err.body.clash);
-      } else {
-        setError(err);
-      }
+      if (err?.status === 409 && err.body?.clash) setClash(err.body.clash);
+      else setCreateError(err?.status && err.status < 500 ? err.message : "The page was not created. Nothing you wrote is lost; try again.");
     } finally {
       setCreating(false);
     }
   };
 
-  const applyNameClash = (choice) => {
-    setNameClash(null);
-    if (isNew) {
-      setCreating(true);
-      createLoreEntry(campaignId, {
-        entry_type: entryType,
-        title,
-        pronouns,
-        body: text,
-        name_clash: choice,
-      })
-        .then((created) => navigate(`/campaigns/${campaignId}/wiki/${created.id}`))
-        .catch(setError)
-        .finally(() => setCreating(false));
-    } else {
-      // The same retry `doSave` would have made, with the writer's choice
-      // added: one request, not the save-then-rename race two would be.
-      doSave(undefined, { name_clash: choice });
-    }
+  const chooseNames = () => {
+    const choice = { title: clash.suggested_title, other_title: clash.suggested_other_title ?? null };
+    setClash(null);
+    if (isNew) create(choice);
+    else save({ nameClash: choice });
   };
 
   /* ── Render ────────────────────────────────────────────────────────────── */
 
-  if (status === "loading") {
+  const backTo = isNew ? `/campaigns/${campaignId}/wiki` : `/campaigns/${campaignId}/wiki/${entryId}`;
+  const back = (label) => (
+    <div className="leafbar">
+      <Link className="btn btn--ghost btn--sm leafbar__back" to={backTo}>
+        <Icon name="back" /> {label}
+      </Link>
+    </div>
+  );
+
+  if (status === "loading" || !gmKnown) {
     return (
-      <Doc className="qb qb-wiki" label={WIKI}>
-        <Busy>Loading the editor…</Busy>
+      <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI}>
+        <Busy>{isNew ? "Opening a new page…" : "Opening the editor…"}</Busy>
       </Doc>
     );
   }
 
   if (status === "failed") {
+    if (loadError?.status === 403) {
+      return (
+        <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="This page isn't shared with you">
+          <p className="muted">You don't have a way to see this page.</p>
+        </Doc>
+      );
+    }
+    if (loadError?.status === 404) {
+      return (
+        <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="This page isn't here">
+          <p className="muted">It may have been deleted, or the section is no longer on the page.</p>
+        </Doc>
+      );
+    }
     return (
-      <Doc className="qb qb-wiki" label={WIKI}>
-        <Banner kind="warn" title="This didn't load" actions={<Button onClick={load}>Try again</Button>}>
-          {error?.status === 403 ? "This page isn't shared with you." : "Nothing has changed."}
+      <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title={isNew ? "A new page" : undefined}>
+        <Banner
+          kind="warn"
+          title={isNew ? "The new page did not open" : "The editor did not open"}
+          actions={<Button onClick={load}>Try again</Button>}
+        >
+          {isNew ? "Something went wrong on our side. Nothing has been created." : "Nothing about the page has changed."}
         </Banner>
       </Doc>
     );
   }
 
-  const canEdit = isNew || entry?.can_edit;
-  if (!canEdit) {
+  /* A new page nobody here may start (WK-134) */
+  if (isNew && mayCreate === null) {
     return (
-      <Doc className="qb qb-wiki" label={WIKI} title="You can't edit this page">
-        <p className="muted">Ask a GM, or use Suggest if this campaign has it on.</p>
+      <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="New pages are the GM's to write">
+        <p className="muted">
+          In this campaign the GM writes the wiki. You can still write on your own character's page, and suggest changes
+          in its Talk tab.
+        </p>
+        <div className="row-wrap">
+          <Link className="btn btn--primary" to={`/campaigns/${campaignId}/wiki`}>
+            Back to the wiki
+          </Link>
+        </div>
       </Doc>
     );
   }
 
+  /* An existing page this reader may not edit (WK-092) */
+  if (!isNew && !entry.can_edit && entry.edit_as !== "suggest") {
+    return (
+      <Doc className="qb qb-wiki ed" before={back(displayTitle(entry))} label={WIKI} title="You can read this page, not change it">
+        <p className="muted">
+          In this campaign, who may change a page is set in the wiki's settings. Ask a GM, or say what should change in
+          the page's Talk tab.
+        </p>
+        <div className="row-wrap">
+          <Link className="btn btn--primary" to={backTo}>
+            Back to {displayTitle(entry)}
+          </Link>
+        </div>
+      </Doc>
+    );
+  }
+
+  if (suggested) {
+    return (
+      <Doc className="qb qb-wiki ed" before={back(isNew ? WIKI : displayTitle(entry))} label={WIKI} title="Sent to the GM">
+        <p className="muted">
+          It waits in Suggested wiki updates, and nothing changes until a GM accepts it. What you wrote is kept with it.
+        </p>
+        <div className="row-wrap">
+          <Link className="btn btn--primary" to={backTo}>
+            {isNew ? "Back to the wiki" : `Back to ${displayTitle(entry)}`}
+          </Link>
+        </div>
+      </Doc>
+    );
+  }
+
+  const suggestOnly = isNew ? mayCreate === "suggest" : entry.edit_as === "suggest";
+  const title = isNew ? draft.title.trim() || "A new page" : displayTitle(entry);
+  const pageAudience = draft.audience ?? TABLE;
+  // A player reads an unidentified item under the party's name; renaming it
+  // from there would rename the real one (IS-122), so the name is a GM's.
+  const nameLocked = !isNew && !isGm && entry.unidentified;
+  const kindChanged = !isNew && draft.entryType !== entry.entry_type;
+
+  const resolveLink = (t) => {
+    const k = t.trim().toLowerCase();
+    const hit = entries.find(
+      (e) => e.title.toLowerCase() === k || (e.aliases ?? []).some((a) => a.alias.toLowerCase() === k),
+    );
+    return hit
+      ? { kind: "page", href: `/campaigns/${campaignId}/wiki/${hit.id}` }
+      : { kind: "wanted", title: t };
+  };
+  const wantedHref = (t) => `/campaigns/${campaignId}/wiki/new?title=${encodeURIComponent(t)}`;
+
+  const sectionBadge = section ? (
+    <>
+      <span className="ed-badge">
+        Editing one section · <b>{section.title || "The opening"}</b>
+      </span>
+      <span className="faint">The rest of the page stays as it is.</span>{" "}
+      <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${entryId}/edit`}>
+        The whole page
+      </Link>
+    </>
+  ) : !isNew && (entry.sections ?? []).length > 1 ? (
+    <label className="ed-sectionpick">
+      <span className="faint">One section</span>{" "}
+      <select
+        className="field"
+        value=""
+        disabled={dirty}
+        title={dirty ? "Save first, then pick a section" : undefined}
+        onChange={(e) => e.target.value && navigate(`?section=${e.target.value}`)}
+      >
+        <option value="">The whole page</option>
+        {entry.sections.map((s) => (
+          <option key={s.index} value={s.index}>
+            {s.title || "The opening"}
+          </option>
+        ))}
+      </select>
+    </label>
+  ) : null;
+
   return (
     <Doc
       className="qb qb-wiki ed"
-      label={WIKI}
-      title={isNew ? "New page" : `Editing ${entry?.title ?? ""}`}
-      meta={!isNew && <SaveState state={saveState} at={savedAt} />}
+      before={back(isNew ? WIKI : displayTitle(entry))}
+      label={isNew ? `${WIKI} · A new page` : `${WIKI} · Editing`}
+      title={title}
     >
-      {restoreOffer && (
+      {restore && (
         <Banner
           kind="info"
-          title="You had an unsaved change to this page on this device"
+          title="You have changes to this page on this device"
           actions={
             <>
               <Button
                 size="sm"
                 onClick={() => {
-                  setText(restoreOffer.text);
-                  setTitle(restoreOffer.title);
-                  setPronouns(restoreOffer.pronouns);
-                  setRestoreOffer(null);
+                  setDraft(restore.draft);
+                  // Made against an older copy: the save then says so (409),
+                  // rather than going over whatever changed since.
+                  const current = section?.version_id ?? entry?.version_id;
+                  if (restore.baseVersionId && current && restore.baseVersionId !== current) {
+                    if (section) setSection({ ...section, version_id: restore.baseVersionId });
+                    else setEntry({ ...entry, version_id: restore.baseVersionId });
+                  }
+                  setRestore(null);
                 }}
               >
-                Restore it
+                Put them back
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={() => {
-                  localStorage.removeItem(draftKey(campaignId, entryId));
-                  setRestoreOffer(null);
+                  writeDevice(key, null);
+                  setRestore(null);
                 }}
               >
-                Discard it
+                Throw them away
               </Button>
             </>
           }
         >
-          It never reached the server.
+          They never reached the server.
         </Banner>
       )}
 
-      {saveState === "conflict" && conflict && (
+      {suggestOnly && (
+        <Banner kind="info" title="A GM decides whether it goes in">
+          In this campaign players suggest. Yours goes to Suggested wiki updates, and nothing changes until a GM accepts it.
+        </Banner>
+      )}
+
+      {conflict && (
+        <ConflictPanel
+          conflict={conflict}
+          mine={draft.text}
+          onMerge={mergeByHand}
+          onTheirs={useTheirs}
+          onMine={keepMine}
+          onBack={() => navigate(`/campaigns/${campaignId}/wiki`)}
+        />
+      )}
+
+      {clash && (
         <Banner
           kind="warn"
-          title={conflict.current ? "This page changed while you were editing" : "This page is gone"}
+          title={`There is already a page called ${clash.title}`}
           actions={
-            conflict.current ? (
-              <>
-                <Button size="sm" onClick={keepMine}>
-                  Keep mine
-                </Button>
-                <Button size="sm" variant="ghost" onClick={useTheirs}>
-                  Use the other version's
-                </Button>
-              </>
-            ) : (
-              <Button size="sm" onClick={useTheirs}>
-                Back to the wiki
+            <>
+              <Button size="sm" variant="primary" onClick={chooseNames}>
+                Call them that
               </Button>
-            )
+              <Button size="sm" variant="ghost" onClick={() => setClash(null)}>
+                Change the name
+              </Button>
+            </>
           }
         >
-          Your edits since then are still here, and not saved.
+          This one will be <b>{clash.suggested_title}</b>
+          {clash.suggested_other_title ? (
+            <>
+              , the other page becomes <b>{clash.suggested_other_title}</b>, and <b>{clash.title.replace(/\s*\([^)]*\)$/, "")}</b>{" "}
+              itself will list both.
+            </>
+          ) : (
+            <>. The other page is not yours to rename, so it keeps its name.</>
+          )}{" "}
+          <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${clash.id}`}>
+            Open the other page
+          </Link>
         </Banner>
       )}
 
-      {nameClash && (
-        <Banner
-          kind="warn"
-          title={`Another page is already called ${nameClash.title}`}
-          actions={
-            <Button size="sm" onClick={() => applyNameClash({ title: nameClash.suggested_title, other_title: nameClash.suggested_other_title })}>
-              Call this one "{nameClash.suggested_title}"
-            </Button>
-          }
-        >
-          {nameClash.suggested_other_title
-            ? `The other page becomes "${nameClash.suggested_other_title}".`
-            : "You don't have rights to rename the other page, so only this one changes."}
-        </Banner>
-      )}
+      {notice && <p className="faint ed-notice">{notice}</p>}
 
-      {error && !nameClash && <InlineError>{error.message ?? "That didn't save."}</InlineError>}
-
-      <form onSubmit={isNew ? submitNew : (e) => e.preventDefault()} className="ed-form">
-        <div className="ed-head">
-          <Select
-            label="Kind"
-            value={entryType}
-            disabled={!isNew && !isGm}
-            onChange={(e) => setEntryType(e.target.value)}
-            options={ENTRY_TYPES.map((t) => ({ value: t, label: ENTRY_TYPE_LABELS[t] }))}
+      {!section && (
+        <div className="ed-fields">
+          <KindSelect value={draft.entryType} disabled={!isNew && !isGm} onChange={(v) => {
+            // WK-137: changing the kind keeps what was written; a new page
+            // still holding only the old kind's template takes the new one's.
+            const tpl = (templates ?? []).find((t) => t.entry_type === v)?.text;
+            if (isNew && tpl != null && draft.text === draft.fromTemplate) set({ entryType: v, text: tpl, fromTemplate: tpl });
+            else set({ entryType: v });
+          }} />
+          <Field
+            label="Name"
+            value={draft.title}
+            required
+            disabled={nameLocked}
+            hint={nameLocked ? "The party's name for it. Only a GM can rename it." : undefined}
+            placeholder="What it is called"
+            onChange={(e) => set({ title: e.target.value })}
           />
-          <Field label="Name" value={title} onChange={(e) => setTitle(e.target.value)} required />
-          <Field label="Pronouns" value={pronouns} onChange={(e) => setPronouns(e.target.value)} />
-          {isGm && !isNew && (
-            <div className="ed-head__audience">
-              <span className="faint">Who can see this page</span>
+          {HAS_PRONOUNS.has(draft.entryType) && (
+            <Field label="Pronouns" value={draft.pronouns} onChange={(e) => set({ pronouns: e.target.value })} />
+          )}
+          {isGm && (
+            <div className="form__row ed-fields__aud">
+              <span className="form__lab">Who sees this page</span>
               <AudienceControl
-                value={audience}
-                onChange={setAudience}
-                onDone={() => {
-                  dirtyRef.current = true;
-                  doSave();
-                }}
+                value={pageAudience}
+                onChange={(a) => set({ audience: a, audienceChanged: true })}
                 roster={roster}
                 gm
                 use="article"
-                options={["table", "party", "gm", "chosen"]}
-                label="Who can see this page"
+                options={["table", "party", "chosen", "gm"]}
+                label="Who sees this page"
               />
             </div>
           )}
-        </div>
-
-        {!isNew && title !== entry?.title && (
-          <label className="ed-rewrite">
-            <input type="checkbox" checked={rewriteLinks} onChange={(e) => setRewriteLinks(e.target.checked)} />{" "}
-            Also update the pages that link to the old name
-          </label>
-        )}
-
-        <div className="ed-body">
-          <div className="ed-write">
-            <EditorToolbar textareaRef={textareaRef} value={text} onChange={setText} roster={roster} isGm={isGm} />
-            <label className="form__lab sr-only" htmlFor="ed-body-text">
-              The page
+          {kindChanged && (
+            <p className="faint ed-fields__wide">
+              Changed from {ENTRY_TYPE_LABELS[entry.entry_type]} to {ENTRY_TYPE_LABELS[draft.entryType]}: what you wrote
+              stays.
+            </p>
+          )}
+          {!isNew && draft.title.trim() !== entry.title && draft.title.trim() && (
+            <label className="ed-fields__wide ed-rename">
+              <input type="checkbox" checked={rewriteLinks} onChange={(e) => setRewriteLinks(e.target.checked)} /> Also
+              change it on the pages that link here. “{entry.title}” stays as another name, so every link still works.
             </label>
-            <textarea
-              id="ed-body-text"
-              ref={textareaRef}
-              className="field ed-textarea"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onPaste={async (e) => {
-                if (!entryId) return; // nowhere to attach an image on an unsaved page
-                const file = [...(e.clipboardData?.items ?? [])]
-                  .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
-                  .map((it) => it.getAsFile())[0];
-                if (!file) return;
-                e.preventDefault();
-                try {
-                  const { image_url } = await uploadLoreImage(campaignId, entryId, file);
-                  const el = textareaRef.current;
-                  const pos = el?.selectionStart ?? text.length;
-                  setText(text.slice(0, pos) + `![](${image_url})` + text.slice(pos));
-                } catch {
-                  setError({ message: "That picture was too big to paste." });
-                }
-              }}
-              rows={20}
-            />
-          </div>
+          )}
         </div>
+      )}
 
-        {/* Anyone who may edit this page may set its facts and timeline (the
-            server's `allowed_fields` includes both for a player); only the
-            audience a row may be given narrows by `isGm`, inside
-            `AudienceControl` itself. */}
-        <FactsTable
-          title="Facts"
-          rows={sidebarFields}
-          onChange={setSidebarFields}
-          fields={[
-            { key: "label", label: "Label" },
-            { key: "value", label: "Value" },
-          ]}
-          roster={roster}
-          isGm={isGm}
-          use="article"
-        />
-        <FactsTable
-          title="Timeline"
-          rows={timelineEvents}
-          onChange={setTimelineEvents}
-          fields={[
-            { key: "title", label: "What happened" },
-            { key: "details", label: "Details" },
-          ]}
-          roster={roster}
-          isGm={isGm}
-          use="article"
-        />
+      {isNew && draft.fromTemplate && draft.text === draft.fromTemplate && (
+        <p className="faint ed-from">Started from the {ENTRY_TYPE_LABELS[draft.entryType] ?? "page"} template.</p>
+      )}
 
+      <EditorPane
+        value={draft.text}
+        onChange={(text) => set({ text })}
+        campaignId={campaignId}
+        entryId={entryId}
+        entries={entries}
+        roster={roster}
+        isGm={isGm}
+        phone={phone}
+        heading={
+          <>
+            <span className="label">{isNew ? "Writing" : "Editing"}</span> <b>{title}</b>
+          </>
+        }
+        badge={sectionBadge}
+        resolveLink={resolveLink}
+        wantedHref={wantedHref}
+        onSave={() => (isNew ? create() : save())}
+        onUploadState={setUpload}
+      />
+
+      {upload && (
+        <p className={upload.state === "failed" ? "form__err ed-upload" : "faint ed-upload"} role="status">
+          {upload.state === "uploading" ? (
+            <>
+              <span className="spin" aria-hidden="true" /> Uploading {upload.name}…
+            </>
+          ) : (
+            <>
+              <Icon name="warning" /> The picture did not upload. {upload.message}
+            </>
+          )}
+        </p>
+      )}
+
+      {theirs != null && (
+        <Fold summary="The page as it is now, to copy from" open>
+          <pre className="ed-theirs">{theirs}</pre>
+        </Fold>
+      )}
+
+      {/* The save row: one Save for the text, the fields, the facts and the
+          timeline (lane 6c's one Save). */}
+      <div className="ed-actions">
         {isNew ? (
-          <div className="ed-actions">
-            <Button type="submit" variant="primary" busy={creating}>
-              Create page
+          <>
+            {createError && (
+              <p className="form__err" role="alert">
+                <Icon name="warning" /> {createError}
+              </p>
+            )}
+            <Button variant="primary" busy={creating} disabled={!draft.title.trim() || creating} onClick={() => create()}>
+              {creating ? "Creating…" : suggestOnly ? "Suggest this page" : "Create the page"}
             </Button>
-          </div>
+            <Link className="btn btn--ghost" to={backTo}>
+              Cancel
+            </Link>
+          </>
         ) : (
           <>
-            <OwnerManager members={members} owners={owners} saving={false} error={null} onChange={async (next) => {
-              setOwners(next);
-              try {
-                await replaceLoreOwners(campaignId, entryId, {
-                  owners: next.map((o) => ({ user_id: o.user_id, owner_role: o.owner_role })),
-                });
-              } catch (err) {
-                setError(err);
-              }
-            }} />
-            <RelationshipManager
-              entryId={entryId}
-              campaignId={campaignId}
-              relationships={relationships}
-              entries={entries}
-              canEdit={Boolean(entry?.can_edit_relationships)}
-              onChanged={load}
+            <SaveLine
+              state={saveState === "conflict" ? "idle" : saveState}
+              at={savedAt}
+              dirty={dirty}
+              detail={saveDetail}
+              onRetry={dirty ? () => save() : null}
             />
+            <Button
+              variant="primary"
+              busy={saveState === "saving"}
+              disabled={!dirty || saveState === "saving" || saveState === "conflict"}
+              onClick={() => save()}
+            >
+              {suggestOnly ? "Suggest it" : "Save"}
+            </Button>
+            <Link className="btn btn--ghost" to={backTo}>
+              {dirty ? "Cancel" : "Done"}
+            </Link>
           </>
         )}
-      </form>
+      </div>
+
+      {!section && (
+        <>
+          <RowsEditor
+            title="The facts"
+            noun="fact"
+            empty="No facts yet. A fact is a line in the margin: where it is, who runs it, what it costs."
+            rows={draft.sidebarFields}
+            onChange={(rows) => set({ sidebarFields: rows })}
+            columns={FACT_COLUMNS}
+            roster={roster}
+            isGm={isGm}
+          />
+          <RowsEditor
+            title="Timeline"
+            noun="event"
+            empty="Nothing on this page's timeline yet."
+            rows={draft.timelineEvents}
+            onChange={(rows) => set({ timelineEvents: rows })}
+            columns={EVENT_COLUMNS}
+            roster={roster}
+            isGm={isGm}
+          />
+          <LinkSuggestions text={draft.text} entries={entries} entryId={entryId} onChange={(text) => set({ text })} />
+        </>
+      )}
+
+      {!isNew && !section && (
+        <>
+          {statsApply && (
+            <Section title="Stat block">
+              <StatBlockEditor
+                campaignId={campaignId}
+                entryId={entryId}
+                entry={entry}
+                campaign={campaign}
+                schema={schema}
+                onSaved={(updated) => {
+                  // A stat block saves on its own and moves the page on a
+                  // version. Take the new version only if nothing else on
+                  // the page changed with it; otherwise the next Save says
+                  // someone else saved, rather than going over them.
+                  setEntry((e) => {
+                    const same =
+                      updated.text === e.text &&
+                      updated.title === e.title &&
+                      JSON.stringify(updated.sidebar_fields) === JSON.stringify(e.sidebar_fields) &&
+                      JSON.stringify(updated.timeline_events) === JSON.stringify(e.timeline_events);
+                    return { ...e, stats: updated.stats, version_id: same ? updated.version_id : e.version_id };
+                  });
+                }}
+              />
+            </Section>
+          )}
+          {entry.can_edit && (
+            <PagePicture
+              campaignId={campaignId}
+              entry={entry}
+              isGm={isGm}
+              onChanged={(url) => setEntry((e) => ({ ...e, image_url: url }))}
+            />
+          )}
+          {entry.can_edit_relationships && (
+            <RelationshipManager
+              campaignId={campaignId}
+              entryId={entryId}
+              relationships={relationships}
+              entries={entries}
+              onChanged={() =>
+                fetchLoreEntry(campaignId, entryId, { fresh: true })
+                  .then((d) => setRelationships(d.relationships ?? []))
+                  .catch(() => {})
+              }
+            />
+          )}
+          {ownersApply && (
+            <OwnerManager campaignId={campaignId} entryId={entryId} members={members} owners={owners} onSaved={setOwners} />
+          )}
+        </>
+      )}
     </Doc>
   );
 }
