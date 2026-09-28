@@ -6,13 +6,16 @@ export default defineConfig({
   plugins: [
     react({ jsxRuntime: "automatic" }),
     VitePWA({
-      // autoUpdate: a new service worker skips waiting, claims clients and
-      // reloads. Chosen over an update prompt deliberately (#108): the app is
-      // route-split, so a tab left open across a deploy can ask for a lazy
-      // chunk whose hash no longer exists. Activating immediately keeps the
-      // precache and the running page on the same build instead of leaving
-      // users stuck on stale bundles.
-      registerType: "autoUpdate",
+      // prompt, not autoUpdate (D13, lane 10 PR 7b, #736): a waiting service
+      // worker now sits until `src/pwaUpdate.js`'s Reload button calls
+      // `updateServiceWorker(true)`, instead of skipping waiting and
+      // reloading on its own underneath whoever is mid-form. #108's original
+      // worry — a route-split chunk 404ing because a tab was left open across
+      // a deploy — is unaffected by this switch: it is `newVersion.js`'s
+      // `vite:preloadError` handler that guards against that, one layer up
+      // from the service worker, and it does not care which `registerType`
+      // is in use. See `pwaUpdate.js`'s module docstring for the full story.
+      registerType: "prompt",
       injectRegister: "auto",
       includeAssets: ["favicon.png", "apple-touch-icon.png"],
       manifest: {
@@ -23,7 +26,8 @@ export default defineConfig({
         start_url: "/dashboard",
         scope: "/",
         display: "standalone",
-        orientation: "portrait-primary",
+        // No `orientation` (headline 13, lane 10 survey): locking to portrait
+        // would pin an installed Table mode sideways on an Android tablet.
         // Matches the dark app chrome. The light-mode counterpart is declared
         // via the media-scoped <meta name="theme-color"> in index.html, which
         // browsers prefer over this value for the UI chrome.
@@ -58,7 +62,11 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/public\//, /^\/feedback(\/|$)/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: true,
+        // No `skipWaiting` (D13): baking it in would activate a new worker on
+        // install regardless of `registerType`, which is exactly what
+        // `"prompt"` exists to stop. The waiting worker now activates only
+        // when `pwaUpdate.js`'s Reload button calls
+        // `updateServiceWorker(true)`.
         runtimeCaching: [
           {
             // Authenticated JSON is NEVER cached. Not NetworkFirst with a short

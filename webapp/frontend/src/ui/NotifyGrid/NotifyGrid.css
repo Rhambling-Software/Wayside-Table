@@ -43,6 +43,15 @@
   font-size: var(--step--1);
   color: var(--ink-soft);
 }
+/* D232: the star-and-wish sub-row, indented under Sessions. */
+.ngrid__arrow {
+  display: inline-block;
+  margin-right: var(--sp-1);
+  color: var(--ink-soft);
+}
+.ngrid__sub th {
+  padding-left: var(--sp-4);
+}
 /* The line under the table, when there is one. `.form__hint`'s own margin is
    for a form row, not for this. */
 .ngrid__after {

@@ -114,9 +114,13 @@ test.describe("J0b you", () => {
     // it says so is the container query's business, not the project's — the
     // column on a wide screen, and one line above the rows on a narrow one,
     // where the column is hidden because it is the same on every row (D48). So
-    // this asks by what is visible, as `openAccount` does.
+    // this asks by what is visible, as `openAccount` does. The one line names
+    // the row that is the exception (D225/D232: the star-and-wish ask is on
+    // Home, not the bell), so a phone reader is not told "always" untruly.
     const alwaysColumn = grid.getByText("Always", { exact: true }).first();
-    const alwaysOnce = grid.getByText(/comes to the bell in Quest Board, always/);
+    const alwaysOnce = grid.getByText(
+      /comes to the bell in Quest Board, except One star, one wish \(On Home\)/,
+    );
     if (await alwaysColumn.isVisible()) {
       await expect(grid.getByRole("columnheader", { name: "In Quest Board" })).toBeVisible();
     } else {
