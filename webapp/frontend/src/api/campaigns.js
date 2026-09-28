@@ -87,6 +87,27 @@ export const testCampaignDiscord = (id, body) =>
     body: JSON.stringify(body),
   });
 
+/**
+ * Settings → Discord's server picker (D226): `{ linked, guilds: [{id, name,
+ * member_count}] }`. `linked` is this GM's own verified Discord link — never
+ * the campaign's — so the same answer comes back regardless of which of a
+ * GM's campaigns asked. `linked: false` means no bot call was even made; the
+ * page's typed-ID fields are the only way in for that GM.
+ */
+export const fetchDiscordGuilds = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/discord-guilds`, { ...options, cache: false });
+
+/**
+ * The channel and voice-channel pickers, for one of the guilds
+ * `fetchDiscordGuilds` listed: `{ linked, text_channels, voice_channels }`,
+ * each `[{id, name}]`, already filtered to what the bot can see.
+ */
+export const fetchDiscordChannels = (campaignId, guildId, options = {}) =>
+  request(`${BASE}/${campaignId}/discord-guilds/${guildId}/channels`, {
+    ...options,
+    cache: false,
+  });
+
 export const archiveCampaign = (id) =>
   request(`${BASE}/${id}/archive`, { method: "POST" });
 
