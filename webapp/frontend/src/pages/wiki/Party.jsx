@@ -159,6 +159,24 @@ function signed(n) {
   return v < 0 ? `−${abs}` : `+${abs}`;
 }
 
+/**
+ * Gold totals, one per coin. Rows in sp and gp are never added together; a
+ * row with no coin named is its own bucket, shown with no unit.
+ */
+function coinTotals(rows) {
+  const out = new Map();
+  for (const g of rows) {
+    const coin = (g.currency ?? "").trim();
+    out.set(coin, (out.get(coin) ?? 0) + (Number(g.amount) || 0));
+  }
+  return out;
+}
+
+function coinText(totals) {
+  if (!totals || totals.size === 0) return "0";
+  return [...totals].map(([coin, n]) => (coin ? `${plain(n)} ${coin}` : plain(n))).join(" · ");
+}
+
 function plain(n) {
   return (Number(n) || 0).toLocaleString("en-GB", { maximumFractionDigits: 2 });
 }
@@ -207,7 +225,7 @@ function Overview({ campaignId, party, fund, poolXp, quests }) {
         </div>
         <div className="pty-sum__cell">
           <span className="label">Party fund</span>
-          <div className="pty-sum__big tnum">{plain(fund)}</div>
+          <div className="pty-sum__big tnum">{coinText(fund)}</div>
         </div>
         <div className="pty-sum__cell">
           <span className="label">XP in the party’s pool</span>
@@ -672,15 +690,14 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
     if (x.character_id) xpEach.set(x.character_id, (xpEach.get(x.character_id) ?? 0) + x.amount);
     else xpPool += x.amount;
   }
-  const goldEach = new Map();
-  let fund = 0;
-  let all = 0;
+  const byCharacter = new Map();
   for (const g of gold) {
-    const n = Number(g.amount) || 0;
-    all += n;
-    if (g.character_id) goldEach.set(g.character_id, (goldEach.get(g.character_id) ?? 0) + n);
-    else fund += n;
+    if (!g.character_id) continue;
+    byCharacter.set(g.character_id, [...(byCharacter.get(g.character_id) ?? []), g]);
   }
+  const goldEach = new Map([...byCharacter].map(([id, rows]) => [id, coinTotals(rows)]));
+  const all = coinTotals(gold);
+  const fund = coinTotals(gold.filter((g) => !g.character_id));
 
   return (
     <Section title="XP and gold">
@@ -741,11 +758,11 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
             )}
           </div>
           <p className="pty-total">
-            <b className="tnum">{plain(all)}</b> in all · <b className="tnum">{plain(fund)}</b> in the party fund
+            <b className="tnum">{coinText(all)}</b> in all; <b className="tnum">{coinText(fund)}</b> in the party fund
           </p>
           {goldEach.size > 0 && (
             <p className="faint pty-each">
-              Each: {[...goldEach].map(([id, n]) => `${nameOf(id)} ${plain(n)}`).join(" · ")}
+              Each: {[...goldEach].map(([id, totals]) => `${nameOf(id)} ${coinText(totals)}`).join("; ")}
             </p>
           )}
           {gold.length === 0 ? (
@@ -1215,7 +1232,7 @@ export default function Party() {
     await Promise.all([loot.reload(), xp.reload(), gold.reload()]);
   };
 
-  const fund = goldRows.filter((g) => !g.character_id).reduce((n, g) => n + (Number(g.amount) || 0), 0);
+  const fund = coinTotals(goldRows.filter((g) => !g.character_id));
   const poolXp = xpRows.filter((x) => !x.character_id).reduce((n, x) => n + x.amount, 0);
   const activeQuests = (quests.data ?? []).filter((q) => q.status === "active");
 

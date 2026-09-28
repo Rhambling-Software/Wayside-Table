@@ -187,7 +187,7 @@ describe("The party, as the GM", () => {
     expect(screen.getByRole("link", { name: "Kettlebridge" })).toHaveAttribute("href", "/campaigns/c-1/wiki/e-kettle");
     // 1250 in, 12 out: the fund is the net.
     const sum = screen.getByRole("region", { name: "The Lowmoor Irregulars" });
-    expect(within(sum).getByText("1,238")).toBeInTheDocument();
+    expect(within(sum).getByText("1,238 sp")).toBeInTheDocument();
     expect(within(sum).getByText("(he/him)")).toBeInTheDocument();
     // Active quests only; the failed one is not "active".
     expect(within(sum).getByRole("link", { name: "The Tidewatch Ledger" })).toBeInTheDocument();
@@ -263,6 +263,51 @@ describe("The party, as the GM", () => {
     expect(screen.getByText("Each: Ossian Vale 40")).toBeInTheDocument();
     expect(screen.getByText("+1,250 sp")).toBeInTheDocument();
     expect(screen.getByText("−12 sp")).toBeInTheDocument();
+  });
+
+  describe("gold totals, one per coin", () => {
+    const gold = (id, amount, currency, character_id = null) => ({
+      id,
+      amount,
+      currency,
+      character_id,
+      party_id: null,
+      description: `Row ${id}`,
+      session_id: null,
+      created_by_id: "u-dana",
+    });
+
+    it("totals a single coin with its unit", async () => {
+      loot.fetchGold.mockResolvedValue([gold("g-1", "1250", "sp"), gold("g-2", "-12", "sp")]);
+      renderPage();
+      const sum = await screen.findByRole("region", { name: "The Lowmoor Irregulars" });
+      expect(within(sum).getByText("1,238 sp")).toBeInTheDocument();
+      expect(screen.getByText("1,238 sp", { selector: ".pty-total b:first-of-type" })).toBeInTheDocument();
+    });
+
+    it("never adds sp and gp together", async () => {
+      loot.fetchGold.mockResolvedValue([
+        gold("g-1", "1250", "sp"),
+        gold("g-2", "-12", "sp"),
+        gold("g-3", "40", "gp"),
+        gold("g-4", "15", "gp", "ch-ossian"),
+      ]);
+      renderPage();
+      const sum = await screen.findByRole("region", { name: "The Lowmoor Irregulars" });
+      // The fund leaves out Ossian's own 15 gp; "in all" counts it.
+      expect(within(sum).getByText("1,238 sp · 40 gp")).toBeInTheDocument();
+      const total = screen.getByText(/in the party fund/);
+      expect(total).toHaveTextContent("1,238 sp · 55 gp in all; 1,238 sp · 40 gp in the party fund");
+      expect(screen.getByText("Each: Ossian Vale 15 gp")).toBeInTheDocument();
+      expect(screen.queryByText(/1,278|1,293/)).not.toBeInTheDocument();
+    });
+
+    it("keeps rows with no coin named apart, shown with no unit", async () => {
+      loot.fetchGold.mockResolvedValue([gold("g-1", "30", null), gold("g-2", "5", ""), gold("g-3", "10", "gp")]);
+      renderPage();
+      const sum = await screen.findByRole("region", { name: "The Lowmoor Irregulars" });
+      expect(within(sum).getByText("35 · 10 gp")).toBeInTheDocument();
+    });
   });
 
   it("awards XP to one character, for a session", async () => {
