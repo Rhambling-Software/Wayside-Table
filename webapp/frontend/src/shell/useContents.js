@@ -49,6 +49,7 @@ import {
   THIS_WEEK,
   WIKI,
   WIKI_FRONT,
+  WIKI_HEALTH,
   YOU,
   pageTitle,
   sessionLabel,
@@ -103,6 +104,7 @@ function toGroups(defs, pathname, section, inside = null) {
         label: item.label,
         icon: item.icon,
         count: item.count,
+        ...(item.countTitle ? { countTitle: item.countTitle } : {}),
         href: item.href,
         current: item.href === here,
         // A page with sections hangs them under its own entry, and only while
@@ -294,9 +296,9 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * A campaign's Contents.
  *
  * Three groups and the way out. What is *not* here is the point: four of the
- * wiki's six browsing groups have pages now (lane 8 PR P1); Quests, The map,
- * The party, Handouts, Rules & bestiary and Wiki health are still drawn only,
- * and wait on the PRs that build them. Discussions is lane 7's, with its
+ * wiki's six browsing groups have pages now (lane 8 PR P1), with Quests, The
+ * party (P5) and, for a GM, Wiki health (P4); The map, Handouts and Rules &
+ * bestiary are still drawn only, and wait on the PRs that build them. Discussions is lane 7's, with its
  * count from the frame's `talk` counts.
  *
  * `talk` is the frame's one read of `…/talk-counts`: Discussions' unread
@@ -321,7 +323,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * the sections that exist are listed, which is `settingsSections.js`'s `built`
  * flag.
  */
-export function campaignContents({ campaign, campaignId, pathname, section, session = null, talk = null }) {
+export function campaignContents({ campaign, campaignId, pathname, section, session = null, talk = null, wikiWaiting = null }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
   const gm = campaign?.my_role === "gm";
   // On one of a session's own pages, Sessions is where you are, and the rail
@@ -431,9 +433,9 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         { id: "wiki", label: WIKI_FRONT, crumb: WIKI, href: at("/wiki"), prefix: true },
         // Four of the drawing's six groups (lane 8 PR P1, WIKI-2): Events and
         // Lore are reached only from the front page's Browse by group
-        // (§2.1), not from here — the drawing's own split. The map, Handouts,
-        // Rules & bestiary and Wiki health are drawn too, and wait on the
-        // PRs that build their pages (6, P6, P7). No `crumb` override,
+        // (§2.1), not from here — the drawing's own split. The map, Handouts
+        // and Rules & bestiary are drawn too, and wait on the PRs that build
+        // their pages (P6, P7). No `crumb` override,
         // unlike `wiki` above: each reads its own name in the breadcrumb
         // ("Campaign › People"), the same as every other flat entry here
         // (Members, Highlights) — a group page is not a child of the front
@@ -447,6 +449,9 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // the old campaign page's quest log and loot ledger.
         { id: "w-quests", label: QUESTS, href: at("/wiki/quests") },
         { id: "w-party", label: PARTY, href: at("/wiki/party") },
+        // WIKI-16 (lane 8 PR P4): the GM's, under The wiki where the drawing
+        // puts it (6b:271-279), not under Running it.
+        ...(gm ? [{ id: "w-health", label: WIKI_HEALTH, href: at("/wiki/health") }] : []),
       ],
     },
     {
@@ -477,8 +482,16 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
                   }
                 : {}),
             },
-            { id: "suggestions", label: SUGGESTED_WIKI_UPDATES, href: at("/wiki/proposals") },
-            // lane 8 adds Wiki health.
+            // WK-005, CA-181: with how many wait — the same number the page's
+            // own heading shows. `?` when it could not be counted (WK-017),
+            // never a quiet nothing that reads as "none waiting".
+            {
+              id: "suggestions",
+              label: SUGGESTED_WIKI_UPDATES,
+              href: at("/wiki/proposals"),
+              count: wikiWaiting === "failed" ? "?" : wikiWaiting || undefined,
+              ...(wikiWaiting === "failed" ? { countTitle: "Couldn’t count the suggestions. They are still there." } : {}),
+            },
           ]
         : [],
     },
@@ -707,10 +720,11 @@ export function useShellPlace({
   section,
   session = null,
   talk = null,
+  wikiWaiting = null,
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
-      ? campaignContents({ campaign, campaignId, pathname, section, session, talk })
+      ? campaignContents({ campaign, campaignId, pathname, section, session, talk, wikiWaiting })
       : homeContents({
           name: user?.effective_display_name ?? user?.display_name,
           campaigns,
@@ -721,5 +735,5 @@ export function useShellPlace({
           isAdmin: Boolean(user?.is_admin),
         });
     return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, talk]);
+  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, talk, wikiWaiting]);
 }

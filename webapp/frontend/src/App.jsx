@@ -149,6 +149,11 @@ const WikiDeletedPage = lazy(() => import("./pages/wiki/Deleted.jsx"));
 // `CampaignDetail.jsx`.
 const WikiPartyPage = lazy(() => import("./pages/wiki/Party.jsx"));
 const WikiQuestsPage = lazy(() => import("./pages/wiki/Quests.jsx"));
+// A draft, Suggested wiki updates and Wiki health (WIKI-9, WIKI-10, WIKI-16,
+// lane 8 PR P4, #734), replacing `WikiDraftReview.jsx` and `WikiProposals.jsx`.
+const WikiDraftPage = lazy(() => import("./pages/wiki/Draft.jsx"));
+const WikiSuggestionsPage = lazy(() => import("./pages/wiki/Suggestions.jsx"));
+const WikiHealthPage = lazy(() => import("./pages/wiki/Health.jsx"));
 // Storyline: the story and the timeline (D47, CAMP-6, lane 3).
 const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 // Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
@@ -157,8 +162,6 @@ const Members = lazy(() => import("./pages/Members.jsx"));
 // Table rules & safety (CAMP-18, #121, lane 7): lines, veils, and the GMs'
 // anonymous queue.
 const TableRules = lazy(() => import("./pages/safety/TableRules.jsx"));
-const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
-const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
 const JoinCampaign = lazy(() => import("./pages/JoinCampaign.jsx"));
 // The two pages an email opens, signed out (D154, D155, lane 10 PR 7b, #736).
@@ -446,7 +449,8 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/storyline" element={<CampaignStoryline />} />
       <Route path="/campaigns/:id/wiki" element={<WikiFrontPage />} />
       <Route path="/campaigns/:id/wiki/g/:group" element={<WikiGroupPage />} />
-      <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
+      <Route path="/campaigns/:id/wiki/proposals" element={<WikiSuggestionsPage />} />
+      <Route path="/campaigns/:id/wiki/health" element={<WikiHealthPage />} />
       <Route path="/campaigns/:id/wiki/recent" element={<WikiRecentPage />} />
       <Route path="/campaigns/:id/wiki/deleted" element={<WikiDeletedPage />} />
       {/* The party and the quest log (WIKI-12, WIKI-13, lane 8 PR P5, #734):
@@ -457,7 +461,7 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/new" element={<WikiEditorPage />} />
       <Route path="/campaigns/:id/wiki/name/:title" element={<WikiNamePage />} />
       <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiEditorPage key="edit" />} />
-      <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />
+      <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftPage />} />
       <Route path="/campaigns/:id/wiki/:entryId/history" element={<WikiHistoryPage />} />
       <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticlePage />} />
       {/* An article's Talk tab (WIKI-4, T8(a)), beside its edit and draft. */}

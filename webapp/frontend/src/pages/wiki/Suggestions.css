@@ -1,0 +1,206 @@
+/* Suggested wiki updates (WIKI-10) and Wiki health (WIKI-16), lane 8 PR P4:
+   lane 6c's `.props`, `.relrow` and `.stages`, and the kit's `.qbw-health`,
+   in the app's tokens. */
+
+.sugg-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-5);
+  margin: var(--sp-3) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.sugg-empty {
+  margin-top: var(--sp-4);
+  max-width: 60ch;
+}
+
+.sugg-props,
+.sugg-rels {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.sugg-prop {
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  background: var(--paper-raised);
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.sugg-prop--busy {
+  opacity: 0.85;
+}
+
+.sugg-prop__top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.sugg-prop__note,
+.sugg-prop__src {
+  margin: 0;
+  font-size: var(--step--1);
+}
+
+.sugg-prop__body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sugg-prop__body > :first-child {
+  margin-top: 0;
+}
+
+.sugg-prop__body > :last-child {
+  margin-bottom: 0;
+}
+
+.sugg-prop__acts {
+  margin-top: var(--sp-2);
+}
+
+.sugg-prop .form__err {
+  margin: var(--sp-2) 0 0;
+}
+
+.sugg-edit {
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.sugg-edit__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--sp-2) var(--sp-4);
+}
+
+.sugg-edit .form__row {
+  margin: 0;
+}
+
+.sugg-rel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper-raised);
+  min-width: 0;
+}
+
+.sugg-rel__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sugg-rel__back {
+  font-size: var(--step--1);
+}
+
+.sugg-rel__acts {
+  margin-left: auto;
+}
+
+.sugg-rel .form__err {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* ── Wiki health ──────────────────────────────────────────────────────── */
+
+.health {
+  display: grid;
+  gap: var(--sp-5);
+  margin-top: var(--sp-4);
+}
+
+.health__sec {
+  min-width: 0;
+}
+
+.health__h {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: center;
+  margin: 0 0 var(--sp-2);
+  font-size: var(--step-0);
+  font-weight: 400;
+}
+
+.health__n {
+  min-width: 2.2rem;
+  text-align: center;
+  font: 600 var(--step-3) / 1 var(--serif);
+  color: var(--accent);
+}
+
+.health__why {
+  display: block;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+
+.health__list {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+}
+
+.health__list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-raised);
+  font-size: var(--step--1);
+  min-width: 0;
+}
+
+.health__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.health__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-left: auto;
+}
+
+.health__list .form__err {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.health__more {
+  margin-top: var(--sp-2);
+}
+
+.health__foot {
+  margin-top: var(--sp-5);
+  font-size: var(--step--1);
+}

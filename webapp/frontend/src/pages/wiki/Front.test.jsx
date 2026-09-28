@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   fetchWikiHealth: vi.fn(),
   fetchLoreProposals: vi.fn(),
   fetchRelationshipProposals: vi.fn(),
+  fetchLoreSuggestions: vi.fn(),
 }));
 const sessionsApi = vi.hoisted(() => ({ fetchSessions: vi.fn() }));
 
@@ -68,6 +69,7 @@ function setup({
   api.fetchWikiHealth.mockResolvedValue(health);
   api.fetchLoreProposals.mockResolvedValue(proposals);
   api.fetchRelationshipProposals.mockResolvedValue(relProposals);
+  api.fetchLoreSuggestions.mockResolvedValue([]);
 
   render(
     <MemoryRouter>
