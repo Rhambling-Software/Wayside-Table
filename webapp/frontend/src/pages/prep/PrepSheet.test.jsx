@@ -35,7 +35,7 @@ vi.mock("../../api/shelf.js", () => ({ fetchShelf: vi.fn(), updateShelfCard: vi.
 // sheet's own tests only need it to be quiet.
 vi.mock("../../api/planning.js", () => ({
   fetchArcs: vi.fn(() => Promise.resolve([])),
-  fetchThreads: vi.fn(() => Promise.resolve([])),
+  fetchQuestPages: vi.fn(() => Promise.resolve([])),
   triggerNamePrefetch: vi.fn(() => Promise.resolve({})),
 }));
 vi.mock("../../api/campaigns.js", () => ({

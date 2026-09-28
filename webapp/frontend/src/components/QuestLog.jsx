@@ -1,15 +1,17 @@
 /**
- * QuestLog — read-only, player-visible quest log for a campaign (#115).
+ * QuestLog — read-only quest log for a campaign, filtered per reader (#115,
+ * lane 8 PR 4).
  *
- * Renders `GET /api/campaigns/{id}/quests` — only plot threads the GM has
- * marked `player_visible=true`, with `player_summary` (never `notes`, which
- * stays GM-only). Visible to every campaign member, GMs included; this is
- * the player-facing view, distinct from the GM-only Quests tool in Prep.
+ * Renders `GET /api/campaigns/{id}/lore/quests` — a quest is a wiki page now
+ * (`app.services.quest_service`), so the list is every quest this member's
+ * own audience lets them see, with `player_summary` (never a GM-only block's
+ * text). Visible to every campaign member; a GM also sees GM-only quests,
+ * distinct from the GM-only Quests tool in Prep.
  */
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { fetchQuests } from "../api/planning.js";
+import { fetchQuestPages } from "../api/planning.js";
 
 const QUEST_STATUS_LABELS = {
   rumored:   { label: "Rumored",   color: "text-purple-700 dark:text-purple-400" },
@@ -73,7 +75,7 @@ export default function QuestLog({ campaignId }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchQuests(campaignId)
+    fetchQuestPages(campaignId)
       .then((data) => {
         if (controller.signal.aborted) return;
         setQuests(data ?? []);

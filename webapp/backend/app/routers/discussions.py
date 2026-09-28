@@ -253,7 +253,9 @@ async def rumour_verdict(
     """Confirm or deny a rumour (a GM), or take the verdict back (``null``)."""
     ctx = await _thread(db, thread_id, user)
     try:
-        await talk.set_verdict(db, ctx, payload.verdict)
+        await talk.set_verdict(
+            db, ctx, payload.verdict, make_quest_title=payload.make_quest_title
+        )
     except DiscussionError as exc:
         _raise(exc)
     return await _view(db, ctx)

@@ -4,7 +4,7 @@ import QuestLog from "./QuestLog.jsx";
 import * as planningApi from "../api/planning.js";
 
 vi.mock("../api/planning.js", () => ({
-  fetchQuests: vi.fn(),
+  fetchQuestPages: vi.fn(),
 }));
 
 function buildQuest(overrides = {}) {
@@ -22,7 +22,7 @@ function buildQuest(overrides = {}) {
 }
 
 async function renderLog(quests) {
-  planningApi.fetchQuests.mockResolvedValue(quests);
+  planningApi.fetchQuestPages.mockResolvedValue(quests);
   render(
     <MemoryRouter>
       <QuestLog campaignId="campaign-1" />

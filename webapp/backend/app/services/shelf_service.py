@@ -21,9 +21,11 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.audience import AUDIENCE_TABLE
 from app.models.generation_result import GenerationResult
 from app.models.lore_entry import LoreEntry, LoreType
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.plot_thread import QuestStatus
+from app.models.quest import QuestDetails
 from app.models.scene import Scene
 from app.models.session import Session, SessionStatus
 from app.models.shelf_card import (
@@ -1344,11 +1346,16 @@ async def cold_open(
 
     * the recap is unchanged — ``Session.summary`` is already returned to every
       campaign member by the session detail endpoint, so nothing new is exposed;
-    * ``open_loops`` drops threads the GM has not marked ``player_visible``,
+    * ``open_loops`` drops quests narrower than the table (lane 8 PR 4: a
+      quest is a page now, and its audience does what ``player_visible`` did),
       the same filter the Discord pre-session brief and the bot's thread
       endpoint apply (see ``app.tasks.reminder_tasks`` and
       ``app.routers.bot``) — a rumour the party has not heard of is exactly
-      what that flag is for;
+      what a GM-only audience is for. A ``party``- or ``chosen``-audience
+      quest is dropped too here, a simplification over the exact per-viewer
+      audience check: the players' cut has no character context to check a
+      *particular* party or player against, so it narrows to what every
+      player, whoever they are, may see;
     * ``carried_count`` is reported as 0, because it counts cards on the GM's
       private shelf, which players have no view of at all.
     """
@@ -1358,24 +1365,32 @@ async def cold_open(
     # new with no last session to be new since.
     since = _aware(previous.confirmed_time) if previous is not None else None
 
-    thread_query = select(PlotThread).where(
-        PlotThread.campaign_id == session.campaign_id,
-        PlotThread.status.in_(_OPEN_LOOP_STATUSES),
+    thread_query = (
+        select(LoreEntry, QuestDetails)
+        .join(QuestDetails, QuestDetails.lore_entry_id == LoreEntry.id)
+        .where(
+            LoreEntry.campaign_id == session.campaign_id,
+            LoreEntry.entry_type == LoreType.quest,
+            LoreEntry.deleted_at.is_(None),
+            QuestDetails.status.in_(_OPEN_LOOP_STATUSES),
+        )
     )
     if not gm_view:
-        thread_query = thread_query.where(PlotThread.player_visible.is_(True))
-    rows = await db.execute(thread_query.order_by(PlotThread.updated_at.desc()))
+        thread_query = thread_query.where(LoreEntry.audience_kind == AUDIENCE_TABLE)
+    rows = await db.execute(thread_query.order_by(LoreEntry.updated_at.desc()))
     open_loops = [
         {
-            "id": t.id,
-            "title": t.title,
-            "status": t.status.value if hasattr(t.status, "value") else str(t.status),
-            "player_visible": t.player_visible,
+            "id": entry.id,
+            "title": entry.title,
+            "status": details.status.value
+            if hasattr(details.status, "value")
+            else str(details.status),
+            "player_visible": entry.audience_kind == AUDIENCE_TABLE,
             "new_last_time": since is not None
-            and t.created_at is not None
-            and _aware(t.created_at) >= since,
+            and entry.created_at is not None
+            and _aware(entry.created_at) >= since,
         }
-        for t in rows.scalars()
+        for entry, details in rows
     ]
 
     # Cards that rode in from an earlier session — a card pinned *here*, or put

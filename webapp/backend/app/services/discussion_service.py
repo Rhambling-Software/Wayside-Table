@@ -13,8 +13,10 @@ The rules this module keeps, each in one place:
   the reader *can* see but may not change.
 * **What a thread can be about** (:data:`ABOUT_FOR_KIND`): a question or a
   discussion is about a session or an article, or nothing; a rumour is about a
-  quest, always (T6(a): today's ``plot_threads`` row). A session can be talked
-  about unless it is cancelled (T1(a), :data:`NO_TALK_STATUSES`).
+  quest — one of :class:`~app.models.lore_entry.LoreEntry`'s ``quest`` pages
+  since lane 8 PR 4 (T6(a) originally meant a ``plot_threads`` row) — or,
+  since D196/W10, about nothing yet. A session can be talked about unless it
+  is cancelled (T1(a), :data:`NO_TALK_STATUSES`).
 * **Anything named for a reader is named at their privilege.** The "on <thing>"
   chip (:func:`_about_view`) is ``None`` when the reader can't see the thing —
   a quest players can't see, a bot's proposal, an article in the trash.
@@ -72,8 +74,7 @@ from app.models.discussion import (
     DiscussionThread,
     utcnow,
 )
-from app.models.lore_entry import LoreEntry
-from app.models.plot_thread import PlotThread
+from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.schemas.discussion import (
@@ -100,12 +101,14 @@ from app.services.audience_service import (
 
 #: T1(a): every session can be talked about, except a cancelled one.
 NO_TALK_STATUSES = (SessionStatus.cancelled,)
-#: T6(a): a rumour is about today's quest; the others about a session or an
-#: article. ``True`` in the second place means "required".
+#: T6(a): a rumour is about a quest; the others about a session or an
+#: article. ``True`` in the second place means "required". Lane 8 PR 4
+#: (D196/W10) drops the rumour's requirement: it may be about no quest yet,
+#: and confirming one offers "Make it a quest" (:func:`set_verdict`).
 ABOUT_FOR_KIND: dict[str, tuple[tuple[str, ...], bool]] = {
     KIND_QUESTION: (("session", "wiki"), False),
     KIND_DISCUSSION: (("session", "wiki"), False),
-    KIND_RUMOUR: (("quest",), True),
+    KIND_RUMOUR: (("quest",), False),
 }
 #: T9(a): a writer may edit their own post (a GM may edit anyone's).
 WRITERS_EDIT_OWN_POSTS = True
@@ -291,15 +294,10 @@ def _lore_visible(entry, viewer: Viewer) -> bool:
     return viewer.can_see(entry.audience)
 
 
-def _quest_visible(quest, viewer: Viewer) -> bool:
-    return quest is not None and (viewer.is_gm or quest.player_visible)
-
-
 @dataclass
 class _Things:
     sessions: dict
     entries: dict
-    quests: dict
 
 
 @dataclass(frozen=True)
@@ -309,6 +307,7 @@ class _Page:
 
     id: uuid.UUID
     title: str
+    entry_type: object
     deleted_at: object
     proposed_by_bot: bool
     audience: object
@@ -326,11 +325,16 @@ async def _load_things(
     *,
     session_ids=(),
     lore_ids=(),
-    quest_ids=(),
 ) -> _Things:
     """The rows threads are about, by id. Columns only: ``Session`` carries a
-    ``column_property`` that must not be lazily loaded here."""
-    sessions, entries, quests = {}, {}, {}
+    ``column_property`` that must not be lazily loaded here.
+
+    A quest (lane 8 PR 4) is a :class:`LoreEntry` of kind ``quest``, so it is
+    loaded here too, exactly like an article — the same audience check, the
+    same "not found" for one the reader can't see. ``_about_view`` tells the
+    two apart only to label the chip.
+    """
+    sessions, entries = {}, {}
     if session_ids:
         rows = await db.execute(
             select(Session.id, Session.number, Session.title, Session.status).where(
@@ -344,6 +348,7 @@ async def _load_things(
         rows = await db.execute(
             select(
                 LoreEntry.id,
+                LoreEntry.entry_type,
                 LoreEntry.title,
                 LoreEntry.player_title,
                 LoreEntry.identified_at,
@@ -358,6 +363,7 @@ async def _load_things(
             row.id: _Page(
                 id=row.id,
                 title=row.title,
+                entry_type=row.entry_type,
                 deleted_at=row.deleted_at,
                 proposed_by_bot=row.proposed_by_bot,
                 audience=audiences.get(row.id),
@@ -365,15 +371,7 @@ async def _load_things(
             )
             for row in rows
         }
-    if quest_ids:
-        rows = await db.execute(
-            select(PlotThread.id, PlotThread.title, PlotThread.player_visible).where(
-                PlotThread.id.in_(list(quest_ids)),
-                PlotThread.campaign_id == campaign_id,
-            )
-        )
-        quests = {row.id: row for row in rows}
-    return _Things(sessions=sessions, entries=entries, quests=quests)
+    return _Things(sessions=sessions, entries=entries)
 
 
 def _about_view(
@@ -393,12 +391,8 @@ def _about_view(
         if not _lore_visible(e, viewer):
             return None
         title = e.title_for(viewer)
-        return {"kind": "wiki", "id": e.id, "label": title, "title": title}
-    if thread.plot_thread_id is not None:
-        q = things.quests.get(thread.plot_thread_id)
-        if not _quest_visible(q, viewer):
-            return None
-        return {"kind": "quest", "id": q.id, "label": q.title, "title": q.title}
+        kind = "quest" if e.entry_type == LoreType.quest else "wiki"
+        return {"kind": kind, "id": e.id, "label": title, "title": title}
     return None
 
 
@@ -432,10 +426,13 @@ async def _resolve_about(
         if not _lore_visible(e, viewer) or e.proposed_by_bot:
             raise _invalid("Choose an article of this campaign's wiki.")
         return {"lore_entry_id": about.id}
-    things = await _load_things(db, campaign_id, quest_ids=[about.id])
-    if not _quest_visible(things.quests.get(about.id), viewer):
+    # kind == "quest" (a rumour): the same page table, narrowed to quests —
+    # lane 8 PR 4, D196.
+    things = await _load_things(db, campaign_id, lore_ids=[about.id])
+    e = things.entries.get(about.id)
+    if e is None or e.entry_type != LoreType.quest or not _lore_visible(e, viewer):
         raise _invalid("A rumour is about a quest. Choose one you can see.")
-    return {"plot_thread_id": about.id}
+    return {"lore_entry_id": about.id}
 
 
 # ── Views ────────────────────────────────────────────────────────────────────
@@ -592,7 +589,6 @@ async def thread_view(db: AsyncSession, ctx: ThreadContext) -> dict:
         thread.campaign_id,
         session_ids=[thread.session_id] if thread.session_id else (),
         lore_ids=list(lore_ids),
-        quest_ids=[thread.plot_thread_id] if thread.plot_thread_id else (),
     )
     explicit = await db.scalar(
         select(DiscussionFollow.following).where(
@@ -889,18 +885,21 @@ async def _filter_target_visible(
     lore_entry_id=None,
     plot_thread_id=None,
 ) -> bool:
+    """``plot_thread_id`` is the board filter's legacy name for "which quest"
+    (lane 8 PR 4): the id it carries is now a quest page's, checked the same
+    way any other ``lore_entry_id`` is."""
+    lore_ids = [i for i in (lore_entry_id, plot_thread_id) if i]
     things = await _load_things(
         db,
         campaign_id,
         session_ids=[session_id] if session_id else (),
-        lore_ids=[lore_entry_id] if lore_entry_id else (),
-        quest_ids=[plot_thread_id] if plot_thread_id else (),
+        lore_ids=lore_ids,
     )
     if session_id and session_id not in things.sessions:
         return False
     if lore_entry_id and not _lore_visible(things.entries.get(lore_entry_id), viewer):
         return False
-    if plot_thread_id and not _quest_visible(things.quests.get(plot_thread_id), viewer):
+    if plot_thread_id and not _lore_visible(things.entries.get(plot_thread_id), viewer):
         return False
     return True
 
@@ -959,7 +958,9 @@ async def list_threads(
     if lore_entry_id:
         query = query.where(T.lore_entry_id == lore_entry_id)
     if plot_thread_id:
-        query = query.where(T.plot_thread_id == plot_thread_id)
+        # The legacy name for "which quest" (lane 8 PR 4): quests are pages
+        # now, so the id filters ``lore_entry_id`` like any other page's.
+        query = query.where(T.lore_entry_id == plot_thread_id)
     if cursor:
         at, tid = _decode_cursor(cursor)
         query = query.where(
@@ -982,7 +983,6 @@ async def list_threads(
         campaign_id,
         session_ids=[t.session_id for t in threads if t.session_id],
         lore_ids=[t.lore_entry_id for t in threads if t.lore_entry_id],
-        quest_ids=[t.plot_thread_id for t in threads if t.plot_thread_id],
     )
     out = []
     for thread, seen_count, unread_count, following in rows:
@@ -1232,8 +1232,20 @@ async def mark_answer(
 
 
 async def set_verdict(
-    db: AsyncSession, ctx: ThreadContext, verdict: str | None
+    db: AsyncSession,
+    ctx: ThreadContext,
+    verdict: str | None,
+    *,
+    make_quest_title: str | None = None,
 ) -> None:
+    """Confirm or deny a rumour, or take the verdict back (``verdict=None``).
+
+    D196/W10: a rumour may be about no quest yet. Confirming one offers
+    "Make it a quest" — *make_quest_title* creates it, active and posted by
+    whoever started the rumour, and points the thread at it. It is ignored
+    unless this rumour is being confirmed and isn't about a quest already;
+    denying, or a rumour that already names one, never makes a page.
+    """
     if not ctx.is_gm:
         raise _forbidden("Only a GM confirms or denies a rumour.")
     if ctx.thread.kind != KIND_RUMOUR:
@@ -1242,6 +1254,29 @@ async def set_verdict(
     ctx.thread.verdict = verdict
     ctx.thread.verdict_by = ctx.viewer.user_id if verdict else None
     ctx.thread.verdict_at = utcnow() if verdict else None
+    if (
+        verdict == VERDICT_CONFIRMED
+        and ctx.thread.lore_entry_id is None
+        and (make_quest_title or "").strip()
+    ):
+        from app.models.quest import QuestDetails
+
+        quest_page = LoreEntry(
+            campaign_id=ctx.thread.campaign_id,
+            entry_type=LoreType.quest,
+            title=make_quest_title.strip(),
+            body="",
+            audience_kind=AUDIENCE_TABLE,
+        )
+        db.add(quest_page)
+        await db.flush()
+        db.add(
+            QuestDetails(
+                lore_entry_id=quest_page.id,
+                posted_by_user_id=ctx.thread.started_by,
+            )
+        )
+        ctx.thread.lore_entry_id = quest_page.id
     await db.flush()
     if verdict and changed:
         await telling.decided(

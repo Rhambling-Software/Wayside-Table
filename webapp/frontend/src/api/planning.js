@@ -89,27 +89,24 @@ export const updateBeatNotes = (campaignId, sessionId, beat_notes, expectedUpdat
     body: JSON.stringify({ beat_notes, expected_updated_at: expectedUpdatedAt }),
   });
 
-// ── Plot threads ──────────────────────────────────────────────────────────────
+// ── Quests as pages (lane 8 PR 4, #734) ──────────────────────────────────────
+//
+// A quest is a wiki page of kind `quest` now, not a `plot_threads` row: its
+// own audience does what `player_visible` did. Replaces the removed
+// `.../planning/threads` (GM CRUD) and `.../quests` (the player-facing list) —
+// full editing (objectives, status, the giver) is the wiki lane's own page;
+// these two are the quick add the old Quests drawer had, and the list every
+// member's own audience filters.
 
-export const fetchThreads = (campaignId) =>
-  request(`/api/campaigns/${campaignId}/planning/threads`);
+/** Every quest this member's audience lets them see, open ones first. */
+export const fetchQuestPages = (campaignId) =>
+  request(`/api/campaigns/${campaignId}/lore/quests`);
 
-export const createThread = (campaignId, data) =>
-  request(`/api/campaigns/${campaignId}/planning/threads`, {
+/** The Quests drawer's quick add (GM-only). `audience_kind` is `"table"` or
+ * `"gm"` — `"gm"` (the default) matches what the old drawer's quick add did
+ * (`player_visible: false`). */
+export const createQuestPage = (campaignId, data) =>
+  request(`/api/campaigns/${campaignId}/lore/quests`, {
     method: "POST",
     body: JSON.stringify(data),
   });
-
-export const updateThread = (campaignId, threadId, data) =>
-  request(`/api/campaigns/${campaignId}/planning/threads/${threadId}`, {
-    method: "PATCH",
-    body: JSON.stringify(data),
-  });
-
-export const deleteThread = (campaignId, threadId) =>
-  request(`/api/campaigns/${campaignId}/planning/threads/${threadId}`, { method: "DELETE" });
-
-// ── Player-visible quest log ─────────────────────────────────────────────────
-
-export const fetchQuests = (campaignId) =>
-  request(`/api/campaigns/${campaignId}/quests`);

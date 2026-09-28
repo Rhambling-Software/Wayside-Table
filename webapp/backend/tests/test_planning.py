@@ -24,9 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_arc import ArcStatus, CampaignArc
 from app.models.lore_entry import LoreEntry, LoreType
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.plot_thread import QuestStatus
 from app.models.prep_item import PrepItem
 from app.models.prep_sheet import PrepSheet
+from app.models.quest import QuestDetails
 from app.models.scene import Scene
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.shelf_card import ShelfCard
@@ -438,21 +439,40 @@ async def test_the_arcs_and_the_open_quests(
                 sort_order=0,
                 deleted_at=NOW,
             ),
-            PlotThread(
-                campaign_id=campaign.id,
-                title="Find who moved the weir-stones",
-                status=QuestStatus.active,
-            ),
-            PlotThread(
-                campaign_id=campaign.id,
-                title="A rumour of a second weir",
-                status=QuestStatus.rumored,
-            ),
-            PlotThread(
-                campaign_id=campaign.id,
-                title="Deliver the toll-book",
-                status=QuestStatus.completed,
-            ),
+        ]
+    )
+    await db.flush()
+
+    quests = [
+        LoreEntry(
+            campaign_id=campaign.id,
+            entry_type=LoreType.quest,
+            title="Find who moved the weir-stones",
+            body="",
+            audience_kind="gm",
+        ),
+        LoreEntry(
+            campaign_id=campaign.id,
+            entry_type=LoreType.quest,
+            title="A rumour of a second weir",
+            body="",
+            audience_kind="gm",
+        ),
+        LoreEntry(
+            campaign_id=campaign.id,
+            entry_type=LoreType.quest,
+            title="Deliver the toll-book",
+            body="",
+            audience_kind="gm",
+        ),
+    ]
+    db.add_all(quests)
+    await db.flush()
+    db.add_all(
+        [
+            QuestDetails(lore_entry_id=quests[0].id, status=QuestStatus.active),
+            QuestDetails(lore_entry_id=quests[1].id, status=QuestStatus.rumored),
+            QuestDetails(lore_entry_id=quests[2].id, status=QuestStatus.completed),
         ]
     )
     await db.flush()
