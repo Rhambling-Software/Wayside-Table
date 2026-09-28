@@ -33,7 +33,7 @@ import {
   FieldInput,
   buildValuesPayload,
 } from "../components/StatBlockEditor.jsx";
-import { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
+import { BodyWithLinks, buildWikiEntryLookup } from "../wiki/legacyDraftBody.jsx";
 import { HOME } from "../vocabulary.js";
 
 const POLL_INTERVAL_MS = 2000;

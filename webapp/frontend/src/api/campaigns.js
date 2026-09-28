@@ -501,6 +501,37 @@ export const fetchWikiRecent = (campaignId, { filter, cursor, limit, signal } = 
 export const fetchWikiHealth = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/wiki/health`, options);
 
+/**
+ * Settings → Wiki (CAMP-14, lane 8 PR 2a): who may edit, and the campaign's
+ * reputation levels. `{edit_mode, reputation_levels: [{id, position, name}],
+ * reputation_levels_are_default, viewer_may_create}`.
+ */
+export const fetchWikiSettings = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/wiki/settings`, options);
+
+export const updateWikiSettings = (campaignId, data) =>
+  request(`${BASE}/${campaignId}/wiki/settings`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+/**
+ * What a new page of each kind starts with (IS-046): `[{entry_type, text,
+ * is_default}]`, rendered for this reader (a player starting a page gets the
+ * template without its GM blocks).
+ */
+export const fetchWikiTemplates = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/wiki/templates`, options);
+
+export const setWikiTemplate = (campaignId, entryType, text) =>
+  request(`${BASE}/${campaignId}/wiki/templates/${entryType}`, {
+    method: "PUT",
+    body: JSON.stringify({ text }),
+  });
+
+export const resetWikiTemplate = (campaignId, entryType) =>
+  request(`${BASE}/${campaignId}/wiki/templates/${entryType}`, { method: "DELETE" });
+
 // ── Wiki LLM drafts (rephrase / merge review pipeline) ────────────────────────
 
 /**
