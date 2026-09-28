@@ -22,6 +22,15 @@ const BASE = "/api/campaigns";
 export const fetchAttachments = (campaignId, entryId, options = {}) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/attachments`, options);
 
+/**
+ * The handouts shown to the reader (#916): `[{session_id, session_number,
+ * session_title, handouts: [{reveal_id, lore_entry_id, title, piece_label,
+ * audience, revealed_at, files: [{id, kind, pages}]}]}]`, groups newest
+ * first; a null `session_id` is "between sessions" (W8).
+ */
+export const fetchMyHandouts = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/handouts`, { cache: false, ...options });
+
 /** Who a handout has been shown to (GM only): its live reveals, newest first. */
 export const fetchHandoutReveals = (campaignId, entryId, options = {}) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/reveals`, { cache: false, ...options });

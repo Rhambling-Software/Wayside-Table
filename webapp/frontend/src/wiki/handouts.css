@@ -205,3 +205,19 @@
   max-height: none;
   box-shadow: none;
 }
+
+/* On a phone the whole form is taller than the screen: the dialog scrolls
+   (the platform's own max-height on <dialog>), and Cancel / Show it stay at
+   its foot throughout, so the answer is never below the fold. */
+.hreveal {
+  overscroll-behavior: contain;
+}
+.hreveal .modal__acts {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-5));
+  margin: 0 calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5));
+  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  background: var(--paper-raised);
+  border-top: 1px solid var(--rule);
+  z-index: 1;
+}

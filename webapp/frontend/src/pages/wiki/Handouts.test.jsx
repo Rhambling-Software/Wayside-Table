@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
 const handoutsApi = vi.hoisted(() => ({
   fetchAttachments: vi.fn(),
   fetchHandoutReveals: vi.fn(),
+  fetchMyHandouts: vi.fn(),
   createHandoutReveal: vi.fn(),
   revokeHandoutReveal: vi.fn(),
   fetchWikiSettings: vi.fn(),
@@ -182,25 +183,74 @@ it("takes one back through the revoke route, saying what stays theirs", async ()
   await waitFor(() => expect(handoutsApi.revokeHandoutReveal).toHaveBeenCalledWith("c1", "r-map"));
 });
 
-it("Priya reads hers with the ones for her alone marked, and may add one", async () => {
+it("Priya reads what was shown to her, by session, from the server's own list, and may add one", async () => {
   api.me = "u-priya";
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
-  api.fetchLoreEntries.mockResolvedValue([ACCORD, NOTE]);
+  const OWN = { id: "own", title: "Ossian's sketch", entry_type: "document", created_by: "u-priya", audience: { kind: "mine", user: { user_id: "u-priya", name: "Priya Raghunathan" }, people: [], gms: GMS } };
+  api.fetchLoreEntries.mockResolvedValue([ACCORD, OWN]);
+  handoutsApi.fetchAttachments.mockImplementation((cid, id) => Promise.resolve(id === "own" ? [{ id: "f-own", kind: "image" }] : ATT[id] ?? []));
+  handoutsApi.fetchMyHandouts.mockResolvedValue([
+    {
+      session_id: null,
+      handouts: [
+        { reveal_id: "r-map", lore_entry_id: "map", title: "The ledger’s map", piece_label: null, audience: { kind: "chosen", people: [{ user_id: "u-priya", name: "Priya Raghunathan" }], gms: GMS }, files: [{ id: "f-map", kind: "image" }] },
+      ],
+    },
+    {
+      session_id: "s13",
+      session_number: 13,
+      session_title: "The Drowned Halls",
+      handouts: [
+        { reveal_id: "r-l1", lore_entry_id: "letter", title: "Letter from Sister Quill", piece_label: "The first third", audience: TABLE, files: [{ id: "f-l", kind: "text" }] },
+        { reveal_id: "r-acc", lore_entry_id: "accord", title: "The Amberwake Accord", piece_label: null, audience: TABLE, files: [{ id: "f-acc", kind: "pdf", pages: 4 }] },
+      ],
+    },
+  ]);
   renderPage();
 
-  expect(await screen.findByRole("link", { name: "A marker, returned" })).toBeInTheDocument();
-  expect(screen.getByText("Just you")).toBeInTheDocument();
-  expect(screen.getByText("Everyone at the table")).toBeInTheDocument();
+  const between = await screen.findByRole("region", { name: "Between sessions" });
+  expect(within(between).getByRole("link", { name: "The ledger’s map" })).toHaveAttribute("href", "/campaigns/c1/wiki/map");
+  expect(within(between).getByText("Just you")).toBeInTheDocument();
+  const s13 = screen.getByRole("region", { name: "Session 13 · The Drowned Halls" });
+  expect(within(s13).getByText("The first third")).toBeInTheDocument();
+  expect(within(s13).getByText("PDF · 4 pages")).toBeInTheDocument();
+  // Hers, not shown back to her: after the shown ones.
+  const own = screen.getByRole("region", { name: "Added by you" });
+  expect(within(own).getByRole("link", { name: "Ossian's sketch" })).toBeInTheDocument();
+  // The Accord was shown to her, so it is not listed twice.
+  expect(screen.getAllByRole("link", { name: "The Amberwake Accord" })).toHaveLength(1);
   // The GM's reveal list is never asked for on her behalf.
   expect(handoutsApi.fetchHandoutReveals).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Show it" })).not.toBeInTheDocument();
   expect(await screen.findByRole("button", { name: /Add one/ })).toBeInTheDocument();
 });
 
+it("Priya's own handout is just her and the GMs'", async () => {
+  api.me = "u-priya";
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+  api.fetchLoreEntries.mockResolvedValue([]);
+  handoutsApi.fetchMyHandouts.mockResolvedValue([]);
+  api.createLoreEntry.mockResolvedValue({ id: "new" });
+  api.uploadLoreAttachment.mockResolvedValue({ id: "f-new" });
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.click(await screen.findByRole("button", { name: /Add one/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Add a handout" });
+  expect(within(dialog).getByText("Just you and the GMs can read it.")).toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText("Its name"), "A marker, returned");
+  const file = new File(["Returned, with thanks."], "marker.txt", { type: "text/plain" });
+  await user.upload(within(dialog).getByLabelText("The file"), file);
+  await user.click(within(dialog).getByRole("button", { name: "Add it" }));
+  await waitFor(() => expect(api.uploadLoreAttachment).toHaveBeenCalledWith("c1", "new", file));
+  expect(api.createLoreEntry).toHaveBeenCalledWith("c1", expect.objectContaining({ audience: { kind: "mine" } }));
+});
+
 it("offers Priya no Add one where her pages would only be suggestions", async () => {
   api.me = "u-priya";
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
   api.fetchLoreEntries.mockResolvedValue([]);
+  handoutsApi.fetchMyHandouts.mockResolvedValue([]);
   handoutsApi.fetchWikiSettings.mockResolvedValue({ viewer_may_create: "suggest" });
   renderPage();
   expect(await screen.findByText("Nothing has been shown to you yet.")).toBeInTheDocument();

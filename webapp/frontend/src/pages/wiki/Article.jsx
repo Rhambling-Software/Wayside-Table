@@ -56,6 +56,7 @@ import {
   undeleteLoreEntry,
 } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
+import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
 import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
@@ -251,6 +252,28 @@ function Custody({ campaignId, entryId }) {
   );
 }
 
+/* IS-123: a page made from a rules entry ("Make it ours") says which. */
+function BasedOn({ campaignId, referenceId }) {
+  const [found, setFound] = useState({ id: null, name: null });
+  useEffect(() => {
+    if (!referenceId) return undefined;
+    const ctrl = new AbortController();
+    fetchReferenceEntry(referenceId, { campaignId, signal: ctrl.signal })
+      .then((r) => setFound({ id: referenceId, name: r?.name ?? null }))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [campaignId, referenceId]);
+  if (!referenceId || found.id !== referenceId || !found.name) return null;
+  return (
+    <div>
+      <h3>From the rules</h3>
+      <p>
+        Based on rules entry <b>{found.name}</b>
+      </p>
+    </div>
+  );
+}
+
 function Margin({ campaignId, entry, isGm }) {
   const facts = entry.sidebar_fields ?? [];
   const statValues = entry.stats?.values ?? {};
@@ -275,6 +298,7 @@ function Margin({ campaignId, entry, isGm }) {
         </div>
       )}
       {entry.entry_type === "artifact" && <Custody campaignId={campaignId} entryId={entry.id} />}
+      <BasedOn campaignId={campaignId} referenceId={entry.source_reference_entry_id} />
       {entry.aliases?.length > 0 && (
         <div>
           <h3>Also called</h3>

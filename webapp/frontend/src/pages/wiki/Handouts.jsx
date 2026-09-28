@@ -10,15 +10,13 @@
  * session is "Between sessions" (W8). "Show it" and "Take it back" are here,
  * and on the handout's own page.
  *
- * **A player's page** lists the handouts she can read, "Just you" on the ones
- * for her alone (IS-097), and "Add one" where the campaign's Who may edit lets
- * her write pages directly (IS-099).
- *
- *   The server has no "reveals I'm inside" list for a player yet (§3.8's
- *   Handouts collection), and a handout page's own audience is not widened by
- *   a reveal — so a player's list is the document pages whose audience already
- *   includes her, not grouped by session. That is the P6 report's missing
- *   endpoint, and this page does not guess around it.
+ * **A player's page** lists what was shown to her, by session, from the
+ * server's own `GET /campaigns/{cid}/handouts` (#916): each piece of a torn
+ * letter on its own line, "Just you" on the ones for her alone (IS-097). A
+ * live reveal also opens the handout's page to her, so every title is a link.
+ * The handouts she added herself follow, and "Add one" is there where the
+ * campaign's Who may edit lets her write pages directly (IS-099); hers start
+ * as just her and the GMs (§3.8).
  *
  * Files are only ever read through the authorised files route (W7).
  */
@@ -48,6 +46,7 @@ import {
   createHandoutReveal,
   fetchAttachments,
   fetchHandoutReveals,
+  fetchMyHandouts,
   fetchWikiSettings,
   revokeHandoutReveal,
 } from "../../api/handouts.js";
@@ -67,6 +66,48 @@ async function loadHandouts(campaignId, gm) {
     }),
   );
   return rows.filter(Boolean);
+}
+
+/** A player's: the server's groups of what was shown to her, one tile per
+ *  handout with each piece shown to her in that group, then the ones she
+ *  added herself and has not been shown back. */
+async function loadForPlayer(campaignId, me) {
+  const [groups, docs] = await Promise.all([
+    fetchMyHandouts(campaignId),
+    fetchLoreEntries(campaignId, { entryType: "document" }, { cache: false }),
+  ]);
+  const shownIds = new Set();
+  const shown = (Array.isArray(groups) ? groups : []).map((g) => {
+    const byEntry = new Map();
+    for (const h of g.handouts ?? []) {
+      shownIds.add(h.lore_entry_id);
+      if (!byEntry.has(h.lore_entry_id)) {
+        byEntry.set(h.lore_entry_id, {
+          entry: { id: h.lore_entry_id, title: h.title },
+          attachments: h.files ?? [],
+          shown: [],
+        });
+      }
+      byEntry.get(h.lore_entry_id).shown.push({ id: h.reveal_id, piece_label: h.piece_label, audience: h.audience });
+    }
+    return { key: g.session_id ?? "between", label: playerGroupLabel(g), items: [...byEntry.values()] };
+  });
+  const own = (Array.isArray(docs) ? docs : []).filter((d) => d.created_by === me && !shownIds.has(d.id));
+  const mine = (
+    await Promise.all(
+      own.map(async (entry) => {
+        const attachments = await fetchAttachments(campaignId, entry.id, { cache: false });
+        return attachments?.length ? { entry, attachments, shown: [], own: true } : null;
+      }),
+    )
+  ).filter(Boolean);
+  return { groups: shown.filter((g) => g.items.length), mine };
+}
+
+function playerGroupLabel(g) {
+  if (!g.session_id) return "Between sessions";
+  if (g.session_number == null) return g.session_title || "A session";
+  return g.session_title ? `Session ${g.session_number} · ${g.session_title}` : `Session ${g.session_number}`;
 }
 
 /** The GM's groups: not shown yet first, then each session (or "between
@@ -151,14 +192,24 @@ function Tile({ campaignId, handout, gm, me, onShow, onTakeBack }) {
               ))}
             </ul>
           )
-        ) : (
+        ) : handout.own ? (
           <div className="hout__vis">
-            {isJustYou(entry.audience, me) ? (
-              <Chip kind="on">Just you</Chip>
-            ) : (
-              <AudiencePill audience={entry.audience} me={me} />
-            )}
+            <span className="faint">Added by you</span>
+            <AudiencePill audience={entry.audience} me={me} />
           </div>
+        ) : (
+          <ul className="hout__shown">
+            {shown.map((r) => (
+              <li key={r.id}>
+                {r.piece_label && <b>{r.piece_label}</b>}
+                {isJustYou(r.audience, me) ? (
+                  <Chip kind="on">Just you</Chip>
+                ) : (
+                  <AudiencePill audience={r.audience} me={me} />
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </li>
@@ -197,10 +248,9 @@ function NewHandoutDialog({ open, onClose, onMade, campaignId, gm }) {
           entry_type: "document",
           title: title.trim(),
           body: "",
-          // A GM's handout starts as GM prep, until it is shown (§3.8). A
-          // player cannot set a page's audience (PR 2a), so hers is the page's
-          // default.
-          ...(gm ? { audience: { kind: "gm" } } : {}),
+          // A GM's handout starts as GM prep, until it is shown (§3.8).
+          // Hers: just her and the GMs (§3.8, #916).
+          audience: { kind: gm ? "gm" : "mine" },
         }));
       setMade(entry);
       await uploadLoreAttachment(campaignId, entry.id, file);
@@ -236,7 +286,7 @@ function NewHandoutDialog({ open, onClose, onMade, campaignId, gm }) {
         hint="An image, a PDF or plain text."
         onChange={(e) => setFile(e.target.files?.[0] ?? null)}
       />
-      {!gm && <p className="faint" style={{ margin: 0 }}>Everyone at the table can read it.</p>}
+      {!gm && <p className="faint" style={{ margin: 0 }}>Just you and the GMs can read it.</p>}
       {error && <InlineError>{error}</InlineError>}
     </Modal>
   );
@@ -259,11 +309,11 @@ export default function Handouts() {
   const [takeError, setTakeError] = useState(null);
   const [adding, setAdding] = useState(false);
 
-  const load = useAsync(() => loadHandouts(campaignId, gm));
+  const load = useAsync(() => (gm ? loadHandouts(campaignId, true) : loadForPlayer(campaignId, me)));
   const { run } = load;
   useEffect(() => {
     if (known) run();
-  }, [run, known, gm, campaignId]);
+  }, [run, known, gm, campaignId, me]);
 
   useEffect(() => {
     let gone = false;
@@ -292,8 +342,12 @@ export default function Handouts() {
     }
   }, [campaignId, taking, run]);
 
-  const handouts = useMemo(() => load.result ?? [], [load.result]);
-  const grouped = useMemo(() => (gm ? groupForGm(handouts, sessions) : null), [gm, handouts, sessions]);
+  const handouts = useMemo(() => (gm && Array.isArray(load.result) ? load.result : []), [gm, load.result]);
+  const grouped = useMemo(
+    () => (gm ? groupForGm(handouts, sessions) : Array.isArray(load.result) ? null : load.result),
+    [gm, handouts, sessions, load.result],
+  );
+  const empty = gm ? !handouts.length : !grouped?.groups.length && !grouped?.mine.length;
 
   // "Add one" only where a player's page is a page and not a suggestion: a
   // suggestion cannot carry a file (D233).
@@ -322,7 +376,7 @@ export default function Handouts() {
         Nothing has been lost.
       </Banner>
     );
-  } else if (!handouts.length) {
+  } else if (empty) {
     body = <p className="muted">{gm ? "No handouts yet." : "Nothing has been shown to you yet."}</p>;
   } else if (gm) {
     body = (
@@ -367,11 +421,30 @@ export default function Handouts() {
   } else {
     body = (
       <div className="houts">
-        <ul className="houts__tiles">
-          {handouts.map((h) => (
-            <Tile key={h.entry.id} campaignId={campaignId} handout={h} gm={false} me={me} />
-          ))}
-        </ul>
+        {grouped.groups.map((g) => (
+          <section key={g.key} className="houts__group" aria-labelledby={`houts-${g.key}`}>
+            <div className="houts__h">
+              <Label id={`houts-${g.key}`}>{g.label}</Label>
+            </div>
+            <ul className="houts__tiles">
+              {g.items.map((h) => (
+                <Tile key={h.entry.id} campaignId={campaignId} handout={h} gm={false} me={me} />
+              ))}
+            </ul>
+          </section>
+        ))}
+        {grouped.mine.length > 0 && (
+          <section className="houts__group" aria-labelledby="houts-mine">
+            <div className="houts__h">
+              <Label id="houts-mine">Added by you</Label>
+            </div>
+            <ul className="houts__tiles">
+              {grouped.mine.map((h) => (
+                <Tile key={h.entry.id} campaignId={campaignId} handout={h} gm={false} me={me} />
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     );
   }
