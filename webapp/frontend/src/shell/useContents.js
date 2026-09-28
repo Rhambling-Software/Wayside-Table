@@ -27,13 +27,14 @@ import {
   NEEDS_YOU,
   NEW_CAMPAIGN,
   NOTIFICATIONS,
+  PARTY,
   PEOPLE,
   PLACES,
   PLAN_AND_BILLING,
   PLANNING,
   PREP,
   PROFILE,
-  QUESTS_AND_LOOT,
+  QUESTS,
   REVIEW,
   SESSIONS,
   SETTINGS,
@@ -402,12 +403,6 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
           href: at("/safety"),
           count: (gm && talk?.safety_waiting) || undefined,
         },
-        // What is still only on the old campaign page: the quest log and the
-        // loot ledger, both read by players. It was a row inside Settings,
-        // which is the GM's — so from #769 until this, a player had no door
-        // to either. Every member gets this one. Temporary: it goes when lanes
-        // 5 and 8 give quests and loot homes of their own.
-        { id: "quests", label: QUESTS_AND_LOOT, icon: "quests", href: at("/manage") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
         ...(mine.length
           ? [
@@ -437,17 +432,22 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         { id: "wiki", label: WIKI_FRONT, crumb: WIKI, href: at("/wiki"), prefix: true },
         // Four of the drawing's six groups (lane 8 PR P1, WIKI-2): Events and
         // Lore are reached only from the front page's Browse by group
-        // (§2.1), not from here — the drawing's own split. Quests, The map,
-        // The party, Handouts, Rules & bestiary and Wiki health are drawn
-        // too, and wait on the PRs that build their pages (3 through 6, P4
-        // through P7). No `crumb` override, unlike `wiki` above: each reads
-        // its own name in the breadcrumb ("Campaign › People"), the same as
-        // every other flat entry here (Members, Highlights) — a group page
-        // is not a child of the front page's address the way an article is.
+        // (§2.1), not from here — the drawing's own split. The map, Handouts,
+        // Rules & bestiary and Wiki health are drawn too, and wait on the
+        // PRs that build their pages (6, P6, P7). No `crumb` override,
+        // unlike `wiki` above: each reads its own name in the breadcrumb
+        // ("Campaign › People"), the same as every other flat entry here
+        // (Members, Highlights) — a group page is not a child of the front
+        // page's address the way an article is.
         { id: "w-people", label: PEOPLE, href: at("/wiki/g/People") },
         { id: "w-places", label: PLACES, href: at("/wiki/g/Places") },
         { id: "w-groups", label: THE_GROUPS, href: at("/wiki/g/Groups") },
         { id: "w-things", label: THINGS, href: at("/wiki/g/Things") },
+        // WIKI-12 and WIKI-13 (lane 8 PR P5, #734): the party and the quest
+        // log both read by every member, replacing the old campaign page's
+        // quest log and loot ledger.
+        { id: "w-party", label: PARTY, icon: "party", href: at("/wiki/party") },
+        { id: "w-quests", label: QUESTS, icon: "quests", href: at("/wiki/quests") },
       ],
     },
     {

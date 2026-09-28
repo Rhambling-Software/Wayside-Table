@@ -76,6 +76,8 @@ import { CalendarPanel } from "../components/session/calendar.jsx";
 import { nameOf, tallyOf } from "../components/session/roster.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import {
+  acceptOwnershipOffer,
+  declineOwnershipOffer,
   fetchCampaign,
   fetchCampaignLive,
   fetchOwnershipOffer,
@@ -485,13 +487,13 @@ function Checklist({ campaign, members, hasAnySession, first, routed }) {
  *
  * Plus one it has to ask for: **an ownership offer addressed to the reader.**
  * The bell's "has offered you this campaign" links here, to the campaign's own
- * address, so this is where it has to be answerable — and the answer itself is
- * still on the old campaign page (`OwnershipNotices`), which is the only place
- * that can accept or decline. A player has no other door to that page, so
- * without this banner an offer made to a player could not be answered at all.
+ * address, so this is where it has to be answerable — Accept and Decline are
+ * right on the banner (re-homed from the old `OwnershipNotices`, #734). A
+ * player has no other door to this campaign's page, so without this banner an
+ * offer made to a player could not be answered at all.
  * An offer *from* the reader is Settings → Ownership's, not this page's.
  */
-function campaignBanners({ campaign, canRestore, restore, offer, me, routed }) {
+function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
   const items = [];
   if (offer && me && offer.to_user?.id === me) {
     items.push({
@@ -500,11 +502,23 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, routed }) {
       icon: "owner",
       name: "an offer of this campaign",
       title: `${offer.from_user?.display_name ?? "The owner"} has offered you this campaign`,
-      desc: "If you accept, you own it: its settings, who is in it, and whether it is kept.",
+      desc: answer.error
+        ? "That didn't go through. Nothing has changed — try again."
+        : "If you accept, you own it: its settings, who is in it, and whether it is kept.",
       actions: (
-        <Button size="sm" variant="primary" {...routed(`/campaigns/${campaign.id}/manage`)}>
-          Answer
-        </Button>
+        <>
+          <Button
+            size="sm"
+            variant="primary"
+            busy={answer.busy === "accept"}
+            onClick={() => answer.run("accept")}
+          >
+            Accept
+          </Button>
+          <Button size="sm" busy={answer.busy === "decline"} onClick={() => answer.run("decline")}>
+            Decline
+          </Button>
+        </>
       ),
     });
   }
@@ -585,6 +599,32 @@ export default function ThisWeek() {
     runOffer(id);
   }, [id, runWeek, runCamp, runOffer]);
 
+  /* Accept/Decline, right on the banner (#734 re-homes `OwnershipNotices`
+     here). `busy` names which action is in flight, since the two buttons
+     share one request. */
+  const [offerBusy, setOfferBusy] = useState(null);
+  const [offerError, setOfferError] = useState(null);
+  const answerOffer = useCallback(
+    async (action) => {
+      setOfferBusy(action);
+      setOfferError(null);
+      try {
+        if (action === "accept") {
+          await acceptOwnershipOffer(id);
+          await Promise.all([runCamp(id), runOffer(id)]);
+        } else {
+          await declineOwnershipOffer(id);
+          await runOffer(id);
+        }
+      } catch (e) {
+        setOfferError(e);
+      } finally {
+        setOfferBusy(null);
+      }
+    },
+    [id, runCamp, runOffer],
+  );
+
   /* A real href, routed on a plain left click — so a button is still a place
      you can copy the address of or open in a new tab. */
   const routed = useCallback(
@@ -664,6 +704,7 @@ export default function ThisWeek() {
     offer: offer.result,
     me: user?.id,
     routed,
+    answer: { busy: offerBusy, error: offerError, run: answerOffer },
   });
   const gmName = roster.find((r) => r.role === "gm")?.display_name ?? null;
   const about = (

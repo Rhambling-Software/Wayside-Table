@@ -457,12 +457,15 @@ describe("inside a campaign", () => {
       return nav;
     });
     expect(within(toc).queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
-    // …but what is left on the old campaign page is not the GM's: the quest
-    // log and the loot ledger are read by players. Its door used to be a row
-    // inside Settings, so from #769 a player had no way to either (#729).
-    expect(within(toc).getByRole("link", { name: "Quests & loot" })).toHaveAttribute(
+    // …but the wiki's own Party and Quests pages are read by players too
+    // (lane 8 PR P5, #734), and are under "The wiki" rather than Settings.
+    expect(within(toc).getByRole("link", { name: "The party" })).toHaveAttribute(
       "href",
-      "/campaigns/c2/manage",
+      "/campaigns/c2/wiki/party",
+    );
+    expect(within(toc).getByRole("link", { name: "Quests" })).toHaveAttribute(
+      "href",
+      "/campaigns/c2/wiki/quests",
     );
   });
 

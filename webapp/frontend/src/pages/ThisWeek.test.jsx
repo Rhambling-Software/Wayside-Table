@@ -41,6 +41,8 @@ process.env.TZ = "America/Chicago";
 const ZONE_MARK = /BST|GMT\+1/;
 
 vi.mock("../api/campaigns.js", () => ({
+  acceptOwnershipOffer: vi.fn(),
+  declineOwnershipOffer: vi.fn(),
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
   fetchOwnershipOffer: vi.fn(),
@@ -892,20 +894,39 @@ describe("This week - an ownership offer addressed to you", () => {
     await new Promise((r) => setTimeout(r, 0));
   }
 
-  it("says so, and leads to where it can be answered", async () => {
+  it("says so, and answers right on the banner", async () => {
     // The bell's "has offered you this campaign" links to this page, and a
     // player has no other door to the page that can accept it. Before this
     // banner an offer made to a player could not be answered at all (#729).
+    // Accept and Decline are re-homed here from the old `OwnershipNotices`
+    // (#734), rather than a link to the old `/manage` page.
     mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
     campaignsApi.fetchOwnershipOffer.mockResolvedValue(OFFER);
+    campaignsApi.acceptOwnershipOffer.mockResolvedValue({});
     renderPage();
 
     expect(
       await screen.findByText("Dana Whitlock has offered you this campaign"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Answer" })).toHaveAttribute(
-      "href",
-      "/campaigns/campaign-1/manage",
+
+    const accept = screen.getByRole("button", { name: "Accept" });
+    expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
+    await userEvent.click(accept);
+
+    await waitFor(() => expect(campaignsApi.acceptOwnershipOffer).toHaveBeenCalledWith("campaign-1"));
+  });
+
+  it("declines right on the banner too", async () => {
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    campaignsApi.fetchOwnershipOffer.mockResolvedValue(OFFER);
+    campaignsApi.declineOwnershipOffer.mockResolvedValue(undefined);
+    renderPage();
+
+    const decline = await screen.findByRole("button", { name: "Decline" });
+    await userEvent.click(decline);
+
+    await waitFor(() =>
+      expect(campaignsApi.declineOwnershipOffer).toHaveBeenCalledWith("campaign-1"),
     );
   });
 
