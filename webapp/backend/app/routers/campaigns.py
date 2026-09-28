@@ -91,6 +91,7 @@ from app.services import (
     lore_service,
     loot_service,
     milestone_service,
+    notification_settings_service,
     npc_service,
     ownership_service,
     planning_service,
@@ -1663,6 +1664,161 @@ async def campaign_discord_test(
         message=message,
     )
     return {"ok": False, "error": message}
+
+
+class DiscordGuildOut(BaseModel):
+    """One guild the bot shares with a linked Discord account (D226)."""
+
+    id: str
+    name: str
+    member_count: int | None = None
+
+
+class DiscordGuildsOut(BaseModel):
+    linked: bool
+    guilds: list[DiscordGuildOut] = Field(default_factory=list)
+
+
+class DiscordChannelOut(BaseModel):
+    id: str
+    name: str
+
+
+class DiscordChannelsOut(BaseModel):
+    linked: bool
+    text_channels: list[DiscordChannelOut] = Field(default_factory=list)
+    voice_channels: list[DiscordChannelOut] = Field(default_factory=list)
+
+
+@router.get("/{campaign_id}/discord-guilds", response_model=DiscordGuildsOut)
+async def campaign_discord_guilds(
+    campaign_id: uuid.UUID,
+    gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> DiscordGuildsOut:
+    """The Discord servers this GM can pick from, for D226's server picker.
+
+    ``campaign_id`` exists only to authorise the caller through ``require_gm``
+    — a player, or a GM of some other campaign, is refused before this body
+    ever runs. What comes back never depends on which of a GM's campaigns
+    asked, because it never depends on the campaign at all: it depends on
+    *this signed-in user's own verified Discord link*, resolved here from
+    ``platform_links`` and never taken from anything the client sent. A GM
+    with no verified link gets ``linked: false`` and an empty list — Settings
+    → Discord falls back to the typed ID, exactly as before this picker.
+    """
+    import httpx
+
+    link = await notification_settings_service.verified_discord_link(db, gm.id)
+    if link is None:
+        return DiscordGuildsOut(linked=False, guilds=[])
+
+    bot_url = await settings_service.get_bot_url(db)
+    if not bot_url:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No Discord bot URL is configured for this instance.",
+        )
+    bot_key = await settings_service.get_bot_api_key(db) or ""
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{bot_url.rstrip('/')}/discord/guilds",
+                headers={"X-Bot-Key": bot_key},
+                params={"user_id": link.platform_user_id},
+                timeout=15.0,
+            )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not reach the Discord bot: {exc}",
+        ) from exc
+
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                "The running bot is older than this Quest Board and has no "
+                "server picker. Upgrade the bot image, or type the server ID."
+            ),
+        )
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"The bot returned HTTP {resp.status_code}.",
+        )
+
+    body = resp.json()
+    return DiscordGuildsOut(linked=True, guilds=body.get("guilds", []))
+
+
+@router.get(
+    "/{campaign_id}/discord-guilds/{guild_id}/channels",
+    response_model=DiscordChannelsOut,
+)
+async def campaign_discord_channels(
+    campaign_id: uuid.UUID,
+    guild_id: str,
+    gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> DiscordChannelsOut:
+    """The text and voice channels the bot can see in one of this GM's own
+    servers, for D226's channel and voice-channel pickers.
+
+    ``guild_id`` comes from the client — it is whichever row of
+    ``discord-guilds`` the GM picked — but it never becomes a security
+    decision here: the bot is asked with *this GM's own linked Discord
+    account* and re-checks that account is actually a member of that guild,
+    answering 404 for any guild it isn't. Typing an arbitrary id, or one
+    belonging to a server this GM only *thinks* looks familiar, gets exactly
+    the same refusal as a guild the bot has never heard of.
+    """
+    import httpx
+
+    link = await notification_settings_service.verified_discord_link(db, gm.id)
+    if link is None:
+        return DiscordChannelsOut(linked=False)
+
+    bot_url = await settings_service.get_bot_url(db)
+    if not bot_url:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No Discord bot URL is configured for this instance.",
+        )
+    bot_key = await settings_service.get_bot_api_key(db) or ""
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{bot_url.rstrip('/')}/discord/channels",
+                headers={"X-Bot-Key": bot_key},
+                params={"user_id": link.platform_user_id, "guild_id": guild_id},
+                timeout=15.0,
+            )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not reach the Discord bot: {exc}",
+        ) from exc
+
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That server isn't one the bot can see you in.",
+        )
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"The bot returned HTTP {resp.status_code}.",
+        )
+
+    body = resp.json()
+    return DiscordChannelsOut(
+        linked=True,
+        text_channels=body.get("text_channels", []),
+        voice_channels=body.get("voice_channels", []),
+    )
 
 
 @router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
