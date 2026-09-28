@@ -68,7 +68,7 @@ function LastReading({ at }) {
   return <>Showing the last reading, from {minutesAgo(at, now * 1000)}.</>;
 }
 
-export default function RecordingPanel({ session, onChanged }) {
+export default function RecordingPanel({ session, onChanged, routed }) {
   const sessionId = session.id;
   const campaign = useCampaign(session.campaign_id);
   const rec = useRecording(sessionId, { onFlip: onChanged });
@@ -107,6 +107,22 @@ export default function RecordingPanel({ session, onChanged }) {
           </Button>
         )}
       </div>
+
+      {/* D149, D222: offered only while Start is refused for being early — the
+          one place outside Settings this is offered. It opens the section in
+          Settings, where the result and the kept runs live, rather than
+          running its own copy of the flow here. */}
+      {waitFor != null && !rec.isLive && !rec.other && routed && (
+        <div className="row-wrap recp__line">
+          <Button
+            variant="ghost"
+            size="sm"
+            {...routed(`/campaigns/${session.campaign_id}/settings/recording#testbot`)}
+          >
+            Test the bot <span aria-hidden="true">›</span>
+          </Button>
+        </div>
+      )}
 
       {!rec.known && (
         <p className="form__hint recp__line">
