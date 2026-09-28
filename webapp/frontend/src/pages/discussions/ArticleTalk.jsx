@@ -9,9 +9,10 @@
  * the page's header. The wiki lane keeps the bar when it rebuilds the page.
  *
  * Each tab is an address, so the bar is links in a `nav` with
- * `aria-current`, as a session's is (`SessionTabs`). History is the exception
- * on the article itself: there it opens a list on the same page, so it is a
- * button that says whether the list is open.
+ * `aria-current`, as a session's is (`SessionTabs`). History is now its own
+ * page too (WIKI-5, lane 8 PR P2, `/history`), so it is a plain link like
+ * the other two — `onHistory`/`historyOpen` are gone with the inline panel
+ * they used to open.
  */
 
 import { useEffect, useState } from "react";
@@ -30,11 +31,9 @@ import "./Discussions.css";
 
 /**
  * Read · Talk N · History (IS-201). `history` is whether this reader has a
- * History at all (the GM, or the article's primary owner); `onHistory` makes
- * it the button that opens the list in place, and without it History is a
- * link to the article with its list open.
+ * History at all (the GM, or the article's primary owner).
  */
-export function ArticleTabs({ campaignId, entryId, active, talk, history, historyOpen, onHistory, routed }) {
+export function ArticleTabs({ campaignId, entryId, active, talk, history, routed }) {
   const base = `/campaigns/${campaignId}/wiki/${entryId}`;
   const link = (href) => (routed ? routed(href) : { href });
   return (
@@ -53,18 +52,12 @@ export function ArticleTabs({ campaignId, entryId, active, talk, history, histor
           </>
         ) : null}
       </a>
-      {history &&
-        (onHistory ? (
-          <button type="button" className="tabs__btn" aria-expanded={Boolean(historyOpen)} onClick={onHistory}>
-            <Icon name="storyline" />
-            History
-          </button>
-        ) : (
-          <a className="tabs__btn" {...link(`${base}#history`)}>
-            <Icon name="storyline" />
-            History
-          </a>
-        ))}
+      {history && (
+        <a className="tabs__btn" aria-current={active === "history" ? "page" : undefined} {...link(`${base}/history`)}>
+          <Icon name="storyline" />
+          History
+        </a>
+      )}
     </nav>
   );
 }

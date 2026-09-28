@@ -187,6 +187,11 @@ class Settings(BaseSettings):
     media_url: str = "/media/"
     # Maximum upload size in bytes (default 8 MB).
     media_max_upload_bytes: int = 8 * 1024 * 1024
+    # A map image is often an Inkarnate or Wonderdraft export, far bigger than
+    # any other upload the app takes (lane 8 PR 6, §3.9, W9, D195). Its own
+    # cap, separate from media_max_upload_bytes, which every other upload
+    # (a page picture, a handout attachment) still uses.
+    map_max_upload_bytes: int = 75 * 1024 * 1024
 
     # ── Session ────────────────────────────────────────────────────────────────
     session_ttl_seconds: int = 8 * 3600  # 8 hours

@@ -176,6 +176,80 @@ def absolute_path(campaign_id: uuid.UUID, relative_path: str) -> Path:
     return Path(settings.media_root) / _PRIVATE_ROOT / relative_path
 
 
+def _private_map_dir(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
+    return (
+        Path(settings.media_root)
+        / _PRIVATE_ROOT
+        / "campaigns"
+        / str(campaign_id)
+        / "maps"
+        / str(map_id)
+    )
+
+
+def save_map_image(
+    data: bytes, campaign_id: uuid.UUID, map_id: uuid.UUID
+) -> tuple[str, int, int, int]:
+    """Validate and store a map's image (lane 8 PR 6, §3.9, W9, D195).
+
+    Up to ``settings.map_max_upload_bytes`` (75 MB by default) — an Inkarnate
+    or Wonderdraft export is routinely far past the 8 MB every other upload is
+    capped at. Re-encoded through :func:`app.services.image_service`'s same
+    EXIF-stripping, polyglot-refusing pipeline as a page picture and an
+    attachment, with its own cap passed through. Stored under
+    ``media_root/private/campaigns/{cid}/maps/{map_id}/original.<ext>`` — one
+    level below the public media root, exactly like an attachment (module
+    docstring): a map narrower than the table is a private file from the
+    moment it's saved, never briefly public while nobody has set its
+    audience yet.
+
+    Returns ``(relative_path, width, height, bytes)``. *relative_path* is
+    relative to ``media_root/private``, the same convention
+    :func:`save_attachment` uses, so :func:`absolute_path` and
+    :func:`internal_redirect_path` read it exactly as they do an attachment's.
+    """
+    from PIL import Image
+
+    if not data:
+        raise AttachmentError("The file is empty.")
+
+    try:
+        ext, clean = image_service.validate_and_reencode(
+            data, max_bytes=settings.map_max_upload_bytes
+        )
+    except image_service.ImageError as exc:
+        raise AttachmentError(str(exc)) from exc
+
+    import io
+
+    with Image.open(io.BytesIO(clean)) as img:
+        width, height = img.size
+
+    dest_dir = _private_map_dir(campaign_id, map_id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"original{ext}"
+    (dest_dir / filename).write_bytes(clean)
+
+    relative = f"campaigns/{campaign_id}/maps/{map_id}/{filename}"
+    return relative, width, height, len(clean)
+
+
+def map_tile_dir(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
+    """Where :mod:`app.tasks.map_tiles` writes this map's tile pyramid — the
+    real filesystem path, for the Celery task, which runs off any request."""
+    return _private_map_dir(campaign_id, map_id) / "tiles"
+
+
+def map_tile_relative(
+    campaign_id: uuid.UUID, map_id: uuid.UUID, z: int, x: int, y: int
+) -> str:
+    """A map tile's ``relative_path`` (module docstring's convention): the
+    address :class:`~app.models.map.Map` readers ask the private files route
+    for, and the one the tiling task writes to under
+    :func:`map_tile_dir`."""
+    return f"campaigns/{campaign_id}/maps/{map_id}/tiles/{z}/{x}/{y}.jpg"
+
+
 def internal_redirect_path(relative_path: str) -> str:
     """The nginx ``internal`` location's URI for *relative_path* (W7).
 

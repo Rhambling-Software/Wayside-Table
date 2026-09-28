@@ -41,6 +41,7 @@ from app.routers import (
     email,
     game_systems,
     invites,
+    maps,
     notifications,
     parties,
     plan,
@@ -191,6 +192,7 @@ app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"]
 app.include_router(search.router, prefix="/api/campaigns", tags=["search"])
 # The party: parties, membership, reputation and downtime (lane 8 PR 3).
 app.include_router(parties.router, prefix="/api/campaigns", tags=["parties"])
+app.include_router(maps.router, prefix="/api/campaigns", tags=["maps"])
 # Unauthenticated by design — see app/routers/invites.py. The only /api route
 # that does not require a session.
 app.include_router(invites.router, prefix="/api/invites", tags=["invites"])

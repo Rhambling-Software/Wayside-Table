@@ -149,6 +149,75 @@ def test_never_writes_outside_media_root_private(tmp_path, monkeypatch):
     assert str(relative_to_root) == str(Path("private") / path)
 
 
+# ── Map images (lane 8 PR 6, #734, §3.9, W9, D195) ──────────────────────────
+
+
+def _tiny_png() -> bytes:
+    import io
+
+    from PIL import Image
+
+    img = Image.new("RGB", (64, 32), color=(1, 2, 3))
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    return out.getvalue()
+
+
+def test_a_map_image_is_stored_under_the_private_maps_subtree(tmp_path, monkeypatch):
+    monkeypatch.setattr(files_service.settings, "media_root", str(tmp_path))
+    campaign_id, map_id = uuid.uuid4(), uuid.uuid4()
+
+    path, width, height, size = files_service.save_map_image(
+        _tiny_png(), campaign_id, map_id
+    )
+
+    assert width == 64 and height == 32
+    assert size > 0
+    assert path == f"campaigns/{campaign_id}/maps/{map_id}/original.png"
+    # Under media_root/private, exactly like an attachment (W7) — never bare
+    # media_root, which nginx's public /media/ location also serves.
+    assert (tmp_path / "private" / path).is_file()
+    assert not (tmp_path / path).exists()
+
+
+def test_a_map_image_over_the_map_cap_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(files_service.settings, "media_root", str(tmp_path))
+    monkeypatch.setattr(files_service.settings, "map_max_upload_bytes", 10)
+    with pytest.raises(files_service.AttachmentError):
+        files_service.save_map_image(_tiny_png(), uuid.uuid4(), uuid.uuid4())
+
+
+def test_a_map_image_under_the_map_cap_but_over_the_ordinary_cap_is_allowed(
+    tmp_path, monkeypatch
+):
+    """W9/D195: a map's cap is its own, separate from every other upload's
+    8 MB — the whole point of the larger cap."""
+    monkeypatch.setattr(files_service.settings, "media_root", str(tmp_path))
+    data = _tiny_png()
+    monkeypatch.setattr(files_service.settings, "media_max_upload_bytes", len(data) - 1)
+    monkeypatch.setattr(files_service.settings, "map_max_upload_bytes", len(data) + 1)
+
+    path, *_rest = files_service.save_map_image(data, uuid.uuid4(), uuid.uuid4())
+    assert path.endswith(".png")
+
+
+def test_map_tile_paths_are_under_the_same_private_map_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(files_service.settings, "media_root", str(tmp_path))
+    campaign_id, map_id = uuid.uuid4(), uuid.uuid4()
+
+    relative = files_service.map_tile_relative(campaign_id, map_id, 0, 1, 2)
+    assert relative == f"campaigns/{campaign_id}/maps/{map_id}/tiles/0/1/2.jpg"
+
+    tile_dir = files_service.map_tile_dir(campaign_id, map_id)
+    assert (
+        tile_dir
+        == tmp_path / "private" / f"campaigns/{campaign_id}/maps/{map_id}/tiles"
+    )
+    assert (
+        files_service.internal_redirect_path(relative) == f"/internal-files/{relative}"
+    )
+
+
 def test_absolute_path_and_internal_redirect_path_agree_with_save_attachment(
     tmp_path, monkeypatch
 ):

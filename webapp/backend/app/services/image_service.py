@@ -98,17 +98,23 @@ def get_entry_image_path(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path | 
     return sorted(files)[0]
 
 
-def validate_and_reencode(data: bytes) -> tuple[str, bytes]:
+def validate_and_reencode(
+    data: bytes, max_bytes: int | None = None
+) -> tuple[str, bytes]:
     """Validate *data* is an allowed image type and re-encode it clean.
 
     Returns ``(extension, bytes)``. Shared by a page's own picture
-    (below) and lane 8 PR 5's attachments (``app.services.files_service``),
-    so EXIF stripping and polyglot rejection live in exactly one place.
+    (below), lane 8 PR 5's attachments (``app.services.files_service``) and
+    PR 6's map images (``app.services.files_service.save_map_image``), so
+    EXIF stripping and polyglot rejection live in exactly one place.
+
+    *max_bytes* defaults to ``settings.media_max_upload_bytes``; a map image
+    passes its own, much larger, cap (W9, D195) rather than the one every
+    other upload uses.
     """
-    if len(data) > settings.media_max_upload_bytes:
-        raise ImageError(
-            f"Image exceeds maximum size of {settings.media_max_upload_bytes // (1024 * 1024)} MB"
-        )
+    limit = settings.media_max_upload_bytes if max_bytes is None else max_bytes
+    if len(data) > limit:
+        raise ImageError(f"Image exceeds maximum size of {limit // (1024 * 1024)} MB")
 
     mime = magic.from_buffer(data, mime=True)
     if mime not in _ALLOWED_MIME_TYPES:
