@@ -71,6 +71,7 @@ function settings({
   email = true,
   dm = false,
   dmWhy = NOT_YET,
+  dmWarning = null,
   calendar = { email: false },
   mutes = [],
 } = {}) {
@@ -78,7 +79,7 @@ function settings({
     categories: Object.keys(GRID),
     channels: [
       { id: "email", available: email, why: email ? null : "No mail server is configured" },
-      { id: "discord_dm", available: dm, why: dm ? null : dmWhy },
+      { id: "discord_dm", available: dm, why: dm ? null : dmWhy, warning: dm ? dmWarning : null },
     ],
     grid: structuredClone(GRID),
     calendar_invites: email ? calendar : null,
@@ -137,8 +138,12 @@ describe("Notifications, as a page", () => {
     ]) {
       expect(screen.getByRole("rowheader", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
     }
-    // In-app is not a column of switches: the bell is the record.
-    expect(screen.getAllByText("Always").length).toBe(6);
+    // In-app is not a column of switches: the bell is the record. Five of the
+    // six rows come to it; the star and wish is Home's own ask (D225), so its
+    // cell says where rather than joining the "Always" count.
+    expect(screen.getAllByText("Always").length).toBe(5);
+    const feedback = screen.getByRole("row", { name: /One star, one wish/ });
+    expect(within(feedback).getByText("On Home")).toBeInTheDocument();
   });
 
   it("draws no Discord DM column while nothing can send one (D36)", async () => {
@@ -189,6 +194,29 @@ describe("Notifications, as a page", () => {
     expect(screen.getByRole("columnheader", { name: "Discord DM" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Sessions Discord DM" })).toBeInTheDocument();
     expect(screen.queryByText(NOT_YET)).toBeNull();
+  });
+
+  it("says Discord can't reach you when the last DM failed (HOME-6)", async () => {
+    const warning =
+      "Discord couldn't deliver your last message: allow DMs from the server's members, or rejoin it.";
+    api.fetchNotificationSettings.mockResolvedValue(settings({ dm: true, dmWarning: warning }));
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    // The column still works — it is a warning beside it, not a reason to
+    // hide it (D36 is about whether the column exists at all).
+    expect(screen.getByRole("columnheader", { name: "Discord DM" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Sessions Discord DM" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Discord can't reach you");
+    expect(screen.getByRole("alert")).toHaveTextContent(warning);
+  });
+
+  it("says nothing extra once Discord can reach you again", async () => {
+    api.fetchNotificationSettings.mockResolvedValue(settings({ dm: true, dmWarning: null }));
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.queryByText("Discord can't reach you")).toBeNull();
   });
 
   it("drops the calendar-invites row with the email column, because it is email's alone", async () => {

@@ -4,6 +4,21 @@ import "@testing-library/jest-dom/vitest";
 
 globalThis.React = React;
 
+// `virtual:pwa-register/react` is injected by the VitePWA plugin at build and
+// dev-server time; it does not exist under `npm test`'s plain jsdom
+// environment (`src/pwaUpdate.js`'s module docstring, lane 10 PR 7b, #736).
+// Every test that mounts AppFrame renders `StatusBanners`, which calls
+// `useAppUpdate`, so the stub lives here rather than in each page's test —
+// "never needs a refresh" is the one answer every test but
+// `StatusBanners.test.jsx` itself wants.
+vi.mock("virtual:pwa-register/react", () => ({
+  useRegisterSW: () => ({
+    needRefresh: [false, () => {}],
+    offlineReady: [false, () => {}],
+    updateServiceWorker: () => {},
+  }),
+}));
+
 /**
  * `findBy*` and `waitFor` get the same headroom the test timeout already has.
  *

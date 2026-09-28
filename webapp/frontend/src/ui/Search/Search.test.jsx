@@ -46,6 +46,13 @@ describe("Search", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  // lane 8 PR P1: the wiki's own box searches only `kinds: ["wiki","rule"]`,
+  // so it names that rather than inheriting the app bar's wider default.
+  it("takes a narrower accessible name than the default", () => {
+    render(<Demo label="Search the wiki and the rules" />);
+    expect(screen.getByRole("searchbox", { name: "Search the wiki and the rules" })).toBeInTheDocument();
+  });
+
   it("opens the results once there is something to search for, and says how many", async () => {
     render(<Demo />);
     await userEvent.type(box(), "tide");

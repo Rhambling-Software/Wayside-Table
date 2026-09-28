@@ -79,6 +79,8 @@ A = {
     'SE-157': (C, 'D10'), 'IS-001': (D, 'The connection dropped'), 'IS-015': (X, 'D115: a recording source other than Discord waits for #542'), 'IS-260': (B, 'stream'),
     'IS-306': (D, 'Recording in the bar'), 'IS-323': (E, 'TABLE-1'), 'IS-365': (X, 'D115: no credits enforcement; hosted-only, waits for #642'), 'SH-007': (B, 'redirect'),
     'TB-008': (C, 'D35'),
+    'IS-449': (E, 'lane8.html ?only=testelse, lane 10: Test the bot while the window is shut, and a test holding the bot (D149)'),
+    'IS-450': (E, 'lane8.html ?only=unannounced, lane 10: the announcement nobody could post (D171)'),
   },
   'TABLE-5': {
     'TB-009': (D, 'End of session…'), 'TB-057': (D, 'the sweep'), 'TB-058': (D, 'draft made; A row that could not be kept; the wiki could not be reached'),

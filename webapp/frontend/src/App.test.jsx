@@ -50,7 +50,8 @@ vi.mock("./pages/CampaignSettingsDiscord.jsx", () => ({ default: () => <div>Sett
 vi.mock("./pages/CampaignSettingsRecording.jsx", () => ({ default: () => <div>Settings Recording</div> }));
 vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
-vi.mock("./pages/WikiFront.jsx", () => ({ default: () => <div>Wiki Front</div> }));
+vi.mock("./pages/wiki/Front.jsx", () => ({ default: () => <div>Wiki Front</div> }));
+vi.mock("./pages/wiki/Group.jsx", () => ({ default: () => <div>Wiki Group</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/Members.jsx", () => ({ default: () => <div>Members and characters</div> }));
 // One page at two addresses (CAMP-3). The `editing` prop is what tells them
@@ -103,6 +104,14 @@ describe("App routes", () => {
     renderAt("/campaigns/campaign-1/wiki/new");
 
     expect(await screen.findByText("Wiki New Entry")).toBeInTheDocument();
+  });
+
+  // WIKI-2 (lane 8 PR P1): a group's own address, ahead of the article
+  // route's `:entryId` so "g" is never read as a page id.
+  it("routes /wiki/g/:group to the group page", async () => {
+    renderAt("/campaigns/campaign-1/wiki/g/People");
+
+    expect(await screen.findByText("Wiki Group")).toBeInTheDocument();
   });
 
   // CAMP-8 is a page of its own, not a panel inside Settings (#656): every

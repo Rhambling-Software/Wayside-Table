@@ -27,6 +27,8 @@ import {
   NEEDS_YOU,
   NEW_CAMPAIGN,
   NOTIFICATIONS,
+  PEOPLE,
+  PLACES,
   PLAN_AND_BILLING,
   PLANNING,
   PREP,
@@ -40,7 +42,9 @@ import {
   TABLE_MODE,
   TABLE_RULES,
   TALK,
+  THE_GROUPS,
   THE_SHELF,
+  THINGS,
   THIS_WEEK,
   WIKI,
   WIKI_FRONT,
@@ -288,9 +292,11 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: the wiki's
- * six type groups and Wiki health (lane 8) are drawn and have no page yet.
- * Discussions is lane 7's, with its count from the frame's `talk` counts.
+ * Three groups and the way out. What is *not* here is the point: four of the
+ * wiki's six browsing groups have pages now (lane 8 PR P1); Quests, The map,
+ * The party, Handouts, Rules & bestiary and Wiki health are still drawn only,
+ * and wait on the PRs that build them. Discussions is lane 7's, with its
+ * count from the frame's `talk` counts.
  *
  * `talk` is the frame's one read of `…/talk-counts`: Discussions' unread
  * count, and — for a GM only — how many wait in Table rules & safety
@@ -428,8 +434,20 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       label: "The wiki",
       items: [
         // Current for everything under it — an article, a new entry, a draft.
-        // lane 8 adds the six type groups under this one.
         { id: "wiki", label: WIKI_FRONT, crumb: WIKI, href: at("/wiki"), prefix: true },
+        // Four of the drawing's six groups (lane 8 PR P1, WIKI-2): Events and
+        // Lore are reached only from the front page's Browse by group
+        // (§2.1), not from here — the drawing's own split. Quests, The map,
+        // The party, Handouts, Rules & bestiary and Wiki health are drawn
+        // too, and wait on the PRs that build their pages (3 through 6, P4
+        // through P7). No `crumb` override, unlike `wiki` above: each reads
+        // its own name in the breadcrumb ("Campaign › People"), the same as
+        // every other flat entry here (Members, Highlights) — a group page
+        // is not a child of the front page's address the way an article is.
+        { id: "w-people", label: PEOPLE, href: at("/wiki/g/People") },
+        { id: "w-places", label: PLACES, href: at("/wiki/g/Places") },
+        { id: "w-groups", label: THE_GROUPS, href: at("/wiki/g/Groups") },
+        { id: "w-things", label: THINGS, href: at("/wiki/g/Things") },
       ],
     },
     {
