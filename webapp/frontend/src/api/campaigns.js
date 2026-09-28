@@ -612,6 +612,22 @@ export const uploadLoreImage = (campaignId, entryId, file) => {
   return requestUpload(`${BASE}/${campaignId}/lore/${entryId}/image`, form);
 };
 
+/**
+ * A file attached to a page (lane 8 PR 5): `{id, lore_entry_id, kind, bytes,
+ * pages, created_at}`. Never a public address: it is read back through
+ * `/api/campaigns/:cid/files/:id`, which checks the reader against the
+ * page's audience on every request. The editor's pasted pictures use it
+ * (IS-044), so a picture on a GM-only page is as private as the page.
+ */
+export const uploadLoreAttachment = (campaignId, entryId, file) => {
+  const form = new FormData();
+  form.append("file", file);
+  return requestUpload(`${BASE}/${campaignId}/lore/${entryId}/attachments`, form);
+};
+
+/** Where an attachment is read from (the authorised files route). */
+export const loreFileUrl = (campaignId, attachmentId) => `${BASE}/${campaignId}/files/${attachmentId}`;
+
 export const importLoreImageFromUrl = (campaignId, entryId, url) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/image/from-url`, {
     method: "POST",

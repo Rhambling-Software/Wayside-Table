@@ -96,7 +96,9 @@ function EntryOpen({ campaignId, hit, gm, onMakeOurs }) {
   if (state.id !== hit.id) return <Busy>Opening it…</Busy>;
   if (state.failed) return <p className="muted">It did not open. Close it and try again.</p>;
   const e = state.entry;
-  const stats = e.stats && typeof e.stats === "object" ? Object.entries(e.stats) : [];
+  // A stat envelope, `{system, schema_version, values}` (reference/adapters).
+  const values = e.stats && typeof e.stats.values === "object" ? e.stats.values : null;
+  const stats = values ? Object.entries(values).filter(([, v]) => v != null && v !== "") : [];
   const creature = e.kind === "creature" && stats.length > 0;
   const paragraphs = String(e.body_md || e.summary || "")
     .split(/\n{2,}/)
@@ -305,13 +307,13 @@ export default function Rules() {
             results
           ) : (
             <p className="muted">
-              No rules loaded yet. A GM loads a game system’s content pack in Settings → {CONTENT_PACKS}.
-              {gm && (
-                <>
-                  {" "}
-                  <Link to={`/campaigns/${campaignId}/settings/packs`}>{CONTENT_PACKS}</Link>
-                </>
+              No rules loaded yet. A GM loads a game system’s content pack in{" "}
+              {gm ? (
+                <Link to={`/campaigns/${campaignId}/settings/packs`}>Settings → {CONTENT_PACKS}</Link>
+              ) : (
+                `Settings → ${CONTENT_PACKS}`
               )}
+              .
             </p>
           )}
         </div>

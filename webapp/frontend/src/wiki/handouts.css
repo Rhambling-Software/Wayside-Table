@@ -156,7 +156,8 @@
   display: block;
   width: 100%;
   aspect-ratio: 3 / 4;
-  max-height: 80vh;
+  /* A tall page, never taller than the screen or a sheet of paper. */
+  max-height: min(75vh, 56rem);
   border: 0;
   background: var(--paper-sunk);
 }
@@ -186,4 +187,21 @@
   .hfile__frame {
     display: none;
   }
+}
+
+/* ── Show it (the reveal dialog) ──────────────────────────────────────── */
+
+/* The picker opens in the dialog's own flow rather than floating: a
+   <dialog> clips what hangs out of it, and the character list is the part
+   that would be cut off. */
+.hreveal .audctl {
+  display: block;
+}
+.hreveal .audctl .audmenu {
+  position: static;
+  margin-top: var(--sp-2);
+  width: 100%;
+  max-width: 100%;
+  max-height: none;
+  box-shadow: none;
 }

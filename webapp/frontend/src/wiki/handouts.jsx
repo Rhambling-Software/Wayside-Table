@@ -10,7 +10,7 @@
  *                   checked by default (D61), when, and which piece (IS-098)
  *   TakeBackDialog  "Take back the ledger's map?" (IS-096)
  *
- * **Every file is read through `fileUrl`**, the authorised files route (W7).
+ * **Every file is read through `loreFileUrl`**, the authorised files route (W7).
  * A handout is never given a `/media/` address.
  */
 
@@ -26,7 +26,7 @@ import {
   audienceText,
   listWords,
 } from "../ui/index.js";
-import { fileUrl } from "../api/handouts.js";
+import { loreFileUrl } from "../api/campaigns.js";
 import { sessionLabel } from "../vocabulary.js";
 import "./handouts.css";
 
@@ -42,12 +42,12 @@ export function kindTag(att) {
   return "Text";
 }
 
-/** The file's kind mid-sentence: "an image", "a PDF, 4 pages", "text". */
+/** The file's kind mid-sentence: "an image", "a PDF, 4 pages", "plain text". */
 export function kindPhrase(att) {
   if (!att) return null;
   if (att.kind === "pdf") return att.pages ? `a PDF, ${pagesWord(att.pages)}` : "a PDF";
   if (att.kind === "image") return "an image";
-  return "text";
+  return "plain text";
 }
 
 /** "Session 13", or W8's "Between sessions" for a reveal outside play. */
@@ -107,7 +107,7 @@ function TextFile({ src, title }) {
  * framed PDF (survey §2.10).
  */
 export function HandoutFile({ campaignId, attachment, title }) {
-  const src = fileUrl(campaignId, attachment.id);
+  const src = loreFileUrl(campaignId, attachment.id);
   if (attachment.kind === "image") {
     return (
       <figure className="hfile hfile--image">
@@ -215,7 +215,7 @@ export function RevealDialog({ open, onClose, onShown, campaignId, entry, attach
     <Modal
       open={open}
       onClose={onClose}
-      title={`Show ${entry.title}`}
+      title={`Show “${entry.title}”`}
       className="hreveal"
       actions={
         <>
@@ -281,7 +281,7 @@ export function TakeBackDialog({ reveal, title, onClose, onConfirm, busy, error 
     <Modal
       open={Boolean(reveal)}
       onClose={onClose}
-      title={`Take back ${title}?`}
+      title={`Take back “${title}”?`}
       tier="confirm"
       confirmLabel="Take it back"
       onConfirm={onConfirm}

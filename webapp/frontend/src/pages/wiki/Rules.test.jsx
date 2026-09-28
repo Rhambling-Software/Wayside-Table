@@ -78,18 +78,19 @@ it("says when nothing is found", async () => {
 });
 
 it("says where a GM loads rules when none are loaded", async () => {
-  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
   rulesApi.searchRules.mockResolvedValue([]);
   renderPage();
   expect(await screen.findByText(/No rules loaded yet\. A GM loads a game system’s content pack in Settings → Content packs\./)).toBeInTheDocument();
   expect(screen.getByLabelText(/Search the rules/)).toBeDisabled();
 });
 
-it("a campaign with no game system has no rules loaded", async () => {
-  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+it("a campaign with no game system has no rules loaded, and a GM is taken to Content packs", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
   api.fetchCampaign.mockResolvedValue({ id: "c1", game_system_ref: null });
   renderPage();
   expect(await screen.findByText(/No rules loaded yet/)).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Settings → Content packs" })).toHaveAttribute("href", "/campaigns/c1/settings/packs");
   expect(rulesApi.searchRules).not.toHaveBeenCalled();
 });
 
@@ -98,7 +99,7 @@ it("opens a creature as a stat block and makes it ours (GM)", async () => {
   packsApi.fetchReferenceEntry.mockResolvedValue({
     ...VIPER,
     body_md: "It waits in the reeds.",
-    stats: { ac: 19, hp: 45, speed: "20 feet, swim 20 feet" },
+    stats: { system: "pf2e", schema_version: 1, values: { ac: 19, hp: 45, speed: "20 feet, swim 20 feet" } },
     source_ref: { book: "Monster Core", page: 312 },
     source: SOURCE,
   });

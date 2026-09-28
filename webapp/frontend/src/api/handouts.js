@@ -6,30 +6,21 @@
  * `/api/campaigns/{cid}/files/{id}` (W7): the server decides on every request
  * whether this reader may have it, and answers with an `X-Accel-Redirect` to
  * nginx's `internal` location. Nothing here builds a `/media/` address for an
- * attachment, and nothing must — `fileUrl` is the one way to name a file.
+ * attachment, and nothing must — `loreFileUrl` (`api/campaigns.js`) is the one
+ * way to name a file.
  */
 
-import { request, requestUpload } from "./client.js";
+import { request } from "./client.js";
+
+// Uploading a file and naming its address are `uploadLoreAttachment` and
+// `loreFileUrl` in `api/campaigns.js` (shared with the editor's pasted
+// pictures, lane 8 P3).
 
 const BASE = "/api/campaigns";
-
-/** The one address a handout's file has (W7). Used as an `<img>`/`<iframe>`
- *  source and a download link; the session cookie goes with it. */
-export const fileUrl = (campaignId, attachmentId) =>
-  `${BASE}/${campaignId}/files/${attachmentId}`;
 
 /** A page's attachments, metadata only (`[{id, kind, bytes, pages, …}]`). */
 export const fetchAttachments = (campaignId, entryId, options = {}) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/attachments`, options);
-
-/** Attach a file (an image, a PDF or plain text) to a page. */
-export const uploadAttachment = (campaignId, entryId, file) => {
-  const form = new FormData();
-  form.append("file", file);
-  return requestUpload(`${BASE}/${campaignId}/lore/${entryId}/attachments`, form, {
-    errorMessage: "The file was not attached",
-  });
-};
 
 /** Who a handout has been shown to (GM only): its live reveals, newest first. */
 export const fetchHandoutReveals = (campaignId, entryId, options = {}) =>

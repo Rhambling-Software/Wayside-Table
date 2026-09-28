@@ -15,15 +15,14 @@ const api = vi.hoisted(() => ({
   fetchMembers: vi.fn(),
   fetchLoreEntry: vi.fn(),
   fetchLoreDraft: vi.fn(),
+  uploadLoreAttachment: vi.fn(),
 }));
 const handoutsApi = vi.hoisted(() => ({
-  fileUrl: (cid, id) => `/api/campaigns/${cid}/files/${id}`,
   fetchAttachments: vi.fn(),
   fetchHandoutReveals: vi.fn(),
   createHandoutReveal: vi.fn(),
   revokeHandoutReveal: vi.fn(),
   fetchWikiSettings: vi.fn(),
-  uploadAttachment: vi.fn(),
 }));
 const sessionsApi = vi.hoisted(() => ({ fetchSessions: vi.fn() }));
 const discussionsApi = vi.hoisted(() => ({ fetchTalkCounts: vi.fn(), fetchThreads: vi.fn() }));
@@ -131,7 +130,7 @@ it("shows one: To the picker, posted to Discord by default, in the session being
 
   const prep = await screen.findByRole("region", { name: "Not revealed yet" });
   await user.click(within(prep).getByRole("button", { name: "Show it" }));
-  const dialog = await screen.findByRole("dialog", { name: "Show Wanted: five strangers" });
+  const dialog = await screen.findByRole("dialog", { name: "Show “Wanted: five strangers”" });
   expect(within(dialog).getByRole("checkbox", { name: "Post it in the campaign’s Discord channel" })).toBeChecked();
   expect(within(dialog).getByLabelText("When")).toHaveValue("s14");
 
@@ -154,7 +153,7 @@ it("a switched-off Discord post and a reveal between sessions go as the GM chose
 
   const prep = await screen.findByRole("region", { name: "Not revealed yet" });
   await user.click(within(prep).getByRole("button", { name: "Show it" }));
-  const dialog = await screen.findByRole("dialog", { name: "Show Wanted: five strangers" });
+  const dialog = await screen.findByRole("dialog", { name: "Show “Wanted: five strangers”" });
   await user.click(within(dialog).getByRole("checkbox", { name: "Post it in the campaign’s Discord channel" }));
   await user.selectOptions(within(dialog).getByLabelText("When"), "");
   await user.type(within(dialog).getByLabelText("Which piece"), "The first third");
@@ -176,7 +175,7 @@ it("takes one back through the revoke route, saying what stays theirs", async ()
 
   const s13 = await screen.findByRole("region", { name: "Session 13 · The Drowned Halls" });
   await user.click(within(s13).getByRole("button", { name: "Take it back" }));
-  const dialog = await screen.findByRole("dialog", { name: "Take back The ledger’s map?" });
+  const dialog = await screen.findByRole("dialog", { name: "Take back “The ledger’s map”?" });
   expect(within(dialog).getByText(/^Bastian Crowe stops seeing it\./)).toBeInTheDocument();
   expect(within(dialog).getByText(/Anything they wrote about it stays theirs/)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Take it back" }));
@@ -212,7 +211,7 @@ it("offers Priya no Add one where her pages would only be suggestions", async ()
 it("a new handout starts as GM prep and gets its file", async () => {
   gm();
   api.createLoreEntry.mockResolvedValue({ id: "new" });
-  handoutsApi.uploadAttachment.mockResolvedValue({ id: "f-new" });
+  api.uploadLoreAttachment.mockResolvedValue({ id: "f-new" });
   const user = userEvent.setup();
   renderPage();
 
@@ -222,7 +221,7 @@ it("a new handout starts as GM prep and gets its file", async () => {
   const file = new File(["%PDF-1.4"], "warrant.pdf", { type: "application/pdf" });
   await user.upload(within(dialog).getByLabelText("The file"), file);
   await user.click(within(dialog).getByRole("button", { name: "Add it" }));
-  await waitFor(() => expect(handoutsApi.uploadAttachment).toHaveBeenCalledWith("c1", "new", file));
+  await waitFor(() => expect(api.uploadLoreAttachment).toHaveBeenCalledWith("c1", "new", file));
   expect(api.createLoreEntry).toHaveBeenCalledWith("c1", {
     entry_type: "document",
     title: "Surveyor’s warrant",

@@ -42,7 +42,7 @@ import {
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useRoster } from "../discussions/useTalk.js";
-import { createLoreEntry, fetchLoreEntries } from "../../api/campaigns.js";
+import { createLoreEntry, fetchLoreEntries, uploadLoreAttachment } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import {
   createHandoutReveal,
@@ -50,7 +50,6 @@ import {
   fetchHandoutReveals,
   fetchWikiSettings,
   revokeHandoutReveal,
-  uploadAttachment,
 } from "../../api/handouts.js";
 import { RevealDialog, TakeBackDialog, isJustYou, kindTag, whenShown } from "../../wiki/handouts.jsx";
 import "../../wiki/handouts.css";
@@ -204,7 +203,7 @@ function NewHandoutDialog({ open, onClose, onMade, campaignId, gm }) {
           ...(gm ? { audience: { kind: "gm" } } : {}),
         }));
       setMade(entry);
-      await uploadAttachment(campaignId, entry.id, file);
+      await uploadLoreAttachment(campaignId, entry.id, file);
       onMade?.(entry);
       onClose();
     } catch (err) {
