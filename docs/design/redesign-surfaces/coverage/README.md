@@ -33,7 +33,7 @@ catalogue change shows at once whether a new row landed on the lane's surfaces u
 | [`lane6c.py`](lane6c.py) | WIKI-7 to WIKI-10, WIKI-16 (lane 6c, writing the wiki) | 188 placements: 145 drawn, 18 replaced, 24 elsewhere, 1 behaviour |
 | [`lane6d.py`](lane6d.py) | WIKI-11 to WIKI-15 (lane 6d, the party and its world) | 114 placements: 86 drawn, 15 replaced, 11 elsewhere, 1 behaviour, 1 deferred |
 | [`lane7.py`](lane7.py) | ADMIN-1 to ADMIN-15 (lane 7, Admin) | 191 placements: 163 drawn, 19 replaced, 9 elsewhere |
-| [`lane8.py`](lane8.py) | EXT-1 to EXT-8 (lane 8, outside the app) | 71 placements: 55 drawn, 3 replaced, 7 elsewhere, 1 behaviour, 5 deferred |
+| [`lane8.py`](lane8.py) | EXT-1 to EXT-8 (lane 8, outside the app) | 71 placements: 55 drawn, 3 replaced, 7 elsewhere, 1 behaviour, 5 deferred. After lane 10's drawings (#736, 26 September): 80 on EXT, 61 drawn, 6 replaced (D96, D151), 7 elsewhere, 1 behaviour, 5 deferred; plus 11 drawn here and placed on CAMP-12, CAMP-13, SESS-2, TABLE-4 and HOME-6, which checks they stay placed there |
 | [`lane1c.py`](lane1c.py) | PUB-1 to PUB-12 (lane 1c, the public pages) | 109 placements: 89 drawn, 4 replaced, 6 elsewhere, 10 behaviour |
 | [`lane9.py`](lane9.py) | WIKI-19 (lane 9, stat blocks and character sheets) | 38 placements: 37 drawn, 1 deferred |
 | [`lane1b.py`](lane1b.py) | HOME-1 to HOME-7 (lane 1b, Home and you; written 2026-09-21, after the draw) | 114 placements: 102 drawn, 7 replaced, 2 behaviour, 3 elsewhere |
