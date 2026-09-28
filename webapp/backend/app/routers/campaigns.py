@@ -6180,6 +6180,12 @@ async def create_handout_reveal(
         recipients=roster.members_of(audience) - roster.gm_ids,
     )
 
+    # Committed before the bot hears of it: the bot reports the message id it
+    # posted as back against this reveal (``POST /api/bot/reveals/{id}/message``
+    # or ``.../dm-message``), which is how taking it back later knows what to
+    # delete (D157, #896) — a report that beat the commit would 404 and be lost.
+    await db.commit()
+
     if body.discord:
         try:
             await handout_service.dispatch_discord(
@@ -6191,12 +6197,10 @@ async def create_handout_reveal(
                 attachment_id=body.attachment_id,
             )
         except handout_service.HandoutError as exc:
-            await db.commit()
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
             )
 
-    await db.commit()
     return _reveal_response(reveal, roster)
 
 
@@ -6224,12 +6228,14 @@ async def list_handout_reveals(
 async def revoke_handout_reveal(
     campaign_id: uuid.UUID,
     reveal_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HandoutRevealResponse:
     """Take a handout reveal back down (the Undo, §2.10): "Bastian stops
     seeing it. Anything he wrote about it stays his."."""
-    reveal = await handout_service.revoke_reveal(db, campaign_id, reveal_id)
+    reveal = await handout_service.revoke_reveal(
+        db, campaign_id, reveal_id, revoked_by=current_user.id
+    )
     if reveal is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     await db.commit()
