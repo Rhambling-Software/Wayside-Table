@@ -29,7 +29,7 @@ vi.mock("react-router", async () => {
 const QUESTS = [
   { id: "q-r", title: "The ferrymen's rumour", status: "rumored", player_summary: "Something under the ford.", introduced_session_id: null, resolved_session_id: null },
   { id: "q-a", title: "The Tidewatch Ledger", status: "active", player_summary: "Find the second ledger.", introduced_session_id: "s-13", resolved_session_id: null },
-  { id: "q-f", title: "The Rigged Scale", status: "failed", player_summary: null, introduced_session_id: null, resolved_session_id: null },
+  { id: "q-f", title: "The Rigged Scale", status: "failed", audience_kind: "gm", player_summary: null, introduced_session_id: null, resolved_session_id: null },
 ];
 
 function renderPage() {
@@ -58,6 +58,7 @@ it("opens with the rumours waiting for the GM, then each status", async () => {
   // A failed quest is struck through, and says so in words too (PR-074).
   expect(screen.getByRole("link", { name: "The Rigged Scale" }).closest("li")).toHaveClass("qrow--failed");
   expect(screen.getByText("Failed", { selector: ".chip" })).toBeInTheDocument();
+  expect(screen.getByText("GMs only")).toBeInTheDocument();
 });
 
 it("shows a player a rumour among the rest, not as the GM's queue", async () => {

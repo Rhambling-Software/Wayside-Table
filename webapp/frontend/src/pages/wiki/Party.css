@@ -48,6 +48,10 @@
   color: var(--ink-soft);
 }
 
+.pty .tbl td {
+  vertical-align: middle;
+}
+
 .pty-acts {
   display: inline-flex;
   flex-wrap: wrap;
@@ -72,6 +76,7 @@
 
 .pty-two__head h3 {
   margin: 0;
+  font-size: var(--step-1);
 }
 
 .pty-total {

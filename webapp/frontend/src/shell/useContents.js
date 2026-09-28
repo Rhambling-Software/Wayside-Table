@@ -438,10 +438,10 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // ("Campaign › People"), the same as every other flat entry here
         // (Members, Highlights) — a group page is not a child of the front
         // page's address the way an article is.
-        { id: "w-people", label: PEOPLE, href: at("/wiki/g/People") },
-        { id: "w-places", label: PLACES, href: at("/wiki/g/Places") },
-        { id: "w-groups", label: THE_GROUPS, href: at("/wiki/g/Groups") },
-        { id: "w-things", label: THINGS, href: at("/wiki/g/Things") },
+        { id: "w-People", label: PEOPLE, href: at("/wiki/g/People") },
+        { id: "w-Places", label: PLACES, href: at("/wiki/g/Places") },
+        { id: "w-Groups", label: THE_GROUPS, href: at("/wiki/g/Groups") },
+        { id: "w-Things", label: THINGS, href: at("/wiki/g/Things") },
         // WIKI-13 and WIKI-12 (lane 8 PR P5, #734), in the drawing's order:
         // the quest log and the party, both read by every member, replacing
         // the old campaign page's quest log and loot ledger.

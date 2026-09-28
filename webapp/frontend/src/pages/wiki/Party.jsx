@@ -498,7 +498,7 @@ function Ledger({ campaignId, party, rows, failed, retry, characters, sessions, 
               />
             </div>
             <Table
-              caption={`What ${party.name} carries`}
+              aria-label={`What ${party.name} carries`}
               columns={[
                 { key: "name", label: "Item" },
                 { key: "qty", label: "How many", align: "right" },

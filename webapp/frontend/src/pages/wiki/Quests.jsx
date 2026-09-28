@@ -83,6 +83,7 @@ function QuestRow({ campaignId, quest, sessions }) {
       </span>
       <span className="qrow__end">
         <Chip kind={st.kind}>{st.label}</Chip>
+        {quest.audience_kind === "gm" && <Chip kind="gm">GMs only</Chip>}
         {started && (
           <span className="faint">
             Started: {started}
