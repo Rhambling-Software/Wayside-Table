@@ -305,6 +305,9 @@ class LoreEntryResponse(BaseModel):
     unidentified: bool = False
     player_title: str | None = None
     identified_at: datetime | None = None
+    # "Make it ours" (IS-068, IS-123): the rules entry this page started
+    # from, read again through ``GET /reference/{id}``.
+    source_reference_entry_id: uuid.UUID | None = None
 
     model_config = {"from_attributes": True}
 
@@ -1028,6 +1031,7 @@ def _lore_response(
             for s in wiki_text.sections(rendered)
         ],
         unidentified=wiki_audience.is_unidentified(entry),
+        source_reference_entry_id=getattr(entry, "source_reference_entry_id", None),
         player_title=entry.player_title if is_gm else None,
         identified_at=entry.identified_at if is_gm else None,
     )
@@ -3904,8 +3908,16 @@ async def create_lore_entry(
     right = wiki_edit.create_right(reader.edit_mode, reader.viewer)
     if right is None:
         raise _refuse_edit(reader)
+    # A player's own handout (IS-099, §3.8, #916) is hers and the GMs' — the
+    # one audience a player may give a page, and only a document.
+    player_own_handout = (
+        not reader.is_gm
+        and entry_type == LoreType.document
+        and data.audience is not None
+        and data.audience.kind == "mine"
+    )
     if not reader.is_gm and (
-        data.audience is not None
+        (data.audience is not None and not player_own_handout)
         or data.session_appearance_ids
         or data.stats is not None
         or data.linked_session_id is not None
@@ -4731,11 +4743,22 @@ async def list_lore_proposals(
 
 
 async def _readable_entry(
-    db: AsyncSession, campaign_id: uuid.UUID, entry_id: uuid.UUID, reader: _PageReader
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    reader: _PageReader,
+    *,
+    via_reveal: bool = False,
 ):
     """The page, for a reader who may see it: 404 for one that isn't there
     (or a pending proposal, to a player), 403 "This page isn't shared with
-    you" for one outside its audience (D167)."""
+    you" for one outside its audience (D167).
+
+    *via_reveal* (#916): a handout shown to this reader — a live reveal whose
+    audience covers them — opens the page to read even when the page's own
+    audience doesn't. Only the page read and its file list ask for it; every
+    write, list, search and feed keeps the page's own audience.
+    """
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     entry = _hide_pending_proposal(entry, reader.is_gm)
     if entry is None:
@@ -4743,6 +4766,8 @@ async def _readable_entry(
             status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
         )
     if not wiki_audience.can_see_page(reader.viewer, entry):
+        if via_reveal and await handout_service.revealed_to(db, entry, reader.viewer):
+            return entry
         raise _not_shared()
     return entry
 
@@ -4911,7 +4936,9 @@ async def get_lore_entry(
     reader = await _page_reader(db, campaign_id, current_user.id)
     reader = await _as_someone(reader, as_user, as_character)
     try:
-        entry = await _readable_entry(db, campaign_id, entry_id, reader)
+        entry = await _readable_entry(
+            db, campaign_id, entry_id, reader, via_reveal=True
+        )
     except HTTPException as exc:
         if reader.as_name and exc.status_code == status.HTTP_403_FORBIDDEN:
             raise HTTPException(
@@ -5000,6 +5027,11 @@ async def get_lore_entry(
         ]
 
     entry_out = _lore_response(entry, reader=reader)
+    if not wiki_audience.can_see_page(reader.viewer, entry):
+        # Opened by a reveal (#916): hers to read, never to write.
+        entry_out.can_edit = False
+        entry_out.can_edit_relationships = False
+        entry_out.edit_as = None
     names = await wiki_links.load_names(db, campaign_id)
     return LoreArticleResponse(
         entry=entry_out,
@@ -6038,7 +6070,7 @@ async def list_lore_attachments(
     file is fetched one at a time through ``GET .../files/{attachment_id}``,
     which checks the caller against the page's audience and any reveal."""
     reader = await _page_reader(db, campaign_id, current_user.id)
-    await _readable_entry(db, campaign_id, entry_id, reader)
+    await _readable_entry(db, campaign_id, entry_id, reader, via_reveal=True)
     attachments = await handout_service.list_attachments(db, entry_id)
     return [_attachment_response(a) for a in attachments]
 
@@ -6241,6 +6273,87 @@ async def revoke_handout_reveal(
     await db.commit()
     roster = await load_roster(db, campaign_id)
     return _reveal_response(reveal, roster)
+
+
+# ── The handouts shown to me (#916, §3.8, IS-097) ──────────────────────────
+
+
+class HandoutFileOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    pages: int | None
+
+
+class ShownHandout(BaseModel):
+    reveal_id: uuid.UUID
+    lore_entry_id: uuid.UUID
+    title: str
+    piece_label: str | None
+    audience: dict
+    revealed_at: datetime
+    files: list[HandoutFileOut]
+
+
+class HandoutGroup(BaseModel):
+    # Null: shown between sessions (W8).
+    session_id: uuid.UUID | None
+    session_number: int | None = None
+    session_title: str | None = None
+    handouts: list[ShownHandout]
+
+
+@router.get("/{campaign_id}/handouts", response_model=list[HandoutGroup])
+async def list_my_handouts(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[HandoutGroup]:
+    """The handouts shown to the reader (IS-097): every live reveal whose
+    audience covers them, grouped by the session it was shown in — a null
+    session is "between sessions" (W8) — groups newest first, and a torn
+    letter's pieces each on their own line. A GM gets every live reveal.
+
+    Titles only: the page itself is read through ``GET /lore/{id}``, which a
+    live reveal opens to her (and rendered for her, so no GM block is ever
+    sent)."""
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
+    shown = await handout_service.list_revealed_to(db, campaign_id, viewer)
+    files = await handout_service.attachments_by_entry(db, {e.id for _, e in shown})
+
+    session_ids = {r.session_id for r, _ in shown if r.session_id is not None}
+    sessions: dict = {}
+    if session_ids:
+        rows = await db.execute(sel(Session).where(Session.id.in_(session_ids)))
+        sessions = {s.id: s for s in rows.scalars().all()}
+
+    groups: dict = {}
+    for reveal, entry in shown:  # newest first, so groups come out newest first
+        group = groups.get(reveal.session_id)
+        if group is None:
+            s = sessions.get(reveal.session_id)
+            group = HandoutGroup(
+                session_id=reveal.session_id,
+                session_number=getattr(s, "number", None),
+                session_title=getattr(s, "title", None),
+                handouts=[],
+            )
+            groups[reveal.session_id] = group
+        group.handouts.append(
+            ShownHandout(
+                reveal_id=reveal.id,
+                lore_entry_id=entry.id,
+                title=wiki_audience.title_for(entry, viewer),
+                piece_label=reveal.piece_label,
+                audience=to_wire(handout_service._reveal_audience(reveal), roster),
+                revealed_at=reveal.revealed_at,
+                files=[
+                    HandoutFileOut(id=a.id, kind=a.kind, pages=a.pages)
+                    for a in files.get(entry.id, [])
+                ],
+            )
+        )
+    return list(groups.values())
 
 
 @router.post("/{campaign_id}/lore/{entry_id}/approve", response_model=LoreEntryResponse)
