@@ -121,7 +121,6 @@ export default function EmailStop() {
 
   return (
     <PublicPage head={TITLE}>
-      <span className="label">{TITLE}</span>
       <h1>Stop emails about {what}?</h1>
       <p className="pub__small">
         Other emails, the bell in Quest Board, and anything you get on Discord are
