@@ -117,18 +117,28 @@ const ROLE_WORD = { companion: "Companion", hireling: "Hireling", mount: "Mount"
  */
 function useKept(fetcher, campaignId) {
   const [state, setState] = useState({ data: null, failed: false, loaded: false });
-  const load = useCallback(async () => {
-    try {
-      const data = await fetcher(campaignId);
-      setState({ data, failed: false, loaded: true });
-    } catch {
-      setState((s) => ({ ...s, failed: true, loaded: true }));
-    }
-  }, [fetcher, campaignId]);
+  const read = useCallback(
+    () =>
+      fetcher(campaignId).then(
+        (data) => ({ data, failed: false, loaded: true }),
+        () => null,
+      ),
+    [fetcher, campaignId],
+  );
+  const reload = useCallback(async () => {
+    const next = await read();
+    setState((s) => next ?? { ...s, failed: true, loaded: true });
+  }, [read]);
   useEffect(() => {
-    load();
-  }, [load]);
-  return { ...state, reload: load };
+    let alive = true;
+    read().then((next) => {
+      if (alive) setState((s) => next ?? { ...s, failed: true, loaded: true });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [read]);
+  return { ...state, reload };
 }
 
 function sessionName(s) {
