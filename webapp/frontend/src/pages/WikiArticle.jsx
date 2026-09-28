@@ -16,7 +16,10 @@
  * notes), the format toolbar, link suggestions, the typed stat-block editor
  * (npc/creature, #140), and the right-hand Infobox (image, facts, stats,
  * relationships, appearances) — kept visible while editing, for context, the
- * same as before.
+ * same as before. **Also kept, so a GM loses nothing until P3 folds them into
+ * the new editor:** managing a player-character's owners (`OwnerManager`) and
+ * this page's outgoing/incoming relationships (`RelationshipManager`) — both
+ * write through the same pre-lane-8 endpoints they always did.
  *
  * URL: /campaigns/:id/wiki/:entryId/edit
  */
@@ -38,6 +41,11 @@ import {
   fetchMembers,
   fetchLoreEntry,
   fetchLoreEntriesPage,
+  fetchLoreOwners,
+  createRelationship,
+  updateRelationship,
+  deleteRelationship,
+  replaceLoreOwners,
   updateLoreEntry,
   uploadLoreImage,
   importLoreImageFromUrl,
@@ -54,6 +62,12 @@ import {
   applySuggestionToBody,
   applySuggestionsToBody,
 } from "../utils/wikiLinkSuggestions.js";
+
+// ── Constants ────────────────────────────────────────────────────────────────
+
+const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
+// One empty list, so "nobody owns this" is the same value every render.
+const NO_OWNERS = [];
 
 // ── Formatting toolbar ─────────────────────────────────────────────────────────
 
@@ -653,6 +667,331 @@ function SidebarSection({ type, entries, campaignId, activeEntryId, isOpen, onTo
   );
 }
 
+function OwnerManager({ members, owners, onChange, saving, error }) {
+  const [selectedUserId, setSelectedUserId] = useState("");
+  const [selectedRole, setSelectedRole] = useState("secondary");
+  const memberOptions = members.filter((m) => m.role !== "gm");
+  const assignedIds = new Set(owners.map((o) => o.user_id));
+
+  function handleAdd() {
+    if (!selectedUserId || assignedIds.has(selectedUserId)) return;
+    const member = memberOptions.find((m) => m.user_id === selectedUserId);
+    if (!member) return;
+    onChange([
+      ...owners,
+      { user_id: member.user_id, display_name: member.display_name, owner_role: selectedRole },
+    ]);
+    setSelectedUserId("");
+    setSelectedRole("secondary");
+  }
+
+  return (
+    <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
+      <div>
+        <p className="text-sm font-medium">Character Owners</p>
+        <p className="text-xs text-gray-500">Primary owners can view private notes. Secondary owners cannot.</p>
+      </div>
+      {owners.length > 0 ? (
+        <div className="space-y-2">
+          {owners.map((owner) => (
+            <div key={owner.user_id} className="flex items-center gap-2">
+              <span className="flex-1 text-sm">{owner.display_name}</span>
+              <select
+                value={owner.owner_role}
+                onChange={(e) => onChange(owners.map((o) => (o.user_id === owner.user_id ? { ...o, owner_role: e.target.value } : o)))}
+                disabled={saving}
+                className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1 text-xs"
+              >
+                <option value="primary">Primary</option>
+                <option value="secondary">Secondary</option>
+              </select>
+              <button
+                onClick={() => onChange(owners.filter((o) => o.user_id !== owner.user_id))}
+                disabled={saving}
+                className="text-xs text-red-500 hover:text-red-400 transition"
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-gray-500">No explicit owners yet.</p>
+      )}
+      <div className="flex gap-2">
+        <select
+          value={selectedUserId}
+          onChange={(e) => setSelectedUserId(e.target.value)}
+          disabled={saving}
+          className="flex-1 rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-xs"
+        >
+          <option value="">Add campaign member…</option>
+          {memberOptions.filter((m) => !assignedIds.has(m.user_id)).map((m) => (
+            <option key={m.user_id} value={m.user_id}>{m.display_name}</option>
+          ))}
+        </select>
+        <select
+          value={selectedRole}
+          onChange={(e) => setSelectedRole(e.target.value)}
+          disabled={saving}
+          className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-xs"
+        >
+          <option value="secondary">Secondary</option>
+          <option value="primary">Primary</option>
+        </select>
+        <button
+          onClick={handleAdd}
+          disabled={saving || !selectedUserId}
+          className="rounded border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition disabled:opacity-50"
+        >
+          Add
+        </button>
+      </div>
+      {error && <p className="text-xs text-red-400">{error}</p>}
+    </div>
+  );
+}
+
+function RelationshipManager({
+  entry,
+  relationships,
+  entries,
+  campaignId,
+  canEdit,
+  editingRelationshipId,
+  form,
+  saving,
+  error,
+  onFormChange,
+  onStartAdd,
+  onStartEdit,
+  onCancel,
+  onSubmit,
+  onDelete,
+}) {
+  const outgoing = relationships.filter((r) => r.from_entry_id === entry.id);
+  const incoming = relationships.filter((r) => r.to_entry_id === entry.id);
+  const isAdding = editingRelationshipId === "new";
+  const selectableEntries = entries
+    .filter((candidate) => candidate.id !== entry.id)
+    .sort((a, b) => a.title.localeCompare(b.title));
+
+  return (
+    <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium">Relationships</p>
+          <p className="text-xs text-gray-500">
+            Outgoing relationships belong to this page and can be managed here.
+          </p>
+        </div>
+        {canEdit && !editingRelationshipId && (
+          <button
+            onClick={onStartAdd}
+            className="rounded border border-violet-700 px-2.5 py-1 text-xs text-violet-300 hover:bg-violet-950/30 transition"
+          >
+            + Add relationship
+          </button>
+        )}
+      </div>
+
+      {outgoing.length > 0 ? (
+        <div className="space-y-2">
+          {outgoing.map((rel) => {
+            const colour = TYPE_COLOURS[rel.to_entry_type]?.split(" ").slice(0, 2).join(" ") ?? "text-indigo-700 dark:text-indigo-400";
+            const isEditing = editingRelationshipId === rel.id;
+            return (
+              <div key={rel.id} className="rounded border border-gray-200 dark:border-gray-800 px-3 py-2">
+                {isEditing ? (
+                  <form onSubmit={onSubmit} className="space-y-2">
+                    <div className="grid gap-2 md:grid-cols-3">
+                      <label className="text-xs text-gray-500">
+                        Target entry
+                        <select
+                          required
+                          value={form.to_entry_id}
+                          onChange={(e) => onFormChange({ ...form, to_entry_id: e.target.value })}
+                          className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                        >
+                          <option value="">Select entry...</option>
+                          {selectableEntries.map((candidate) => (
+                            <option key={candidate.id} value={candidate.id}>
+                              {candidate.title} ({TYPE_LABELS[candidate.entry_type] ?? candidate.entry_type})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-xs text-gray-500">
+                        Label
+                        <input
+                          required
+                          type="text"
+                          value={form.relation_label}
+                          onChange={(e) => onFormChange({ ...form, relation_label: e.target.value })}
+                          className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                          placeholder="member of"
+                        />
+                      </label>
+                      <label className="text-xs text-gray-500">
+                        Inverse label
+                        <input
+                          type="text"
+                          value={form.inverse_label}
+                          onChange={(e) => onFormChange({ ...form, inverse_label: e.target.value })}
+                          className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                          placeholder="has member"
+                        />
+                      </label>
+                    </div>
+                    {error && <p className="text-xs text-red-400">{error}</p>}
+                    <div className="flex gap-2 justify-end">
+                      <button
+                        type="button"
+                        onClick={onCancel}
+                        className="rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        className="rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+                      >
+                        {saving ? "Saving..." : "Save"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm">
+                        <span className="text-gray-500">{rel.relation_label}:</span>{" "}
+                        <Link
+                          to={`/campaigns/${campaignId}/wiki/${rel.to_entry_id}`}
+                          className={`${colour} hover:underline font-medium`}
+                        >
+                          {rel.to_entry_title}
+                        </Link>
+                      </p>
+                      {rel.inverse_label && (
+                        <p className="mt-1 text-xs text-gray-500">Reverse label: {rel.inverse_label}</p>
+                      )}
+                    </div>
+                    {canEdit && (
+                      <div className="flex gap-3 shrink-0">
+                        <button
+                          onClick={() => onStartEdit(rel)}
+                          className="text-xs text-violet-400 hover:text-violet-300 transition"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => onDelete(rel)}
+                          className="text-xs text-red-500 hover:text-red-400 transition"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-xs text-gray-500">No outgoing relationships yet.</p>
+      )}
+
+      {isAdding && (
+        <form onSubmit={onSubmit} className="rounded border border-violet-800 bg-violet-950/20 p-3 space-y-2">
+          <div className="grid gap-2 md:grid-cols-3">
+            <label className="text-xs text-gray-500">
+              Target entry
+              <select
+                required
+                value={form.to_entry_id}
+                onChange={(e) => onFormChange({ ...form, to_entry_id: e.target.value })}
+                className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+              >
+                <option value="">Select entry...</option>
+                {selectableEntries.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.title} ({TYPE_LABELS[candidate.entry_type] ?? candidate.entry_type})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs text-gray-500">
+              Label
+              <input
+                required
+                type="text"
+                value={form.relation_label}
+                onChange={(e) => onFormChange({ ...form, relation_label: e.target.value })}
+                className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                placeholder="member of"
+              />
+            </label>
+            <label className="text-xs text-gray-500">
+              Inverse label
+              <input
+                type="text"
+                value={form.inverse_label}
+                onChange={(e) => onFormChange({ ...form, inverse_label: e.target.value })}
+                className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                placeholder="has member"
+              />
+            </label>
+          </div>
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+            >
+              {saving ? "Saving..." : "Add relationship"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {incoming.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Incoming links</p>
+          <div className="space-y-2">
+            {incoming.map((rel) => {
+              const colour = TYPE_COLOURS[rel.from_entry_type]?.split(" ").slice(0, 2).join(" ") ?? "text-indigo-700 dark:text-indigo-400";
+              const label = rel.inverse_label || `← ${rel.relation_label}`;
+              return (
+                <div key={`incoming-${rel.id}`} className="rounded border border-gray-200 dark:border-gray-800 px-3 py-2">
+                  <p className="text-sm">
+                    <span className="text-gray-500">{label}:</span>{" "}
+                    <Link
+                      to={`/campaigns/${campaignId}/wiki/${rel.from_entry_id}`}
+                      className={`${colour} hover:underline font-medium`}
+                    >
+                      {rel.from_entry_title}
+                    </Link>
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function WikiArticle() {
@@ -671,6 +1010,13 @@ export default function WikiArticle() {
   const [loadMoreError, setLoadMoreError] = useState(null);
   const [allSessions, setAllSessions] = useState([]);
   const [members, setMembers] = useState([]);
+  const [fetchedOwners, setFetchedOwners] = useState(NO_OWNERS);
+  const [ownersSaving, setOwnersSaving] = useState(false);
+  const [fetchedOwnersError, setFetchedOwnersError] = useState(null);
+  const [editingRelationshipId, setEditingRelationshipId] = useState(null);
+  const [relationshipForm, setRelationshipForm] = useState(BLANK_REL_FORM);
+  const [relationshipSaving, setRelationshipSaving] = useState(false);
+  const [relationshipError, setRelationshipError] = useState(null);
   const [articleEditForm, setArticleEditForm] = useState({
     entry_type: "npc",
     title: "",
@@ -760,6 +1106,7 @@ export default function WikiArticle() {
   }, [campaignId, entryId, articleKey]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+  const canEditRelationships = article?.entry?.can_edit_relationships ?? false;
   // `/edit` for someone who may not edit used to render the read view with no
   // comment at all, so the URL simply appeared not to work (#382). This page
   // is edit-only now (the read view moved to `Article.jsx`, lane 8 PR P2), so
@@ -794,6 +1141,31 @@ export default function WikiArticle() {
       });
     return () => controller.abort();
   }, [systemId]);
+
+  // Depend on the primitives this effect actually needs rather than the
+  // `article.entry` object: the owner list only changes when the entry's
+  // identity or type changes, so re-running on every new entry object (e.g.
+  // after a save replaces it) would refetch for nothing.
+  const loadedEntryId = article?.entry?.id;
+  const loadedEntryType = article?.entry?.entry_type;
+
+  // Ownership is a GM-only question about a player character; anywhere else
+  // there is nothing to list and nothing that can have failed (#182).
+  const ownersApply =
+    isGm && Boolean(loadedEntryId) && loadedEntryType === "player_character";
+  const owners = ownersApply ? fetchedOwners : NO_OWNERS;
+  const ownersError = ownersApply ? fetchedOwnersError : null;
+
+  useEffect(() => {
+    if (!ownersApply) return undefined;
+    const controller = new AbortController();
+    fetchLoreOwners(campaignId, entryId, { signal: controller.signal })
+      .then(setFetchedOwners)
+      .catch((e) => {
+        if (e.name !== "AbortError") setFetchedOwnersError(e.message);
+      });
+    return () => controller.abort();
+  }, [ownersApply, campaignId, entryId]);
 
   async function loadMoreEntries() {
     setLoadingMoreEntries(true);
@@ -906,6 +1278,99 @@ export default function WikiArticle() {
     setArticleEditForm((prev) => ({ ...prev, body: applySuggestionsToBody(prev.body, editSuggestions) }));
     setEditSuggestions([]);
   }, [editSuggestions]);
+
+  const refreshArticle = useCallback(async () => {
+    const refreshed = await fetchLoreEntry(campaignId, entryId);
+    setArticle(refreshed);
+  }, [campaignId, entryId]);
+
+  const handleOwnersChange = useCallback(async (nextOwners) => {
+    setFetchedOwnersError(null);
+    setOwnersSaving(true);
+    try {
+      const saved = await replaceLoreOwners(
+        campaignId,
+        entryId,
+        nextOwners.map((owner) => ({
+          user_id: owner.user_id,
+          owner_role: owner.owner_role,
+        })),
+      );
+      setFetchedOwners(saved);
+    } catch (e) {
+      setFetchedOwnersError(e.message);
+    } finally {
+      setOwnersSaving(false);
+    }
+  }, [campaignId, entryId]);
+
+  const startAddRelationship = useCallback(() => {
+    setEditingRelationshipId("new");
+    setRelationshipForm(BLANK_REL_FORM);
+    setRelationshipError(null);
+  }, []);
+
+  const startEditRelationship = useCallback((relationship) => {
+    setEditingRelationshipId(relationship.id);
+    setRelationshipForm({
+      to_entry_id: relationship.to_entry_id,
+      relation_label: relationship.relation_label,
+      inverse_label: relationship.inverse_label ?? "",
+    });
+    setRelationshipError(null);
+  }, []);
+
+  const cancelRelationshipEdit = useCallback(() => {
+    setEditingRelationshipId(null);
+    setRelationshipForm(BLANK_REL_FORM);
+    setRelationshipError(null);
+  }, []);
+
+  const handleSaveRelationship = useCallback(async (e) => {
+    e.preventDefault();
+    setRelationshipSaving(true);
+    setRelationshipError(null);
+    try {
+      const payload = {
+        to_entry_id: relationshipForm.to_entry_id,
+        relation_label: relationshipForm.relation_label.trim(),
+        inverse_label: relationshipForm.inverse_label.trim() || null,
+      };
+      if (editingRelationshipId === "new") {
+        await createRelationship(campaignId, {
+          from_entry_id: entryId,
+          ...payload,
+        });
+      } else {
+        await updateRelationship(campaignId, editingRelationshipId, payload);
+      }
+      await refreshArticle();
+      setEditingRelationshipId(null);
+      setRelationshipForm(BLANK_REL_FORM);
+    } catch (e2) {
+      setRelationshipError(e2.message);
+    } finally {
+      setRelationshipSaving(false);
+    }
+  }, [campaignId, entryId, editingRelationshipId, refreshArticle, relationshipForm]);
+
+  const handleDeleteRelationship = useCallback(async (relationship) => {
+    if (!confirm(`Delete relationship "${relationship.relation_label}"?`)) return;
+    setRelationshipSaving(true);
+    setRelationshipError(null);
+    try {
+      await deleteRelationship(campaignId, relationship.id);
+      await refreshArticle();
+      if (editingRelationshipId === relationship.id) {
+        setEditingRelationshipId(null);
+        setRelationshipForm(BLANK_REL_FORM);
+      }
+    } catch (e) {
+      setRelationshipError(e.message);
+    } finally {
+      setRelationshipSaving(false);
+    }
+  }, [campaignId, editingRelationshipId, refreshArticle]);
 
   // ── Loading / error ──────────────────────────────────────────────────────────
 
@@ -1251,6 +1716,38 @@ export default function WikiArticle() {
                   campaign={campaign}
                   schema={systemSchema}
                   onSaved={handleStatsSaved}
+                />
+              )}
+
+              {/* Kept from the old read view so a GM loses nothing between P2
+                  and P3's block-aware editor (relationships and ownership are
+                  both audience questions the new editor will fold in). */}
+              {(relationships.length > 0 || canEditRelationships) && (
+                <RelationshipManager
+                  entry={entry}
+                  relationships={relationships}
+                  entries={allEntries}
+                  campaignId={campaignId}
+                  canEdit={canEditRelationships}
+                  editingRelationshipId={editingRelationshipId}
+                  form={relationshipForm}
+                  saving={relationshipSaving}
+                  error={relationshipError}
+                  onFormChange={setRelationshipForm}
+                  onStartAdd={startAddRelationship}
+                  onStartEdit={startEditRelationship}
+                  onCancel={cancelRelationshipEdit}
+                  onSubmit={handleSaveRelationship}
+                  onDelete={handleDeleteRelationship}
+                />
+              )}
+              {isGm && entry.entry_type === "player_character" && (
+                <OwnerManager
+                  members={members}
+                  owners={owners}
+                  onChange={handleOwnersChange}
+                  saving={ownersSaving}
+                  error={ownersError}
                 />
               )}
 

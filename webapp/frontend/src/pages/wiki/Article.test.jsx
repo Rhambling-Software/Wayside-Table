@@ -96,6 +96,22 @@ describe("Article — GM block visibility (never filtered client-side)", () => {
     expect(screen.getByText(/GM only/)).toBeInTheDocument();
   });
 
+  // A real-stack render check once showed each block twice — traced to a
+  // one-off manual PATCH script re-run against an already-patched body, not
+  // to WikiText or Article.jsx; this pins the render side of that down.
+  it("renders a single `:::gm` block exactly once, however many other blocks are on the page", async () => {
+    setup({
+      role: GM_ROLE,
+      text:
+        ":::gm\nOnly one of these.\n:::\n\nBody text.\n\n:::party\nOnly one of these too.\n:::",
+    });
+
+    await screen.findByRole("heading", { name: "Odile Marsh" });
+    expect(screen.getAllByText("Only one of these.")).toHaveLength(1);
+    expect(screen.getAllByText("Only one of these too.")).toHaveLength(1);
+    expect(screen.getAllByText(/GM only/)).toHaveLength(1);
+  });
+
   it("shows no GM block on Priya's copy — the server never sent it", async () => {
     setup({
       role: PLAYER_ROLE,

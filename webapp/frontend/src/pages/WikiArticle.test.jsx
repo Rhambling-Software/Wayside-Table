@@ -35,6 +35,11 @@ vi.mock("../api/campaigns.js", () => ({
   fetchMilestones: vi.fn(),
   fetchLoreEntry: vi.fn(),
   fetchLoreEntriesPage: vi.fn(),
+  fetchLoreOwners: vi.fn(),
+  createRelationship: vi.fn(),
+  updateRelationship: vi.fn(),
+  deleteRelationship: vi.fn(),
+  replaceLoreOwners: vi.fn(),
   updateLoreEntry: vi.fn(),
   uploadLoreImage: vi.fn(),
   importLoreImageFromUrl: vi.fn(),
@@ -201,6 +206,36 @@ describe("WikiArticle — stat block (#140)", () => {
     const infobox = container.querySelector(".sticky.top-6");
     expect(infobox.className).toContain("w-full");
     expect(infobox.className).toContain("lg:w-64");
+  });
+});
+
+// Relationships and ownership stay editable here until P3's block-aware
+// editor folds them in — losing them between P2 and P3 would be a real
+// regression in what a GM can do without leaving the article.
+describe("WikiArticle — relationships and ownership are still editable (no P2/P3 gap)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lets a GM add a relationship from the editor", async () => {
+    campaignsApi.createRelationship.mockResolvedValue({});
+    await renderArticle({ can_edit_relationships: true });
+
+    expect(await screen.findByText("Relationships")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "+ Add relationship" }));
+    expect(screen.getByRole("button", { name: "Add relationship" })).toBeInTheDocument();
+  });
+
+  it("lets a GM manage a player character's owners from the editor", async () => {
+    campaignsApi.fetchLoreOwners.mockResolvedValue([]);
+    await renderArticle({ entry_type: "player_character" });
+
+    expect(await screen.findByText("Character Owners")).toBeInTheDocument();
   });
 });
 
