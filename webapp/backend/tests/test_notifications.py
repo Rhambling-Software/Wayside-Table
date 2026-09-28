@@ -276,7 +276,12 @@ def test_this_migration_is_still_in_the_chain():
     widen), and on to ``tests/wiki/test_maps_migration`` with ``8b8c9d0e1f2a``
     (lane 8 PR 6: atlases, maps, markers, links and trail stops; it touches
     no notification CHECK — a map reveal is on-screen only, so the union in
-    force is still ``8a7b8c9d0e1f``'s).
+    force is still ``8a7b8c9d0e1f``'s), and on to
+    ``tests/wiki/test_handout_reveal_messages_migration`` with
+    ``8c9d0e1f2a3b`` (#896: a DMed handout reveal's messages, one row per
+    DM; it touches no notification CHECK either — taking a handout back
+    down reuses ``reveal_taken_back`` and ``lore_entry``, both already
+    widened into the union by ``8a7b8c9d0e1f``).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

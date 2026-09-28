@@ -499,6 +499,25 @@ class QuestBoardClient:
         )
         _raise_for_status(resp)
 
+    async def post_reveal_dm_message(
+        self,
+        reveal_id: str,
+        channel_id: str,
+        message_id: int,
+    ) -> None:
+        """Record one DM a handout reveal was sent as (D157, #896).
+
+        A handout DMed to a ``chosen`` audience may go to several people, one
+        message per DM channel — called once per successful DM, alongside
+        (not instead of) :meth:`post_reveal_message`'s single-post shape.
+        Additive route: the contract version is unchanged.
+        """
+        resp = await self._http.post(
+            f"/api/bot/reveals/{reveal_id}/dm-message",
+            json={"channel_id": channel_id, "message_id": str(message_id)},
+        )
+        _raise_for_status(resp)
+
     async def post_delivery_status(
         self,
         campaign_id: uuid.UUID | str,

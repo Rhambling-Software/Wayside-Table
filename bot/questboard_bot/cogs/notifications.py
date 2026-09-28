@@ -100,16 +100,29 @@ extra fields by event_type:
                               reveal back down in Quest Board; this deletes
                               the bot's own post. No embed, nothing rendered.
     handout_shown           — title: str, file_id: str | None, url: str
-                              (optional). ``to`` decides the shape: a plain
-                              channel post when it names none of these three
-                              (channel_id is set, as for every other channel
-                              event), or a DM to each id in a list of Discord
-                              user ids (channel_id empty, exempt from the
-                              channel check like notification_dm). The file
-                              is fetched from `GET /api/bot/files/{file_id}`;
+                              (optional), reveal_id: str (optional; echoed
+                              back on `POST /api/bot/reveals/{id}/message`
+                              for a channel post, or `.../dm-message` once
+                              per DM — how "take back" later knows what to
+                              delete, #896). ``to`` decides the shape: a
+                              plain channel post when it names none of these
+                              three (channel_id is set, as for every other
+                              channel event), or a DM to each id in a list of
+                              Discord user ids (channel_id empty, exempt from
+                              the channel check like notification_dm). The
+                              file is fetched from `GET /api/bot/files/{file_id}`;
                               a missing or over-cap file is announced without
                               an attachment rather than failing the event
                               (lane 8 PR 5, #734, §3.8, D61).
+    handout_taken_back      — messages: list of {channel_id, message_id}
+                              (#896). D157: the GM took a handout reveal
+                              back down; this deletes every post or DM it
+                              made — a channel post is a list of one, a
+                              chosen audience's DMs are one per person.
+                              Exempt from the channel check, like
+                              handout_shown's DM shape: a DM has no guild
+                              channel to check. Best-effort and silent on a
+                              message already gone.
     audio_deletion_pending  — title, campaign_name, deletion_at: ISO-8601 str,
                               processing_failed: bool
     test                    — sent_by: str, campaign_name: str (both optional)
@@ -469,6 +482,15 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         # below for the same reason notification_dm is.
         if event_type == "handout_shown" and isinstance(extra.get("to"), list):
             if await self._handle_handout_dm(extra) and event_id:
+                await self._mark_handled(event_id)
+            return
+
+        # Taking a handout back down (D157, #896) deletes whichever posts or
+        # DMs it made — a plain list, possibly spanning several channels (one
+        # per DM recipient) — so there is no one channel to check here either.
+        if event_type == "handout_taken_back":
+            await self._handle_handout_taken_back(extra)
+            if event_id:
                 await self._mark_handled(event_id)
             return
 
@@ -1123,6 +1145,42 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 message_id, session_id, exc,
             )
 
+    async def _handle_handout_taken_back(self, extra: dict) -> None:
+        """D157, #896: the GM took a handout reveal back down — delete every
+        post or DM it made.
+
+        A channel post is a list of one; a chosen audience's DMs are one per
+        recipient, each its own channel (a DM channel, not a guild one), so
+        every entry is resolved independently rather than through the single
+        ``channel`` the ordinary dispatch would hand a handler. Best-effort
+        and silent throughout, the same as :meth:`_handle_reveal_taken_back`:
+        a message may already be gone, and there is nothing further to do
+        either way — Quest Board's own record already has the reveal as
+        taken back.
+        """
+        for entry in extra.get("messages") or []:
+            channel_id = entry.get("channel_id")
+            message_id = entry.get("message_id")
+            if not channel_id or not message_id:
+                continue
+            try:
+                channel = self.bot.get_channel(int(channel_id))
+                if channel is None:
+                    channel = await self.bot.fetch_channel(int(channel_id))
+                message = await channel.fetch_message(int(message_id))
+                await message.delete()
+                log.info("Deleted a taken-back handout message in channel %s", channel_id)
+            except (discord.NotFound, discord.Forbidden, ValueError) as exc:
+                log.warning(
+                    "Could not delete taken-back handout message %s in channel %s: %s",
+                    message_id, channel_id, exc,
+                )
+            except discord.HTTPException as exc:
+                log.warning(
+                    "Could not reach channel %s for a taken-back handout: %s",
+                    channel_id, exc,
+                )
+
     #: Discord's own upload cap without server boosts (§3.8).
     _DISCORD_UPLOAD_LIMIT = 8 * 1024 * 1024
 
@@ -1152,7 +1210,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     async def _handle_handout_shown(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a handout to the campaign's channel (D61, §3.8).
+        """Post a handout to the campaign's channel (D61, §3.8; EXT-2, #896).
 
         Fetches the file from Quest Board rather than trusting anything in
         the payload to be the file itself — the backend already decided this
@@ -1160,7 +1218,6 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         Discord's upload cap is announced with a link instead of attached.
         """
         title = extra.get("title") or "A handout"
-        url = extra.get("url")
         file_id = extra.get("file_id") or ""
 
         fetched = await self._fetch_handout_file(file_id)
@@ -1169,27 +1226,42 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             # on_bot_notify) leaves this event unmarked, so a redelivery
             # tries again, the same as a channel lookup failure would.
             raise RuntimeError(f"Could not fetch handout file {file_id!r}")
-        embed = discord.Embed(title=f"📎 {title}", color=faces.TONES["reveal"])
-        if url:
-            embed.add_field(name="Read it in Quest Board", value=url, inline=False)
 
         discord_file = None
+        note = None
         if fetched is not None:
             data, filename = fetched
             discord_file = self._handout_discord_file(data, filename)
             if discord_file is None:
-                embed.description = (
+                note = (
                     "This file is too large to attach here — read it in "
                     "Quest Board."
                 )
         else:
-            embed.description = "This handout is no longer available."
+            note = "This handout is no longer available."
+        embed = faces.handout(extra, note=note)
 
         if discord_file is not None:
-            await channel.send(embed=embed, file=discord_file)
+            message = await channel.send(embed=embed, file=discord_file)
         else:
-            await channel.send(embed=embed)
+            message = await channel.send(embed=embed)
         log.info("Posted handout_shown to channel (title=%r)", title)
+
+        # So "take it back" (D157, #896) knows which message to delete.
+        # Best-effort: the reveal already reads as shown in Quest Board
+        # either way, and an older backend has no such route to call (it
+        # never sends reveal_id).
+        reveal_id = extra.get("reveal_id")
+        if reveal_id:
+            try:
+                await self.bot.api.post_reveal_message(
+                    reveal_id, str(channel.id), message.id
+                )
+            except Exception as exc:
+                log.warning(
+                    "Could not report the handout message id (title=%r): %s",
+                    title, exc,
+                )
 
     async def _handle_handout_dm(self, extra: dict) -> bool:
         """DM a handout to each named person instead of posting it to the
@@ -1198,7 +1270,6 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         meaning as ``_handle_notification_dm``.
         """
         title = extra.get("title") or "A handout"
-        url = extra.get("url")
         file_id = extra.get("file_id") or ""
         raw_ids = [str(i) for i in (extra.get("to") or []) if str(i).isdigit()]
         if not raw_ids:
@@ -1208,11 +1279,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         if fetched == "failed":
             return False  # transient — try again on redelivery
 
-        embed = discord.Embed(title=f"📎 {title}", color=faces.TONES["reveal"])
-        if url:
-            embed.add_field(name="Read it in Quest Board", value=url, inline=False)
-        if fetched is None:
-            embed.description = "This handout is no longer available."
+        note = "This handout is no longer available." if fetched is None else None
+        embed = faces.handout(extra, note=note)
+        reveal_id = extra.get("reveal_id")
 
         ok = True
         for raw_id in raw_ids:
@@ -1236,9 +1305,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
             try:
                 if discord_file is not None:
-                    await user.send(embed=embed, file=discord_file)
+                    message = await user.send(embed=embed, file=discord_file)
                 else:
-                    await user.send(embed=embed)
+                    message = await user.send(embed=embed)
             except discord.Forbidden:
                 status = (
                     "closed" if self._shares_a_server(user_id) else "no_shared_server"
@@ -1252,6 +1321,19 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
             if self._dm_reported.get(raw_id) != "ok":
                 await self._report_dm(raw_id, "ok")
+
+            # So "take it back" (D157, #896) knows which DM to delete.
+            # Best-effort, same as the channel-post case.
+            if reveal_id:
+                try:
+                    await self.bot.api.post_reveal_dm_message(
+                        reveal_id, str(message.channel.id), message.id
+                    )
+                except Exception as exc:
+                    log.warning(
+                        "Could not report a handout DM message id (title=%r): %s",
+                        title, exc,
+                    )
 
         log.info("Sent handout_shown DMs (title=%r recipients=%d)", title, len(raw_ids))
         return ok

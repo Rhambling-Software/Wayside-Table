@@ -48,6 +48,7 @@ GOLDEN = {
     "short-handed": ("warn", "Short-handed: Session 14", ["When", "Where"], C),
     "audio-going": ("warn", "Audio about to go · Session 6", [], C),
     "revealed": ("reveal", "Revealed: Odile Marsh", [], C),
+    "handout": ("reveal", "📎 A torn letter", [], C),
     "approved": ("good", "The summary · Session 14", [], f"Approved by Dana Whitlock. · {C}"),
     "votes-so-far": ("accent", "Votes so far · Session 14", ["🇦", "🇧", "🇨"], C),
     "connected": ("good", "Quest Board is connected", [], None),

@@ -560,6 +560,26 @@ def revealed(extra: dict) -> discord.Embed:
     )
 
 
+def handout(extra: dict, *, note: str | None = None) -> discord.Embed:
+    """A handout shown to the table or a party (channel), or DMed to named
+    people instead (D61, §3.8, lane 8 PR 5, #896's EXT-2 port).
+
+    *note* is the one thing the handler knows that the backend didn't send:
+    whether the file could not be attached this time — too large for
+    Discord's own cap, or no longer available (revoked, deleted). Nothing
+    else here is read from anywhere but ``extra``; the file itself is the
+    caller's to attach.
+    """
+    title = str(extra.get("title") or "").strip() or "A handout"
+    return face(
+        "reveal",
+        f"📎 {title}",
+        description=note,
+        url=link_of(extra),
+        footer=_campaign(extra),
+    )
+
+
 def approved(extra: dict) -> discord.Embed:
     """EX-035: the summary, approved — the only summary post since D96."""
     name = session_name(extra)

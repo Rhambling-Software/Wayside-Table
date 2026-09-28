@@ -1611,36 +1611,77 @@ async def list_reveals(
     return [r for r in rows.scalars().all() if reveal_visible_to(r, viewer)]
 
 
-async def _take_back_discord(
-    db: AsyncSession, session: Session, reveal: ShelfReveal
-) -> None:
-    """O10: the bot deletes its own post too, when there was one.
+async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) -> None:
+    """The bot deletes its own post — or every one of its DMs — too, when
+    there were any (O10; D157/#896 for a handout).
 
-    Additive event (``reveal_taken_back``) on the durable bot-event stream —
-    an older bot logs and drops an event type it does not recognise
-    (``bot/questboard_bot/cogs/notifications.py``), so this never needs a
-    contract bump. A reveal shown only to Quest Board (``targets=["players"]``)
-    has no Discord message to take back, and a campaign that has since lost
-    its guild has nowhere to send the deletion to either — both are silent
-    no-ops, not errors, because the reveal itself is already taken back in the
-    one place that matters.
+    Additive events (``reveal_taken_back``, ``handout_taken_back``) on the
+    durable bot-event stream — an older bot logs and drops an event type it
+    does not recognise (``bot/questboard_bot/cogs/notifications.py``), so
+    this never needs a contract bump. A reveal shown only to Quest Board
+    (``targets=["players"]``) has no Discord message to take back, and a
+    campaign that has since lost its guild has nowhere to send the deletion
+    to either — both are silent no-ops, not errors, because the reveal
+    itself is already taken back in the one place that matters.
+
+    One code path for both shapes a reveal takes: a shelf card is always one
+    channel post (the single ``discord_message_id``/``discord_channel_id``
+    pair, O10), and a handout is either that same single post (shown to the
+    table or a party) or one row per DM in :class:`ShelfRevealMessage`
+    (shown to a ``chosen`` audience, #896) — both are collected into one
+    plain list here, and only the event shape sent to the bot differs, kept
+    as ``reveal_taken_back`` for a shelf card so an already-deployed bot
+    keeps working unchanged.
     """
-    if not reveal.discord_message_id or not reveal.discord_channel_id:
-        return
-    from app.models.campaign import Campaign
+    from app.models.shelf_reveal import ShelfRevealMessage
     from app.services.bot_pubsub import publish_bot_event_async
 
-    campaign = await db.get(Campaign, session.campaign_id)
     if campaign is None or not campaign.guild_id:
         return
+
+    messages = []
+    if reveal.discord_message_id and reveal.discord_channel_id:
+        messages.append(
+            {
+                "channel_id": reveal.discord_channel_id,
+                "message_id": reveal.discord_message_id,
+            }
+        )
+    rows = await db.execute(
+        select(ShelfRevealMessage).where(ShelfRevealMessage.reveal_id == reveal.id)
+    )
+    messages += [
+        {"channel_id": m.channel_id, "message_id": m.message_id}
+        for m in rows.scalars()
+    ]
+    if not messages:
+        return
+
+    if reveal.lore_entry_id is None:
+        # A shelf card's own shape (O10), unchanged since lane 10 PR 4b: one
+        # message, in the session's reveal channel.
+        await publish_bot_event_async(
+            {
+                "event_type": "reveal_taken_back",
+                "session_id": str(reveal.session_id) if reveal.session_id else "",
+                "campaign_id": str(campaign.id),
+                "guild_id": campaign.guild_id,
+                "channel_id": messages[0]["channel_id"],
+                "extra": {"message_id": messages[0]["message_id"]},
+            }
+        )
+        return
+
+    # A handout (#896): a channel post or one DM per named person — a plain
+    # list, since which and how many varies with the audience.
     await publish_bot_event_async(
         {
-            "event_type": "reveal_taken_back",
-            "session_id": str(session.id),
-            "campaign_id": str(session.campaign_id),
+            "event_type": "handout_taken_back",
+            "session_id": str(reveal.session_id) if reveal.session_id else "",
+            "campaign_id": str(campaign.id),
             "guild_id": campaign.guild_id,
-            "channel_id": reveal.discord_channel_id,
-            "extra": {"message_id": reveal.discord_message_id},
+            "channel_id": "",
+            "extra": {"messages": messages},
         }
     )
 
@@ -1666,10 +1707,19 @@ async def revoke_reveal(
         # this: see ``notify_reveal_taken_back``.
         from app.services.notification_service import notify_reveal_taken_back
 
-        await notify_reveal_taken_back(db, session, actor_id=revoked_by)
+        await notify_reveal_taken_back(
+            db,
+            session.campaign_id,
+            subject_type="session",
+            subject_id=session.id,
+            actor_id=revoked_by,
+        )
         await db.commit()
         await db.refresh(reveal)
-        await _take_back_discord(db, session, reveal)
+        from app.models.campaign import Campaign
+
+        campaign = await db.get(Campaign, session.campaign_id)
+        await _take_back_discord(db, campaign, reveal)
     return reveal
 
 

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -1275,3 +1276,54 @@ async def test_bot_get_settings_omits_raw_api_keys(
     assert data["llm_model"] == "llama3"
     assert "whisper_api_key" not in data
     assert "llm_api_key" not in data
+
+
+# ── Reveal DM messages (lane 8, #896) ───────────────────────────────────────
+
+
+async def test_bot_records_a_reveal_dm_message(
+    bot_client: AsyncClient, db: AsyncSession
+):
+    from app.models.shelf_reveal import ShelfReveal, ShelfRevealMessage
+
+    reveal = ShelfReveal(
+        session_id=None,
+        lore_entry_id=uuid.uuid4(),
+        title="A torn letter",
+        player_text="",
+        targets=[],
+        audience_kind="mine",
+    )
+    db.add(reveal)
+    await db.flush()
+    reveal_id = reveal.id
+    await db.commit()
+
+    resp = await bot_client.post(
+        f"/api/bot/reveals/{reveal_id}/dm-message",
+        json={"channel_id": "111", "message_id": "222"},
+    )
+    assert resp.status_code == 200, resp.text
+
+    rows = (
+        (
+            await db.execute(
+                select(ShelfRevealMessage).where(
+                    ShelfRevealMessage.reveal_id == reveal_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    assert rows[0].channel_id == "111"
+    assert rows[0].message_id == "222"
+
+
+async def test_bot_reveal_dm_message_unknown_reveal_is_404(bot_client: AsyncClient):
+    resp = await bot_client.post(
+        f"/api/bot/reveals/{uuid.uuid4()}/dm-message",
+        json={"channel_id": "111", "message_id": "222"},
+    )
+    assert resp.status_code == 404

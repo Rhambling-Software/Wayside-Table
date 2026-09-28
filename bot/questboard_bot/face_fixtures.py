@@ -194,6 +194,18 @@ def specimens(
             lambda e: Post(faces.revealed(e)),
         ),
         Specimen(
+            "handout", "D61", "A handout, shown to the table or DMed",
+            {
+                "title": "A torn letter",
+                "campaign_name": CAMPAIGN,
+                # A handout links to its wiki page, not a session, but every
+                # golden specimen shares one URL constant (SESSION_URL) so
+                # the link is pinned the same way for all of them.
+                "url": SESSION_URL,
+            },
+            lambda e: Post(faces.handout(e)),
+        ),
+        Specimen(
             "approved", "EX-035", "Approved",
             {
                 **base,

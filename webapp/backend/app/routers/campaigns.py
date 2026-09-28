@@ -6068,12 +6068,14 @@ async def list_handout_reveals(
 async def revoke_handout_reveal(
     campaign_id: uuid.UUID,
     reveal_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HandoutRevealResponse:
     """Take a handout reveal back down (the Undo, §2.10): "Bastian stops
     seeing it. Anything he wrote about it stays his."."""
-    reveal = await handout_service.revoke_reveal(db, campaign_id, reveal_id)
+    reveal = await handout_service.revoke_reveal(
+        db, campaign_id, reveal_id, revoked_by=current_user.id
+    )
     if reveal is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     await db.commit()

@@ -174,11 +174,21 @@ async def create_reveal(
 
 
 async def revoke_reveal(
-    db: AsyncSession, campaign_id: uuid.UUID, reveal_id: uuid.UUID
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    reveal_id: uuid.UUID,
+    *,
+    revoked_by: uuid.UUID | None = None,
 ) -> ShelfReveal | None:
-    """Take a handout reveal back down (the Undo, §2.10).
+    """Take a handout reveal back down (the Undo, §2.10; D157/D238, #896).
 
-    Idempotent, like the shelf's own ``revoke_reveal``. Nothing a player
+    Idempotent, like the shelf's own ``revoke_reveal`` — the same function,
+    in fact, for what happens once the reveal is found: the bot deletes its
+    own post or every DM it sent (:func:`shelf_service._take_back_discord`),
+    and the campaign's other GMs are told (D238), the way O10 already tells
+    them about a shelf card. Only *finding* the reveal differs, because a
+    handout has no session to check against and a shelf card has no
+    campaign column of its own to check against instead. Nothing a player
     wrote elsewhere about the handout is touched. ``None`` for a reveal that
     isn't a handout's, or isn't this campaign's.
     """
@@ -196,7 +206,21 @@ async def revoke_reveal(
         return None
     if reveal.revoked_at is None:
         reveal.revoked_at = datetime.now(timezone.utc)
+        from app.services.notification_service import notify_reveal_taken_back
+
+        await notify_reveal_taken_back(
+            db,
+            campaign_id,
+            subject_type="lore_entry",
+            subject_id=entry.id,
+            actor_id=revoked_by,
+        )
         await db.flush()
+        from app.models.campaign import Campaign
+        from app.services.shelf_service import _take_back_discord
+
+        campaign = await db.get(Campaign, campaign_id)
+        await _take_back_discord(db, campaign, reveal)
     return reveal
 
 
@@ -232,6 +256,12 @@ async def dispatch_discord(
     extra = {
         "title": entry.title,
         "file_id": str(attachment_id) if attachment_id else None,
+        # ``reveal.id`` exists before the INSERT (:func:`create_reveal`
+        # flushes it), so it travels with the very first post. The bot
+        # echoes it back on ``POST /api/bot/reveals/{id}/message`` for a
+        # channel post, or ``.../dm-message`` once per DM, which is how
+        # "take back" (D157, #896) later knows what to delete.
+        "reveal_id": str(reveal.id),
     }
     if url:
         extra["url"] = url
