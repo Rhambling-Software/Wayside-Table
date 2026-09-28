@@ -36,18 +36,29 @@
  * `discord_delivery_status` server-side (`EX-038`), so the campaign is re-read
  * afterwards and the failing-notifications banner on This week agrees with the
  * answer next to the button.
+ *
+ * **D226: three pickers, over the typed IDs.** The server, channel and voice
+ * channel each get a `<select>` once the signed-in GM's own Discord is
+ * linked and the bot has answered — never a picker for anyone else's
+ * servers, because the backend resolves the Discord id from *this* GM's own
+ * verified link and asks the bot, never from anything this page sends. A GM
+ * with no verified link, or whose bot cannot be reached, or who simply
+ * prefers to, keeps typing IDs: "Type IDs instead" always gets there, and it
+ * is the only way in at all until `/link` has run once (D159, D226).
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import {
   Banner,
+  Busy,
   Button,
   Field,
   Form,
   FormActions,
   Icon,
   InlineError,
+  Select,
   SectionBoundary,
   Segmented,
   useAsync,
@@ -56,7 +67,12 @@ import {
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
 import { plainError } from "../utils/plainError.js";
-import { testCampaignDiscord, updateCampaign } from "../api/campaigns.js";
+import {
+  fetchDiscordChannels,
+  fetchDiscordGuilds,
+  testCampaignDiscord,
+  updateCampaign,
+} from "../api/campaigns.js";
 
 const SECTION = settingsSection("discord");
 const LEAD =
@@ -110,7 +126,50 @@ function seed(campaign) {
     webhook: "",
     removeHook: false,
     vote: campaign.vote_notification_mode ?? "",
+    // D159: Where, and the channel a web-started recording joins. "" means
+    // none — a recording joins whichever voice channel has the most people
+    // in it, and posts and calendar events leave Where out.
+    voice: campaign.voice_channel_id ?? "",
   };
+}
+
+/* ── The three pickers (D226) ─────────────────────────────────────────────── */
+
+function guildOptionLabel(g) {
+  return g.member_count != null ? `${g.name} (${g.member_count} member${g.member_count === 1 ? "" : "s"})` : g.name;
+}
+
+/**
+ * One `<select>` from a list the bot answered, over the typed ID it replaces.
+ *
+ * `value` may name something not in `list` — the campaign's stored id, once
+ * deleted in Discord or hidden from the bot since it was chosen (`gone`,
+ * IS-458). Rather than silently drop it from the select (which would read as
+ * "posts go by webhook only" or "no recording bot", a much bigger change than
+ * what actually happened), it stays selected as its own option and a warning
+ * says why.
+ */
+function PickerSelect({ label, value, onChange, list, noneLabel, hint, gone }) {
+  const known = list.some((o) => o.id === value);
+  const options = [
+    ...(noneLabel ? [{ value: "", label: noneLabel }] : []),
+    ...list.map((o) => ({ value: o.id, label: o.label })),
+    ...(value && !known ? [{ value, label: `Can’t see it any more (${value})` }] : []),
+  ];
+  return (
+    <Select
+      label={label}
+      value={value}
+      onChange={onChange}
+      options={options}
+      hint={value && !known ? undefined : hint}
+      error={
+        value && !known
+          ? `The bot can’t see that ${gone} any more, so it isn’t being used. Choose another, or give the Quest Board role access to it again.`
+          : undefined
+      }
+    />
+  );
 }
 
 /* ── One test, and what it came back with (CA-055, CA-058) ────────────────── */
@@ -188,11 +247,49 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
     }
   });
 
+  // D226: the servers this signed-in GM's own linked Discord account is in,
+  // and the bot is in too. Asked once per page open — never re-asked for a
+  // Discord id this page picked, since the only id it ever sends is the GM's
+  // own, resolved server-side.
+  const guilds = useAsync(() => fetchDiscordGuilds(campaignId), { immediate: true });
+  const linked = guilds.status === "done" && guilds.result?.linked === true;
+  const guildList = useMemo(
+    () => (guilds.result?.guilds ?? []).map((g) => ({ id: g.id, label: guildOptionLabel(g) })),
+    [guilds.result],
+  );
+  // A GM may always fall back to typing, even once linked — and must, once
+  // linked but the bot is in none of their servers (IS-458).
+  const [manualIds, setManualIds] = useState(false);
+  const showPicker = linked && !manualIds && guildList.length > 0;
+
+  const channels = useAsync((guildId) => fetchDiscordChannels(campaignId, guildId));
+  // Refetched whenever the chosen server changes, but only while a picker is
+  // actually in use — a typed server ID never triggers a bot round trip.
+  useEffect(() => {
+    if (!showPicker) return;
+    const g = form.guild.trim();
+    if (!g) return;
+    channels.run(g);
+    // channels.run is a stable useAsync identity; only the server should
+    // restart the fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showPicker, form.guild]);
+  const channelsReady = showPicker && form.guild.trim() !== "" && channels.status === "done";
+  const textChannelList = useMemo(
+    () => (channelsReady ? channels.result.text_channels.map((c) => ({ id: c.id, label: c.name })) : []),
+    [channelsReady, channels.result],
+  );
+  const voiceChannelList = useMemo(
+    () => (channelsReady ? channels.result.voice_channels.map((c) => ({ id: c.id, label: c.name })) : []),
+    [channelsReady, channels.result],
+  );
+
   const save = useAsync(async () => {
     const body = {
       guild_id: form.guild.trim() || null,
       notification_channel_id: form.channel.trim() || null,
       vote_notification_mode: form.vote || null,
+      voice_channel_id: form.voice.trim() || null,
     };
     // Three states, one field: a typed URL replaces, "Remove it" clears, and
     // an untouched box is left out of the body entirely, so a PATCH can never
@@ -225,50 +322,132 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
       )}
 
       <Form onSubmit={() => save.run()}>
-        <Field
-          label="Server"
-          value={form.guild}
-          placeholder="None — post by webhook only"
-          inputMode="numeric"
-          onChange={(e) => set({ guild: e.target.value })}
-          error={guildErr}
-          hint={
-            guildErr ? undefined : willHaveServer ? (
-              /* CA-056. Not the drawing's "the bot is in this server":
-                 nothing here can know that, and only the bot could say so.
-                 What this field decides is where the bot is *asked* to go. */
-              <>
-                The recording bot joins voice channels in this server. Turn on Developer Mode in
-                Discord, right-click the server and Copy Server ID. Leave it blank to post by
-                webhook only.
-              </>
-            ) : (
-              <>
-                Blank: posts go by webhook only, and the recording bot has no server to join, so
-                nothing is recorded.
-              </>
-            )
-          }
-        />
+        {/* D226: linked and the bot answered, and still in the running for
+            a server list — swap to the picker. Everyone else keeps typing,
+            which is also the fallback the moment either call fails. */}
+        {!guilds.busy && !linked && !guilds.failed && (
+          <p className="form__hint qb-set__discord-link">
+            <Icon name="discussions" /> Link your Discord to choose your server and channels from a
+            list — run <code>/link</code> in any server with the Quest Board bot. Until then, type
+            the IDs below.
+          </p>
+        )}
+        {guilds.failed && (
+          <InlineError onRetry={guilds.retry}>
+            Could not ask the bot which of your Discord servers to list. Type the IDs below, or try
+            again.
+          </InlineError>
+        )}
+        {linked && guildList.length === 0 && !guilds.busy && (
+          <Banner kind="warn" title="The bot isn’t in any of your Discord servers">
+            Add it to the server you play in, then choose it here. Until then, type the IDs below.
+          </Banner>
+        )}
 
-        <Field
-          label="Channel"
-          value={form.channel}
-          inputMode="numeric"
-          onChange={(e) => {
-            set({ channel: e.target.value });
-            setVerdict((v) => ({ ...v, channel: null }));
-          }}
-          error={chanErr}
-          hint={
-            chanErr ? undefined : (
-              <>
-                Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID. It
-                is 17 to 20 digits and nothing else.
-              </>
-            )
-          }
-        />
+        {guilds.busy ? (
+          <div className="form__row">
+            <span className="form__lab" id="qb-set__server-loading">
+              Server
+            </span>
+            <Busy aria-labelledby="qb-set__server-loading">Asking the bot which servers you’re in…</Busy>
+          </div>
+        ) : showPicker ? (
+          <>
+            <PickerSelect
+              label="Server"
+              value={form.guild}
+              onChange={(e) => set({ guild: e.target.value })}
+              list={guildList}
+              noneLabel="None — post by webhook only"
+              hint="Your own Discord servers that the bot is in. The recording bot joins voice channels here."
+              gone="server"
+            />
+            <div className="row-wrap">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setManualIds(true)}>
+                Type IDs instead
+              </Button>
+            </div>
+          </>
+        ) : (
+          <Field
+            label="Server"
+            value={form.guild}
+            placeholder="None — post by webhook only"
+            inputMode="numeric"
+            onChange={(e) => set({ guild: e.target.value })}
+            error={guildErr}
+            hint={
+              guildErr ? undefined : willHaveServer ? (
+                /* CA-056. Not the drawing's "the bot is in this server":
+                   nothing here can know that, and only the bot could say so.
+                   What this field decides is where the bot is *asked* to go. */
+                <>
+                  The recording bot joins voice channels in this server. Turn on Developer Mode in
+                  Discord, right-click the server and Copy Server ID. Leave it blank to post by
+                  webhook only.
+                </>
+              ) : (
+                <>
+                  Blank: posts go by webhook only, and the recording bot has no server to join, so
+                  nothing is recorded.
+                </>
+              )
+            }
+          />
+        )}
+        {linked && manualIds && guildList.length > 0 && (
+          <div className="row-wrap">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setManualIds(false)}>
+              Choose from a list instead
+            </Button>
+          </div>
+        )}
+
+        {showPicker && form.guild.trim() !== "" && channels.busy ? (
+          <div className="form__row">
+            <span className="form__lab" id="qb-set__channel-loading">
+              Channel
+            </span>
+            <Busy aria-labelledby="qb-set__channel-loading">Asking the bot which channels it can see…</Busy>
+          </div>
+        ) : showPicker && form.guild.trim() !== "" && channels.failed ? (
+          <InlineError onRetry={channels.retry}>
+            Could not ask the bot which channels it can see in that server. Type the ID below, or
+            try again.
+          </InlineError>
+        ) : channelsReady ? (
+          <PickerSelect
+            label="Channel"
+            value={form.channel}
+            onChange={(e) => {
+              set({ channel: e.target.value });
+              setVerdict((v) => ({ ...v, channel: null }));
+            }}
+            list={textChannelList}
+            noneLabel="None"
+            hint="Where reminders, votes and recaps are posted. Only channels the bot can see."
+            gone="channel"
+          />
+        ) : (
+          <Field
+            label="Channel"
+            value={form.channel}
+            inputMode="numeric"
+            onChange={(e) => {
+              set({ channel: e.target.value });
+              setVerdict((v) => ({ ...v, channel: null }));
+            }}
+            error={chanErr}
+            hint={
+              chanErr ? undefined : (
+                <>
+                  Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID. It
+                  is 17 to 20 digits and nothing else.
+                </>
+              )
+            }
+          />
+        )}
         <div className="row-wrap qb-set__test">
           <Button
             size="sm"
@@ -285,6 +464,41 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           </Button>
           <Verdict state={verdict.channel} busy={testing === "channel"} />
         </div>
+
+        {/* D159: "Where" — the voice channel posts, DMs and calendar events
+            name, and the channel a recording started from Quest Board joins.
+            Left at None, Where is left out rather than guessed, and the bot
+            joins whichever voice channel has the most people in it, as it
+            does today. */}
+        {channelsReady ? (
+          <PickerSelect
+            label="Voice channel"
+            value={form.voice}
+            onChange={(e) => set({ voice: e.target.value })}
+            list={voiceChannelList}
+            noneLabel="None"
+            hint="Where you play. Posts, DMs and calendar events name it, and a recording started from Quest Board joins it."
+            gone="voice channel"
+          />
+        ) : (
+          <Field
+            label="Voice channel"
+            value={form.voice}
+            placeholder="None"
+            inputMode="numeric"
+            onChange={(e) => set({ voice: e.target.value })}
+            hint={
+              form.voice.trim() === "" ? (
+                <>
+                  Blank: a recording started from Quest Board joins whichever voice channel has the
+                  most people in it, and posts and calendar events leave out Where.
+                </>
+              ) : (
+                <>Where you play. Copy Channel ID, the same as above.</>
+              )
+            }
+          />
+        )}
 
         <Field
           label={
