@@ -39,7 +39,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audience import AUDIENCE_TABLE
@@ -381,6 +381,11 @@ async def _lore_candidates(
                 # Only pages everyone at the table reads (lane 8): a GM-only
                 # page's name must not be prompted into a transcript.
                 LoreEntry.audience_kind == AUDIENCE_TABLE,
+                # Nor an unidentified item's true name (lane 8 PR 3, IS-122).
+                or_(
+                    LoreEntry.player_title.is_(None),
+                    LoreEntry.identified_at.is_not(None),
+                ),
                 LoreEntry.entry_type.in_(PROPER_NOUN_LORE_TYPES),
             )
             .order_by(mention_count.desc(), LoreEntry.updated_at.desc(), LoreEntry.id)

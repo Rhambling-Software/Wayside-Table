@@ -257,7 +257,9 @@ def test_this_migration_is_still_in_the_chain():
     ``tests/wiki/test_wiki_links_migration`` with ``8b2c3d4e5f6a`` (lane 8 PR
     2a: links, references, names, one Save and who may edit; written on
     ``10c3d4e5f6a7``, re-chained onto ``10b2c3d4e5f6`` at merge; it touches no
-    notification CHECK).
+    notification CHECK), and on to ``tests/wiki/test_parties_migration`` with
+    ``8d4e5f6a7b8c`` (lane 8 PR 3: parties, items, reputation and downtime; it
+    touches no notification CHECK either).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

@@ -1369,7 +1369,8 @@ def lore_match_category(
                 existing_for_prompt = [
                     {
                         "id": str(e.id),
-                        "title": e.title,
+                        # An unidentified item by the name the table knows.
+                        "title": wiki_audience.table_title(e),
                         "body": wiki_audience.table_text(e)[:800],
                     }
                     for e in same_type
@@ -6004,6 +6005,12 @@ _LORE_ENTRY_SUMMARY_SYSTEM_PROMPT = (
 )
 
 
+def _table_title(entry) -> str:
+    from app.services import wiki_audience
+
+    return wiki_audience.table_title(entry)
+
+
 @celery_app.task(
     name="app.tasks.reminder_tasks.generate_lore_entry_summary",
     bind=True,
@@ -6056,7 +6063,9 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
         f"Write a 2-3 sentence summary of the following {entry_type_str} wiki entry "
         f"for a tabletop RPG campaign. Be concise and factual. "
         f"Do not include headings or bullet points — plain prose only.\n\n"
-        f"Title: {entry.title}\n\n"
+        # The summary is shown to everyone: an unidentified item is summarised
+        # under the name the party knows it by (lane 8 PR 3, IS-122).
+        f"Title: {_table_title(entry)}\n\n"
         f"{text}"
     )
 

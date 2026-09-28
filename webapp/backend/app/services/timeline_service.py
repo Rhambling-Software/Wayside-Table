@@ -42,7 +42,7 @@ from app.schemas.timeline import (
     TimelineEntry,
     TimelineSource,
 )
-from app.services import lore_service, milestone_service
+from app.services import lore_service, milestone_service, wiki_audience
 from app.services.audience_service import load_roster
 from app.services.home_service import first_sentence
 
@@ -212,6 +212,9 @@ async def _wiki(
                         LoreEntry.proposed_by_bot,
                         LoreEntry.audience_kind,
                         LoreEntry.audience_user_id,
+                        LoreEntry.audience_party_id,
+                        LoreEntry.player_title,
+                        LoreEntry.identified_at,
                     ),
                     selectinload(LoreEntry.owners),
                     selectinload(LoreEntry.audience_people),
@@ -241,7 +244,7 @@ async def _wiki(
             continue
         source = TimelineSource(
             entry_id=entry.id,
-            entry_title=entry.title,
+            entry_title=wiki_audience.title_for(entry, viewer),
             chapter=lore_service.chapter_for(entry.entry_type),
         )
         for index, event in enumerate(visible):

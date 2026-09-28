@@ -73,6 +73,13 @@ from app.models.loot import (
     XpAwardScope as XpAwardScope,
     GoldLedgerEntry as GoldLedgerEntry,
 )  # noqa: F401
+from app.models.party import (
+    DowntimeEntry as DowntimeEntry,
+    LootCustody as LootCustody,
+    Party as Party,
+    PartyMember as PartyMember,
+    ReputationChange as ReputationChange,
+)  # noqa: F401
 from app.models.session_highlight import (
     SessionHighlight as SessionHighlight,
     HighlightKind as HighlightKind,

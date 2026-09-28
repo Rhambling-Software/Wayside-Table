@@ -2170,12 +2170,18 @@ async def session_record_stop(
 @router.get("/sessions/{session_id}/loot", response_model=list[LootResponse])
 async def list_session_loot(
     session: Session = Depends(get_session_for_member),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LootResponse]:
     entries = await loot_service.list_loot(
         db, session.campaign_id, session_id=session.id
     )
-    return [LootResponse.model_validate(e) for e in entries]
+    # Read for the reader (lane 8 PR 3): a holder or a page they can't see
+    # is nobody.
+    views = await loot_service.loot_views(
+        db, session.campaign_id, current_user.id, entries
+    )
+    return [LootResponse.model_validate(v) for v in views]
 
 
 @router.get("/sessions/{session_id}/xp", response_model=list[XpResponse])

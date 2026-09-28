@@ -48,6 +48,17 @@ SEES = {
     "gmthread": set(),
     "gmrel": set(),
     "priyarel": {"priya"},
+    # Lane 8 PR 3: a second party (the Tuesday Watch: Ines's Nix, and nobody
+    # of the main party), its page and its block; an unidentified item's
+    # true name; an NPC only the GMs know, holding a line; where the party
+    # stands, publicly and for the GMs; and downtime, which everyone reads.
+    "watchpage": {"ines"},
+    "watchblock": {"ines"},
+    "truename": set(),
+    "gmnpc": set(),
+    "rep": EVERYONE,
+    "gmrep": set(),
+    "downtime": EVERYONE,
 }
 
 
@@ -227,6 +238,177 @@ async def _seed(api, world):
     }
 
 
+async def _seed_party(api, world, db, pages: dict) -> None:
+    """Lane 8 PR 3's secrets, through the product's own endpoints (the one
+    ORM step: Ines picks Nix up, so the Tuesday Watch has someone in it)."""
+    w = world
+    cid = w.campaign.id
+    nix = w.characters["Nix Tallow"]
+    nix.is_active = True
+    await db.flush()
+
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/parties",
+        json={"name": "The Tuesday Watch"},
+    )
+    assert response.status_code == 201, response.text
+    watch = response.json()
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/parties/{watch['id']}/members",
+        json={"character_id": str(nix.id)},
+    )
+    assert response.status_code == 201, response.text
+
+    async def create(title, body, **extra):
+        payload = {"entry_type": "artifact", "title": title, "body": body, **extra}
+        response = await api("dana", "POST", f"/api/campaigns/{cid}/lore", json=payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    watch_page = await create(
+        f"The Watch's roster {_m('watchpage')}",
+        f"Kept at the Brass Kettle. {_m('watchpage')}",
+        audience={"kind": "party", "party_id": watch["id"]},
+    )
+    ring = await create(
+        f"Ring of the Drowned Tide {_m('truename')}",
+        "A plain silver band, black with tarnish.",
+    )
+    response = await api(
+        "dana",
+        "PUT",
+        f"/api/campaigns/{cid}/lore/{ring['id']}/identity",
+        json={"player_title": "A tarnished silver ring"},
+    )
+    assert response.status_code == 200, response.text
+    # A thread about it: its "on" chip names the ring as the party knows it.
+    await api.start(
+        "dana",
+        kind="discussion",
+        title="Whose ring is it?",
+        body="Open to all.",
+        audience={"kind": "table"},
+        about={"kind": "wiki", "id": ring["id"]},
+    )
+    npc = await create(
+        f"Garrow {_m('gmnpc')}",
+        f"A porter. {_m('gmnpc')}",
+        entry_type="npc",
+        audience={"kind": "gm"},
+    )
+    org = await create(
+        "The Tidewatch Company", "A counting-house.", entry_type="organization"
+    )
+
+    # A block for the Watch, by name, in the open ledger.
+    current = await api(
+        "dana", "GET", f"/api/campaigns/{cid}/lore/{pages['ledger']['id']}"
+    )
+    response = await api(
+        "dana",
+        "PATCH",
+        f"/api/campaigns/{cid}/lore/{pages['ledger']['id']}",
+        json={
+            "text": current.json()["entry"]["text"]
+            + f"\n\n:::party The Tuesday Watch\nThe Watch keeps a copy. {_m('watchblock')}\n:::"
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    # The ledger: a line held by the GMs' NPC, and the ring's line.
+    held = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/loot",
+        json={
+            "name": "Lantern oil",
+            "holder": {"kind": "npc", "entry_id": npc["id"]},
+            "session_id": str(w.played.id),
+        },
+    )
+    assert held.status_code == 201, held.text
+    ring_line = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/loot",
+        json={
+            "name": f"Ring of the Drowned Tide {_m('truename')}",
+            "lore_entry_id": ring["id"],
+            "holder": {
+                "kind": "character",
+                "character_id": str(w.characters["Wren Halloway"].id),
+            },
+            "session_id": str(w.played.id),
+        },
+    )
+    assert ring_line.status_code == 201, ring_line.text
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/loot/{held.json()['id']}/transfer",
+        json={"holder": {"kind": "pool"}, "note": "Garrow gave it up"},
+    )
+    assert response.status_code == 200, response.text
+
+    # Where the party stands: once for everyone, once for the GMs.
+    for note, audience in ((_m("rep"), None), (_m("gmrep"), {"kind": "gm"})):
+        response = await api(
+            "dana",
+            "POST",
+            f"/api/campaigns/{cid}/reputation",
+            json={
+                "org_entry_id": org["id"],
+                "level_position": 3 if audience is None else 5,
+                "session_id": str(w.played.id),
+                "note": note,
+                "audience": audience,
+            },
+        )
+        assert response.status_code == 201, response.text
+    # And with the GMs' NPC, which a player must not learn exists.
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/reputation",
+        json={"org_entry_id": npc["id"], "level_position": 1, "note": "Loyal"},
+    )
+    assert response.status_code == 201, response.text
+
+    response = await api(
+        "priya",
+        "POST",
+        f"/api/campaigns/{cid}/downtime",
+        json={
+            "character_id": str(w.characters["Ossian Vale"].id),
+            "activity": "Earn Income",
+            "days": 4,
+            "note": f"Worked the Lowmoor ferries {_m('downtime')}",
+            "session_id": str(w.played.id),
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    pages.update(watch=watch_page, ring=ring, npc=npc)
+    pages["urls"] = [
+        f"/api/campaigns/{cid}/parties",
+        f"/api/campaigns/{cid}/reputation",
+        f"/api/campaigns/{cid}/downtime",
+        f"/api/campaigns/{cid}/loot",
+        f"/api/campaigns/{cid}/loot-totals",
+        f"/api/campaigns/{cid}/loot/{held.json()['id']}/custody",
+        f"/api/campaigns/{cid}/loot/{ring_line.json()['id']}/custody",
+        f"/api/campaigns/{cid}/lore/{ring['id']}/custody",
+        f"/api/sessions/{w.played.id}/loot",
+        f"/api/campaigns/{cid}/lore?search=Ring",
+        f"/api/campaigns/{cid}/search?q=Drowned",
+        f"/api/campaigns/{cid}/lore/by-name/{ring['title']}",
+    ]
+
+
 async def _walk(api, world, who: str, pages: dict) -> tuple[str, dict]:
     """Every wiki-touching read, as *who*: the concatenated responses, and
     the status of each page's own read."""
@@ -253,9 +435,13 @@ async def _walk(api, world, who: str, pages: dict) -> tuple[str, dict]:
         f"/api/campaigns/{cid}/lore/{pages['ledger']['id']}/sections/0",
         f"/api/campaigns/{cid}/wiki/settings",
         f"/api/campaigns/{cid}/wiki/templates",
+        # Lane 8 PR 3.
+        *pages.get("urls", []),
     ]
     status = {}
-    for key in ("ledger", "gm", "party", "ines", "informant"):
+    for key in ("ledger", "gm", "party", "ines", "informant", "watch", "ring", "npc"):
+        if key not in pages:
+            continue
         entry_id = pages[key]["id"]
         urls.append(f"/api/campaigns/{cid}/lore/{entry_id}/versions")
         response = await api(who, "GET", f"/api/campaigns/{cid}/lore/{entry_id}")
@@ -271,11 +457,14 @@ async def _walk(api, world, who: str, pages: dict) -> tuple[str, dict]:
 
 async def test_nobody_reads_a_page_or_a_block_they_are_outside(api, world, db):
     pages = await _seed(api, world)
+    await _seed_party(api, world, db, pages)
     hidden_ids = {
         "gm": (pages["gm"]["id"], "gmpage"),
         "party": (pages["party"]["id"], "partypage"),
         "ines": (pages["ines"]["id"], "inespage"),
         "informant": (pages["informant"]["id"], "gmpage"),
+        "watch": (pages["watch"]["id"], "watchpage"),
+        "npc": (pages["npc"]["id"], "gmnpc"),
     }
     for who in PEOPLE:
         text, status = await _walk(api, world, who, pages)
@@ -292,6 +481,9 @@ async def test_nobody_reads_a_page_or_a_block_they_are_outside(api, world, db):
                 assert status[key] == 200, (who, key, status[key])
         if who != "kit":
             assert status["ledger"] == 200
+            # The unidentified item is read, by the name the party knows.
+            assert status["ring"] == 200
+            assert "A tarnished silver ring" in text
         # A proposal is a GM's only, even by its id.
         assert (world.proposal.title in text) == (who in GMS), who
 
@@ -311,6 +503,7 @@ async def test_what_the_ai_and_the_transcriber_are_given(api, world, db):
     """/ask's context, the transcriber's vocabulary and the summary's input
     carry only what everyone at the table reads."""
     pages = await _seed(api, world)
+    await _seed_party(api, world, db, pages)
     cid = world.campaign.id
     context = json.dumps(await ask_lore_context(db, cid), default=str)
     assert _m("public") in context
@@ -323,6 +516,8 @@ async def test_what_the_ai_and_the_transcriber_are_given(api, world, db):
     )
     assert "The Harbour Ledger" in terms
     assert "Mercy Adlam" not in terms and _m("partypage") not in terms
+    # Nor an unidentified item's true name, nor the Watch's page (lane 8 PR 3).
+    assert _m("truename") not in terms and _m("watchpage") not in terms
 
     from app.models.lore_entry import LoreEntry
 

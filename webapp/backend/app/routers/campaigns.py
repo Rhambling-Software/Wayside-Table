@@ -119,6 +119,8 @@ from app.services.audience_service import (
 from app.services.bot_post_facts import display_name
 from app.services.url_policy_service import is_discord_webhook_url
 from app.schemas.loot import (
+    CustodyIn,
+    CustodyOut,
     GoldCreate,
     GoldResponse,
     LedgerTotals,
@@ -287,6 +289,11 @@ class LoreEntryResponse(BaseModel):
     sections: list[dict] = Field(default_factory=list)
     # A rename with ``rewrite_links``: how many other pages were changed.
     links_rewritten: int | None = None
+    # Lane 8 PR 3 (IS-122): an item the party hasn't named. A player reads
+    # ``title`` as the name the party knows it by; a GM gets both.
+    unidentified: bool = False
+    player_title: str | None = None
+    identified_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
@@ -958,7 +965,7 @@ def _lore_response(
         entry_type=entry.entry_type.value
         if hasattr(entry.entry_type, "value")
         else entry.entry_type,
-        title=entry.title,
+        title=wiki_audience.title_for(entry, reader.viewer),
         pronouns=entry.pronouns,
         body=split.body,
         gm_notes=split.gm_notes if is_gm else None,
@@ -990,6 +997,8 @@ def _lore_response(
                 "end_session_id": alias.end_session_id,
             }
             for alias in getattr(entry, "aliases", [])
+            # An unidentified item's other names are the GMs' (IS-122).
+            if is_gm or not wiki_audience.is_unidentified(entry)
         ],
         viewer_owner_role=owner_role,
         can_edit=right == wiki_edit.EDIT,
@@ -1001,6 +1010,9 @@ def _lore_response(
             {"index": s.index, "level": s.level, "title": s.title}
             for s in wiki_text.sections(rendered)
         ],
+        unidentified=wiki_audience.is_unidentified(entry),
+        player_title=entry.player_title if is_gm else None,
+        identified_at=entry.identified_at if is_gm else None,
     )
 
 
@@ -4603,7 +4615,7 @@ async def get_lore_entry(
         LoreRelationshipWithTitles(
             id=r.id,
             from_entry_id=r.from_entry_id,
-            from_entry_title=r.from_entry.title
+            from_entry_title=wiki_audience.title_for(r.from_entry, reader.viewer)
             if r.from_entry
             else str(r.from_entry_id),
             from_entry_type=r.from_entry.entry_type.value
@@ -4612,7 +4624,9 @@ async def get_lore_entry(
             if r.from_entry
             else "concept",
             to_entry_id=r.to_entry_id,
-            to_entry_title=r.to_entry.title if r.to_entry else str(r.to_entry_id),
+            to_entry_title=wiki_audience.title_for(r.to_entry, reader.viewer)
+            if r.to_entry
+            else str(r.to_entry_id),
             to_entry_type=r.to_entry.entry_type.value
             if r.to_entry and hasattr(r.to_entry.entry_type, "value")
             else str(r.to_entry.entry_type)
@@ -5386,6 +5400,21 @@ async def restore_lore_entry(
     )
 
 
+async def _picture_page(
+    db: AsyncSession, campaign_id: uuid.UUID, entry_id: uuid.UUID, user: User
+):
+    """The page whose picture *user* may upload or remove (D234, W16):
+    anyone who may edit it directly under the campaign's Who may edit
+    (``wiki_edit``). A save that would only be a suggestion can't carry a
+    picture, so under "suggest" a player gets none — D233's rule."""
+    reader = await _page_reader(db, campaign_id, user.id)
+    entry = await _readable_entry(db, campaign_id, entry_id, reader)
+    right = None if entry.proposed_by_bot and not reader.is_gm else reader.right(entry)
+    if right != wiki_edit.EDIT:
+        raise _refuse_edit(reader)
+    return entry
+
+
 @router.post(
     "/{campaign_id}/lore/{entry_id}/image",
     status_code=status.HTTP_200_OK,
@@ -5394,10 +5423,11 @@ async def upload_lore_image(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     file: UploadFile = File(...),
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Upload an image file for a lore entry (GM only).
+    """Upload an image file for a lore entry: anyone who may edit the page
+    directly (D234).
 
     Validates MIME type via file header, re-encodes through Pillow to strip
     EXIF and neutralise polyglot files, then saves to the media volume.
@@ -5405,11 +5435,7 @@ async def upload_lore_image(
     """
     from app.services.image_service import ImageError, save_uploaded_image
 
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
-        )
+    entry = await _picture_page(db, campaign_id, entry_id, current_user)
 
     data = await file.read()
     try:
@@ -5439,7 +5465,8 @@ async def import_lore_image_from_url(
     _: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Fetch a remote image by URL and store it for a lore entry (GM only).
+    """Fetch a remote image by URL and store it for a lore entry (GM only,
+    in every edit mode: it makes the server fetch something — D234).
 
     Only https:// URLs are accepted. The resolved IP is checked against an
     SSRF blocklist (RFC 1918, loopback, link-local) both before and after
@@ -5474,17 +5501,14 @@ async def import_lore_image_from_url(
 async def delete_lore_image(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    """Remove the stored image for a lore entry (GM only)."""
+    """Remove the stored image for a lore entry: anyone who may edit the page
+    directly (D234)."""
     from app.services.image_service import delete_image
 
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
-        )
+    entry = await _picture_page(db, campaign_id, entry_id, current_user)
 
     delete_image(campaign_id, entry_id)
     entry.image_url = None
@@ -6365,6 +6389,16 @@ def _iso(dt) -> str | None:
     return dt.isoformat() if dt is not None else None
 
 
+def _export_kind(row, main_party: uuid.UUID | None) -> str:
+    """A row's audience kind as an export writes it: a party other than the
+    main one is the GMs' (lane 8 PR 3, D168)."""
+    kind = row.audience_kind
+    party_id = getattr(row, "audience_party_id", None)
+    if kind == "party" and party_id is not None and party_id != main_party:
+        return "gm"
+    return kind
+
+
 @router.get("/{campaign_id}/export")
 async def export_campaign(
     campaign_id: uuid.UUID,
@@ -6590,6 +6624,13 @@ async def export_campaign(
     )
 
     # ── Loot ledger, XP, gold (#112) ──────────────────────────────────────────
+    # A party other than the main one goes out as the GMs' (lane 8 PR 3): an
+    # import has one party to give it, and must never widen.
+    from app.models.party import Party as _Party
+
+    main_party = await db.scalar(
+        sel(_Party.id).where(_Party.campaign_id == campaign_id, _Party.is_main)
+    )
     loot_entries_data = list(
         (
             await db.execute(
@@ -6608,7 +6649,10 @@ async def export_campaign(
         (
             await db.execute(
                 sel(XpAward)
-                .where(XpAward.campaign_id == campaign_id)
+                .where(
+                    XpAward.campaign_id == campaign_id,
+                    XpAward.deleted_at.is_(None),
+                )
                 .order_by(XpAward.created_at)
             )
         )
@@ -6619,7 +6663,10 @@ async def export_campaign(
         (
             await db.execute(
                 sel(GoldLedgerEntry)
-                .where(GoldLedgerEntry.campaign_id == campaign_id)
+                .where(
+                    GoldLedgerEntry.campaign_id == campaign_id,
+                    GoldLedgerEntry.deleted_at.is_(None),
+                )
                 .order_by(GoldLedgerEntry.created_at)
             )
         )
@@ -6764,6 +6811,10 @@ async def export_campaign(
                 "entry_type": e.entry_type.value,
                 "title": e.title,
                 "pronouns": e.pronouns,
+                # An unidentified item (lane 8 PR 3, IS-122) keeps the name the
+                # party knows it by, so an import never shows players its true one.
+                "player_title": e.player_title,
+                "identified_at": _iso(e.identified_at),
                 # The whole text, blocks and all (lane 8): the notes are in it,
                 # so the two old keys are empty. An importer that predates
                 # blocks would show the blocks as text — to the GM who
@@ -6771,7 +6822,7 @@ async def export_campaign(
                 "body": e.body,
                 "gm_notes": None,
                 "player_private_notes": None,
-                "audience": {"kind": e.audience_kind},
+                "audience": {"kind": _export_kind(e, main_party)},
                 "summary": e.summary,
                 "image_url": e.image_url,
                 "image_asset_path": (
@@ -6867,7 +6918,7 @@ async def export_campaign(
                 "inverse_label": r.inverse_label,
                 # Lane 8 PR 2a: who sees it (by kind; a chosen one comes back
                 # as the GMs', like a page's), and its span (IS-085).
-                "audience": {"kind": r.audience_kind},
+                "audience": {"kind": _export_kind(r, main_party)},
                 "start_session_key": session_key.get(r.start_session_id),
                 "end_session_key": session_key.get(r.end_session_id),
             }
@@ -7994,16 +8045,49 @@ async def _validate_session_in_campaign(
 
 
 # ── Loot ──
+#
+# Lane 8 PR 3 (D198, IS-119 to IS-121): a line's holder is a character, the
+# pool, an NPC or a place; every response is read for its reader (a holder or
+# a page they can't see is nobody), and removing is undone (D12).
+
+
+def _loot_error(exc: loot_service.LootError) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+async def _loot_or_404(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    loot_id: uuid.UUID,
+    *,
+    deleted: bool = False,
+):
+    entry = await loot_service.get_loot(db, loot_id)
+    if (
+        entry is None
+        or entry.campaign_id != campaign_id
+        or (entry.deleted_at is not None) != deleted
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Loot entry not found."
+        )
+    return entry
+
+
+async def _loot_out(db: AsyncSession, entry, user: User) -> LootResponse:
+    views = await loot_service.loot_views(db, entry.campaign_id, user.id, [entry])
+    return LootResponse.model_validate(views[0])
 
 
 @router.get("/{campaign_id}/loot", response_model=list[LootResponse])
 async def list_loot(
     campaign_id: uuid.UUID,
-    _user: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LootResponse]:
     entries = await loot_service.list_loot(db, campaign_id)
-    return [LootResponse.model_validate(e) for e in entries]
+    views = await loot_service.loot_views(db, campaign_id, current_user.id, entries)
+    return [LootResponse.model_validate(v) for v in views]
 
 
 @router.post(
@@ -8019,8 +8103,11 @@ async def create_loot(
 ) -> LootResponse:
     await _require_can_add_ledger(db, campaign_id, current_user)
     await _validate_session_in_campaign(db, campaign_id, data.session_id)
-    entry = await loot_service.create_loot(db, campaign_id, current_user, data)
-    return LootResponse.model_validate(entry)
+    try:
+        entry = await loot_service.create_loot(db, campaign_id, current_user, data)
+    except loot_service.LootError as exc:
+        raise _loot_error(exc) from None
+    return await _loot_out(db, entry, current_user)
 
 
 @router.patch("/{campaign_id}/loot/{loot_id}", response_model=LootResponse)
@@ -8031,19 +8118,14 @@ async def update_loot(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LootResponse:
-    entry = await loot_service.get_loot(db, loot_id)
-    if (
-        entry is None
-        or entry.campaign_id != campaign_id
-        or entry.deleted_at is not None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Loot entry not found."
-        )
+    entry = await _loot_or_404(db, campaign_id, loot_id)
     await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
     await _validate_session_in_campaign(db, campaign_id, data.session_id)
-    updated = await loot_service.update_loot(db, entry, data)
-    return LootResponse.model_validate(updated)
+    try:
+        updated = await loot_service.update_loot(db, entry, data)
+    except loot_service.LootError as exc:
+        raise _loot_error(exc) from None
+    return await _loot_out(db, updated, current_user)
 
 
 @router.post("/{campaign_id}/loot/{loot_id}/transfer", response_model=LootResponse)
@@ -8054,18 +8136,16 @@ async def transfer_loot(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LootResponse:
-    entry = await loot_service.get_loot(db, loot_id)
-    if (
-        entry is None
-        or entry.campaign_id != campaign_id
-        or entry.deleted_at is not None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Loot entry not found."
-        )
+    entry = await _loot_or_404(db, campaign_id, loot_id)
     await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
-    updated = await loot_service.transfer_loot(db, entry, data.holder_user_id)
-    return LootResponse.model_validate(updated)
+    await _validate_session_in_campaign(db, campaign_id, data.session_id)
+    try:
+        updated = await loot_service.transfer_loot(
+            db, entry, data, actor_id=current_user.id
+        )
+    except loot_service.LootError as exc:
+        raise _loot_error(exc) from None
+    return await _loot_out(db, updated, current_user)
 
 
 @router.delete("/{campaign_id}/loot/{loot_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -8075,20 +8155,138 @@ async def delete_loot(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    entry = await loot_service.get_loot(db, loot_id)
-    if (
-        entry is None
-        or entry.campaign_id != campaign_id
-        or entry.deleted_at is not None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Loot entry not found."
-        )
+    entry = await _loot_or_404(db, campaign_id, loot_id)
     await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
     await loot_service.soft_delete_loot(db, entry)
 
 
+@router.post("/{campaign_id}/loot/{loot_id}/restore", response_model=LootResponse)
+async def restore_loot(
+    campaign_id: uuid.UUID,
+    loot_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LootResponse:
+    """The undo of removing a line (D12): whoever may remove it."""
+    entry = await _loot_or_404(db, campaign_id, loot_id, deleted=True)
+    await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
+    return await _loot_out(db, await loot_service.restore_loot(db, entry), current_user)
+
+
+@router.get("/{campaign_id}/loot/{loot_id}/custody", response_model=list[CustodyOut])
+async def list_loot_custody(
+    campaign_id: uuid.UUID,
+    loot_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[CustodyOut]:
+    """ "Who has had it" (IS-121), oldest first."""
+    await _loot_or_404(db, campaign_id, loot_id)
+    rows = await loot_service.custody_for(
+        db, campaign_id, current_user.id, loot_entry_id=loot_id
+    )
+    return [CustodyOut.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/{campaign_id}/loot/{loot_id}/custody",
+    response_model=CustodyOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def record_loot_custody(
+    campaign_id: uuid.UUID,
+    loot_id: uuid.UUID,
+    data: CustodyIn,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> CustodyOut:
+    """A GM records something that happened to an item: taken, sold, lost."""
+    entry = await _loot_or_404(db, campaign_id, loot_id)
+    await _validate_session_in_campaign(db, campaign_id, data.session_id)
+    try:
+        row = await loot_service.record_custody(
+            db, entry, data, actor_id=current_user.id
+        )
+    except loot_service.LootError as exc:
+        raise _loot_error(exc) from None
+    rows = await loot_service.custody_for(
+        db, campaign_id, current_user.id, loot_entry_id=loot_id
+    )
+    return CustodyOut.model_validate(next(r for r in rows if r["id"] == row.id))
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/custody", response_model=list[CustodyOut])
+async def list_item_page_custody(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[CustodyOut]:
+    """An item page's "Who has had it": its lines' records (IS-121)."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if not wiki_audience.can_see_page(reader.viewer, entry):
+        raise _not_shared()
+    rows = await loot_service.custody_for(
+        db, campaign_id, current_user.id, lore_entry_id=entry_id
+    )
+    return [CustodyOut.model_validate(r) for r in rows]
+
+
+class LoreIdentityIn(BaseModel):
+    """IS-122: the name the party knows an item by, and whether it has been
+    identified. ``player_title`` null makes the page an ordinary one."""
+
+    player_title: str | None = Field(default=None, max_length=300)
+    identified: bool = False
+
+
+@router.put("/{campaign_id}/lore/{entry_id}/identity", response_model=LoreEntryResponse)
+async def set_lore_identity(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    body: LoreIdentityIn,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LoreEntryResponse:
+    """Make a page an unidentified item, identify it, or take that back (the
+    undo, D12). Until it is identified a player reads ``player_title``
+    wherever the page's title would be, and can't find it by its own names
+    (lane 8 PR 3, IS-122). GM only."""
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    player_title = " ".join((body.player_title or "").split()) or None
+    entry.player_title = player_title
+    if player_title is None or not body.identified:
+        entry.identified_at = None
+    elif entry.identified_at is None:
+        entry.identified_at = datetime.now(timezone.utc)
+    await db.commit()
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    return _lore_response(entry, reader=_gm_reader(current_user.id))
+
+
 # ── XP ──
+
+
+async def _xp_or_404(db, campaign_id, xp_id, *, deleted: bool = False):
+    award = await loot_service.get_xp(db, xp_id)
+    if (
+        award is None
+        or award.campaign_id != campaign_id
+        or (award.deleted_at is not None) != deleted
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="XP award not found."
+        )
+    return award
 
 
 @router.get("/{campaign_id}/xp", response_model=list[XpResponse])
@@ -8114,7 +8312,10 @@ async def create_xp(
 ) -> XpResponse:
     await _require_can_add_ledger(db, campaign_id, current_user)
     await _validate_session_in_campaign(db, campaign_id, data.session_id)
-    award = await loot_service.create_xp(db, campaign_id, current_user, data)
+    try:
+        award = await loot_service.create_xp(db, campaign_id, current_user, data)
+    except loot_service.LootError as exc:
+        raise _loot_error(exc) from None
     return XpResponse.model_validate(award)
 
 
@@ -8125,16 +8326,38 @@ async def delete_xp(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    award = await loot_service.get_xp(db, xp_id)
-    if award is None or award.campaign_id != campaign_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="XP award not found."
-        )
+    award = await _xp_or_404(db, campaign_id, xp_id)
     await _require_can_modify_ledger(db, campaign_id, current_user, award.created_by_id)
     await loot_service.delete_xp(db, award)
 
 
+@router.post("/{campaign_id}/xp/{xp_id}/restore", response_model=XpResponse)
+async def restore_xp(
+    campaign_id: uuid.UUID,
+    xp_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> XpResponse:
+    """The undo of removing an award (D12)."""
+    award = await _xp_or_404(db, campaign_id, xp_id, deleted=True)
+    await _require_can_modify_ledger(db, campaign_id, current_user, award.created_by_id)
+    return XpResponse.model_validate(await loot_service.restore_xp(db, award))
+
+
 # ── Gold ──
+
+
+async def _gold_or_404(db, campaign_id, gold_id, *, deleted: bool = False):
+    entry = await loot_service.get_gold(db, gold_id)
+    if (
+        entry is None
+        or entry.campaign_id != campaign_id
+        or (entry.deleted_at is not None) != deleted
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Gold entry not found."
+        )
+    return entry
 
 
 @router.get("/{campaign_id}/gold", response_model=list[GoldResponse])
@@ -8160,7 +8383,10 @@ async def create_gold(
 ) -> GoldResponse:
     await _require_can_add_ledger(db, campaign_id, current_user)
     await _validate_session_in_campaign(db, campaign_id, data.session_id)
-    entry = await loot_service.create_gold(db, campaign_id, current_user, data)
+    try:
+        entry = await loot_service.create_gold(db, campaign_id, current_user, data)
+    except loot_service.LootError as exc:
+        raise _loot_error(exc) from None
     return GoldResponse.model_validate(entry)
 
 
@@ -8171,13 +8397,22 @@ async def delete_gold(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    entry = await loot_service.get_gold(db, gold_id)
-    if entry is None or entry.campaign_id != campaign_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Gold entry not found."
-        )
+    entry = await _gold_or_404(db, campaign_id, gold_id)
     await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
     await loot_service.delete_gold(db, entry)
+
+
+@router.post("/{campaign_id}/gold/{gold_id}/restore", response_model=GoldResponse)
+async def restore_gold(
+    campaign_id: uuid.UUID,
+    gold_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> GoldResponse:
+    """The undo of removing a movement (D12)."""
+    entry = await _gold_or_404(db, campaign_id, gold_id, deleted=True)
+    await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
+    return GoldResponse.model_validate(await loot_service.restore_gold(db, entry))
 
 
 # ── Combined totals ──

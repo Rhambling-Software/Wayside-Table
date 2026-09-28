@@ -343,6 +343,10 @@ async def import_campaign(
             role=MemberRole.gm,
         )
     )
+    # The main party (lane 8 PR 3, D168): an imported "party" audience is it.
+    from app.models.party import Party
+
+    db.add(Party(campaign_id=campaign.id, name="The party", is_main=True))
 
     # ── Member stubs ──────────────────────────────────────────────────────────
     stub_by_key: dict[str, UnlinkedMember] = {}
@@ -562,6 +566,13 @@ async def import_campaign(
             entry_type=entry_type,
             title=str(title),
             pronouns=e.get("pronouns"),
+            # An unidentified item stays unidentified (lane 8 PR 3, IS-122).
+            player_title=str(e["player_title"])
+            if isinstance(e.get("player_title"), str) and e["player_title"].strip()
+            else None,
+            identified_at=_parse_dt(e.get("identified_at"))
+            if isinstance(e.get("player_title"), str)
+            else None,
             body=body_text,
             # A chosen page's people don't travel: it comes in as the GMs'.
             audience_kind=page_kind

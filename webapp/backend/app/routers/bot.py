@@ -2219,7 +2219,11 @@ async def ask_lore_context(db: AsyncSession, campaign_id) -> list[dict]:
         .limit(_ASK_LORE_FETCH_LIMIT)
     )
     return [
-        {"type": e.entry_type, "title": e.title, "body": wiki_audience.table_text(e)}
+        {
+            "type": e.entry_type,
+            "title": wiki_audience.table_title(e),
+            "body": wiki_audience.table_text(e),
+        }
         for e in rows.scalars().all()
     ]
 

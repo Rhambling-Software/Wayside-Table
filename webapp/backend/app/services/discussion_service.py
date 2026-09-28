@@ -201,6 +201,7 @@ def _thread_audience(
         thread.audience_kind,
         thread.audience_user_id,
         [p for p in people if p.thread_id == thread.id],
+        party_id=thread.audience_party_id,
     )
 
 
@@ -213,6 +214,7 @@ def _post_audience(
         post.audience_kind,
         post.audience_user_id,
         [p for p in people if p.post_id == post.id],
+        party_id=post.audience_party_id,
     )
 
 
@@ -310,6 +312,12 @@ class _Page:
     deleted_at: object
     proposed_by_bot: bool
     audience: object
+    table_title: str = ""
+    """What a player calls it: an unidentified item's name as the party
+    knows it (lane 8 PR 3, IS-122), else the title."""
+
+    def title_for(self, viewer: Viewer) -> str:
+        return self.title if viewer.is_gm else (self.table_title or self.title)
 
 
 async def _load_things(
@@ -337,6 +345,8 @@ async def _load_things(
             select(
                 LoreEntry.id,
                 LoreEntry.title,
+                LoreEntry.player_title,
+                LoreEntry.identified_at,
                 LoreEntry.deleted_at,
                 LoreEntry.proposed_by_bot,
             ).where(
@@ -351,6 +361,7 @@ async def _load_things(
                 deleted_at=row.deleted_at,
                 proposed_by_bot=row.proposed_by_bot,
                 audience=audiences.get(row.id),
+                table_title=wiki_audience.table_title(row),
             )
             for row in rows
         }
@@ -381,7 +392,8 @@ def _about_view(
         e = things.entries.get(thread.lore_entry_id)
         if not _lore_visible(e, viewer):
             return None
-        return {"kind": "wiki", "id": e.id, "label": e.title, "title": e.title}
+        title = e.title_for(viewer)
+        return {"kind": "wiki", "id": e.id, "label": title, "title": title}
     if thread.plot_thread_id is not None:
         q = things.quests.get(thread.plot_thread_id)
         if not _quest_visible(q, viewer):
@@ -653,7 +665,11 @@ def _post_view(
         else None
     )
     if entry is not None and _lore_visible(entry, viewer):
-        canon = {"lore_entry_id": entry.id, "title": entry.title, "at": post.canon_at}
+        canon = {
+            "lore_entry_id": entry.id,
+            "title": entry.title_for(viewer),
+            "at": post.canon_at,
+        }
     edited = None
     if post.edited_at is not None and not hidden_from_reader:
         edited = {
@@ -742,10 +758,22 @@ def _visible_threads(viewer: Viewer):
             viewer,
             kind=T.audience_kind,
             user_id=T.audience_user_id,
+            party_id=T.audience_party_id,
             owner_id=T.id,
             people=_THREAD_PEOPLE,
         ),
     )
+
+
+async def shown_to_party(db: AsyncSession, party_id: uuid.UUID) -> bool:
+    """Whether any thread or post, deleted or not, is for *party_id* (lane 8
+    PR 3: a party something is shown to can't be deleted)."""
+    for model in (DiscussionThread, DiscussionPost):
+        if await db.scalar(
+            select(model.id).where(model.audience_party_id == party_id).limit(1)
+        ):
+            return True
+    return False
 
 
 async def open_thread_titles(
@@ -790,6 +818,7 @@ async def open_post_threads(
             viewer,
             kind=P.audience_kind,
             user_id=P.audience_user_id,
+            party_id=P.audience_party_id,
             owner_id=P.id,
             people=_POST_PEOPLE,
             null_inherits=True,
@@ -817,6 +846,7 @@ def _counts(viewer: Viewer, read_at):
         viewer,
         kind=P.audience_kind,
         user_id=P.audience_user_id,
+        party_id=P.audience_party_id,
         owner_id=P.id,
         people=_POST_PEOPLE,
         null_inherits=True,
@@ -1089,6 +1119,7 @@ async def create_thread(
         started_by=user_id,
         audience_kind=audience.kind,
         audience_user_id=audience.user_id,
+        audience_party_id=audience.party_id,
         created_at=now,
         last_post_at=now,
         **about,
@@ -1150,6 +1181,7 @@ async def reply(
         body=payload.body,
         audience_kind=note.kind if note else None,
         audience_user_id=note.user_id if note else None,
+        audience_party_id=note.party_id if note else None,
         created_at=now,
     )
     db.add(post)
@@ -1265,6 +1297,7 @@ async def update_thread(
         audience = _new_audience(ctx, payload.audience)
         thread.audience_kind = audience.kind
         thread.audience_user_id = audience.user_id
+        thread.audience_party_id = audience.party_id
         await db.execute(
             delete(DiscussionAudiencePerson).where(
                 DiscussionAudiencePerson.thread_id == thread.id

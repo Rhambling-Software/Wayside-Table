@@ -371,13 +371,23 @@ async def set_active(
     if target is None:
         raise ValueError("That character does not belong to this player.")
 
+    deactivated = []
     for character in characters:
         if character.is_active and character.id != character_id:
             character.is_active = False
+            deactivated.append(character)
     await db.flush()
 
     target.is_active = True
     await db.flush()
+
+    # The party's record follows a swap (lane 8 PR 3): the old character
+    # leaves its party, the new one joins.
+    from app.services import party_service
+
+    await party_service.on_active_changed(
+        db, campaign_id, activated=target, deactivated=deactivated
+    )
     return target
 
 

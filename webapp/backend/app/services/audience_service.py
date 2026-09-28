@@ -10,13 +10,25 @@ chosen players and chosen characters. The picker's five kinds are presets of
 it, resolved **when read**, never when written:
 
 ``table``   every member of the campaign
-``party``   members with an *active* character (``campaign_characters.is_active``)
+``party``   one party (``Audience.party_id``): whoever plays, now, a character
+            that is one of its current members
 ``mine``    one player (``Audience.user_id``)
 ``chosen``  named users, and whoever plays each named character now
 ``gm``      nobody else
 
 **Every GM is inside every audience** (D97: nothing is hidden from the GMs).
 Nobody outside the campaign is inside any audience.
+
+**The party (D168, lane 8 PR 3).** "The party" always names one party. A
+``party`` audience with no ``party_id`` names the campaign's **main** party,
+which is what every audience written before a campaign could have two meant
+("everything already set to the party becomes the first party"). A reader is
+in a party when a character they play is *active* and a current member of it
+(``party_members``, ``left_at`` NULL). An active character that has never been
+placed in any party at all — made before its campaign had parties, or by a
+path that bypassed ``party_service`` — counts as in the main party, so a
+campaign with one party reads exactly as lane 7's "members with an active
+character" did. A character that has *left* every party is in none.
 
 Three ways to ask, which a test holds equal for every kind and every reader:
 
@@ -84,6 +96,7 @@ __all__ = [
     "Audience",
     "AudienceError",
     "AudienceIn",
+    "PartyRef",
     "PeopleTable",
     "Roster",
     "Viewer",
@@ -91,6 +104,7 @@ __all__ = [
     "from_wire",
     "load_roster",
     "names",
+    "party_key",
     "sql_can_see",
     "to_wire",
     "viewers_for",
@@ -112,6 +126,8 @@ class Audience:
     kind: str
     user_id: uuid.UUID | None = None
     """The one player of ``mine``."""
+    party_id: uuid.UUID | None = None
+    """``party``: which party. ``None`` is the campaign's main party."""
     user_ids: frozenset[uuid.UUID] = frozenset()
     """``chosen``: named players."""
     character_ids: frozenset[uuid.UUID] = frozenset()
@@ -142,9 +158,12 @@ class Viewer:
     is_member: bool = False
     is_gm: bool = False
     in_party: bool = False
-    """A member with an active character."""
+    """In the campaign's main party (see the module docstring)."""
     character_ids: frozenset[uuid.UUID] = frozenset()
     """Every character this member plays in the campaign, active or not."""
+    party_ids: frozenset[uuid.UUID] = frozenset()
+    """Every party they are in now, by id (the main one included, once it
+    exists)."""
 
     def can_see(self, *audiences: Audience | None) -> bool:
         """Whether this reader is inside **every** audience given.
@@ -164,7 +183,9 @@ class Viewer:
         if kind == AUDIENCE_TABLE:
             return True
         if kind == AUDIENCE_PARTY:
-            return self.in_party
+            if audience.party_id is None:
+                return self.in_party
+            return audience.party_id in self.party_ids
         if kind == AUDIENCE_MINE:
             return audience.user_id == self.user_id
         if kind == AUDIENCE_CHOSEN:
@@ -195,12 +216,28 @@ class Character:
 
 
 @dataclass(frozen=True)
+class PartyRef:
+    id: uuid.UUID
+    name: str
+    is_main: bool
+
+
+@dataclass(frozen=True)
 class Roster:
     """A campaign's members and characters, loaded once per request."""
 
     campaign_id: uuid.UUID
     people: dict[uuid.UUID, Person] = field(default_factory=dict)
     characters: dict[uuid.UUID, Character] = field(default_factory=dict)
+    parties: dict[uuid.UUID, PartyRef] = field(default_factory=dict)
+    memberships: dict[uuid.UUID, frozenset[uuid.UUID]] = field(default_factory=dict)
+    """character id → the parties it is a current member of."""
+    placed: frozenset[uuid.UUID] = frozenset()
+    """Characters with any membership row, current or past."""
+
+    @property
+    def main_party_id(self) -> uuid.UUID | None:
+        return next((p.id for p in self.parties.values() if p.is_main), None)
 
     @property
     def gm_ids(self) -> frozenset[uuid.UUID]:
@@ -211,13 +248,30 @@ class Roster:
         if person is None:
             return Viewer(user_id=user_id)
         mine = [c for c in self.characters.values() if c.user_id == user_id]
+        in_main, party_ids = _parties_of(
+            [(c.id, c.is_active) for c in mine],
+            self.memberships,
+            self.placed,
+            self.main_party_id,
+        )
         return Viewer(
             user_id=user_id,
             is_member=True,
             is_gm=person.is_gm,
-            in_party=any(c.is_active for c in mine),
+            in_party=in_main,
             character_ids=frozenset(c.id for c in mine),
+            party_ids=party_ids,
         )
+
+    def party_named(self, name: str) -> list[PartyRef]:
+        """The parties called *name*, ignoring case and spacing."""
+        key = party_key(name)
+        return [p for p in self.parties.values() if party_key(p.name) == key]
+
+    def party_name(self, party_id: uuid.UUID | None) -> str | None:
+        pid = party_id or self.main_party_id
+        party = self.parties.get(pid) if pid else None
+        return party.name if party else None
 
     def members_of(self, *audiences: Audience | None) -> frozenset[uuid.UUID]:
         """Everyone inside every audience given, by the same rule as
@@ -248,8 +302,78 @@ class Roster:
         )
 
 
+def party_key(name: str) -> str:
+    return " ".join((name or "").casefold().split())
+
+
+def _parties_of(
+    characters: list[tuple[uuid.UUID, bool]],
+    memberships: dict[uuid.UUID, frozenset[uuid.UUID]],
+    placed: frozenset[uuid.UUID] | set[uuid.UUID],
+    main_party_id: uuid.UUID | None,
+) -> tuple[bool, frozenset[uuid.UUID]]:
+    """``(in the main party, every party)`` for a reader playing
+    *characters* (``(id, is_active)``): the one rule, shared by
+    :meth:`Roster.viewer` and :func:`viewers_for`."""
+    party_ids: set[uuid.UUID] = set()
+    in_main = False
+    for character_id, is_active in characters:
+        if not is_active:
+            continue
+        if character_id in placed:
+            party_ids |= memberships.get(character_id, frozenset())
+        else:
+            in_main = True
+    if main_party_id is not None:
+        if main_party_id in party_ids:
+            in_main = True
+        elif in_main:
+            party_ids.add(main_party_id)
+    return in_main, frozenset(party_ids)
+
+
+async def _load_parties(
+    db: AsyncSession, campaign_ids: list[uuid.UUID], character_ids: list[uuid.UUID]
+) -> tuple[
+    dict[uuid.UUID, list[PartyRef]],
+    dict[uuid.UUID, frozenset[uuid.UUID]],
+    frozenset[uuid.UUID],
+]:
+    """``(campaign → its parties, character → its current parties, the
+    characters ever placed)``."""
+    from app.models.party import Party, PartyMember
+
+    parties: dict[uuid.UUID, list[PartyRef]] = {}
+    if campaign_ids:
+        for row in await db.execute(
+            select(Party.id, Party.campaign_id, Party.name, Party.is_main)
+            .where(Party.campaign_id.in_(campaign_ids))
+            .order_by(Party.is_main.desc(), Party.created_at, Party.name)
+        ):
+            parties.setdefault(row.campaign_id, []).append(
+                PartyRef(id=row.id, name=row.name, is_main=row.is_main)
+            )
+    memberships: dict[uuid.UUID, set[uuid.UUID]] = {}
+    placed: set[uuid.UUID] = set()
+    if character_ids:
+        for row in await db.execute(
+            select(
+                PartyMember.character_id, PartyMember.party_id, PartyMember.left_at
+            ).where(PartyMember.character_id.in_(character_ids))
+        ):
+            placed.add(row.character_id)
+            if row.left_at is None:
+                memberships.setdefault(row.character_id, set()).add(row.party_id)
+    return (
+        parties,
+        {cid: frozenset(p) for cid, p in memberships.items()},
+        frozenset(placed),
+    )
+
+
 async def load_roster(db: AsyncSession, campaign_id: uuid.UUID) -> Roster:
-    """The campaign's members (with names and roles) and characters."""
+    """The campaign's members (with names and roles), characters and
+    parties."""
     members = await db.execute(
         select(
             CampaignMember.user_id,
@@ -291,7 +415,17 @@ async def load_roster(db: AsyncSession, campaign_id: uuid.UUID) -> Roster:
         )
         for row in rows
     }
-    return Roster(campaign_id=campaign_id, people=people, characters=characters)
+    parties, memberships, placed = await _load_parties(
+        db, [campaign_id], list(characters)
+    )
+    return Roster(
+        campaign_id=campaign_id,
+        people=people,
+        characters=characters,
+        parties={p.id: p for p in parties.get(campaign_id, [])},
+        memberships=memberships,
+        placed=placed,
+    )
 
 
 async def viewers_for(
@@ -325,18 +459,28 @@ async def viewers_for(
         )
     ):
         characters.setdefault(row.campaign_id, []).append(row)
+    parties, memberships, placed = await _load_parties(
+        db,
+        [cid for cid in ids if cid in roles],
+        [c.id for rows in characters.values() for c in rows],
+    )
     out = {}
     for cid in ids:
         if cid not in roles:
             out[cid] = Viewer(user_id=user_id)
             continue
         mine = characters.get(cid, [])
+        main = next((p.id for p in parties.get(cid, []) if p.is_main), None)
+        in_main, party_ids = _parties_of(
+            [(c.id, c.is_active) for c in mine], memberships, placed, main
+        )
         out[cid] = Viewer(
             user_id=user_id,
             is_member=True,
             is_gm=roles[cid] == MemberRole.gm,
-            in_party=any(c.is_active for c in mine),
+            in_party=in_main,
             character_ids=frozenset(c.id for c in mine),
+            party_ids=party_ids,
         )
     return out
 
@@ -360,12 +504,16 @@ def audience_of(
     kind: str,
     user_id: uuid.UUID | None,
     people: Iterable[Any] = (),
+    *,
+    party_id: uuid.UUID | None,
 ) -> Audience:
-    """Rebuild an :class:`Audience` from its stored columns and people rows."""
+    """Rebuild an :class:`Audience` from its stored columns and people rows.
+    *party_id* is required, so no storage can forget which party it names."""
     people = list(people)
     return Audience(
         kind=kind,
         user_id=user_id if kind == AUDIENCE_MINE else None,
+        party_id=party_id if kind == AUDIENCE_PARTY else None,
         user_ids=frozenset(p.user_id for p in people if p.user_id is not None),
         character_ids=frozenset(
             p.character_id for p in people if p.character_id is not None
@@ -378,16 +526,18 @@ def sql_can_see(
     *,
     kind: Any,
     user_id: Any,
+    party_id: Any,
     owner_id: Any,
     people: PeopleTable,
     null_inherits: bool = False,
 ) -> ColumnElement[bool]:
     """The SQL form of :meth:`Viewer.can_see`, over a row's audience columns.
 
-    *kind* and *user_id* are the row's ``audience_kind`` and
-    ``audience_user_id`` columns, *owner_id* its primary key, and *people* the
-    table naming a ``chosen`` audience's people. With *null_inherits*, a NULL
-    kind means "no audience of its own" and passes (a post in its thread).
+    *kind*, *user_id* and *party_id* are the row's ``audience_kind``,
+    ``audience_user_id`` and ``audience_party_id`` columns, *owner_id* its
+    primary key, and *people* the table naming a ``chosen`` audience's
+    people. With *null_inherits*, a NULL kind means "no audience of its own"
+    and passes (a post in its thread).
     """
     if not viewer.is_member:
         return false()
@@ -407,7 +557,13 @@ def sql_can_see(
     )
     clause = or_(
         kind == AUDIENCE_TABLE,
-        and_(kind == AUDIENCE_PARTY, true() if viewer.in_party else false()),
+        and_(
+            kind == AUDIENCE_PARTY,
+            or_(
+                and_(party_id.is_(None), true() if viewer.in_party else false()),
+                party_id.in_(list(viewer.party_ids)) if viewer.party_ids else false(),
+            ),
+        ),
         and_(kind == AUDIENCE_MINE, user_id == viewer.user_id),
         and_(kind == AUDIENCE_CHOSEN, named),
     )
@@ -443,6 +599,8 @@ class AudienceIn(BaseModel):
     kind: Literal["table", "party", "mine", "chosen", "gm"]
     people: list[PersonRef] = []
     by: Literal["players", "characters"] | None = None
+    party_id: uuid.UUID | None = None
+    """``party``: which one (D168). None is the main party."""
 
 
 def from_wire(
@@ -468,6 +626,8 @@ def from_wire(
         )
     if wire.kind != AUDIENCE_CHOSEN and wire.people:
         raise AudienceError("Only chosen people are named.")
+    if wire.kind != AUDIENCE_PARTY and wire.party_id is not None:
+        raise AudienceError("Only the party is named by a party.")
 
     if wire.kind == AUDIENCE_MINE:
         audience = Audience(AUDIENCE_MINE, user_id=writer_id)
@@ -491,6 +651,14 @@ def from_wire(
             AUDIENCE_CHOSEN,
             user_ids=frozenset(user_ids),
             character_ids=frozenset(character_ids),
+        )
+    elif wire.kind == AUDIENCE_PARTY:
+        if wire.party_id is not None and wire.party_id not in roster.parties:
+            raise AudienceError("That party isn't in this campaign.")
+        # Stored by id once the campaign has parties, so a later second party
+        # never changes what this meant.
+        audience = Audience(
+            AUDIENCE_PARTY, party_id=wire.party_id or roster.main_party_id
         )
     else:
         audience = Audience(wire.kind)
@@ -534,9 +702,14 @@ def to_wire(audience: Audience, roster: Roster) -> dict:
                 "played_by": _person_out(roster, character.user_id),
             }
         )
+    party = None
+    if audience.kind == AUDIENCE_PARTY:
+        pid = audience.party_id or roster.main_party_id
+        party = {"id": pid, "name": roster.party_name(pid) or "The party"}
     return {
         "kind": audience.kind,
         "user": _person_out(roster, audience.user_id) if audience.user_id else None,
+        "party": party,
         "people": people,
         "by": "characters"
         if audience.character_ids and not audience.user_ids

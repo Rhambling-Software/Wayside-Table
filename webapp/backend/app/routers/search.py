@@ -306,23 +306,28 @@ async def _wiki(
     )
     items: list[SearchItem] = []
     for entry in entries:
-        alias_text = " ".join(alias.alias for alias in entry.aliases)
+        # An unidentified item is found, and named, by what the party calls it
+        # (lane 8 PR 3, IS-122): never by its true name or its aliases.
+        title = wiki_audience.title_for(entry, viewer)
+        hidden_name = title != entry.title
+        alias_text = (
+            "" if hidden_name else " ".join(alias.alias for alias in entry.aliases)
+        )
         readable = wiki_text.strip_markers(wiki_audience.render(entry, viewer, roster))
         # What everyone at the table could have matched: a GM's hit anywhere
         # else (a block, a narrower page) is marked as theirs.
         public_hit = wiki_audience.page_audience(entry).kind == "table" and _matches(
-            q, entry.title, wiki_audience.table_text(entry), alias_text
+            q,
+            wiki_audience.table_title(entry),
+            wiki_audience.table_text(entry),
+            "" if wiki_audience.is_unidentified(entry) else alias_text,
         )
-        phrase = (
-            _excerpt(entry.title, q)
-            if _matches(q, entry.title)
-            else _excerpt(readable, q)
-        )
+        phrase = _excerpt(title, q) if _matches(q, title) else _excerpt(readable, q)
         items.append(
             SearchItem(
                 id=entry.id,
                 kind="wiki",
-                title=entry.title,
+                title=title,
                 line=_join(entry.entry_type.value.replace("_", " "), phrase),
                 href=f"/campaigns/{campaign_id}/wiki/{entry.id}",
                 # The entry is visible to everyone; this *hit* is not, because

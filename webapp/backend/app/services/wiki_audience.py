@@ -35,6 +35,7 @@ from app.models.audience import (
     AUDIENCE_GM,
     AUDIENCE_KINDS,
     AUDIENCE_MINE,
+    AUDIENCE_PARTY,
     AUDIENCE_TABLE,
 )
 from app.models.lore_entry import (
@@ -80,7 +81,35 @@ def page_audience(entry: LoreEntry, people: Iterable | None = None) -> Audience:
         if people is None and kind == AUDIENCE_CHOSEN:
             # Not loaded: fail closed rather than lazy-load in async code.
             return Audience(AUDIENCE_GM)
-    return audience_of(kind, entry.audience_user_id, people or ())
+    return audience_of(
+        kind,
+        entry.audience_user_id,
+        people or (),
+        party_id=getattr(entry, "audience_party_id", None),
+    )
+
+
+def is_unidentified(entry) -> bool:
+    """An item the party hasn't named yet (IS-122): it has a name the
+    players know it by, and no GM has identified it."""
+    return bool(getattr(entry, "player_title", None)) and (
+        getattr(entry, "identified_at", None) is None
+    )
+
+
+def title_for(entry, viewer: Viewer) -> str:
+    """The page's title as *viewer* reads it: an unidentified item's
+    ``player_title`` for anyone but a GM (lane 8 PR 3, IS-122). Every
+    player-facing title of a page goes through here."""
+    if not viewer.is_gm and is_unidentified(entry):
+        return entry.player_title
+    return entry.title
+
+
+def table_title(entry) -> str:
+    """The title everyone at the table reads: for a model's prompt, the
+    transcriber's vocabulary, a summary."""
+    return entry.player_title if is_unidentified(entry) else entry.title
 
 
 def can_see_page(viewer: Viewer, entry: LoreEntry) -> bool:
@@ -100,6 +129,7 @@ def sql_page_visible(viewer: Viewer) -> ColumnElement[bool]:
         viewer,
         kind=LoreEntry.audience_kind,
         user_id=LoreEntry.audience_user_id,
+        party_id=LoreEntry.audience_party_id,
         owner_id=LoreEntry.id,
         people=PEOPLE,
     )
@@ -139,7 +169,10 @@ async def page_audiences(
     rows = (
         await db.execute(
             select(
-                LoreEntry.id, LoreEntry.audience_kind, LoreEntry.audience_user_id
+                LoreEntry.id,
+                LoreEntry.audience_kind,
+                LoreEntry.audience_user_id,
+                LoreEntry.audience_party_id,
             ).where(LoreEntry.id.in_(ids))
         )
     ).all()
@@ -159,6 +192,7 @@ async def page_audiences(
             r.audience_kind or AUDIENCE_TABLE,
             r.audience_user_id,
             people.get(r.id, ()),
+            party_id=r.audience_party_id,
         )
         for r in rows
     }
@@ -182,6 +216,7 @@ async def set_page_audience(
     commits."""
     entry.audience_kind = audience.kind
     entry.audience_user_id = audience.user_id
+    entry.audience_party_id = audience.party_id
     await db.execute(
         delete(LoreEntryAudiencePerson).where(
             LoreEntryAudiencePerson.lore_entry_id == entry.id
@@ -230,10 +265,14 @@ def item_audience(item: dict, entry: LoreEntry) -> Audience:
                 elif person.get("character_id"):
                     character_ids.add(uuid.UUID(str(person["character_id"])))
             user_id = wire.get("user_id")
+            party_id = wire.get("party_id")
             return Audience(
                 kind,
                 user_id=uuid.UUID(str(user_id))
                 if kind == AUDIENCE_MINE and user_id
+                else None,
+                party_id=uuid.UUID(str(party_id))
+                if kind == AUDIENCE_PARTY and party_id
                 else None,
                 user_ids=frozenset(user_ids),
                 character_ids=frozenset(character_ids),
@@ -301,6 +340,8 @@ def item_audience_from_request(
     stored: dict = {"kind": audience.kind}
     if audience.user_id:
         stored["user_id"] = str(audience.user_id)
+    if audience.party_id:
+        stored["party_id"] = str(audience.party_id)
     people = [{"user_id": str(u)} for u in sorted(audience.user_ids)] + [
         {"character_id": str(c)} for c in sorted(audience.character_ids)
     ]
@@ -416,6 +457,7 @@ __all__ = [
     "can_see_page",
     "item_audience",
     "item_audience_from_request",
+    "is_unidentified",
     "item_visible",
     "page_audience",
     "page_audiences",
@@ -425,5 +467,7 @@ __all__ = [
     "sql_page_visible",
     "sql_table_pages",
     "table_text",
+    "table_title",
+    "title_for",
     "visible_items",
 ]

@@ -340,6 +340,13 @@ class Builder:
         # articles made above.
         await self.prep_and_planning()
         await self.flush()
+        # Every campaign has its party (lane 8 PR 3, D168), with everyone
+        # playing in it. Who has been in it over time is the seed's next job.
+        from app.services.party_service import ensure_main_party
+
+        for campaign_id in (MAIN_ID, TUESDAY_ID):
+            await ensure_main_party(self.db, campaign_id)
+        await self.flush()
         self.report.missing_articles = self.content.missing_articles
         self.report.missing_scripts = self.content.missing_scripts
         self.report.articles_written = len(self.content.articles)
@@ -1759,8 +1766,13 @@ class Builder:
             holder = (
                 self.uid(world.CHAR_BY_KEY[item.holder].player) if item.holder else None
             )
+            # D198: a character holds it; the player's column is written too.
             self.add(
                 LootEntry(
+                    holder_kind="character" if item.holder else "pool",
+                    holder_character_id=did(f"character:{item.holder}")
+                    if item.holder
+                    else None,
                     id=did(f"loot:{item.key}"),
                     campaign_id=MAIN_ID,
                     session_id=self.sid(item.session),
@@ -1782,6 +1794,9 @@ class Builder:
             )
             self.add(
                 GoldLedgerEntry(
+                    character_id=did(f"character:{gold.holder}")
+                    if gold.holder
+                    else None,
                     id=did(f"gold:{index}"),
                     campaign_id=MAIN_ID,
                     session_id=self.sid(gold.session),
@@ -1816,6 +1831,7 @@ class Builder:
                     amount=bonus.amount,
                     scope=XpAwardScope.member,
                     member_user_id=self.uid(world.CHAR_BY_KEY[bonus.character].player),
+                    character_id=did(f"character:{bonus.character}"),
                     note=bonus.note,
                     created_by_id=self.dana,
                     created_at=self.start_of(bonus.session)
@@ -3266,6 +3282,10 @@ class Builder:
                 did("user:jun"),
             ),
         )
+        played_by = {
+            self.uid(player): did(f"character:{key}:{char_key}")
+            for char_key, _name, _pronouns, player, _cls in world.TUESDAY_CAST
+        }
         for loot_key, name, number, notes, holder in loot:
             self.add(
                 LootEntry(
@@ -3275,6 +3295,8 @@ class Builder:
                     name=name,
                     notes=notes,
                     holder_user_id=holder,
+                    holder_kind="character" if holder in played_by else "pool",
+                    holder_character_id=played_by.get(holder),
                     created_by_id=self.dana,
                 )
             )

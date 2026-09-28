@@ -42,6 +42,7 @@ from app.routers import (
     game_systems,
     invites,
     notifications,
+    parties,
     plan,
     planning,
     prep,
@@ -188,6 +189,8 @@ app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"]
 # Campaign-scoped search (#667). Mounted at the campaigns prefix but kept in its
 # own module: it reads five different things and belongs to none of them.
 app.include_router(search.router, prefix="/api/campaigns", tags=["search"])
+# The party: parties, membership, reputation and downtime (lane 8 PR 3).
+app.include_router(parties.router, prefix="/api/campaigns", tags=["parties"])
 # Unauthenticated by design — see app/routers/invites.py. The only /api route
 # that does not require a session.
 app.include_router(invites.router, prefix="/api/invites", tags=["invites"])

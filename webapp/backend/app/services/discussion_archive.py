@@ -12,7 +12,9 @@ person's), a deleted thread (it is gone for everyone), or a rumour's quest
 **What comes back in** is a new campaign whose only account is the importer's,
 so nobody an audience names exists there yet:
 
-* ``table`` and ``party`` come back as they were;
+* ``table`` and ``party`` come back as they were (``party`` as the new
+  campaign's main party: a thread for any *other* party is exported as
+  ``gm``, since the import has only one party to give it — lane 8 PR 3);
 * ``mine``, ``chosen`` and ``gm`` come back as **GMs only** — narrowed, never
   widened, since an import must not show anyone what they could not see
   before. A GM can widen it again once people have joined;
@@ -128,8 +130,17 @@ async def export_threads(
             "name": names.get(user_id) or imported or "Deleted user",
         }
 
-    def audience(kind, owner_attr: str, owner_id) -> dict:
+    from app.models.party import Party
+
+    main_party = await db.scalar(
+        select(Party.id).where(Party.campaign_id == campaign_id, Party.is_main)
+    )
+
+    def audience(kind, owner_attr: str, owner_id, party_id=None) -> dict:
         mine = [p for p in people if getattr(p, owner_attr) == owner_id]
+        if kind == AUDIENCE_PARTY and party_id not in (None, main_party):
+            # Another party than the main one: the import has only one.
+            kind = AUDIENCE_GM
         return {
             "kind": kind,
             "member_keys": sorted(
@@ -153,7 +164,9 @@ async def export_threads(
         answer = next(
             (i for i, p in enumerate(mine) if p.id == thread.answer_post_id), None
         )
-        thread_audience = audience(thread.audience_kind, "thread_id", thread.id)
+        thread_audience = audience(
+            thread.audience_kind, "thread_id", thread.id, thread.audience_party_id
+        )
         if thread.audience_user_id in member_key:
             thread_audience["member_keys"] = [member_key[thread.audience_user_id]]
         out.append(
@@ -182,7 +195,9 @@ async def export_threads(
                         "author": who(p.author_id, p.imported_author),
                         "body": p.body,
                         "created_at": _iso(p.created_at),
-                        "audience": audience(p.audience_kind, "post_id", p.id)
+                        "audience": audience(
+                            p.audience_kind, "post_id", p.id, p.audience_party_id
+                        )
                         if p.audience_kind
                         else None,
                         "hidden": p.hidden_at is not None,
