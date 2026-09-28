@@ -19,6 +19,8 @@ const api = vi.hoisted(() => ({
   fetchCampaigns: vi.fn(),
   updateCampaign: vi.fn(),
   testCampaignDiscord: vi.fn(),
+  fetchDiscordGuilds: vi.fn(),
+  fetchDiscordChannels: vi.fn(),
 }));
 
 vi.mock("../api/campaigns.js", async (importOriginal) => ({
@@ -61,6 +63,14 @@ beforeEach(() => {
   api.fetchCampaign.mockResolvedValue(campaign());
   api.updateCampaign.mockImplementation(async (_id, body) => campaign(body));
   api.testCampaignDiscord.mockResolvedValue({ ok: true });
+  // Unlinked by default (D226): every existing test below describes the
+  // typed-ID fallback, which is also what an unlinked GM always sees.
+  api.fetchDiscordGuilds.mockResolvedValue({ linked: false, guilds: [] });
+  api.fetchDiscordChannels.mockResolvedValue({
+    linked: false,
+    text_channels: [],
+    voice_channels: [],
+  });
 });
 
 afterEach(() => {
@@ -391,6 +401,7 @@ describe("Discord · saving (CA-061)", () => {
       guild_id: GUILD,
       notification_channel_id: CHANNEL,
       vote_notification_mode: "each_vote",
+      voice_channel_id: null,
     });
     expect(Object.keys(body)).not.toContain("discord_webhook_url");
   });
@@ -505,5 +516,117 @@ describe("Discord · the campaign itself would not load", () => {
       ".banner",
     );
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("Discord · the three pickers (D226)", () => {
+  it("keeps typing IDs while the bot hasn't answered yet, and says to link", async () => {
+    renderPage();
+
+    expect(await screen.findByLabelText("Server")).toHaveValue(GUILD);
+    expect(screen.getByText(/Link your Discord to choose/)).toBeInTheDocument();
+  });
+
+  it("offers a picker once this GM's own linked Discord lists a server", async () => {
+    api.fetchDiscordGuilds.mockResolvedValue({
+      linked: true,
+      guilds: [
+        { id: GUILD, name: "Amberwake & Friends", member_count: 6 },
+        { id: "222", name: "Hollow & Ash table", member_count: 4 },
+      ],
+    });
+    api.fetchDiscordChannels.mockResolvedValue({
+      linked: true,
+      text_channels: [{ id: CHANNEL, name: "the-accord" }, { id: "999", name: "general" }],
+      voice_channels: [{ id: "20", name: "The Accord (voice)" }],
+    });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByLabelText("Server").tagName).toBe("SELECT"));
+    expect(screen.getByLabelText("Server")).toHaveValue(GUILD);
+
+    // Channels are asked for the already-selected server on open.
+    await waitFor(() => expect(api.fetchDiscordChannels).toHaveBeenCalledWith(CAMPAIGN, GUILD));
+    await waitFor(() => expect(screen.getByLabelText("Channel")).toHaveValue(CHANNEL));
+    expect(screen.getByLabelText("Voice channel")).toHaveValue("");
+  });
+
+  it("re-asks the bot for channels when a different server is chosen", async () => {
+    const user = userEvent.setup();
+    api.fetchDiscordGuilds.mockResolvedValue({
+      linked: true,
+      guilds: [
+        { id: GUILD, name: "Amberwake & Friends", member_count: 6 },
+        { id: "222", name: "Hollow & Ash table", member_count: 4 },
+      ],
+    });
+    api.fetchDiscordChannels.mockResolvedValue({
+      linked: true,
+      text_channels: [{ id: CHANNEL, name: "the-accord" }],
+      voice_channels: [],
+    });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByLabelText("Server").tagName).toBe("SELECT"));
+    await waitFor(() => expect(api.fetchDiscordChannels).toHaveBeenCalledWith(CAMPAIGN, GUILD));
+    await user.selectOptions(screen.getByLabelText("Server"), "222");
+
+    await waitFor(() => expect(api.fetchDiscordChannels).toHaveBeenCalledWith(CAMPAIGN, "222"));
+  });
+
+  it("says so, and keeps the stored id selectable, when the saved server is gone (IS-458)", async () => {
+    api.fetchDiscordGuilds.mockResolvedValue({
+      linked: true,
+      guilds: [{ id: "222", name: "Hollow & Ash table", member_count: 4 }],
+    });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByLabelText("Server").tagName).toBe("SELECT"));
+    expect(screen.getByLabelText("Server")).toHaveValue(GUILD);
+    expect(screen.getByText(/The bot can’t see that server any more/)).toBeInTheDocument();
+  });
+
+  it("falls back to typed IDs when the bot has none of this GM's servers (IS-458)", async () => {
+    api.fetchDiscordGuilds.mockResolvedValue({ linked: true, guilds: [] });
+    renderPage();
+
+    expect(
+      await screen.findByText("The bot isn’t in any of your Discord servers"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Server").tagName).toBe("INPUT");
+  });
+
+  it("falls back to typed IDs, with a retry, when the bot can't be reached", async () => {
+    api.fetchDiscordGuilds.mockRejectedValue(new Error("boom"));
+    renderPage();
+
+    expect(
+      await screen.findByText(/Could not ask the bot which of your Discord servers/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Server").tagName).toBe("INPUT");
+  });
+
+  it("lets a linked GM type IDs anyway, and back again", async () => {
+    const user = userEvent.setup();
+    api.fetchDiscordGuilds.mockResolvedValue({
+      linked: true,
+      guilds: [{ id: GUILD, name: "Amberwake & Friends", member_count: 6 }],
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Type IDs instead" }));
+    expect(screen.getByLabelText("Server").tagName).toBe("INPUT");
+
+    await user.click(screen.getByRole("button", { name: "Choose from a list instead" }));
+    expect(await screen.findByLabelText("Server")).toHaveValue(GUILD);
+    expect(screen.getByLabelText("Server").tagName).toBe("SELECT");
+  });
+
+  it("never asks the bot about a Discord id — only campaignId reaches the client call", async () => {
+    api.fetchDiscordGuilds.mockResolvedValue({ linked: true, guilds: [] });
+    renderPage();
+
+    await screen.findByText("The bot isn’t in any of your Discord servers");
+    expect(api.fetchDiscordGuilds).toHaveBeenCalledWith(CAMPAIGN);
   });
 });

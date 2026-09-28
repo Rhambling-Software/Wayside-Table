@@ -87,6 +87,27 @@ export const testCampaignDiscord = (id, body) =>
     body: JSON.stringify(body),
   });
 
+/**
+ * Settings → Discord's server picker (D226): `{ linked, guilds: [{id, name,
+ * member_count}] }`. `linked` is this GM's own verified Discord link — never
+ * the campaign's — so the same answer comes back regardless of which of a
+ * GM's campaigns asked. `linked: false` means no bot call was even made; the
+ * page's typed-ID fields are the only way in for that GM.
+ */
+export const fetchDiscordGuilds = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/discord-guilds`, { ...options, cache: false });
+
+/**
+ * The channel and voice-channel pickers, for one of the guilds
+ * `fetchDiscordGuilds` listed: `{ linked, text_channels, voice_channels }`,
+ * each `[{id, name}]`, already filtered to what the bot can see.
+ */
+export const fetchDiscordChannels = (campaignId, guildId, options = {}) =>
+  request(`${BASE}/${campaignId}/discord-guilds/${guildId}/channels`, {
+    ...options,
+    cache: false,
+  });
+
 export const archiveCampaign = (id) =>
   request(`${BASE}/${id}/archive`, { method: "POST" });
 
@@ -394,8 +415,19 @@ export const fetchLoreEntriesPage = (
   return requestList(`${BASE}/${campaignId}/lore?${params.toString()}`, options);
 };
 
-export const fetchLoreEntry = (campaignId, entryId, options = {}) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}`, options);
+/**
+ * A single lore entry, rendered for this reader (lane 8 PR P2). `asUser` /
+ * `asCharacter` are "See it as…" (IS-128, GM only) — the server answers as
+ * that reader, or whoever plays that character now, would be answered,
+ * including its own 403 when the page isn't shared with them.
+ */
+export const fetchLoreEntry = (campaignId, entryId, { asUser, asCharacter, signal } = {}) => {
+  const params = new URLSearchParams();
+  if (asUser) params.set("as_user", asUser);
+  if (asCharacter) params.set("as_character", asCharacter);
+  const qs = params.toString();
+  return request(`${BASE}/${campaignId}/lore/${entryId}${qs ? `?${qs}` : ""}`, { signal });
+};
 
 export const createLoreEntry = (campaignId, data) =>
   request(`${BASE}/${campaignId}/lore`, {
@@ -420,6 +452,39 @@ export const approveLoreEntry = (campaignId, entryId) =>
 
 export const fetchLoreVersions = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/versions`);
+
+/**
+ * Roll a lore entry back to an earlier version (#408, lane 8 PR P2): the
+ * server's own restore, which snapshots the current state first so the
+ * restore is itself undoable — never the old plain PATCH the pre-lane-8
+ * article page did instead (the survey's "never called" bug).
+ */
+export const restoreLoreVersion = (campaignId, entryId, versionId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/versions/${versionId}/restore`, {
+    method: "POST",
+  });
+
+/** Entries in the trash, with when each is gone for good (WIKI-18, GM only). */
+export const fetchLoreTrash = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/lore-trash`, options);
+
+/** Take a lore entry back out of the trash (WIKI-18, #408, GM only). */
+export const undeleteLoreEntry = (campaignId, entryId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/restore`, { method: "POST" });
+
+/**
+ * Merge another page's body and links into this one (IS-060, GM only).
+ * Starts a review draft; nothing changes until it is approved.
+ */
+export const startLoreMerge = (campaignId, entryId, fromEntryId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/merge`, {
+    method: "POST",
+    body: JSON.stringify({ from_entry_id: fromEntryId }),
+  });
+
+/** An item page's "Who has had it" (IS-121). */
+export const fetchLoreEntryCustody = (campaignId, entryId, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/custody`, options);
 
 export const fetchLoreOwners = (campaignId, entryId, options = {}) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/owners`, options);

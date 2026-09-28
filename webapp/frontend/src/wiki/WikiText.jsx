@@ -32,9 +32,15 @@
  * one-line summary, which is prose and never wiki markup, and it is what
  * keeps this component usable standalone, tested, before P2 wires the first
  * real resolver in.
+ *
+ * `wantedHref(title)` builds the "new" link's `href` for a `wanted` target
+ * (P2's article page passes the campaign-scoped `/campaigns/:id/wiki/new`;
+ * the default is the campaign-less `/wiki/new`, only ever right on a
+ * standalone still). It travels through a context, not a prop, so it never
+ * has to be threaded through every inline node between here and `WikiLink`.
  */
 
-import { Fragment } from "react";
+import { Fragment, createContext, useContext } from "react";
 import { cx } from "../ui/cx.js";
 import { Icon } from "../ui/Icon/index.jsx";
 import { slug } from "../ui/OnThisPage/index.jsx";
@@ -76,6 +82,7 @@ function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
         );
       }
       case "link":
+        // `wantedHref` reaches `WikiLink` through `WantedHrefCtx`, not a prop.
         return <WikiLink key={key} token={tok} resolveLink={resolveLink} />;
       default:
         return null;
@@ -83,13 +90,21 @@ function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
   });
 }
 
+// `wantedHref` is a caller-scoped builder for a not-yet-written page's link
+// (default: the campaign-less `/wiki/new`, which is only ever right on a
+// standalone still — a real page is always under `/campaigns/:id/...`). A
+// context rather than one more prop threaded through every inline node.
+const WantedHrefCtx = createContext(null);
+
 function WikiLink({ token, resolveLink }) {
+  const wantedHref = useContext(WantedHrefCtx);
   const shown = token.display || token.title;
   const resolved = resolveLink ? resolveLink(token.title, token.section) : null;
   if (!resolved) return <>{shown}</>;
   if (resolved.kind === "wanted") {
+    const href = wantedHref ? wantedHref(token.title) : `/wiki/new?title=${encodeURIComponent(token.title)}`;
     return (
-      <a className="wtx-link wtx-link--wanted" href={`/wiki/new?title=${encodeURIComponent(token.title)}`}>
+      <a className="wtx-link wtx-link--wanted" href={href}>
         {shown}
         <span className="wtx-tag" aria-hidden="true">
           new
@@ -224,12 +239,14 @@ function Block({ node, resolveLink, footnoteIndex, idPrefix }) {
  * `WikiText` is on a page at once (a hover preview beside the article it
  * previews, say) — never required on a page with exactly one.
  */
-export function WikiText({ text, resolveLink, idPrefix = "", className }) {
+export function WikiText({ text, resolveLink, wantedHref, idPrefix = "", className }) {
   const { blocks, footnotes } = parseWikiDoc(text);
   const footnoteIndex = new Map(footnotes.map((f, i) => [f.label, i + 1]));
   return (
-    <div className={cx("prose", "wtx", className)}>
-      <Blocks nodes={blocks} resolveLink={resolveLink} footnoteIndex={footnoteIndex} idPrefix={idPrefix} />
-    </div>
+    <WantedHrefCtx.Provider value={wantedHref ?? null}>
+      <div className={cx("prose", "wtx", className)}>
+        <Blocks nodes={blocks} resolveLink={resolveLink} footnoteIndex={footnoteIndex} idPrefix={idPrefix} />
+      </div>
+    </WantedHrefCtx.Provider>
   );
 }

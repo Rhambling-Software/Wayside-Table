@@ -78,12 +78,12 @@ it("says nothing has been asked yet", async () => {
   expect(await screen.findByText("Nothing has been asked about this article yet.")).toBeInTheDocument();
 });
 
-it("gives the GM a History tab that opens the article's history", async () => {
+it("gives the GM a History tab that links to the article's history page", async () => {
   api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
   renderTalk();
   expect(await screen.findByRole("link", { name: "History" })).toHaveAttribute(
     "href",
-    `/campaigns/${CAMPAIGN}/wiki/l1#history`,
+    `/campaigns/${CAMPAIGN}/wiki/l1/history`,
   );
 });
 
