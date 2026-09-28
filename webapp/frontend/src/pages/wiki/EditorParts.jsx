@@ -211,7 +211,7 @@ export function PagePicture({ campaignId, entry, isGm, onChanged }) {
   return (
     <Section title="Picture" className="ed-picture">
       {entry.image_url ? (
-        <img className="ed-picture__img" src={entry.image_url} alt={`The picture of ${entry.title}`} />
+        <img className="ed-picture__img" src={entry.image_url} alt={entry.title} />
       ) : (
         <p className="muted">No picture yet.</p>
       )}

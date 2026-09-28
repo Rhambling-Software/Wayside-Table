@@ -49,6 +49,7 @@ import {
   Section,
   Select,
   toWire,
+  useAsync,
   useLeaveGuard,
 } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
@@ -230,8 +231,11 @@ export default function Editor() {
   const sectionParam = search.get("section");
   const sectionIndex = !isNew && sectionParam != null && /^\d+$/.test(sectionParam) ? Number(sectionParam) : null;
 
-  const [status, setStatus] = useState("loading"); // loading | ready | failed
-  const [loadError, setLoadError] = useState(null);
+  // Which read the page on screen came from: a change of page, section or
+  // person is "loading" until its own read answers — so nothing (the device
+  // copy above all) is ever written under the new address from the old
+  // page's state.
+  const loadKey = `${campaignId}|${entryId ?? "new"}|${sectionIndex ?? ""}|${me ?? ""}`;
   const [entry, setEntry] = useState(null); // the base this edit started from
   const [relationships, setRelationships] = useState([]);
   const [section, setSection] = useState(null); // {index, title, text, version_id}
@@ -260,71 +264,72 @@ export default function Editor() {
 
   /* ── Load ──────────────────────────────────────────────────────────────── */
 
-  const load = useCallback(async () => {
-    setStatus("loading");
-    setLoadError(null);
-    try {
-      const [list, memberList] = await Promise.all([fetchLoreEntries(campaignId), fetchMembers(campaignId)]);
-      setEntries(list ?? []);
-      setMembers(memberList ?? []);
-      if (isNew) {
-        const [settings, tpl] = await Promise.all([
-          fetchWikiSettings(campaignId),
-          fetchWikiTemplates(campaignId).catch(() => []),
-        ]);
-        setMayCreate(settings?.viewer_may_create ?? null);
-        setTemplates(tpl ?? []);
-        const kind = search.get("kind") ?? "npc";
-        const start = (tpl ?? []).find((t) => t.entry_type === kind)?.text ?? "";
-        const fresh = {
-          entryType: kind,
-          title: search.get("title") ?? "",
-          pronouns: "",
-          text: start,
-          sidebarFields: [],
-          timelineEvents: [],
-          audience: TABLE,
-          fromTemplate: start,
-        };
-        setDraft(fresh);
-        setEntry(null);
-        setStatus("ready");
-        return;
-      }
-      // Never `asUser`: see the module docstring.
-      const data = await fetchLoreEntry(campaignId, entryId, { fresh: true });
-      const e = data.entry;
+  // The reads, in one: what the editor starts from. Never `asUser` (see the
+  // module docstring), and never from the read cache.
+  const load = useAsync(async () => {
+    const at = loadKey;
+    const [list, memberList] = await Promise.all([fetchLoreEntries(campaignId), fetchMembers(campaignId)]);
+    if (isNew) {
+      const [settings, tpl] = await Promise.all([
+        fetchWikiSettings(campaignId),
+        fetchWikiTemplates(campaignId).catch(() => []),
+      ]);
+      return { at, list, memberList, settings, tpl: tpl ?? [] };
+    }
+    const data = await fetchLoreEntry(campaignId, entryId, { fresh: true });
+    const sec =
+      sectionIndex != null && data.entry.can_edit ? await fetchLoreSection(campaignId, entryId, sectionIndex) : null;
+    return { at, list, memberList, data, sec };
+  });
+  const { run } = load;
+  useEffect(() => {
+    run();
+  }, [run, loadKey]);
+
+  // What the read answered becomes the editor's state once per answer —
+  // adjusted during render (the way `Group.jsx` resets on a new group),
+  // not from an effect.
+  const [initFor, setInitFor] = useState(null);
+  const answer = load.status === "done" && load.result?.at === loadKey ? load.result : null;
+  if (answer && initFor !== answer) {
+    setInitFor(answer);
+    setEntries(answer.list ?? []);
+    setMembers(answer.memberList ?? []);
+    setSaveState("idle");
+    setConflict(null);
+    setTheirs(null);
+    setClash(null);
+    if (isNew) {
+      setMayCreate(answer.settings?.viewer_may_create ?? null);
+      setTemplates(answer.tpl);
+      const kind = search.get("kind") ?? "npc";
+      const start = answer.tpl.find((t) => t.entry_type === kind)?.text ?? "";
+      setEntry(null);
+      setDraft({
+        entryType: kind,
+        title: search.get("title") ?? "",
+        pronouns: "",
+        text: start,
+        sidebarFields: [],
+        timelineEvents: [],
+        audience: TABLE,
+        fromTemplate: start,
+      });
+    } else {
+      const e = answer.data.entry;
+      const base = { ...draftFrom(e), text: answer.sec ? answer.sec.text : e.text ?? "" };
       setEntry(e);
-      setRelationships(data.relationships ?? []);
-      let sec = null;
-      if (sectionIndex != null && e.can_edit) {
-        sec = await fetchLoreSection(campaignId, entryId, sectionIndex);
-        setSection(sec);
-      } else {
-        setSection(null);
-      }
-      const base = { ...draftFrom(e), text: sec ? sec.text : e.text ?? "" };
+      setRelationships(answer.data.relationships ?? []);
+      setSection(answer.sec);
       setDraft(base);
       setSavedAt(null);
-      setSaveState("idle");
-      setConflict(null);
-      setTheirs(null);
       // The copy left on this device, if it differs from what just loaded.
-      const kept = readDevice(draftKey(campaignId, me, entryId, sectionIndex));
-      if (kept?.draft && JSON.stringify(kept.draft) !== JSON.stringify(base)) setRestore(kept);
-      else if (kept) writeDevice(draftKey(campaignId, me, entryId, sectionIndex), null);
-      setStatus("ready");
-    } catch (err) {
-      setLoadError(err);
-      setStatus("failed");
+      const kept = readDevice(key);
+      setRestore(kept?.draft && JSON.stringify(kept.draft) !== JSON.stringify(base) ? kept : null);
     }
-    // `search` is read for the new page's starting values only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaignId, entryId, isNew, sectionIndex, me]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  }
+  const status = load.failed ? "failed" : answer && initFor === answer ? "ready" : "loading";
+  const loadError = load.failed ? load.error : null;
 
   // "Who plays them" is a GM's, on a player's character.
   const ownersApply = !isNew && isGm && entry?.entry_type === "player_character";
@@ -484,7 +489,7 @@ export default function Editor() {
     setSaveState("idle");
     writeDevice(key, null);
     if (section) {
-      await load();
+      run();
       return;
     }
     setEntry(current);
@@ -587,7 +592,9 @@ export default function Editor() {
         <Banner
           kind="warn"
           title={isNew ? "The new page did not open" : "The editor did not open"}
-          actions={<Button onClick={load}>Try again</Button>}
+          actions={
+            <Button onClick={load.retry}>Try again</Button>
+          }
         >
           {isNew ? "Something went wrong on our side. Nothing has been created." : "Nothing about the page has changed."}
         </Banner>
