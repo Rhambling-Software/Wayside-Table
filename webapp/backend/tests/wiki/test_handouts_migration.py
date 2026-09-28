@@ -34,17 +34,17 @@ def _module():
     return module
 
 
-def test_this_migration_is_the_one_head():
+def test_this_migration_is_still_in_the_chain():
     """The "one head" pin follows the newest migration (see
     test_notifications). It moved here from
     ``tests/wiki/test_quest_migration`` when this landed on lane 8 PR 4's
-    ``8f6a7b8c9d0e``, and stayed here when lane 8 was re-chained onto lane
-    10's ``10b2c3d4e5f6`` at merge."""
+    ``8f6a7b8c9d0e``, stayed here when lane 8 was re-chained onto lane 10's
+    ``10b2c3d4e5f6`` at merge, and moved on to ``tests/wiki/test_maps_migration``
+    when lane 8 PR 6's ``8b8c9d0e1f2a`` (the map) landed on top of it."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["8a7b8c9d0e1f"]
     assert scripts.get_revision("8a7b8c9d0e1f").down_revision == "8f6a7b8c9d0e"
 
 

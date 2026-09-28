@@ -80,6 +80,16 @@ from app.models.party import (
     PartyMember as PartyMember,
     ReputationChange as ReputationChange,
 )  # noqa: F401
+from app.models.map import (
+    Atlas as Atlas,
+    AtlasAudiencePerson as AtlasAudiencePerson,
+    Map as Map,
+    MapAudiencePerson as MapAudiencePerson,
+    MapLink as MapLink,
+    MapMarker as MapMarker,
+    MapMarkerAudiencePerson as MapMarkerAudiencePerson,
+    TrailStop as TrailStop,
+)  # noqa: F401
 from app.models.session_highlight import (
     SessionHighlight as SessionHighlight,
     HighlightKind as HighlightKind,
