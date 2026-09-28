@@ -76,8 +76,6 @@ vi.mock("../api/notifications.js", () => ({
   markAllRead: api.markAllRead,
 }));
 
-const page = (name) => ({ default: () => <div>{name}</div> });
-vi.mock("./CampaignDetail.jsx", () => page("Campaign page"));
 
 const SYSTEMS = [
   { id: "sys-pf2e", key: "pf2e", name: "Pathfinder Second Edition", short_name: "PF2e" },

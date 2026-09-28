@@ -16,10 +16,14 @@ import {
   fetchGold,
   fetchLedgerTotals,
   fetchLoot,
+  fetchLootCustody,
   fetchSessionGold,
   fetchSessionLoot,
   fetchSessionXp,
   fetchXp,
+  restoreGold,
+  restoreLoot,
+  restoreXp,
   transferLoot,
   updateLoot,
 } from "./loot.js";
@@ -58,19 +62,19 @@ describe("loot API client", () => {
     });
   });
 
-  it("transfers a loot entry to a member", () => {
-    transferLoot("campaign-1", "loot-1", "user-2");
+  it("transfers a loot entry to a character", () => {
+    transferLoot("campaign-1", "loot-1", { kind: "character", character_id: "char-2" });
     expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/loot/loot-1/transfer", {
       method: "POST",
-      body: JSON.stringify({ holder_user_id: "user-2" }),
+      body: JSON.stringify({ holder: { kind: "character", character_id: "char-2" } }),
     });
   });
 
-  it("transfers a loot entry back to the party pool with null", () => {
-    transferLoot("campaign-1", "loot-1", null);
+  it("transfers a loot entry back to the party pool", () => {
+    transferLoot("campaign-1", "loot-1", { kind: "pool" });
     expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/loot/loot-1/transfer", {
       method: "POST",
-      body: JSON.stringify({ holder_user_id: null }),
+      body: JSON.stringify({ holder: { kind: "pool" } }),
     });
   });
 
@@ -79,6 +83,18 @@ describe("loot API client", () => {
     expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/loot/loot-1", {
       method: "DELETE",
     });
+  });
+
+  it("restores a deleted loot entry", () => {
+    restoreLoot("campaign-1", "loot-1");
+    expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/loot/loot-1/restore", {
+      method: "POST",
+    });
+  });
+
+  it("fetches a loot entry's custody history", () => {
+    fetchLootCustody("campaign-1", "loot-1");
+    expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/loot/loot-1/custody", {});
   });
 
   // ── XP ────────────────────────────────────────────────────────────────
@@ -101,6 +117,13 @@ describe("loot API client", () => {
     deleteXp("campaign-1", "xp-1");
     expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/xp/xp-1", {
       method: "DELETE",
+    });
+  });
+
+  it("restores a deleted XP award", () => {
+    restoreXp("campaign-1", "xp-1");
+    expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/xp/xp-1/restore", {
+      method: "POST",
     });
   });
 
@@ -133,6 +156,13 @@ describe("loot API client", () => {
     deleteGold("campaign-1", "gold-1");
     expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/gold/gold-1", {
       method: "DELETE",
+    });
+  });
+
+  it("restores a deleted gold entry", () => {
+    restoreGold("campaign-1", "gold-1");
+    expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/gold/gold-1/restore", {
+      method: "POST",
     });
   });
 

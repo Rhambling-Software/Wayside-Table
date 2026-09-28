@@ -75,8 +75,7 @@ vi.mock("../api/discussions.js", async () => {
 const page = (name) => ({ default: () => <div>{name}</div> });
 vi.mock("../pages/Home.jsx", () => page("Home page"));
 vi.mock("../pages/NewCampaign.jsx", () => page("New campaign page"));
-// The campaign's landing page is This week now (lane 3); the old page keeps
-// the parts lane 3 has not reached, at `…/manage`.
+// The campaign's landing page is This week now (lane 3).
 vi.mock("../pages/ThisWeek.jsx", () => page("This week page"));
 vi.mock("../pages/Sessions.jsx", () => page("Sessions page"));
 /* The session form at `/sessions/:id/edit` is the one page here whose address
@@ -132,7 +131,8 @@ vi.mock("../pages/session/SessionPage.jsx", async () => {
     },
   };
 });
-vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
+vi.mock("../pages/wiki/Party.jsx", () => page("Party page"));
+vi.mock("../pages/wiki/Quests.jsx", () => page("Quests page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/wiki/Front.jsx", () => page("Wiki page"));
 vi.mock("../pages/wiki/Group.jsx", () => page("Wiki group page"));
@@ -457,12 +457,15 @@ describe("inside a campaign", () => {
       return nav;
     });
     expect(within(toc).queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
-    // …but what is left on the old campaign page is not the GM's: the quest
-    // log and the loot ledger are read by players. Its door used to be a row
-    // inside Settings, so from #769 a player had no way to either (#729).
-    expect(within(toc).getByRole("link", { name: "Quests & loot" })).toHaveAttribute(
+    // …but the wiki's own Party and Quests pages are read by players too
+    // (lane 8 PR P5, #734), and are under "The wiki" rather than Settings.
+    expect(within(toc).getByRole("link", { name: "The party" })).toHaveAttribute(
       "href",
-      "/campaigns/c2/manage",
+      "/campaigns/c2/wiki/party",
+    );
+    expect(within(toc).getByRole("link", { name: "Quests" })).toHaveAttribute(
+      "href",
+      "/campaigns/c2/wiki/quests",
     );
   });
 

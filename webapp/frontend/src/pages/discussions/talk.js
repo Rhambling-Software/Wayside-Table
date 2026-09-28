@@ -66,14 +66,14 @@ export function queryOf(search) {
 export const ABOUT_ICON = { session: "sessions", wiki: "wiki", quest: "quests" };
 
 /**
- * Where "on <thing>" goes. A quest has no page of its own until the wiki lane
- * makes quests articles (T6(a)), so a rumour's goes to the quest log.
+ * Where "on <thing>" goes. A quest is a wiki page (lane 8 PR 4), so a
+ * rumour's goes to the quest's own page.
  */
 export function aboutHref(about, campaignId) {
   if (!about) return null;
   if (about.kind === "session") return `/sessions/${about.id}`;
   if (about.kind === "wiki") return `/campaigns/${campaignId}/wiki/${about.id}`;
-  if (about.kind === "quest") return `/campaigns/${campaignId}/manage`;
+  if (about.kind === "quest") return `/campaigns/${campaignId}/wiki/${about.id}`;
   return null;
 }
 
