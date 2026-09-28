@@ -593,6 +593,82 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
         return web.json_response({"ok": True, "reason": None, "message": ""})
 
+    async def discord_guilds(request: web.Request) -> web.Response:
+        """List the Discord servers the bot shares with a linked user (D226).
+
+        Internal HTTP, like ``/test-channel``: this backs Settings → Discord's
+        server picker. The backend resolves *its own* signed-in user's
+        verified Discord link before ever calling this — ``user_id`` is never
+        taken from Quest Board's client, only from that link — so the only
+        question left here is which of the bot's guilds that Discord account
+        is actually in. Never a guild the bot is in but this user isn't: that
+        would be handing one group's server list to another group's GM.
+        """
+        key = request.headers.get("X-Bot-Key", "")
+        stored = bot.settings.bot_api_key
+        if not stored or not secrets.compare_digest(key, stored):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
+
+        try:
+            user_id = int(request.rel_url.query.get("user_id", ""))
+        except ValueError:
+            return web.json_response({"detail": "Invalid user_id"}, status=400)
+
+        guilds = []
+        for guild in bot.guilds:
+            if guild.get_member(user_id) is None:
+                continue
+            guilds.append(
+                {
+                    "id": str(guild.id),
+                    "name": guild.name,
+                    "member_count": guild.member_count,
+                }
+            )
+        return web.json_response({"guilds": guilds})
+
+    async def discord_channels(request: web.Request) -> web.Response:
+        """List the text and voice channels the bot can see in one of a
+        linked user's servers (D226).
+
+        Takes the same ``user_id`` the guild list did, and re-checks that this
+        user is actually a member of ``guild_id`` — the backend passes
+        through whatever ``guild_id`` the picker's client sent, and without
+        this re-check a GM could ask about a server that only *looks* like it
+        came from their own list. A guild the bot is not in, or that this
+        user is not in, answers the same 404: neither is any of this caller's
+        business.
+        """
+        key = request.headers.get("X-Bot-Key", "")
+        stored = bot.settings.bot_api_key
+        if not stored or not secrets.compare_digest(key, stored):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
+
+        try:
+            user_id = int(request.rel_url.query.get("user_id", ""))
+            guild_id = int(request.rel_url.query.get("guild_id", ""))
+        except ValueError:
+            return web.json_response({"detail": "Invalid user_id or guild_id"}, status=400)
+
+        guild = bot.get_guild(guild_id)
+        if guild is None or guild.get_member(user_id) is None:
+            return web.json_response({"detail": "Guild not found"}, status=404)
+
+        me = guild.me
+        text_channels = [
+            {"id": str(channel.id), "name": channel.name}
+            for channel in sorted(guild.text_channels, key=lambda c: c.position)
+            if me is None or channel.permissions_for(me).view_channel
+        ]
+        voice_channels = [
+            {"id": str(channel.id), "name": channel.name}
+            for channel in sorted(guild.voice_channels, key=lambda c: c.position)
+            if me is None or channel.permissions_for(me).view_channel
+        ]
+        return web.json_response(
+            {"text_channels": text_channels, "voice_channels": voice_channels}
+        )
+
     app.router.add_get("/health", health)
     app.router.add_get("/identity", identity)
     app.router.add_post("/notify", notify)
@@ -601,6 +677,8 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
     app.router.add_post("/record/start", record_start)
     app.router.add_post("/record/stop", record_stop)
     app.router.add_post("/record/test", record_test)
+    app.router.add_get("/discord/guilds", discord_guilds)
+    app.router.add_get("/discord/channels", discord_channels)
 
     return app
 
