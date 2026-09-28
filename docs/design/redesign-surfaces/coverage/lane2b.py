@@ -53,6 +53,9 @@ A = {
     'CA-054': (D, 'Webhook'), 'CA-055': (D, 'Testing the webhook; The webhook worked; deleted in Discord'),
     'CA-056': (D, 'Leave it blank to post by webhook only; Webhook only'), 'CA-057': (D, 'ends in a letter'),
     'IS-395': (D, 'Webhook only: without a webhook either, nothing is posted anywhere — no server-wide fallback (D67)'),
+    'IS-455': (E, 'lane8.html ?only=voice, lane 10: the Voice channel setting (D159)'),
+    'IS-457': (E, 'lane8.html ?only=voice, lane 10: the server and channel pickers (D226)'),
+    'IS-458': (E, 'lane8.html ?only=voice, lane 10: the pickers’ states and the typed fallback (D226)'),
     'CA-058': (D, 'Testing the channel; The bot cannot see the channel'), 'CA-061': (D, 'Post when someone votes'),
     'EX-038': (B, 'the delivery status behind the SH-8 banner'),
     'CA-008': (E, 'SH-8, lane 2'), 'CA-013': (E, 'CAMP-1, lane 2'), 'CA-060': (E, 'CAMP-9'), 'CA-068': (E, 'CAMP-13'),
@@ -70,6 +73,7 @@ A = {
     'IS-314': (D, 'never set up here; switched off; switched back on'),
     'AD-075': was, 'CA-072': (E, 'CAMP-6, lane 2c'), 'IS-311': was,
     'IS-440': (E, 'the recording start window (D123), added on review; built with lane 5, #731'),
+    **{k: (E, 'lane8.html ?only=testbot, lane 10: Test the bot (D124, D149, D150)') for k in ['IS-443', 'IS-444', 'IS-445', 'IS-446', 'IS-447']},
   },
   'CAMP-14': {
     'IS-053': (D, 'Who may edit'), 'IS-227': (X, 'speculative'),

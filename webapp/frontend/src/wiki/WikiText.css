@@ -1,0 +1,143 @@
+/* WikiText — a page's rendered body (lane 8 PR P1). Block spacing rides on
+   `.qb .prose` (`ui/base.css`); this file is only the shapes `.prose` alone
+   does not draw: the `:::` asides, tables, task lists and links. */
+
+.wtx-aside {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-3);
+  border: 1px solid var(--gm);
+}
+
+/* Hatched, so a GM block reads as narrower than the page at a glance and not
+   only by its label (colour is never the only signal here). */
+.wtx-aside--gm {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--gm-hatch),
+    var(--gm-hatch) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  background-color: var(--gm-soft);
+}
+
+/* The party is narrower than the table but is not a GM secret, so it wears
+   the accent rather than the GM hatch. */
+.wtx-aside--party {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.wtx-aside__label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font: 600 var(--step--1) / 1 var(--sans, inherit);
+  color: var(--gm);
+  margin-bottom: var(--sp-2);
+}
+
+.wtx-aside--party .wtx-aside__label {
+  color: var(--accent-ink);
+}
+
+.wtx-aside > :last-child {
+  margin-bottom: 0;
+}
+
+.wtx-code {
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--sp-3);
+  overflow-x: auto;
+  font-size: var(--step--1);
+}
+
+.wtx-table-wrap {
+  overflow-x: auto;
+  margin: var(--sp-4) 0;
+}
+
+.wtx-table-wrap table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--step--1);
+}
+
+.wtx-table-wrap th,
+.wtx-table-wrap td {
+  border: 1px solid var(--rule);
+  padding: var(--sp-2) var(--sp-3);
+  text-align: left;
+}
+
+.wtx-tasks {
+  list-style: none;
+  padding-left: 0;
+}
+
+.wtx-task {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.wtx-task__box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1em;
+  height: 1.1em;
+  margin-top: 0.15em;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  flex-shrink: 0;
+  font-size: 0.8em;
+}
+
+.wtx-task--done .wtx-task__box {
+  background: var(--accent);
+  color: var(--paper-raised);
+  border-color: var(--accent);
+}
+
+.wtx-link {
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+
+.wtx-link:hover {
+  text-decoration: underline;
+}
+
+.wtx-link--gm {
+  color: var(--gm);
+}
+
+.wtx-link--wanted {
+  color: var(--ink-soft);
+  border-bottom: 1px dashed var(--rule-strong);
+}
+
+.wtx-tag {
+  font-size: 0.65em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-left: 0.35em;
+  color: var(--ink-faint, var(--ink-soft));
+}
+
+.wtx-fnref a {
+  color: var(--accent-ink);
+}
+
+.wtx-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}

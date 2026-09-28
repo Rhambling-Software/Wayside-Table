@@ -1,0 +1,235 @@
+/**
+ * WikiText — the one renderer for a page's body (lane 8 PR P1, WIKI-3's gap,
+ * built here so P2's article page has it ready).
+ *
+ * It renders exactly what `parseWikiDoc` (`wikiText.js`) parsed from the text
+ * the server already rendered for this reader — headings, lists, a quote, a
+ * table, a fenced code block, `[[links]]`, `[^footnotes]`, and the `:::`
+ * asides (GM, "for X", the party) hatched and labelled. **It never decides
+ * who sees what**: every block reaching this component is one the current
+ * reader may already read, because the server dropped every other one
+ * without a trace before this text arrived.
+ *
+ *   <WikiText text={entry.text} resolveLink={resolveLink} idPrefix="a1-" />
+ *
+ * `resolveLink(title, section)` turns a `[[Title]]`/`[[Title#Section]]`
+ * target into one of:
+ *   - `{ kind: "page", href, gm }` — a page this reader may open; `gm` tints
+ *     the link the way the drawing does for a page only a GM could open (it
+ *     is drawn plain text instead of a page a *this* reader cannot open at
+ *     all — that page is never handed a link to it, since `resolveLink` is
+ *     the caller's to answer honestly)
+ *   - `{ kind: "rule", href }` — a rules entry (`IS-066`)
+ *   - `{ kind: "wanted", title }` — no page yet; drawn dashed, with "new"
+ *   - `null`/`undefined` — no resolver was given, or the target could not be
+ *     resolved for another reason: rendered as plain text, the display text
+ *     if the writer gave one, else the bare title. **Never a "wanted" link
+ *     by default** — that would tell a reader a page does not exist when the
+ *     truth may only be that this component was not given enough to say.
+ *
+ * With no `resolveLink` at all (every P1 surface: none of them renders a
+ * page's body), every link renders as plain text. That is correct for a
+ * one-line summary, which is prose and never wiki markup, and it is what
+ * keeps this component usable standalone, tested, before P2 wires the first
+ * real resolver in.
+ */
+
+import { Fragment } from "react";
+import { cx } from "../ui/cx.js";
+import { Icon } from "../ui/Icon/index.jsx";
+import { slug } from "../ui/OnThisPage/index.jsx";
+import { asideLabel, parseInline, parseWikiDoc } from "./wikiText.js";
+import "./WikiText.css";
+
+function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
+  return tokens.map((tok, i) => {
+    const key = i;
+    switch (tok.type) {
+      case "text":
+        return <Fragment key={key}>{tok.value}</Fragment>;
+      case "strong":
+        return (
+          <strong key={key}>
+            <InlineTokens tokens={tok.children} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+          </strong>
+        );
+      case "em":
+        return (
+          <em key={key}>
+            <InlineTokens tokens={tok.children} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+          </em>
+        );
+      case "del":
+        return (
+          <del key={key}>
+            <InlineTokens tokens={tok.children} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+          </del>
+        );
+      case "code":
+        return <code key={key}>{tok.value}</code>;
+      case "footnoteRef": {
+        const n = footnoteIndex.get(tok.label);
+        return n == null ? null : (
+          <sup key={key} className="wtx-fnref">
+            <a href={`#wtx-fn-${tok.label}`}>{n}</a>
+          </sup>
+        );
+      }
+      case "link":
+        return <WikiLink key={key} token={tok} resolveLink={resolveLink} />;
+      default:
+        return null;
+    }
+  });
+}
+
+function WikiLink({ token, resolveLink }) {
+  const shown = token.display || token.title;
+  const resolved = resolveLink ? resolveLink(token.title, token.section) : null;
+  if (!resolved) return <>{shown}</>;
+  if (resolved.kind === "wanted") {
+    return (
+      <a className="wtx-link wtx-link--wanted" href={`/wiki/new?title=${encodeURIComponent(token.title)}`}>
+        {shown}
+        <span className="wtx-tag" aria-hidden="true">
+          new
+        </span>
+      </a>
+    );
+  }
+  if (resolved.kind === "rule") {
+    return (
+      <a className="wtx-link wtx-link--rule" href={resolved.href}>
+        {shown}
+        <span className="wtx-tag" aria-hidden="true">
+          Rules
+        </span>
+      </a>
+    );
+  }
+  return (
+    <a className={cx("wtx-link", resolved.gm && "wtx-link--gm")} href={resolved.href}>
+      {shown}
+      {resolved.gm && <span className="wtx-vh"> (GM only)</span>}
+    </a>
+  );
+}
+
+function Paragraph({ text, resolveLink, footnoteIndex }) {
+  return (
+    <p>
+      <InlineTokens tokens={parseInline(text)} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+    </p>
+  );
+}
+
+function Blocks({ nodes, resolveLink, footnoteIndex, idPrefix }) {
+  return nodes.map((node, i) => (
+    <Block key={i} node={node} resolveLink={resolveLink} footnoteIndex={footnoteIndex} idPrefix={idPrefix} />
+  ));
+}
+
+function Block({ node, resolveLink, footnoteIndex, idPrefix }) {
+  switch (node.type) {
+    case "paragraph":
+      return <Paragraph text={node.text} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />;
+    case "heading": {
+      const Tag = `h${Math.min(6, node.level + 1)}`; // the page's own <h1> is the title
+      return <Tag id={`${idPrefix}${slug(node.text)}`}>{node.text}</Tag>;
+    }
+    case "hr":
+      return <hr />;
+    case "code":
+      return (
+        <pre className="wtx-code">
+          <code>{node.code}</code>
+        </pre>
+      );
+    case "blockquote":
+      return (
+        <blockquote>
+          <Blocks nodes={node.children} resolveLink={resolveLink} footnoteIndex={footnoteIndex} idPrefix={idPrefix} />
+        </blockquote>
+      );
+    case "table":
+      return (
+        <div className="wtx-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                {node.head.map((cell, i) => (
+                  <th key={i} style={node.align[i] ? { textAlign: node.align[i] } : undefined}>
+                    <InlineTokens tokens={parseInline(cell)} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {node.rows.map((row, r) => (
+                <tr key={r}>
+                  {node.head.map((_, c) => (
+                    <td key={c} style={node.align[c] ? { textAlign: node.align[c] } : undefined}>
+                      <InlineTokens tokens={parseInline(row[c] ?? "")} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case "list": {
+      const Tag = node.ordered ? "ol" : "ul";
+      return (
+        <Tag className={node.task ? "wtx-tasks" : undefined}>
+          {node.items.map((item, i) =>
+            item.done == null ? (
+              <li key={i}>
+                <InlineTokens tokens={parseInline(item.text)} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+              </li>
+            ) : (
+              <li key={i} className={cx("wtx-task", item.done && "wtx-task--done")}>
+                <span className="wtx-task__box" role="img" aria-label={item.done ? "Done" : "Not done"}>
+                  {item.done ? "✓" : ""}
+                </span>
+                <InlineTokens tokens={parseInline(item.text)} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+              </li>
+            ),
+          )}
+        </Tag>
+      );
+    }
+    case "aside": {
+      const partyKind = node.kind === "party";
+      return (
+        <aside
+          className={cx("wtx-aside", partyKind ? "wtx-aside--party" : "wtx-aside--gm")}
+          aria-label={asideLabel(node)}
+        >
+          <div className="wtx-aside__label">
+            <Icon name={partyKind ? "party" : node.kind === "for" ? "lock" : "gm-only"} />
+            {asideLabel(node)}
+          </div>
+          <Blocks nodes={node.children} resolveLink={resolveLink} footnoteIndex={footnoteIndex} idPrefix={idPrefix} />
+        </aside>
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * `idPrefix` keeps heading and footnote anchors unique when more than one
+ * `WikiText` is on a page at once (a hover preview beside the article it
+ * previews, say) — never required on a page with exactly one.
+ */
+export function WikiText({ text, resolveLink, idPrefix = "", className }) {
+  const { blocks, footnotes } = parseWikiDoc(text);
+  const footnoteIndex = new Map(footnotes.map((f, i) => [f.label, i + 1]));
+  return (
+    <div className={cx("prose", "wtx", className)}>
+      <Blocks nodes={blocks} resolveLink={resolveLink} footnoteIndex={footnoteIndex} idPrefix={idPrefix} />
+    </div>
+  );
+}
