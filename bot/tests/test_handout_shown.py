@@ -185,6 +185,9 @@ async def test_the_bot_reports_each_dm_message_id_back(cog, bot):
 
 
 # ── Taking it back down deletes what it made (D157, #896) ──────────────────
+#
+# One event for every reveal, shelf card or handout: ``reveal_taken_back``
+# with a ``messages`` list.
 
 
 async def test_taking_a_handout_back_deletes_the_channel_post(cog, bot):
@@ -194,13 +197,19 @@ async def test_taking_a_handout_back_deletes_the_channel_post(cog, bot):
     bot.get_channel.return_value = fetched_channel
 
     payload = {
-        "event_id": "handout_taken_back:1",
-        "event_type": "handout_taken_back",
+        "event_id": "reveal_taken_back:1",
+        "event_type": "reveal_taken_back",
         "session_id": "",
         "campaign_id": CAMPAIGN_ID,
         "guild_id": "777666555444333222",
-        "channel_id": "",
-        "extra": {"messages": [{"channel_id": CHANNEL_ID, "message_id": "999"}]},
+        # The backend keeps lane 10's single-post shape alongside the list, so
+        # an older bot still deletes the post; this one reads the list only,
+        # and deletes it exactly once.
+        "channel_id": CHANNEL_ID,
+        "extra": {
+            "message_id": "999",
+            "messages": [{"channel_id": CHANNEL_ID, "message_id": "999"}],
+        },
     }
     await cog.on_bot_notify(payload)
 
@@ -219,8 +228,8 @@ async def test_taking_a_handout_back_deletes_every_dm(cog, bot):
     bot.get_channel.side_effect = _get_channel
 
     payload = {
-        "event_id": "handout_taken_back:2",
-        "event_type": "handout_taken_back",
+        "event_id": "reveal_taken_back:2",
+        "event_type": "reveal_taken_back",
         "session_id": "",
         "campaign_id": CAMPAIGN_ID,
         "guild_id": "777666555444333222",
@@ -237,6 +246,34 @@ async def test_taking_a_handout_back_deletes_every_dm(cog, bot):
     assert set(channels) == {111, 333}
     for ch in channels.values():
         ch.fetch_message.assert_awaited_once()
+        ch.fetch_message.return_value.delete.assert_awaited_once()
+
+
+async def test_one_dm_already_gone_does_not_stop_the_rest(cog, bot):
+    gone = MagicMock()
+    gone.fetch_message = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "no"))
+    still_there = MagicMock()
+    message = AsyncMock()
+    still_there.fetch_message = AsyncMock(return_value=message)
+    bot.get_channel.side_effect = lambda cid: {111: gone, 333: still_there}[cid]
+
+    payload = {
+        "event_id": "reveal_taken_back:4",
+        "event_type": "reveal_taken_back",
+        "session_id": "",
+        "campaign_id": CAMPAIGN_ID,
+        "guild_id": "777666555444333222",
+        "channel_id": "",
+        "extra": {
+            "messages": [
+                {"channel_id": "111", "message_id": "222"},
+                {"channel_id": "333", "message_id": "444"},
+            ]
+        },
+    }
+    await cog.on_bot_notify(payload)
+
+    message.delete.assert_awaited_once()
 
 
 async def test_taking_a_handout_back_is_silent_when_already_gone(cog, bot):
@@ -247,8 +284,8 @@ async def test_taking_a_handout_back_is_silent_when_already_gone(cog, bot):
     bot.get_channel.return_value = ch
 
     payload = {
-        "event_id": "handout_taken_back:3",
-        "event_type": "handout_taken_back",
+        "event_id": "reveal_taken_back:3",
+        "event_type": "reveal_taken_back",
         "session_id": "",
         "campaign_id": CAMPAIGN_ID,
         "guild_id": "777666555444333222",

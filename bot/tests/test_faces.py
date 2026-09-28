@@ -204,6 +204,20 @@ def test_a_session_played_without_the_bot_promises_nothing():
     assert embed.description is None
 
 
+def test_a_handout_says_why_nothing_is_attached_and_still_links_last():
+    """#896: the one thing the handler adds to a handout's face is why the
+    file is missing — and the link stays the last line even then."""
+    note = "This file is too large to attach here — read it in Quest Board."
+    embed = faces.handout({"title": "A torn letter", "url": SESSION_URL}, note=note)
+    assert embed.title == "📎 A torn letter"
+    assert embed.description.startswith(note)
+    assert faces.link_in(embed) == LINK
+
+
+def test_a_handout_with_no_title_is_still_a_handout():
+    assert faces.handout({}).title == "📎 A handout"
+
+
 def test_the_nudge_is_a_line_of_mentions_not_an_embed(by_key):
     post = by_key["nudge"].post()
     assert post.embed is None

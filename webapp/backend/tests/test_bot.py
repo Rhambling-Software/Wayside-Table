@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -1318,6 +1318,21 @@ async def test_bot_records_a_reveal_dm_message(
     assert len(rows) == 1
     assert rows[0].channel_id == "111"
     assert rows[0].message_id == "222"
+
+    # A redelivered handout_shown reports the same DM again: still one row.
+    again = await bot_client.post(
+        f"/api/bot/reveals/{reveal_id}/dm-message",
+        json={"channel_id": "111", "message_id": "222"},
+    )
+    assert again.status_code == 200, again.text
+    count = (
+        await db.execute(
+            select(func.count())
+            .select_from(ShelfRevealMessage)
+            .where(ShelfRevealMessage.reveal_id == reveal_id)
+        )
+    ).scalar_one()
+    assert count == 1
 
 
 async def test_bot_reveal_dm_message_unknown_reveal_is_404(bot_client: AsyncClient):

@@ -499,7 +499,12 @@ async def test_revoking_deletes_the_bots_own_post(
     payload = publish.await_args.args[0]
     assert payload["event_type"] == "reveal_taken_back"
     assert payload["channel_id"] == "456"
-    assert payload["extra"] == {"message_id": "999"}
+    # Lane 10's single-post shape, unchanged for an older bot, plus the list
+    # a current bot reads — the one shape a handout's take-back uses too (#896).
+    assert payload["extra"] == {
+        "message_id": "999",
+        "messages": [{"channel_id": "456", "message_id": "999"}],
+    }
 
 
 async def test_revoking_a_reveal_with_no_discord_message_publishes_nothing(

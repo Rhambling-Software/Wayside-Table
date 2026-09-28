@@ -18,7 +18,6 @@ anything a player wrote elsewhere.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -182,15 +181,14 @@ async def revoke_reveal(
 ) -> ShelfReveal | None:
     """Take a handout reveal back down (the Undo, §2.10; D157/D238, #896).
 
-    Idempotent, like the shelf's own ``revoke_reveal`` — the same function,
-    in fact, for what happens once the reveal is found: the bot deletes its
-    own post or every DM it sent (:func:`shelf_service._take_back_discord`),
-    and the campaign's other GMs are told (D238), the way O10 already tells
-    them about a shelf card. Only *finding* the reveal differs, because a
-    handout has no session to check against and a shelf card has no
-    campaign column of its own to check against instead. Nothing a player
-    wrote elsewhere about the handout is touched. ``None`` for a reveal that
-    isn't a handout's, or isn't this campaign's.
+    Only *finding* the reveal is a handout's own — it has no session to check
+    against, so it is checked against its page's campaign instead. What
+    happens next is :func:`shelf_service.take_back`, the same path as a shelf
+    card's take-back (O10): the campaign's other GMs are told (D238), the
+    change is committed, and the bot deletes its channel post or every DM it
+    sent (D157). Idempotent. Nothing a player wrote elsewhere about the
+    handout is touched. ``None`` for a reveal that isn't a handout's, or
+    isn't this campaign's.
     """
     reveal = (
         await db.execute(
@@ -204,23 +202,16 @@ async def revoke_reveal(
     entry = await db.get(LoreEntry, reveal.lore_entry_id)
     if entry is None or entry.campaign_id != campaign_id:
         return None
-    if reveal.revoked_at is None:
-        reveal.revoked_at = datetime.now(timezone.utc)
-        from app.services.notification_service import notify_reveal_taken_back
+    from app.services.shelf_service import take_back
 
-        await notify_reveal_taken_back(
-            db,
-            campaign_id,
-            subject_type="lore_entry",
-            subject_id=entry.id,
-            actor_id=revoked_by,
-        )
-        await db.flush()
-        from app.models.campaign import Campaign
-        from app.services.shelf_service import _take_back_discord
-
-        campaign = await db.get(Campaign, campaign_id)
-        await _take_back_discord(db, campaign, reveal)
+    await take_back(
+        db,
+        campaign_id,
+        reveal,
+        subject_type="lore_entry",
+        subject_id=entry.id,
+        revoked_by=revoked_by,
+    )
     return reveal
 
 

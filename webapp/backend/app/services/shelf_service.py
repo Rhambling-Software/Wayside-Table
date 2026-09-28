@@ -1611,27 +1611,73 @@ async def list_reveals(
     return [r for r in rows.scalars().all() if reveal_visible_to(r, viewer)]
 
 
+async def take_back(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    reveal: ShelfReveal,
+    *,
+    subject_type: str,
+    subject_id: uuid.UUID,
+    revoked_by: uuid.UUID | None,
+) -> None:
+    """Take any reveal back down: the one path for a shelf card (O10, lane 10)
+    and a handout's Undo (§2.10; D157/D238, #896).
+
+    Idempotent: an already-revoked reveal keeps its original stamp and
+    neither side effect fires again. Otherwise, in this order:
+
+    1. stamp ``revoked_at`` and tell the campaign's *other* GMs (D238; the
+       one who pressed it already knows — see ``notify_reveal_taken_back``);
+    2. commit, so the take-back is durable before anything outside the
+       database hears of it;
+    3. ask the bot to delete every post or DM the reveal made
+       (:func:`_take_back_discord`).
+
+    The callers differ only in how they *find* the reveal — a shelf card is
+    checked against its session, a handout against its page's campaign — and
+    in what the GMs' bell row points at (*subject_type*/*subject_id*: the
+    session, or the handout's page).
+    """
+    if reveal.revoked_at is not None:
+        return
+    from app.models.campaign import Campaign
+    from app.services.notification_service import notify_reveal_taken_back
+
+    reveal.revoked_at = datetime.now(timezone.utc)
+    await notify_reveal_taken_back(
+        db,
+        campaign_id,
+        subject_type=subject_type,
+        subject_id=subject_id,
+        actor_id=revoked_by,
+    )
+    await db.commit()
+    campaign = await db.get(Campaign, campaign_id)
+    await _take_back_discord(db, campaign, reveal)
+
+
 async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) -> None:
     """The bot deletes its own post — or every one of its DMs — too, when
-    there were any (O10; D157/#896 for a handout).
+    there were any (O10; D157, #896).
 
-    Additive events (``reveal_taken_back``, ``handout_taken_back``) on the
-    durable bot-event stream — an older bot logs and drops an event type it
-    does not recognise (``bot/questboard_bot/cogs/notifications.py``), so
-    this never needs a contract bump. A reveal shown only to Quest Board
-    (``targets=["players"]``) has no Discord message to take back, and a
-    campaign that has since lost its guild has nowhere to send the deletion
-    to either — both are silent no-ops, not errors, because the reveal
-    itself is already taken back in the one place that matters.
+    Every place a reveal landed is collected into one list: the single
+    channel post (``discord_message_id``/``discord_channel_id`` — a shelf
+    card, or a handout shown to the table or a party) plus one
+    :class:`ShelfRevealMessage` row per DM (a handout shown to a ``chosen``
+    audience). One ``reveal_taken_back`` event carries the lot as
+    ``extra.messages``.
 
-    One code path for both shapes a reveal takes: a shelf card is always one
-    channel post (the single ``discord_message_id``/``discord_channel_id``
-    pair, O10), and a handout is either that same single post (shown to the
-    table or a party) or one row per DM in :class:`ShelfRevealMessage`
-    (shown to a ``chosen`` audience, #896) — both are collected into one
-    plain list here, and only the event shape sent to the bot differs, kept
-    as ``reveal_taken_back`` for a shelf card so an already-deployed bot
-    keeps working unchanged.
+    Additive on the durable bot-event stream, so no contract bump: the
+    top-level ``channel_id`` and ``extra.message_id`` keep lane 10's
+    single-post shape whenever there is a channel post, so a bot that
+    predates ``messages`` still deletes that post. (Such a bot cannot delete
+    DMs; the two images ship together, so that is only ever a mid-upgrade
+    window.)
+
+    A reveal shown only in Quest Board has nothing to take back, and a
+    campaign that has since lost its guild has nowhere to send the deletion —
+    both silent no-ops, because the reveal is already taken back in the one
+    place that matters.
     """
     from app.models.shelf_reveal import ShelfRevealMessage
     from app.services.bot_pubsub import publish_bot_event_async
@@ -1639,48 +1685,34 @@ async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) ->
     if campaign is None or not campaign.guild_id:
         return
 
-    messages = []
+    post = None
     if reveal.discord_message_id and reveal.discord_channel_id:
-        messages.append(
-            {
-                "channel_id": reveal.discord_channel_id,
-                "message_id": reveal.discord_message_id,
-            }
-        )
+        post = {
+            "channel_id": reveal.discord_channel_id,
+            "message_id": reveal.discord_message_id,
+        }
     rows = await db.execute(
-        select(ShelfRevealMessage).where(ShelfRevealMessage.reveal_id == reveal.id)
+        select(ShelfRevealMessage)
+        .where(ShelfRevealMessage.reveal_id == reveal.id)
+        .order_by(ShelfRevealMessage.created_at)
     )
-    messages += [
+    messages = ([post] if post else []) + [
         {"channel_id": m.channel_id, "message_id": m.message_id} for m in rows.scalars()
     ]
     if not messages:
         return
 
-    if reveal.lore_entry_id is None:
-        # A shelf card's own shape (O10), unchanged since lane 10 PR 4b: one
-        # message, in the session's reveal channel.
-        await publish_bot_event_async(
-            {
-                "event_type": "reveal_taken_back",
-                "session_id": str(reveal.session_id) if reveal.session_id else "",
-                "campaign_id": str(campaign.id),
-                "guild_id": campaign.guild_id,
-                "channel_id": messages[0]["channel_id"],
-                "extra": {"message_id": messages[0]["message_id"]},
-            }
-        )
-        return
-
-    # A handout (#896): a channel post or one DM per named person — a plain
-    # list, since which and how many varies with the audience.
+    extra: dict = {"messages": messages}
+    if post:
+        extra["message_id"] = post["message_id"]
     await publish_bot_event_async(
         {
-            "event_type": "handout_taken_back",
+            "event_type": "reveal_taken_back",
             "session_id": str(reveal.session_id) if reveal.session_id else "",
             "campaign_id": str(campaign.id),
             "guild_id": campaign.guild_id,
-            "channel_id": "",
-            "extra": {"messages": messages},
+            "channel_id": post["channel_id"] if post else "",
+            "extra": extra,
         }
     )
 
@@ -1694,31 +1726,22 @@ async def revoke_reveal(
 ) -> ShelfReveal | None:
     """Take a reveal back down (O10). The row stays as history of it having been shown.
 
-    Idempotent — revoking an already-revoked reveal keeps the original stamp,
-    and neither side effect below fires a second time for it.
+    Idempotent; see :func:`take_back`, which this shares with a handout's
+    Undo (#896).
     """
     reveal = await db.get(ShelfReveal, reveal_id)
     if reveal is None or reveal.session_id != session.id:
         return None
     if reveal.revoked_at is None:
-        reveal.revoked_at = datetime.now(timezone.utc)
-        # Best-effort, and the campaign's other GMs, not the one who clicked
-        # this: see ``notify_reveal_taken_back``.
-        from app.services.notification_service import notify_reveal_taken_back
-
-        await notify_reveal_taken_back(
+        await take_back(
             db,
             session.campaign_id,
+            reveal,
             subject_type="session",
             subject_id=session.id,
-            actor_id=revoked_by,
+            revoked_by=revoked_by,
         )
-        await db.commit()
         await db.refresh(reveal)
-        from app.models.campaign import Campaign
-
-        campaign = await db.get(Campaign, session.campaign_id)
-        await _take_back_discord(db, campaign, reveal)
     return reveal
 
 

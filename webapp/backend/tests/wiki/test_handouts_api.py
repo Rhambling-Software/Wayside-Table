@@ -256,10 +256,13 @@ async def test_revoking_deletes_the_bots_channel_post(api, world, db):
 
     publish.assert_awaited_once()
     payload = publish.await_args.args[0]
-    assert payload["event_type"] == "handout_taken_back"
-    assert payload["channel_id"] == ""
+    # One event for every reveal (lane 10's shape, plus the list): an older
+    # bot reads ``channel_id``/``message_id``, a current one ``messages``.
+    assert payload["event_type"] == "reveal_taken_back"
+    assert payload["channel_id"] == "456"
     assert payload["extra"] == {
-        "messages": [{"channel_id": "456", "message_id": "999"}]
+        "message_id": "999",
+        "messages": [{"channel_id": "456", "message_id": "999"}],
     }
 
 
@@ -313,7 +316,9 @@ async def test_revoking_deletes_every_dm_the_bot_sent(api, world, db):
 
     publish.assert_awaited_once()
     payload = publish.await_args.args[0]
-    assert payload["event_type"] == "handout_taken_back"
+    assert payload["event_type"] == "reveal_taken_back"
+    # No channel post, so no single-post shape: DMs are only in the list.
+    assert payload["channel_id"] == ""
     assert payload["extra"] == {
         "messages": [
             {"channel_id": "111", "message_id": "222"},

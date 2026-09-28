@@ -94,11 +94,21 @@ extra fields by event_type:
                               side of a shelf card never leaves Quest Board),
                               reveal_id: str (optional; echoed back on
                               `POST /api/bot/reveals/{id}/message` once posted)
-    reveal_taken_back        — message_id: str (top-level channel_id is the
-                              message's own channel, not necessarily the
-                              campaign's current one). O10: the GM took a
-                              reveal back down in Quest Board; this deletes
-                              the bot's own post. No embed, nothing rendered.
+    reveal_taken_back        — messages: list of {channel_id, message_id}
+                              (#896), plus message_id: str when there was a
+                              channel post (top-level channel_id is that
+                              post's own channel, not necessarily the
+                              campaign's current one; empty when the reveal
+                              was DMs only). O10/D157: the GM took a shelf
+                              card or a handout back down in Quest Board;
+                              this deletes every post or DM it made — a
+                              channel post is one entry, a chosen audience's
+                              DMs one per person. With ``messages`` it is
+                              exempt from the channel check (a DM has no
+                              guild channel); a payload without it (lane
+                              10's original shape) deletes the one post.
+                              Best-effort, silent on a message already gone.
+                              No embed, nothing rendered.
     handout_shown           — title: str, file_id: str | None, url: str
                               (optional), reveal_id: str (optional; echoed
                               back on `POST /api/bot/reveals/{id}/message`
@@ -114,15 +124,6 @@ extra fields by event_type:
                               a missing or over-cap file is announced without
                               an attachment rather than failing the event
                               (lane 8 PR 5, #734, §3.8, D61).
-    handout_taken_back      — messages: list of {channel_id, message_id}
-                              (#896). D157: the GM took a handout reveal
-                              back down; this deletes every post or DM it
-                              made — a channel post is a list of one, a
-                              chosen audience's DMs are one per person.
-                              Exempt from the channel check, like
-                              handout_shown's DM shape: a DM has no guild
-                              channel to check. Best-effort and silent on a
-                              message already gone.
     audio_deletion_pending  — title, campaign_name, deletion_at: ISO-8601 str,
                               processing_failed: bool
     test                    — sent_by: str, campaign_name: str (both optional)
@@ -485,11 +486,15 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 await self._mark_handled(event_id)
             return
 
-        # Taking a handout back down (D157, #896) deletes whichever posts or
-        # DMs it made — a plain list, possibly spanning several channels (one
-        # per DM recipient) — so there is no one channel to check here either.
-        if event_type == "handout_taken_back":
-            await self._handle_handout_taken_back(extra)
+        # Taking a reveal back down (O10, D157, #896) deletes whichever posts
+        # or DMs it made — a plain list, possibly spanning several channels
+        # (one per DM recipient) — so there is no one channel to check here
+        # either. Lane 10's original single-post shape, with no list, still
+        # goes the ordinary way below.
+        if event_type == "reveal_taken_back" and isinstance(
+            extra.get("messages"), list
+        ):
+            await self._delete_taken_back(extra["messages"])
             if event_id:
                 await self._mark_handled(event_id)
             return
@@ -1145,12 +1150,12 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 message_id, session_id, exc,
             )
 
-    async def _handle_handout_taken_back(self, extra: dict) -> None:
-        """D157, #896: the GM took a handout reveal back down — delete every
-        post or DM it made.
+    async def _delete_taken_back(self, messages: list) -> None:
+        """O10, D157, #896: the GM took a reveal back down — delete every post
+        or DM it made.
 
-        A channel post is a list of one; a chosen audience's DMs are one per
-        recipient, each its own channel (a DM channel, not a guild one), so
+        A channel post is one entry; a chosen audience's DMs are one per
+        recipient, each in its own channel (a DM channel, not a guild one), so
         every entry is resolved independently rather than through the single
         ``channel`` the ordinary dispatch would hand a handler. Best-effort
         and silent throughout, the same as :meth:`_handle_reveal_taken_back`:
@@ -1158,7 +1163,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         either way — Quest Board's own record already has the reveal as
         taken back.
         """
-        for entry in extra.get("messages") or []:
+        for entry in messages:
+            if not isinstance(entry, dict):
+                continue
             channel_id = entry.get("channel_id")
             message_id = entry.get("message_id")
             if not channel_id or not message_id:
@@ -1169,15 +1176,15 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                     channel = await self.bot.fetch_channel(int(channel_id))
                 message = await channel.fetch_message(int(message_id))
                 await message.delete()
-                log.info("Deleted a taken-back handout message in channel %s", channel_id)
+                log.info("Deleted a taken-back reveal message in channel %s", channel_id)
             except (discord.NotFound, discord.Forbidden, ValueError) as exc:
                 log.warning(
-                    "Could not delete taken-back handout message %s in channel %s: %s",
+                    "Could not delete taken-back reveal message %s in channel %s: %s",
                     message_id, channel_id, exc,
                 )
             except discord.HTTPException as exc:
                 log.warning(
-                    "Could not reach channel %s for a taken-back handout: %s",
+                    "Could not reach channel %s for a taken-back reveal: %s",
                     channel_id, exc,
                 )
 

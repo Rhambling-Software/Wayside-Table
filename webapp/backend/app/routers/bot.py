@@ -1865,14 +1865,24 @@ async def bot_add_reveal_dm_message(
     A handout DMed to a ``chosen`` audience is not the single post
     ``POST /bot/reveals/{id}/message`` assumes — it may be several, one per
     named person, each in their own DM channel — so the bot calls this once
-    per successful DM instead, and ``revoke_reveal``'s take-back walks every
-    row it wrote here alongside that single pair.
+    per successful DM instead, and ``shelf_service.take_back`` walks every
+    row it wrote here alongside that single pair. Idempotent: a redelivered
+    ``handout_shown`` that reports the same message again adds nothing.
     """
     from app.models.shelf_reveal import ShelfReveal, ShelfRevealMessage
 
     reveal = await db.get(ShelfReveal, reveal_id)
     if reveal is None:
         raise HTTPException(status_code=404, detail="Reveal not found.")
+    seen = await db.scalar(
+        select(ShelfRevealMessage.id).where(
+            ShelfRevealMessage.reveal_id == reveal.id,
+            ShelfRevealMessage.channel_id == data.channel_id,
+            ShelfRevealMessage.message_id == data.message_id,
+        )
+    )
+    if seen is not None:
+        return {"detail": "ok"}
     db.add(
         ShelfRevealMessage(
             reveal_id=reveal.id,
