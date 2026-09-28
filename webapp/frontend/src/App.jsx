@@ -140,6 +140,13 @@ const WikiNewEntry = lazy(() => import("./pages/WikiNewEntry.jsx"));
 // table beside every other page's own name.
 const WikiFrontPage = lazy(() => import("./pages/wiki/Front.jsx"));
 const WikiGroupPage = lazy(() => import("./pages/wiki/Group.jsx"));
+// An article's read view, its History, Recent changes and Deleted articles
+// (WIKI-3, WIKI-5, WIKI-17, WIKI-18, lane 8 PR P2, #734), replacing the read
+// half of `WikiArticle.jsx` (its edit half stays, at `/edit`, until PR 3).
+const WikiArticlePage = lazy(() => import("./pages/wiki/Article.jsx"));
+const WikiHistoryPage = lazy(() => import("./pages/wiki/History.jsx"));
+const WikiRecentPage = lazy(() => import("./pages/wiki/Recent.jsx"));
+const WikiDeletedPage = lazy(() => import("./pages/wiki/Deleted.jsx"));
 // Storyline: the story and the timeline (D47, CAMP-6, lane 3).
 const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 // Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
@@ -418,15 +425,20 @@ export const routes = createRoutesFromElements(
           Storyline, at an address of their own. `/wiki` is unchanged — it is
           in people's history and in the Contents. Lane 8 PR P1 rebuilds the
           front page and gives four of the six groups their own address
-          (`/wiki/g/:group`); the article page (`WikiArticle`) is P2's. */}
+          (`/wiki/g/:group`); the article page and its History, Recent
+          changes and Deleted articles are P2's (`WikiArticle mode="edit"`
+          stays P1's/pre-lane-8's edit form until PR 3 rebuilds it). */}
       <Route path="/campaigns/:id/storyline" element={<CampaignStoryline />} />
       <Route path="/campaigns/:id/wiki" element={<WikiFrontPage />} />
       <Route path="/campaigns/:id/wiki/g/:group" element={<WikiGroupPage />} />
       <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
+      <Route path="/campaigns/:id/wiki/recent" element={<WikiRecentPage />} />
+      <Route path="/campaigns/:id/wiki/deleted" element={<WikiDeletedPage />} />
       <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />
-      <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle mode="edit" />} />
+      <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle />} />
       <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />
-      <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticle />} />
+      <Route path="/campaigns/:id/wiki/:entryId/history" element={<WikiHistoryPage />} />
+      <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticlePage />} />
       {/* An article's Talk tab (WIKI-4, T8(a)), beside its edit and draft. */}
       <Route path="/campaigns/:id/wiki/:entryId/talk" element={<ArticleTalk />} />
       {/* Discussions (CAMP-19, CAMP-20, lane 7): the board, starting a
