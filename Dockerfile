@@ -64,6 +64,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 RUN mkdir -p /app/backups && chown -R appuser:appuser /app/backups
 
+# The `media` volume mounts here. An empty named volume takes the owner of the
+# path in the image of the first container to mount it; without this directory
+# in the image, Docker creates the mount point as root and every upload 500s
+# with PermissionError on a fresh install (existing volumes are unaffected).
+RUN mkdir -p /app/media && chown appuser:appuser /app/media
+
 EXPOSE 8000
 
 
