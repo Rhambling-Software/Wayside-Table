@@ -17,16 +17,23 @@
  * This is a settings form, so it explains itself in words rather than
  * assuming familiarity (D20).
  *
+ * **D223.** An administrator reads "you run this server" with a link into
+ * the right part of Admin; everyone else reads the server's own sentence,
+ * which already names the administrators. This applies to a start refusal
+ * that is the server's to fix (not set up, unreachable, too old — never
+ * "nobody's in the voice channel" or "the bot is busy", which are about the
+ * moment) and to a failed test's transcriber stage. The summariser failure
+ * stays as it is for everyone: it already names the campaign's own settings
+ * below, which is the GM's to fix whether or not they also administer the
+ * server.
+ *
  * **A known gap against the drawing:** "the bot isn't set up here" and "the
  * bot needs updating" are drawn as known *before* the button is pressed. The
  * campaign payload carries no such flag today (only `guild_id`, which tells
  * us "no Discord" ahead of time), so those two refusals — like "nobody's in
  * the voice channel" and "the bot is busy" — surface only after Test the bot
  * is pressed, in the server's own words. Nothing is recorded by a press that
- * is refused. **A second simplification:** D223's "you run this server" /
- * named-administrators split needs to know whether the reader is this
- * server's administrator, which this page has no way to ask; every reader
- * sees the same "its administrators can fix it" sentence.
+ * is refused.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -44,6 +51,7 @@ import {
   useAsync,
 } from "../../ui/index.js";
 import { ApiError } from "../../api/client.js";
+import { useAuth } from "../../hooks/useAuth.jsx";
 import {
   deleteRecordingTest,
   fetchRecordingTest,
@@ -53,14 +61,18 @@ import {
 } from "../../api/recordingTests.js";
 import { usePoll } from "../session/usePoll.js";
 import {
+  ADMIN_START_LINK,
+  ADMIN_START_SENTENCE,
   FINISHED_STATUSES,
   STAGE_LABELS,
   STAGE_ORDER,
   STAGE_WORDS,
   clock,
+  failureAdminLink,
   failureSentence,
   failureTitle,
   heardSentence,
+  isServerMatter,
   outcomeChip,
   outcomeDetail,
   outcomeWord,
@@ -69,13 +81,25 @@ import {
 } from "./testTheBot.js";
 import "./TestTheBot.css";
 
-/** Read straight from the server's own sentence — every status this route
- *  answers with (400, 409, 503) already carries the words the page shows. */
-function startFailureMessage(err) {
-  if (err instanceof ApiError && typeof err.message === "string" && err.message.trim()) {
-    return err.message;
-  }
-  return "The bot didn't answer. Nothing was recorded — try again in a minute.";
+/** D223: an administrator reads the short sentence with a link into Admin;
+ *  everyone else reads the server's own sentence, which already names the
+ *  administrators (`_not_set_up`/`_unreachable`, `app.routers.recording_tests`). */
+function StartFailure({ error, isAdmin }) {
+  const message =
+    error instanceof ApiError && typeof error.message === "string" && error.message.trim()
+      ? error.message
+      : "The bot didn't answer. Nothing was recorded — try again in a minute.";
+  const admin = isAdmin && error instanceof ApiError && isServerMatter(error.status, error.message);
+  return (
+    <p className="form__hint tbx__why" role="alert">
+      <Icon name="warning" /> {admin ? ADMIN_START_SENTENCE : message}{" "}
+      {admin && (
+        <Button href={ADMIN_START_LINK.href} variant="ghost" size="sm">
+          {ADMIN_START_LINK.label}
+        </Button>
+      )}
+    </p>
+  );
 }
 
 function StageRow({ status, failedStage, stageKey, stages, live }) {
@@ -143,14 +167,25 @@ function Stages({ test }) {
 }
 
 /** Per-speaker transcript lines and the summary — the result's own body. */
-function TestOutcome({ test }) {
+function TestOutcome({ test, isAdmin }) {
   const over = FINISHED_STATUSES.has(test.status);
   if (!over) return null;
+  const adminLink = isAdmin ? failureAdminLink(test.failed_stage) : null;
   return (
     <>
       {test.status === "failed" && (
-        <Banner kind="warn" title={failureTitle(test.failed_stage)}>
-          {failureSentence(test.failed_stage, test.error)}
+        <Banner
+          kind="warn"
+          title={failureTitle(test.failed_stage)}
+          actions={
+            adminLink ? (
+              <Button href={adminLink.href} variant="ghost" size="sm">
+                {adminLink.label}
+              </Button>
+            ) : undefined
+          }
+        >
+          {failureSentence(test.failed_stage, test.error, isAdmin)}
         </Banner>
       )}
       {test.status === "stopped" && (
@@ -177,7 +212,7 @@ function TestOutcome({ test }) {
 
 /** One running or finished test — the drawing's `testRun`, as one box the
  *  stages fill in and then keep as the result. */
-function TestRun({ campaignId, test, onClosed }) {
+function TestRun({ campaignId, test, onClosed, isAdmin }) {
   const stop = useAsync(() => stopRecordingTest(campaignId, test.id));
   const del = useAsync(() => deleteRecordingTest(campaignId, test.id));
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -218,7 +253,7 @@ function TestRun({ campaignId, test, onClosed }) {
       )}
       {stop.failed && <InlineError onRetry={stop.retry}>The bot didn’t answer. It may already have stopped.</InlineError>}
 
-      <TestOutcome test={test} />
+      <TestOutcome test={test} isAdmin={isAdmin} />
 
       {over && (
         <div className="row-wrap tbx__foot">
@@ -287,7 +322,7 @@ function KeepChoice({ keep, onChange }) {
 
 /** The launch: what it does, the keep choice, and the button — or, once
  *  pressed, why it was refused. */
-function Launch({ campaignId, noDiscord, onStarted }) {
+function Launch({ campaignId, noDiscord, onStarted, isAdmin }) {
   const [keep, setKeep] = useState(false);
   const start = useAsync(async () => {
     const test = await startRecordingTest(campaignId, keep);
@@ -321,11 +356,7 @@ function Launch({ campaignId, noDiscord, onStarted }) {
           <Icon name="record" /> Test the bot
         </Button>
       </div>
-      {start.failed && (
-        <p className="form__hint tbx__why" role="alert">
-          <Icon name="warning" /> {startFailureMessage(start.error)}
-        </p>
-      )}
+      {start.failed && <StartFailure error={start.error} isAdmin={isAdmin} />}
     </Panel>
   );
 }
@@ -432,6 +463,8 @@ function useActiveTest(campaignId, testId) {
 }
 
 export default function TestTheBot({ campaignId, campaign }) {
+  const { user } = useAuth();
+  const isAdmin = Boolean(user?.is_admin);
   const list = useAsync(() => fetchRecordingTests(campaignId), { immediate: true });
   // `undefined` defers to whatever is already running (below); `null` is an
   // explicit "show the launch", which a Close must win even for the split
@@ -462,11 +495,12 @@ export default function TestTheBot({ campaignId, campaign }) {
   return (
     <>
       {active ? (
-        <TestRun campaignId={campaignId} test={active} onClosed={closeActive} />
+        <TestRun campaignId={campaignId} test={active} onClosed={closeActive} isAdmin={isAdmin} />
       ) : (
         <Launch
           campaignId={campaignId}
           noDiscord={noDiscord}
+          isAdmin={isAdmin}
           onStarted={(test) => {
             setOverride(test.id);
             refreshList();

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  BOT_TOO_OLD_TEXT,
   clock,
+  failureAdminLink,
   failureSentence,
   failureTitle,
   heardSentence,
+  isServerMatter,
   outcomeChip,
   outcomeDetail,
   outcomeWord,
@@ -83,6 +86,34 @@ describe("failureSentence and failureTitle", () => {
 
   it("says nothing was heard, rather than 'stopped at recording'", () => {
     expect(failureTitle("recording")).toBe("Nothing heard");
+  });
+});
+
+describe("D223: an administrator's own wording", () => {
+  it("replaces the transcriber failure's sentence for an administrator", () => {
+    expect(failureSentence("transcribing", "It didn't answer.", true)).toBe(
+      "It didn't answer. It's this server's transcriber, and you run this server.",
+    );
+    expect(failureSentence("transcribing", "It didn't answer.", false)).toMatch(/administrators can fix it/);
+  });
+
+  it("leaves the summariser failure as it is, admin or not — it's the campaign's own", () => {
+    expect(failureSentence("summarising", "Not loaded.", true)).toBe(
+      failureSentence("summarising", "Not loaded.", false),
+    );
+  });
+
+  it("links only the transcriber failure into Admin", () => {
+    expect(failureAdminLink("transcribing")).toEqual({ href: "/admin/ai", label: "Admin → AI" });
+    expect(failureAdminLink("summarising")).toBeNull();
+    expect(failureAdminLink("recording")).toBeNull();
+  });
+
+  it("tells a server matter (503, or the bot-too-old 409) apart from the moment's (any other 409)", () => {
+    expect(isServerMatter(503, "anything")).toBe(true);
+    expect(isServerMatter(409, BOT_TOO_OLD_TEXT)).toBe(true);
+    expect(isServerMatter(409, "The bot is busy elsewhere.")).toBe(false);
+    expect(isServerMatter(400, "No Discord server is set up.")).toBe(false);
   });
 });
 

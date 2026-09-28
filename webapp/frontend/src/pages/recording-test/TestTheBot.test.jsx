@@ -17,6 +17,9 @@ vi.mock("../../api/recordingTests.js", () => ({
   deleteRecordingTest: vi.fn(),
 }));
 
+const auth = vi.hoisted(() => ({ user: { id: "u-dana", display_name: "Dana Whitlock", is_admin: false } }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: auth.user }) }));
+
 const CAMPAIGN = { id: "camp-1", name: "The Amberwake Accord", guild_id: "g-1" };
 
 function renderIt(campaign = CAMPAIGN) {
@@ -25,6 +28,7 @@ function renderIt(campaign = CAMPAIGN) {
 
 beforeEach(() => {
   api.fetchRecordingTests.mockResolvedValue([]);
+  auth.user = { id: "u-dana", display_name: "Dana Whitlock", is_admin: false };
 });
 
 afterEach(() => {
@@ -77,6 +81,39 @@ describe("the launch", () => {
     renderIt();
     await userEvent.click(await screen.findByRole("button", { name: /Test the bot/ }));
     expect(await screen.findByText("Nobody is in a voice channel. Join one, then test.")).toBeInTheDocument();
+  });
+
+  it("D223: an administrator reads a server matter as their own to fix, with a way into Admin", async () => {
+    auth.user = { ...auth.user, is_admin: true };
+    api.startRecordingTest.mockRejectedValue(
+      new ApiError("The bot isn't set up on this server. Only Dana can set it up.", 503, {}),
+    );
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", { name: /Test the bot/ }));
+    expect(await screen.findByText("You run this server.")).toBeInTheDocument();
+    expect(screen.queryByText(/Only Dana can set it up/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Admin → Discord" })).toHaveAttribute("href", "/admin/discord");
+  });
+
+  it("D223: an administrator still reads the plain sentence for a refusal that isn't the server's", async () => {
+    auth.user = { ...auth.user, is_admin: true };
+    api.startRecordingTest.mockRejectedValue(
+      new ApiError("Nobody is in a voice channel. Join one, then test.", 409, {}),
+    );
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", { name: /Test the bot/ }));
+    expect(await screen.findByText("Nobody is in a voice channel. Join one, then test.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Admin → Discord" })).not.toBeInTheDocument();
+  });
+
+  it("D223: a non-administrator reads the server's own sentence, never the short one", async () => {
+    api.startRecordingTest.mockRejectedValue(
+      new ApiError("The bot needs updating before it can run a test.", 409, {}),
+    );
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", { name: /Test the bot/ }));
+    expect(await screen.findByText("The bot needs updating before it can run a test.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Admin → Discord" })).not.toBeInTheDocument();
   });
 });
 
@@ -154,6 +191,38 @@ describe("the result", () => {
     };
     await reachResult(failed);
     expect(await screen.findByText(/its administrators can fix it/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Admin → AI" })).not.toBeInTheDocument();
+  });
+
+  it("D223: an administrator reads a stopped-at-transcription failure as their own, with a way into Admin", async () => {
+    auth.user = { ...auth.user, is_admin: true };
+    const failed = {
+      ...DONE,
+      status: "failed",
+      failed_stage: "transcribing",
+      error: "It didn't answer within 60 seconds.",
+      transcript: null,
+      summary: null,
+    };
+    await reachResult(failed);
+    expect(await screen.findByText(/and you run this server/)).toBeInTheDocument();
+    expect(screen.queryByText(/its administrators can fix it/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Admin → AI" })).toHaveAttribute("href", "/admin/ai");
+  });
+
+  it("D223 doesn't apply to a summariser failure — it's the campaign's own, admin or not", async () => {
+    auth.user = { ...auth.user, is_admin: true };
+    const failed = {
+      ...DONE,
+      status: "failed",
+      failed_stage: "summarising",
+      error: "That model isn't loaded.",
+      transcript: null,
+      summary: null,
+    };
+    await reachResult(failed);
+    expect(await screen.findByText(/models that do the work/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Admin → AI" })).not.toBeInTheDocument();
   });
 });
 

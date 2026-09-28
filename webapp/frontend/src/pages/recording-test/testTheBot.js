@@ -120,18 +120,53 @@ const FAILURE_PHRASES = {
 export const failureTitle = (failedStage) => FAILURE_TITLES[failedStage] || "The test stopped";
 
 /** Who can fix a failure, per D146: the GM for the campaign's own models, the
- *  server's administrators for the server's own transcriber. */
-export function failureSentence(failedStage, error) {
+ *  server's administrators for the server's own transcriber — or, per D223,
+ *  "you run this server" when the reader is one of them. Only the transcriber
+ *  failure is a server matter: the summariser one is already attributed to
+ *  the campaign's own settings below, which stays the GM's to fix whether or
+ *  not they also administer the server. */
+export function failureSentence(failedStage, error, isAdmin = false) {
   if (!failedStage) return error || null;
   const base = error || "Something went wrong.";
   if (failedStage === "transcribing") {
-    return `${base} It's this server's transcriber — its administrators can fix it.`;
+    return isAdmin
+      ? `${base} It's this server's transcriber, and you run this server.`
+      : `${base} It's this server's transcriber — its administrators can fix it.`;
   }
   if (failedStage === "summarising") {
     return `${base} The summariser is this campaign's own, set below in The models that do the work.`;
   }
   return base;
 }
+
+/** D223's link into Admin for a failure an administrator can act on, or null
+ *  when the failure is the GM's own to fix (the campaign's own summariser) —
+ *  never drawn for a reader who isn't an administrator. */
+export function failureAdminLink(failedStage) {
+  if (failedStage === "transcribing") return { href: "/admin/ai", label: "Admin → AI" };
+  return null;
+}
+
+/** Mirrors `app.routers.recording_tests.BOT_TOO_OLD` word for word — the only
+ *  way the frontend can tell "the bot needs updating" apart from "the bot is
+ *  busy" or "nobody's in the voice channel", which are both 409s too and
+ *  are not a server matter. */
+export const BOT_TOO_OLD_TEXT = "The bot needs updating before it can run a test.";
+
+/** Whether a start refusal is something only this server's administrators can
+ *  fix (D223) — the bot not set up, unreachable, or too old — rather than
+ *  something about the moment (nobody's in the voice channel, the bot is
+ *  already busy). Both "not set up" and "unreachable" answer 503; "too old"
+ *  is a 409 with its own fixed sentence. */
+export function isServerMatter(status, message) {
+  if (status === 503) return true;
+  if (status === 409 && message === BOT_TOO_OLD_TEXT) return true;
+  return false;
+}
+
+/** D223's own words for a start refusal an administrator can act on. */
+export const ADMIN_START_SENTENCE = "You run this server.";
+export const ADMIN_START_LINK = { href: "/admin/discord", label: "Admin → Discord" };
 
 /** The kept list's chip: "Worked" or "Stopped" (the drawing's `testRuns`). */
 export const outcomeWord = (test) => (test.status === "done" ? "Worked" : "Stopped");
