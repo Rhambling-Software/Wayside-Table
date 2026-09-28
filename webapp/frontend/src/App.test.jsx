@@ -48,10 +48,14 @@ vi.mock("./pages/CampaignSettingsInvites.jsx", () => ({ default: () => <div>Sett
 vi.mock("./pages/CampaignSettingsOwnership.jsx", () => ({ default: () => <div>Settings Ownership</div> }));
 vi.mock("./pages/CampaignSettingsDiscord.jsx", () => ({ default: () => <div>Settings Discord</div> }));
 vi.mock("./pages/CampaignSettingsRecording.jsx", () => ({ default: () => <div>Settings Recording</div> }));
-vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
+vi.mock("./pages/WikiArticle.jsx", () => ({ default: () => <div>Wiki Article edit</div> }));
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
 vi.mock("./pages/wiki/Front.jsx", () => ({ default: () => <div>Wiki Front</div> }));
 vi.mock("./pages/wiki/Group.jsx", () => ({ default: () => <div>Wiki Group</div> }));
+vi.mock("./pages/wiki/Article.jsx", () => ({ default: () => <div>Wiki Article read</div> }));
+vi.mock("./pages/wiki/History.jsx", () => ({ default: () => <div>Wiki History</div> }));
+vi.mock("./pages/wiki/Recent.jsx", () => ({ default: () => <div>Wiki Recent</div> }));
+vi.mock("./pages/wiki/Deleted.jsx", () => ({ default: () => <div>Wiki Deleted</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/Members.jsx", () => ({ default: () => <div>Members and characters</div> }));
 // One page at two addresses (CAMP-3). The `editing` prop is what tells them
@@ -137,10 +141,36 @@ describe("App routes", () => {
     expect(await screen.findByText("Session form editing")).toBeInTheDocument();
   });
 
-  it("routes article edit URLs to wiki article edit mode", async () => {
+  it("routes article edit URLs to the article editor", async () => {
     renderAt("/campaigns/campaign-1/wiki/entry-1/edit");
 
     expect(await screen.findByText("Wiki Article edit")).toBeInTheDocument();
+  });
+
+  // Lane 8 PR P2: the read view, History, Recent changes and Deleted
+  // articles are their own pages, distinct from the editor above.
+  it("routes /wiki/:entryId to the article's read view", async () => {
+    renderAt("/campaigns/campaign-1/wiki/entry-1");
+
+    expect(await screen.findByText("Wiki Article read")).toBeInTheDocument();
+  });
+
+  it("routes /wiki/:entryId/history to the article's history", async () => {
+    renderAt("/campaigns/campaign-1/wiki/entry-1/history");
+
+    expect(await screen.findByText("Wiki History")).toBeInTheDocument();
+  });
+
+  it("routes /wiki/recent to recent changes", async () => {
+    renderAt("/campaigns/campaign-1/wiki/recent");
+
+    expect(await screen.findByText("Wiki Recent")).toBeInTheDocument();
+  });
+
+  it("routes /wiki/deleted to deleted articles", async () => {
+    renderAt("/campaigns/campaign-1/wiki/deleted");
+
+    expect(await screen.findByText("Wiki Deleted")).toBeInTheDocument();
   });
 
   // `SH-009`. Until lane 2 this was `<Navigate to="/dashboard">`, so an

@@ -1,23 +1,34 @@
 /**
- * WikiArticle — Wikipedia-style article view for a single lore entry.
+ * WikiArticle — the article editor (lane 8 PR P2, #734: read-only; the
+ * editor itself is rebuilt in PR 3).
  *
- * Layout:
- *   Left sidebar  — collapsible category browser (shared with CampaignWiki)
- *   Main area     — title, body with [[link]] syntax rendered as clickable links
- *   Right infobox — image, quick facts, relationships, session appearances
+ * This used to be the whole article — read and edit in one component, keyed
+ * by a `mode` prop. The read half (title, tabs, body, relationships,
+ * appearances, History, the ⋯ More menu) moved to `wiki/Article.jsx`,
+ * `wiki/History.jsx` and `wiki/ArticleMore.jsx`, which read the server's
+ * *rendered* text (`entry.text`) rather than the raw `body`/`gm_notes`
+ * columns this form still edits directly — those columns, and this plain
+ * form over them, are the pre-lane-8 shim `wiki_text.py`'s docstring
+ * describes (§3.2 of the survey): it holds until PR 3 replaces the editor
+ * with the block-aware one the redesign draws.
  *
- * URL: /campaigns/:id/wiki/:entryId
+ * What stays here: the fields (kind, name, pronouns, body, GM notes, private
+ * notes), the format toolbar, link suggestions, the typed stat-block editor
+ * (npc/creature, #140), and the right-hand Infobox (image, facts, stats,
+ * relationships, appearances) — kept visible while editing, for context, the
+ * same as before. **Also kept, so a GM loses nothing until P3 folds them into
+ * the new editor:** managing a player-character's owners (`OwnerManager`) and
+ * this page's outgoing/incoming relationships (`RelationshipManager`) — both
+ * write through the same pre-lane-8 endpoints they always did.
+ *
+ * URL: /campaigns/:id/wiki/:entryId/edit
  */
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import ReactMarkdown from "react-markdown";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { ArticleTabs } from "./discussions/ArticleTalk.jsx";
-import { useTalkCount } from "./discussions/useTalk.js";
-import { useRouted } from "./session/useRouted.js";
+import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import BlockedState from "../components/BlockedState.jsx";
-import AddToShelf from "../components/AddToShelf.jsx";
 import WikiSearch from "../components/WikiSearch.jsx";
 import { HOME, WIKI, WIKI_HOME } from "../vocabulary.js";
 import {
@@ -28,22 +39,17 @@ import {
 import {
   fetchCampaign,
   fetchMembers,
-  fetchMilestones,
   fetchLoreEntry,
   fetchLoreEntriesPage,
   fetchLoreOwners,
-  fetchLoreVersions,
   createRelationship,
   updateRelationship,
   deleteRelationship,
   replaceLoreOwners,
   updateLoreEntry,
-  deleteLoreEntry,
   uploadLoreImage,
   importLoreImageFromUrl,
   deleteLoreImage,
-  fetchLoreDraft,
-  startLoreDraft,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
 import { fetchGameSystemSchema } from "../api/gameSystems.js";
@@ -57,7 +63,7 @@ import {
   applySuggestionsToBody,
 } from "../utils/wikiLinkSuggestions.js";
 
-// ── Constants (mirrored from CampaignWiki) ─────────────────────────────────────
+// ── Constants ────────────────────────────────────────────────────────────────
 
 const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
 // One empty list, so "nobody owns this" is the same value every render.
@@ -661,150 +667,6 @@ function SidebarSection({ type, entries, campaignId, activeEntryId, isOpen, onTo
   );
 }
 
-// ── GM notes ──────────────────────────────────────────────────────────────────
-
-function GmNotesBox({ notes, campaignId, entryId, onSaved }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(notes ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-
-  async function handleSave(e) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      const updated = await updateLoreEntry(campaignId, entryId, { gm_notes: draft.trim() || null });
-      onSaved(updated);
-      setEditing(false);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-red-400">GM notes</p>
-        {!editing && (
-          <button
-            type="button"
-            onClick={() => { setDraft(notes ?? ""); setEditing(true); setError(null); }}
-            className="text-xs text-red-400 hover:text-red-300 transition"
-          >
-            {notes ? "Edit" : "Add"}
-          </button>
-        )}
-      </div>
-      {editing ? (
-        <form onSubmit={handleSave} className="space-y-2">
-          <textarea
-            rows={4}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Secret motivations, hidden stats, plot hooks…"
-            className="w-full rounded border border-red-900/60 bg-red-950/30 px-2 py-1.5 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:ring-1 focus:ring-red-700"
-          />
-          {error && <p className="text-xs text-red-400">{error}</p>}
-          <div className="flex gap-2 justify-end">
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded bg-red-800 hover:bg-red-700 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </div>
-        </form>
-      ) : notes ? (
-        <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
-      ) : (
-        <p className="text-xs text-gray-600 italic">No GM notes yet.</p>
-      )}
-    </div>
-  );
-}
-
-function PrivateNotesBox({ notes, campaignId, entryId, onSaved }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(notes ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-
-  async function handleSave(e) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      const updated = await updateLoreEntry(campaignId, entryId, { player_private_notes: draft.trim() || null });
-      onSaved(updated);
-      setEditing(false);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-4 py-3 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-amber-300">Private character notes</p>
-        {!editing && (
-          <button
-            type="button"
-            onClick={() => { setDraft(notes ?? ""); setEditing(true); setError(null); }}
-            className="text-xs text-amber-400 hover:text-amber-300 transition"
-          >
-            {notes ? "Edit" : "Add"}
-          </button>
-        )}
-      </div>
-      {editing ? (
-        <form onSubmit={handleSave} className="space-y-2">
-          <textarea
-            rows={4}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Secrets, plans, and private character context…"
-            className="w-full rounded border border-amber-900/60 bg-amber-950/30 px-2 py-1.5 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:ring-1 focus:ring-amber-700"
-          />
-          {error && <p className="text-xs text-red-400">{error}</p>}
-          <div className="flex gap-2 justify-end">
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded bg-amber-800 hover:bg-amber-700 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </div>
-        </form>
-      ) : notes ? (
-        <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
-      ) : (
-        <p className="text-xs text-gray-600 italic">No private notes yet.</p>
-      )}
-    </div>
-  );
-}
-
 function OwnerManager({ members, owners, onChange, saving, error }) {
   const [selectedUserId, setSelectedUserId] = useState("");
   const [selectedRole, setSelectedRole] = useState("secondary");
@@ -1130,97 +992,12 @@ function RelationshipManager({
   );
 }
 
-// ── LLM draft modal (rephrase / expand backstory / generate stat block) ───────
-
-// Each description has to promise the same effect the draft review page then
-// performs and its Approve button then names (`DRAFT_KINDS` in
-// WikiDraftReview.jsx) — this modal used to promise a backstory "appended" and
-// the review page then offered to "replace the article" (#385).
-const DRAFT_MODE_META = {
-  rephrase: {
-    heading: "Rephrase this article with the LLM",
-    description:
-      "The LLM will produce a rewritten draft of the article body. You'll get to review, " +
-      "edit, or send it back with feedback before anything replaces the current article.",
-    placeholder: "e.g. Tighten the prose. Expand the section on the temple. Use a more formal tone.",
-  },
-  expand_backstory: {
-    heading: "Flesh out this backstory with the LLM",
-    description:
-      "The LLM will draft a new backstory section to add to the end of this article's body — " +
-      "nothing already written is taken out. You'll get to review, edit, or send it back with " +
-      "feedback before anything is added.",
-    placeholder: "e.g. Level 3 rogue, orphaned in the city, secretly loyal to the thieves' guild.",
-  },
-  generate_statblock: {
-    heading: "Generate a stat block with the LLM",
-    description:
-      "The LLM will propose a stat block as sidebar fields; the article's text is not " +
-      "rewritten. Generated rows default to GM-only visibility — you'll be able to review " +
-      "and toggle visibility for each row before approving.",
-    placeholder: "e.g. Level 3 thief, CR 2, favors stealth and poison.",
-  },
-};
-
-function DraftStartModal({ mode, directives, onChangeDirectives, onSubmit, onCancel, submitting, error }) {
-  const meta = DRAFT_MODE_META[mode] ?? DRAFT_MODE_META.rephrase;
-  return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4"
-      onClick={onCancel}
-    >
-      <div
-        className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="text-lg font-semibold text-gray-100">{meta.heading}</h3>
-        <p className="mt-1 text-sm text-gray-400">{meta.description}</p>
-        <label className="mt-4 block text-xs font-medium uppercase tracking-wide text-gray-500">
-          Directives (optional)
-        </label>
-        <textarea
-          value={directives}
-          onChange={(e) => onChangeDirectives(e.target.value)}
-          rows={4}
-          placeholder={meta.placeholder}
-          className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm"
-        />
-        {error && (
-          <p className="mt-2 rounded border border-red-700 bg-red-950 px-3 py-2 text-xs text-red-200">{error}</p>
-        )}
-        <div className="mt-4 flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={submitting}
-            className="rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800 disabled:opacity-50 transition"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onSubmit}
-            disabled={submitting}
-            className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-sm font-medium text-white transition"
-          >
-            {submitting ? "Starting…" : "Start draft"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Main page ──────────────────────────────────────────────────────────────────
 
-export default function WikiArticle({ mode = "read" }) {
+export default function WikiArticle() {
   const { id: campaignId, entryId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const routed = useRouted();
-  const { hash } = useLocation();
-  // Talk's count of open threads about this article (IS-156, lane 7).
-  const talkCount = useTalkCount(campaignId, { kind: "wiki", id: entryId });
 
   const [campaign, setCampaign] = useState(null);
   const [article, setArticle] = useState(null); // { entry, relationships, sessions }
@@ -1232,7 +1009,6 @@ export default function WikiArticle({ mode = "read" }) {
   const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(null);
   const [allSessions, setAllSessions] = useState([]);
-  const [milestones, setMilestones] = useState([]);
   const [members, setMembers] = useState([]);
   const [fetchedOwners, setFetchedOwners] = useState(NO_OWNERS);
   const [ownersSaving, setOwnersSaving] = useState(false);
@@ -1241,19 +1017,6 @@ export default function WikiArticle({ mode = "read" }) {
   const [relationshipForm, setRelationshipForm] = useState(BLANK_REL_FORM);
   const [relationshipSaving, setRelationshipSaving] = useState(false);
   const [relationshipError, setRelationshipError] = useState(null);
-  const [versionsOpen, setVersionsOpen] = useState(false);
-  const [versions, setVersions] = useState([]);
-  const [versionsLoading, setVersionsLoading] = useState(false);
-  // #395 — a failed history read or restore used to go through the page-level
-  // `setError`, which replaces the entire article with one red line. The
-  // article is fine; only this panel failed, so only this panel says so.
-  const [versionsError, setVersionsError] = useState(null);
-  const [fetchedDraft, setFetchedDraft] = useState(null);
-  // null | "rephrase" | "expand_backstory" | "generate_statblock"
-  const [draftModalMode, setDraftModalMode] = useState(null);
-  const [draftDirectives, setDraftDirectives] = useState("");
-  const [draftSubmitting, setDraftSubmitting] = useState(false);
-  const [draftError, setDraftError] = useState(null);
   const [articleEditForm, setArticleEditForm] = useState({
     entry_type: "npc",
     title: "",
@@ -1315,9 +1078,8 @@ export default function WikiArticle({ mode = "read" }) {
       fetchLoreEntriesPage(campaignId, {}, { signal }),
       fetchMembers(campaignId, { signal }),
       fetchSessions(campaignId, { signal }),
-      fetchMilestones(campaignId, { signal }),
     ])
-      .then(([c, art, entries, m, s, ms]) => {
+      .then(([c, art, entries, m, s]) => {
         setCampaign(c);
         setArticle(art);
         setArticleEditForm({
@@ -1332,7 +1094,6 @@ export default function WikiArticle({ mode = "read" }) {
         setEntriesTotal(entries.total ?? 0);
         setMembers(m);
         setAllSessions(s);
-        setMilestones(ms);
         setError(null);
         setLoadedFor(articleKey);
       })
@@ -1346,11 +1107,11 @@ export default function WikiArticle({ mode = "read" }) {
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
   const canEditRelationships = article?.entry?.can_edit_relationships ?? false;
-  const isEditMode = mode === "edit" && article?.entry?.can_edit;
   // `/edit` for someone who may not edit used to render the read view with no
-  // comment, so the URL simply appeared not to work (#382). It still renders
-  // the read view — that is the useful thing to show — but it says why.
-  const editDenied = mode === "edit" && !!article?.entry && !article.entry.can_edit;
+  // comment at all, so the URL simply appeared not to work (#382). This page
+  // is edit-only now (the read view moved to `Article.jsx`, lane 8 PR P2), so
+  // a denied reader gets a short message and a way back instead.
+  const editDenied = Boolean(article?.entry) && !article.entry.can_edit;
 
   // Fetch the linked game system's stat schema (#140). Drives the typed stat
   // editor and the infobox label lookup. A 404 (no schema — e.g. the generic
@@ -1406,46 +1167,6 @@ export default function WikiArticle({ mode = "read" }) {
     return () => controller.abort();
   }, [ownersApply, campaignId, entryId]);
 
-  // Fetch current draft (if any) so we can show the pending-review banner.
-  const draftApplies = isGm && Boolean(article?.entry?.id);
-  // Same shape as the owners list: a player, or an article that has not loaded,
-  // has no pending draft to be told about (#182).
-  const currentDraft = draftApplies ? fetchedDraft : null;
-
-  useEffect(() => {
-    if (!draftApplies) return undefined;
-    const controller = new AbortController();
-    fetchLoreDraft(campaignId, entryId, { signal: controller.signal })
-      .then((d) => setFetchedDraft(d))
-      .catch((e) => {
-        if (e.name === "AbortError") return;
-        // 404 from the backend means "no draft" — that's the common case.
-        if (/no draft/i.test(e.message) || /not found/i.test(e.message)) {
-          setFetchedDraft(null);
-        }
-      });
-    return () => controller.abort();
-  }, [draftApplies, campaignId, entryId]);
-
-  async function handleStartDraft() {
-    if (!draftModalMode || draftSubmitting) return;
-    setDraftSubmitting(true);
-    setDraftError(null);
-    try {
-      await startLoreDraft(campaignId, entryId, {
-        mode: draftModalMode,
-        directives: draftDirectives.trim() || null,
-      });
-      setDraftModalMode(null);
-      setDraftDirectives("");
-      navigate(`/campaigns/${campaignId}/wiki/${entryId}/draft`);
-    } catch (e) {
-      setDraftError(e.message);
-    } finally {
-      setDraftSubmitting(false);
-    }
-  }
-
   async function loadMoreEntries() {
     setLoadingMoreEntries(true);
     setLoadMoreError(null);
@@ -1461,8 +1182,6 @@ export default function WikiArticle({ mode = "read" }) {
       setLoadingMoreEntries(false);
     }
   }
-
-  const entryLookup = buildWikiEntryLookup(allEntries);
 
   // Group entries by type for sidebar
   const byType = {};
@@ -1495,92 +1214,6 @@ export default function WikiArticle({ mode = "read" }) {
     setArticle((prev) => prev ? { ...prev, entry: updated } : prev);
   }, []);
 
-  const refreshArticle = useCallback(async () => {
-    const refreshed = await fetchLoreEntry(campaignId, entryId);
-    setArticle(refreshed);
-  }, [campaignId, entryId]);
-
-  const handleOwnersChange = useCallback(async (nextOwners) => {
-    setFetchedOwnersError(null);
-    setOwnersSaving(true);
-    try {
-      const saved = await replaceLoreOwners(
-        campaignId,
-        entryId,
-        nextOwners.map((owner) => ({
-          user_id: owner.user_id,
-          owner_role: owner.owner_role,
-        })),
-      );
-      setFetchedOwners(saved);
-    } catch (e) {
-      setFetchedOwnersError(e.message);
-    } finally {
-      setOwnersSaving(false);
-    }
-  }, [campaignId, entryId]);
-
-  const handleToggleVersions = useCallback(async () => {
-    if (versionsOpen) {
-      setVersionsOpen(false);
-      setVersions([]);
-      setVersionsError(null);
-      return;
-    }
-    setVersionsOpen(true);
-    setVersionsLoading(true);
-    setVersionsError(null);
-    try {
-      const result = await fetchLoreVersions(campaignId, entryId);
-      setVersions(result);
-    } catch (e) {
-      setVersionsError(`Couldn't load the edit history: ${e.message}`);
-    } finally {
-      setVersionsLoading(false);
-    }
-  }, [campaignId, entryId, versionsOpen]);
-
-  // The Talk page's History tab arrives as `#history` (T8(a), lane 7): the
-  // list opens once the page knows this reader may see it. Once per visit,
-  // so closing it again is the reader's choice.
-  const historyAsked = useRef(false);
-  const canHistory = Boolean(article && (isGm || article.entry?.viewer_owner_role === "primary"));
-  useEffect(() => {
-    if (hash !== "#history" || !canHistory || historyAsked.current) return;
-    historyAsked.current = true;
-    Promise.resolve().then(handleToggleVersions);
-  }, [hash, canHistory, handleToggleVersions]);
-
-  // Read out of `article` here rather than inside the callback: the compiler
-  // infers the whole of `article` as the dependency of a member expression it
-  // has to reach through, which does not match the one flag the restore
-  // actually reads, and a manual dependency list it cannot verify is one it
-  // will not optimise around (#182).
-  const canViewPrivateNotes = article?.entry?.can_view_private_notes ?? false;
-  const handleRestoreVersion = useCallback(async (version) => {
-    if (!confirm(`Restore to version from ${new Date(version.created_at).toLocaleString()}?`)) return;
-    setVersionsError(null);
-    try {
-      const payload = {
-        entry_type: version.entry_type,
-        title: version.title,
-        pronouns: version.pronouns,
-        body: version.body,
-        sidebar_fields: version.sidebar_fields ?? [],
-        timeline_events: version.timeline_events ?? [],
-      };
-      if (canViewPrivateNotes) {
-        payload.player_private_notes = version.player_private_notes ?? null;
-      }
-      const updated = await updateLoreEntry(campaignId, entryId, payload);
-      setArticle((prev) => prev ? { ...prev, entry: updated } : prev);
-      setVersionsOpen(false);
-      setVersions([]);
-    } catch (e) {
-      setVersionsError(`Couldn't restore that version: ${e.message}`);
-    }
-  }, [canViewPrivateNotes, campaignId, entryId]);
-
   const handleSaveArticle = useCallback(async (e) => {
     e.preventDefault();
     setArticleSaving(true);
@@ -1608,16 +1241,6 @@ export default function WikiArticle({ mode = "read" }) {
       setArticleSaving(false);
     }
   }, [article, articleEditForm, campaignId, entryId, isGm, navigate]);
-
-  const handleDelete = useCallback(async () => {
-    if (!confirm(`Delete "${article?.entry?.title}"? This cannot be undone.`)) return;
-    try {
-      await deleteLoreEntry(campaignId, entryId);
-      navigate(`/campaigns/${campaignId}/wiki`, { replace: true });
-    } catch (err) {
-      alert(err.message);
-    }
-  }, [article?.entry?.title, campaignId, entryId, navigate]);
 
   const refreshEditSuggestions = useCallback(() => {
     const all = buildLinkSuggestions({
@@ -1655,6 +1278,31 @@ export default function WikiArticle({ mode = "read" }) {
     setArticleEditForm((prev) => ({ ...prev, body: applySuggestionsToBody(prev.body, editSuggestions) }));
     setEditSuggestions([]);
   }, [editSuggestions]);
+
+  const refreshArticle = useCallback(async () => {
+    const refreshed = await fetchLoreEntry(campaignId, entryId);
+    setArticle(refreshed);
+  }, [campaignId, entryId]);
+
+  const handleOwnersChange = useCallback(async (nextOwners) => {
+    setFetchedOwnersError(null);
+    setOwnersSaving(true);
+    try {
+      const saved = await replaceLoreOwners(
+        campaignId,
+        entryId,
+        nextOwners.map((owner) => ({
+          user_id: owner.user_id,
+          owner_role: owner.owner_role,
+        })),
+      );
+      setFetchedOwners(saved);
+    } catch (e) {
+      setFetchedOwnersError(e.message);
+    } finally {
+      setOwnersSaving(false);
+    }
+  }, [campaignId, entryId]);
 
   const startAddRelationship = useCallback(() => {
     setEditingRelationshipId("new");
@@ -1748,7 +1396,30 @@ export default function WikiArticle({ mode = "read" }) {
   }
 
   const { entry, relationships, sessions } = article;
-  const isFleshOutEligible = entry.entry_type === "npc" || entry.entry_type === "creature";
+
+  // A reader who may not edit this page used to fall through to the read
+  // view with no comment at all, so the URL simply appeared not to work
+  // (#382). The read view is `/wiki/:entryId` now (lane 8 PR P2) — this page
+  // is edit-only, so a denied reader gets this message and a way back,
+  // rather than a second copy of the article.
+  if (editDenied) {
+    return (
+      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center px-6">
+        <div className="max-w-md text-center space-y-3">
+          <p className="text-sm">
+            You can read this article but not edit it — the GM owns the campaign wiki, apart from your own character's
+            article.
+          </p>
+          <Link
+            to={`/campaigns/${campaignId}/wiki/${entryId}`}
+            className="inline-block rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+          >
+            Back to the article
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   // ── Render ───────────────────────────────────────────────────────────────────
 
@@ -1773,12 +1444,8 @@ export default function WikiArticle({ mode = "read" }) {
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold truncate max-w-xs">{entry.title}</span>
-          {isEditMode && (
-            <>
-              <span className="text-gray-400 dark:text-gray-700">/</span>
-              <span className="font-semibold">Edit</span>
-            </>
-          )}
+          <span className="text-gray-400 dark:text-gray-700">/</span>
+          <span className="font-semibold">Edit</span>
         </div>
         <div className="flex items-center gap-3">
           {isGm && (
@@ -1789,89 +1456,18 @@ export default function WikiArticle({ mode = "read" }) {
               New article
             </Link>
           )}
-          {entry.can_edit && (
-            isEditMode ? (
-              <Link
-                to={`/campaigns/${campaignId}/wiki/${entry.id}`}
-                className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-              >
-                View article
-              </Link>
-            ) : (
-              <Link
-                to={`/campaigns/${campaignId}/wiki/${entry.id}/edit`}
-                className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-              >
-                Edit article
-              </Link>
-            )
-          )}
-          {!isEditMode && isGm && (
-            <AddToShelf
-              sessions={allSessions}
-              campaignId={campaignId}
-              card={{ card_kind: "lore", lore_entry_id: entry.id }}
-            />
-          )}
-          {/* History is the article's tab now (T8(a), lane 7): see the tab bar
-              under the title. */}
-          {!isEditMode && isGm && !currentDraft && (
-            <button
-              onClick={() => { setDraftError(null); setDraftModalMode("rephrase"); }}
-              className="rounded-lg border border-indigo-700 text-indigo-300 hover:bg-indigo-950 px-3 py-1.5 text-xs transition"
-              title="Send this article through the LLM for a rephrasing pass"
-            >
-              Rephrase with LLM
-            </button>
-          )}
-          {!isEditMode && isGm && !currentDraft && isFleshOutEligible && (
-            <button
-              onClick={() => { setDraftError(null); setDraftModalMode("expand_backstory"); }}
-              className="rounded-lg border border-indigo-700 text-indigo-300 hover:bg-indigo-950 px-3 py-1.5 text-xs transition"
-              title="Draft an expanded backstory with the LLM"
-            >
-              Generate backstory
-            </button>
-          )}
-          {!isEditMode && isGm && !currentDraft && isFleshOutEligible && (
-            <button
-              onClick={() => { setDraftError(null); setDraftModalMode("generate_statblock"); }}
-              className="rounded-lg border border-indigo-700 text-indigo-300 hover:bg-indigo-950 px-3 py-1.5 text-xs transition"
-              title="Draft a stat block with the LLM"
-            >
-              Generate stat block
-            </button>
-          )}
-          {!isEditMode && isGm && currentDraft && (
-            <Link
-              to={`/campaigns/${campaignId}/wiki/${entryId}/draft`}
-              className="rounded-lg border border-amber-700 text-amber-300 hover:bg-amber-950 px-3 py-1.5 text-xs transition"
-            >
-              Open draft review
-            </Link>
-          )}
-          {!isEditMode && isGm && (
-            <button
-              onClick={handleDelete}
-              className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-3 py-1.5 text-xs transition"
-            >
-              Delete
-            </button>
-          )}
+          {/* Everything else this header used to carry — shelving, an LLM
+              draft, delete — moved to the article page's own ⋯ More menu
+              (WIKI-6, lane 8 PR P2), which reads the server's rendered page
+              rather than this editor's in-progress form. */}
+          <Link
+            to={`/campaigns/${campaignId}/wiki/${entry.id}`}
+            className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+          >
+            View article
+          </Link>
         </div>
       </header>
-
-      {draftModalMode && (
-        <DraftStartModal
-          mode={draftModalMode}
-          directives={draftDirectives}
-          onChangeDirectives={setDraftDirectives}
-          onSubmit={handleStartDraft}
-          onCancel={() => { setDraftModalMode(null); setDraftDirectives(""); setDraftError(null); }}
-          submitting={draftSubmitting}
-          error={draftError}
-        />
-      )}
 
       <div className="flex flex-1">
 
@@ -1929,16 +1525,6 @@ export default function WikiArticle({ mode = "read" }) {
 
             {/* Article body */}
             <article className="flex-1 min-w-0 space-y-5">
-              {editDenied && (
-                <p
-                  role="status"
-                  className="rounded-lg border border-amber-300 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
-                >
-                  You can read this article but not edit it — the GM owns the
-                  campaign wiki, apart from your own character's article.
-                </p>
-              )}
-              {isEditMode ? (
                 <form onSubmit={handleSaveArticle} className="space-y-5">
                   <div className="border-b border-gray-200 dark:border-gray-700 pb-4">
                     <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Editing article</p>
@@ -2120,80 +1706,9 @@ export default function WikiArticle({ mode = "read" }) {
                     </button>
                   </div>
                 </form>
-              ) : (
-                <>
-                  {isGm && currentDraft && (
-                    <div className="rounded-lg border border-amber-700 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-medium">An LLM draft for this article is awaiting review.</p>
-                          <p className="text-xs text-amber-200/80 mt-0.5">
-                            {currentDraft.status === "generating"
-                              ? `The LLM is working on iteration ${currentDraft.iteration_count + 1}.`
-                              : currentDraft.status === "failed"
-                                ? "The last LLM call failed — open the draft to retry, edit manually, or discard."
-                                : `Ready for review${currentDraft.iteration_count > 0 ? ` (after ${currentDraft.iteration_count} feedback round${currentDraft.iteration_count === 1 ? "" : "s"})` : ""}.`}
-                          </p>
-                        </div>
-                        <Link
-                          to={`/campaigns/${campaignId}/wiki/${entryId}/draft`}
-                          className="shrink-0 rounded-lg border border-amber-600 bg-amber-900/40 hover:bg-amber-800/60 px-3 py-1.5 text-xs font-medium text-amber-100 transition"
-                        >
-                          Open review →
-                        </Link>
-                      </div>
-                    </div>
-                  )}
-                  {/* Title */}
-                  <div className="border-b border-gray-200 dark:border-gray-700 pb-4">
-                    <div className="flex items-center gap-3 flex-wrap mb-1">
-                      <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${TYPE_COLOURS[entry.entry_type] ?? TYPE_COLOURS.concept}`}>
-                        {TYPE_LABELS[entry.entry_type] ?? entry.entry_type}
-                      </span>
-                      {entry.pronouns && (
-                        <span className="text-sm text-gray-500">({entry.pronouns})</span>
-                      )}
-                    </div>
-                    <h1 className="text-2xl font-bold">{entry.title}</h1>
-                    {entry.aliases?.length > 0 && (
-                      <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-                        Also known as {entry.aliases.map((alias) => alias.alias).join(", ")}
-                      </p>
-                    )}
-                  </div>
-                  {/* Read · Talk · History (IS-201, T8(a)): the drawn bar, on
-                      today's page until the wiki lane rebuilds it. */}
-                  <div className="qb art-tabs-bed">
-                    <ArticleTabs
-                      campaignId={campaignId}
-                      entryId={entry.id}
-                      active="read"
-                      talk={talkCount}
-                      history={isGm || entry.viewer_owner_role === "primary"}
-                      historyOpen={versionsOpen}
-                      onHistory={handleToggleVersions}
-                      routed={routed}
-                    />
-                  </div>
 
-                  {/* Summary */}
-                  {entry.summary && (
-                    <p className="text-sm text-gray-500 dark:text-gray-400 italic border-l-2 border-gray-300 dark:border-gray-700 pl-3">
-                      {entry.summary}
-                    </p>
-                  )}
-
-                  {/* Body with [[link]] rendering */}
-                  <BodyWithLinks
-                    body={entry.body}
-                    entryByTitle={entryLookup}
-                    campaignId={campaignId}
-                  />
-                </>
-              )}
-
-              {/* Typed stat block editor (#140) — GM, edit mode, npc/creature. */}
-              {isEditMode && isGm && (entry.entry_type === "npc" || entry.entry_type === "creature") && (
+              {/* Typed stat block editor (#140) — GM, npc/creature. */}
+              {isGm && (entry.entry_type === "npc" || entry.entry_type === "creature") && (
                 <StatBlockEditor
                   campaignId={campaignId}
                   entryId={entryId}
@@ -2204,66 +1719,10 @@ export default function WikiArticle({ mode = "read" }) {
                 />
               )}
 
-              {/* The only place the timeline renders (#379). The infobox used
-                  to carry a cramped second copy of the same events. */}
-              {!isEditMode && entry.timeline_events?.length > 0 && (
-                <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
-                  <div>
-                    <p className="text-sm font-medium">Character Timeline</p>
-                    <p className="text-xs text-gray-500">Structured history captured on this wiki page.</p>
-                  </div>
-                  <div className="space-y-3">
-                    {entry.timeline_events.map((event) => {
-                      const linkedEntry = event.related_entry_id ? allEntries.find((candidate) => candidate.id === event.related_entry_id) : null;
-                      const sourceSession = event.session_id ? allSessions.find((session) => session.id === event.session_id) : null;
-                      const sourceMilestone = event.milestone_id ? milestones.find((milestone) => milestone.id === event.milestone_id) : null;
-                      return (
-                        <div key={event.id} className="border-l-2 border-indigo-500/40 pl-4">
-                          <div className="flex items-center gap-2">
-                            <p className="font-medium">{event.title}</p>
-                            <VisibilityBadge visibility={event.visibility} />
-                          </div>
-                          {event.details && (
-                            <p className="mt-1 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{event.details}</p>
-                          )}
-                          <div className="mt-1 flex flex-wrap gap-3 text-xs text-gray-500 dark:text-gray-400">
-                            {linkedEntry && (
-                              <Link to={`/campaigns/${campaignId}/wiki/${linkedEntry.id}`} className="text-indigo-400 hover:underline">
-                                {linkedEntry.title}
-                              </Link>
-                            )}
-                            {sourceSession && (
-                              <span>Session: {sourceSession.title || "Untitled session"}</span>
-                            )}
-                            {sourceMilestone && (
-                              <span>Milestone: {sourceMilestone.title}</span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* GM notes */}
-              {!isEditMode && isGm && (
-                <GmNotesBox
-                  notes={entry.gm_notes}
-                  campaignId={campaignId}
-                  entryId={entryId}
-                  onSaved={(updated) => setArticle((prev) => prev ? { ...prev, entry: updated } : prev)}
-                />
-              )}
-              {!isEditMode && entry.entry_type === "player_character" && entry.can_view_private_notes && (
-                <PrivateNotesBox
-                  notes={entry.player_private_notes}
-                  campaignId={campaignId}
-                  entryId={entryId}
-                  onSaved={(updated) => setArticle((prev) => prev ? { ...prev, entry: updated } : prev)}
-                />
-              )}
-              {!isEditMode && (relationships.length > 0 || canEditRelationships) && (
+              {/* Kept from the old read view so a GM loses nothing between P2
+                  and P3's block-aware editor (relationships and ownership are
+                  both audience questions the new editor will fold in). */}
+              {(relationships.length > 0 || canEditRelationships) && (
                 <RelationshipManager
                   entry={entry}
                   relationships={relationships}
@@ -2282,47 +1741,7 @@ export default function WikiArticle({ mode = "read" }) {
                   onDelete={handleDeleteRelationship}
                 />
               )}
-              {!isEditMode && (isGm || entry.viewer_owner_role === "primary") && versionsOpen && (
-                <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
-                  <div>
-                    <p className="text-sm font-medium">Edit History</p>
-                    <p className="text-xs text-gray-500">
-                      Restore a previous public version{entry.can_view_private_notes ? " and private character notes" : ""}.
-                    </p>
-                  </div>
-                  {versionsError && (
-                    <p className="text-xs text-red-400">{versionsError}</p>
-                  )}
-                  {versionsLoading ? (
-                    <p className="text-xs text-gray-500">Loading…</p>
-                  ) : versions.length === 0 ? (
-                    // With an error above, "No edit history yet" would be a
-                    // second, contradictory claim: we do not know either way.
-                    versionsError ? null : <p className="text-xs text-gray-500">No edit history yet.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {versions.map((version) => (
-                        <div key={version.id} className="rounded border border-gray-200 dark:border-gray-800 px-3 py-2">
-                          <div className="flex items-center justify-between gap-3">
-                            <span className="text-xs text-gray-500">{new Date(version.created_at).toLocaleString()}</span>
-                            <button
-                              onClick={() => handleRestoreVersion(version)}
-                              className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                            >
-                              Restore
-                            </button>
-                          </div>
-                          <p className="mt-1 text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap line-clamp-3">{version.body}</p>
-                          {entry.can_view_private_notes && version.player_private_notes && (
-                            <p className="mt-2 text-xs text-amber-300 whitespace-pre-wrap line-clamp-3">{version.player_private_notes}</p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              {!isEditMode && isGm && entry.entry_type === "player_character" && (
+              {isGm && entry.entry_type === "player_character" && (
                 <OwnerManager
                   members={members}
                   owners={owners}
@@ -2331,6 +1750,7 @@ export default function WikiArticle({ mode = "read" }) {
                   error={ownersError}
                 />
               )}
+
             </article>
 
             {/* Right infobox */}
