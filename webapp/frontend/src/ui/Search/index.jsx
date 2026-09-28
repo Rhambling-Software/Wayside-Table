@@ -62,6 +62,12 @@
  *   transcripts     { value, onChange, label?, hint? } — D16's switch, GM only;
  *                   leave it out for a player, who has nothing behind it
  *   placeholder     the box's own words
+ *   label           the box's accessible name (screen-reader only); default
+ *                   "Search this campaign" is the app bar's own. A narrower
+ *                   box built from this component — the wiki's own, scoped to
+ *                   `kinds: ["wiki","rule"]` — names what it actually searches
+ *                   instead (lane 8 PR P1): the default would tell a reader
+ *                   it reaches sessions and people, which it does not.
  */
 
 import { useId, useRef, useState } from "react";
@@ -141,6 +147,7 @@ export function Search({
   seeAllHref,
   transcripts,
   placeholder = "Search this campaign",
+  label = "Search this campaign",
   className,
 }) {
   const inputId = useId();
@@ -282,7 +289,7 @@ export function Search({
       >
         <Icon name="search" className="appsearch__icon" />
         <label className="sr-only" htmlFor={inputId}>
-          Search this campaign
+          {label}
         </label>
         <input
           id={inputId}

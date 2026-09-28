@@ -55,6 +55,19 @@ export const HIGHLIGHTS = "Highlights";
 export const CONTENT_PACKS = "Content packs";
 /** The wiki chapter the content packs feed (#553). */
 export const RULES_AND_BESTIARY = "Rules & bestiary";
+/**
+ * The wiki's six browsing groups (lane 8 PR P1, WIKI-2, "lane 6b,
+ * 2026-09-19"). The thirteen entry types keep their own names
+ * (`entryTypes.js`) — these are what they sort into to be browsed.
+ */
+export const PEOPLE = "People";
+export const PLACES = "Places";
+export const THE_GROUPS = "Groups";
+export const THINGS = "Things";
+export const EVENTS = "Events";
+export const LORE_GROUP = "Lore";
+/** "Browse by group" (WIKI-1, WIKI-2). */
+export const BROWSE_BY_GROUP = "Browse by group";
 
 // ── The redesign's destinations (brief §5) ────────────────────────────────────
 //

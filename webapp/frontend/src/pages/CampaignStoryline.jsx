@@ -6,7 +6,8 @@
  * everyone's session notes, and a Wiki tab with a suggested-updates row. It is
  * two now. The journal has gone — each session keeps its own notes (D30) — and
  * the wiki pieces went back to the wiki, which is why this file is no longer
- * the wiki's front page (`WikiFront.jsx` is; the address `/wiki` is unchanged).
+ * the wiki's front page (`pages/wiki/Front.jsx` is, since lane 8 PR P1; the
+ * address `/wiki` is unchanged).
  *
  * What is left is worth saying plainly, because each half has its own rules:
  *

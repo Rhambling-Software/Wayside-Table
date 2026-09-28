@@ -433,6 +433,30 @@ export const replaceLoreOwners = (campaignId, entryId, data) =>
 export const regenerateLoreSummary = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/regenerate-summary`, { method: "POST" });
 
+/**
+ * Recent changes (IS-051, D60): `GET /{id}/wiki/recent`, one feed filtered
+ * per reader — the top of it is WIKI-1's "Recently revealed or updated"
+ * (lane 8 PR P1); the full page with its filters is WIKI-17 (P2).
+ * `{ items: [{id, kind, lore_entry_id, title, actor_id, session_id,
+ * created_at, is_gm_only}], next_cursor }`.
+ */
+export const fetchWikiRecent = (campaignId, { filter, cursor, limit, signal } = {}) => {
+  const params = new URLSearchParams();
+  if (filter) params.set("filter", filter);
+  if (cursor) params.set("cursor", cursor);
+  if (limit) params.set("limit", String(limit));
+  const qs = params.toString();
+  return request(`${BASE}/${campaignId}/wiki/recent${qs ? `?${qs}` : ""}`, { signal });
+};
+
+/**
+ * Wiki health (IS-055 to IS-060), GM only: `{wanted, unlinked_mentions,
+ * possible_duplicates, orphans, stale}`, each a list. WIKI-1's fold shows
+ * only the five counts; the full lists are WIKI-16 (P4).
+ */
+export const fetchWikiHealth = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/wiki/health`, options);
+
 // ── Wiki LLM drafts (rephrase / merge review pipeline) ────────────────────────
 
 /**
