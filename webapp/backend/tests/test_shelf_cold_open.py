@@ -12,13 +12,42 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.plot_thread import QuestStatus
+from app.models.quest import QuestDetails
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.schemas.shelf import ShelfCardCreate
 from app.services import shelf_service
 
 _NOW = datetime.now(timezone.utc)
+
+
+async def _quest(
+    db: AsyncSession,
+    campaign: Campaign,
+    title: str,
+    status: QuestStatus,
+    *,
+    player_visible: bool = False,
+    created_at: datetime | None = None,
+) -> LoreEntry:
+    """A quest page (lane 8 PR 4) — the old ``PlotThread`` scenery this file
+    used before quests became pages. *player_visible* is the page's audience.
+    Flushes twice: ``QuestDetails`` needs the page's id."""
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.quest,
+        title=title,
+        body="",
+        audience_kind="table" if player_visible else "gm",
+    )
+    db.add(entry)
+    await db.flush()
+    if created_at is not None:
+        entry.created_at = created_at
+    db.add(QuestDetails(lore_entry_id=entry.id, status=status))
+    await db.flush()
+    return entry
 
 
 def _session(
@@ -180,25 +209,22 @@ async def test_a_thread_opened_since_the_last_session_is_new_last_time(
     tonight = _session(
         campaign, gm_user, days=1, title="Tonight", status=SessionStatus.confirmed
     )
-    db.add_all(
-        [
-            previous,
-            tonight,
-            PlotThread(
-                campaign_id=campaign.id,
-                title="The Tidewatch ledger",
-                status=QuestStatus.active,
-                created_at=_NOW - timedelta(days=30),
-            ),
-            PlotThread(
-                campaign_id=campaign.id,
-                title="Where Sister Quill has been",
-                status=QuestStatus.active,
-                created_at=_NOW - timedelta(days=6),
-            ),
-        ]
-    )
+    db.add_all([previous, tonight])
     await db.flush()
+    await _quest(
+        db,
+        campaign,
+        "The Tidewatch ledger",
+        QuestStatus.active,
+        created_at=_NOW - timedelta(days=30),
+    )
+    await _quest(
+        db,
+        campaign,
+        "Where Sister Quill has been",
+        QuestStatus.active,
+        created_at=_NOW - timedelta(days=6),
+    )
 
     loops = (await gm_client.get(f"/api/sessions/{tonight.id}/shelf/cold-open")).json()[
         "open_loops"
@@ -213,12 +239,7 @@ async def test_nothing_is_new_before_a_first_session(
     campaign: Campaign,
     db: AsyncSession,
 ):
-    db.add(
-        PlotThread(
-            campaign_id=campaign.id, title="A rumour", status=QuestStatus.rumored
-        )
-    )
-    await db.flush()
+    await _quest(db, campaign, "A rumour", QuestStatus.rumored)
 
     loops = (
         await gm_client.get(f"/api/sessions/{confirmed_session.id}/shelf/cold-open")
@@ -233,33 +254,14 @@ async def test_open_loops_lists_only_unresolved_threads(
     db: AsyncSession,
     gm_user: User,
 ):
-    db.add_all(
-        [
-            PlotThread(
-                campaign_id=campaign.id,
-                title="Who burned the docks?",
-                status=QuestStatus.active,
-                player_visible=True,
-            ),
-            PlotThread(
-                campaign_id=campaign.id,
-                title="A rumour of dragons",
-                status=QuestStatus.rumored,
-                player_visible=False,
-            ),
-            PlotThread(
-                campaign_id=campaign.id,
-                title="The missing heir",
-                status=QuestStatus.completed,
-            ),
-            PlotThread(
-                campaign_id=campaign.id,
-                title="Abandoned lead",
-                status=QuestStatus.abandoned,
-            ),
-        ]
+    await _quest(
+        db, campaign, "Who burned the docks?", QuestStatus.active, player_visible=True
     )
-    await db.flush()
+    await _quest(
+        db, campaign, "A rumour of dragons", QuestStatus.rumored, player_visible=False
+    )
+    await _quest(db, campaign, "The missing heir", QuestStatus.completed)
+    await _quest(db, campaign, "Abandoned lead", QuestStatus.abandoned)
 
     body = (
         await gm_client.get(f"/api/sessions/{confirmed_session.id}/shelf/cold-open")
@@ -371,23 +373,20 @@ async def test_a_player_does_not_see_gm_only_threads(
     The GM's view of the same two threads is
     `test_open_loops_lists_only_unresolved_threads`, which sees both.
     """
-    db.add_all(
-        [
-            PlotThread(
-                campaign_id=campaign_with_player.id,
-                title="Who burned the docks?",
-                status=QuestStatus.active,
-                player_visible=True,
-            ),
-            PlotThread(
-                campaign_id=campaign_with_player.id,
-                title="The duke is a doppelganger",
-                status=QuestStatus.rumored,
-                player_visible=False,
-            ),
-        ]
+    await _quest(
+        db,
+        campaign_with_player,
+        "Who burned the docks?",
+        QuestStatus.active,
+        player_visible=True,
     )
-    await db.flush()
+    await _quest(
+        db,
+        campaign_with_player,
+        "The duke is a doppelganger",
+        QuestStatus.rumored,
+        player_visible=False,
+    )
 
     body = (
         await player_client.get(f"/api/sessions/{confirmed_session.id}/shelf/cold-open")

@@ -157,32 +157,14 @@ async def lore_context(
 
 
 async def threads_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:
-    """Return a text block of the campaign's open (non-terminal) plot threads."""
-    from app.models.plot_thread import PlotThread, QuestStatus
+    """Return a text block of the campaign's open quests (lane 8 PR 4: quests
+    are pages now, not ``plot_threads`` rows). ``quest_service`` does the one
+    raw read of a page's body this needs, rendered for the GM."""
+    from app.services import quest_service
 
-    result = await db.execute(
-        select(PlotThread)
-        .where(
-            PlotThread.campaign_id == campaign_id,
-            PlotThread.status.in_([QuestStatus.rumored, QuestStatus.active]),
-        )
-        .order_by(PlotThread.updated_at.desc())
+    return await quest_service.gm_open_quests_context(
+        db, campaign_id, body_chars=_DEFAULT_LORE_BODY_CHARS
     )
-    threads = list(result.scalars().all())
-    if not threads:
-        return ""
-    lines = []
-    for thread in threads:
-        status = (
-            thread.status.value
-            if hasattr(thread.status, "value")
-            else str(thread.status)
-        )
-        line = f"- [{status}] {thread.title}"
-        if thread.notes:
-            line += f": {_truncate(thread.notes, _DEFAULT_LORE_BODY_CHARS)}"
-        lines.append(line)
-    return "Open plot threads:\n" + "\n".join(lines)
 
 
 async def arcs_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:

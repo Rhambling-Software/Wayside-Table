@@ -1,12 +1,12 @@
 """Tests for the GM Workbench story-arc suggester generator (#236).
 
 An async (``sync_allowed=False``) Workbench tool that reads the campaign's
-recent session summaries, existing named arcs, open plot threads, and wiki,
-then proposes candidate story arcs. Covers:
+recent session summaries, existing named arcs, open quests, and wiki, then
+proposes candidate story arcs. Covers:
 
 * the async generation core (``run_workbench_generation_core``) turning a
   ``pending`` row into a ``ready`` list of arcs, and that the seeded arc and
-  plot thread are folded into the prompt (campaign grounding);
+  quest are folded into the prompt (campaign grounding);
 * the endpoint enqueuing the Celery task and returning a ``pending`` row;
 * GM-only + the 422 guard when ``count`` is out of range;
 * tolerant parsing of a malformed model reply.
@@ -23,7 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
 from app.models.campaign_arc import ArcStatus, CampaignArc
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.plot_thread import QuestStatus
+from app.models.quest import QuestDetails
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.services import generation_result_service as results_svc
 from app.services import generation_service as gen_svc
@@ -83,18 +85,23 @@ async def _make_arc(db: AsyncSession, campaign: Campaign, **overrides) -> Campai
     return arc
 
 
-async def _make_thread(db: AsyncSession, campaign: Campaign, **overrides) -> PlotThread:
-    thread = PlotThread(
+async def _make_thread(db: AsyncSession, campaign: Campaign, **overrides) -> LoreEntry:
+    """A quest page (lane 8 PR 4) — the old ``PlotThread`` scenery this
+    test used before quests became pages."""
+    quest = LoreEntry(
         campaign_id=campaign.id,
+        entry_type=LoreType.quest,
         title="The stolen tide-charts",
-        status=QuestStatus.active,
-        notes="Still unaccounted for after the harbour raid.",
+        body=":::gm\nStill unaccounted for after the harbour raid.\n:::",
+        audience_kind="gm",
     )
     for key, value in overrides.items():
-        setattr(thread, key, value)
-    db.add(thread)
+        setattr(quest, key, value)
+    db.add(quest)
     await db.flush()
-    return thread
+    db.add(QuestDetails(lore_entry_id=quest.id, status=QuestStatus.active))
+    await db.flush()
+    return quest
 
 
 # ── Async core: pending → ready + context grounding ────────────────────────────

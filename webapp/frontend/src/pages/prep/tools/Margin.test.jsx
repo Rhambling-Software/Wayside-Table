@@ -53,9 +53,9 @@ vi.mock("../../../api/workbench.js", () => ({
 }));
 vi.mock("../../../api/planning.js", () => ({
   fetchArcs: vi.fn(),
-  fetchThreads: vi.fn(),
+  fetchQuestPages: vi.fn(),
   createArc: vi.fn(),
-  createThread: vi.fn(),
+  createQuestPage: vi.fn(),
   getCachedNameOptions: vi.fn(),
   saveCanonicalName: vi.fn(),
   triggerNamePrefetch: vi.fn(() => Promise.resolve({})),
@@ -125,7 +125,7 @@ beforeEach(() => {
     { id: "a2", title: "The split key", status: "planned" },
     { id: "a3", title: "The Drowned Halls", status: "concluded" },
   ]);
-  planningApi.fetchThreads.mockResolvedValue([
+  planningApi.fetchQuestPages.mockResolvedValue([
     { id: "q1", title: "Reach Kettlebridge with the ledger", status: "active" },
     { id: "q2", title: "An old one", status: "resolved" },
   ]);
@@ -240,14 +240,14 @@ describe("Improv (IS-340)", () => {
     workbenchApi.generateWorkbenchTool.mockResolvedValue(
       ready("run-r", "rumor", { rumors: [{ text: "The ferryman drowned last spring.", truth: "false" }] }),
     );
-    planningApi.createThread.mockResolvedValue({});
+    planningApi.createQuestPage.mockResolvedValue({});
     renderAt();
     const drawer = await openDrawer("Improv");
     await userEvent.click(within(drawer).getByRole("button", { name: "Rumours" }));
     await userEvent.click(within(drawer).getByRole("button", { name: "Start them" }));
     expect(await within(drawer).findByText("False")).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole("button", { name: "As a plot thread" }));
-    expect(planningApi.createThread).toHaveBeenCalledWith("c-1", expect.objectContaining({ status: "rumored" }));
+    expect(planningApi.createQuestPage).toHaveBeenCalledWith("c-1", expect.objectContaining({ status: "rumored" }));
     await userEvent.click(within(drawer).getByRole("button", { name: "Insert" }));
     expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", {
       kind: "note",
@@ -346,17 +346,17 @@ describe("the lookups (IS-171, IS-172)", () => {
 
 describe("the arcs and quests drawers (IS-345)", () => {
   it("shows the open quests and adds one", async () => {
-    planningApi.createThread.mockResolvedValue({});
+    planningApi.createQuestPage.mockResolvedValue({});
     renderAt();
     const drawer = await openDrawer("Quests");
     expect(await within(drawer).findByText("Reach Kettlebridge with the ledger")).toBeInTheDocument();
     expect(within(drawer).queryByText("An old one")).not.toBeInTheDocument();
     await userEvent.type(within(drawer).getByRole("textbox", { name: "A new quest" }), "Find the camp's owner");
     await userEvent.click(within(drawer).getByRole("button", { name: "Add" }));
-    expect(planningApi.createThread).toHaveBeenCalledWith("c-1", {
+    expect(planningApi.createQuestPage).toHaveBeenCalledWith("c-1", {
       title: "Find the camp's owner",
       status: "active",
-      player_visible: false,
+      audience_kind: "gm",
     });
     expect(within(drawer).getByRole("link", { name: "The quest log" })).toHaveAttribute("href", "/campaigns/c-1/manage");
   });

@@ -44,6 +44,7 @@ AI_MODULES = {
     "services/summary_recompose_service.py",
     "services/vocabulary_service.py",
     "services/campaign_ai_service.py",
+    "services/quest_service.py",
 }
 
 MENTION = re.compile(

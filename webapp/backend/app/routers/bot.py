@@ -23,7 +23,7 @@ from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.plot_thread import QuestStatus
 from app.models.safety import SAFETY_CONCERN
 from app.models.session import Session, SessionStatus
 from app.models.session_attendance import RsvpStatus
@@ -35,6 +35,7 @@ from app.services import (
     discord_delivery_service,
     game_system_service,
     notification_settings_service,
+    quest_service,
     safety_service,
     session_service,
 )
@@ -960,31 +961,25 @@ async def bot_guild_quests(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GuildQuestItem]:
-    """Return active, player-visible quests for the guild's campaign.
+    """Return active, table-audience quests for the guild's campaign.
 
-    Purely additive endpoint — no contract bump. Only ``active`` quests that are
-    flagged ``player_visible`` are returned; GM-only fields (e.g. ``notes``) are
-    never included. *channel_id* and *campaign_id* resolve which campaign is
-    meant in a guild that binds more than one (O9); an empty list, as before,
-    means no campaign names this guild at all.
+    Quests moved from ``plot_threads`` rows to wiki pages in lane 8 PR 4
+    (#734); the response shape is unchanged, so no contract bump. Only
+    ``active`` quests whose page the whole table may read are returned —
+    GM-only fields (the page's body, its ``:::gm`` block) are never included.
+    *channel_id* and *campaign_id* resolve which campaign is meant in a guild
+    that binds more than one (O9); an empty list, as before, means no
+    campaign names this guild at all.
     """
     campaign = await _resolve_guild_campaign(
         db, guild_id, channel_id=channel_id, campaign_id=campaign_id
     )
     if campaign is None:
         return []
-    rows = await db.execute(
-        select(PlotThread.title, PlotThread.status, PlotThread.player_summary)
-        .where(
-            PlotThread.campaign_id == campaign.id,
-            PlotThread.player_visible.is_(True),
-            PlotThread.status == QuestStatus.active,
-        )
-        .order_by(PlotThread.created_at.asc(), PlotThread.id.asc())
-    )
+    rows = await quest_service.list_active_table_quests(db, campaign.id)
     return [
-        GuildQuestItem(title=title, status=status_, player_summary=summary)
-        for title, status_, summary in rows
+        GuildQuestItem(title=q.title, status=q.status, player_summary=q.player_summary)
+        for q in rows
     ]
 
 
@@ -2352,3 +2347,46 @@ async def bot_ask_question(
         truncated=result.truncated,
         sources=[AskSource(number=s.number, title=s.title) for s in session_objs],
     )
+
+
+# ── Handouts (lane 8 PR 5, #734, §3.8) ──────────────────────────────────────
+#
+# Additive: a bot older than this release simply never calls it, and no
+# existing shape changes, so BOT_CONTRACT_VERSION stays 2 (headline 15).
+
+
+@router.get("/bot/files/{file_id}")
+async def bot_get_file(
+    file_id: uuid.UUID,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The bytes of a handout's attachment, for the bot to post to Discord
+    or DM (D61).
+
+    Bot-auth only, like every other ``/api/bot/*`` route — there is no
+    per-reader audience check here, because the bot only ever asks for a
+    file after the backend itself decided to show it (a live
+    ``ShelfReveal``): the check already happened when the reveal was made,
+    and revoking it (§2.10) stops the backend from *asking* the bot to post
+    it again, rather than gating this read. 404 for an attachment id that
+    doesn't exist, or whose file is missing from the shared volume — the bot
+    logs neither, since a wrong id here means a bug, not a secret.
+    """
+    from fastapi.responses import FileResponse
+
+    from app.models.lore_entry import LoreAttachment, LoreEntry
+    from app.services import files_service
+
+    attachment = await db.get(LoreAttachment, file_id)
+    if attachment is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    entry = await db.get(LoreEntry, attachment.lore_entry_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    path = files_service.absolute_path(entry.campaign_id, attachment.path)
+    if not path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    return FileResponse(path, filename=path.name)

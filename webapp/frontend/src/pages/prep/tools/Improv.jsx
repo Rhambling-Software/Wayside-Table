@@ -14,7 +14,7 @@ import { useState } from "react";
 import { Button } from "../../../ui/index.js";
 import { createLoreEntry } from "../../../api/campaigns.js";
 import { createLoot } from "../../../api/loot.js";
-import { createThread } from "../../../api/planning.js";
+import { createQuestPage } from "../../../api/planning.js";
 import { ArticlePicker } from "./ArticlePicker.jsx";
 import { RunState, SelectField, TextField, ToolChips } from "./bits.jsx";
 import { CopyButton, Done, KeepIt, ResultActions } from "./ResultActions.jsx";
@@ -334,11 +334,11 @@ function Rumour({ rumour }) {
             disabled={state.thread === "busy"}
             onClick={() =>
               act("thread", () =>
-                createThread(campaignId, {
+                createQuestPage(campaignId, {
                   title: rumour.text.length > 120 ? `${rumour.text.slice(0, 117).trimEnd()}...` : rumour.text,
                   notes: `Rumour (${rumour.truth}): ${rumour.text}`,
                   status: "rumored",
-                  player_visible: false,
+                  audience_kind: "gm",
                 }),
               )
             }

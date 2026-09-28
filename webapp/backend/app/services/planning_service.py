@@ -24,15 +24,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
 from app.models.campaign_arc import CampaignArc
-from app.models.lore_entry import LoreEntry
-from app.models.plot_thread import PlotThread, QuestStatus
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.plot_thread import QuestStatus
 from app.models.prep_item import PrepItem
 from app.models.prep_sheet import PrepSheet
+from app.models.quest import QuestDetails
 from app.models.scene import Scene
 from app.models.session import Session, SessionStatus
 from app.models.shelf_card import SHELF_CARD_KIND_LORE, ShelfCard
 from app.models.shelf_pin import ShelfPin
-from app.services import prep_service, shelf_service
+from app.services import prep_service, shelf_service, wiki_text
 
 #: A session that has been played, or is being played: P8's "played".
 PLAYED = (SessionStatus.completed, SessionStatus.in_progress)
@@ -407,13 +408,19 @@ async def planning_view(db: AsyncSession, campaign: Campaign) -> dict:
     ahead = ahead_order(sessions)
     stats = await sheet_stats(db, campaign.id, ahead)
     pins, ended = await pin_views(db, campaign.id)
-    quests = await db.scalars(
-        select(PlotThread)
-        .where(
-            PlotThread.campaign_id == campaign.id, PlotThread.status.in_(OPEN_QUESTS)
+    quests = (
+        await db.execute(
+            select(LoreEntry, QuestDetails)
+            .join(QuestDetails, QuestDetails.lore_entry_id == LoreEntry.id)
+            .where(
+                LoreEntry.campaign_id == campaign.id,
+                LoreEntry.entry_type == LoreType.quest,
+                LoreEntry.deleted_at.is_(None),
+                QuestDetails.status.in_(OPEN_QUESTS),
+            )
+            .order_by(LoreEntry.created_at, LoreEntry.id)
         )
-        .order_by(PlotThread.created_at, PlotThread.id)
-    )
+    ).all()
     return {
         "campaign": {"id": campaign.id, "name": campaign.name},
         "sessions_ahead": [
@@ -445,16 +452,20 @@ async def planning_view(db: AsyncSession, campaign: Campaign) -> dict:
             for a in await live_arcs(db, campaign.id)
         ],
         "quests": [
+            # A quest is a wiki page now (lane 8 PR 4): its GM notes are the
+            # top ':::gm' block, and "player_visible" is its own audience.
+            # ``linked_lore_entry_id`` moved to a "concerns" relationship and
+            # isn't surfaced on this margin window yet — a P5 follow-up.
             {
-                "id": q.id,
-                "title": q.title,
-                "status": _status(q.status),
-                "notes": q.notes,
-                "player_visible": q.player_visible,
-                "introduced_session_id": q.introduced_session_id,
-                "linked_lore_entry_id": q.linked_lore_entry_id,
+                "id": entry.id,
+                "title": entry.title,
+                "status": _status(details.status),
+                "notes": wiki_text.split_legacy(entry.body, foot=False).gm_notes,
+                "player_visible": entry.audience_kind == "table",
+                "introduced_session_id": details.started_session_id,
+                "linked_lore_entry_id": None,
             }
-            for q in quests
+            for entry, details in quests
         ],
         "later": await prep_service.item_views(
             db, await prep_service.later_items(db, campaign.id)

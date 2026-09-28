@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   fetchCampaigns: vi.fn(),
   fetchMembers: vi.fn(),
   fetchLoreEntry: vi.fn(),
-  fetchQuests: vi.fn(),
+  fetchQuestPages: vi.fn(),
   fetchSession: vi.fn(),
   searchCampaign: vi.fn(),
 }));
@@ -25,7 +25,7 @@ vi.mock("../../api/campaigns.js", () => ({
   fetchMembers: api.fetchMembers,
   fetchLoreEntry: api.fetchLoreEntry,
 }));
-vi.mock("../../api/planning.js", () => ({ fetchQuests: api.fetchQuests }));
+vi.mock("../../api/planning.js", () => ({ fetchQuestPages: api.fetchQuestPages }));
 vi.mock("../../api/sessions.js", () => ({ fetchSession: api.fetchSession }));
 vi.mock("../../api/search.js", () => ({ searchCampaign: api.searchCampaign }));
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: api.user }) }));
@@ -47,7 +47,7 @@ beforeEach(() => {
   api.user = { id: "u-priya" };
   api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "player" }]);
   api.fetchMembers.mockResolvedValue(MEMBERS);
-  api.fetchQuests.mockResolvedValue([
+  api.fetchQuestPages.mockResolvedValue([
     { id: "q1", title: "Where Sister Quill has been" },
     { id: "q2", title: "The Tidewatch ledger" },
   ]);
@@ -107,7 +107,9 @@ it("hangs a rumour on a quest, and only a rumour", async () => {
   expect(screen.getByRole("searchbox", { name: /About/ })).toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "A rumour" }));
   const quest = await screen.findByRole("combobox", { name: "About which quest" });
-  await waitFor(() => expect(quest).toHaveValue("q1"));
+  // D196/W10: no quest is pre-selected — choosing one is the writer's own.
+  await waitFor(() => expect(quest).toHaveValue(""));
+  await user.selectOptions(quest, "q1");
   expect(screen.queryByRole("searchbox", { name: /About/ })).not.toBeInTheDocument();
   await user.type(screen.getByRole("textbox", { name: "Title" }), "Someone saw Quill at the assay office");
   await user.type(screen.getByRole("textbox", { name: "Message" }), "Heard at the ferry.");
@@ -115,6 +117,21 @@ it("hangs a rumour on a quest, and only a rumour", async () => {
   expect(api.startThread).toHaveBeenCalledWith(
     CAMPAIGN,
     expect.objectContaining({ kind: "rumour", about: { kind: "quest", id: "q1" } }),
+  );
+});
+
+it("posts a rumour about no quest yet (D196, W10)", async () => {
+  const user = userEvent.setup();
+  renderForm();
+  await screen.findByRole("button", { name: /Who can see this/ });
+  await user.click(screen.getByRole("radio", { name: "A rumour" }));
+  await screen.findByRole("combobox", { name: "About which quest" });
+  await user.type(screen.getByRole("textbox", { name: "Title" }), "Something in the harbour");
+  await user.type(screen.getByRole("textbox", { name: "Message" }), "Heard at the ferry.");
+  await user.click(screen.getByRole("button", { name: "Post" }));
+  expect(api.startThread).toHaveBeenCalledWith(
+    CAMPAIGN,
+    expect.objectContaining({ kind: "rumour", about: null }),
   );
 });
 

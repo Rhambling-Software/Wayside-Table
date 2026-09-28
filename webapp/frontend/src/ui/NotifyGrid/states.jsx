@@ -13,8 +13,10 @@ const ROWS = [
     id: "session_feedback",
     title: "One star, one wish",
     sub: "the quick ask after a session (D232)",
+    inApp: "On Home",
     email: "off",
     dm: false,
+    indent: true,
   },
   {
     id: "recaps",

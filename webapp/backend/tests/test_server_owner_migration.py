@@ -90,6 +90,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         and k not in lane_10.LANE_10_KINDS
         # Added later still, by lane 10's 10b2c3d4e5f6.
         and k != "reveal_taken_back"
+        # Widened again since (lane 8 PR 5's ``8a7b8c9d0e1f``, ``handout_shown``).
+        and k != "handout_shown"
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS
@@ -107,7 +109,11 @@ def test_the_widened_subject_type_check_is_the_list_in_the_model():
 
     # In force until lane 7 PR 2 added the discussion subjects on top.
     assert _values(module.SUBJECT_TYPES_SQL) == tuple(
-        s for s in SUBJECT_TYPES if s not in later.DISCUSSION_SUBJECTS
+        s
+        for s in SUBJECT_TYPES
+        if s not in later.DISCUSSION_SUBJECTS
+        # Widened again since (lane 8 PR 5's ``8a7b8c9d0e1f``, ``lore_entry``).
+        and s != "lore_entry"
     )
     assert _values(later.SUBJECT_TYPES_SQL_BEFORE) == _values(module.SUBJECT_TYPES_SQL)
     assert "server_ownership_offer" in SUBJECT_TYPES

@@ -859,6 +859,25 @@ class QuestBoardClient:
         _raise_for_status(resp)
         return SessionSummaryResponse.model_validate(resp.json())
 
+    async def get_file(self, file_id: uuid.UUID) -> tuple[bytes, str] | None:
+        """A handout's attachment (lane 8 PR 5, #734, §3.8, D61): the raw
+        bytes and a filename, for posting to Discord or DMing.
+
+        ``None`` for a 404 — a revoked or deleted handout, or a bad id — so
+        the caller can say "that handout is no longer available" rather than
+        treat it as a transient failure to retry. Additive: an older bot
+        never calls this, so BOT_CONTRACT_VERSION stays unchanged.
+        """
+        resp = await self._http.get(f"/api/bot/files/{file_id}")
+        if resp.status_code == 404:
+            return None
+        _raise_for_status(resp)
+        filename = "handout"
+        disposition = resp.headers.get("content-disposition", "")
+        if "filename=" in disposition:
+            filename = disposition.split("filename=", 1)[1].strip('"; ')
+        return resp.content, filename
+
     async def post_session_note(
         self, session_id: uuid.UUID, discord_user_id: str, note: str
     ) -> dict:

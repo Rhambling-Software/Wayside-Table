@@ -115,6 +115,10 @@ class VerdictIn(BaseModel):
     """A rumour's verdict, or ``None`` to take it back."""
 
     verdict: Literal["confirmed", "denied"] | None
+    make_quest_title: str | None = None
+    """D196/W10: confirming a rumour about no quest yet may make one, titled
+    this. Ignored otherwise (denying, taking a verdict back, or a rumour
+    that already names a quest)."""
 
 
 class FollowIn(BaseModel):

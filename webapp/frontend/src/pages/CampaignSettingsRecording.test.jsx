@@ -46,12 +46,21 @@ const api = vi.hoisted(() => ({
   previewRetention: vi.fn(),
 }));
 const policiesApi = vi.hoisted(() => ({ fetchPublicPolicies: vi.fn() }));
+const recordingTestsApi = vi.hoisted(() => ({
+  fetchRecordingTests: vi.fn(() => Promise.resolve([])),
+}));
+const auth = vi.hoisted(() => ({ user: { id: "u-dana", display_name: "Dana Whitlock", is_admin: false } }));
 
 vi.mock("../api/campaigns.js", async (importOriginal) => ({
   ...(await importOriginal()),
   ...api,
 }));
 vi.mock("../api/policies.js", () => policiesApi);
+// Test the bot (CAMP-13) mounts inside this page's first section; this suite
+// is about the retention form beside it, so its own server is stubbed quiet
+// rather than mocked in full.
+vi.mock("../api/recordingTests.js", () => recordingTestsApi);
+vi.mock("../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: auth.user }) }));
 
 const CAMPAIGN = "c1";
 

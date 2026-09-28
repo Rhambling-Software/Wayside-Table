@@ -151,9 +151,10 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
     it again with ``safety_waiting`` (lane 7), then ``f1a3c5e7b9d2`` (lane 9 A)
     with the server-owner kinds, then ``7f2d0c1a3b4e`` (lane 7 PR 2) with the
     discussion kinds, then ``10a1b2c3d4e5`` (lane 10 PR 2) with its four, then
-    ``10b2c3d4e5f6`` (lane 10 PR 4b, O10) with ``reveal_taken_back``;
-    ``test_reveal_discord_message_migration`` holds that last one, the union,
-    to the model. This one is a historical fact: the model's list as it was,
+    ``10b2c3d4e5f6`` (lane 10 PR 4b, O10) with ``reveal_taken_back``, then
+    ``8a7b8c9d0e1f`` (lane 8 PR 5, D61) with ``handout_shown``;
+    ``tests/wiki/test_handouts_migration`` holds that last one, the union, to
+    the model. This one is a historical fact: the model's list as it was,
     without any kind added since.
     """
     widened = _failed_kind_migration_module()
@@ -171,6 +172,7 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         "audio_deletion_pending",
         "feedback_requested",
         "reveal_taken_back",
+        "handout_shown",
     }
     assert _values(widened.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
@@ -262,7 +264,16 @@ def test_this_migration_is_still_in_the_chain():
     touches no notification CHECK either), and on to
     ``tests/wiki/test_wiki_events_migration`` with ``8c3d4e5f6a7b`` (lane 8 PR
     2b: wiki events, personal notes and the NPC tracker fold; it touches no
-    notification CHECK either).
+    notification CHECK either), and on to ``tests/wiki/test_quest_migration``
+    with ``8f6a7b8c9d0e`` (lane 8 PR 4: quests as pages, chained on
+    ``8e5f6a7b8c9d``, which only adds the ``quest`` value to the ``loretype``
+    enum in its own transaction; neither touches a notification CHECK), and on
+    to ``tests/wiki/test_handouts_migration`` with ``8a7b8c9d0e1f`` (lane 8 PR
+    5: handouts, private files and "Make it ours"; its ``ck_notifications_kind``
+    gains ``handout_shown`` on top of ``10b2c3d4e5f6``'s union, the last kind
+    widen before it on the chain, and its ``ck_notifications_subject_type``
+    gains ``lore_entry`` on top of ``7f2d0c1a3b4e``'s, the last subject-type
+    widen).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
