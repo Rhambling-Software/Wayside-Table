@@ -30,6 +30,14 @@ from app.models.lore_entry import (
     LoreEntryOwner as LoreEntryOwner,
     LoreSessionAppearance as LoreSessionAppearance,
     LoreRelationship as LoreRelationship,
+    LoreRelationshipAudiencePerson as LoreRelationshipAudiencePerson,
+    LoreLink as LoreLink,
+    LoreReference as LoreReference,
+    LoreNameTarget as LoreNameTarget,
+)  # noqa: F401
+from app.models.wiki_settings import (
+    ReputationLevel as ReputationLevel,
+    WikiTemplate as WikiTemplate,
 )  # noqa: F401
 from app.models.lore_entry_version import LoreEntryVersion as LoreEntryVersion  # noqa: F401
 from app.models.lore_entry_draft import (

@@ -412,6 +412,15 @@ async def delete_user_account(
         user_id=uid,
         tombstone_id=tid,
     )
+    # A wiki suggestion still waiting for a GM (lane 8 PR 2a) is merged *as
+    # its writer* when accepted, which a departed writer can't be: it goes.
+    counts["wiki_suggestions"] = (
+        await db.execute(
+            delete(LoreEntryDraft)
+            .where(LoreEntryDraft.suggested_by == uid)
+            .execution_options(synchronize_session=False)
+        )
+    ).rowcount or 0
     counts["lore_drafts"] = await _repoint_column(
         db, LoreEntryDraft, LoreEntryDraft.requested_by, user_id=uid, tombstone_id=tid
     )

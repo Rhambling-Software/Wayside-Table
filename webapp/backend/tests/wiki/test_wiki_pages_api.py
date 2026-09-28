@@ -27,7 +27,7 @@ def _lore(world, entry_id=None) -> str:
 
 
 async def _page(api, world, **extra) -> dict:
-    payload = {"entry_type": "artifact", "title": "The Tidewatch Ledger", "body": TEXT}
+    payload = {"entry_type": "artifact", "title": "The Harbour Ledger", "body": TEXT}
     payload.update(extra)
     response = await api("dana", "POST", _lore(world), json=payload)
     assert response.status_code == 201, response.text
@@ -46,7 +46,7 @@ async def test_a_new_page_is_for_the_table_unless_the_gm_says(api, world):
 
     listed = await api("ade", "GET", _lore(world))
     titles = {e["title"] for e in listed.json()}
-    assert "The Tidewatch Ledger" in titles and "Mercy Adlam" not in titles
+    assert "The Harbour Ledger" in titles and "Mercy Adlam" not in titles
     assert listed.headers["X-Total-Count"] == str(len(listed.json()))
 
 

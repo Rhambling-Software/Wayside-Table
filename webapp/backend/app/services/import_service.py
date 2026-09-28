@@ -751,6 +751,12 @@ async def import_campaign(
         label = r.get("relation_label")
         if not from_entry or not to_entry or not label:
             continue
+        # Lane 8 PR 2a: its audience by kind — a chosen one comes back as the
+        # GMs', like a page's (the file names nobody here) — and its span.
+        rel_audience = r.get("audience")
+        rel_kind = rel_audience.get("kind") if isinstance(rel_audience, dict) else None
+        start = session_by_key.get(str(r.get("start_session_key") or ""))
+        end = session_by_key.get(str(r.get("end_session_key") or ""))
         db.add(
             LoreRelationship(
                 id=uuid.uuid4(),
@@ -761,6 +767,11 @@ async def import_campaign(
                 inverse_label=r.get("inverse_label"),
                 proposed_by_bot=False,
                 created_by=importing_user.id,
+                audience_kind=rel_kind
+                if rel_kind in ("table", "party", "gm")
+                else ("gm" if rel_kind else "table"),
+                start_session_id=start.id if start else None,
+                end_session_id=end.id if end else None,
             )
         )
 
@@ -903,4 +914,61 @@ async def import_campaign(
         lore_by_key=lore_by_key,
     )
 
+    await _import_wiki_settings(db, campaign, data.get("wiki"), lore_by_key)
+    # Every page's links and footnotes, read out of its text (lane 8 PR 2a).
+    from app.services import wiki_links
+
+    await db.flush()
+    names = await wiki_links.load_names(db, campaign.id)
+    for entry in {id(e): e for e in lore_by_key.values()}.values():
+        await wiki_links.index_page(db, entry, names)
+
     return campaign
+
+
+async def _import_wiki_settings(
+    db: AsyncSession, campaign: Campaign, wiki, lore_by_key: dict
+) -> None:
+    """Settings → Wiki from an archive (lane 8 PR 2a); older archives have
+    none, and keep the defaults."""
+    from app.models.campaign import WIKI_EDIT_MODES
+    from app.models.lore_entry import LoreNameTarget
+    from app.services import wiki_links, wiki_settings_service
+
+    if not isinstance(wiki, dict):
+        return
+    if wiki.get("edit_mode") in WIKI_EDIT_MODES:
+        campaign.wiki_edit_mode = wiki["edit_mode"]
+    for template in wiki.get("templates") or []:
+        kind = template.get("entry_type") if isinstance(template, dict) else None
+        text = template.get("text") if isinstance(template, dict) else None
+        if isinstance(text, str) and kind and wiki_settings_service.known_kind(kind):
+            await wiki_settings_service.set_template(db, campaign.id, kind, text)
+    levels = wiki.get("reputation_levels")
+    if isinstance(levels, list) and levels:
+        try:
+            cleaned = wiki_settings_service.clean_levels(
+                [{"name": str(name)} for name in levels]
+            )
+        except wiki_settings_service.LevelsError:
+            cleaned = None
+        if cleaned:
+            await wiki_settings_service.set_reputation_levels(db, campaign.id, cleaned)
+    seen: set[str] = set()
+    for target in wiki.get("name_targets") or []:
+        if not isinstance(target, dict):
+            continue
+        entry = lore_by_key.get(str(target.get("entry_key", "")))
+        name = " ".join(str(target.get("name") or "").split())
+        name_key = wiki_links.key(name)
+        if entry is None or not name or name_key in seen:
+            continue
+        seen.add(name_key)
+        db.add(
+            LoreNameTarget(
+                campaign_id=campaign.id,
+                name=name,
+                name_key=name_key,
+                lore_entry_id=entry.id,
+            )
+        )

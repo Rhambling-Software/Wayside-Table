@@ -22,7 +22,8 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import StreamingResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import case as sa_case, func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -101,6 +102,9 @@ from app.services import (
     this_week_service,
     timeline_service,
     wiki_audience,
+    wiki_edit,
+    wiki_links,
+    wiki_settings_service,
     wiki_text,
 )
 from app.services.audience_service import (
@@ -108,7 +112,9 @@ from app.services.audience_service import (
     AudienceIn,
     Roster,
     Viewer,
+    from_wire,
     load_roster,
+    to_wire,
 )
 from app.services.bot_post_facts import display_name
 from app.services.url_policy_service import is_discord_webhook_url
@@ -189,6 +195,21 @@ class LoreEntryCreate(BaseModel):
     session_appearance_ids: list[uuid.UUID] | None = None
     # Who sees the page (D166): everyone at the table unless the GM says.
     audience: AudienceIn | None = None
+    # D72: what to do when another page already has this name.
+    name_clash: "NameClashChoice | None" = None
+
+
+class NameClashChoice(BaseModel):
+    """D72, IS-399: two pages with one name each carry their kind after it.
+
+    ``title`` is what this page becomes (default "<name> (<its kind>)");
+    ``other_title`` what the other page becomes (default likewise). The
+    other page is renamed only by someone who may edit it; otherwise it
+    keeps its name, and only this page is qualified.
+    """
+
+    title: str | None = Field(default=None, max_length=200)
+    other_title: str | None = Field(default=None, max_length=200)
 
 
 class LoreEntryUpdate(BaseModel):
@@ -209,6 +230,17 @@ class LoreEntryUpdate(BaseModel):
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
     audience: AudienceIn | None = None
+    # ── One Save (lane 8 PR 2a) ─────────────────────────────────────────────
+    # The page's ``version_id`` this edit started from: if someone saved
+    # since, the answer is a 409 with the page as it now is (IS-049).
+    base_version_id: uuid.UUID | None = None
+    # One heading's section (IS-048): ``text`` is then that section only,
+    # as the writer read it (``GET …/sections/{index}``); 0 is the lead.
+    section: int | None = Field(default=None, ge=0)
+    # On a rename, also change the links to the old name on the pages that
+    # use it, where the writer may edit them (IS-037).
+    rewrite_links: bool = False
+    name_clash: NameClashChoice | None = None
 
 
 class LoreEntryResponse(BaseModel):
@@ -245,6 +277,16 @@ class LoreEntryResponse(BaseModel):
     can_edit: bool = False
     can_edit_relationships: bool = False
     can_view_private_notes: bool = False
+    # Lane 8 PR 2a: what this reader's save does — ``edit``, ``suggest``
+    # (it waits for a GM) or null — under the campaign's Who may edit.
+    edit_as: str | None = None
+    # Send it back as ``base_version_id``.
+    version_id: uuid.UUID | None = None
+    # The sections of the text as this reader reads it (IS-048):
+    # ``[{index, level, title}]``; 0 is the lead.
+    sections: list[dict] = Field(default_factory=list)
+    # A rename with ``rewrite_links``: how many other pages were changed.
+    links_rewritten: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -267,6 +309,9 @@ class LoreRelationshipWithTitles(BaseModel):
     to_entry_type: str
     relation_label: str
     inverse_label: str | None = None
+    audience: dict | None = None
+    start_session_id: uuid.UUID | None = None
+    end_session_id: uuid.UUID | None = None
 
     model_config = {"from_attributes": True}
 
@@ -280,6 +325,13 @@ class LoreArticleResponse(BaseModel):
     # "See it as…" (IS-128): who the page was rendered for, when a GM asked
     # with ?as_user= or ?as_character=.
     viewing_as: dict | None = None
+    # Lane 8 PR 2a, all for this reader: the pages whose text links here
+    # where they can read the link; what each name linked in the text means
+    # to them (``page``, ``name`` for the disambiguation page, ``plain`` or
+    # ``wanted``); and the footnotes they may open, numbered for them.
+    mentioned_in: list[dict] = Field(default_factory=list)
+    links: list[dict] = Field(default_factory=list)
+    references: list[dict] = Field(default_factory=list)
 
 
 class LoreOwnerAssignment(BaseModel):
@@ -403,6 +455,11 @@ class LoreRelationshipCreate(BaseModel):
     to_entry_id: uuid.UUID
     relation_label: str = Field(max_length=200)
     inverse_label: str | None = Field(default=None, max_length=200)
+    # Lane 8 PR 2a: who sees it (lane 7's picker; the table by default), and
+    # the sessions it started and ended in (IS-085).
+    audience: AudienceIn | None = None
+    start_session_id: uuid.UUID | None = None
+    end_session_id: uuid.UUID | None = None
 
     @field_validator("relation_label")
     @classmethod
@@ -417,6 +474,9 @@ class LoreRelationshipUpdate(BaseModel):
     to_entry_id: uuid.UUID | None = None
     relation_label: str | None = Field(default=None, max_length=200)
     inverse_label: str | None = Field(default=None, max_length=200)
+    audience: AudienceIn | None = None
+    start_session_id: uuid.UUID | None = None
+    end_session_id: uuid.UUID | None = None
 
 
 class LoreRelationshipResponse(BaseModel):
@@ -430,6 +490,9 @@ class LoreRelationshipResponse(BaseModel):
     bot_proposed_at: datetime | None = None
     created_by: uuid.UUID | None = None
     created_at: datetime
+    audience: dict | None = None
+    start_session_id: uuid.UUID | None = None
+    end_session_id: uuid.UUID | None = None
 
     model_config = {"from_attributes": True}
 
@@ -551,20 +614,116 @@ def _lore_owner_role(entry, user_id: uuid.UUID | None) -> str | None:
     return None
 
 
-def _can_edit_lore_entry(entry, is_gm: bool, owner_role: str | None) -> bool:
-    return is_gm or (
-        owner_role is not None
-        and (
-            entry.entry_type.value
-            if hasattr(entry.entry_type, "value")
-            else entry.entry_type
+# Who may edit a page is ``wiki_edit``'s (lane 8 PR 2a): the campaign's
+# ``wiki_edit_mode``, asked through ``_PageReader.right``.
+
+
+class _JSONAnswer(Exception):
+    """An answer that is more than ``{"detail"}`` — a 409 carrying the page
+    as it now is, a name clash with what to call the two pages, or a 202 for
+    a suggestion. Raised by a helper, returned by the endpoint."""
+
+    def __init__(self, status_code: int, content: dict):
+        super().__init__(content.get("detail"))
+        self.response = JSONResponse(
+            status_code=status_code, content=jsonable_encoder(content)
         )
-        == "player_character"
+
+
+def _refuse_edit(reader: "_PageReader") -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=wiki_edit.refusal(reader.edit_mode),
     )
 
 
-def _can_edit_relationships(entry, is_gm: bool, owner_role: str | None) -> bool:
-    return _can_edit_lore_entry(entry, is_gm, owner_role)
+def _suggested(**extra) -> _JSONAnswer:
+    return _JSONAnswer(
+        status.HTTP_202_ACCEPTED,
+        {"detail": wiki_edit.SUGGESTED, "suggested": True, **extra},
+    )
+
+
+def _kind_of(entry) -> str:
+    value = entry.entry_type
+    return value.value if hasattr(value, "value") else str(value)
+
+
+async def _settle_name(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    *,
+    title: str,
+    entry_type: str,
+    reader: "_PageReader",
+    choice: "NameClashChoice | None",
+    exclude: uuid.UUID | None = None,
+):
+    """D72: ``(title, other page, its new title)`` for a page about to be
+    called *title*. With no other page (that the writer can see) of that
+    name, nothing changes. With one, and no *choice*, a 409 that says what
+    the two would be called; with a choice, the qualified names — the other
+    page renamed only if the writer may edit it."""
+    other = await wiki_links.title_clash(
+        db, campaign_id, title, reader.viewer, exclude=exclude
+    )
+    if other is None:
+        return title, None, None
+    other_kind = _kind_of(other)
+    renames_other = reader.right(other) == wiki_edit.EDIT
+    new_title = (choice.title if choice else None) or wiki_links.qualified(
+        title, entry_type
+    )
+    other_title = (
+        (
+            (choice.other_title if choice else None)
+            or wiki_links.qualified(other.title, other_kind)
+        )
+        if renames_other
+        else None
+    )
+    if choice is None:
+        raise _JSONAnswer(
+            status.HTTP_409_CONFLICT,
+            {
+                "detail": f"Another page is already called {other.title}.",
+                "clash": {
+                    "id": other.id,
+                    "title": other.title,
+                    "entry_type": other_kind,
+                    "suggested_title": new_title,
+                    "suggested_other_title": other_title,
+                },
+            },
+        )
+    new_title = new_title.strip()
+    other_title = other_title.strip() if other_title else None
+    if not new_title or (renames_other and not other_title):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Both pages need a name.",
+        )
+    if wiki_links.key(new_title) == wiki_links.key(other_title or other.title):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Both pages would be called {new_title}. Choose different "
+                "words after the names."
+            ),
+        )
+    for name, skip in (
+        (new_title, {exclude, other.id}),
+        (other_title, {other.id, exclude}),
+    ):
+        if not name:
+            continue
+        taken = await wiki_links.title_clash(db, campaign_id, name, reader.viewer)
+        if taken is not None and taken.id not in skip:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Another page is already called {taken.title}.",
+            )
+    return new_title, (other if renames_other else None), other_title
 
 
 def _can_view_private_notes(is_gm: bool, owner_role: str | None) -> bool:
@@ -596,21 +755,37 @@ class _PageReader:
     resolves the text's ``:::for`` names. ``as_name`` is set when a GM is
     seeing a page as someone else (IS-128)."""
 
-    def __init__(self, roster: Roster, viewer: Viewer, as_name: str | None = None):
+    def __init__(
+        self,
+        roster: Roster,
+        viewer: Viewer,
+        as_name: str | None = None,
+        edit_mode: str = wiki_edit.OWN_PAGES,
+    ):
         self.roster = roster
         self.viewer = viewer
         self.as_name = as_name
+        self.edit_mode = edit_mode
+        """The campaign's ``wiki_edit_mode`` (lane 8 PR 2a)."""
 
     @property
     def is_gm(self) -> bool:
         return self.viewer.is_gm
+
+    def right(self, entry) -> str | None:
+        """What this reader may do to *entry*: ``edit``, ``suggest`` or None."""
+        return wiki_edit.page_right(self.edit_mode, self.viewer, entry, self.roster)
 
 
 async def _page_reader(
     db: AsyncSession, campaign_id: uuid.UUID, user_id: uuid.UUID
 ) -> _PageReader:
     roster = await load_roster(db, campaign_id)
-    return _PageReader(roster, roster.viewer(user_id))
+    return _PageReader(
+        roster,
+        roster.viewer(user_id),
+        edit_mode=await wiki_edit.campaign_mode(db, campaign_id),
+    )
 
 
 def _gm_reader(user_id: uuid.UUID | None = None) -> _PageReader:
@@ -772,6 +947,8 @@ def _lore_response(
     appearance_ids = [a.session_id for a in getattr(entry, "session_appearances", [])]
     owner_role = _lore_owner_role(entry, current_user_id)
     rendered, split = _legacy_view(entry, reader)
+    # A proposal isn't a page anyone edits in place (a GM approves it).
+    right = None if entry.proposed_by_bot and not is_gm else reader.right(entry)
     can_view_private_notes = (
         _can_view_private_notes(is_gm, owner_role) or split.private_notes is not None
     )
@@ -815,9 +992,15 @@ def _lore_response(
             for alias in getattr(entry, "aliases", [])
         ],
         viewer_owner_role=owner_role,
-        can_edit=_can_edit_lore_entry(entry, is_gm, owner_role),
-        can_edit_relationships=_can_edit_relationships(entry, is_gm, owner_role),
+        can_edit=right == wiki_edit.EDIT,
+        can_edit_relationships=right == wiki_edit.EDIT,
         can_view_private_notes=can_view_private_notes,
+        edit_as=right,
+        version_id=getattr(entry, "version_id", None),
+        sections=[
+            {"index": s.index, "level": s.level, "title": s.title}
+            for s in wiki_text.sections(rendered)
+        ],
     )
 
 
@@ -3512,10 +3695,18 @@ async def list_lore_entries(
 async def create_lore_entry(
     campaign_id: uuid.UUID,
     data: LoreEntryCreate,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreEntryResponse:
-    """Create a new lore entry (GM only)."""
+    """Create a new lore entry.
+
+    A GM always may; a player as the campaign's Who may edit says (lane 8
+    PR 2a): not at all where the GMs write the wiki, and as a **suggestion**
+    where players suggest — the page then waits in the GMs' queue, as a
+    proposal only they see, and the answer is a 202. Who sees a page is the
+    GMs' to set. A name another page has already is a 409 until the writer
+    says what to call the two (D72).
+    """
     from app.models.lore_entry import LoreType
 
     try:
@@ -3526,6 +3717,21 @@ async def create_lore_entry(
             detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
         )
     reader = await _page_reader(db, campaign_id, current_user.id)
+    right = wiki_edit.create_right(reader.edit_mode, reader.viewer)
+    if right is None:
+        raise _refuse_edit(reader)
+    if not reader.is_gm and (
+        data.audience is not None
+        or data.session_appearance_ids
+        or data.stats is not None
+        or data.linked_session_id is not None
+        or (data.gm_notes or "").strip()
+        or (data.player_private_notes or "").strip()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot set those fields on a new page",
+        )
     try:
         wiki_text.check_writable(data.body, reader.roster, reader.viewer)
         audience = wiki_audience.audience_from_request(
@@ -3535,6 +3741,25 @@ async def create_lore_entry(
         raise _text_error(exc) from None
     except AudienceError as exc:
         raise _audience_error(exc) from None
+    title = data.title.strip()
+    if not title:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A page needs a name.",
+        )
+    other = other_title = None
+    if right == wiki_edit.EDIT:
+        try:
+            title, other, other_title = await _settle_name(
+                db,
+                campaign_id,
+                title=title,
+                entry_type=entry_type.value,
+                reader=reader,
+                choice=data.name_clash,
+            )
+        except _JSONAnswer as exc:
+            return exc.response
     sidebar_fields = _normalise_item_audiences(
         await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields),
         reader,
@@ -3545,6 +3770,28 @@ async def create_lore_entry(
         reader,
         owner_role=None,
     )
+    if right == wiki_edit.SUGGEST:
+        # IS-054: the page waits in Suggested wiki updates, the queue a GM
+        # already works through; a GM's approval makes it a page.
+        from app.models.lore_entry import LoreEntry
+
+        proposal = LoreEntry(
+            campaign_id=campaign_id,
+            created_by=current_user.id,
+            entry_type=entry_type,
+            title=title,
+            pronouns=data.pronouns,
+            body=wiki_text.normalise(data.body),
+            sidebar_fields=sidebar_fields,
+            timeline_events=timeline_events,
+            proposed_by_bot=True,
+            bot_proposed_at=datetime.now(timezone.utc),
+        )
+        db.add(proposal)
+        await db.flush()
+        await wiki_links.index_page(db, proposal)
+        await db.commit()
+        return _suggested(entry_id=proposal.id).response
     stats_envelope = None
     if data.stats is not None:
         campaign_obj = await campaign_service.get_campaign(db, campaign_id)
@@ -3561,7 +3808,7 @@ async def create_lore_entry(
         campaign_id=campaign_id,
         creator_id=current_user.id,
         entry_type=entry_type,
-        title=data.title,
+        title=title,
         pronouns=data.pronouns,
         body=data.body,
         gm_notes=data.gm_notes,
@@ -3572,6 +3819,16 @@ async def create_lore_entry(
         linked_session_id=data.linked_session_id,
         audience=audience,
     )
+    if other is not None and other_title:
+        # D72: the other page carries its kind too, and its bare name is an
+        # alias of neither — it opens the disambiguation page.
+        await lore_service.update_lore_entry(
+            db,
+            other,
+            {"title": other_title},
+            editor_id=current_user.id,
+            keep_old_title=False,
+        )
     if data.session_appearance_ids:
         await lore_service.set_session_appearances(
             db, entry.id, data.session_appearance_ids
@@ -3581,6 +3838,71 @@ async def create_lore_entry(
 
 
 # ── Lore relationships (literal paths — must precede /{entry_id}) ──────────────
+
+
+def _rel_response(rel, roster: Roster) -> LoreRelationshipResponse:
+    return LoreRelationshipResponse(
+        id=rel.id,
+        campaign_id=rel.campaign_id,
+        from_entry_id=rel.from_entry_id,
+        to_entry_id=rel.to_entry_id,
+        relation_label=rel.relation_label,
+        inverse_label=rel.inverse_label,
+        proposed_by_bot=rel.proposed_by_bot,
+        bot_proposed_at=rel.bot_proposed_at,
+        created_by=rel.created_by,
+        created_at=rel.created_at,
+        audience=to_wire(relationship_service.relationship_audience(rel), roster),
+        start_session_id=rel.start_session_id,
+        end_session_id=rel.end_session_id,
+    )
+
+
+async def _rel_readable(db: AsyncSession, rel, reader: _PageReader) -> bool:
+    """A relationship a reader may know of: inside its own audience, and
+    between two pages they can see (a relationship to a page they can't see
+    says it exists)."""
+    if reader.is_gm:
+        return True
+    if not reader.viewer.can_see(relationship_service.relationship_audience(rel)):
+        return False
+    seen = await wiki_audience.visible_page_ids(
+        db, reader.viewer, {rel.from_entry_id, rel.to_entry_id}
+    )
+    return {rel.from_entry_id, rel.to_entry_id} <= seen
+
+
+async def _check_rel_sessions(
+    db: AsyncSession, campaign_id: uuid.UUID, *session_ids: uuid.UUID | None
+) -> None:
+    ids = {s for s in session_ids if s is not None}
+    if not ids:
+        return
+    found = set(
+        (
+            await db.execute(
+                sel(Session.id).where(
+                    Session.campaign_id == campaign_id, Session.id.in_(ids)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if found != ids:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A relationship can only start and end in this campaign's sessions",
+        )
+
+
+def _rel_audience(wire: AudienceIn | None, reader: _PageReader):
+    if wire is None:
+        return None
+    try:
+        return from_wire(wire, reader.roster, writer_id=reader.viewer.user_id)
+    except AudienceError as exc:
+        raise _audience_error(exc) from None
 
 
 @router.get(
@@ -3594,8 +3916,9 @@ async def list_lore_relationships(
 ) -> list[LoreRelationshipResponse]:
     """Return approved relationships for a campaign, optionally filtered to a single entry.
 
-    Only relationships between two pages the reader may see (lane 8): a
-    relationship to a page they can't see would say the page exists.
+    Only relationships the reader may see (lane 8): inside the relationship's
+    own audience, and between two pages they can see — a relationship to a
+    page they can't see would say the page exists.
     """
     reader = await _page_reader(db, campaign_id, current_user.id)
     if entry_id is not None:
@@ -3605,16 +3928,16 @@ async def list_lore_relationships(
             # not exist at all — the same empty list an unrelated id gets.
             return []
     rels = await relationship_service.list_relationships(
-        db, campaign_id, entry_id=entry_id
+        db, campaign_id, entry_id=entry_id, viewer=reader.viewer
     )
-    if reader.is_gm:
-        return rels
-    seen = await wiki_audience.visible_page_ids(
-        db,
-        reader.viewer,
-        {r.from_entry_id for r in rels} | {r.to_entry_id for r in rels},
-    )
-    return [r for r in rels if r.from_entry_id in seen and r.to_entry_id in seen]
+    if not reader.is_gm:
+        seen = await wiki_audience.visible_page_ids(
+            db,
+            reader.viewer,
+            {r.from_entry_id for r in rels} | {r.to_entry_id for r in rels},
+        )
+        rels = [r for r in rels if r.from_entry_id in seen and r.to_entry_id in seen]
+    return [_rel_response(r, reader.roster) for r in rels]
 
 
 @router.get(
@@ -3623,11 +3946,16 @@ async def list_lore_relationships(
 )
 async def list_relationship_proposals(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LoreRelationshipResponse]:
-    """Return pending bot-proposed relationships (GM only)."""
-    return await relationship_service.list_bot_proposals(db, campaign_id)
+    """Return pending relationship proposals — the bot's, and players' where
+    they suggest (GM only)."""
+    roster = await load_roster(db, campaign_id)
+    return [
+        _rel_response(r, roster)
+        for r in await relationship_service.list_bot_proposals(db, campaign_id)
+    ]
 
 
 @router.post(
@@ -3641,9 +3969,13 @@ async def create_lore_relationship(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreRelationshipResponse:
-    """Create a directed relationship between two lore entries."""
-    from app.models.campaign import CampaignMember
+    """Create a directed relationship between two lore entries.
 
+    Who may is the from-page's Who may edit (lane 8 PR 2a); where players
+    suggest, a player's relationship waits in the GMs' queue (202). Its
+    audience is lane 7's picker's — a player's includes them — and it may
+    start and end in a session (IS-085).
+    """
     reader = await _page_reader(db, campaign_id, current_user.id)
     from_entry = await lore_service.get_lore_entry(db, data.from_entry_id, campaign_id)
     to_entry = await lore_service.get_lore_entry(db, data.to_entry_id, campaign_id)
@@ -3662,21 +3994,17 @@ async def create_lore_relationship(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A lore entry cannot have a relationship with itself",
         )
-    member = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-        )
-    )
-    is_gm = member is not None and member.role == "gm"
-    if not _can_edit_relationships(
-        from_entry, is_gm, _lore_owner_role(from_entry, current_user.id)
-    ):
+    right = reader.right(from_entry)
+    if right is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot edit relationships for this entry",
         )
-    return await relationship_service.create_relationship(
+    audience = _rel_audience(data.audience, reader)
+    await _check_rel_sessions(
+        db, campaign_id, data.start_session_id, data.end_session_id
+    )
+    rel = await relationship_service.create_relationship(
         db,
         campaign_id=campaign_id,
         from_entry_id=data.from_entry_id,
@@ -3684,7 +4012,40 @@ async def create_lore_relationship(
         relation_label=data.relation_label,
         inverse_label=data.inverse_label,
         creator_id=current_user.id,
+        audience=audience,
+        start_session_id=data.start_session_id,
+        end_session_id=data.end_session_id,
+        suggested=right == wiki_edit.SUGGEST,
     )
+    if right == wiki_edit.SUGGEST:
+        return _suggested(relationship_id=rel.id).response
+    return _rel_response(rel, reader.roster)
+
+
+async def _rel_for_writer(
+    db: AsyncSession, campaign_id: uuid.UUID, relationship_id: uuid.UUID, reader
+):
+    """The relationship, for someone who may change it: 404 if they may not
+    know of it, 403 unless they may edit its from-page directly."""
+    rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
+    if (
+        rel is None
+        or (rel.proposed_by_bot and not reader.is_gm)
+        or not await _rel_readable(db, rel, reader)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
+        )
+    if not reader.is_gm:
+        from_entry = await lore_service.get_lore_entry(
+            db, rel.from_entry_id, campaign_id
+        )
+        if from_entry is None or reader.right(from_entry) != wiki_edit.EDIT:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot edit relationships for this entry",
+            )
+    return rel
 
 
 @router.patch(
@@ -3698,54 +4059,26 @@ async def update_lore_relationship(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreRelationshipResponse:
-    """Update a relationship's labels."""
-    from app.models.campaign import CampaignMember
-
-    rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
+    """Update a relationship's labels, target, audience or span."""
     reader = await _page_reader(db, campaign_id, current_user.id)
-    if rel is None or (
-        not reader.is_gm
-        and len(
-            await wiki_audience.visible_page_ids(
-                db, reader.viewer, {rel.from_entry_id, rel.to_entry_id}
-            )
-        )
-        < 2
-    ):
-        # A relationship touching a page this reader can't see isn't theirs
-        # to know of (lane 8).
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
-        )
-    member = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-        )
-    )
-    is_gm = member is not None and member.role == "gm"
-    if not is_gm:
-        from_entry = await lore_service.get_lore_entry(
-            db, rel.from_entry_id, campaign_id
-        )
-        if from_entry is None or not _can_edit_relationships(
-            from_entry, False, _lore_owner_role(from_entry, current_user.id)
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot edit relationships for this entry",
-            )
+    rel = await _rel_for_writer(db, campaign_id, relationship_id, reader)
     updates = data.model_dump(exclude_unset=True)
-    if not updates:
-        return rel
+    audience = None
+    if "audience" in updates:
+        updates.pop("audience")
+        audience = _rel_audience(data.audience, reader) or wiki_audience.TABLE
+    if not updates and audience is None:
+        return _rel_response(rel, reader.roster)
     if "to_entry_id" in updates:
         if updates["to_entry_id"] == rel.from_entry_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="A lore entry cannot have a relationship with itself",
             )
-        to_entry = await lore_service.get_lore_entry(
-            db, updates["to_entry_id"], campaign_id
+        to_entry = (
+            await lore_service.get_lore_entry(db, updates["to_entry_id"], campaign_id)
+            if updates["to_entry_id"] is not None
+            else None
         )
         if to_entry is None or not wiki_audience.can_see_page(reader.viewer, to_entry):
             raise HTTPException(
@@ -3753,7 +4086,7 @@ async def update_lore_relationship(
                 detail="Target lore entry not found in this campaign",
             )
     if "relation_label" in updates:
-        updates["relation_label"] = updates["relation_label"].strip()
+        updates["relation_label"] = (updates["relation_label"] or "").strip()
         if not updates["relation_label"]:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -3761,7 +4094,16 @@ async def update_lore_relationship(
             )
     if "inverse_label" in updates and updates["inverse_label"]:
         updates["inverse_label"] = updates["inverse_label"].strip() or None
-    return await relationship_service.update_relationship(db, rel, updates)
+    await _check_rel_sessions(
+        db,
+        campaign_id,
+        updates.get("start_session_id"),
+        updates.get("end_session_id"),
+    )
+    rel = await relationship_service.update_relationship(
+        db, rel, updates, audience=audience
+    )
+    return _rel_response(rel, reader.roster)
 
 
 @router.delete(
@@ -3775,42 +4117,18 @@ async def delete_lore_relationship(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete a relationship."""
-    from app.models.campaign import CampaignMember
-
-    rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     reader = await _page_reader(db, campaign_id, current_user.id)
-    if rel is None or (
-        not reader.is_gm
-        and len(
-            await wiki_audience.visible_page_ids(
-                db, reader.viewer, {rel.from_entry_id, rel.to_entry_id}
-            )
+    if reader.is_gm:
+        # A GM deletes proposals too (Discard in the queue).
+        rel = await relationship_service.get_relationship(
+            db, relationship_id, campaign_id
         )
-        < 2
-    ):
-        # A relationship touching a page this reader can't see isn't theirs
-        # to know of (lane 8).
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
-        )
-    member = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-        )
-    )
-    is_gm = member is not None and member.role == "gm"
-    if not is_gm:
-        from_entry = await lore_service.get_lore_entry(
-            db, rel.from_entry_id, campaign_id
-        )
-        if from_entry is None or not _can_edit_relationships(
-            from_entry, False, _lore_owner_role(from_entry, current_user.id)
-        ):
+        if rel is None:
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot edit relationships for this entry",
+                status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
             )
+    else:
+        rel = await _rel_for_writer(db, campaign_id, relationship_id, reader)
     await relationship_service.delete_relationship(db, rel)
 
 
@@ -3821,10 +4139,10 @@ async def delete_lore_relationship(
 async def approve_relationship_proposal(
     campaign_id: uuid.UUID,
     relationship_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreRelationshipResponse:
-    """Approve a bot-proposed relationship (GM only)."""
+    """Approve a proposed relationship (GM only)."""
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     if rel is None:
         raise HTTPException(
@@ -3835,7 +4153,308 @@ async def approve_relationship_proposal(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This relationship is not a proposal",
         )
-    return await relationship_service.approve_relationship_proposal(db, rel)
+    rel = await relationship_service.approve_relationship_proposal(db, rel)
+    return _rel_response(rel, await load_roster(db, campaign_id))
+
+
+# ── Names, suggestions and Settings → Wiki (lane 8 PR 2a; literal paths) ─────
+
+
+class NameTargetIn(BaseModel):
+    """D72: point a shared name at one page (or, with ``entry_id`` null,
+    back at the disambiguation page)."""
+
+    name: str = Field(min_length=1, max_length=200)
+    entry_id: uuid.UUID | None = None
+
+
+@router.get("/{campaign_id}/lore/by-name/{name:path}")
+async def lore_by_name(
+    campaign_id: uuid.UUID,
+    name: str,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """What a name means to this reader (D72, IS-399): one page to open, or
+    several for the disambiguation page, among the pages they can see.
+    ``{name, pages: [{id, title, entry_type, summary}]}``; a name that means
+    nothing they can see is a 404, the same as a name nobody has written."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    pages = await wiki_links.pages_named(db, campaign_id, name, reader.viewer)
+    if not pages:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No page has that name.",
+        )
+    return {"name": name.strip(), "pages": pages}
+
+
+@router.get("/{campaign_id}/lore/name-targets")
+async def list_lore_name_targets(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    """The names a GM has pointed at one page (GM only)."""
+    from app.models.lore_entry import LoreNameTarget
+
+    rows = (
+        await db.execute(
+            sel(LoreNameTarget)
+            .where(LoreNameTarget.campaign_id == campaign_id)
+            .order_by(LoreNameTarget.name_key)
+        )
+    ).scalars()
+    return [{"name": t.name, "entry_id": t.lore_entry_id} for t in rows]
+
+
+@router.put("/{campaign_id}/lore/name-targets")
+async def set_lore_name_target(
+    campaign_id: uuid.UUID,
+    data: NameTargetIn,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """ "Make one of these the page '<name>' opens" (D72, GM only). The page
+    must be one the name could mean: its title, another name, or its title
+    without the "(kind)"."""
+    from sqlalchemy import delete as sa_delete
+
+    from app.models.lore_entry import LoreNameTarget
+
+    name = " ".join(data.name.split())
+    name_key = wiki_links.key(name)
+    await db.execute(
+        sa_delete(LoreNameTarget).where(
+            LoreNameTarget.campaign_id == campaign_id,
+            LoreNameTarget.name_key == name_key,
+        )
+    )
+    if data.entry_id is not None:
+        names = await wiki_links.load_names(db, campaign_id)
+        if data.entry_id not in names.candidates(name_key):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"That page isn't one of the pages called {name}.",
+            )
+        db.add(
+            LoreNameTarget(
+                campaign_id=campaign_id,
+                name=name,
+                name_key=name_key,
+                lore_entry_id=data.entry_id,
+            )
+        )
+    await db.flush()
+    await wiki_links.relink(db, campaign_id)
+    await db.commit()
+    return {"name": name, "entry_id": data.entry_id}
+
+
+@router.get("/{campaign_id}/lore/suggestions")
+async def list_lore_suggestions(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    """Players' suggested edits waiting for a GM (IS-054, GM only), oldest
+    first. A suggested *new* page waits with the proposals
+    (``GET /lore/proposals``); each of these is a draft, reviewed, accepted
+    and discarded through the page's ``/drafts/{draft_id}`` routes."""
+    from app.services import draft_service
+
+    roster = await load_roster(db, campaign_id)
+    out = []
+    for draft, entry in await draft_service.list_suggestions(db, campaign_id):
+        response = _draft_response(draft).model_dump(mode="json")
+        response.update(
+            entry_title=entry.title,
+            entry_type=_kind_of(entry),
+            suggested_by={
+                "user_id": draft.suggested_by,
+                "name": roster.name(draft.suggested_by) or "Deleted user",
+            },
+            page_changed_since=draft.base_version_id != entry.version_id,
+        )
+        out.append(response)
+    return out
+
+
+# ── Settings → Wiki (CAMP-14, #779) ──────────────────────────────────────────
+
+
+class ReputationLevelIn(BaseModel):
+    id: uuid.UUID | None = None
+    name: str = Field(max_length=200)
+
+
+class WikiSettingsUpdate(BaseModel):
+    """``PATCH /campaigns/{id}/wiki/settings`` (GM only). ``reputation_levels``
+    null goes back to Pathfinder's seven."""
+
+    edit_mode: Literal["gm_only", "own_pages", "everyone", "suggest"] | None = None
+    reputation_levels: list[ReputationLevelIn] | None = None
+
+
+class WikiTemplateIn(BaseModel):
+    text: str = Field(max_length=20000)
+
+
+async def _wiki_settings_out(
+    db: AsyncSession, campaign_id: uuid.UUID, reader: _PageReader
+) -> dict:
+    levels = await wiki_settings_service.reputation_levels(db, campaign_id)
+    return {
+        "edit_mode": reader.edit_mode,
+        "reputation_levels": [
+            {"id": level.id, "position": level.position, "name": level.name}
+            for level in levels
+        ]
+        or [
+            {"id": None, "position": i, "name": name}
+            for i, name in enumerate(
+                wiki_settings_service.DEFAULT_REPUTATION_LEVELS, start=1
+            )
+        ],
+        "reputation_levels_are_default": not levels,
+        # What a new page from this reader does: "edit", "suggest" or null.
+        "viewer_may_create": wiki_edit.create_right(reader.edit_mode, reader.viewer),
+    }
+
+
+@router.get("/{campaign_id}/wiki/settings")
+async def get_wiki_settings(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Settings → Wiki: who may edit, and the reputation levels (any member:
+    the pages read both)."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    return await _wiki_settings_out(db, campaign_id, reader)
+
+
+@router.patch("/{campaign_id}/wiki/settings")
+async def update_wiki_settings(
+    campaign_id: uuid.UUID,
+    data: WikiSettingsUpdate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Change who may edit the wiki, or the reputation levels (GM only)."""
+    fields = data.model_fields_set
+    if "edit_mode" in fields and data.edit_mode is not None:
+        campaign = await db.get(Campaign, campaign_id)
+        if campaign.wiki_edit_mode != data.edit_mode:
+            before = campaign.wiki_edit_mode
+            campaign.wiki_edit_mode = data.edit_mode
+            await audit_service.log_event(
+                db,
+                event="campaign.wiki_edit_mode_changed",
+                description=(
+                    f"Who may edit the wiki changed from {before} to {data.edit_mode}"
+                ),
+                actor_id=current_user.id,
+                campaign_id=campaign_id,
+                target_type="campaign",
+                target_id=str(campaign_id),
+                context={"from": before, "to": data.edit_mode},
+            )
+    if "reputation_levels" in fields:
+        if data.reputation_levels is None:
+            await wiki_settings_service.set_reputation_levels(db, campaign_id, None)
+        else:
+            try:
+                levels = wiki_settings_service.clean_levels(
+                    [level.model_dump() for level in data.reputation_levels]
+                )
+            except wiki_settings_service.LevelsError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+                ) from None
+            await wiki_settings_service.set_reputation_levels(db, campaign_id, levels)
+    await db.commit()
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    return await _wiki_settings_out(db, campaign_id, reader)
+
+
+def _template_kind(entry_type: str) -> str:
+    if not wiki_settings_service.known_kind(entry_type):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No such kind of page"
+        )
+    return entry_type
+
+
+@router.get("/{campaign_id}/wiki/templates")
+async def list_wiki_templates(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    """What a new page of each kind starts with (IS-046), as this reader
+    reads it: a player starting a page gets the template without its GM
+    blocks. ``is_default`` is Quest Board's own."""
+    from app.models.lore_entry import LoreType
+
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    own = await wiki_settings_service.templates(db, campaign_id)
+    out = []
+    for kind in LoreType:
+        text = own.get(kind.value)
+        stored = (
+            text
+            if text is not None
+            else wiki_settings_service.default_template(kind.value)
+        )
+        out.append(
+            {
+                "entry_type": kind.value,
+                "text": wiki_text.render_for(stored, reader.viewer, reader.roster),
+                "is_default": text is None,
+            }
+        )
+    return out
+
+
+@router.put("/{campaign_id}/wiki/templates/{entry_type}")
+async def set_wiki_template(
+    campaign_id: uuid.UUID,
+    entry_type: str,
+    data: WikiTemplateIn,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Change what a new page of this kind starts with (GM only). Its blocks
+    are checked like any page's."""
+    kind = _template_kind(entry_type)
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    text = wiki_text.normalise(data.text)
+    try:
+        wiki_text.check_writable(text, reader.roster, reader.viewer)
+    except wiki_text.WikiTextError as exc:
+        raise _text_error(exc) from None
+    await wiki_settings_service.set_template(db, campaign_id, kind, text)
+    await db.commit()
+    return {"entry_type": kind, "text": text, "is_default": False}
+
+
+@router.delete("/{campaign_id}/wiki/templates/{entry_type}")
+async def reset_wiki_template(
+    campaign_id: uuid.UUID,
+    entry_type: str,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """ "Back to Quest Board's" (GM only)."""
+    kind = _template_kind(entry_type)
+    await wiki_settings_service.set_template(db, campaign_id, kind, None)
+    await db.commit()
+    return {
+        "entry_type": kind,
+        "text": wiki_settings_service.default_template(kind),
+        "is_default": True,
+    }
 
 
 # ── Lore entry proposals and parameterised routes ──────────────────────────────
@@ -3955,6 +4574,7 @@ async def get_lore_entry(
         .options(
             selectinload(LoreRelationship.from_entry),
             selectinload(LoreRelationship.to_entry),
+            selectinload(LoreRelationship.audience_people),
         )
         .where(
             LoreRelationship.campaign_id == campaign_id,
@@ -3965,7 +4585,13 @@ async def get_lore_entry(
     )
     rels = rels_result.scalars().all()
     if not reader.is_gm:
-        # A relationship to a page this reader can't see says it exists.
+        # A relationship to a page this reader can't see says it exists; one
+        # outside its own audience isn't theirs to know (lane 8 PR 2a).
+        rels = [
+            r
+            for r in rels
+            if reader.viewer.can_see(relationship_service.relationship_audience(r))
+        ]
         seen = await wiki_audience.visible_page_ids(
             db,
             reader.viewer,
@@ -3994,6 +4620,11 @@ async def get_lore_entry(
             else "concept",
             relation_label=r.relation_label,
             inverse_label=r.inverse_label,
+            audience=to_wire(
+                relationship_service.relationship_audience(r), reader.roster
+            ),
+            start_session_id=r.start_session_id,
+            end_session_id=r.end_session_id,
         )
         for r in rels
     ]
@@ -4014,14 +4645,25 @@ async def get_lore_entry(
             for s in sessions_result.scalars().all()
         ]
 
+    entry_out = _lore_response(entry, reader=reader)
+    names = await wiki_links.load_names(db, campaign_id)
     return LoreArticleResponse(
-        entry=_lore_response(entry, reader=reader),
+        entry=entry_out,
         relationships=rel_stubs,
         sessions=session_stubs,
         viewing_as=(
             {"user_id": reader.viewer.user_id, "name": reader.as_name}
             if reader.as_name
             else None
+        ),
+        mentioned_in=await wiki_links.mentioned_in(
+            db, entry, reader.viewer, reader.roster
+        ),
+        links=await wiki_links.links_for(
+            db, campaign_id, entry_out.text, reader.viewer, names
+        ),
+        references=await wiki_links.references_for(
+            db, campaign_id, entry_out.text, reader.viewer
         ),
     )
 
@@ -4211,6 +4853,76 @@ async def replace_lore_entry_owners(
     ]
 
 
+async def _conflict(db: AsyncSession, entry_id: uuid.UUID, campaign_id, reader):
+    """IS-049's 409: who saved since, and the page as it now is, for this
+    reader — "she sees both and chooses". Nothing was saved."""
+    from app.models.lore_entry_version import LoreEntryVersion
+
+    latest = await db.scalar(
+        sel(LoreEntryVersion.edited_by)
+        .where(LoreEntryVersion.lore_entry_id == entry_id)
+        .order_by(LoreEntryVersion.created_at.desc())
+        .limit(1)
+    )
+    current = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
+    name = reader.roster.name(latest) if latest else None
+    if current is None:
+        detail = "This page was deleted while you were editing. Nothing was saved."
+    elif latest == reader.viewer.user_id:
+        detail = (
+            "You saved this page somewhere else while you were editing. "
+            "Nothing was saved over it."
+        )
+    elif name:
+        detail = (
+            f"{name} saved this page while you were editing. Nothing was saved over it."
+        )
+    else:
+        detail = "This page changed while you were editing. Nothing was saved over it."
+    content: dict = {"detail": detail, "current": None}
+    if current is not None and wiki_audience.can_see_page(reader.viewer, current):
+        content["current"] = _lore_response(current, reader=reader).model_dump(
+            mode="json"
+        )
+    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=content)
+
+
+async def _rewrite_links_to(
+    db: AsyncSession,
+    entry,
+    old_title: str,
+    new_title: str,
+    reader: _PageReader,
+) -> int:
+    """IS-037: the pages that link to *entry* by its old name, rewritten to
+    the new one — each one the writer may edit, and each as a new version.
+    The old name stays as another name, so every other link still works."""
+    rewritten = 0
+    for page_id in await wiki_links.pages_linking(db, entry.id, old_title):
+        page = await lore_service.get_lore_entry(db, page_id, entry.campaign_id)
+        if (
+            page is None
+            or page.proposed_by_bot
+            or not wiki_audience.can_see_page(reader.viewer, page)
+            or reader.right(page) != wiki_edit.EDIT
+        ):
+            continue
+        before = page.body
+        body = wiki_links.rewrite_link_names(before, old_title, new_title)
+        if body == wiki_text.normalise(before):
+            continue
+        await lore_service.update_lore_entry(
+            db, page, {"body": body}, editor_id=reader.viewer.user_id
+        )
+        # Counted only where the writer can see the change: a link inside a
+        # block they can't read is renamed too, but they aren't told of it.
+        if wiki_text.render_for(
+            body, reader.viewer, reader.roster
+        ) != wiki_text.render_for(before, reader.viewer, reader.roster):
+            rewritten += 1
+    return rewritten
+
+
 @router.patch("/{campaign_id}/lore/{entry_id}", response_model=LoreEntryResponse)
 async def update_lore_entry(
     campaign_id: uuid.UUID,
@@ -4219,16 +4931,29 @@ async def update_lore_entry(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreEntryResponse:
-    """Update a lore entry.
+    """Update a lore entry: lane 6c's one Save.
 
     The text (lane 8): send ``text`` — the whole page as the writer reads
-    it — or the old page's boxes (``body``, ``gm_notes``,
+    it — or one of its sections (``section`` and that section's ``text``,
+    IS-048), or the old page's boxes (``body``, ``gm_notes``,
     ``player_private_notes``), which are read out of and written back into
     the text. Either way every block the writer can't see is put back where
     it was (``wiki_text.merge_edit``), and a block they may not write is a
-    422 with its line. ``audience`` is the GM's to set.
+    422 with its line. The facts, the timeline and (until lane 11) the stat
+    block save in the same request. ``audience`` is the GM's to set.
+
+    **Who may** is the campaign's Who may edit (lane 8 PR 2a,
+    ``wiki_edit``). Where players suggest, a player's save is kept as a
+    suggestion for the GMs instead (202), and the page doesn't change.
+
+    **One Save** (IS-049): with ``base_version_id``, a save that started
+    from an older version of the page is a 409 carrying the page as it now
+    is, and nothing is saved. **A rename** keeps the old name as another
+    name (IS-036), offers D72's choice when another page has the new name,
+    and with ``rewrite_links`` changes the links on the pages that use the
+    old name (IS-037).
     """
-    from app.models.lore_entry import LoreType
+    from app.models.lore_entry import LoreEntry, LoreType
 
     reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await _readable_entry(db, campaign_id, entry_id, reader)
@@ -4238,12 +4963,14 @@ async def update_lore_entry(
     session_appearance_ids = updates.pop("session_appearance_ids", None)
     audience_wire = updates.pop("audience", None) if "audience" in updates else None
     wants_audience = "audience" in data.model_fields_set
+    base_version_id = updates.pop("base_version_id", None)
+    section = updates.pop("section", None)
+    rewrite_links = bool(updates.pop("rewrite_links", False))
+    updates.pop("name_clash", None)
+    right = None if entry.proposed_by_bot and not is_gm else reader.right(entry)
+    if right is None:
+        raise _refuse_edit(reader)
     if not is_gm:
-        if not _can_edit_lore_entry(entry, is_gm, owner_role):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot edit this lore entry",
-            )
         allowed_fields = {
             "title",
             "pronouns",
@@ -4261,12 +4988,38 @@ async def update_lore_entry(
                 detail="You cannot edit those fields on this lore entry",
             )
 
+    if base_version_id is not None:
+        # Held until this request ends, so two saves from the same version
+        # can't both pass the check.
+        now = await db.scalar(
+            sel(LoreEntry.version_id).where(LoreEntry.id == entry.id).with_for_update()
+        )
+        if now != base_version_id:
+            return await _conflict(db, entry.id, campaign_id, reader)
+
     legacy_keys = {"body", "gm_notes", "player_private_notes"} & set(updates)
     if "text" in updates and legacy_keys:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Send the page's text, or its old boxes, not both.",
         )
+    if section is not None:
+        if "text" not in updates:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Send the section's text with it.",
+            )
+        view = wiki_text.render_for(entry.body, reader.viewer, reader.roster)
+        try:
+            updates["text"] = wiki_text.replace_section(
+                view, section, updates["text"] or ""
+            )
+        except KeyError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="That section isn't on the page any more. Reload it.",
+            ) from None
+    edited: str | None = None
     if "text" in updates or legacy_keys:
         if "text" in updates:
             edited = updates.pop("text") or ""
@@ -4290,8 +5043,9 @@ async def update_lore_entry(
         if updates["body"] == entry.body:
             updates.pop("body")
 
+    sidebar_in = timeline_in = None
     if "sidebar_fields" in updates:
-        sidebar_fields = _normalise_item_audiences(
+        sidebar_in = _normalise_item_audiences(
             await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields),
             reader,
             owner_role=owner_role,
@@ -4300,10 +5054,10 @@ async def update_lore_entry(
             ),
         )
         updates["sidebar_fields"] = _merge_hidden_items(
-            entry.sidebar_fields, sidebar_fields, entry, reader
+            entry.sidebar_fields, sidebar_in, entry, reader
         )
     if "timeline_events" in updates:
-        timeline_events = _normalise_item_audiences(
+        timeline_in = _normalise_item_audiences(
             await _normalise_timeline_events(db, campaign_id, data.timeline_events),
             reader,
             owner_role=owner_role,
@@ -4312,8 +5066,54 @@ async def update_lore_entry(
             ),
         )
         updates["timeline_events"] = _merge_hidden_items(
-            entry.timeline_events, timeline_events, entry, reader
+            entry.timeline_events, timeline_in, entry, reader
         )
+
+    if right == wiki_edit.SUGGEST:
+        # IS-054: kept for the GMs as this player's suggestion; the page is
+        # as it was. What they wrote is kept as *their* view, and merged as
+        # them when a GM accepts it.
+        from app.services import draft_service
+
+        view = wiki_text.render_for(entry.body, reader.viewer, reader.roster)
+        draft = await draft_service.suggest_edit(
+            db,
+            entry,
+            suggested_by=current_user.id,
+            title=(updates.get("title") or entry.title).strip() or entry.title,
+            pronouns=updates.get("pronouns", entry.pronouns),
+            text=wiki_text.normalise(edited) if edited is not None else view,
+            sidebar_fields=sidebar_in,
+            timeline_events=timeline_in,
+        )
+        await db.commit()
+        return _suggested(draft_id=draft.id).response
+
+    other = other_title = None
+    old_title = entry.title
+    if "title" in updates:
+        updates["title"] = (updates["title"] or "").strip()
+        if not updates["title"]:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A page needs a name.",
+            )
+        if wiki_links.key(updates["title"]) == wiki_links.key(entry.title):
+            if updates["title"] == entry.title:
+                updates.pop("title")
+        else:
+            try:
+                updates["title"], other, other_title = await _settle_name(
+                    db,
+                    campaign_id,
+                    title=updates["title"],
+                    entry_type=_kind_of(entry),
+                    reader=reader,
+                    choice=data.name_clash,
+                    exclude=entry.id,
+                )
+            except _JSONAnswer as exc:
+                return exc.response
     if "stats" in updates:
         if data.stats is None:
             # Explicit null clears the stat block.
@@ -4353,11 +5153,54 @@ async def update_lore_entry(
         entry = await lore_service.update_lore_entry(
             db, entry, updates, editor_id=current_user.id
         )
+    if other is not None and other_title:
+        # D72: the other page carries its kind too; its bare name is an
+        # alias of neither, and opens the disambiguation page.
+        await lore_service.update_lore_entry(
+            db,
+            other,
+            {"title": other_title},
+            editor_id=current_user.id,
+            keep_old_title=False,
+        )
+    rewritten = None
+    if rewrite_links and entry.title != old_title:
+        rewritten = await _rewrite_links_to(db, entry, old_title, entry.title, reader)
     if session_appearance_ids is not None:
         await lore_service.set_session_appearances(db, entry.id, session_appearance_ids)
     db.expire(entry, ["audience_people"])
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
-    return _lore_response(entry, reader=reader)
+    out = _lore_response(entry, reader=reader)
+    out.links_rewritten = rewritten
+    return out
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/sections/{index}")
+async def get_lore_section(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    index: int,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """One section of the page as the reader reads it (IS-048: a phone edits
+    one heading's section at a time). Save it back with ``PATCH`` and
+    ``section``, sending ``version_id`` as ``base_version_id``."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    entry = await _readable_entry(db, campaign_id, entry_id, reader)
+    view = wiki_text.render_for(entry.body, reader.viewer, reader.roster)
+    found = [s for s in wiki_text.sections(view) if s.index == index]
+    if not found:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No such section"
+        )
+    return {
+        "index": index,
+        "level": found[0].level,
+        "title": found[0].title,
+        "text": wiki_text.section_text(view, index),
+        "version_id": entry.version_id,
+    }
 
 
 @router.post(
@@ -5550,6 +6393,7 @@ async def export_campaign(
         LoreEntry,
         LoreEntryAlias,
         LoreEntryOwner,
+        LoreNameTarget,
         LoreRelationship,
         LoreSessionAppearance,
     )
@@ -6021,6 +6865,11 @@ async def export_campaign(
                 "to_key": lore_key.get(r.to_entry_id),
                 "relation_label": r.relation_label,
                 "inverse_label": r.inverse_label,
+                # Lane 8 PR 2a: who sees it (by kind; a chosen one comes back
+                # as the GMs', like a page's), and its span (IS-085).
+                "audience": {"kind": r.audience_kind},
+                "start_session_key": session_key.get(r.start_session_id),
+                "end_session_key": session_key.get(r.end_session_id),
             }
             for r in relationships
             if lore_key.get(r.from_entry_id) is not None
@@ -6044,6 +6893,35 @@ async def export_campaign(
         }
         if storyline and storyline.body
         else None,
+        # Settings → Wiki (lane 8 PR 2a). Links and footnotes aren't here:
+        # they are read back out of each page's text on import.
+        "wiki": {
+            "edit_mode": campaign.wiki_edit_mode,
+            "templates": [
+                {"entry_type": kind, "text": text}
+                for kind, text in sorted(
+                    (await wiki_settings_service.templates(db, campaign_id)).items()
+                )
+            ],
+            "reputation_levels": [
+                level.name
+                for level in await wiki_settings_service.reputation_levels(
+                    db, campaign_id
+                )
+            ]
+            or None,
+            "name_targets": [
+                {"name": t.name, "entry_key": lore_key[t.lore_entry_id]}
+                for t in (
+                    await db.execute(
+                        sel(LoreNameTarget).where(
+                            LoreNameTarget.campaign_id == campaign_id
+                        )
+                    )
+                ).scalars()
+                if t.lore_entry_id in lore_key
+            ],
+        },
         "loot_entries": [
             {
                 "name": entry.name,

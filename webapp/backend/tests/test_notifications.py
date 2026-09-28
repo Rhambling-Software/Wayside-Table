@@ -253,7 +253,11 @@ def test_this_migration_is_still_in_the_chain():
     ``10d4e5f6a7b8`` (lane 10 PR 3, D232: the star-and-wish ask's own row), and
     on to ``test_reveal_discord_message_migration`` with ``10b2c3d4e5f6``
     (lane 10 PR 4b, O10: taking a reveal back down takes its Discord post with
-    it; its kind CHECK is the union of everything before it).
+    it; its kind CHECK is the union of everything before it), and on to
+    ``tests/wiki/test_wiki_links_migration`` with ``8b2c3d4e5f6a`` (lane 8 PR
+    2a: links, references, names, one Save and who may edit; written on
+    ``10c3d4e5f6a7``, re-chained onto ``10b2c3d4e5f6`` at merge; it touches no
+    notification CHECK).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

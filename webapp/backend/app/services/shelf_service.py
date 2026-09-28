@@ -40,7 +40,7 @@ from app.models.shelf_reveal import (
     ShelfReveal,
 )
 from app.schemas.shelf import ShelfCardCreate, ShelfCardUpdate, ShelfRevealCreate
-from app.services import wiki_text
+from app.services import wiki_links, wiki_text
 
 _SUMMARY_MAX = 500
 
@@ -1124,6 +1124,8 @@ async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
         # Into the GM block at the top of the text (lane 8), which is where
         # the old GM notes went.
         entry.body = wiki_text.append_gm_note(entry.body, appended)
+        entry.version_id = uuid.uuid4()
+        await wiki_links.index_page(db, entry)
 
 
 # ── Lifecycle: harvest / prune / copy (#254 PR 2) ────────────────────────────
@@ -1156,7 +1158,12 @@ async def harvest_notes_on_complete(db: AsyncSession, session: Session) -> None:
             continue
         block = f"[Shelf notes — {label}]\n{card.tonight_notes.strip()}"
         entry.body = wiki_text.append_gm_note(entry.body, block)
+        entry.version_id = uuid.uuid4()
         card.notes_harvested_at = stamp
+    for entry in entries.values():
+        if entry is not None:
+            # The notes' links are records like any others (lane 8 PR 2a).
+            await wiki_links.index_page(db, entry)
 
 
 async def prune_shelf_on_cancel(db: AsyncSession, session: Session) -> None:

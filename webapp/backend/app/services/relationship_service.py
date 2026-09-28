@@ -3,10 +3,19 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.models.lore_entry import LoreRelationship
+from app.models.audience import AUDIENCE_CHOSEN, AUDIENCE_GM, AUDIENCE_TABLE
+from app.models.lore_entry import LoreRelationship, LoreRelationshipAudiencePerson
+from app.services.audience_service import (
+    Audience,
+    PeopleTable,
+    Viewer,
+    audience_of,
+    sql_can_see,
+)
 
 _MAX_RELATIONSHIP_PROPOSALS_PER_SESSION = 12
 
@@ -31,14 +40,80 @@ def _relationship_keys(
     return {key for key in keys if key[2]}
 
 
+# ── Who sees a relationship (lane 8 PR 2a) ───────────────────────────────────
+
+#: The relationship's people table, for :func:`sql_can_see`.
+PEOPLE = PeopleTable(model=LoreRelationshipAudiencePerson, owner="relationship_id")
+
+
+def relationship_audience(rel: LoreRelationship) -> Audience:
+    """The relationship's own audience (``audience_people`` loaded; the
+    queries here load it). Unloaded, a ``chosen`` one fails closed."""
+    kind = getattr(rel, "audience_kind", None) or AUDIENCE_TABLE
+    people = rel.__dict__.get("audience_people")
+    if people is None and kind == AUDIENCE_CHOSEN:
+        return Audience(AUDIENCE_GM)
+    return audience_of(kind, rel.audience_user_id, people or ())
+
+
+async def set_relationship_audience(
+    db: AsyncSession, rel: LoreRelationship, audience: Audience
+) -> None:
+    """Store *audience* on the relationship. The caller commits."""
+    rel.audience_kind = audience.kind
+    rel.audience_user_id = audience.user_id
+    await db.execute(
+        delete(LoreRelationshipAudiencePerson).where(
+            LoreRelationshipAudiencePerson.relationship_id == rel.id
+        )
+    )
+    for user_id in sorted(audience.user_ids):
+        db.add(LoreRelationshipAudiencePerson(relationship_id=rel.id, user_id=user_id))
+    for character_id in sorted(audience.character_ids):
+        db.add(
+            LoreRelationshipAudiencePerson(
+                relationship_id=rel.id, character_id=character_id
+            )
+        )
+
+
+async def load(db: AsyncSession, relationship_id: uuid.UUID) -> LoreRelationship | None:
+    """A relationship with its people loaded, fresh from the database."""
+    return await db.scalar(
+        select(LoreRelationship)
+        .options(selectinload(LoreRelationship.audience_people))
+        .where(LoreRelationship.id == relationship_id)
+        .execution_options(populate_existing=True)
+    )
+
+
 async def list_relationships(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID | None = None,
     approved_only: bool = True,
+    viewer: Viewer | None = None,
 ) -> list[LoreRelationship]:
-    """Return relationships for a campaign, optionally filtered to a single entry (either direction)."""
-    q = select(LoreRelationship).where(LoreRelationship.campaign_id == campaign_id)
+    """Return relationships for a campaign, optionally filtered to a single entry (either direction).
+
+    With *viewer*, only those inside the relationship's own audience (one
+    query); the caller still checks both pages.
+    """
+    q = (
+        select(LoreRelationship)
+        .options(selectinload(LoreRelationship.audience_people))
+        .where(LoreRelationship.campaign_id == campaign_id)
+    )
+    if viewer is not None:
+        q = q.where(
+            sql_can_see(
+                viewer,
+                kind=LoreRelationship.audience_kind,
+                user_id=LoreRelationship.audience_user_id,
+                owner_id=LoreRelationship.id,
+                people=PEOPLE,
+            )
+        )
     if approved_only:
         q = q.where(LoreRelationship.proposed_by_bot == False)  # noqa: E712
     if entry_id is not None:
@@ -62,6 +137,7 @@ async def list_bot_proposals(
     """Return pending bot-proposed relationships for a campaign (GM view only)."""
     result = await db.execute(
         select(LoreRelationship)
+        .options(selectinload(LoreRelationship.audience_people))
         .where(
             LoreRelationship.campaign_id == campaign_id,
             LoreRelationship.proposed_by_bot == True,  # noqa: E712
@@ -77,7 +153,9 @@ async def get_relationship(
     campaign_id: uuid.UUID,
 ) -> LoreRelationship | None:
     return await db.scalar(
-        select(LoreRelationship).where(
+        select(LoreRelationship)
+        .options(selectinload(LoreRelationship.audience_people))
+        .where(
             LoreRelationship.id == relationship_id,
             LoreRelationship.campaign_id == campaign_id,
         )
@@ -92,7 +170,14 @@ async def create_relationship(
     relation_label: str,
     inverse_label: str | None,
     creator_id: uuid.UUID | None = None,
+    *,
+    audience: Audience | None = None,
+    start_session_id: uuid.UUID | None = None,
+    end_session_id: uuid.UUID | None = None,
+    suggested: bool = False,
 ) -> LoreRelationship:
+    """A new relationship. *suggested* (a player, where players suggest)
+    makes it a proposal in the GMs' queue rather than a relationship."""
     rel = LoreRelationship(
         campaign_id=campaign_id,
         from_entry_id=from_entry_id,
@@ -100,23 +185,32 @@ async def create_relationship(
         relation_label=relation_label.strip(),
         inverse_label=inverse_label.strip() if inverse_label else None,
         created_by=creator_id,
+        start_session_id=start_session_id,
+        end_session_id=end_session_id,
+        proposed_by_bot=suggested,
+        bot_proposed_at=datetime.now(timezone.utc) if suggested else None,
     )
     db.add(rel)
+    await db.flush()
+    if audience is not None and audience.kind != AUDIENCE_TABLE:
+        await set_relationship_audience(db, rel, audience)
     await db.commit()
-    await db.refresh(rel)
-    return rel
+    return await load(db, rel.id) or rel
 
 
 async def update_relationship(
     db: AsyncSession,
     rel: LoreRelationship,
     updates: dict,
+    *,
+    audience: Audience | None = None,
 ) -> LoreRelationship:
     for key, value in updates.items():
         setattr(rel, key, value)
+    if audience is not None:
+        await set_relationship_audience(db, rel, audience)
     await db.commit()
-    await db.refresh(rel)
-    return rel
+    return await load(db, rel.id) or rel
 
 
 async def delete_relationship(db: AsyncSession, rel: LoreRelationship) -> None:
@@ -131,8 +225,7 @@ async def approve_relationship_proposal(
     rel.proposed_by_bot = False
     rel.bot_proposed_at = None
     await db.commit()
-    await db.refresh(rel)
-    return rel
+    return await load(db, rel.id) or rel
 
 
 async def create_bot_relationship_proposals(

@@ -43,6 +43,11 @@ SEES = {
     "partypage": PARTY,
     "inespage": {"ines"},
     "oldgm": set(),  # a GM block in an old version
+    # Lane 8 PR 2a: a footnote to a thread only the GMs can open, and
+    # relationships with audiences of their own.
+    "gmthread": set(),
+    "gmrel": set(),
+    "priyarel": {"priya"},
 }
 
 
@@ -69,7 +74,7 @@ async def _seed(api, world):
         return response.json()
 
     ledger = await create(
-        "The Tidewatch Ledger",
+        "The Harbour Ledger",
         f"Kept by the harbour office. {_m('public')}\n\n"
         f":::gm\nSister Quill forged the last pages. {_m('gmblock')}\n:::\n\n"
         f":::for Ossian Vale\nOssian's mother signed page forty. {_m('forossian')}\n:::\n\n"
@@ -155,12 +160,70 @@ async def _seed(api, world):
         audience={"kind": "table"},
         about={"kind": "wiki", "id": gm_page["id"]},
     )
+
+    # ── Lane 8 PR 2a: links, footnotes and relationships ──
+    gm_thread = await api.start(
+        "dana",
+        kind="discussion",
+        title=f"Who pays Mercy {_m('gmthread')}",
+        body="GMs only.",
+        audience={"kind": "gm"},
+    )
+    # A GM-only page with a plain name, linked from the open text: a player
+    # gets "plain", never its id.
+    informant = await create(
+        "The Informant", f"Nobody else knows. {_m('gmpage')}", audience={"kind": "gm"}
+    )
+    current = await api("dana", "GET", f"/api/campaigns/{cid}/lore/{ledger['id']}")
+    response = await api(
+        "dana",
+        "PATCH",
+        f"/api/campaigns/{cid}/lore/{ledger['id']}",
+        json={
+            "text": current.json()["entry"]["text"]
+            + "\n\nAsk [[The Informant]].[^9]\n\n"
+            + f"[^9]: thread:{gm_thread['id']}\n\n"
+            + f":::gm\nSee [[{gm_page['title']}]].\n:::"
+        },
+    )
+    assert response.status_code == 200, response.text
+    # Pages narrower than the table that mention the ledger: "Mentioned in"
+    # must not name them to anyone outside them.
+    for key, page in (("party", party_page), ("ines", ines_page)):
+        response = await api(
+            "dana",
+            "PATCH",
+            f"/api/campaigns/{cid}/lore/{page['id']}",
+            json={"text": page["text"] + "\n\nSee [[The Harbour Ledger]]."},
+        )
+        assert response.status_code == 200, response.text
+    for label, audience in (
+        (f"owes {_m('gmrel')}", {"kind": "gm"}),
+        (
+            f"was shown {_m('priyarel')}",
+            {"kind": "chosen", "people": [{"user_id": str(w.id("priya"))}]},
+        ),
+    ):
+        response = await api(
+            "dana",
+            "POST",
+            f"/api/campaigns/{cid}/lore/relationships",
+            json={
+                "from_entry_id": ledger["id"],
+                "to_entry_id": str(w.article.id),
+                "relation_label": label,
+                "audience": audience,
+                "start_session_id": str(w.played.id),
+            },
+        )
+        assert response.status_code == 201, response.text
     return {
         "ledger": ledger,
         "gm": gm_page,
         "party": party_page,
         "ines": ines_page,
         "thread": thread,
+        "informant": informant,
     }
 
 
@@ -183,9 +246,16 @@ async def _walk(api, world, who: str, pages: dict) -> tuple[str, dict]:
         "/api/me/notifications",
         "/api/me/attention",
         "/api/me/home",
+        # Lane 8 PR 2a.
+        f"/api/campaigns/{cid}/lore/by-name/The Informant",
+        f"/api/campaigns/{cid}/lore/by-name/{pages['gm']['title']}",
+        f"/api/campaigns/{cid}/lore/by-name/The Harbour Ledger",
+        f"/api/campaigns/{cid}/lore/{pages['ledger']['id']}/sections/0",
+        f"/api/campaigns/{cid}/wiki/settings",
+        f"/api/campaigns/{cid}/wiki/templates",
     ]
     status = {}
-    for key in ("ledger", "gm", "party", "ines"):
+    for key in ("ledger", "gm", "party", "ines", "informant"):
         entry_id = pages[key]["id"]
         urls.append(f"/api/campaigns/{cid}/lore/{entry_id}/versions")
         response = await api(who, "GET", f"/api/campaigns/{cid}/lore/{entry_id}")
@@ -205,6 +275,7 @@ async def test_nobody_reads_a_page_or_a_block_they_are_outside(api, world, db):
         "gm": (pages["gm"]["id"], "gmpage"),
         "party": (pages["party"]["id"], "partypage"),
         "ines": (pages["ines"]["id"], "inespage"),
+        "informant": (pages["informant"]["id"], "gmpage"),
     }
     for who in PEOPLE:
         text, status = await _walk(api, world, who, pages)
@@ -250,7 +321,7 @@ async def test_what_the_ai_and_the_transcriber_are_given(api, world, db):
     terms = " ".join(
         c.term for c in await vocabulary_service._lore_candidates(db, cid, fetch=200)
     )
-    assert "The Tidewatch Ledger" in terms
+    assert "The Harbour Ledger" in terms
     assert "Mercy Adlam" not in terms and _m("partypage") not in terms
 
     from app.models.lore_entry import LoreEntry

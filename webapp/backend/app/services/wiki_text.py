@@ -83,16 +83,22 @@ __all__ = [
     "KIND_PARTY",
     "TABLE_VIEWER",
     "Header",
+    "Section",
     "WikiTextError",
     "append_gm_note",
+    "blocks_visible",
     "check_writable",
     "compose_legacy",
     "escape_markers",
     "header_for",
+    "line_blocks",
     "merge_edit",
     "normalise",
     "parse_header",
     "render_for",
+    "replace_section",
+    "section_text",
+    "sections",
     "split_legacy",
     "strip_markers",
     "unescape_markers",
@@ -786,3 +792,156 @@ def append_gm_note(text: str | None, note: str) -> str:
     note = note.strip()
     notes = f"{split.gm_notes}\n\n{note}" if (split.gm_notes or "").strip() else note
     return compose_legacy(notes, split.body)
+
+
+# ── Where a line sits (lane 8 PR 2a) ─────────────────────────────────────────
+
+
+def line_blocks(text: str | None) -> list[tuple[str, ...]]:
+    """Per line of *text*, the opening lines (stripped) of the blocks it is
+    inside, outermost first. A link or a footnote on that line lives and
+    hides with those blocks (``wiki_links``)."""
+    lines = normalise(text).split("\n")
+    scan = _scan(lines)
+    return [
+        tuple(lines[scan.blocks[b].start].strip() for b in stack)
+        for stack in scan.stacks
+    ]
+
+
+def is_marker(line: str) -> bool:
+    return MARKER.match(line) is not None
+
+
+def blocks_visible(
+    headers: tuple[str, ...] | list[str] | None,
+    viewer: Viewer,
+    roster: Roster | None,
+) -> bool:
+    """Whether *viewer* is inside every block whose opening line is in
+    *headers* — resolved now, exactly as :func:`render_for` resolves them,
+    so a record kept of a line (a link, a footnote) is read by whoever reads
+    the line, and nobody else. Anything unreadable is the GMs' only."""
+    if not viewer.is_member:
+        return False
+    if viewer.is_gm:
+        return True
+    for line in headers or ():
+        m = MARKER.match(line)
+        header = parse_header(m.group(1)) if m else None
+        if header is None:
+            header = Header(KIND_UNKNOWN)
+        if not viewer.can_see(_resolve(header, roster)[0]):
+            return False
+    return True
+
+
+# ── Sections (IS-048: a phone edits one heading's section at a time) ────────
+
+#: An ATX heading: ``## Personality``.
+HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+#: A fenced code block's fence.
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+@dataclass(frozen=True)
+class Section:
+    """One heading's section of a text.
+
+    ``index`` counts headings from 1; section 0 is the lead, the text before
+    the first heading. ``start`` is the heading's line and ``end`` one past
+    the section's last line.
+    """
+
+    index: int
+    level: int
+    title: str
+    start: int
+    end: int
+
+
+def _fenced(lines: list[str]) -> list[bool]:
+    """Per line, whether it is inside (or is) a fenced code block."""
+    out: list[bool] = []
+    fence: str | None = None
+    for line in lines:
+        m = FENCE.match(line)
+        if fence is None:
+            if m is not None:
+                fence = m.group(1)
+                out.append(True)
+                continue
+            out.append(False)
+        else:
+            out.append(True)
+            if (
+                m is not None
+                and m.group(1)[0] == fence[0]
+                and len(m.group(1)) >= len(fence)
+            ):
+                fence = None
+    return out
+
+
+def sections(text: str | None) -> list[Section]:
+    """The text's sections: the lead (index 0), then one per heading.
+
+    A heading's section runs to the next heading of the same or a higher
+    level, as a wiki's does, with two rules so that a section never splits a
+    block: a heading inside a block ends at that block's closing line, and a
+    section that would end inside a block it opened runs on to the block's
+    end. Headings in code fences and marker lines are not headings.
+    """
+    lines = normalise(text).split("\n")
+    n = len(lines)
+    scan = _scan(lines)
+    fenced = _fenced(lines)
+    heads: list[tuple[int, int, str]] = []
+    for i, line in enumerate(lines):
+        if fenced[i] or MARKER.match(line):
+            continue
+        m = HEADING.match(line)
+        if m:
+            heads.append((i, len(m.group(1)), m.group(2).strip()))
+
+    def closer(block: int) -> int:
+        end = scan.blocks[block].end
+        return n if end is None else end
+
+    out = [Section(0, 0, "", 0, heads[0][0] if heads else n)]
+    for k, (i, level, title) in enumerate(heads):
+        end = next((j for j, lv, _ in heads[k + 1 :] if lv <= level), n)
+        stack = scan.stacks[i]
+        if stack:
+            end = min(end, closer(stack[-1]))
+        while i + 1 < end < n:
+            opened = [b for b in scan.stacks[end - 1] if b not in stack]
+            if not opened:
+                break
+            further = min(max(closer(b) + 1 for b in opened), n)
+            if further <= end:
+                break
+            end = further
+        out.append(Section(k + 1, level, title, i, end))
+    return out
+
+
+def section_text(text: str | None, index: int) -> str | None:
+    """Section *index*'s lines, or None if there is no such section."""
+    found = [s for s in sections(text) if s.index == index]
+    if not found:
+        return None
+    lines = normalise(text).split("\n")
+    return "\n".join(lines[found[0].start : found[0].end])
+
+
+def replace_section(text: str | None, index: int, new: str) -> str:
+    """*text* with section *index* replaced by *new* (``KeyError`` if there
+    is no such section)."""
+    found = [s for s in sections(text) if s.index == index]
+    if not found:
+        raise KeyError(index)
+    section = found[0]
+    lines = normalise(text).split("\n")
+    replacement = normalise(new).split("\n") if new != "" else []
+    return "\n".join(lines[: section.start] + replacement + lines[section.end :])

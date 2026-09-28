@@ -39,6 +39,15 @@ DEFAULT_SCHEDULING_MODES: tuple[str, ...] = ("vote", "direct", "tentative")
 RECORDING_START_WINDOW_DEFAULT_MINUTES = 30
 RECORDING_START_WINDOW_MAX_MINUTES = 1440
 
+#: Who may edit the wiki (#779, IS-053, lane 2b's Settings → Wiki):
+#: ``gm_only`` "Only me"; ``own_pages`` "Players write their own pages" (their
+#: character, their notes, anything they made — the default, and how it
+#: worked before); ``everyone`` "Players write anything"; ``suggest``
+#: "Players suggest, I decide" (a player's writing arrives as a suggestion).
+#: TEXT + CHECK; a test compares this with the migration's CHECK.
+WIKI_EDIT_MODES: tuple[str, ...] = ("gm_only", "own_pages", "everyone", "suggest")
+WIKI_EDIT_MODE_DEFAULT = "own_pages"
+
 
 class MemberRole(str, enum.Enum):
     """Role a user holds within a campaign."""
@@ -69,6 +78,10 @@ class Campaign(Base):
             "recording_start_window_minutes BETWEEN "
             f"0 AND {RECORDING_START_WINDOW_MAX_MINUTES}",
             name="ck_campaigns_recording_start_window_minutes",
+        ),
+        CheckConstraint(
+            _in_list("wiki_edit_mode", WIKI_EDIT_MODES),
+            name="ck_campaigns_wiki_edit_mode",
         ),
     )
 
@@ -174,6 +187,14 @@ class Campaign(Base):
     # entries. They can still only edit or delete entries they created (#112).
     players_can_add_loot: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Who may edit the wiki (lane 8 PR 2a); see WIKI_EDIT_MODES. Enforced in
+    # every wiki write path by app.services.wiki_edit.
+    wiki_edit_mode: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default=WIKI_EDIT_MODE_DEFAULT,
+        server_default=WIKI_EDIT_MODE_DEFAULT,
     )
     narrative_style: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Quote board / session highlights (#116). Max quotes the extraction LLM may

@@ -5,8 +5,9 @@ The GM can review, edit inline, send back to the LLM with feedback, then
 approve — at which point the draft is converted into a real edit
 (`update_lore_entry`, which snapshots a `LoreEntryVersion`) and deleted.
 
-One draft per entry at a time, enforced by the unique index on
-`lore_entry_id`.
+One GM draft per entry at a time, enforced by a partial unique index on
+`lore_entry_id`. A player's suggestion (lane 8 PR 2a, mode ``suggestion``) is
+a draft too, one per entry per player, beside it.
 """
 
 import uuid
@@ -17,9 +18,9 @@ from sqlalchemy import (
     DateTime,
     Enum as SAEnum,
     ForeignKey,
+    Index,
     Integer,
     Text,
-    UniqueConstraint,
     func,
     text,
 )
@@ -55,6 +56,10 @@ class LoreDraftMode(str, Enum):
     generate_statblock = "generate_statblock"
     convert_stats = "convert_stats"
     promote = "promote"
+    # A player's edit, where the campaign's players suggest and the GM
+    # decides (lane 8 PR 2a, IS-054, ``wiki_edit_mode = 'suggest'``). No LLM
+    # runs: it is ``ready`` from the start, and ``suggested_by`` says whose.
+    suggestion = "suggestion"
 
 
 class LoreEntryDraft(Base):
@@ -62,7 +67,22 @@ class LoreEntryDraft(Base):
 
     __tablename__ = "lore_entry_drafts"
     __table_args__ = (
-        UniqueConstraint("lore_entry_id", name="uq_lore_entry_drafts_entry_id"),
+        # One GM draft per entry (an LLM's rephrase, merge, …), and one
+        # pending suggestion per entry per player (lane 8 PR 2a): a player's
+        # second suggestion for a page replaces their first.
+        Index(
+            "uq_lore_entry_drafts_entry_id",
+            "lore_entry_id",
+            unique=True,
+            postgresql_where=text("suggested_by IS NULL"),
+        ),
+        Index(
+            "uq_lore_entry_drafts_suggestion",
+            "lore_entry_id",
+            "suggested_by",
+            unique=True,
+            postgresql_where=text("suggested_by IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -141,6 +161,28 @@ class LoreEntryDraft(Base):
     )
     requested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # ── A player's suggestion (lane 8 PR 2a, IS-054) ─────────────────────────
+    # Whose it is. ``current_body`` is then the page **as that player read
+    # it**, edited: approving merges it back with wiki_text.merge_edit as
+    # them, so every block they couldn't see stays as the page has it *then*.
+    # CASCADE: a pending suggestion goes with the account that made it.
+    suggested_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    # The page's ``version_id`` the suggestion was written against, so the
+    # review can say the page has changed since.
+    base_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    # A suggestion's facts and timeline rows, as the player sent them (their
+    # visible set; the rest are kept on approve). ``current_sidebar_fields``
+    # holds the facts; this the timeline. NULL when the suggestion leaves them.
+    current_timeline_events: Mapped[list[dict] | None] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=True,
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

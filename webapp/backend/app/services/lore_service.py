@@ -24,7 +24,7 @@ from app.models.lore_entry import (
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
-from app.services import audio_service, wiki_audience, wiki_text
+from app.services import audio_service, wiki_audience, wiki_links, wiki_text
 from app.services.audience_service import Audience, Roster, Viewer
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
@@ -914,9 +914,13 @@ async def create_lore_entry(
         stats=stats,
     )
     db.add(entry)
+    await db.flush()
     if audience is not None and audience.kind != wiki_audience.TABLE.kind:
-        await db.flush()
         await wiki_audience.set_page_audience(db, entry, audience)
+    # Its links are records from the first save, and a link anyone wrote to
+    # this name before the page existed now finds it (lane 8 PR 2a).
+    await wiki_links.index_page(db, entry)
+    await wiki_links.relink(db, campaign_id)
     await db.commit()
     await db.refresh(entry)
     await db.execute(
@@ -939,6 +943,7 @@ async def get_lore_entry(
     campaign_id: uuid.UUID,
     *,
     include_deleted: bool = False,
+    fresh: bool = False,
 ) -> LoreEntry | None:
     """Fetch a single lore entry with session appearances eagerly loaded.
 
@@ -961,6 +966,9 @@ async def get_lore_entry(
     )
     if not include_deleted:
         query = query.where(LoreEntry.deleted_at.is_(None))
+    if fresh:
+        # Past whatever this session already holds (a save that lost a race).
+        query = query.execution_options(populate_existing=True)
     return await db.scalar(query)
 
 
@@ -1187,6 +1195,10 @@ async def approve_lore_proposal(
     entry.proposed_by_bot = False
     entry.bot_proposed_at = None
     entry.proposed_for_entry_id = None
+    # Now a page with a name: its links count, and links to its name find it.
+    await db.flush()
+    await wiki_links.index_page(db, entry)
+    await wiki_links.relink(db, entry.campaign_id)
     await db.commit()
     # The common approval path: the body is unchanged, but the entry has only
     # now become canon, so this is its first eligible moment for a summary
@@ -1213,11 +1225,20 @@ async def update_lore_entry(
     entry: LoreEntry,
     updates: dict,
     editor_id: uuid.UUID | None = None,
+    *,
+    keep_old_title: bool = True,
 ) -> LoreEntry:
     """Snapshot current content, then apply a partial update.
 
     A version is written whenever body, title, or entry_type changes.
     Only keys present in `updates` are written.
+
+    Lane 8 PR 2a: the page's ``version_id`` moves on with every snapshot
+    (a save that started from the old one is a 409); its links and footnotes
+    are re-recorded when the text changes; and a renamed page keeps its old
+    name as another name, so links to it still work (IS-036) — unless
+    *keep_old_title* is off (D72's renaming of the other page, whose bare
+    name is "an alias of neither").
     """
     from app.models.lore_entry_version import LoreEntryVersion
 
@@ -1278,20 +1299,21 @@ async def update_lore_entry(
                 timeline_events=entry.timeline_events or [],
                 stats=entry.stats,
                 edited_by=editor_id,
+                # The clock, not the transaction's start: two saves in one
+                # transaction (a rename and the links it rewrites) still
+                # order, and "who saved last" (IS-049's 409) is the last.
+                created_at=datetime.now(timezone.utc),
             )
         )
+        entry.version_id = uuid.uuid4()
 
     for key, value in updates.items():
         setattr(entry, key, value)
+    renamed = "title" in updates and entry.title != old_title
     if (
-        "title" in updates
-        and entry.title != old_title
-        and (
-            entry.entry_type.value
-            if hasattr(entry.entry_type, "value")
-            else entry.entry_type
-        )
-        == "player_character"
+        renamed
+        and keep_old_title
+        and wiki_links.key(old_title) != wiki_links.key(entry.title)
     ):
         alias_exists = await db.scalar(
             select(LoreEntryAlias).where(
@@ -1325,6 +1347,10 @@ async def update_lore_entry(
                     end_session_id=session_rows[-1] if session_rows else None,
                 )
             )
+    if "body" in updates:
+        await wiki_links.index_page(db, entry)
+    if renamed and not getattr(entry, "proposed_by_bot", False):
+        await wiki_links.relink(db, entry.campaign_id)
     await db.commit()
     if body_changed:
         await enqueue_lore_entry_summary(entry)
@@ -1420,6 +1446,10 @@ async def delete_lore_entry(
     """
     entry.deleted_at = datetime.now(timezone.utc)
     entry.deleted_by_id = deleted_by
+    # Links to its name no longer find it (lane 8 PR 2a); its own links stay
+    # recorded, for when it comes back.
+    await db.flush()
+    await wiki_links.relink(db, entry.campaign_id)
     await db.commit()
 
 
@@ -1427,6 +1457,8 @@ async def restore_lore_entry(db: AsyncSession, entry: LoreEntry) -> LoreEntry:
     """Take a lore entry back out of the trash (#408)."""
     entry.deleted_at = None
     entry.deleted_by_id = None
+    await db.flush()
+    await wiki_links.relink(db, entry.campaign_id)
     await db.commit()
     await db.refresh(entry)
     return entry
