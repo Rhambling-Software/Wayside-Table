@@ -277,6 +277,11 @@ def test_this_migration_is_still_in_the_chain():
     (lane 8 PR 6: atlases, maps, markers, links and trail stops; it touches
     no notification CHECK — a map reveal is on-screen only, so the union in
     force is still ``8a7b8c9d0e1f``'s), and on to
+    ``tests/wiki/test_handout_reveal_messages_migration`` with
+    ``8c9d0e1f2a3b`` (#896: a DMed handout reveal's messages, one row per
+    DM; it touches no notification CHECK either — taking a handout back
+    down reuses ``reveal_taken_back`` and ``lore_entry``, both already
+    widened into the union by ``8a7b8c9d0e1f``), and on to
     ``test_test_usage_migration`` with ``10e5f6a7b8c9`` (D227: a test's AI use
     counts in the campaign's usage and credits, marked as a test;
     ``session_usage.session_id`` becomes nullable and gains

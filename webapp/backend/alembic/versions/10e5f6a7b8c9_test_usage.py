@@ -38,7 +38,7 @@ Their audio is already gone by the time a run reaches this table at all
 this migration exists to add.
 
 Revision ID: 10e5f6a7b8c9
-Revises: 8b8c9d0e1f2a
+Revises: 8c9d0e1f2a3b
 Create Date: 2026-09-28
 
 """
@@ -47,7 +47,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "10e5f6a7b8c9"
-down_revision = "8b8c9d0e1f2a"
+down_revision = "8c9d0e1f2a3b"
 branch_labels = None
 depends_on = None
 

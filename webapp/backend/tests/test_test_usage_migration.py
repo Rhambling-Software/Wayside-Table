@@ -47,14 +47,15 @@ def _now():
 
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (see
-    test_notifications). It moved here from ``tests/wiki/test_maps_migration``
-    when this landed on ``8b8c9d0e1f2a``."""
+    test_notifications). It moved here from
+    ``tests/wiki/test_handout_reveal_messages_migration`` when this landed on
+    ``8c9d0e1f2a3b`` (#896)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
     assert list(scripts.get_heads()) == ["10e5f6a7b8c9"]
-    assert scripts.get_revision("10e5f6a7b8c9").down_revision == "8b8c9d0e1f2a"
+    assert scripts.get_revision("10e5f6a7b8c9").down_revision == "8c9d0e1f2a3b"
 
 
 def test_the_migration_follows_the_house_style():

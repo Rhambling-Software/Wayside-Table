@@ -292,24 +292,32 @@ async def notify_member_joined(
 
 async def notify_reveal_taken_back(
     db: AsyncSession,
-    session: Session,
+    campaign_id: uuid.UUID,
     *,
+    subject_type: str,
+    subject_id: uuid.UUID,
     actor_id: uuid.UUID | None,
 ) -> list[Notification]:
-    """Tell the campaign's other GMs a reveal came back down (O10, #736).
+    """Tell the campaign's other GMs a reveal came back down (O10, #736;
+    D238, #896).
 
     The GM who did it already knows — pressing "take back" is confirmation
     enough — and is dropped from the audience the same way
     ``notify_member_joined`` drops the person who caused that event. A
     campaign run by one GM gets no row at all, which is correct: there is
     nobody else to tell.
+
+    One function for both shapes a reveal takes: a shelf card's (
+    ``subject_type="session"``) and a handout's (``subject_type="lore_entry"``,
+    #896) — the row is a reference to what was shown either way, never its
+    content, so nothing else about the two differs.
     """
     return await notify_campaign(
         db,
         kind=NotificationKind.reveal_taken_back,
-        campaign_id=session.campaign_id,
-        subject_type="session",
-        subject_id=session.id,
+        campaign_id=campaign_id,
+        subject_type=subject_type,
+        subject_id=subject_id,
         gm_only=True,
         actor_id=actor_id,
     )
@@ -814,11 +822,20 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         return f"{title}: one star, one wish?", "/dashboard"
 
     if kind is NotificationKind.reveal_taken_back:
-        # For the campaign's other GMs (O10): the one who took it back
-        # already knows, and is dropped from the audience (see
+        # For the campaign's other GMs (O10; D238, #896): the one who took
+        # it back already knows, and is dropped from the audience (see
         # ``notify_reveal_taken_back``). No detail from the reveal itself
-        # travels here — the row is a reference to the session, not to what
-        # was shown.
+        # travels here — the row is a reference to what was shown, not to
+        # what it said.
+        if notification.subject_type == "lore_entry":
+            # A handout's own take-back (#896): named at its page, not a
+            # session — a handout may be shown between sessions at all.
+            entry = ctx.lore_entries.get(notification.subject_id)
+            name = entry.title if entry is not None else "A handout"
+            return (
+                f"A reveal was taken back · {name}",
+                f"/wiki/{notification.subject_id}",
+            )
         return f"A reveal was taken back · {title}", session_href
 
     if kind is NotificationKind.handout_shown:

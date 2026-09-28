@@ -222,6 +222,148 @@ async def test_revoking_it_closes_it_again(api, world, db):
     assert response.status_code == 404
 
 
+async def test_revoking_deletes_the_bots_channel_post(api, world, db):
+    """D157, #896: a handout shown to the table is one channel post, taken
+    back the same way lane 10's shelf card is."""
+    entry = await _handout(db, world, audience_kind="gm")
+    await db.commit()
+
+    reveal_resp = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+        json={"audience": {"kind": "table"}},
+    )
+    reveal_id = reveal_resp.json()["id"]
+    # As if the bot had already reported back where it posted the embed
+    # (``POST /api/bot/reveals/{id}/message``).
+    reveal = await db.get(ShelfReveal, uuid.UUID(reveal_id))
+    reveal.discord_channel_id = "456"
+    reveal.discord_message_id = "999"
+    world.campaign.guild_id = "123"
+    await db.flush()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as publish:
+        response = await api(
+            "dana",
+            "POST",
+            f"/api/campaigns/{world.campaign.id}/reveals/{reveal_id}/revoke",
+            json={},
+        )
+    assert response.status_code == 200, response.text
+
+    publish.assert_awaited_once()
+    payload = publish.await_args.args[0]
+    # One event for every reveal (lane 10's shape, plus the list): an older
+    # bot reads ``channel_id``/``message_id``, a current one ``messages``.
+    assert payload["event_type"] == "reveal_taken_back"
+    assert payload["channel_id"] == "456"
+    assert payload["extra"] == {
+        "message_id": "999",
+        "messages": [{"channel_id": "456", "message_id": "999"}],
+    }
+
+
+async def test_revoking_deletes_every_dm_the_bot_sent(api, world, db):
+    """A chosen audience gets one DM per person; taking it back deletes each."""
+    from app.models.shelf_reveal import ShelfRevealMessage
+
+    entry = await _handout(db, world, audience_kind="gm")
+    await db.commit()
+
+    reveal_resp = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+        json={
+            "audience": {
+                "kind": "chosen",
+                "people": [
+                    {"user_id": str(world.id("priya"))},
+                    {"user_id": str(world.id("marcus"))},
+                ],
+            }
+        },
+    )
+    reveal_id = reveal_resp.json()["id"]
+    # As if the bot had reported each DM back
+    # (``POST /api/bot/reveals/{id}/dm-message``).
+    db.add_all(
+        [
+            ShelfRevealMessage(
+                reveal_id=uuid.UUID(reveal_id), channel_id="111", message_id="222"
+            ),
+            ShelfRevealMessage(
+                reveal_id=uuid.UUID(reveal_id), channel_id="333", message_id="444"
+            ),
+        ]
+    )
+    world.campaign.guild_id = "123"
+    await db.flush()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as publish:
+        response = await api(
+            "dana",
+            "POST",
+            f"/api/campaigns/{world.campaign.id}/reveals/{reveal_id}/revoke",
+            json={},
+        )
+    assert response.status_code == 200, response.text
+
+    publish.assert_awaited_once()
+    payload = publish.await_args.args[0]
+    assert payload["event_type"] == "reveal_taken_back"
+    # No channel post, so no single-post shape: DMs are only in the list.
+    assert payload["channel_id"] == ""
+    assert payload["extra"] == {
+        "messages": [
+            {"channel_id": "111", "message_id": "222"},
+            {"channel_id": "333", "message_id": "444"},
+        ]
+    }
+
+
+async def test_revoking_tells_the_other_gms_but_not_the_one_who_did_it(api, world, db):
+    """D238: the same rule O10 already applies to a shelf card's take-back."""
+    entry = await _handout(db, world, audience_kind="gm")
+    await db.commit()
+
+    reveal_resp = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+        json={"audience": {"kind": "table"}},
+    )
+    reveal_id = reveal_resp.json()["id"]
+
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/reveals/{reveal_id}/revoke",
+        json={},
+    )
+    assert response.status_code == 200, response.text
+
+    rows = (
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.kind == NotificationKind.reveal_taken_back.value,
+                    Notification.subject_type == "lore_entry",
+                    Notification.subject_id == entry.id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {r.user_id for r in rows} == {world.id("joss")}
+
+
 async def test_a_reveal_to_one_named_player_does_not_open_it_for_another(
     api, world, db
 ):

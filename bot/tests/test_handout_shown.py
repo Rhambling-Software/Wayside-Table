@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 
+from questboard_bot import faces
 from questboard_bot.cogs.notifications import NotificationsCog
 
 CAMPAIGN_ID = "11111111-2222-3333-4444-555555555555"
@@ -99,7 +100,19 @@ async def test_a_url_is_offered_alongside_the_attachment(cog, bot, channel):
     )
 
     embed = channel.send.call_args.kwargs["embed"]
-    assert embed.fields[0].value == "https://quest.example/wiki/abc"
+    assert faces.link_in(embed) == "[Open in Quest Board](https://quest.example/wiki/abc)"
+
+
+async def test_the_bot_reports_the_channel_message_id_back(cog, bot, channel):
+    bot.api.get_file = AsyncMock(return_value=(b"data", "x.pdf"))
+    bot.api.post_reveal_message = AsyncMock()
+    channel.send.return_value = MagicMock(id=999)
+
+    await cog.on_bot_notify(_channel_payload(reveal_id="rev-1"))
+
+    bot.api.post_reveal_message.assert_awaited_once_with(
+        "rev-1", str(channel.id), 999
+    )
 
 
 # ── The DM case (a chosen audience, not a channel) ──────────────────────────
@@ -154,6 +167,133 @@ async def test_discord_refusing_a_dm_is_recorded_against_the_person(cog, bot):
     bot.api.post_dm_status.assert_awaited_once_with(
         "222333444555666777", status="no_shared_server"
     )
+
+
+async def test_the_bot_reports_each_dm_message_id_back(cog, bot):
+    def _get_user(uid):
+        person = MagicMock()
+        person.send = AsyncMock(return_value=MagicMock(id=555, channel=MagicMock(id=777)))
+        return person
+
+    bot.get_user.side_effect = _get_user
+    bot.api.get_file = AsyncMock(return_value=(b"data", "letter.pdf"))
+    bot.api.post_reveal_dm_message = AsyncMock()
+
+    await cog.on_bot_notify(_dm_payload(["111"], reveal_id="rev-2"))
+
+    bot.api.post_reveal_dm_message.assert_awaited_once_with("rev-2", "777", 555)
+
+
+# ── Taking it back down deletes what it made (D157, #896) ──────────────────
+#
+# One event for every reveal, shelf card or handout: ``reveal_taken_back``
+# with a ``messages`` list.
+
+
+async def test_taking_a_handout_back_deletes_the_channel_post(cog, bot):
+    posted = AsyncMock()
+    fetched_channel = MagicMock()
+    fetched_channel.fetch_message = AsyncMock(return_value=posted)
+    bot.get_channel.return_value = fetched_channel
+
+    payload = {
+        "event_id": "reveal_taken_back:1",
+        "event_type": "reveal_taken_back",
+        "session_id": "",
+        "campaign_id": CAMPAIGN_ID,
+        "guild_id": "777666555444333222",
+        # The backend keeps lane 10's single-post shape alongside the list, so
+        # an older bot still deletes the post; this one reads the list only,
+        # and deletes it exactly once.
+        "channel_id": CHANNEL_ID,
+        "extra": {
+            "message_id": "999",
+            "messages": [{"channel_id": CHANNEL_ID, "message_id": "999"}],
+        },
+    }
+    await cog.on_bot_notify(payload)
+
+    fetched_channel.fetch_message.assert_awaited_once_with(999)
+    posted.delete.assert_awaited_once()
+
+
+async def test_taking_a_handout_back_deletes_every_dm(cog, bot):
+    channels = {}
+
+    def _get_channel(cid):
+        ch = channels.setdefault(cid, MagicMock())
+        ch.fetch_message = AsyncMock(return_value=AsyncMock())
+        return ch
+
+    bot.get_channel.side_effect = _get_channel
+
+    payload = {
+        "event_id": "reveal_taken_back:2",
+        "event_type": "reveal_taken_back",
+        "session_id": "",
+        "campaign_id": CAMPAIGN_ID,
+        "guild_id": "777666555444333222",
+        "channel_id": "",
+        "extra": {
+            "messages": [
+                {"channel_id": "111", "message_id": "222"},
+                {"channel_id": "333", "message_id": "444"},
+            ]
+        },
+    }
+    await cog.on_bot_notify(payload)
+
+    assert set(channels) == {111, 333}
+    for ch in channels.values():
+        ch.fetch_message.assert_awaited_once()
+        ch.fetch_message.return_value.delete.assert_awaited_once()
+
+
+async def test_one_dm_already_gone_does_not_stop_the_rest(cog, bot):
+    gone = MagicMock()
+    gone.fetch_message = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "no"))
+    still_there = MagicMock()
+    message = AsyncMock()
+    still_there.fetch_message = AsyncMock(return_value=message)
+    bot.get_channel.side_effect = lambda cid: {111: gone, 333: still_there}[cid]
+
+    payload = {
+        "event_id": "reveal_taken_back:4",
+        "event_type": "reveal_taken_back",
+        "session_id": "",
+        "campaign_id": CAMPAIGN_ID,
+        "guild_id": "777666555444333222",
+        "channel_id": "",
+        "extra": {
+            "messages": [
+                {"channel_id": "111", "message_id": "222"},
+                {"channel_id": "333", "message_id": "444"},
+            ]
+        },
+    }
+    await cog.on_bot_notify(payload)
+
+    message.delete.assert_awaited_once()
+
+
+async def test_taking_a_handout_back_is_silent_when_already_gone(cog, bot):
+    ch = MagicMock()
+    ch.fetch_message = AsyncMock(
+        side_effect=discord.NotFound(MagicMock(status=404), "Unknown Message")
+    )
+    bot.get_channel.return_value = ch
+
+    payload = {
+        "event_id": "reveal_taken_back:3",
+        "event_type": "reveal_taken_back",
+        "session_id": "",
+        "campaign_id": CAMPAIGN_ID,
+        "guild_id": "777666555444333222",
+        "channel_id": "",
+        "extra": {"messages": [{"channel_id": CHANNEL_ID, "message_id": "999"}]},
+    }
+    # Must not raise.
+    await cog.on_bot_notify(payload)
 
 
 async def test_a_transient_fetch_failure_is_not_marked_handled(cog, bot):
