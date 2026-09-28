@@ -930,6 +930,68 @@ async def test_a_campaigns_own_model_is_the_gms_to_fix(
     assert "Settings → Recording, retention & AI" in said
 
 
+async def test_a_successful_run_writes_a_usage_row_marked_as_a_test(
+    db: AsyncSession, campaign: Campaign, gm_user: User, audio_root: Path
+):
+    """D227: a test's spend counts in the campaign's usage the same way a
+    session's does, with no session for it to belong to."""
+    from sqlalchemy import select as sa_select
+
+    from app.models.session_usage import SessionUsage
+
+    await _member(db, campaign, gm_user, "d-dana", role=None)
+    test = await _test(db, campaign, gm_user, status="transcribing")
+    _handed_over(audio_root, test, {"d-dana": "Dana"})
+
+    await _run(
+        db,
+        test,
+        transcribe={
+            "return_value": _segments(
+                ("d-dana", "GM", "Testing, one, two, can you hear me?")
+            )
+        },
+    )
+
+    row = (
+        await db.execute(
+            sa_select(SessionUsage).where(SessionUsage.recording_test_id == test.id)
+        )
+    ).scalar_one()
+    assert row.session_id is None
+    assert row.purpose == "test"
+    assert row.status == "succeeded"
+    assert row.asr_provider == "local_whisper"
+    # The LLM call itself is mocked out in `_run`, so the meter never sees a
+    # real call — the identity fallback is what this checks.
+    assert row.llm_calls == 0
+    assert row.llm_provider
+
+
+async def test_a_failed_run_still_writes_a_usage_row(
+    db: AsyncSession, campaign: Campaign, gm_user: User, audio_root: Path
+):
+    """Failures cost money too — see ``usage_service``'s own docstring."""
+    from sqlalchemy import select as sa_select
+
+    from app.models.session_usage import SessionUsage
+
+    test = await _test(db, campaign, gm_user, status="transcribing")
+    _handed_over(audio_root, test, {"d-dana": "Dana"})
+
+    await _run(db, test, transcribe={"side_effect": RuntimeError("Whisper 500 at /v1")})
+
+    assert test.status == "failed"
+    row = (
+        await db.execute(
+            sa_select(SessionUsage).where(SessionUsage.recording_test_id == test.id)
+        )
+    ).scalar_one()
+    assert row.session_id is None
+    assert row.purpose == "test"
+    assert row.status == "failed"
+
+
 async def test_a_test_closed_while_it_ran_just_loses_its_audio(
     db: AsyncSession, campaign: Campaign, gm_user: User, audio_root: Path
 ):

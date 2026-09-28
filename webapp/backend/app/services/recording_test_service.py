@@ -7,10 +7,13 @@ bot; the bot hands the audio over through ``POST
 ``app.models.recording_test`` for what a row holds and what a test is not.
 
 **It calls nothing that notifies** (D124): no ``notify``, no bot event, no wiki
-suggestions, no highlights, no storyline. The LLM calls are metered like any
-other run's (hosted credits are real spend), and logged with
-``purpose=recording_test`` — there is no session for a ``session_usage`` row to
-belong to (see :func:`_log_usage`).
+suggestions, no highlights, no storyline. The ASR and LLM calls are metered
+like any other run's — a test transcribes and summarises with the campaign's
+models, and on a hosted server that is real spend (D227) — and land in
+``session_usage`` the same way, with ``purpose="test"`` and
+``recording_test_id`` naming which run instead of ``session_id``, which is
+NULL on a test row. See :func:`_run` and
+``app.services.usage_service.record_session_usage``.
 
 **The audio is deleted as soon as it is transcribed** (D150), and as soon as a
 run ends any other way. Nothing here ever keeps it.
@@ -453,9 +456,15 @@ def _remove_dir(path: Path) -> None:
 
 async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
     import json
+    import time as _usage_time
 
     from app.config import ai_timeouts
     from app.models.campaign import Campaign
+    from app.models.session_usage import (
+        USAGE_PURPOSE_TEST,
+        USAGE_STATUS_FAILED,
+        USAGE_STATUS_SUCCEEDED,
+    )
     from app.providers.errors import ProviderRateLimitError
     from app.services.audio_path_service import validate_audio_path
     from app.services.audio_service import (
@@ -463,6 +472,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
         drop_hallucinations,
         drop_silent_tracks,
         merge_attributed_transcript,
+        total_track_seconds,
         transcribe_with_optional_vad,
     )
     from app.services.llm_service import generate_structured_text
@@ -473,170 +483,234 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
     )
     from app.services.speaker_service import resolve_speakers, resolved_speaker_name
     from app.services.usage_meter import UsageMeter, meter_scope
+    from app.services.usage_service import (
+        record_session_usage,
+        resolve_asr_identity,
+        resolve_llm_identity,
+    )
     from app.tasks.reminder_tasks import resolve_asr_vocabulary, resolve_person_names
 
     campaign_id = test.campaign_id
     campaign = await db.get(Campaign, campaign_id)
     context = f"recording_test={test.id}"
 
-    # ── The audio, where the handoff said it would be ─────────────────────────
-    try:
-        folder = validate_audio_path(
-            str(audio_dir_for(test.id)), require_exists=True, require_directory=True
-        )
-    except ValueError as exc:
-        log.warning("process_recording_test: %s: %s", context, exc)
-        raise _Failed(TEST_TRANSCRIBING, AUDIO_PROBLEM) from exc
-    wav_files = sorted(folder.glob("*.wav"))
-    if not wav_files:
-        raise _Failed(TEST_TRANSCRIBING, NOBODY_HEARD)
-    try:
-        named = json.loads((folder / "speakers.json").read_text())
-    except (OSError, ValueError):
-        named = {}
-    speakers = {
-        wav.stem: resolved_speaker_name(named.get(wav.stem), wav.stem)
-        for wav in wav_files
-    }
-
-    identities = await resolve_speakers(db, campaign_id, speakers)
-    by_owner = {ident.owner_id: ident for ident in identities}
-    tracks = [
-        Track(path=wav, label=by_owner[wav.stem].label, owner_id=wav.stem)
-        for wav in wav_files
-    ]
-    tracks, _silent = drop_silent_tracks(tracks)
-    if not tracks:
-        raise _Failed(TEST_TRANSCRIBING, NOBODY_HEARD)
-
-    whisper_cfg = await get_whisper_config(db, campaign_id=campaign_id)
-    if whisper_cfg is None:
-        raise _Failed(TEST_TRANSCRIBING, await not_set_up(db, campaign_id, "asr"))
-    llm_cfg = await get_llm_config(db, campaign_id=campaign_id)
-    vad_cfg = await get_vad_config(db)
-    language = campaign.transcription_language if campaign is not None else None
-
-    # ── Transcribing ─────────────────────────────────────────────────────────
-    vocabulary = await resolve_asr_vocabulary(
-        db, campaign_id, whisper_cfg, context=context
-    )
-    try:
-        segments, _original, _kept = await transcribe_with_optional_vad(
-            tracks,
-            whisper_cfg.endpoint_url,
-            whisper_cfg.api_key,
-            vad_cfg,
-            language=language,
-            asr_provider=whisper_cfg.provider,
-            asr_model=whisper_cfg.model,
-            vocabulary=vocabulary,
-        )
-    except ProviderRateLimitError as exc:
-        raise _Failed(TEST_TRANSCRIBING, BUSY.format(what="transcription")) from exc
-    except Exception as exc:  # noqa: BLE001
-        log.warning(
-            "process_recording_test: transcription failed for %s (%s: %s)",
-            context,
-            type(exc).__name__,
-            exc,
-        )
-        raise _Failed(
-            TEST_TRANSCRIBING, await did_not_answer(db, campaign_id, "asr")
-        ) from exc
-
-    people = await resolve_person_names(db, campaign_id, identities, context=context)
-    segments, dropped = drop_hallucinations(
-        segments,
-        language=language,
-        vocabulary=vocabulary if people is not None else (),
-        people=people or (),
-    )
-    transcript = merge_attributed_transcript(segments)
-    if not transcript.strip():
-        raise _Failed(TEST_TRANSCRIBING, NOTHING_INTELLIGIBLE)
-
-    now = datetime.now(timezone.utc)
-    test.transcript = transcript
-    # D150: the audio goes the moment it is transcribed, whatever "keep" says.
-    delete_audio(test, now)
-    stamp(test, TEST_TRANSCRIBING, finished=now)
-    stamp(test, TEST_SUMMARISING, started=now)
-    test.status = TEST_SUMMARISING
-    progress["stage"] = TEST_SUMMARISING
-    await db.commit()
-    log.info(
-        "process_recording_test: transcribed %s — %d track(s), %d segment(s), "
-        "%d dropped as hallucination",
-        context,
-        len(tracks),
-        len(segments),
-        len(dropped),
-    )
-
-    # ── Summarising ──────────────────────────────────────────────────────────
-    if llm_cfg is None:
-        raise _Failed(TEST_SUMMARISING, await not_set_up(db, campaign_id, "llm"))
+    # ── Usage telemetry: setup (D227) ───────────────────────────────────────
+    #
+    # A test spends exactly what a session's run spends, and counts the same
+    # way in ``session_usage`` — see the module docstring and the migration
+    # that let a row belong to a test (``purpose="test"``,
+    # ``recording_test_id``) instead of a session. One row per run, written on
+    # the way out whatever happened, mirroring ``process_audio``
+    # (``app.tasks.reminder_tasks``): never raises, and a failure is recorded
+    # too, because transcription is the expensive half and usually finishes
+    # before a later stage fails.
+    usage_started_at = datetime.now(timezone.utc)
     meter = UsageMeter()
-    prompt = (
-        f"Campaign: {campaign.name if campaign is not None else 'Quest Board'}\n\n"
-        f"Transcript:\n{transcript}"
-    )
+    usage_asr_seconds = 0.0
+    usage_audio_submitted = 0.0
+    usage_audio_transcribed = 0.0
+    usage_asr_provider: str | None = None
+    usage_asr_model: str | None = None
+    usage_asr_host: str | None = None
+    usage_llm_provider: str | None = None
+    usage_llm_model: str | None = None
+    usage_llm_host: str | None = None
+
+    async def _record_usage(status: str) -> None:
+        """Write this run's usage row and commit it on its own.
+
+        Committed here rather than left for the caller's eventual commit: on
+        a failure, ``run()`` re-reads and may re-roll back the test row
+        before settling it (see ``_settle``), and the spend must survive that
+        even if the test's own status update does not.
+        """
+        await record_session_usage(
+            db,
+            recording_test_id=test.id,
+            purpose=USAGE_PURPOSE_TEST,
+            campaign_id=campaign_id,
+            started_at=usage_started_at,
+            finished_at=datetime.now(timezone.utc),
+            status=status,
+            audio_seconds_submitted=usage_audio_submitted,
+            audio_seconds_transcribed=usage_audio_transcribed,
+            asr_provider=usage_asr_provider,
+            asr_model=usage_asr_model,
+            asr_endpoint_host=usage_asr_host,
+            asr_seconds=usage_asr_seconds,
+            meter=meter,
+            llm_provider=usage_llm_provider,
+            llm_model=usage_llm_model,
+            llm_endpoint_host=usage_llm_host,
+        )
+        await db.commit()
+
     try:
-        with meter_scope(meter):
-            summary = await generate_structured_text(
-                prompt,
-                llm_cfg,
-                system_prompt=SUMMARY_SYSTEM_PROMPT,
-                json_mode=False,
-                max_tokens=None,
-                timeout=ai_timeouts().prose_seconds,
+        # ── The audio, where the handoff said it would be ───────────────────
+        try:
+            folder = validate_audio_path(
+                str(audio_dir_for(test.id)),
+                require_exists=True,
+                require_directory=True,
             )
-    except ProviderRateLimitError as exc:
-        _log_usage(test, meter)
-        raise _Failed(TEST_SUMMARISING, BUSY.format(what="summary")) from exc
-    except Exception as exc:  # noqa: BLE001
-        _log_usage(test, meter)
-        log.warning(
-            "process_recording_test: summary failed for %s (%s: %s)",
+        except ValueError as exc:
+            log.warning("process_recording_test: %s: %s", context, exc)
+            raise _Failed(TEST_TRANSCRIBING, AUDIO_PROBLEM) from exc
+        wav_files = sorted(folder.glob("*.wav"))
+        if not wav_files:
+            raise _Failed(TEST_TRANSCRIBING, NOBODY_HEARD)
+        try:
+            named = json.loads((folder / "speakers.json").read_text())
+        except (OSError, ValueError):
+            named = {}
+        speakers = {
+            wav.stem: resolved_speaker_name(named.get(wav.stem), wav.stem)
+            for wav in wav_files
+        }
+
+        identities = await resolve_speakers(db, campaign_id, speakers)
+        by_owner = {ident.owner_id: ident for ident in identities}
+        tracks = [
+            Track(path=wav, label=by_owner[wav.stem].label, owner_id=wav.stem)
+            for wav in wav_files
+        ]
+        tracks, _silent = drop_silent_tracks(tracks)
+        if not tracks:
+            raise _Failed(TEST_TRANSCRIBING, NOBODY_HEARD)
+
+        whisper_cfg = await get_whisper_config(db, campaign_id=campaign_id)
+        if whisper_cfg is None:
+            raise _Failed(TEST_TRANSCRIBING, await not_set_up(db, campaign_id, "asr"))
+        llm_cfg = await get_llm_config(db, campaign_id=campaign_id)
+        vad_cfg = await get_vad_config(db)
+        language = campaign.transcription_language if campaign is not None else None
+
+        # ── Usage telemetry: who is about to serve this (#502) ──────────────
+        (
+            usage_asr_provider,
+            usage_asr_model,
+            usage_asr_host,
+        ) = resolve_asr_identity(whisper_cfg)
+        (
+            usage_llm_provider,
+            usage_llm_model,
+            usage_llm_host,
+        ) = resolve_llm_identity(llm_cfg)
+
+        # ── Transcribing ─────────────────────────────────────────────────────
+        vocabulary = await resolve_asr_vocabulary(
+            db, campaign_id, whisper_cfg, context=context
+        )
+        _usage_asr_started = _usage_time.monotonic()
+        try:
+            segments, original_s, kept_s = await transcribe_with_optional_vad(
+                tracks,
+                whisper_cfg.endpoint_url,
+                whisper_cfg.api_key,
+                vad_cfg,
+                language=language,
+                asr_provider=whisper_cfg.provider,
+                asr_model=whisper_cfg.model,
+                vocabulary=vocabulary,
+            )
+        except ProviderRateLimitError as exc:
+            raise _Failed(TEST_TRANSCRIBING, BUSY.format(what="transcription")) from exc
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "process_recording_test: transcription failed for %s (%s: %s)",
+                context,
+                type(exc).__name__,
+                exc,
+            )
+            raise _Failed(
+                TEST_TRANSCRIBING, await did_not_answer(db, campaign_id, "asr")
+            ) from exc
+        usage_asr_seconds = _usage_time.monotonic() - _usage_asr_started
+        if original_s is not None:
+            usage_audio_submitted = float(original_s)
+            usage_audio_transcribed = float(kept_s or 0.0)
+        else:
+            # VAD off: nothing was trimmed, so the two are equal — see
+            # process_audio's identical fallback.
+            usage_audio_submitted = total_track_seconds(tracks)
+            usage_audio_transcribed = usage_audio_submitted
+
+        people = await resolve_person_names(
+            db, campaign_id, identities, context=context
+        )
+        segments, dropped = drop_hallucinations(
+            segments,
+            language=language,
+            vocabulary=vocabulary if people is not None else (),
+            people=people or (),
+        )
+        transcript = merge_attributed_transcript(segments)
+        if not transcript.strip():
+            raise _Failed(TEST_TRANSCRIBING, NOTHING_INTELLIGIBLE)
+
+        now = datetime.now(timezone.utc)
+        test.transcript = transcript
+        # D150: the audio goes the moment it is transcribed, whatever "keep" says.
+        delete_audio(test, now)
+        stamp(test, TEST_TRANSCRIBING, finished=now)
+        stamp(test, TEST_SUMMARISING, started=now)
+        test.status = TEST_SUMMARISING
+        progress["stage"] = TEST_SUMMARISING
+        await db.commit()
+        log.info(
+            "process_recording_test: transcribed %s — %d track(s), %d segment(s), "
+            "%d dropped as hallucination",
             context,
-            type(exc).__name__,
-            exc,
-        )
-        raise _Failed(
-            TEST_SUMMARISING, await did_not_answer(db, campaign_id, "llm")
-        ) from exc
-    _log_usage(test, meter)
-    summary = (summary or "").strip()
-    if not summary:
-        raise _Failed(
-            TEST_SUMMARISING,
-            f"{SUMMARY_EMPTY} {await did_not_answer(db, campaign_id, 'llm')}",
+            len(tracks),
+            len(segments),
+            len(dropped),
         )
 
-    test.summary = summary
-    finish(test, TEST_DONE, stage=TEST_SUMMARISING)
-    await db.commit()
+        # ── Summarising ──────────────────────────────────────────────────────
+        if llm_cfg is None:
+            raise _Failed(TEST_SUMMARISING, await not_set_up(db, campaign_id, "llm"))
+        prompt = (
+            f"Campaign: {campaign.name if campaign is not None else 'Quest Board'}\n\n"
+            f"Transcript:\n{transcript}"
+        )
+        try:
+            with meter_scope(meter):
+                summary = await generate_structured_text(
+                    prompt,
+                    llm_cfg,
+                    system_prompt=SUMMARY_SYSTEM_PROMPT,
+                    json_mode=False,
+                    max_tokens=None,
+                    timeout=ai_timeouts().prose_seconds,
+                )
+        except ProviderRateLimitError as exc:
+            raise _Failed(TEST_SUMMARISING, BUSY.format(what="summary")) from exc
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "process_recording_test: summary failed for %s (%s: %s)",
+                context,
+                type(exc).__name__,
+                exc,
+            )
+            raise _Failed(
+                TEST_SUMMARISING, await did_not_answer(db, campaign_id, "llm")
+            ) from exc
+        summary = (summary or "").strip()
+        if not summary:
+            raise _Failed(
+                TEST_SUMMARISING,
+                f"{SUMMARY_EMPTY} {await did_not_answer(db, campaign_id, 'llm')}",
+            )
 
-
-def _log_usage(test: RecordingTest, meter) -> None:
-    """What the summary cost, in the log, labelled as a test.
-
-    ``session_usage`` rows belong to a session (the foreign key is NOT NULL)
-    and feed the per-campaign cost rollups, and a test is not a session. So the
-    meter's counts go to the log with ``purpose=recording_test``, never the
-    transcript or the summary.
-    """
-    log.info(
-        "usage purpose=recording_test test=%s campaign=%s llm_calls=%d "
-        "prompt_tokens=%d completion_tokens=%d provider=%s model=%s",
-        test.id,
-        test.campaign_id,
-        meter.calls,
-        meter.prompt_tokens,
-        meter.completion_tokens,
-        meter.provider or "-",
-        meter.model or "-",
-    )
+        test.summary = summary
+        finish(test, TEST_DONE, stage=TEST_SUMMARISING)
+        await _record_usage(USAGE_STATUS_SUCCEEDED)
+    except _Failed:
+        await _record_usage(USAGE_STATUS_FAILED)
+        raise
+    except Exception:
+        await _record_usage(USAGE_STATUS_FAILED)
+        raise
 
 
 # ── The sweep ─────────────────────────────────────────────────────────────────

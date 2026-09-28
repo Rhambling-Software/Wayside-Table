@@ -38,15 +38,17 @@ def _module():
     return module
 
 
-def test_this_migration_is_the_one_head():
+def test_this_migration_is_still_in_the_chain():
     """The "one head" pin follows the newest migration (see
     test_notifications). It moved here from ``tests/wiki/test_handouts_migration``
-    when this landed on lane 8 PR 5's ``8a7b8c9d0e1f``."""
+    when this landed on lane 8 PR 5's ``8a7b8c9d0e1f``, and on to
+    ``test_test_usage_migration`` with ``10e5f6a7b8c9`` (D227: a test's usage
+    counts and is marked as one)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["8b8c9d0e1f2a"]
+    assert scripts.get_revision("10e5f6a7b8c9").down_revision == "8b8c9d0e1f2a"
     assert scripts.get_revision("8b8c9d0e1f2a").down_revision == "8a7b8c9d0e1f"
 
 
