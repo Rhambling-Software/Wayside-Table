@@ -1288,7 +1288,6 @@ async def test_bot_records_a_reveal_dm_message(
 
     reveal = ShelfReveal(
         session_id=None,
-        lore_entry_id=uuid.uuid4(),
         title="A torn letter",
         player_text="",
         targets=[],

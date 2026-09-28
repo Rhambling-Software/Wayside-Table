@@ -258,7 +258,9 @@ async def test_revoking_deletes_the_bots_channel_post(api, world, db):
     payload = publish.await_args.args[0]
     assert payload["event_type"] == "handout_taken_back"
     assert payload["channel_id"] == ""
-    assert payload["extra"] == {"messages": [{"channel_id": "456", "message_id": "999"}]}
+    assert payload["extra"] == {
+        "messages": [{"channel_id": "456", "message_id": "999"}]
+    }
 
 
 async def test_revoking_deletes_every_dm_the_bot_sent(api, world, db):

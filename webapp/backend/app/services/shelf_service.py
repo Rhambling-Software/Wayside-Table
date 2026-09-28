@@ -1651,8 +1651,7 @@ async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) ->
         select(ShelfRevealMessage).where(ShelfRevealMessage.reveal_id == reveal.id)
     )
     messages += [
-        {"channel_id": m.channel_id, "message_id": m.message_id}
-        for m in rows.scalars()
+        {"channel_id": m.channel_id, "message_id": m.message_id} for m in rows.scalars()
     ]
     if not messages:
         return
