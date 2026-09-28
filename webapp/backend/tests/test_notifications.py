@@ -273,7 +273,10 @@ def test_this_migration_is_still_in_the_chain():
     gains ``handout_shown`` on top of ``10b2c3d4e5f6``'s union, the last kind
     widen before it on the chain, and its ``ck_notifications_subject_type``
     gains ``lore_entry`` on top of ``7f2d0c1a3b4e``'s, the last subject-type
-    widen).
+    widen), and on to ``tests/wiki/test_maps_migration`` with ``8b8c9d0e1f2a``
+    (lane 8 PR 6: atlases, maps, markers, links and trail stops; it touches
+    no notification CHECK — a map reveal is on-screen only, so the union in
+    force is still ``8a7b8c9d0e1f``'s).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

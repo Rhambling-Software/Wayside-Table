@@ -603,5 +603,21 @@ def downgrade() -> None:
     # column included — and calls this downgrade in isolation, so it must
     # tolerate a column no upgrade of *this* migration ever created.
     op.execute("ALTER TABLE shelf_reveals DROP COLUMN IF EXISTS audience_party_id")
+    # atlases/maps/map_markers/trail_stops are lane 8 PR 6's (8b8c9d0e1f2a,
+    # after this one): a real deploy downgrades PR 6 before ever reaching this
+    # migration, at which point none of these tables exist. The test suite's
+    # create_all schema has them, though (the same reasoning as the
+    # shelf_reveals column above), so every one of PR 6's foreign keys onto
+    # ``parties`` has to be gone before ``parties`` itself can go.
+    op.execute("DROP TABLE IF EXISTS trail_stops")
+    op.execute("DROP TABLE IF EXISTS map_links")
+    op.execute("ALTER TABLE maps DROP CONSTRAINT IF EXISTS fk_maps_parent_marker_id")
+    op.execute("DROP TABLE IF EXISTS map_marker_audience_people")
+    op.execute("DROP TABLE IF EXISTS map_markers")
+    op.execute("DROP TABLE IF EXISTS map_audience_people")
+    op.execute("ALTER TABLE atlases DROP CONSTRAINT IF EXISTS fk_atlases_root_map_id")
+    op.execute("DROP TABLE IF EXISTS maps")
+    op.execute("DROP TABLE IF EXISTS atlas_audience_people")
+    op.execute("DROP TABLE IF EXISTS atlases")
     op.execute("DROP TABLE IF EXISTS party_members")
     op.execute("DROP TABLE IF EXISTS parties")
