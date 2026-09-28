@@ -220,11 +220,25 @@ through the real admin API.
 
 ### `fakes/fake_bot.py` — the Discord bot
 
-The same six routes the real bot serves (`/health`, `/notify`, `/test-channel`,
-`/record/status`, `/record/start`, `/record/stop`), the same `X-Bot-Key` check
+The same routes the real bot serves (`/health`, `/notify`, `/test-channel`,
+`/record/status`, `/record/start`, `/record/stop`, `/record/test`,
+`/discord/guilds`, `/discord/channels`), the same `X-Bot-Key` check
 with `secrets.compare_digest`, the same response shapes — **and the same Redis
 stream consumer, and the same recording status** — plus a record of everything it
 was asked.
+
+**The D226 pickers.** `/discord/guilds` and `/discord/channels` answer from a
+small fixed table (`DISCORD_PICKER_GUILDS`/`DISCORD_PICKER_CHANNELS`), keyed by
+Discord user id — there is no real Discord membership to compute here, so the
+fake just holds the answer the real bot would give. No seeded identity owns
+the id the table lists (`900000000000000201`) on purpose: none of them needs
+Settings → Discord's pickers by default, so a spec (or an operator poking at a
+throwaway stack) links whichever GM it wants to test them with, through the
+product's own `/api/bot/linking-tokens` + `/auth/link` flow — the same one
+`seed.py`'s `link_discord()` uses for Priya and Joaquín — and gets this
+fixture's two guilds and their channels back. A guild id the table doesn't
+list for that user 404s, exactly as the real bot's guild-membership re-check
+does.
 
 That last part matters more than it sounds. A notification for a campaign with a
 `guild_id` is published to the durable stream `qb:bot:events`

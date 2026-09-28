@@ -1,0 +1,470 @@
+/**
+ * Article — a wiki page, as this reader reads it (WIKI-3, lane 8 PR P2,
+ * #734). Replaces the read half of `WikiArticle.jsx` (deleted; its edit half
+ * stays at `/wiki/:entryId/edit` until PR 3 rebuilds the editor).
+ *
+ * The body renders through P1's `WikiText`, which never filters — the server
+ * already did, in `entry.text` (lane 8 PR 1's `render_for`). **This
+ * component must never hide a block itself**: every `:::` aside reaching
+ * `WikiText` is already one this reader may see, GM blocks included when the
+ * reader is a GM or is the one the block names.
+ *
+ * "See it as…" (IS-128) is the same rule the other way: it refetches from
+ * the server with `?as_user=`, so the preview is the server's own answer for
+ * that reader, never a client-side re-filter of the GM's own copy. Only a
+ * campaign member can be chosen (the drawing's "any player"); a particular
+ * character is not offered here — the campaign has no single "every
+ * character" list to pick from yet, only per-member ones, so this is scoped
+ * to a departure in the PR description rather than half-built.
+ *
+ * W3 (the article's error screen): a page outside the reader's audience
+ * answers "This page isn't shared with you", saying nothing else about it —
+ * no title, no kind — matching the rec in the survey, not the drawing's
+ * literal wording, and unlike Discussions' plain "not found" for a thread.
+ *
+ * Kept from lane 7: the Read · Talk · History tab bar (`ArticleTabs`,
+ * T8(a)). History is now its own page (`/history`), not the same page's
+ * inline panel the old page used, so the tab is a plain link here.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  Chip,
+  Doc,
+  Icon,
+  KV,
+  List,
+  Menu,
+  MenuGroup,
+  MenuItem,
+  Section,
+  useAsync,
+} from "../../ui/index.js";
+import { useIsGm } from "../../hooks/useCampaignRole.js";
+import { useRouted } from "../session/useRouted.js";
+import { ArticleTabs } from "../discussions/ArticleTalk.jsx";
+import { useTalkCount } from "../discussions/useTalk.js";
+import {
+  fetchLoreDraft,
+  fetchLoreEntry,
+  fetchLoreEntryCustody,
+  fetchMembers,
+  undeleteLoreEntry,
+} from "../../api/campaigns.js";
+import { fetchSessions } from "../../api/sessions.js";
+import { WikiText } from "../../wiki/WikiText.jsx";
+import { displayTitle } from "../../wiki/PreviewCard.jsx";
+import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
+import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
+import { WIKI } from "../../vocabulary.js";
+import { ArticleMore, DeletedBanner } from "./ArticleMore.jsx";
+import "./Article.css";
+
+/* ── "See it as…" (IS-128, GM only) ────────────────────────────────────── */
+
+function SeeItAs({ members, viewingAs, onPick, onReset }) {
+  const [open, setOpen] = useState(false);
+  const players = members.filter((m) => m.role !== "gm");
+  return (
+    <Menu
+      open={open}
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
+      label="See it as"
+      empty="No other players at this table."
+      trigger={({ ref, props }) => (
+        <button type="button" ref={ref} className="btn btn--sm" {...props}>
+          <Icon name="view-as" />
+          {viewingAs ? `Seeing it as ${viewingAs.name}` : "See it as…"}
+        </button>
+      )}
+    >
+      <MenuGroup last={!viewingAs}>
+        {players.map((m) => (
+          <MenuItem key={m.user_id} onSelect={() => onPick(m.user_id)}>
+            {m.display_name}
+          </MenuItem>
+        ))}
+      </MenuGroup>
+      {viewingAs && (
+        <MenuGroup last>
+          <MenuItem onSelect={onReset}>Back to your own view</MenuItem>
+        </MenuGroup>
+      )}
+    </Menu>
+  );
+}
+
+/* ── References (footnotes), numbered as the server allows this reader ──── */
+
+function refLabel(ref) {
+  switch (ref.kind) {
+    case "url": {
+      let host = ref.url;
+      try {
+        host = new URL(ref.url).hostname;
+      } catch {
+        /* not a parseable URL; fall back to showing it verbatim */
+      }
+      return (
+        <a href={ref.url} target="_blank" rel="noopener noreferrer">
+          {ref.title || host}
+        </a>
+      );
+    }
+    case "session":
+      return ref.session_id ? (
+        <Link to={`/sessions/${ref.session_id}`}>{ref.title ?? "A session"}</Link>
+      ) : (
+        ref.title ?? "A session"
+      );
+    case "thread":
+    case "post":
+      return ref.title ?? "A discussion";
+    case "rule":
+      return ref.title ?? ref.note ?? "A rule";
+    default:
+      return ref.note ?? ref.label;
+  }
+}
+
+function References({ references }) {
+  if (!references?.length) return null;
+  return (
+    <div className="leaf__refs">
+      <ol>
+        {references.map((ref) => (
+          <li key={ref.label} id={`wtx-fn-${ref.label}`}>
+            {refLabel(ref)}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/* ── Relationships, read only (WK-069/70/85; editing is P3's editor) ────── */
+
+function Relationships({ campaignId, entryId, relationships }) {
+  const outgoing = relationships.filter((r) => r.from_entry_id === entryId);
+  const incoming = relationships.filter((r) => r.to_entry_id === entryId);
+  if (outgoing.length === 0 && incoming.length === 0) return null;
+  return (
+    <Section title="Relationships">
+      <List>
+        {outgoing.map((r) => (
+          <li key={r.id}>
+            <span className="faint">{r.relation_label}:</span>{" "}
+            <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${r.to_entry_id}`}>
+              {r.to_entry_title}
+            </Link>
+          </li>
+        ))}
+        {incoming.map((r) => (
+          <li key={`in-${r.id}`}>
+            <span className="faint">{r.inverse_label || `← ${r.relation_label}`}:</span>{" "}
+            <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${r.from_entry_id}`}>
+              {r.from_entry_title}
+            </Link>
+          </li>
+        ))}
+      </List>
+    </Section>
+  );
+}
+
+function Appearances({ sessions }) {
+  if (!sessions?.length) return null;
+  return (
+    <Section title="Appearances">
+      <List>
+        {sessions.map((s) => (
+          <li key={s.id}>
+            <Link className="linkish" to={`/sessions/${s.id}`}>
+              {s.canonical_name ?? s.title ?? "Untitled session"}
+            </Link>
+          </li>
+        ))}
+      </List>
+    </Section>
+  );
+}
+
+function MentionedIn({ campaignId, mentionedIn }) {
+  if (!mentionedIn?.length) return null;
+  return (
+    <Section title="Mentioned in">
+      <List>
+        {mentionedIn.map((m) => (
+          <li key={m.id}>
+            <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${m.id}`}>
+              {m.title}
+            </Link>
+          </li>
+        ))}
+      </List>
+    </Section>
+  );
+}
+
+function Timeline({ events }) {
+  if (!events?.length) return null;
+  return (
+    <Section title="Timeline">
+      <List>
+        {events.map((e) => (
+          <li key={e.id}>
+            <div className="list__main">
+              <div className="list__title">{e.title}</div>
+              {e.details && <div className="list__sub">{e.details}</div>}
+            </div>
+          </li>
+        ))}
+      </List>
+    </Section>
+  );
+}
+
+/* ── The margin: picture, facts, stats, custody, "Played by" ─────────────── */
+
+function Custody({ campaignId, entryId }) {
+  const load = useAsync(() => fetchLoreEntryCustody(campaignId, entryId));
+  const { run } = load;
+  useEffect(() => {
+    run();
+  }, [run]);
+  if (load.status !== "done" || !load.result?.length) return null;
+  return (
+    <div>
+      <h3>Who has had it</h3>
+      <List>
+        {load.result.map((row) => (
+          <li key={row.id}>{row.holder_name ?? row.note ?? "—"}</li>
+        ))}
+      </List>
+    </div>
+  );
+}
+
+function Margin({ campaignId, entry, isGm }) {
+  const facts = entry.sidebar_fields ?? [];
+  const statValues = entry.stats?.values ?? {};
+  return (
+    <aside className="leaf__side">
+      {entry.image_url && (
+        <div className="leaf__image">
+          <img src={entry.image_url} alt="" />
+        </div>
+      )}
+      {entry.unidentified && !isGm && <Chip kind="warn">Unidentified</Chip>}
+      {facts.length > 0 && (
+        <div>
+          <h3>Facts</h3>
+          <KV className="leaf__facts" rows={facts.map((f) => [f.label, f.value])} />
+        </div>
+      )}
+      {Object.keys(statValues).length > 0 && (
+        <div>
+          <h3>Stat block</h3>
+          <KV rows={Object.entries(statValues).map(([k, v]) => [k, String(v)])} />
+        </div>
+      )}
+      {entry.entry_type === "artifact" && <Custody campaignId={campaignId} entryId={entry.id} />}
+      {entry.aliases?.length > 0 && (
+        <div>
+          <h3>Also called</h3>
+          <p>{entry.aliases.map((a) => a.alias).join(", ")}</p>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+export default function Article() {
+  const { id: campaignId, entryId } = useParams();
+  const navigate = useNavigate();
+  const routed = useRouted();
+  const { gm: isGm } = useIsGm(campaignId);
+  const talkCount = useTalkCount(campaignId, { kind: "wiki", id: entryId });
+
+  const [asUser, setAsUser] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [currentDraft, setCurrentDraft] = useState(null);
+  // Which page (and "see it as") the last delete's Undo banner belongs to —
+  // compared against the current one below, rather than a plain boolean an
+  // effect would have to reach back and clear on every navigation (adjusted
+  // during render, as `Group.jsx`'s own reset does).
+  const [deletedFor, setDeletedFor] = useState(null);
+  const articleKey = `${campaignId}|${entryId}|${asUser ?? ""}`;
+  const deleted = deletedFor === articleKey;
+
+  const load = useAsync(() => fetchLoreEntry(campaignId, entryId, { asUser }));
+  const { run } = load;
+  useEffect(() => {
+    run();
+  }, [run, campaignId, entryId, asUser]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([fetchMembers(campaignId), fetchSessions(campaignId)])
+      .then(([m, s]) => {
+        if (!cancelled) {
+          setMembers(m);
+          setSessions(s);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [campaignId]);
+
+  useEffect(() => {
+    if (!isGm) return;
+    let cancelled = false;
+    fetchLoreDraft(campaignId, entryId)
+      .then((d) => !cancelled && setCurrentDraft(d))
+      .catch(() => !cancelled && setCurrentDraft(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [isGm, campaignId, entryId]);
+
+  const handleUndo = useCallback(async () => {
+    await undeleteLoreEntry(campaignId, entryId);
+    setDeletedFor(null);
+    run();
+  }, [campaignId, entryId, run]);
+
+  if (load.status === "idle" || load.busy) {
+    return (
+      <Doc className="qb qb-wiki" label={WIKI}>
+        <Busy>Loading the page…</Busy>
+      </Doc>
+    );
+  }
+
+  if (load.failed) {
+    const status = load.error?.status;
+    if (status === 403) {
+      return (
+        <Doc className="qb qb-wiki" label={WIKI} title="This page isn't shared with you">
+          <p className="muted">You don't have a way to see this page.</p>
+          <Link className="btn" to={`/campaigns/${campaignId}/wiki`}>
+            Back to the wiki
+          </Link>
+        </Doc>
+      );
+    }
+    if (status === 404) {
+      return (
+        <Doc className="qb qb-wiki" label={WIKI} title="This page isn't here">
+          <p className="muted">It may have been deleted or never existed.</p>
+          <Link className="btn" to={`/campaigns/${campaignId}/wiki`}>
+            Back to the wiki
+          </Link>
+        </Doc>
+      );
+    }
+    return (
+      <Doc className="qb qb-wiki" label={WIKI}>
+        <Banner kind="warn" title="This page did not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+          Nothing about it has changed.
+        </Banner>
+      </Doc>
+    );
+  }
+
+  const { entry, relationships, sessions: appearances, viewing_as: viewingAsRaw, mentioned_in, links, references } = load.result;
+  const viewingAs = viewingAsRaw ? { name: viewingAsRaw.name, id: viewingAsRaw.user_id } : null;
+  const group = groupOfType(entry.entry_type);
+  const typeLabel = ENTRY_TYPE_LABELS[entry.entry_type] ?? entry.entry_type;
+  const canHistory = isGm || entry.viewer_owner_role === "primary";
+
+  const resolveLink = (title) => {
+    const l = (links ?? []).find((x) => x.title.toLowerCase() === title.toLowerCase());
+    if (!l) return null;
+    if (l.state === "page") return { kind: "page", href: `/campaigns/${campaignId}/wiki/${l.entry_id}` };
+    if (l.state === "wanted") return { kind: "wanted", title: l.title };
+    return null; // "name" (disambiguation) and "plain" both render as text until P3's D72 page
+  };
+
+  return (
+    <Doc
+      className="qb qb-wiki"
+      label={`${WIKI} · ${typeLabel}`}
+      title={displayTitle(entry)}
+      lead={entry.summary || undefined}
+      meta={
+        <div className="row-wrap" style={{ alignItems: "center" }}>
+          {entry.pronouns && <span className="faint">({entry.pronouns})</span>}
+          <Icon name={GROUP_ICON[group] ?? "wiki"} />
+          {isGm && (
+            <SeeItAs
+              members={members}
+              viewingAs={viewingAs}
+              onPick={(userId) => setAsUser(userId)}
+              onReset={() => setAsUser(null)}
+            />
+          )}
+          {isGm && !viewingAs && (
+            <ArticleMore
+              campaignId={campaignId}
+              entry={entry}
+              sessions={sessions}
+              currentDraft={currentDraft}
+              navigate={navigate}
+              onDeleted={() => setDeletedFor(articleKey)}
+            />
+          )}
+          {entry.can_edit && !viewingAs && (
+            <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}/edit`}>
+              Edit
+            </Link>
+          )}
+        </div>
+      }
+    >
+      <div className="qb art-tabs-bed">
+        <ArticleTabs
+          campaignId={campaignId}
+          entryId={entryId}
+          active="read"
+          talk={talkCount}
+          history={canHistory}
+          routed={routed}
+        />
+      </div>
+
+      {deleted && <DeletedBanner campaignId={campaignId} entry={entry} onUndo={handleUndo} />}
+      {viewingAs && (
+        <Banner kind="info" title={`Seeing it as ${viewingAs.name}`}>
+          This is the page as {viewingAs.name} reads it — nothing here changes until you go back to your own view.
+        </Banner>
+      )}
+
+      <div className="leaf">
+        <div className="leaf__main">
+          <WikiText
+            text={entry.text}
+            resolveLink={resolveLink}
+            wantedHref={(title) => `/campaigns/${campaignId}/wiki/new?title=${encodeURIComponent(title)}`}
+          />
+          <References references={references} />
+          <Relationships campaignId={campaignId} entryId={entry.id} relationships={relationships} />
+          <Appearances sessions={appearances} />
+          <MentionedIn campaignId={campaignId} mentionedIn={mentioned_in} />
+          <Timeline events={entry.timeline_events} />
+        </div>
+        <Margin campaignId={campaignId} entry={entry} isGm={isGm} />
+      </div>
+    </Doc>
+  );
+}

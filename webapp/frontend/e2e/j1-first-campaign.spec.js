@@ -619,8 +619,8 @@ test.describe("J1 a GM's first campaign", () => {
         // nothing here talks to Discord.
         const guild = `8${Date.now()}`;
         const channel = `9000${Date.now()}`;
-        await page.getByRole("textbox", { name: "Server" }).fill(guild);
-        await page.getByRole("textbox", { name: "Channel" }).fill(channel);
+        await page.getByRole("textbox", { name: "Server", exact: true }).fill(guild);
+        await page.getByRole("textbox", { name: "Channel", exact: true }).fill(channel);
         await expect(page.getByText("Nothing is posted anywhere")).toHaveCount(0);
         await expect(send).not.toHaveAttribute("aria-disabled", "true");
 

@@ -11,8 +11,6 @@
  * off it), which this PR deletes along with its test.
  *
  * **What is simplified from the drawing, and why:**
- * - "Recently revealed or updated" has no "All recent changes" link yet —
- *   WIKI-17, the page it would lead to, is P2's.
  * - Wiki health's fold shows only the five counts, with no "The full page" —
  *   WIKI-16 is P4's. A button to a page that does not exist is worse than no
  *   button (the build plan's own rollout rule, read here for a link and not
@@ -109,23 +107,32 @@ function RecentChanges({ campaignId, recent, members }) {
   const items = recent.status === "done" ? recent.result?.items ?? [] : [];
   if (items.length === 0) return <p className="muted">Nothing yet.</p>;
   return (
-    <List>
-      {items.map((c) => (
-        <li key={c.id} className={c.is_gm_only ? "wiki-recent--gm" : undefined}>
-          <div className="list__main">
-            <div className="list__title">
-              <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${c.lore_entry_id}`}>
-                {c.title}
-              </Link>
+    <>
+      <List>
+        {items.map((c) => (
+          <li key={c.id} className={c.is_gm_only ? "wiki-recent--gm" : undefined}>
+            <div className="list__main">
+              <div className="list__title">
+                <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${c.lore_entry_id}`}>
+                  {c.title}
+                </Link>
+              </div>
+              <div className="list__sub">
+                {nameOf(c.actor_id)} {(VERB[c.kind] ?? c.kind).toLowerCase()} it · {agoText(c.created_at)}
+                {c.is_gm_only && <Chip kind="gm" icon="gm-only" className="wiki-recent__chip">GM only</Chip>}
+              </div>
             </div>
-            <div className="list__sub">
-              {nameOf(c.actor_id)} {(VERB[c.kind] ?? c.kind).toLowerCase()} it · {agoText(c.created_at)}
-              {c.is_gm_only && <Chip kind="gm" icon="gm-only" className="wiki-recent__chip">GM only</Chip>}
-            </div>
-          </div>
-        </li>
-      ))}
-    </List>
+          </li>
+        ))}
+      </List>
+      {/* WIKI-17 is P2's (lane 8 PR P2) — the front page's own top six now
+          leads on to the full, filterable feed. */}
+      <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
+        <Link className="btn btn--sm btn--ghost" to={`/campaigns/${campaignId}/wiki/recent`}>
+          All recent changes
+        </Link>
+      </div>
+    </>
   );
 }
 

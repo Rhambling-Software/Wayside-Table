@@ -1,0 +1,59 @@
+/* Article — a wiki page (WIKI-3, lane 8 PR P2). D110's Option A: `.leaf` is
+   the text column with the facts in a side column (`leaf__side`), one column
+   at 1180px or narrower. Prose is capped at 78ch (shell.css's `.prose`,
+   reused by `.wtx`). */
+
+.leaf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: var(--sp-6);
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .leaf {
+    grid-template-columns: 1fr;
+  }
+}
+
+.leaf__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.leaf__image {
+  width: 100%;
+  border-radius: var(--r-2);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+}
+
+.leaf__image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.leaf__facts dt {
+  font-weight: 600;
+}
+
+.leaf__viewing-as {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.leaf__refs {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--rule);
+  font-size: 0.9em;
+}
+
+.leaf__refs ol {
+  padding-left: 1.4em;
+}

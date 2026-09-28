@@ -480,3 +480,145 @@ async def test_record_start_relays_a_runtime_error_as_409(client, mock_bot):
 
     assert resp.status == 409
     assert (await resp.json()) == {"detail": refusal}
+
+
+# ── GET /discord/guilds and /discord/channels — the D226 pickers ──────────────
+#
+# Settings → Discord's pickers ask the bot what it can see for a specific
+# Discord account: the backend resolves that account from the *signed-in
+# user's own verified link* and never takes a Discord id from its client, but
+# these routes are the last line of defence — they must never answer with a
+# guild or channel this particular Discord user isn't actually in.
+
+
+def _make_guild(guild_id, name, member_ids, member_count=None, me=None, text=None, voice=None):
+    guild = MagicMock()
+    guild.id = guild_id
+    guild.name = name
+    guild.member_count = member_count if member_count is not None else len(member_ids)
+    guild.get_member = lambda uid: object() if uid in member_ids else None
+    guild.me = me
+    guild.text_channels = text or []
+    guild.voice_channels = voice or []
+    return guild
+
+
+def _make_channel(channel_id, name, position, visible=True):
+    channel = MagicMock()
+    channel.id = channel_id
+    channel.name = name
+    channel.position = position
+    channel.permissions_for = MagicMock(return_value=SimpleNamespace(view_channel=visible))
+    return channel
+
+
+async def test_discord_guilds_requires_the_bot_key(client):
+    resp = await client.get("/discord/guilds", params={"user_id": "1"})
+    assert resp.status == 401
+
+
+async def test_discord_guilds_requires_a_valid_user_id(client):
+    resp = await client.get(
+        "/discord/guilds", params={"user_id": "not-a-number"}, headers={"X-Bot-Key": BOT_API_KEY}
+    )
+    assert resp.status == 400
+
+
+async def test_discord_guilds_lists_only_guilds_that_user_shares_with_the_bot(client, mock_bot):
+    mock_bot.guilds = [
+        _make_guild(1, "Amberwake & Friends", member_ids={555}),
+        _make_guild(2, "Someone else's table", member_ids={999}),
+    ]
+
+    resp = await client.get(
+        "/discord/guilds", params={"user_id": "555"}, headers={"X-Bot-Key": BOT_API_KEY}
+    )
+
+    assert resp.status == 200
+    body = await resp.json()
+    assert body == {"guilds": [{"id": "1", "name": "Amberwake & Friends", "member_count": 1}]}
+
+
+async def test_discord_guilds_is_empty_for_a_user_in_none_of_the_bots_servers(client, mock_bot):
+    mock_bot.guilds = [_make_guild(1, "Amberwake & Friends", member_ids={555})]
+
+    resp = await client.get(
+        "/discord/guilds", params={"user_id": "999"}, headers={"X-Bot-Key": BOT_API_KEY}
+    )
+
+    assert resp.status == 200
+    assert (await resp.json()) == {"guilds": []}
+
+
+async def test_discord_channels_requires_the_bot_key(client):
+    resp = await client.get("/discord/channels", params={"user_id": "1", "guild_id": "1"})
+    assert resp.status == 401
+
+
+async def test_discord_channels_requires_valid_ids(client):
+    resp = await client.get(
+        "/discord/channels",
+        params={"user_id": "1", "guild_id": "not-a-number"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+    assert resp.status == 400
+
+
+async def test_discord_channels_404s_for_a_guild_the_bot_is_not_in(client, mock_bot):
+    mock_bot.get_guild = MagicMock(return_value=None)
+
+    resp = await client.get(
+        "/discord/channels",
+        params={"user_id": "555", "guild_id": "1"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    assert resp.status == 404
+
+
+async def test_discord_channels_404s_for_a_user_not_in_that_guild(client, mock_bot):
+    """The security-critical case: a guild the bot IS in, but this particular
+    Discord account is not a member of — never answered, whatever guild_id a
+    client sends."""
+    guild = _make_guild(1, "Someone else's table", member_ids={999})
+    mock_bot.get_guild = MagicMock(return_value=guild)
+
+    resp = await client.get(
+        "/discord/channels",
+        params={"user_id": "555", "guild_id": "1"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    assert resp.status == 404
+
+
+async def test_discord_channels_lists_only_channels_the_bot_can_see(client, mock_bot):
+    me = object()
+    guild = _make_guild(
+        1,
+        "Amberwake & Friends",
+        member_ids={555},
+        me=me,
+        text=[
+            _make_channel(10, "the-accord", 0, visible=True),
+            _make_channel(11, "gm-only", 1, visible=False),
+        ],
+        voice=[
+            _make_channel(20, "The Accord (voice)", 0, visible=True),
+            _make_channel(21, "Lounge", 1, visible=False),
+        ],
+    )
+    mock_bot.get_guild = MagicMock(return_value=guild)
+
+    resp = await client.get(
+        "/discord/channels",
+        params={"user_id": "555", "guild_id": "1"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    assert resp.status == 200
+    body = await resp.json()
+    assert body == {
+        "text_channels": [{"id": "10", "name": "the-accord"}],
+        "voice_channels": [{"id": "20", "name": "The Accord (voice)"}],
+    }
