@@ -266,7 +266,9 @@ test.describe("J1 a GM's first campaign", () => {
         // One column: the document itself never scrolls sideways (WCAG 1.4.10;
         // the tables scroll inside their own box).
         expect(
-          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+          await page.evaluate(
+            () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+          ),
         ).toBe(true);
       }
       // The whole page: 4b rebuilt Backup, so the legacy section 4a had to
