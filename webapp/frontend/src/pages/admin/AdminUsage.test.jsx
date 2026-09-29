@@ -119,4 +119,39 @@ describe("AdminUsage", () => {
     expect(screen.getByText("The latest runs")).toBeVisible();
     expect(screen.getAllByText("The Amberwake Accord").length).toBeGreaterThan(0);
   });
+
+  it("marks a test run as a test rather than an untitled session (D227)", async () => {
+    api.fetchAiPreflight.mockResolvedValue(MEASURED);
+    api.fetchAiUsage.mockResolvedValue({
+      pricing_as_of: "2026-09-01",
+      months: [],
+      campaigns: [],
+      sessions: [
+        {
+          id: "u1",
+          session_id: null,
+          purpose: "test",
+          recording_test_id: "rt1",
+          session_title: null,
+          campaign_name: "The Amberwake Accord",
+          started_at: "2026-09-08T20:00:00Z",
+          status: "succeeded",
+          retry_count: 0,
+          asr_seconds: 12,
+          audio_seconds_submitted: 30,
+          vad_reduction_pct: 0,
+          asr_model: "large-v3",
+          llm_calls: 1,
+          llm_prompt_tokens: 300,
+          llm_completion_tokens: 60,
+          llm_model: "qwen3.5-32b",
+          est_cost_usd: null,
+          compute_seconds: 15,
+        },
+      ],
+    });
+    renderPage();
+    expect(await screen.findByText("Test the bot")).toBeVisible();
+    expect(screen.queryByText("Untitled session")).not.toBeInTheDocument();
+  });
 });

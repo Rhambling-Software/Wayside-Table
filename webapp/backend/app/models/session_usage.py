@@ -60,6 +60,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Float,
@@ -74,11 +75,20 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+from app.models.content_pack import _in_list
 
 #: The run produced a transcript and a summary.
 USAGE_STATUS_SUCCEEDED = "succeeded"
 #: The run raised. It still spent whatever it spent before it did.
 USAGE_STATUS_FAILED = "failed"
+
+#: A run that processed a real session.
+USAGE_PURPOSE_SESSION = "session"
+#: A run of "Test the bot" (D124, D227) — real spend, but not a session.
+USAGE_PURPOSE_TEST = "test"
+
+#: Every purpose a row can have (``10e5f6a7b8c9``'s migration holds them equal).
+SESSION_USAGE_PURPOSES: tuple[str, ...] = (USAGE_PURPOSE_SESSION, USAGE_PURPOSE_TEST)
 
 
 class SessionUsage(Base):
@@ -89,12 +99,35 @@ class SessionUsage(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    session_id: Mapped[uuid.UUID] = mapped_column(
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
+    """NULL on a ``test`` row (D227) — a recording test is deliberately not a
+    session (see ``app.models.recording_test``). ``purpose`` says which this
+    row is; the two are pinned together by ``ck_session_usage_purpose_session_id``
+    so a reader never has to infer one from the other."""
+
+    recording_test_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("recording_tests.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    """Which test this run belongs to, when it belongs to one. ``SET NULL``,
+    not CASCADE: a kept test's results can be deleted by its GM, or swept
+    unkept after a day, while its spend stays in the campaign's ledger — the
+    whole reason D227 exists. ``purpose`` still reads ``test`` after that, so
+    the row keeps being counted and marked even once this goes NULL."""
+
+    purpose: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'session'")
+    )
+    """``session`` or ``test`` (D227). Text + CHECK, not an enum — see
+    ``status`` below for why this table already avoids ``sa.Enum``."""
+
     campaign_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("campaigns.id", ondelete="CASCADE"),
@@ -268,6 +301,15 @@ class SessionUsage(Base):
         # The rollup's access pattern: one campaign, a window of time.
         Index("ix_session_usage_campaign_started", "campaign_id", "started_at"),
         Index("ix_session_usage_started", "started_at"),
+        CheckConstraint(
+            _in_list("purpose", SESSION_USAGE_PURPOSES),
+            name="ck_session_usage_purpose",
+        ),
+        CheckConstraint(
+            "(purpose = 'session' AND session_id IS NOT NULL) "
+            "OR (purpose = 'test' AND session_id IS NULL)",
+            name="ck_session_usage_purpose_session_id",
+        ),
     )
 
     @property
