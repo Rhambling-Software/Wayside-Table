@@ -395,7 +395,8 @@ describe("Suggest the next beat (P5)", () => {
 
     await userEvent.click(within(beats).getByRole("button", { name: "Add" }));
     expect(within(beats).getByRole("textbox", { name: "Beat 2" })).toHaveValue("Halvard asks for the crate back.");
-    await waitFor(() => expect(prepApi.savePrepSheet).toHaveBeenCalled(), { timeout: 4000 });
+    // The autosave's 1s debounce on top of the suite-wide 5s (#939).
+    await waitFor(() => expect(prepApi.savePrepSheet).toHaveBeenCalled(), { timeout: 8000 });
     expect(prepApi.savePrepSheet.mock.calls.at(-1)[1]).toEqual({
       expected_version: 3,
       beat_notes: "The coast road\nHalvard asks for the crate back.",

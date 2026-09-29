@@ -47,8 +47,12 @@ vi.mock("../../api/scenes.js", () => ({
   updateScene: vi.fn(),
 }));
 
-/** The autosave waits a second after typing stops. */
-const SAVED = { timeout: 4000 };
+/**
+ * The autosave waits a second after typing stops, so these waits carry that
+ * second on top of the suite-wide 5s (src/test/setup.js), not less than it.
+ * 4000 was below the default and flaked on a 2-CPU runner (#939).
+ */
+const SAVED = { timeout: 8000 };
 
 const SESSION = {
   id: "s-14",
@@ -507,17 +511,17 @@ describe("the Shelf section (D43)", () => {
     const shelf = (await screen.findByRole("heading", { name: "Shelf" })).closest("section");
     // The shelf and the scenes are their own reads, after the sheet: waited for.
     // All in one wait: under a loaded runner the groups can land a render
-    // after the count (a flake seen once in the full suite).
-    await waitFor(
-      () => {
-        expect(within(shelf).getByText("2 cards")).toBeInTheDocument();
-        expect(within(shelf).getByText("Kettlebridge")).toBeInTheDocument();
-        expect(within(shelf).getByText("Nothing in it yet.")).toBeInTheDocument();
-        expect(within(shelf).getByText("No scene yet")).toBeInTheDocument();
-        expect(within(shelf).getByText("Carried from Session 11")).toBeInTheDocument();
-      },
-      { timeout: 4000 },
-    );
+    // after the count (a flake seen once in the full suite). No `timeout`
+    // here: an explicit 4000 used to be *shorter* than the suite-wide
+    // asyncUtilTimeout (src/test/setup.js), and it failed again with two
+    // vitest workers on a 2-CPU runner (#939).
+    await waitFor(() => {
+      expect(within(shelf).getByText("2 cards")).toBeInTheDocument();
+      expect(within(shelf).getByText("Kettlebridge")).toBeInTheDocument();
+      expect(within(shelf).getByText("Nothing in it yet.")).toBeInTheDocument();
+      expect(within(shelf).getByText("No scene yet")).toBeInTheDocument();
+      expect(within(shelf).getByText("Carried from Session 11")).toBeInTheDocument();
+    });
     // P6: the row says what the card is, never whether it "shows at the start".
     expect(within(shelf).queryByText(/Shows at the start|Hidden until/)).not.toBeInTheDocument();
     // P2: no Foundry.
