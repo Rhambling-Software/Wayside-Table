@@ -182,7 +182,9 @@ def resolve_llm_identity(llm_cfg) -> tuple[str | None, str | None, str | None]:
 async def record_session_usage(
     db: AsyncSession,
     *,
-    session_id: uuid.UUID,
+    session_id: uuid.UUID | None = None,
+    recording_test_id: uuid.UUID | None = None,
+    purpose: str = "session",
     campaign_id: uuid.UUID,
     started_at: datetime,
     finished_at: datetime,
@@ -200,6 +202,15 @@ async def record_session_usage(
     llm_endpoint_host: str | None = None,
 ) -> SessionUsage | None:
     """Write one row describing what a processing run consumed.
+
+    *session_id* or *recording_test_id* (D227): a row belongs to exactly one,
+    matching *purpose*. A caller for a real session passes *session_id* and
+    leaves *purpose* at its default; ``process_recording_test`` passes
+    *recording_test_id* and ``purpose="test"`` — see
+    ``app.models.session_usage.USAGE_PURPOSE_TEST``. Getting the pairing wrong
+    is a programming error the database's own CHECK will refuse, not something
+    this function silently corrects: telemetry must not cost a run, but it also
+    must not lie about what it is.
 
     *asr_provider* must be the **resolved adapter name**, not the configured
     provider string (#502). They differ whenever the operator left the select
@@ -235,6 +246,8 @@ async def record_session_usage(
     meter = meter if meter is not None else UsageMeter()
     row = SessionUsage(
         session_id=session_id,
+        recording_test_id=recording_test_id,
+        purpose=purpose,
         campaign_id=campaign_id,
         started_at=started_at,
         finished_at=finished_at,
@@ -339,8 +352,12 @@ def serialise_usage_row(
     """One run, as the admin page reads it."""
     return {
         "id": str(row.id),
-        "session_id": str(row.session_id),
+        "session_id": str(row.session_id) if row.session_id is not None else None,
         "session_title": session_title,
+        "purpose": row.purpose,
+        "recording_test_id": (
+            str(row.recording_test_id) if row.recording_test_id is not None else None
+        ),
         "campaign_id": str(row.campaign_id),
         "campaign_name": campaign_name,
         "started_at": row.started_at.isoformat() if row.started_at else None,
