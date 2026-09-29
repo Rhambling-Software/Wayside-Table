@@ -673,7 +673,7 @@ function GoldForm({ campaignId, partyId, characters, sessions, onDone, onCancel 
   );
 }
 
-function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, sessions, canAdd, canChange, reload }) {
+function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, sessions, canAdd, canChange, reload, gm }) {
   const [modal, setModal] = useState(null); // "xp" | "gold"
   const xpRemoval = useRemoval((id) => deleteXp(campaignId, id), (id) => restoreXp(campaignId, id), reload);
   const goldRemoval = useRemoval((id) => deleteGold(campaignId, id), (id) => restoreGold(campaignId, id), reload);
@@ -710,7 +710,7 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
         <div>
           <div className="pty-two__head">
             <h3>XP</h3>
-            {canAdd && (
+            {gm && (
               <Button size="sm" onClick={() => setModal("xp")}>
                 Award XP
               </Button>
@@ -736,7 +736,7 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
                     {x.session_id ? <span className="faint"> · {sessionWord(x.session_id, null, sessions)}</span> : null}
                   </span>
                   <span className="tnum">{plain(x.amount)}</span>
-                  {canChange(x) && (
+                  {gm && (
                     <Button size="sm" variant="ghost" aria-label={`Remove ${plain(x.amount)} XP`} onClick={() => xpRemoval.drop(x.id, `${plain(x.amount)} XP`)}>
                       Remove
                     </Button>
@@ -1267,6 +1267,7 @@ export default function Party() {
           sessions={sessions}
           canAdd={canAdd}
           canChange={canChange}
+          gm={gm}
           reload={reloadLedger}
         />
       </SectionBoundary>
