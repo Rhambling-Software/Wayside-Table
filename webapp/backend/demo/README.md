@@ -22,6 +22,7 @@ can ever sign in. No audio exists anywhere.
 |---|---|
 | `seed.py` | The CLI: `python -m demo.seed`. |
 | `engine.py` | Writes every row, through the ORM, in foreign-key order. |
+| `engine_wiki.py` | The same, for lane 8's wiki (parties, quests, handouts, maps, the feed) and lane 10's bot tests; a mixin of `engine.Builder`. |
 | `world.py` | The structured half of the bible: cast, sessions and their states, loot, gold, XP, quests, NPC cards, milestones, arcs, storyline, shelf, invites, notifications. |
 | `content/` | The writers' files: `wiki/<slug>.md`, `sessions/session-NN.md`. See `CONTENT.md`. |
 | `filler.py` | Expands a 25–40 line scene script into an hour of table talk, deterministically. |
@@ -61,7 +62,9 @@ and session scripts still to write.
 - It writes four campaigns and twelve invented people. It **reads** your user row to check it exists and **never
   modifies it** (name, pronouns, timezone, availability, preferences). For you it adds only memberships, a
   character in each campaign, and campaign-scoped rows about you: RSVPs, attendance, notes, loot you hold, XP,
-  notifications addressed to you, your character's wiki page, and the Tuesday campaign's ownership.
+  notifications addressed to you, your character's wiki page, and the Tuesday campaign's ownership; and
+  lane 8's: a downtime entry, two wiki suggestions, a note on the map, notes on a quest and a handout, and
+  a handout, an objective and a page shown to you by name.
 - It never reads, writes or joins any other user or campaign. `--reset` refuses if an invented person has been
   added to a real campaign since.
 - **Brinewatch sits in the trash, and the nightly purge beat is real.** `campaign.trash_purged` permanently
@@ -99,14 +102,32 @@ and session scripts still to write.
 - **The GM pages don't show to your account.** Prep sheets, Planning and Generation history are the GMs'
   (P7), and you are a player in The Amberwake Accord (and in The Tuesday Tide, which you own and Dana runs).
   That is expected: the lane 6 rows below are there for a GM's view, and Dana's account is invented and
-  cannot sign in.
+  cannot sign in. **The bot tests are the same** (lane 10, D124): a test run is the GMs' only, so your account
+  sees none of the six; the review path for them is O17.
+- **It writes files, on the media volume, and only its own.** Page pictures, handouts (a PNG, a four-page PDF,
+  text), map images and their tiles — 76 files, all drawn at seed time with Pillow — go under
+  `media/private/campaigns/<a demo campaign>/`, the private store nginx never serves directly (#894, #927).
+  They are written only **after** the database commit, so a failed run or `--dry-run` writes none; each run
+  first removes the demo campaigns' own directories (and nothing else: `write_media` refuses any other
+  path), so `--reset` leaves nothing behind. The `backend` service already mounts the media volume at
+  `/app/media`, so the command above needs nothing extra.
+- **Maps are tiled here, not by the worker.** Celery is tripwired, so the seed calls the tiling task's own
+  function (`app.tasks.map_tiles.cut_tiles`) directly: every map with an image is `ready`. One map, *The
+  Sallow Reach survey*, is `failed` with no image ("No image was uploaded for this map.") — the state the map
+  page tells a GM about plainly.
+- **Reveals and bot tests stay quiet afterwards.** Handout reveals carry no Discord targets or message ids,
+  so taking one back asks the bot for nothing (the campaigns have no guild in any case). Every bot test is
+  finished, kept, and its audio already deleted, with no directory under `audio_temp/tests/`, so the
+  stale-test sweep has nothing to settle, forget or delete.
+- **A second trashed wiki page is "going soon"**: deleted 28 days before the run, inside the default 30-day
+  trash window. The nightly purge deletes it for real if the seed is not re-run; `--reset` writes it back.
 - The invented people appear in admin user lists and member search on dev. That is the price of a realistic
   campaign; `--reset` removes them with it.
 
 ## Coverage
 
-Every feature with a model, and what the seed writes for it. Counts are with the thin slice written (10
-articles, 3 scripts); rows that come from scripts or articles grow as writers add them.
+Every feature with a model, and what the seed writes for it. Counts are with every article and script
+written; rows that come from scripts or articles grow as writers add them.
 
 ### Seeded
 
@@ -139,21 +160,37 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 | "Does this look right?" | `transcript_feedback` | 15: accurate / issues / wrong; **none from you on Session 23** |
 | Notes (D97, D98, D106) | `session_notes`, `session_note_versions` | 91 notes, 73 versions: players' private notes (yours too), the table note with history, the GM-only note |
 | The quick note (IS-381, D112) | `session_notes` (the GMs'), `session_note_versions.source = quick_note` | Session 23's GMs' note ends with 5 lines from Table mode: 4 stamped with the time into the recording (`[0:12:40] …`, all inside its hour) and 1 written before the recording started, unstamped; one `quick_note` version |
-| Usage | `session_usage` | 1 per scripted session (self-hosted compute time), plus the Salt Crown/Brinewatch's own: **failed after 2 tries** and a **hosted-rate dollar estimate** (#879, D145) |
-| Loot | `loot_entries` | 34: weapons, armour, consumables, treasure and **custom/homebrew** (5+ each), party-held and member-held (yours too), one deleted |
+| Usage | `session_usage` | 1 per scripted session (self-hosted compute time), plus the Salt Crown/Brinewatch's own: **failed after 2 tries** and a **hosted-rate dollar estimate** (#879, D145); and 5 bot-test rows (below) |
+| Loot | `loot_entries` | 35: weapons, armour, consumables, treasure and **custom/homebrew** (5+ each), held by a character (yours too), the pool, **an NPC** (the amber brooch, sold to Jory Callander) and **a place** (the Accord-year coins, behind the Drowned Lantern's charter) (IS-120); 5 with their own page (IS-119); **the unidentified ring** (IS-122: players read "A tarnished silver ring"); one deleted |
+| Who has had it (IS-121) | `loot_custody` | 9 on 5 items: found, given, taken, sold; to the pool, a character, an NPC and a place |
+| Parties (D168) | `parties`, `party_members` | 3: **The Lowmoor Irregulars** (the main party, its own page, **home base** Lowmoor) and **The Tuesday Watch** on the Amberwake Accord, and the Tuesday Tide's one. 19 spans: everyone in play (yours too), **retired** (Aldous, Session 15), **swapped** (Hesper, to the Tuesday Watch at Session 7), **died** (Garrow, hireling, at Nobody's Bridge), **left** (Wick, hireling), Pike the **companion** (Wren's), Sim Ashgrove hired at Session 21; each with its session and place |
+| Reputation (IS-088) | `reputation_changes` | 8 across 5 organisations (the Tidewatch Company three times, the ferrymen twice): table, **party-only** and **GM-only** changes, on Pathfinder's seven levels |
+| Downtime (IS-218 to IS-221) | `downtime_entries` | 6: approved, one **approved after Dana edited it**, and two pending — **one yours** (Hollis copying the twelfth landing) |
 | Gold | `gold_ledger_entries` | 31: income and spend per session, gp and sp, party and member |
 | XP | `xp_awards` | 33: party per session, member awards (yours too) |
-| Quests and rumours | `plot_threads` | 29: 10 completed, 8 in progress, 6 **rumored**, 1 failed, 2 abandoned; visible and hidden; linked to wiki entries and to introducing and resolving sessions |
+| Quests and rumours | `plot_threads` | 29: 10 completed, 8 in progress, 6 **rumored**, 1 failed, 2 abandoned; visible and hidden; linked to wiki entries and to introducing and resolving sessions. Kept, as a migrated database keeps them until lane 8's clean-up |
+| Quests as pages (#925, D242) | `lore_entries` (kind `quest`), `quest_details`, `quest_objectives`, `quest_objective_audience_people`, `lore_personal_notes` | 29 pages, one per thread, in migration `8f6a7b8c9d0e`'s shape (its own `_quest_body`: the notes as a `:::gm` block, then the summary; hidden threads GM-only; a "concerns" link) but with stable ids. Arcs as chapters, **5 main**, **givers** (9) and **rewards** (10), **3 with the truth in a GM block**, one **"Posted by"** from a confirmed rumour (D196). 32 objectives: done at a session, open, **9 hidden** (GM-only), 2 party-only, **one only you and the GMs read**, 5 noted "Revealed at Session N". Lane 7's rumours now name their quest's page, and a new one about **no quest** waits for Dana (W10). 4 personal notes: on 3 quests (**one yours**) and on your handout |
 | NPC cards | `npcs`, `npc_appearances` | 16 and 27 |
 | Milestones | `milestones` | 9, across the marks (people, lore, xp, good, loot, map, places) |
 | Arcs | `campaign_arcs` | 6: concluded, active, planned; in the GM's order on Planning (IS-351), which is not the order they were made in; one **soft-deleted** (its Undo would bring it back) |
 | Storyline | `campaign_storylines` | 1 per campaign (the model's limit), five chapters |
-| Wiki articles | `lore_entries` | **one per written article** (10 now, 106 when done), across 13 kinds; plus a trashed one and the proposals below |
-| Wiki versions | `lore_entry_versions` | 1–3 earlier versions per article |
+| Wiki articles | `lore_entries` | **one per written article** (all 106), across 13 kinds; plus the ring, three handout pages, **two trashed** (one **going soon**) and the proposals below |
+| Wiki versions | `lore_entry_versions` | 1–3 earlier versions per article, and **one GM-only change** on Odile Marsh (only inside a GM block), so your History and Recent changes show one fewer change than Dana's |
 | Wiki suggestions | `lore_entries` (proposed) | 6 from Session 23: new entries and updates to existing ones |
 | Wiki drafts | `lore_entry_drafts` | 5: ready (rephrase, expand backstory, promote), failed, generating |
+| Players' suggestions (IS-054) | `lore_entry_drafts` (mode `suggestion`), `campaigns.wiki_edit_mode` | The Tuesday Tide is set to **"Players suggest, I decide"** (the Amberwake Accord keeps "own pages"), so you see the other setting; 5 suggestions waiting for Dana or Priya, each against the page's version, **two yours**, Ines's two and Jun's |
 | Aliases, owners, appearances, links | `lore_entry_aliases`, `lore_entry_owners`, `lore_session_appearances`, `lore_relationships` | from the articles; relationships appear as both ends are written |
 | GM-only wiki content | blocks in `lore_entries.body` (lane 8), sidebar and timeline visibility | GM notes as a `:::gm` block at the top, a character page's private notes as a `:::for <character>` block at the foot, `gm` and `private` sidebar fields and timeline events on every written article |
+| Blocks mid-text (IS-028, IS-127) | `lore_entries.body` | Written in the articles themselves (`CONTENT.md` now allows them, and the validator checks every name): **10 mid-text `:::gm` blocks** (Odile, the ledger, the Drowned Halls, Tamsin, the Tidewright, Jory, Petronella, Mott, the sea wall, Sabine); **5 `:::for` blocks** — **one for Hollis Fenwright, which only you and the GMs read** — and Wren's, Ossian's, Idra's and Quill's; **2 `:::party`** (Lowmoor, the Drowned Lantern) |
+| Who sees a page (D166, D167) | `lore_entries.audience_kind`, `lore_entry_audience_people` | Every audience: **5 GM-only pages** (the first survey, the customs-house fire, the great flood of 640, Halvard Crane, Dagny Holm), 29 quest pages' hidden ones too; **2 party-only** (the Lowmoor Irregulars, the twelve landings); **1 for you and Priya** (a marker returned). Mercy Adlam stays the table's: lane 7's "Theories: who is Mercy Adlam?" is a table thread about her page |
+| Page pictures (#894) | `lore_entries.image_url` + files | 6, drawn at seed time, stored **privately** (`media/private/campaigns/<id>/lore/<page>/image.png`) and addressed by the authorised route — one on a page of each audience (table, party, chosen, GM-only) |
+| Handouts (§3.8, W7, W8, #916) | `lore_attachments`, `shelf_reveals` (`lore_entry_id`, `piece_label`, audiences), `shelf_reveal_audience_people` | 6 handouts, each a file and each shown by a reveal with its session: **an image** (the ledger's map), **a four-page PDF** (the Accord), **a text file shown and taken back** the same night, **a torn letter in three pieces** (the top half to everyone, the middle strip **to Wren alone**, the bottom corner never shown), **one for you alone** (a note left at the chandlery), and **one Priya uploaded** (the wanted poster). 7 reveals. No Discord: no targets, no message ids |
+| "Based on …" (IS-068) | `lore_entries.source_reference_entry_id` | the surveyor's warrant, made from the house rules' *Survey warrant* |
+| Links and references (IS-033, IS-130 to IS-134) | `lore_links`, `lore_references` | 485 links, indexed from every page's text with the save path's own parser and name index (so "Mentioned in" and Wiki health have something to count), each with the block it sits in; 9 footnotes: 3 web links, a **"decided in"** on the canon answer in lane 7's ledger thread, 3 session moments and 2 rules |
+| Recent changes, History (IS-051, D60) | `wiki_events` | 351: made, every saved version, the **two deletions** and **three reveals** |
+| The map (§3.9, WIKI-11) | `atlases`, `maps`, `map_markers`, `map_links`, `trail_stops` | 3 atlases: **The Amber Coast** (the coast, then Amberwake), **The Drowned Halls** (their own underground atlas, the party's) and **The Glass Archipelago** (GM-only). 5 maps: four drawn with Pillow and **cut into tiles** (`ready`), and one **failed** with no image. 38 markers, **at least 5 of every kind** (place, quest, note, holding, portal, danger): **your own note** ("just me and Dana"), players' notes, party-only, GM-only, **one revealed** from GM-only, zoom links between the maps. 4 travel links (one GM-only). **The trail**: 21 stops, one per played session, with days on the road |
+| Bot tests (D124, D150, #824) | `recording_tests` | 6 on the Amberwake Accord, run by Dana, **all finished and kept**, audio deleted, **no files**: worked (four voices, a transcript, a summary); stopped at recording ("Nobody spoke…", Marcus there and silent); at transcription (60 seconds, no answer); at the summary ("that model isn't loaded"); worked with **someone not linked to Quest Board**; stopped early. GM-only, so not on your account (O17) |
+| What a test spent (D227) | `session_usage.purpose = test`, `recording_test_id` | 5: the four runs that reached the transcriber (succeeded and failed), and **one whose results Dana deleted** — its spend stays, attached to no test |
 | Stat blocks (#139) | `lore_entries.stats` | from `## Stats` in npc and creature articles (2 now) |
 | Scenes (#689, D33) | `scenes`, `shelf_cards.scene_id`, `shelf_pins.scene_id` | 6: four the cards are filed in ("The Provost's Door" on **two sessions'** cards, 23's and 24's), one **made in prep and empty** (D126) — made on Session 24's sheet, so Planning says "Made for Session 24" (IS-349) — one **deleted** with a card still filed in it (it reads as Unfiled); 2 pins carry their scene, so a carried card arrives filed |
 | The shelf (TABLE-1) | `shelf_cards`, `shelf_pins`, `shelf_reveals` | 22 cards. Session 24's shelf has 16: **two of its plan's secrets** (IS-330, notes named in the plan), the **Survey warrant riding it from a pin** made on Session 23's sheet (P3), lore (3), generated (2), **rules cards from the house rules pack** (3, IS-177: one with its player text written, two without, so Show the table's "nothing here for the players yet" is reachable), **notes written on the shelf** (3, D119: a title and text, text alone, one in the deleted scene) and the GM's older note, and one **taken off** (`removed_at`, D12: restorable, never brought back by a pin). They sit where a GM put them (D37), two **far to the right** (x 1680 and 2480), so the canvas's edge counts and Whole board have something to do. Plus 8 carry-forward pins (open and closed; 3 made on sheets, below) and 6 reveals (one taken back), each from a card on that night's shelf |
@@ -192,6 +229,8 @@ tell the Sallow Reach ferrymen?"), and nine unread bell rows.
 | `unlinked_members`, `unlinked_lore_entry_owners` | Only an import makes them, and they would sit in the GM's queue as "pending assignment". |
 | `lore_extract_cache` | A pipeline cache with no surface. |
 | `app_settings`, `backup_logs`, `game_systems`, `game_system_schemas` | Instance-level, not the campaign's. `backup_logs` doubly so: a fake backup history on a real server is a lie an administrator could restore from. The seed reads `game_systems` (pf2e) and writes none of them. |
+| `shelf_reveal_messages`, `shelf_reveals.discord_message_id` | The bot's own Discord posts and DMs of a reveal (#896). A row is the proof that a message went out, and nothing did: the campaigns have no guild. Seeded, a fake id would also give "take it back" a message to ask the bot to delete. |
+| Email tokens | Stateless (signed on the fly); there is nothing to store. |
 
 ### Not built yet
 
@@ -200,10 +239,6 @@ one adds it here and to the seed.
 
 | Feature | Lane | Issue |
 |---|---|---|
-| Per-paragraph GM and player blocks in wiki bodies, GM-only articles | lane 8, The wiki | #734 |
-| The wiki map | lane 8, The wiki | #734 (#593) |
-| Handouts as their own page | lane 8, The wiki | #734 (#123) — seeded meanwhile as `document` articles |
-| Quest objectives, givers and rewards; the party page | lane 8, The wiki | #734 (#593) |
 | The in-world calendar and dates | lane 8, The wiki | #734 |
 | Character sheets | lane 11, Stat blocks and character sheets | #737 |
 | Plan and billing | later | #642 |
