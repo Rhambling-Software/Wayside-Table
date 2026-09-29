@@ -243,9 +243,29 @@ app.include_router(metrics_router, tags=["observability"])
 # directly from the shared volume; this mount covers the dev stack.
 # makedirs must run before StaticFiles() is constructed, which happens at import time.
 os.makedirs(settings.media_root, exist_ok=True)
+
+
+class _PublicMedia(StaticFiles):
+    """The media volume's public part only (#894). ``private/`` holds every
+    handout, private map, tile and page picture, served only through the
+    authorised files routes; ``campaigns/`` held page pictures before #894.
+    nginx refuses both in production; this mount must too, or anyone who
+    can reach the backend's port gets them by URL with no check at all."""
+
+    _REFUSED = ("private", "campaigns")
+
+    async def get_response(self, path: str, scope):
+        first = path.replace("\\", "/").lstrip("/").split("/", 1)[0]
+        if first in self._REFUSED:
+            from starlette.exceptions import HTTPException as StarletteHTTPException
+
+            raise StarletteHTTPException(status_code=404)
+        return await super().get_response(path, scope)
+
+
 app.mount(
     settings.media_url.rstrip("/"),
-    StaticFiles(directory=settings.media_root),
+    _PublicMedia(directory=settings.media_root),
     name="media",
 )
 

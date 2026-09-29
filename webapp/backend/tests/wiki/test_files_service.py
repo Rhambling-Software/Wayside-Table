@@ -287,7 +287,11 @@ def test_the_private_subtree_is_refused_under_the_public_media_location():
     assert "location ^~ /media/private/ {" in nginx_conf
     block = nginx_conf.split("location ^~ /media/private/ {", 1)[1].split("}", 1)[0]
     assert "return 404;" in block
-    # The public location itself is still there, and still public — this
-    # fix must not have accidentally locked out ordinary page pictures.
+    # Page pictures moved out of the public store (#894): their old public
+    # path serves nothing, so a forwarded URL stops working too.
+    assert "location ^~ /media/campaigns/ {" in nginx_conf
+    legacy = nginx_conf.split("location ^~ /media/campaigns/ {", 1)[1].split("}", 1)[0]
+    assert "return 404;" in legacy
+    # The public location itself is still there, for what is truly public.
     assert "location /media/ {" in nginx_conf
     assert 'Cache-Control "public, max-age=31536000, immutable"' in nginx_conf
