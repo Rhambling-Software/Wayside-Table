@@ -179,8 +179,16 @@ def _marker_out(marker: MapMarker, roster) -> dict:
         "child_map_id": marker.child_map_id,
         "org_entry_id": marker.org_entry_id,
         "revealed_at": marker.revealed_at,
+        "created_by": marker.created_by,
         "audience": to_wire(map_audience.marker_audience(marker), roster),
     }
+
+
+#: A player's marker (IS-076): a note, a place or a danger, and one of three
+#: audiences — hers and the GMs', the party's, or the table's. Never a link
+#: to a page, a map or a holding: those are the GM's to draw.
+PLAYER_MARKER_KINDS = frozenset({"note", "place", "danger"})
+PLAYER_MARKER_AUDIENCES = frozenset({"mine", "party", "table"})
 
 
 # ── Atlases ──────────────────────────────────────────────────────────────────
@@ -381,12 +389,33 @@ async def create_marker(
     campaign_id: uuid.UUID,
     map_id: uuid.UUID,
     body: MarkerIn,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    await _map_or_404(db, campaign_id, map_id)
+    """Add a marker. A GM draws any kind for any audience; a player adds her
+    own (IS-076) on a map she can see: a note, a place or a danger, for
+    herself and the GMs, the party, or the table, and nothing linked."""
     roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
+    await _viewable_map(db, campaign_id, map_id, viewer)
+    if not viewer.is_gm:
+        if body.audience is None or body.audience.kind not in PLAYER_MARKER_AUDIENCES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Choose who sees it: just you, the party, or everyone at the table.",
+            )
+        if body.kind not in PLAYER_MARKER_KINDS:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A player's marker is a note, a place or a danger.",
+            )
+        if body.lore_entry_id or body.child_map_id or body.org_entry_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Only a GM links a marker to a page or a map.",
+            )
     audience = await _audience_or_table(roster, body.audience, current_user.id)
+    await _check_marker_links(db, campaign_id, body)
     marker = await map_service.create_marker(
         db,
         map_id,
@@ -403,6 +432,50 @@ async def create_marker(
     )
     await db.commit()
     return _marker_out(marker, roster)
+
+
+async def _check_marker_links(db: AsyncSession, campaign_id: uuid.UUID, body) -> None:
+    """A marker's page, holding and zoom map are this campaign's own: an id
+    from another campaign is refused as if it did not exist."""
+    from app.models.lore_entry import LoreEntry
+
+    for entry_id in (body.lore_entry_id, body.org_entry_id):
+        if entry_id is not None:
+            entry = await db.get(LoreEntry, entry_id)
+            if entry is None or entry.campaign_id != campaign_id:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="That page isn't in this campaign.",
+                )
+    if body.child_map_id is not None:
+        await _map_or_404(db, campaign_id, body.child_map_id)
+
+
+@router.delete(
+    "/{campaign_id}/markers/{marker_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_marker(
+    campaign_id: uuid.UUID,
+    marker_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Remove a marker: a GM any, a player only her own. A marker she cannot
+    see is a 404 to her, the same as one that isn't there."""
+    marker = await _marker_or_404(db, campaign_id, marker_id)
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
+    m, atlas = await _viewable_map(db, campaign_id, marker.map_id, viewer)
+    if not map_audience.may_view_marker(viewer, marker, m, atlas):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    if not viewer.is_gm and marker.created_by != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the GMs and whoever added it can remove a marker.",
+        )
+    await db.delete(marker)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 async def _marker_or_404(
@@ -456,7 +529,115 @@ async def undo_reveal_marker(
     return _marker_out(marker, roster)
 
 
+# ── On the map (IS-102, IS-087) ─────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/markers")
+async def list_page_markers(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    """Where a page is on the map: the markers that open it, or that mark a
+    holding of it (a group's), each with its map's name. A page the reader
+    can't see is a 404; a marker she can't see, on a map she can't see, is
+    left out."""
+    from sqlalchemy import or_, select
+    from sqlalchemy.orm import selectinload
+
+    from app.models.lore_entry import LoreEntry
+    from app.services import wiki_audience
+
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
+    entry = await db.get(LoreEntry, entry_id)
+    if (
+        entry is None
+        or entry.campaign_id != campaign_id
+        or entry.deleted_at is not None
+        or not wiki_audience.can_see_page(viewer, entry)
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    rows = await db.execute(
+        select(MapMarker)
+        .options(selectinload(MapMarker.audience_people))
+        .where(
+            or_(MapMarker.lore_entry_id == entry_id, MapMarker.org_entry_id == entry_id)
+        )
+        .order_by(MapMarker.created_at)
+    )
+    out = []
+    for marker in rows.scalars().all():
+        m = await map_service.get_map(db, marker.map_id)
+        if m is None or m.campaign_id != campaign_id:
+            continue
+        atlas = await map_service.get_atlas(db, m.atlas_id)
+        if atlas is None or not map_audience.may_view_marker(viewer, marker, m, atlas):
+            continue
+        out.append({**_marker_out(marker, roster), "map_name": m.name})
+    return out
+
+
 # ── Links ────────────────────────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/maps/{map_id}/links")
+async def list_links(
+    campaign_id: uuid.UUID,
+    map_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    """The travel links with an end on this map (IS-071), each with where
+    its far end is. A link shows only when the reader can see **both** its
+    markers: a portal to a map she hasn't found must not name that map."""
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
+    await _viewable_map(db, campaign_id, map_id, viewer)
+    here = await map_service.list_markers(db, map_id)
+    links = await map_service.list_links_for_markers(db, [mk.id for mk in here])
+
+    seen: dict = {}
+
+    async def visible(marker_id):
+        """(marker, map) when the reader may see that marker, else None."""
+        if marker_id not in seen:
+            seen[marker_id] = None
+            marker = await map_service.get_marker(db, marker_id)
+            if marker is not None:
+                m = await map_service.get_map(db, marker.map_id)
+                if m is not None and m.campaign_id == campaign_id:
+                    atlas = await map_service.get_atlas(db, m.atlas_id)
+                    if atlas is not None and map_audience.may_view_marker(
+                        viewer, marker, m, atlas
+                    ):
+                        seen[marker_id] = (marker, m)
+        return seen[marker_id]
+
+    out = []
+    for link in links:
+        a = await visible(link.from_marker_id)
+        b = await visible(link.to_marker_id)
+        if a is None or b is None:
+            continue
+        out.append(
+            {
+                "id": link.id,
+                "note": link.note,
+                "ends": [
+                    {
+                        "marker_id": mk.id,
+                        "label": mk.label,
+                        "map_id": m.id,
+                        "map_name": m.name,
+                    }
+                    for mk, m in (a, b)
+                ],
+            }
+        )
+    return out
 
 
 @router.post("/{campaign_id}/maps/{map_id}/links", status_code=status.HTTP_201_CREATED)
@@ -490,27 +671,78 @@ async def create_link(
 # ── Trail stops ──────────────────────────────────────────────────────────────
 
 
+async def _party_or_404(db: AsyncSession, campaign_id: uuid.UUID, party_id: uuid.UUID):
+    """The party, when it is this campaign's: another campaign's party is a
+    404 however its id was learned."""
+    from app.models.party import Party
+
+    party = await db.get(Party, party_id)
+    if party is None or party.campaign_id != campaign_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return party
+
+
 @router.get("/{campaign_id}/parties/{party_id}/trail")
 async def list_trail(
     campaign_id: uuid.UUID,
     party_id: uuid.UUID,
-    _current_user: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[dict]:
+    """The party's trail, oldest stop first (IS-077, IS-093). Every stop is
+    listed with its session and its days on the road, but **where** it is
+    (the map, the position, the place) only when the reader can see that
+    map and marker: a stop on a GM-only map must not say where the party
+    went. A stop's position is its marker's when it has one."""
+    await _party_or_404(db, campaign_id, party_id)
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
     stops = await map_service.list_trail(db, party_id)
-    return [
-        {
-            "id": s.id,
-            "party_id": s.party_id,
-            "session_id": s.session_id,
-            "marker_id": s.marker_id,
-            "map_id": s.map_id,
-            "x": s.x,
-            "y": s.y,
-            "days_on_road": s.days_on_road,
-        }
-        for s in stops
-    ]
+
+    maps: dict = {}
+
+    async def viewable(map_id):
+        if map_id not in maps:
+            maps[map_id] = None
+            m = await map_service.get_map(db, map_id)
+            if m is not None and m.campaign_id == campaign_id:
+                atlas = await map_service.get_atlas(db, m.atlas_id)
+                if atlas is not None and map_audience.may_view_map(viewer, m, atlas):
+                    maps[map_id] = (m, atlas)
+        return maps[map_id]
+
+    out = []
+    for s in stops:
+        where = {"marker_id": None, "map_id": None, "x": None, "y": None, "place": None}
+        if s.marker_id is not None:
+            marker = await map_service.get_marker(db, s.marker_id)
+            seen = marker is not None and await viewable(marker.map_id)
+            if seen and map_audience.may_view_marker(viewer, marker, *seen):
+                where = {
+                    "marker_id": marker.id,
+                    "map_id": marker.map_id,
+                    "x": marker.x,
+                    "y": marker.y,
+                    "place": marker.label,
+                }
+        elif s.map_id is not None and await viewable(s.map_id):
+            where = {
+                "marker_id": None,
+                "map_id": s.map_id,
+                "x": s.x,
+                "y": s.y,
+                "place": None,
+            }
+        out.append(
+            {
+                "id": s.id,
+                "party_id": s.party_id,
+                "session_id": s.session_id,
+                "days_on_road": s.days_on_road,
+                **where,
+            }
+        )
+    return out
 
 
 @router.post(
@@ -523,6 +755,23 @@ async def add_trail_stop(
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
+    """ "Where did the party end…?" (IS-077): a stop at a marker, or at a
+    point on a map. The party, the session, the marker and the map must all
+    be this campaign's."""
+    await _party_or_404(db, campaign_id, party_id)
+    if body.marker_id is not None:
+        await _marker_or_404(db, campaign_id, body.marker_id)
+    if body.map_id is not None:
+        await _map_or_404(db, campaign_id, body.map_id)
+    if body.session_id is not None:
+        from app.models.session import Session
+
+        session = await db.get(Session, body.session_id)
+        if session is None or session.campaign_id != campaign_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="That session isn't in this campaign.",
+            )
     try:
         stop = await map_service.add_trail_stop(
             db,

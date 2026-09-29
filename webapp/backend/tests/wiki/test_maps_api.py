@@ -48,15 +48,8 @@ async def _map(db, world, atlas, *, audience_kind="table", **kw) -> Map:
 
 
 async def _marker(db, m, *, audience_kind="table", **kw) -> MapMarker:
-    marker = MapMarker(
-        map_id=m.id,
-        x=1.0,
-        y=2.0,
-        kind="place",
-        label="Odile Marsh",
-        audience_kind=audience_kind,
-        **kw,
-    )
+    fields = {"x": 1.0, "y": 2.0, "kind": "place", "label": "Odile Marsh", **kw}
+    marker = MapMarker(map_id=m.id, audience_kind=audience_kind, **fields)
     db.add(marker)
     await db.flush()
     return marker
@@ -406,3 +399,312 @@ async def test_a_player_cannot_reveal_a_marker(api, world, db):
         json={"audience": {"kind": "table"}},
     )
     assert response.status_code == 403
+
+
+# ── P7: the trail stays in its campaign and its audience ────────────────────
+
+
+async def _party(db, campaign, name="The Lowmoor Irregulars"):
+    from app.models.party import Party
+
+    party = Party(campaign_id=campaign.id, name=name)
+    db.add(party)
+    await db.flush()
+    return party
+
+
+async def test_another_campaigns_party_trail_is_a_404(api, world, db):
+    theirs = await _party(db, world.other_campaign, "Kit's crew")
+    await db.commit()
+    cid = world.campaign.id
+
+    read = await api("priya", "GET", f"/api/campaigns/{cid}/parties/{theirs.id}/trail")
+    assert read.status_code == 404
+    write = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/parties/{theirs.id}/trail",
+        json={"map_id": str(uuid.uuid4()), "x": 1, "y": 1},
+    )
+    assert write.status_code == 404
+
+
+async def test_a_stop_on_a_gm_only_map_does_not_say_where_to_a_player(api, world, db):
+    party = await _party(db, world.campaign)
+    atlas = await _atlas(db, world)
+    secret = await _map(db, world, atlas, audience_kind="gm")
+    marker = await _marker(db, secret, label="The drowned stair")
+    await db.commit()
+    cid = world.campaign.id
+
+    added = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/parties/{party.id}/trail",
+        json={
+            "marker_id": str(marker.id),
+            "session_id": str(world.played.id),
+            "days_on_road": 3,
+        },
+    )
+    assert added.status_code == 201, added.text
+
+    gm = (
+        await api("dana", "GET", f"/api/campaigns/{cid}/parties/{party.id}/trail")
+    ).json()
+    assert gm[0]["place"] == "The drowned stair"
+    assert gm[0]["map_id"] == str(secret.id)
+
+    hers = (
+        await api("priya", "GET", f"/api/campaigns/{cid}/parties/{party.id}/trail")
+    ).json()
+    assert len(hers) == 1
+    assert hers[0]["days_on_road"] == 3
+    assert hers[0]["session_id"] == str(world.played.id)
+    where = (hers[0]["map_id"], hers[0]["marker_id"], hers[0]["x"], hers[0]["place"])
+    assert where == (None, None, None, None)
+
+
+async def test_a_trail_stop_cannot_name_another_campaigns_marker(api, world, db):
+    party = await _party(db, world.campaign)
+    other_atlas = Atlas(
+        campaign_id=world.other_campaign.id, name="Elsewhere", audience_kind="table"
+    )
+    db.add(other_atlas)
+    await db.flush()
+    other_map = Map(
+        campaign_id=world.other_campaign.id,
+        atlas_id=other_atlas.id,
+        name="Their coast",
+        audience_kind="table",
+    )
+    db.add(other_map)
+    await db.flush()
+    theirs = await _marker(db, other_map)
+    await db.commit()
+
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/parties/{party.id}/trail",
+        json={"marker_id": str(theirs.id)},
+    )
+    assert response.status_code == 404
+
+
+# ── P7: a player's own marker (IS-076) ──────────────────────────────────────
+
+
+async def test_a_player_adds_a_note_for_herself_and_the_gms(api, world, db):
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    await db.commit()
+    cid = world.campaign.id
+    rope = "Buried the spare rope here"
+
+    made = await api(
+        "priya",
+        "POST",
+        f"/api/campaigns/{cid}/maps/{m.id}/markers",
+        json={
+            "x": 5,
+            "y": 6,
+            "kind": "note",
+            "label": rope,
+            "audience": {"kind": "mine"},
+        },
+    )
+    assert made.status_code == 201, made.text
+    assert made.json()["created_by"] == str(world.id("priya"))
+
+    def labels(r):
+        return {mk["label"] for mk in r.json()}
+
+    url = f"/api/campaigns/{cid}/maps/{m.id}/markers"
+    assert rope in labels(await api("dana", "GET", url))
+    assert rope not in labels(await api("marcus", "GET", url))
+
+
+async def test_a_players_marker_takes_only_her_three_audiences(api, world, db):
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    await db.commit()
+    url = f"/api/campaigns/{world.campaign.id}/maps/{m.id}/markers"
+    base = {"x": 1, "y": 1, "kind": "note", "label": "Here"}
+
+    assert (await api("priya", "POST", url, json=base)).status_code == 422
+    gm_only = {**base, "audience": {"kind": "gm"}}
+    assert (await api("priya", "POST", url, json=gm_only)).status_code == 422
+    quest = {**base, "kind": "quest", "audience": {"kind": "table"}}
+    assert (await api("priya", "POST", url, json=quest)).status_code == 422
+    linked = {
+        **base,
+        "audience": {"kind": "table"},
+        "lore_entry_id": str(world.article.id),
+    }
+    assert (await api("priya", "POST", url, json=linked)).status_code == 422
+    for kind in ("mine", "party", "table"):
+        ok = await api("priya", "POST", url, json={**base, "audience": {"kind": kind}})
+        assert ok.status_code == 201, (kind, ok.text)
+
+
+async def test_a_player_cannot_mark_a_map_she_cannot_see(api, world, db):
+    atlas = await _atlas(db, world)
+    secret = await _map(db, world, atlas, audience_kind="gm")
+    await db.commit()
+
+    response = await api(
+        "priya",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/maps/{secret.id}/markers",
+        json={
+            "x": 1,
+            "y": 1,
+            "kind": "note",
+            "label": "Here",
+            "audience": {"kind": "mine"},
+        },
+    )
+    assert response.status_code == 404
+
+
+async def test_a_player_removes_her_own_marker_but_nobody_elses(api, world, db):
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    gms = await _marker(db, m, label="Bellrock")
+    await db.commit()
+    cid = world.campaign.id
+
+    mine = await api(
+        "priya",
+        "POST",
+        f"/api/campaigns/{cid}/maps/{m.id}/markers",
+        json={
+            "x": 1,
+            "y": 1,
+            "kind": "note",
+            "label": "Mine",
+            "audience": {"kind": "table"},
+        },
+    )
+    mine_url = f"/api/campaigns/{cid}/markers/{mine.json()['id']}"
+    gms_url = f"/api/campaigns/{cid}/markers/{gms.id}"
+    assert (await api("marcus", "DELETE", mine_url)).status_code == 403
+    assert (await api("priya", "DELETE", gms_url)).status_code == 403
+    assert (await api("priya", "DELETE", mine_url)).status_code == 204
+    assert (await api("dana", "DELETE", gms_url)).status_code == 204
+
+
+async def test_a_gm_marker_cannot_link_another_campaigns_page(api, world, db):
+    from app.models.lore_entry import LoreEntry, LoreType
+
+    theirs = LoreEntry(
+        campaign_id=world.other_campaign.id,
+        entry_type=LoreType.npc,
+        title="Not yours",
+        body="",
+    )
+    db.add(theirs)
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    await db.commit()
+
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/maps/{m.id}/markers",
+        json={
+            "x": 1,
+            "y": 1,
+            "kind": "place",
+            "label": "X",
+            "lore_entry_id": str(theirs.id),
+        },
+    )
+    assert response.status_code == 422
+
+
+# ── P7: travel links and "On the map" ───────────────────────────────────────
+
+
+async def test_a_link_to_a_hidden_map_is_left_out_for_a_player(api, world, db):
+    atlas = await _atlas(db, world)
+    coast = await _map(db, world, atlas)
+    halls = await _map(db, world, atlas, audience_kind="gm")
+    stair = await _marker(db, coast, kind="portal", label="The stair")
+    below = await _marker(db, halls, kind="portal", label="The lower gallery")
+    await db.commit()
+    cid = world.campaign.id
+    made = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/maps/{coast.id}/links",
+        json={
+            "from_marker_id": str(stair.id),
+            "to_marker_id": str(below.id),
+            "note": "Down the stair",
+        },
+    )
+    assert made.status_code == 201, made.text
+
+    url = f"/api/campaigns/{cid}/maps/{coast.id}/links"
+    gm = (await api("dana", "GET", url)).json()
+    assert [e["label"] for e in gm[0]["ends"]] == ["The stair", "The lower gallery"]
+    assert (await api("priya", "GET", url)).json() == []
+
+
+async def test_on_the_map_lists_only_what_the_reader_sees(api, world, db):
+    atlas = await _atlas(db, world)
+    coast = await _map(db, world, atlas)
+    await _marker(
+        db, coast, label="The quest's start", kind="quest", lore_entry_id=world.quest.id
+    )
+    await _marker(
+        db,
+        coast,
+        label="GM's aside",
+        kind="quest",
+        lore_entry_id=world.quest.id,
+        audience_kind="gm",
+    )
+    await db.commit()
+    cid = world.campaign.id
+    url = f"/api/campaigns/{cid}/lore/{world.quest.id}/markers"
+
+    hers = await api("priya", "GET", url)
+    assert hers.status_code == 200
+    assert [(mk["label"], mk["map_name"]) for mk in hers.json()] == [
+        ("The quest's start", coast.name)
+    ]
+    assert len((await api("dana", "GET", url)).json()) == 2
+    secret = f"/api/campaigns/{cid}/lore/{world.secret_quest.id}/markers"
+    assert (await api("priya", "GET", secret)).status_code == 404
+
+
+async def test_a_gm_makes_an_atlas_a_map_and_a_chosen_marker(api, world, db):
+    """Through the API, each with named people: a new row's audience
+    collection must start loaded, or the first write 500s."""
+    cid = world.campaign.id
+    chosen = {"kind": "chosen", "people": [{"user_id": str(world.id("priya"))}]}
+    atlas = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/atlases",
+        json={"name": "Coast", "audience": chosen},
+    )
+    assert atlas.status_code == 201, atlas.text
+    made = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/atlases/{atlas.json()['id']}/maps",
+        json={"name": "Amberwake", "audience": chosen},
+    )
+    assert made.status_code == 201, made.text
+    marker = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/maps/{made.json()['id']}/markers",
+        json={"x": 1, "y": 1, "kind": "place", "label": "Bellrock", "audience": chosen},
+    )
+    assert marker.status_code == 201, marker.text
+    assert marker.json()["audience"]["kind"] == "chosen"
