@@ -305,7 +305,13 @@ function Usage() {
                     {sessions.slice(0, 25).map((s) => (
                       <tr key={s.id}>
                         <td>
-                          {s.session_title || "Untitled session"}
+                          {s.purpose === "test" ? (
+                            <>
+                              Test the bot <Chip>test</Chip>
+                            </>
+                          ) : (
+                            s.session_title || "Untitled session"
+                          )}
                           <span className="atbl__sub2">{s.campaign_name}</span>
                         </td>
                         <td className="atbl__date">{s.started_at ? new Date(s.started_at).toLocaleDateString() : "—"}</td>

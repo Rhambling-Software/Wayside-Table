@@ -53,6 +53,8 @@ export const HIGHLIGHTS = "Highlights";
 export const CONTENT_PACKS = "Content packs";
 /** The wiki chapter the content packs feed (#553). */
 export const RULES_AND_BESTIARY = "Rules & bestiary";
+/** The wiki chapter of documents with a file, shown to the table (WIKI-14). */
+export const HANDOUTS = "Handouts";
 /**
  * The wiki's six browsing groups (lane 8 PR P1, WIKI-2, "lane 6b,
  * 2026-09-19"). The thirteen entry types keep their own names

@@ -31,6 +31,8 @@ import httpx
 import pytest
 
 from app.models.session_usage import (
+    USAGE_PURPOSE_SESSION,
+    USAGE_PURPOSE_TEST,
     USAGE_STATUS_FAILED,
     USAGE_STATUS_SUCCEEDED,
     SessionUsage,
@@ -596,6 +598,132 @@ async def test_usage_is_admin_only(gm_client):
     """A GM has no use for another group's token counts."""
     resp = await gm_client.get("/api/admin/ai/usage")
     assert resp.status_code == 403
+
+
+# ── A test's usage counts too, marked as a test (D227) ─────────────────────────
+
+
+async def _recording_test(db, campaign):
+    from app.models.recording_test import RecordingTest
+
+    test = RecordingTest(campaign_id=campaign.id)
+    db.add(test)
+    await db.flush()
+    return test
+
+
+async def test_a_test_run_is_recorded_with_no_session_id(db, campaign):
+    """``process_recording_test`` passes ``recording_test_id`` and
+    ``purpose="test"``, never ``session_id`` — the row must still write, and
+    the database's own CHECK is what actually enforces the pairing."""
+    test = await _recording_test(db, campaign)
+    now = datetime.now(timezone.utc)
+
+    row = await record_session_usage(
+        db,
+        recording_test_id=test.id,
+        purpose=USAGE_PURPOSE_TEST,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(seconds=30),
+        finished_at=now,
+        status=USAGE_STATUS_SUCCEEDED,
+        audio_seconds_submitted=30.0,
+        audio_seconds_transcribed=30.0,
+        asr_provider="local_whisper",
+        asr_seconds=4.0,
+    )
+
+    assert row is not None
+    assert row.session_id is None
+    assert row.recording_test_id == test.id
+    assert row.purpose == USAGE_PURPOSE_TEST
+
+
+async def test_a_session_run_keeps_defaulting_to_the_session_purpose(
+    db, campaign, ready_audio_session
+):
+    """Every existing caller passes only ``session_id`` — ``purpose`` must
+    still default to ``session`` without every call site being touched."""
+    now = datetime.now(timezone.utc)
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(minutes=5),
+        finished_at=now,
+        status=USAGE_STATUS_SUCCEEDED,
+    )
+
+    assert row is not None
+    assert row.purpose == USAGE_PURPOSE_SESSION
+    assert row.recording_test_id is None
+
+
+async def test_serialise_usage_row_never_stringifies_a_null_session_id(db, campaign):
+    """The bug this migration exists to prevent: ``str(None)`` reads as the
+    four-character string ``"None"``, not as absent."""
+    test = await _recording_test(db, campaign)
+    now = datetime.now(timezone.utc)
+    row = await record_session_usage(
+        db,
+        recording_test_id=test.id,
+        purpose=USAGE_PURPOSE_TEST,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(seconds=30),
+        finished_at=now,
+        status=USAGE_STATUS_SUCCEEDED,
+    )
+
+    serialised = serialise_usage_row(row)
+    assert serialised["session_id"] is None
+    assert serialised["purpose"] == USAGE_PURPOSE_TEST
+    assert serialised["recording_test_id"] == str(test.id)
+
+
+async def test_the_admin_usage_report_survives_and_counts_a_test_row(
+    db, admin_client, campaign, ready_audio_session
+):
+    """Every reader of ``session_usage`` must survive a NULL ``session_id``,
+    and a test still lands in the totals like any other run."""
+    now = datetime.now(timezone.utc)
+    db.add(_seed(ready_audio_session, campaign, started_at=now))
+    test = await _recording_test(db, campaign)
+    db.add(
+        SessionUsage(
+            session_id=None,
+            recording_test_id=test.id,
+            purpose=USAGE_PURPOSE_TEST,
+            campaign_id=campaign.id,
+            started_at=now,
+            finished_at=now + timedelta(seconds=30),
+            wall_clock_seconds=30.0,
+            status=USAGE_STATUS_SUCCEEDED,
+            audio_seconds_submitted=30.0,
+            audio_seconds_transcribed=30.0,
+            asr_provider="local_whisper",
+            asr_seconds=4.0,
+        )
+    )
+    await db.flush()
+
+    resp = await admin_client.get("/api/admin/ai/usage?days=30")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # Both rows counted — the campaign rollup does not drop the test row.
+    assert len(data["sessions"]) == 2
+    assert data["campaigns"][0]["sessions"] == 2
+
+    by_purpose = {row["purpose"]: row for row in data["sessions"]}
+    assert by_purpose["test"]["session_id"] is None
+    assert by_purpose["session"]["session_id"] == str(ready_audio_session.id)
+
+    # The single-campaign endpoint reads the same rows and does not choke
+    # on the NULL session_id either.
+    resp = await admin_client.get(f"/api/admin/ai/usage/campaigns/{campaign.id}")
+    assert resp.status_code == 200
+    campaign_data = resp.json()
+    assert len(campaign_data["sessions"]) == 2
 
 
 # ── Which adapter actually ran, and what that costs (#502) ────────────────────

@@ -1,0 +1,114 @@
+/* Rules & bestiary (WIKI-15, lane 8 page P6): the drawing's `rulesDoc`,
+   6d:677-710, and WJ's search results and stat block. */
+
+.rules__search {
+  display: grid;
+  gap: var(--sp-1);
+  margin-top: var(--sp-4);
+  max-width: 48rem;
+}
+.rules__search .form__lab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.rules__out {
+  margin-top: var(--sp-3);
+  max-width: 48rem;
+}
+.rules__hits {
+  display: grid;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  background: var(--paper-raised);
+}
+.rules__hit {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-3);
+  min-width: 0;
+}
+.rules__hit + .rules__hit {
+  border-top: 1px solid var(--rule);
+}
+.rules__top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+.rules__name {
+  font-weight: 600;
+  text-align: left;
+}
+.rules__sum,
+.rules__src {
+  margin: 0;
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+.rules__none {
+  font-style: italic;
+  color: var(--ink-soft);
+}
+.rules__house {
+  margin: 0;
+}
+.rules__licence {
+  margin-top: var(--sp-5);
+  font-size: var(--step--1);
+  max-width: var(--measure);
+}
+.rules__licence p {
+  margin: 0 0 var(--sp-1);
+}
+
+.rule-open {
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: start;
+  margin-top: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--r-2);
+  background: var(--paper-sunk);
+  min-width: 0;
+}
+.rule-open p {
+  margin: 0;
+  max-width: var(--measure);
+}
+.rule-open__src {
+  font-size: var(--step--1);
+}
+.statblock {
+  width: 100%;
+  display: grid;
+  gap: var(--sp-2);
+}
+.statblock__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font: 700 var(--step-0) / 1.2 var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: var(--sp-1);
+}
+.statblock__traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.statblock__trait {
+  padding: 0.12rem 0.35rem;
+  font: 700 0.6875rem / 1.2 var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--paper-raised);
+  background: var(--ink-soft);
+  border-radius: 2px;
+}

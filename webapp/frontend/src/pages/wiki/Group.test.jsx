@@ -132,7 +132,7 @@ describe("Group — People (three built types)", () => {
 describe("Group — empty and GM-only controls", () => {
   it("tells a player nothing here is written yet", async () => {
     setup({ role: PLAYER, items: [] });
-    expect(await screen.findByText(/People appear as Dana writes them/)).toBeInTheDocument();
+    expect(await screen.findByText(/People appear as the GMs write them/)).toBeInTheDocument();
   });
 
   it("tells the GM how to write the first page of a group", async () => {

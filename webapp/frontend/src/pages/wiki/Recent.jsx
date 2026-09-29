@@ -25,7 +25,8 @@ const FILTERS = [
   { id: "updated", label: "Updated" },
 ];
 
-const VERB = { created: "New page", updated: "Updated", renamed: "Renamed", merged: "Merged", revealed: "Revealed", deleted: "Deleted" };
+// "Dana started it", never "Dana new page it": each kind as a verb.
+const VERB = { created: "started", updated: "updated", renamed: "renamed", merged: "merged", revealed: "revealed", deleted: "deleted" };
 
 export default function Recent() {
   const { id: campaignId } = useParams();
@@ -71,7 +72,7 @@ export default function Recent() {
         </Banner>
       ) : (load.result?.items ?? []).length === 0 ? (
         <p className="muted">
-          Nothing has changed yet. The first page anyone writes{gm ? ", or you reveal," : ", or Dana reveals,"} appears here.
+          Nothing has changed yet. The first page anyone writes{gm ? ", or you reveal," : ", or the GMs reveal,"} appears here.
         </p>
       ) : (
         <List>
@@ -88,7 +89,7 @@ export default function Recent() {
                   )}
                 </div>
                 <div className="list__sub">
-                  {nameOf(c.actor_id)} {(VERB[c.kind] ?? c.kind).toLowerCase()} it · {agoText(c.created_at)}
+                  {nameOf(c.actor_id)} {VERB[c.kind] ?? "changed"} it · {agoText(c.created_at)}
                   {c.is_gm_only && <span className="chip chip--gm"> GM only</span>}
                 </div>
               </div>
