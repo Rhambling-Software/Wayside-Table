@@ -316,3 +316,60 @@ async def list_handout_reveals(
         .order_by(ShelfReveal.revealed_at.desc())
     )
     return list(rows.scalars().all())
+
+
+# ── What a reveal opens to a player (#916) ─────────────────────────────────
+#
+# A live reveal whose audience covers the viewer lets her **read** that
+# handout's page and list its files — and nothing else. It does not put the
+# page in search, the wiki's lists, backlinks, Recent changes or History, and
+# it never lets her write to it: those keep asking the page's own audience.
+# The page is still rendered for her (``wiki_text.render_for``), so a GM
+# block inside it is never sent. Taking the reveal back closes it again on
+# the very next request, as it does the file.
+
+
+async def revealed_to(db: AsyncSession, entry: LoreEntry, viewer: Viewer) -> bool:
+    """Whether a live reveal of *entry* covers *viewer* (a player). A pending
+    proposal is never opened this way; it is a GM's only."""
+    if not viewer.is_member or entry.proposed_by_bot:
+        return False
+    return any(reveal_visible_to(r, viewer) for r in await _live_reveals(db, entry.id))
+
+
+async def list_revealed_to(
+    db: AsyncSession, campaign_id: uuid.UUID, viewer: Viewer
+) -> list[tuple[ShelfReveal, LoreEntry]]:
+    """Every live handout reveal in this campaign that covers *viewer*, with
+    its page, newest first — "the handouts shown to me" (§3.8). A GM gets
+    every one (D97)."""
+    rows = await db.execute(
+        select(ShelfReveal, LoreEntry)
+        .join(LoreEntry, LoreEntry.id == ShelfReveal.lore_entry_id)
+        .options(selectinload(ShelfReveal.audience_people))
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.deleted_at.is_(None),
+            LoreEntry.proposed_by_bot.is_(False),
+            ShelfReveal.revoked_at.is_(None),
+        )
+        .order_by(ShelfReveal.revealed_at.desc())
+    )
+    return [(r, e) for r, e in rows.all() if reveal_visible_to(r, viewer)]
+
+
+async def attachments_by_entry(
+    db: AsyncSession, entry_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, list[LoreAttachment]]:
+    """Each page's attachments, in one query."""
+    out: dict[uuid.UUID, list[LoreAttachment]] = {i: [] for i in entry_ids}
+    if not entry_ids:
+        return out
+    rows = await db.execute(
+        select(LoreAttachment)
+        .where(LoreAttachment.lore_entry_id.in_(entry_ids))
+        .order_by(LoreAttachment.created_at)
+    )
+    for a in rows.scalars().all():
+        out[a.lore_entry_id].append(a)
+    return out

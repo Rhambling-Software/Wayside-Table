@@ -44,6 +44,11 @@ async def test_a_gm_can_make_a_rules_entry_ours(
     assert made.audience_kind == "gm"
     assert made.campaign_id == campaign.id
 
+    # IS-123: the page says which rules entry it came from (#916).
+    page = await gm_client.get(f"/api/campaigns/{campaign.id}/lore/{lore_entry_id}")
+    assert page.status_code == 200, page.text
+    assert page.json()["entry"]["source_reference_entry_id"] == str(entry.id)
+
 
 async def test_a_player_cannot_make_it_ours(
     player_client: AsyncClient,

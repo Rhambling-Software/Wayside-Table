@@ -22,6 +22,7 @@ import {
   ALL_CAMPAIGNS,
   DISCUSSIONS,
   HIGHLIGHTS,
+  HANDOUTS,
   HOME,
   MEMBERS,
   NEEDS_YOU,
@@ -36,6 +37,7 @@ import {
   PROFILE,
   QUESTS,
   REVIEW,
+  RULES_AND_BESTIARY,
   SESSIONS,
   SETTINGS,
   STORYLINE,
@@ -296,10 +298,10 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * A campaign's Contents.
  *
  * Three groups and the way out. What is *not* here is the point: four of the
- * wiki's six browsing groups have pages now (lane 8 PR P1), with Quests, The
- * party (P5) and, for a GM, Wiki health (P4); The map, Handouts and Rules &
- * bestiary are still drawn only, and wait on the PRs that build them. Discussions is lane 7's, with its
- * count from the frame's `talk` counts.
+ * wiki's six browsing groups have pages now (lane 8 PR P1), and so do
+ * Quests and The party (P5), Handouts and Rules & bestiary (P6) and, for a GM,
+ * Wiki health (P4); The map is still drawn only, and waits on P7. Discussions
+ * is lane 7's, with its count from the frame's `talk` counts.
  *
  * `talk` is the frame's one read of `…/talk-counts`: Discussions' unread
  * count, and — for a GM only — how many wait in Table rules & safety
@@ -433,9 +435,8 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         { id: "wiki", label: WIKI_FRONT, crumb: WIKI, href: at("/wiki"), prefix: true },
         // Four of the drawing's six groups (lane 8 PR P1, WIKI-2): Events and
         // Lore are reached only from the front page's Browse by group
-        // (§2.1), not from here — the drawing's own split. The map, Handouts
-        // and Rules & bestiary are drawn too, and wait on the PRs that build
-        // their pages (P6, P7). No `crumb` override,
+        // (§2.1), not from here — the drawing's own split. The map is drawn
+        // too, and waits on the PR that builds its page (P7). No `crumb` override,
         // unlike `wiki` above: each reads its own name in the breadcrumb
         // ("Campaign › People"), the same as every other flat entry here
         // (Members, Highlights) — a group page is not a child of the front
@@ -449,6 +450,10 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // the old campaign page's quest log and loot ledger.
         { id: "w-quests", label: QUESTS, href: at("/wiki/quests") },
         { id: "w-party", label: PARTY, href: at("/wiki/party") },
+        // Handouts and Rules & bestiary (lane 8 page P6, WIKI-14, WIKI-15),
+        // after The party as the drawing has them; every member's.
+        { id: "w-handouts", label: HANDOUTS, href: at("/wiki/handouts") },
+        { id: "w-rules", label: RULES_AND_BESTIARY, href: at("/wiki/rules") },
         // WIKI-16 (lane 8 PR P4): the GM's, under The wiki where the drawing
         // puts it (6b:271-279), not under Running it.
         ...(gm ? [{ id: "w-health", label: WIKI_HEALTH, href: at("/wiki/health") }] : []),
