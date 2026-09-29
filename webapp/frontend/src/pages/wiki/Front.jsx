@@ -94,7 +94,8 @@ function GroupList({ campaignId, entries }) {
 
 function RecentChanges({ campaignId, recent, members }) {
   const nameOf = (userId) => members.find((m) => m.user_id === userId)?.display_name ?? "Someone";
-  const VERB = { created: "New page", updated: "Updated", renamed: "Renamed", merged: "Merged", revealed: "Revealed" };
+  // "Dana started it", never "Dana new page it": each kind as a verb.
+  const VERB = { created: "started", updated: "updated", renamed: "renamed", merged: "merged", revealed: "revealed" };
 
   if (recent.status === "idle" || recent.busy) return <Busy>Loading…</Busy>;
   if (recent.failed) {
@@ -118,7 +119,7 @@ function RecentChanges({ campaignId, recent, members }) {
                 </Link>
               </div>
               <div className="list__sub">
-                {nameOf(c.actor_id)} {(VERB[c.kind] ?? c.kind).toLowerCase()} it · {agoText(c.created_at)}
+                {nameOf(c.actor_id)} {VERB[c.kind] ?? "changed"} it · {agoText(c.created_at)}
                 {c.is_gm_only && <Chip kind="gm" icon="gm-only" className="wiki-recent__chip">GM only</Chip>}
               </div>
             </div>
@@ -301,7 +302,7 @@ export default function Front() {
 
   const [entriesPage, sessions, members] = core.result;
   const entries = entriesPage.items;
-  const lead = `What the table has written down about the Amber Coast, and everything ${gm ? "you have" : "Dana has"} revealed.`;
+  const lead = `What the table has written down, and everything ${gm ? "you have" : "the GMs have"} revealed.`;
 
   if (entries.length === 0) {
     return (
@@ -309,7 +310,7 @@ export default function Front() {
         <p className="muted">
           {gm
             ? "Nothing is written down yet. Pages appear here as you write them, and as you approve what each recording suggests."
-            : "Nothing is written down yet. Pages appear here as Dana writes them and as the story goes."}
+            : "Nothing is written down yet. Pages appear here as the GMs write them and as the story goes."}
         </p>
         {gm && (
           <div className="row-wrap" style={{ marginTop: "var(--sp-4)" }}>
