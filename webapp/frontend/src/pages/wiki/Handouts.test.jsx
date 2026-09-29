@@ -224,6 +224,28 @@ it("Priya reads what was shown to her, by session, from the server's own list, a
   expect(await screen.findByRole("button", { name: /Add one/ })).toBeInTheDocument();
 });
 
+it("a handout shown to Priya with no file of its own is listed as a page, not a crash", async () => {
+  // J6 found it: a tile read attachments[0].kind, so a page shown with its
+  // text and no file threw, and none of her handouts showed.
+  api.me = "u-priya";
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+  api.fetchLoreEntries.mockResolvedValue([]);
+  handoutsApi.fetchMyHandouts.mockResolvedValue([
+    {
+      session_id: null,
+      handouts: [
+        { reveal_id: "r-note", lore_entry_id: "note", title: "A note left for Ossian", piece_label: null, audience: { kind: "chosen", people: [{ user_id: "u-priya", name: "Priya Raghunathan" }], gms: GMS }, files: [] },
+      ],
+    },
+  ]);
+  renderPage();
+
+  const between = await screen.findByRole("region", { name: "Between sessions" });
+  expect(within(between).getByRole("link", { name: "A note left for Ossian" })).toBeInTheDocument();
+  expect(within(between).getByText("Page")).toBeInTheDocument();
+  expect(within(between).getByText("Just you")).toBeInTheDocument();
+});
+
 it("Priya's own handout is just her and the GMs'", async () => {
   api.me = "u-priya";
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);

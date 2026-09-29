@@ -154,11 +154,13 @@ function groupLabel(sessionId, sessions) {
 
 function Tile({ campaignId, handout, gm, me, onShow, onTakeBack }) {
   const { entry, attachments, shown } = handout;
-  const att = attachments[0];
+  // A handout shown to a player may be a page with no file of its own: its
+  // text is the handout. It is listed all the same, as a page.
+  const att = attachments[0] ?? null;
   const prep = gm && !shown?.length;
   return (
     <li className={prep ? "hout hout--prep" : "hout"}>
-      <span className={`hout__thumb hout__thumb--${att.kind}`} aria-hidden="true">
+      <span className={`hout__thumb hout__thumb--${att?.kind ?? "text"}`} aria-hidden="true">
         <Icon name="handouts" />
       </span>
       <div className="hout__body">
@@ -168,7 +170,7 @@ function Tile({ campaignId, handout, gm, me, onShow, onTakeBack }) {
           </Link>
         </div>
         <div className="hout__meta">
-          <span className="hout__tag">{kindTag(att)}</span>
+          <span className="hout__tag">{att ? kindTag(att) : "Page"}</span>
         </div>
         {gm ? (
           prep ? (
