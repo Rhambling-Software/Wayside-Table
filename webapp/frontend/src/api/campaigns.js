@@ -450,6 +450,24 @@ export const deleteLoreEntry = (campaignId, entryId) =>
 export const fetchLoreProposals = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/lore/proposals`, options);
 
+/**
+ * The same queue, counted (WK-005, the Contents' number): `{items, total}`
+ * from `X-Total-Count`, asking for one row only.
+ */
+export const countLoreProposals = (campaignId, options = {}) =>
+  requestList(`${BASE}/${campaignId}/lore/proposals?limit=1`, options);
+
+/**
+ * Players' suggested edits waiting for a GM (IS-054, lane 8 PR 2a, GM only),
+ * oldest first: each a draft (`mode: "suggestion"`) with `entry_title`,
+ * `entry_type`, `suggested_by: {user_id, name}` and `page_changed_since`.
+ * Reviewed, accepted and discarded through the page's `/drafts/{id}` routes.
+ * There is no read of one suggestion by id: the draft page finds its own in
+ * this list.
+ */
+export const fetchLoreSuggestions = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/suggestions`, options);
+
 export const approveLoreEntry = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/approve`, { method: "POST" });
 

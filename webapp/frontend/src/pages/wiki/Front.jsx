@@ -11,10 +11,8 @@
  * off it), which this PR deletes along with its test.
  *
  * **What is simplified from the drawing, and why:**
- * - Wiki health's fold shows only the five counts, with no "The full page" —
- *   WIKI-16 is P4's. A button to a page that does not exist is worse than no
- *   button (the build plan's own rollout rule, read here for a link and not
- *   only a Contents entry).
+ * - Wiki health's fold shows only the five counts; "The full page" opens
+ *   WIKI-16 (lane 8 PR P4) for the lists and their fixes.
  * - "Waiting for you" reads real proposal titles and summaries, but not the
  *   drawing's session timestamp or "Probably the same person" — that needs
  *   fields `GET /lore/proposals` does not carry, and PR P1 makes no backend
@@ -47,6 +45,7 @@ import { useIsGm } from "../../hooks/useCampaignRole.js";
 import {
   fetchLoreEntriesPage,
   fetchLoreProposals,
+  fetchLoreSuggestions,
   fetchMembers,
   fetchRelationshipProposals,
   fetchWikiHealth,
@@ -155,8 +154,8 @@ function peopleMet(entries, sessions) {
 
 /* ── Waiting for you (GM only; the first of Suggested wiki updates) ───────── */
 
-function WaitingForYou({ campaignId, proposals, relProposals, error }) {
-  const count = proposals.length + relProposals.length;
+function WaitingForYou({ campaignId, proposals, relProposals, suggestions = [], error }) {
+  const count = proposals.length + relProposals.length + suggestions.length;
   const rows = [
     ...proposals.slice(0, 3).map((p) => ({
       key: `e-${p.id}`,
@@ -168,7 +167,13 @@ function WaitingForYou({ campaignId, proposals, relProposals, error }) {
       // reviewing it is `/wiki/proposals`' job (WIKI-10, P4), not a page of
       // its own.
     })),
-    ...relProposals.slice(0, Math.max(0, 3 - proposals.length)).map((r) => ({
+    ...suggestions.slice(0, Math.max(0, 3 - proposals.length)).map((s) => ({
+      key: `s-${s.id}`,
+      what: `${s.suggested_by?.name ?? "A player"} suggests`,
+      title: s.entry_title,
+      href: `/campaigns/${campaignId}/wiki/${s.lore_entry_id}/draft?suggestion=${s.id}`,
+    })),
+    ...relProposals.slice(0, Math.max(0, 3 - proposals.length - suggestions.length)).map((r) => ({
       key: `r-${r.id}`,
       what: "New relationship",
       title: `${r.from_entry_title ?? "?"} → ${r.to_entry_title ?? "?"}`,
@@ -267,16 +272,24 @@ export default function Front() {
 
   const [proposals, setProposals] = useState([]);
   const [relProposals, setRelProposals] = useState([]);
+  const [suggestions, setSuggestions] = useState([]);
   const [proposalsError, setProposalsError] = useState(null);
   const health = useAsync(() => fetchWikiHealth(campaignId));
   const { run: loadHealth } = health;
 
   useEffect(() => {
     if (!gm) return;
-    Promise.all([fetchLoreProposals(campaignId), fetchRelationshipProposals(campaignId)])
-      .then(([e, r]) => {
+    Promise.all([
+      fetchLoreProposals(campaignId),
+      fetchRelationshipProposals(campaignId),
+      // Players' changes (IS-054) are in the same queue and its count; one
+      // that can't be read leaves the rest of "Waiting for you" standing.
+      fetchLoreSuggestions(campaignId).catch(() => []),
+    ])
+      .then(([e, r, s]) => {
         setProposals(e ?? []);
         setRelProposals(r ?? []);
+        setSuggestions(s ?? []);
         setProposalsError(null);
       })
       .catch(() => setProposalsError("Couldn't load suggested wiki updates."));
@@ -384,8 +397,21 @@ export default function Front() {
       </Section>
       {gm && known && (
         <>
-          <WaitingForYou campaignId={campaignId} proposals={proposals} relProposals={relProposals} error={proposalsError} />
-          <Section title="Wiki health">
+          <WaitingForYou
+            campaignId={campaignId}
+            proposals={proposals}
+            relProposals={relProposals}
+            suggestions={suggestions}
+            error={proposalsError}
+          />
+          <Section
+            title="Wiki health"
+            head={
+              <Link className="btn btn--sm btn--ghost" to={`/campaigns/${campaignId}/wiki/health`}>
+                The full page
+              </Link>
+            }
+          >
             <HealthFold health={health} />
           </Section>
         </>

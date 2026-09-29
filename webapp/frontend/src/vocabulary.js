@@ -193,6 +193,8 @@ export const WHAT_CHANGES = "What changes";
  * that name sent GMs looking in the wrong place for the thing that was broken.
  */
 export const SUGGESTED_WIKI_UPDATES = "Suggested wiki updates";
+/** The GM's list of the wiki's loose ends (WIKI-16, lane 8 PR P4). */
+export const WIKI_HEALTH = "Wiki health";
 
 /**
  * Human names for `tool_id`, which is a backend identifier and was being shown

@@ -1,0 +1,446 @@
+/**
+ * Draft — a draft next to the page it would change, and a player's
+ * suggestion (WIKI-9, IS-054, lane 8 PR P4).
+ *
+ * The first block is the rule that matters: drafts are a GM's, so a player is
+ * turned away before anything is read, and a suggestion is compared against
+ * the page **as its player reads it** — never the GM's text, whose GM block
+ * would otherwise show up in the diff as something she deleted.
+ */
+
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import Draft, { POLL_TIMEOUT_MS } from "./Draft.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchCampaigns: vi.fn(),
+  fetchCampaign: vi.fn(),
+  fetchMembers: vi.fn(),
+  fetchLoreEntries: vi.fn(),
+  fetchLoreEntry: vi.fn(),
+  fetchLoreDraft: vi.fn(),
+  fetchLoreSuggestions: vi.fn(),
+  patchLoreDraft: vi.fn(),
+  iterateLoreDraft: vi.fn(),
+  approveLoreDraft: vi.fn(),
+  discardLoreDraft: vi.fn(),
+  resetLoreDraft: vi.fn(),
+  startLoreDraft: vi.fn(),
+}));
+vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+const schemaApi = vi.hoisted(() => ({ fetchGameSystemSchema: vi.fn() }));
+vi.mock("../../api/gameSystems.js", () => schemaApi);
+vi.mock("../../api/sessions.js", () => ({
+  fetchSessions: vi.fn().mockResolvedValue([{ id: "s-13", number: 13 }]),
+}));
+
+const GM_TEXT = "Odile surveys the coast.\n\n:::gm\nShe reports to Mercy Adlam.\n:::\n\nShe keeps a ledger.";
+const TABLE_TEXT = "Odile surveys the coast.\n\nShe keeps a ledger.";
+
+const ENTRY = { id: "entry-1", entry_type: "npc", title: "Odile Marsh", text: GM_TEXT, version_id: "v1" };
+const article = (entry = ENTRY) => ({ entry, relationships: [], sessions: [], links: [], references: [], mentioned_in: [] });
+
+function draftOf(extra = {}) {
+  return {
+    id: "d-1",
+    lore_entry_id: "entry-1",
+    source_proposal_id: null,
+    status: "ready",
+    mode: "rephrase",
+    current_title: "Odile Marsh",
+    current_pronouns: "she/her",
+    current_body: "Odile maps the coast.\n\nShe keeps a ledger.",
+    current_sidebar_fields: null,
+    current_stats: null,
+    current_stats_notes: null,
+    iteration_count: 0,
+    last_directive: null,
+    last_error: null,
+    requested_at: "2026-09-28T10:00:00Z",
+    updated_at: new Date().toISOString(),
+    ...extra,
+  };
+}
+
+function renderAt(path = "/campaigns/c1/wiki/entry-1/draft") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/campaigns/:id/wiki/:entryId/draft" element={<Draft />} />
+        <Route path="/campaigns/:id/wiki/:entryId" element={<p>The article</p>} />
+        <Route path="/campaigns/:id/wiki/proposals" element={<p>The queue</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const asGm = () => api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  asGm();
+  api.fetchCampaign.mockResolvedValue({ id: "c1", game_system_ref: { id: "pf2e", short_name: "Pathfinder 2e" } });
+  api.fetchMembers.mockResolvedValue([]);
+  api.fetchLoreEntries.mockResolvedValue([{ id: "entry-1", title: "Odile Marsh" }]);
+  api.fetchLoreEntry.mockResolvedValue(article());
+  api.fetchLoreDraft.mockResolvedValue(draftOf());
+  api.patchLoreDraft.mockImplementation(async (_c, _e, _d, body) => ({ ...draftOf(), ...body }));
+  api.approveLoreDraft.mockResolvedValue({ id: "entry-1" });
+  schemaApi.fetchGameSystemSchema.mockResolvedValue(null);
+});
+
+describe("who may open a draft", () => {
+  it("turns a player away before reading the draft or the page", async () => {
+    api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+    renderAt();
+    expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the page" })).toHaveAttribute("href", "/campaigns/c1/wiki/entry-1");
+    expect(api.fetchLoreDraft).not.toHaveBeenCalled();
+    expect(api.fetchLoreEntry).not.toHaveBeenCalled();
+    expect(api.fetchLoreSuggestions).not.toHaveBeenCalled();
+  });
+
+  it("turns a player away from a suggestion's address too", async () => {
+    api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
+    expect(api.fetchLoreSuggestions).not.toHaveBeenCalled();
+    expect(api.fetchLoreEntry).not.toHaveBeenCalled();
+  });
+});
+
+describe("a player's suggestion (IS-054)", () => {
+  const SUGGESTION = {
+    ...draftOf({
+      id: "sg-1",
+      mode: "suggestion",
+      current_body: "Odile surveys the coast.\n\nShe keeps a ledger, and a second one.",
+    }),
+    entry_title: "Odile Marsh",
+    entry_type: "npc",
+    suggested_by: { user_id: "u-priya", name: "Priya" },
+    page_changed_since: false,
+  };
+
+  beforeEach(() => {
+    api.fetchLoreSuggestions.mockResolvedValue([SUGGESTION]);
+    api.fetchLoreEntry.mockImplementation(async (_c, _e, opts = {}) =>
+      opts.asUser === "u-priya" ? article({ ...ENTRY, text: TABLE_TEXT }) : article(),
+    );
+  });
+
+  it("compares it with the page as she reads it, so no GM block reaches the diff", async () => {
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    expect(await screen.findByRole("heading", { level: 1, name: "Priya’s change to Odile Marsh" })).toBeInTheDocument();
+    expect(api.fetchLoreEntry).toHaveBeenCalledWith("c1", "entry-1", expect.objectContaining({ asUser: "u-priya" }));
+
+    const diff = screen.getByRole("list", { name: "What changed, line by line" });
+    expect(within(diff).getByText("She keeps a ledger, and a second one.")).toBeInTheDocument();
+    expect(within(diff).getByText("She keeps a ledger.")).toBeInTheDocument();
+    // The GM's block is nowhere in what is compared.
+    expect(diff).not.toHaveTextContent("Mercy Adlam");
+    expect(screen.getByText("The page as Priya reads it").parentElement).not.toHaveTextContent("Mercy Adlam");
+    // A suggestion is never sent to the LLM.
+    expect(screen.queryByRole("button", { name: "Send it back" })).not.toBeInTheDocument();
+  });
+
+  it("puts it in the page through the suggestion's own draft", async () => {
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Put it in the page" }));
+    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "sg-1"));
+    expect(await screen.findByText("The article")).toBeInTheDocument();
+  });
+
+  it("says so when the suggestion has gone", async () => {
+    api.fetchLoreSuggestions.mockResolvedValue([]);
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    expect(await screen.findByText(/There is no suggestion for Odile Marsh now/)).toBeInTheDocument();
+  });
+
+  it("throws it away and goes back to the queue", async () => {
+    api.discardLoreDraft.mockResolvedValue(null);
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Throw the suggestion away" }));
+    await userEvent.click(screen.getByRole("button", { name: "Throw it away" }));
+    await waitFor(() => expect(api.discardLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "sg-1"));
+    expect(await screen.findByText("The queue")).toBeInTheDocument();
+  });
+});
+
+describe("a draft, ready", () => {
+  it("shows the page as the GM reads it beside the draft, and approving replaces it", async () => {
+    renderAt();
+    expect(await screen.findByRole("heading", { level: 1, name: "Odile Marsh, rephrased" })).toBeInTheDocument();
+    expect(screen.getByText("A draft · Rephrase")).toBeInTheDocument();
+    // The GM's own view, GM block labelled, on the left…
+    expect(screen.getByText("She reports to Mercy Adlam.")).toBeInTheDocument();
+    // …and the table's view in the draft, which never held it.
+    expect(screen.getByLabelText("The text")).toHaveValue("Odile maps the coast.\n\nShe keeps a ledger.");
+    await userEvent.click(screen.getByRole("button", { name: "Replace the page with this" }));
+    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "d-1"));
+    expect(await screen.findByText("The article")).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ mode: "expand_backstory" }, "A backstory for Odile Marsh", "Add it to the page"],
+    [{ mode: "promote" }, "Odile Marsh, from the shelf", "Make it a page"],
+    [
+      { mode: "merge", source_proposal_id: "p-9", current_linked_session_id: "s-13" },
+      "Odile Marsh, with Session 13’s update",
+      "Replace the page with the merged one",
+    ],
+    // A merge draft made before #130 still says it is a merge.
+    [{ mode: "rephrase", source_proposal_id: "p-9" }, "Odile Marsh, with a session’s update", "Replace the page with the merged one"],
+  ])("says what %o is and what approving does", async (extra, heading, approve) => {
+    api.fetchLoreDraft.mockResolvedValue(draftOf(extra));
+    renderAt();
+    expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: approve })).toBeInTheDocument();
+  });
+
+  it("names a merge of two pages from Wiki health (IS-060)", async () => {
+    api.fetchLoreEntries.mockResolvedValue([
+      { id: "entry-1", title: "Odile Marsh" },
+      { id: "entry-2", title: "Surveyor Marsh" },
+    ]);
+    api.fetchLoreDraft.mockResolvedValue(draftOf({ mode: "merge", source_proposal_id: "entry-2" }));
+    renderAt();
+    expect(await screen.findByRole("heading", { level: 1, name: "Surveyor Marsh, merged into Odile Marsh" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Merge the pages" })).toBeInTheDocument();
+  });
+
+  it("saves an edit to the draft by itself, and says so", async () => {
+    renderAt();
+    const text = await screen.findByLabelText("The text");
+    fireEvent.change(text, { target: { value: "Odile maps the coast for the Company." } });
+    expect(screen.getByText("Saving…")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.patchLoreDraft).toHaveBeenCalledWith(
+        "c1",
+        "entry-1",
+        "d-1",
+        expect.objectContaining({ current_body: "Odile maps the coast for the Company." }),
+      ),
+    );
+    expect(await screen.findByText(/Saved at/)).toBeInTheDocument();
+  });
+
+  it("sends the latest edit before approving", async () => {
+    renderAt();
+    const text = await screen.findByLabelText("The text");
+    fireEvent.change(text, { target: { value: "Changed at the last second." } });
+    fireEvent.click(screen.getByRole("button", { name: "Replace the page with this" }));
+    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenCalled());
+    const patchOrder = api.patchLoreDraft.mock.invocationCallOrder[0];
+    expect(patchOrder).toBeLessThan(api.approveLoreDraft.mock.invocationCallOrder[0]);
+    expect(api.patchLoreDraft.mock.calls[0][3]).toEqual(expect.objectContaining({ current_body: "Changed at the last second." }));
+  });
+
+  it("says in plain words when approving did not go through", async () => {
+    api.approveLoreDraft.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Replace the page with this" }));
+    expect(await screen.findByText("The page was not changed")).toBeInTheDocument();
+    expect(screen.queryByText("boom")).not.toBeInTheDocument();
+  });
+
+  it("sends it back with the GM's comments", async () => {
+    api.iterateLoreDraft.mockResolvedValue(draftOf({ status: "generating", iteration_count: 1 }));
+    renderAt();
+    const send = await screen.findByRole("button", { name: "Send it back" });
+    expect(send).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("What should change?"), "Shorter.");
+    await userEvent.click(send);
+    await waitFor(() => expect(api.iterateLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "d-1", "Shorter."));
+    expect(await screen.findByText(/Writing the draft · round 2/)).toBeInTheDocument();
+  });
+
+  it("asks before throwing it away (D12)", async () => {
+    api.discardLoreDraft.mockResolvedValue(null);
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Throw the draft away" }));
+    expect(screen.getByText("The draft and your changes to it go. The page stays as it is.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Throw it away" }));
+    await waitFor(() => expect(api.discardLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "d-1"));
+    expect(await screen.findByText("The article")).toBeInTheDocument();
+  });
+
+  it("says there is no draft, reached from an old link (WK-156)", async () => {
+    api.fetchLoreDraft.mockRejectedValue(Object.assign(new Error("No draft for this entry"), { status: 404 }));
+    renderAt();
+    expect(await screen.findByText("There is no draft for Odile Marsh now. It was approved or thrown away.")).toBeInTheDocument();
+  });
+
+  it("says the draft did not open, and tries again (WK-154)", async () => {
+    api.fetchLoreDraft.mockRejectedValueOnce(Object.assign(new Error("down"), { status: 500 }));
+    renderAt();
+    expect(await screen.findByText("The draft did not open")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Odile Marsh, rephrased" })).toBeInTheDocument();
+  });
+});
+
+describe("while it is written, and when it goes wrong (IS-002)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("watches a draft being written and shows it when it is ready", async () => {
+    api.fetchLoreDraft
+      .mockResolvedValueOnce(draftOf({ status: "generating" }))
+      .mockResolvedValue(draftOf({ current_body: "The new text." }));
+    renderAt();
+    expect(await screen.findByText(/Writing the draft · round 1/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("The text")).toHaveValue("The new text."), { timeout: 5000 });
+    expect(screen.getByRole("button", { name: "Replace the page with this" })).toBeEnabled();
+  });
+
+  it("says a check did not get through, and keeps trying (WK-161)", async () => {
+    api.fetchLoreDraft
+      .mockResolvedValueOnce(draftOf({ status: "generating" }))
+      .mockRejectedValue(Object.assign(new Error("down"), { status: 500 }));
+    renderAt();
+    expect(await screen.findByText("The last check did not get through. Still trying.", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/Writing the draft/)).toBeInTheDocument();
+  });
+
+  // Only Date is faked: the interval stays real so the poll runs, while the
+  // clock jumps past the give-up deadline once the first poll proves the
+  // deadline was set (the old page's #395 flake, and its fix).
+  it("stops waiting after three minutes, and says it may still arrive (WK-160)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    api.fetchLoreDraft.mockResolvedValue(draftOf({ status: "generating" }));
+    renderAt();
+    await screen.findByText(/Writing the draft/);
+    const before = api.fetchLoreDraft.mock.calls.length;
+    await waitFor(() => expect(api.fetchLoreDraft.mock.calls.length).toBeGreaterThan(before), { timeout: 5000 });
+    vi.setSystemTime(Date.now() + POLL_TIMEOUT_MS + 60000);
+    expect(await screen.findByText("This page has stopped waiting", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "It looks stuck — start over" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+  }, 20000);
+
+  it("offers to start over straight away on a draft already past fifteen minutes (#416)", async () => {
+    api.fetchLoreDraft.mockResolvedValue(
+      draftOf({ status: "generating", updated_at: new Date(Date.now() - 20 * 60000).toISOString() }),
+    );
+    api.resetLoreDraft.mockResolvedValue(draftOf({ status: "failed", last_error: "reset" }));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "It looks stuck — start over" }));
+    await waitFor(() => expect(api.resetLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "d-1"));
+    expect(await screen.findByText("The draft did not finish")).toBeInTheDocument();
+  });
+
+  it("says why it is too soon to start over beside the button (WK-163)", async () => {
+    api.fetchLoreDraft.mockResolvedValue(
+      draftOf({ status: "generating", updated_at: new Date(Date.now() - 16 * 60000).toISOString() }),
+    );
+    api.resetLoreDraft.mockRejectedValue(Object.assign(new Error("wait"), { status: 409 }));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "It looks stuck — start over" }));
+    expect(await screen.findByText(/Not stuck yet: it started 16 minutes ago/)).toBeInTheDocument();
+  });
+
+  it("says a failed draft did not finish, in plain words, and locks it (IS-370)", async () => {
+    api.fetchLoreDraft.mockResolvedValue(draftOf({ status: "failed", last_error: "httpx.ReadTimeout: upstream" }));
+    api.iterateLoreDraft.mockResolvedValue(draftOf({ status: "generating", iteration_count: 1 }));
+    renderAt();
+    expect(await screen.findByText("The draft did not finish")).toBeInTheDocument();
+    expect(screen.queryByText(/ReadTimeout/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("The text")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Replace the page with this" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.iterateLoreDraft).toHaveBeenCalled());
+  });
+
+  it("tells nothing-to-convert apart from a failure (WK-165)", async () => {
+    api.fetchLoreDraft.mockResolvedValue(
+      draftOf({ mode: "convert_stats", status: "failed", last_error: "The entry text did not contain any stats to convert." }),
+    );
+    api.discardLoreDraft.mockResolvedValue(null);
+    api.startLoreDraft.mockResolvedValue(draftOf({ mode: "generate_statblock", status: "generating" }));
+    renderAt();
+    expect(await screen.findByText("There were no stats in the text to convert")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Write a stat block" }));
+    await waitFor(() =>
+      expect(api.startLoreDraft).toHaveBeenCalledWith("c1", "entry-1", { mode: "generate_statblock" }),
+    );
+  });
+});
+
+describe("stat drafts", () => {
+  const SCHEMA = {
+    definition: {
+      npc: {
+        groups: [
+          {
+            key: "defense",
+            label: "Defense",
+            fields: [
+              { key: "ac", label: "AC", type: "int" },
+              { key: "hp", label: "HP", type: "int" },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  it("shows each converted field with how sure it is and where it came from (WK-172)", async () => {
+    schemaApi.fetchGameSystemSchema.mockResolvedValue(SCHEMA);
+    api.fetchLoreDraft.mockResolvedValue(
+      draftOf({
+        mode: "convert_stats",
+        current_stats: { values: { ac: 19, hp: 45 }, visibility: "gm" },
+        current_stats_notes: [{ key: "ac", confidence: "high", source: "from “AC 19” in the text" }],
+      }),
+    );
+    renderAt();
+    expect(await screen.findByRole("heading", { level: 1, name: "Odile Marsh, in Pathfinder 2e" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("AC")).toHaveValue(19);
+    expect(screen.getByText("sure · from “AC 19” in the text")).toBeInTheDocument();
+    expect(screen.getByText("The page’s text, unchanged")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("HP"), { target: { value: "50" } });
+    await waitFor(() =>
+      expect(api.patchLoreDraft).toHaveBeenCalledWith(
+        "c1",
+        "entry-1",
+        "d-1",
+        expect.objectContaining({ current_stats: { values: { ac: 19, hp: 50 }, visibility: "gm" } }),
+      ),
+    );
+  });
+
+  it("shows the stored names when the game system's fields did not load (WK-174)", async () => {
+    schemaApi.fetchGameSystemSchema.mockRejectedValue(new Error("down"));
+    api.fetchLoreDraft.mockResolvedValue(
+      draftOf({ mode: "generate_statblock", current_stats: { values: { ac: 20 }, visibility: "gm" } }),
+    );
+    renderAt();
+    expect(await screen.findByText(/field names did not load, so these are shown as they are stored/)).toBeInTheDocument();
+    expect(screen.getByText("ac")).toBeInTheDocument();
+  });
+
+  it("edits a loose stat block row by row, with who sees each (WK-175)", async () => {
+    api.fetchLoreDraft.mockResolvedValue(
+      draftOf({ mode: "generate_statblock", current_sidebar_fields: [{ label: "AC", value: "20", visibility: "gm" }] }),
+    );
+    renderAt();
+    const sees = await screen.findByLabelText("Who sees it");
+    await userEvent.selectOptions(sees, "public");
+    await waitFor(() =>
+      expect(api.patchLoreDraft).toHaveBeenCalledWith(
+        "c1",
+        "entry-1",
+        "d-1",
+        expect.objectContaining({ current_sidebar_fields: [{ label: "AC", value: "20", visibility: "public" }] }),
+      ),
+    );
+  });
+
+  it("says when no rows were written (WK-175)", async () => {
+    api.fetchLoreDraft.mockResolvedValue(draftOf({ mode: "generate_statblock", current_sidebar_fields: [] }));
+    renderAt();
+    expect(await screen.findByText("No stat rows were written. Add them yourself, or send it back.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a row" })).toBeInTheDocument();
+  });
+});

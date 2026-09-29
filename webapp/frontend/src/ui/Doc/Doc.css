@@ -24,6 +24,9 @@
 }
 .doc h1 {
   margin-bottom: var(--sp-2);
+  /* A name longer than a phone is wide ("Harbourmaster") breaks rather than
+     pushing the page sideways; words that fit are never split. */
+  overflow-wrap: break-word;
 }
 .doc__lead {
   font: var(--step-1) / 1.5 var(--serif);
