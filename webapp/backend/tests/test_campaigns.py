@@ -3345,7 +3345,9 @@ async def test_import_restores_lore_image_assets(
     assert entries[0].title == entry.title
     assert entries[0].pronouns == "she/her"
     assert entries[0].image_url is not None
-    assert "/media/campaigns/" in entries[0].image_url
+    # Restored privately, served through the page's own route (#894).
+    route = f"/api/campaigns/{new_campaign_id}/lore/{entries[0].id}/image?v="
+    assert entries[0].image_url.startswith(route)
 
 
 async def test_import_restores_session_note_content(
