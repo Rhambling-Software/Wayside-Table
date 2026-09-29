@@ -16,11 +16,11 @@
  * **Departures, for want of a server (say so rather than add one):**
  * - The log is grouped by status, not "one arc to a chapter, main quests
  *   first": `QuestPageResponse` carries neither the arc nor main/side.
- * - Rumours have no Confirm as quest / Not canon (IS-155): there is no route
- *   that changes a quest's status yet.
- * - The quest page's own facts — status, given by, reward, objectives, the
- *   quest editor (IS-100 to IS-104, PR-077) — have no read or write route
- *   beyond this list; a quest page is an ordinary article until they do.
+ *
+ * A GM's rumours carry Confirm as quest and Not canon (IS-155, D242): the
+ * first sets the quest active, the second deletes the page (it waits in
+ * Deleted articles). A quest's own facts and objectives, and the GM's quest
+ * editor, are on its page (`QuestFacts.jsx`, #925).
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -41,7 +41,8 @@ import {
   useAsync,
 } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
-import { createQuestPage, fetchQuestPages } from "../../api/planning.js";
+import { createQuestPage, fetchQuestPages, updateQuestDetails } from "../../api/planning.js";
+import { deleteLoreEntry } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { QUESTS, WIKI } from "../../vocabulary.js";
 import "./Quests.css";
@@ -68,7 +69,7 @@ function sessionWord(id, sessions) {
   return s.number != null ? `Session ${s.number}` : s.title || "a session";
 }
 
-function QuestRow({ campaignId, quest, sessions }) {
+function QuestRow({ campaignId, quest, sessions, actions }) {
   const started = sessionWord(quest.introduced_session_id, sessions);
   const ended = sessionWord(quest.resolved_session_id, sessions);
   const st = STATUS[quest.status] ?? { label: quest.status, kind: "default" };
@@ -90,6 +91,7 @@ function QuestRow({ campaignId, quest, sessions }) {
             {ended && ended !== started ? ` · ended: ${ended}` : ""}
           </span>
         )}
+        {actions}
       </span>
     </li>
   );
@@ -138,6 +140,9 @@ export default function Quests() {
   const { gm } = useIsGm(campaignId);
   const [adding, setAdding] = useState(false);
   const [sessions, setSessions] = useState([]);
+  const [acting, setActing] = useState(null); // the rumour being confirmed or dropped
+  const [dropping, setDropping] = useState(null); // asking "Not canon?" about this one
+  const [problem, setProblem] = useState(null);
 
   const load = useAsync(() => fetchQuestPages(campaignId));
   const { run } = load;
@@ -161,6 +166,44 @@ export default function Quests() {
     quests: all.filter((q) => q.status === st && !(gm && st === "rumored")),
   })).filter((g) => g.quests.length > 0);
 
+  // IS-155: a rumour becomes a quest, or goes (a page deleted is in Deleted
+  // articles, so "Not canon" can be undone there).
+  const confirm = async (q) => {
+    setActing(q.id);
+    setProblem(null);
+    try {
+      await updateQuestDetails(campaignId, q.id, { status: "active" });
+      run();
+    } catch {
+      setProblem(`${q.title} is still a rumour. Try again.`);
+    } finally {
+      setActing(null);
+    }
+  };
+  const drop = async (q) => {
+    setDropping(null);
+    setActing(q.id);
+    setProblem(null);
+    try {
+      await deleteLoreEntry(campaignId, q.id);
+      run();
+    } catch {
+      setProblem(`${q.title} wasn’t removed. Try again.`);
+    } finally {
+      setActing(null);
+    }
+  };
+  const rumourActions = (q) => (
+    <span className="row-wrap qrow__acts">
+      <Button size="sm" variant="primary" busy={acting === q.id} disabled={acting != null && acting !== q.id} onClick={() => confirm(q)}>
+        Confirm as quest
+      </Button>
+      <Button size="sm" variant="ghost" disabled={acting != null} onClick={() => setDropping(q)}>
+        Not canon
+      </Button>
+    </span>
+  );
+
   const newQuest = gm && (
     <Button size="sm" onClick={() => setAdding(true)}>
       + A new quest
@@ -179,11 +222,14 @@ export default function Quests() {
         <p className="muted">No quests yet. {newQuest}</p>
       ) : (
         <div className="qlog">
+          {problem && (
+            <Banner kind="warn" title={problem} actions={<Button onClick={() => setProblem(null)}>Close</Button>} />
+          )}
           {rumours.length > 0 && (
             <Section title={`Rumours waiting for the GM · ${rumours.length}`} first className="qlog__rumours">
               <ul className="qlist">
                 {rumours.map((q) => (
-                  <QuestRow key={q.id} campaignId={campaignId} quest={q} sessions={sessions} />
+                  <QuestRow key={q.id} campaignId={campaignId} quest={q} sessions={sessions} actions={rumourActions(q)} />
                 ))}
               </ul>
             </Section>
@@ -199,6 +245,16 @@ export default function Quests() {
           ))}
         </div>
       )}
+      <Modal
+        open={dropping != null}
+        onClose={() => setDropping(null)}
+        tier="confirm"
+        title={dropping ? `${dropping.title} isn’t canon?` : "Not canon?"}
+        consequence="The rumour goes from the quest log. It is kept in Deleted articles, where you can put it back."
+        confirmLabel="Not canon"
+        confirmVariant="danger"
+        onConfirm={() => dropping && drop(dropping)}
+      />
       <Modal open={adding} onClose={() => setAdding(false)} title="A new quest">
         {adding && (
           <NewQuestForm

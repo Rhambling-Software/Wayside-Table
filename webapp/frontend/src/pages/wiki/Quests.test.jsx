@@ -10,6 +10,8 @@ import Quests from "./Quests.jsx";
 const api = vi.hoisted(() => ({
   fetchQuestPages: vi.fn(),
   createQuestPage: vi.fn(),
+  updateQuestDetails: vi.fn(),
+  deleteLoreEntry: vi.fn(),
   fetchSessions: vi.fn(),
   navigate: vi.fn(),
 }));
@@ -18,8 +20,10 @@ const who = vi.hoisted(() => ({ gm: true }));
 vi.mock("../../api/planning.js", () => ({
   fetchQuestPages: api.fetchQuestPages,
   createQuestPage: api.createQuestPage,
+  updateQuestDetails: api.updateQuestDetails,
 }));
 vi.mock("../../api/sessions.js", () => ({ fetchSessions: api.fetchSessions }));
+vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), deleteLoreEntry: api.deleteLoreEntry }));
 vi.mock("../../hooks/useCampaignRole.js", () => ({ useIsGm: () => ({ gm: who.gm, known: true }) }));
 vi.mock("react-router", async () => {
   const actual = await vi.importActual("react-router");
@@ -98,4 +102,25 @@ it("makes a new quest as a page, and opens its editor (PR-079)", async () => {
     expect(api.createQuestPage).toHaveBeenCalledWith("c-1", { title: "Find the camp's owner", audience_kind: "table" }),
   );
   expect(api.navigate).toHaveBeenCalledWith("/campaigns/c-1/wiki/q-new/edit");
+});
+
+it("a GM confirms a rumour as a quest (IS-155)", async () => {
+  api.fetchQuestPages.mockResolvedValue(QUESTS);
+  api.updateQuestDetails.mockResolvedValue({});
+  renderPage();
+  const rumours = await screen.findByRole("heading", { name: "Rumours waiting for the GM · 1" });
+  await userEvent.click(within(rumours.closest("section")).getByRole("button", { name: "Confirm as quest" }));
+  await waitFor(() => expect(api.updateQuestDetails).toHaveBeenCalledWith("c-1", "q-r", { status: "active" }));
+});
+
+it("Not canon asks first, then deletes the rumour's page", async () => {
+  api.fetchQuestPages.mockResolvedValue(QUESTS);
+  api.deleteLoreEntry.mockResolvedValue(undefined);
+  renderPage();
+  const rumours = await screen.findByRole("heading", { name: "Rumours waiting for the GM · 1" });
+  await userEvent.click(within(rumours.closest("section")).getByRole("button", { name: "Not canon" }));
+  const ask = await screen.findByRole("dialog", { name: "The ferrymen's rumour isn’t canon?" });
+  expect(api.deleteLoreEntry).not.toHaveBeenCalled();
+  await userEvent.click(within(ask).getByRole("button", { name: "Not canon" }));
+  await waitFor(() => expect(api.deleteLoreEntry).toHaveBeenCalledWith("c-1", "q-r"));
 });

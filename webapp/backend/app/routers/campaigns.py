@@ -119,7 +119,9 @@ from app.services import (
     wiki_settings_service,
     wiki_text,
 )
+from app.models.audience import AUDIENCE_TABLE
 from app.services.audience_service import (
+    Audience,
     AudienceError,
     AudienceIn,
     Roster,
@@ -4910,6 +4912,163 @@ async def create_quest_page(
     )
     page = next(q for q in quests if q.id == quest.id)
     return _quest_page_response(page)
+
+
+# ── A quest's facts and objectives (#925, D242; IS-100 to IS-104, IS-155) ──
+
+
+class QuestObjectiveIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    done_session_id: uuid.UUID | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    audience: AudienceIn | None = None
+
+
+class QuestDetailsUpdate(BaseModel):
+    """Every field optional; what is sent is changed. ``objectives``, when
+    sent, replaces the whole list in order."""
+
+    status: QuestStatus | None = None
+    main: bool | None = None
+    giver_entry_id: uuid.UUID | None = None
+    giver_note: str | None = Field(default=None, max_length=1000)
+    reward: str | None = Field(default=None, max_length=2000)
+    started_session_id: uuid.UUID | None = None
+    ended_session_id: uuid.UUID | None = None
+    objectives: list[QuestObjectiveIn] | None = Field(default=None, max_length=50)
+
+
+async def _quest_details_out(db, campaign_id, entry, details, reader) -> dict:
+    viewer = reader.viewer
+    giver = None
+    if details.giver_entry_id is not None:
+        page = await lore_service.get_lore_entry(
+            db, details.giver_entry_id, campaign_id
+        )
+        if page is not None and wiki_audience.can_see_page(viewer, page):
+            giver = {"id": page.id, "title": wiki_audience.title_for(page, viewer)}
+    objectives = [
+        {
+            "id": o.id,
+            "text": o.text,
+            "done_session_id": o.done_session_id,
+            "note": o.note,
+            "audience": to_wire(quest_service.objective_audience(o), reader.roster),
+        }
+        for o in details.objectives
+        if viewer.can_see(quest_service.objective_audience(o))
+    ]
+    return {
+        "lore_entry_id": entry.id,
+        "status": details.status,
+        "main": details.main,
+        "giver": giver,
+        "giver_note": details.giver_note,
+        "reward": details.reward,
+        "started_session_id": details.started_session_id,
+        "ended_session_id": details.ended_session_id,
+        "objectives": objectives,
+    }
+
+
+async def _quest_page(db, campaign_id, entry_id, reader):
+    entry = await _readable_entry(db, campaign_id, entry_id, reader)
+    details = await quest_service.get_details(db, entry_id)
+    if details is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not a quest")
+    return entry, details
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/quest")
+async def get_quest_details(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """A quest page's own facts (IS-100 to IS-103): status, main or side,
+    who gave it, the reward, the sessions it started and ended in, and the
+    objectives this reader may see — a GM-only objective is never sent to a
+    player."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    entry, details = await _quest_page(db, campaign_id, entry_id, reader)
+    return await _quest_details_out(db, campaign_id, entry, details, reader)
+
+
+@router.patch("/{campaign_id}/lore/{entry_id}/quest")
+async def update_quest_details(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    data: QuestDetailsUpdate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Change a quest (D242, GM only): its status (a line on its timeline
+    and in Recent changes, IS-104; confirming a rumour is setting it to
+    active, IS-155), its facts, and its objectives, each with its own
+    audience. A page, session or giver from another campaign is refused."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    entry, details = await _quest_page(db, campaign_id, entry_id, reader)
+    fields = data.model_fields_set
+
+    for key in ("started_session_id", "ended_session_id"):
+        if key in fields:
+            await _validate_session_in_campaign(db, campaign_id, getattr(data, key))
+    if "giver_entry_id" in fields and data.giver_entry_id is not None:
+        giver = await lore_service.get_lore_entry(db, data.giver_entry_id, campaign_id)
+        if giver is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="That page isn't in this campaign.",
+            )
+
+    for key in (
+        "main",
+        "giver_entry_id",
+        "giver_note",
+        "reward",
+        "started_session_id",
+        "ended_session_id",
+    ):
+        if key in fields:
+            setattr(details, key, getattr(data, key))
+    if "status" in fields and data.status is not None:
+        closing = data.status in quest_service.CLOSED_STATUSES
+        await quest_service.set_status(
+            db,
+            entry,
+            details,
+            data.status,
+            actor_id=current_user.id,
+            session_id=details.ended_session_id
+            if closing
+            else details.started_session_id,
+        )
+    if "objectives" in fields and data.objectives is not None:
+        items = []
+        for o in data.objectives:
+            try:
+                audience = (
+                    from_wire(o.audience, reader.roster, writer_id=current_user.id)
+                    if o.audience is not None
+                    else Audience(AUDIENCE_TABLE)
+                )
+            except AudienceError as exc:
+                raise HTTPException(status_code=exc.status, detail=exc.detail)
+            if o.done_session_id is not None:
+                await _validate_session_in_campaign(db, campaign_id, o.done_session_id)
+            items.append(
+                {
+                    "text": o.text,
+                    "done_session_id": o.done_session_id,
+                    "note": o.note,
+                    "audience": audience,
+                }
+            )
+        await quest_service.replace_objectives(db, details, items)
+    await db.commit()
+    details = await quest_service.get_details(db, entry_id)
+    return await _quest_details_out(db, campaign_id, entry, details, reader)
 
 
 @router.get("/{campaign_id}/lore/{entry_id}", response_model=LoreArticleResponse)
