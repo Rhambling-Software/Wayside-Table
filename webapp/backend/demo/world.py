@@ -4484,6 +4484,7 @@ MARKERS: tuple[MarkerDef, ...] = (
     # The owner's own note: "just me and Dana".
     MarkerDef("coast:owner-note", "coast", 905, 655, "note", "The ferryman lied", "Tamsin said the tide turns at six. It turned at five.", audience="mine", by=MEMBER),
     MarkerDef("coast:cortal", "coast", 260, 940, "place", "Cortal", "Nobody has been.", "cortal", audience="gm"),
+    MarkerDef("coast:glass-reef", "coast", 1460, 980, "portal", "Out past the glass reef", None, child="glass", audience="gm"),
     # Was the GM's only; revealed when Tamsin let it slip.
     MarkerDef("coast:salt-archive", "coast", 300, 880, "quest", "The Salt Archive", "Somewhere near Cortal, Tamsin says.", revealed=True),
     # Amberwake
