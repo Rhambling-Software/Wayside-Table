@@ -66,6 +66,7 @@ async def create_atlas(
         audience_user_id=audience.user_id,
         audience_party_id=audience.party_id,
         created_by=created_by,
+        audience_people=[],
     )
     db.add(atlas)
     await db.flush()
@@ -116,6 +117,7 @@ async def create_map(
         audience_user_id=audience.user_id,
         audience_party_id=audience.party_id,
         created_by=created_by,
+        audience_people=[],
     )
     db.add(map_)
     await db.flush()
@@ -201,6 +203,7 @@ async def create_marker(
         audience_user_id=audience.user_id,
         audience_party_id=audience.party_id,
         created_by=created_by,
+        audience_people=[],
     )
     db.add(marker)
     await db.flush()

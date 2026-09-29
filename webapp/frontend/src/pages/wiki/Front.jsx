@@ -2,8 +2,8 @@
  * Front — the wiki's front page and search (WIKI-1, lane 8 PR P1, #734).
  *
  * Design A's screen 6, in the shell: search first, then "Where the party is"
- * (IS-124's map half — **not built here**, it waits on the map, lane 8 PR
- * 6/P7), "Recently revealed or updated" (the top of Recent changes, D60),
+ * (IS-124's map half, `WhereParty.jsx`, lane 8 page P7), "Recently revealed
+ * or updated" (the top of Recent changes, D60),
  * "People you've met", and Browse by group. Only the GM's copy carries
  * "Waiting for you" and Wiki health's counts.
  *
@@ -59,6 +59,7 @@ import { sessionLabel, SUGGESTED_WIKI_UPDATES, WIKI } from "../../vocabulary.js"
 import { GROUP_ICON, WIKI_GROUPS, groupOfType } from "../../wiki/entryGroups.js";
 import { PreviewCard, displayTitle } from "../../wiki/PreviewCard.jsx";
 import { useWikiSearch } from "../../wiki/useWikiSearch.js";
+import WhereParty from "./WhereParty.jsx";
 import "./Front.css";
 
 /* ── Browse by group ──────────────────────────────────────────────────────── */
@@ -353,6 +354,7 @@ export default function Front() {
           label="Search the wiki and the rules"
         />
       </Section>
+      <WhereParty campaignId={campaignId} sessions={sessions} />
       <Section
         title="Recently revealed or updated"
       >

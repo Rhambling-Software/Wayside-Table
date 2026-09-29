@@ -149,6 +149,7 @@ const WikiDeletedPage = lazy(() => import("./pages/wiki/Deleted.jsx"));
 // `CampaignDetail.jsx`.
 const WikiPartyPage = lazy(() => import("./pages/wiki/Party.jsx"));
 const WikiQuestsPage = lazy(() => import("./pages/wiki/Quests.jsx"));
+const WikiMapPage = lazy(() => import("./pages/wiki/Map.jsx"));
 // Handouts and Rules & bestiary (WIKI-14, WIKI-15, lane 8 page P6, #734).
 const WikiHandoutsPage = lazy(() => import("./pages/wiki/Handouts.jsx"));
 const WikiRulesPage = lazy(() => import("./pages/wiki/Rules.jsx"));
@@ -457,6 +458,7 @@ export const routes = createRoutesFromElements(
           the same way `/wiki/deleted` and `/wiki/new` do. */}
       <Route path="/campaigns/:id/wiki/party" element={<WikiPartyPage />} />
       <Route path="/campaigns/:id/wiki/quests" element={<WikiQuestsPage />} />
+      <Route path="/campaigns/:id/wiki/map" element={<WikiMapPage />} />
       <Route path="/campaigns/:id/wiki/handouts" element={<WikiHandoutsPage />} />
       <Route path="/campaigns/:id/wiki/rules" element={<WikiRulesPage />} />
       <Route path="/campaigns/:id/wiki/new" element={<WikiEditorPage />} />

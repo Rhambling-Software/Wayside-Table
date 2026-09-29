@@ -1,20 +1,13 @@
-- **[webapp] The map** (lane 8 wave 3 PR 6, #734, §3.9; W9). Server only; the
-  pages follow.
-  - Atlases, maps, markers (place, quest, note, holding, portal, danger),
-    travel links and a party's trail stops, each with lane 7's audience model.
-    Migration `8b8c9d0e1f2a`, on top of lane 8's handouts.
-  - **A map image and its tiles are private files (W7)**, stored and served
-    exactly the way a handout's attachment is: under `media_root/private/...`,
-    never reachable through nginx's public `/media/` alias, and handed out
-    only through `GET /api/campaigns/{id}/maps/{id}/image` and
-    `.../tiles/{z}/{x}/{y}`, which decide on every request whether the caller
-    is inside the map's (and its atlas's) audience.
-  - **Its own upload cap (W9, D195).** A map image may be up to 75 MB — an
-    Inkarnate or Wonderdraft export routinely exceeds the 8 MB every other
-    upload is capped at.
-  - **The tiling task** cuts a 256px tile pyramid with Pillow, queued off the
-    event loop through `await enqueue()` (#850) the moment an image is
-    uploaded; `tiles_status` tracks "Cutting it into tiles" for the page to
-    poll.
-  - **Reveal with undo.** A GM-only marker can be widened to a wider audience
-    ("Reveal it…"); the undo narrows it straight back to GM only.
+- **[webapp] The map, a new chapter of the wiki (lane 8 page P7, #734; WIKI-11).**
+  - **The map** (`/wiki/map`) draws each map over its private tiles, with the
+    atlas's levels as crumbs, filters by kind, the party's trail (a stop per
+    place, its sessions and days on the road) and "The party is here". A
+    marker opens its own map, travels a link, or opens its page; a GM reveals
+    a GM-only marker to the players, with an undo.
+  - A player adds her own markers, for herself and the GMs, the party, or the
+    table (IS-076). A GM adds a map, as its own atlas or opened from a marker,
+    and where the party ended a session.
+  - Every marker is also listed under the map, and the map pans with the arrow
+    keys and zooms with its buttons.
+  - The wiki's front page says where the party is (IS-124), and an article
+    says where its page is on the map (IS-102, IS-087).

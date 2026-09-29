@@ -64,3 +64,9 @@
   font-size: var(--step--1);
   color: var(--ink-faint);
 }
+
+/* "On the map" (lane 8 page P7): where this page is marked. */
+.leaf__onmap {
+  margin: 0;
+  padding-left: 1.1em;
+}

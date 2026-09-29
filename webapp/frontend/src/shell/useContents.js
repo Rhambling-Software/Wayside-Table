@@ -36,6 +36,7 @@ import {
   PREP,
   PROFILE,
   QUESTS,
+  THE_MAP,
   REVIEW,
   RULES_AND_BESTIARY,
   SESSIONS,
@@ -448,6 +449,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // the quest log and the party, both read by every member, replacing
         // the old campaign page's quest log and loot ledger.
         { id: "w-quests", label: QUESTS, href: at("/wiki/quests") },
+        { id: "w-map", label: THE_MAP, href: at("/wiki/map") },
         { id: "w-party", label: PARTY, href: at("/wiki/party") },
         // Handouts and Rules & bestiary (lane 8 page P6, WIKI-14, WIKI-15),
         // after The party as the drawing has them; every member's.

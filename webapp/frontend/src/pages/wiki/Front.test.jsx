@@ -25,6 +25,7 @@ vi.mock("../../api/campaigns.js", async (importOriginal) => ({
 }));
 
 vi.mock("../../api/sessions.js", () => sessionsApi);
+vi.mock("../../api/parties.js", () => ({ fetchParties: vi.fn(() => Promise.resolve([])) }));
 
 vi.mock("../../api/search.js", () => ({
   searchCampaign: vi.fn().mockResolvedValue({ items: [] }),
