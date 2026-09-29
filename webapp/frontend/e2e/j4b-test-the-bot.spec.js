@@ -298,12 +298,18 @@ test.describe("J4b Dana tests the bot before the evening", () => {
 
       await activate(project, page.getByRole("button", { name: "Stop", exact: true }));
       await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+      // Stop ends the evening (SE-040's default), so it is played now.
+      await expect
+        .poll(async () => (await api(page, "GET", `/api/sessions/${session.id}`)).status, {
+          message: "stopping should mark the evening played",
+        })
+        .toBe("completed");
     } finally {
+      // Whatever happened above, nothing is left recording or on the
+      // calendar. Best-effort: Stop may be finishing the evening at the same
+      // moment, and "already played" is as good as done.
       await page.request.post(`${FAKEBOT_ORIGIN}/__e2e/reset`).catch(() => {});
-      const left = await api(page, "GET", `/api/sessions/${session.id}`);
-      if (["confirmed", "in_progress"].includes(left.status)) {
-        await api(page, "POST", `/api/sessions/${session.id}/complete`);
-      }
+      await page.request.post(`/api/sessions/${session.id}/complete`).catch(() => {});
     }
   });
 });
