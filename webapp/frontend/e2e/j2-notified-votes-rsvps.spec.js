@@ -605,21 +605,19 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       // A campaign of the spec's own, with a Discord server of its own. The
       // seeded one closes no votes by itself, and setting that on it would
       // change it under every other journey; `closes_at` exists only where
-      // the campaign closes its votes (EX-019).
-      const name = unique("On Discord", project);
-      const table = await api(dana.page, "POST", "/api/campaigns", {
-        name,
-        game_system: campaign.game_system,
-        timezone: campaign.timezone,
+      // the campaign closes its votes (EX-019). One for the stack, not one
+      // per project (see `campaignOnce`); each project makes its own session
+      // in it.
+      const table = await campaignOnce(dana.page, "J2 On Discord", async (made) => {
+        const guildId = snowflake();
+        await api(dana.page, "PATCH", `/api/campaigns/${made.id}`, {
+          guild_id: guildId,
+          notification_channel_id: `${guildId}2`,
+          vote_auto_close_hours: 72,
+        });
+        await api(dana.page, "POST", `/api/campaigns/${made.id}/members`, { user_id: priyaId });
+        await api(dana.page, "POST", `/api/campaigns/${made.id}/members`, { user_id: inesId });
       });
-      const guildId = snowflake();
-      await api(dana.page, "PATCH", `/api/campaigns/${table.id}`, {
-        guild_id: guildId,
-        notification_channel_id: `${guildId}2`,
-        vote_auto_close_hours: 72,
-      });
-      await api(dana.page, "POST", `/api/campaigns/${table.id}/members`, { user_id: priyaId });
-      await api(dana.page, "POST", `/api/campaigns/${table.id}/members`, { user_id: inesId });
 
       // ── Ines chooses Sessions by Discord DM (D36, D48) ───────────────────
       // Her Discord is linked (the seed), and the bot says it can DM, so the
@@ -729,13 +727,10 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         grid: { sessions: { email: true } },
       });
 
-      const name = unique("By email, answered", project);
-      const table = await api(dana.page, "POST", "/api/campaigns", {
-        name,
-        game_system: campaign.game_system,
-        timezone: campaign.timezone,
-      });
-      await api(dana.page, "POST", `/api/campaigns/${table.id}/members`, { user_id: inesId });
+      // No guild, and Ines in it: once for the stack (see `campaignOnce`).
+      const table = await campaignOnce(dana.page, "J2 By email, answered", (made) =>
+        api(dana.page, "POST", `/api/campaigns/${made.id}/members`, { user_id: inesId }),
+      );
       // Pencilled in, then confirmed: a time vote's email opens the session
       // instead of offering the three answers (D155, O8), so this is the
       // confirmation that carries them.
@@ -968,6 +963,30 @@ async function everyBellRow(page) {
     if (!before) break;
   }
   return rows;
+}
+
+/**
+ * Dana's campaign called `name`, made — and `setUp` run on it — only if it
+ * is not there yet.
+ *
+ * One per stack rather than one per project, because creating a campaign is
+ * limited to twenty an hour (`POST /api/campaigns`, app/routers/campaigns.py),
+ * and every project in the local three-project run spends from the same
+ * allowance: a campaign per test per project took the keyboard project over
+ * it. Each project still makes its own sessions inside, which is what it
+ * asserts on.
+ */
+async function campaignOnce(page, name, setUp) {
+  const mine = await api(page, "GET", "/api/campaigns");
+  const found = mine.find((c) => c.name === name);
+  if (found) return found;
+  const made = await api(page, "POST", "/api/campaigns", {
+    name,
+    game_system: campaign.game_system,
+    timezone: campaign.timezone,
+  });
+  await setUp(made);
+  return made;
 }
 
 /** A Discord server id nobody else's run has: snowflake-shaped, invented. */

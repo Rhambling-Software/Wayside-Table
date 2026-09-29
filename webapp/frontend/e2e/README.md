@@ -571,15 +571,19 @@ schedules by email, under names unique to the run. Its lane 7 half asks its
 question on the session it made, under a title unique to the run, and sends its
 anonymous suggestion into a campaign of its own: the GM's count of what waits is
 per campaign, and three projects sending into the seeded one would each count
-the others'. Its lane 10 half (#736) makes a Discord campaign and a no-Discord one
-of its own, and changes only Ines's grid; it turns her Sessions email back on
-before it relies on it, because the previous project ended by stopping it. The
-bell check in the first test asks the server, page by page, for the seeded
-Session 3 row rather than the panel's newest twenty, which every earlier J2 run —
-and any retry — pushes it out of (#887). J4b tests the bot in the seeded campaign
-because a test attaches to nothing and changes nothing; it deletes every run it
-makes, before it starts as well as as it goes, and records its D171 evening in a
-campaign of its own. J5 cannot create what it
+the others'. Its lane 10 half (#736) uses a Discord campaign and a no-Discord one
+of its own, each made **once per stack** and found by name after that, with
+every project making its own sessions inside: `POST /api/campaigns` is limited
+to twenty an hour, and the three projects of a local run spend one allowance — a
+campaign per test per project took the keyboard project over it. It changes only
+Ines's grid, and turns her Sessions email back on before relying on it, because
+the previous project ended by stopping it. The bell check in the first test asks
+the server, page by page, for the seeded Session 3 row rather than the panel's
+newest twenty, which every earlier J2 run — and any retry — pushes it out of
+(#887). J4b tests the bot in the seeded campaign because a test attaches to
+nothing and changes nothing; it deletes every run it makes, before it starts as
+well as as it goes, and records its D171 evening in a campaign of its own (once
+per stack, the same way). J5 cannot create what it
 reviews — a recording is the seed's to make — so the seed makes one per
 project, and J5 touches only its own.
 

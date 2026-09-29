@@ -247,15 +247,26 @@ test.describe("J4b Dana tests the bot before the evening", () => {
 
     // A campaign of the spec's own, with a Discord server and no channel:
     // starting a recording starts its session (D116), and the seeded
-    // evenings are every other journey's.
-    const name = `J4b Unannounced ${project} ${Date.now().toString(36)}`;
-    const table = await api(page, "POST", "/api/campaigns", {
-      name,
-      game_system: campaign.game_system,
-      timezone: campaign.timezone,
-    });
-    const guildId = `9000000${Date.now()}`.slice(0, 19);
-    await api(page, "PATCH", `/api/campaigns/${table.id}`, { guild_id: guildId });
+    // evenings are every other journey's. One for the stack, not one per
+    // project: creating campaigns is limited to twenty an hour, and the three
+    // projects of a local run share the allowance. Each project makes its own
+    // evening in it, after playing out any a failed project left.
+    const name = "J4b Unannounced";
+    let table = (await api(page, "GET", "/api/campaigns")).find((c) => c.name === name);
+    if (!table) {
+      table = await api(page, "POST", "/api/campaigns", {
+        name,
+        game_system: campaign.game_system,
+        timezone: campaign.timezone,
+      });
+      const guildId = `9000000${Date.now()}`.slice(0, 19);
+      await api(page, "PATCH", `/api/campaigns/${table.id}`, { guild_id: guildId });
+    }
+    for (const left of await api(page, "GET", `/api/campaigns/${table.id}/sessions`)) {
+      if (["confirmed", "in_progress"].includes(left.status)) {
+        await page.request.post(`/api/sessions/${left.id}/complete`);
+      }
+    }
     const session = await api(page, "POST", `/api/campaigns/${table.id}/sessions`, {
       title: `J4b An evening nobody was told of ${project}`,
       scheduling_mode: "direct",
