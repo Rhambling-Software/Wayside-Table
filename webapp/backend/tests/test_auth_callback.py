@@ -336,6 +336,7 @@ async def test_the_first_user_still_becomes_admin(anon_client, db, userinfo):
     assert resp.status_code == 302
     user = await _user_row(db, userinfo["sub"])
     assert user is not None and user.is_admin is True
+    assert user.is_server_owner is True
 
 
 async def test_a_later_user_does_not(anon_client, db, userinfo, gm_user):
@@ -343,6 +344,7 @@ async def test_a_later_user_does_not(anon_client, db, userinfo, gm_user):
 
     user = await _user_row(db, userinfo["sub"])
     assert user is not None and user.is_admin is False
+    assert user.is_server_owner is False
 
 
 async def test_an_unexpected_failure_is_logged_not_just_redirected(

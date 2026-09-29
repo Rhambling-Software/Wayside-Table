@@ -366,6 +366,10 @@ async def callback(
                         email=userinfo.get("email"),
                         avatar_url=userinfo.get("picture"),
                         is_admin=(user_count == 0),
+                        # The first administrator is also the server's owner
+                        # (D68): the migration's backfill only covered servers
+                        # that existed before the column did.
+                        is_server_owner=(user_count == 0),
                         last_login_at=datetime.now(timezone.utc),
                     )
                     db.add(user)
