@@ -393,6 +393,10 @@ describe("The party, as Priya on a phone", () => {
     other.fetchCampaign.mockResolvedValue({ id: "c-1", players_can_add_loot: true });
     renderPage();
     expect(await screen.findByRole("button", { name: "Add something" })).toBeInTheDocument();
+    // D241: gold where the campaign allows it, XP never.
+    expect(screen.getByRole("button", { name: "Add gold" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Award XP" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove .* XP$/ })).not.toBeInTheDocument();
   });
 
   it("logs downtime for her own character, picking a Pathfinder activity (IS-218, IS-219)", async () => {

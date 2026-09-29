@@ -482,3 +482,46 @@ async def test_import_v7_zip_yields_empty_ledgers(
         .all()
     )
     assert loot == []
+
+
+async def test_xp_is_the_gms_alone_even_with_loot_open_to_players(
+    player_client: AsyncClient, campaign_with_player: Campaign, db: AsyncSession
+):
+    """D241: players may add items and gold where the campaign lets them,
+    but never award XP."""
+    campaign_with_player.players_can_add_loot = True
+    await db.flush()
+    base = f"/api/campaigns/{campaign_with_player.id}"
+
+    xp = await player_client.post(f"{base}/xp", json={"amount": 50, "scope": "party"})
+    assert xp.status_code == 403
+    gold = await player_client.post(
+        f"{base}/gold", json={"amount": 5, "currency": "gp", "description": "Found"}
+    )
+    assert gold.status_code == 201
+    loot = await player_client.post(f"{base}/loot", json={"name": "A lantern"})
+    assert loot.status_code == 201
+
+
+async def test_a_player_cannot_remove_or_restore_xp(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    # One client per test: the conftest's clients override the current user
+    # globally, so the GM's award is made through the service.
+    from app.schemas.loot import XpCreate
+    from app.services import loot_service
+
+    campaign_with_player.players_can_add_loot = True
+    award = await loot_service.create_xp(
+        db, campaign_with_player.id, gm_user, XpCreate(amount=80, scope="party")
+    )
+    await db.flush()
+    base = f"/api/campaigns/{campaign_with_player.id}"
+
+    assert (await player_client.delete(f"{base}/xp/{award.id}")).status_code == 403
+    assert (
+        await player_client.post(f"{base}/xp/{award.id}/restore")
+    ).status_code == 403

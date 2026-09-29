@@ -9005,10 +9005,12 @@ async def list_xp(
 async def create_xp(
     campaign_id: uuid.UUID,
     data: XpCreate,
-    current_user: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> XpResponse:
-    await _require_can_add_ledger(db, campaign_id, current_user)
+    """Award XP: the GMs' alone (D241), whatever ``players_can_add_loot``
+    says. That setting covers items and gold only; so do removing and
+    restoring an award."""
     await _validate_session_in_campaign(db, campaign_id, data.session_id)
     try:
         award = await loot_service.create_xp(db, campaign_id, current_user, data)
@@ -9021,11 +9023,10 @@ async def create_xp(
 async def delete_xp(
     campaign_id: uuid.UUID,
     xp_id: uuid.UUID,
-    current_user: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     award = await _xp_or_404(db, campaign_id, xp_id)
-    await _require_can_modify_ledger(db, campaign_id, current_user, award.created_by_id)
     await loot_service.delete_xp(db, award)
 
 
@@ -9033,12 +9034,11 @@ async def delete_xp(
 async def restore_xp(
     campaign_id: uuid.UUID,
     xp_id: uuid.UUID,
-    current_user: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> XpResponse:
     """The undo of removing an award (D12)."""
     award = await _xp_or_404(db, campaign_id, xp_id, deleted=True)
-    await _require_can_modify_ledger(db, campaign_id, current_user, award.created_by_id)
     return XpResponse.model_validate(await loot_service.restore_xp(db, award))
 
 
