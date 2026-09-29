@@ -528,7 +528,8 @@ def _scripted_lore(prompt: str) -> dict | None:
             str(page.get("title", "")).lower(): page.get("id")
             for page in _json_list(existing)
             if isinstance(page, dict)
-            and str(page.get("title", "")).lower() == str(update.get("title", "")).lower()
+            and str(page.get("title", "")).lower()
+            == str(update.get("title", "")).lower()
         }
         return {
             "proposals": [

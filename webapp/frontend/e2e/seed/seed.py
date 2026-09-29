@@ -610,7 +610,11 @@ def seed_character(dana: httpx.Client, campaign_id: str, priya_user_id: str) -> 
 
 
 def seed_wiki_scenery(
-    dana: httpx.Client, campaign_id: str, sessions: dict[str, dict], ossian: dict, priya_user_id: str
+    dana: httpx.Client,
+    campaign_id: str,
+    sessions: dict[str, dict],
+    ossian: dict,
+    priya_user_id: str,
 ) -> None:
     """What J6's wiki act reads beside Sister Quill (lane 8, #734): see
     ``canon.wiki_scenery`` in identities.json. Written as Dana, through the
@@ -647,7 +651,11 @@ def seed_wiki_scenery(
         made = expect(
             dana.post(
                 f"{base}/lore/quests",
-                json={"title": quest["title"], "status": "active", "audience_kind": "table"},
+                json={
+                    "title": quest["title"],
+                    "status": "active",
+                    "audience_kind": "table",
+                },
             ),
             201,
         )
@@ -710,7 +718,10 @@ def seed_wiki_scenery(
                 200,
                 201,
             )
-        log(f"handout {handout['title']!r}" + (" shown to Priya" if handout["shown_to"] else ""))
+        log(
+            f"handout {handout['title']!r}"
+            + (" shown to Priya" if handout["shown_to"] else "")
+        )
 
 
 def confirm_upcoming(dana: httpx.Client, session: dict) -> None:
