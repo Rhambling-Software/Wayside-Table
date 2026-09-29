@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "PowerShell(docker run *)",
+      "PowerShell(docker build *)",
+      "PowerShell(docker ps *)",
+      "PowerShell(docker logs *)",
+      "PowerShell(docker network create *)",
+      "PowerShell(docker network ls *)",
+      "PowerShell(docker volume ls *)",
+      "PowerShell(docker image ls *)",
+      "Bash(docker ps *)",
+      "Bash(docker logs *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch *)",
+      "Bash(git fetch *)",
+      "Bash(git merge-base *)",
+      "Bash(git worktree list *)",
+      "PowerShell(git -C * status *)",
+      "PowerShell(git -C * diff *)",
+      "PowerShell(git -C * log *)",
+      "PowerShell(git -C * show *)",
+      "PowerShell(git -C * fetch *)",
+      "PowerShell(git -C * merge-base *)",
+      "PowerShell(git -C * worktree list *)",
+      "Bash(python scripts/check_version_sync.py *)",
+      "Bash(py -3 scripts/check_version_sync.py *)",
+      "mcp__forgejo__list_workflow_runs",
+      "mcp__forgejo__get_workflow_run",
+      "mcp__forgejo__list_action_run_jobs",
+      "mcp__forgejo__get_action_job_logs",
+      "mcp__forgejo__get_pull_request_by_index",
+      "mcp__forgejo__get_pull_request_diff",
+      "mcp__forgejo__list_pull_request_files",
+      "mcp__forgejo__get_issue_by_index",
+      "mcp__forgejo__list_issue_comments",
+      "mcp__forgejo__list_repo_issues",
+      "mcp__forgejo__list_repo_pull_requests"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./**/.env)",
+      "Bash(docker container prune *)",
+      "PowerShell(docker container prune *)",
+      "Bash(docker system prune *)",
+      "PowerShell(docker system prune *)"
+    ]
+  }
+}
