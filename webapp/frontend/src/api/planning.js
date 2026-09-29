@@ -105,6 +105,19 @@ export const fetchQuestPages = (campaignId) =>
 /** The Quests drawer's quick add (GM-only). `audience_kind` is `"table"` or
  * `"gm"` — `"gm"` (the default) matches what the old drawer's quick add did
  * (`player_visible: false`). */
+/** A quest page's own facts (#925, D242): status, main, giver, reward,
+ * sessions, and the objectives this reader may see. */
+export const fetchQuestDetails = (campaignId, entryId) =>
+  request(`/api/campaigns/${campaignId}/lore/${entryId}/quest`, { cache: false });
+
+/** Change a quest (GM only): any of its facts; `objectives` replaces the list. */
+export const updateQuestDetails = (campaignId, entryId, data) =>
+  request(`/api/campaigns/${campaignId}/lore/${entryId}/quest`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+    cache: false,
+  });
+
 export const createQuestPage = (campaignId, data) =>
   request(`/api/campaigns/${campaignId}/lore/quests`, {
     method: "POST",

@@ -265,3 +265,111 @@ async def list_active_table_quests(
         .order_by(LoreEntry.created_at.asc(), LoreEntry.id.asc())
     )
     return [BotQuest(title=t, status=s, player_summary=p) for t, s, p in rows]
+
+
+# ── A quest's own facts, and its objectives (#925, D242; IS-100 to IS-104) ─
+
+#: What a status change says on the page's own timeline (IS-104).
+STATUS_LINE = {
+    QuestStatus.rumored: "Heard as a rumour",
+    QuestStatus.active: "Taken up",
+    QuestStatus.completed: "Completed",
+    QuestStatus.failed: "Failed",
+    QuestStatus.abandoned: "Abandoned",
+}
+
+
+async def get_details(db: AsyncSession, entry_id: uuid.UUID) -> QuestDetails | None:
+    """A quest page's details, its objectives and their named people loaded."""
+    from sqlalchemy.orm import selectinload
+
+    from app.models.quest import QuestObjective
+
+    rows = await db.execute(
+        select(QuestDetails)
+        .options(
+            selectinload(QuestDetails.objectives).selectinload(
+                QuestObjective.audience_people
+            )
+        )
+        .where(QuestDetails.lore_entry_id == entry_id)
+    )
+    return rows.scalar_one_or_none()
+
+
+def objective_audience(objective):
+    """An objective's audience, read the way a page's is (IS-100): a hidden
+    objective is a GM-only one."""
+    from app.services.audience_service import audience_of
+
+    return audience_of(
+        objective.audience_kind,
+        objective.audience_user_id,
+        objective.__dict__.get("audience_people") or (),
+        party_id=None,
+    )
+
+
+async def set_status(
+    db: AsyncSession,
+    entry: LoreEntry,
+    details: QuestDetails,
+    status: QuestStatus,
+    *,
+    actor_id: uuid.UUID,
+    session_id: uuid.UUID | None,
+) -> None:
+    """Change a quest's status: a line on its page's timeline and a
+    wiki event (IS-104). No change, nothing written."""
+    from app.services import wiki_feed
+
+    if details.status == status:
+        return
+    details.status = status
+    events = list(entry.timeline_events or [])
+    line = {"title": STATUS_LINE[status], "visibility": "public"}
+    if session_id is not None:
+        line["session_id"] = str(session_id)
+    events.append(line)
+    entry.timeline_events = events
+    await wiki_feed.record_event(
+        db, entry, "updated", actor_id=actor_id, session_id=session_id
+    )
+
+
+async def replace_objectives(
+    db: AsyncSession, details: QuestDetails, items: list[dict]
+) -> None:
+    """Replace a quest's objectives with *items*, in order. Each is
+    ``{text, done_session_id, note, audience}`` with ``audience`` an
+    :class:`~app.services.audience_service.Audience` already checked for the
+    writer (a GM: only GMs write objectives)."""
+    from app.models.quest import QuestObjective, QuestObjectiveAudiencePerson
+
+    details.objectives.clear()
+    await db.flush()
+    for position, item in enumerate(items):
+        audience = item["audience"]
+        objective = QuestObjective(
+            lore_entry_id=details.lore_entry_id,
+            position=position,
+            text=item["text"],
+            done_session_id=item.get("done_session_id"),
+            note=item.get("note"),
+            audience_kind=audience.kind,
+            audience_user_id=audience.user_id,
+            audience_people=[],
+        )
+        if audience.kind == "chosen":
+            objective.audience_people = [
+                *(
+                    QuestObjectiveAudiencePerson(user_id=u)
+                    for u in sorted(audience.user_ids)
+                ),
+                *(
+                    QuestObjectiveAudiencePerson(character_id=c)
+                    for c in sorted(audience.character_ids)
+                ),
+            ]
+        details.objectives.append(objective)
+    await db.flush()

@@ -88,3 +88,8 @@
     align-items: center;
   }
 }
+
+/* A GM's rumour: Confirm as quest, or Not canon (IS-155, #925). */
+.qrow__acts {
+  gap: var(--sp-2);
+}
