@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useOnClickOutside } from "./useOnClickOutside.js";
 
@@ -36,6 +36,30 @@ describe("useOnClickOutside", () => {
     render(<Harness onOutside={onOutside} />);
     const outside = screen.getByRole("button", { name: "outside" });
     outside.addEventListener("mousedown", (e) => e.stopPropagation());
+    await userEvent.click(outside);
+    expect(onOutside).toHaveBeenCalledTimes(1);
+  });
+
+  it("with on: click, waits for the click rather than the press (#918)", async () => {
+    const onOutside = vi.fn();
+    function Clicky() {
+      const ref = useRef(null);
+      useOnClickOutside(ref, onOutside, true, { on: "click" });
+      return (
+        <div>
+          <div ref={ref}>
+            <button type="button">inside</button>
+          </div>
+          <button type="button">outside</button>
+        </div>
+      );
+    }
+    render(<Clicky />);
+    const outside = screen.getByRole("button", { name: "outside" });
+    fireEvent.mouseDown(outside);
+    expect(onOutside).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "inside" }));
+    expect(onOutside).not.toHaveBeenCalled();
     await userEvent.click(outside);
     expect(onOutside).toHaveBeenCalledTimes(1);
   });
