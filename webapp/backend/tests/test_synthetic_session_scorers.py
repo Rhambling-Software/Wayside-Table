@@ -16,6 +16,8 @@ import pytest
 from evals.synthetic_session import golden, scene, scorers, text_norm
 from tests.synthetic_session_support import load_manifest, owner_of
 
+pytestmark = pytest.mark.synthetic
+
 
 @pytest.fixture(scope="module")
 def manifest() -> dict:

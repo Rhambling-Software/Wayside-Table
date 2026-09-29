@@ -47,6 +47,8 @@ from app.providers.asr import (
 from app.services import session_beat_service
 from app.services.audio_service import SummarisationRecord
 
+pytestmark = pytest.mark.real_asr_probe
+
 ENDPOINT = "http://whisper.hotwords.invalid:9000"
 
 #: The live bundled server's answer, field for field

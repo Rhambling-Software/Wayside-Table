@@ -103,7 +103,11 @@ async def test_embedded_credentials_are_refused():
     assert "credentials" in str(caught.value)
 
 
-async def test_a_hostname_that_does_not_resolve_says_so():
+async def test_a_hostname_that_does_not_resolve_says_so(monkeypatch):
+    def _no_such_host(*_args, **_kwargs):
+        raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+
+    monkeypatch.setattr(import_service.socket, "getaddrinfo", _no_such_host)
     with pytest.raises(PackFetchError) as caught:
         await fetch_pack("https://nothing-here.invalid/pack.json")
     assert "Could not resolve" in str(caught.value)

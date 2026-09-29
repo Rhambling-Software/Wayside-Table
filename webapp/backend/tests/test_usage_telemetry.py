@@ -811,6 +811,7 @@ def _health_client(body, status_code=200):
     return _Mocked
 
 
+@pytest.mark.real_asr_probe
 async def test_a_probed_bundled_server_records_the_model_it_reports():
     """The fix for #508, through the discovery path rather than around it.
 
@@ -833,6 +834,7 @@ async def test_a_probed_bundled_server_records_the_model_it_reports():
     )
 
 
+@pytest.mark.real_asr_probe
 async def test_a_configured_model_still_wins_over_the_reported_one():
     """An operator who typed a model meant it.
 
@@ -852,6 +854,7 @@ async def test_a_configured_model_still_wins_over_the_reported_one():
     assert model == "distil-large-v3"
 
 
+@pytest.mark.real_asr_probe
 async def test_an_endpoint_that_will_not_answer_records_no_model_at_all():
     """Unknown stays ``None``. A server that did not respond has told us
     nothing, and ``""`` would read as "asked, and it has no model"."""
@@ -874,6 +877,7 @@ async def test_an_endpoint_that_will_not_answer_records_no_model_at_all():
     assert model is None
 
 
+@pytest.mark.real_asr_probe
 async def test_a_v1_server_reports_its_model_too():
     """The pre-#352 build declares no capabilities and still names its model,
     so a self-hoster who has not updated their image is not the one deployment
@@ -890,6 +894,7 @@ async def test_a_v1_server_reports_its_model_too():
     assert model == "small"
 
 
+@pytest.mark.real_asr_probe
 async def test_a_reported_model_is_stored_and_still_priced_as_compute(
     db, campaign, ready_audio_session
 ):

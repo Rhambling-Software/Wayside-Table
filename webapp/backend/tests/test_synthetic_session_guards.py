@@ -39,6 +39,8 @@ from tests.synthetic_session_support import (
     zero_tail,
 )
 
+pytestmark = pytest.mark.synthetic
+
 
 @pytest.fixture(autouse=True)
 def _no_retry_backoff(monkeypatch):

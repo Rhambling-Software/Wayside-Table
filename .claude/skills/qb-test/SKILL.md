@@ -38,7 +38,7 @@ docker build --target bot-dev     -t qb-bot-test:local     "<repo>"
 Don't use the old `qb-backend-test:latest` / `qb-bot-test:latest` tags. The
 bot one predates numpy and fails collection.
 
-## backend (pytest: the full suite takes about 18 min and ~5,900 tests, so pass a selector unless asked for everything)
+## backend (pytest: the default run takes about 9 min and ~5,800 tests, so pass a selector unless asked for everything)
 
 Run this in the background. Prefer a selector (`tests/test_<area>*.py` or
 `-k <name>`) for the modules you touched, and leave the full run to
@@ -50,7 +50,7 @@ docker run -d --name qb-pg-<s> --network qb-test-<s> -e POSTGRES_USER=questboard
 docker run --rm --network qb-test-<s> -v "<repo>:/repo" -w /repo/webapp/backend `
   -e SECRET_KEY=ci-dummy-secret-key-0000000000000000000000000000000000 `
   -e TEST_DATABASE_URL="postgresql+asyncpg://questboard:questboard@qb-pg-<s>:5432/questboard_test" `
-  -e PYTHONDONTWRITEBYTECODE=1 qb-backend-test:local python -m pytest -q -p no:cacheprovider <selector>
+  -e PYTHONDONTWRITEBYTECODE=1 qb-backend-test:local python -m pytest -q -p no:cacheprovider -m "not synthetic" <selector>
 ```
 
 - Mount the **repo root**, not `webapp/backend`. Otherwise `test_version_sync.py`
@@ -60,6 +60,21 @@ docker run --rm --network qb-test-<s> -v "<repo>:/repo" -w /repo/webapp/backend 
   Wait about 5 s and rerun.
 - `SECRET_KEY` must be at least 32 characters.
 - Clean up: `docker rm -f qb-pg-<s>`, then `docker network rm qb-test-<s>`.
+- The default run deselects the synthetic-session harness (`-m "not synthetic"`, same as CI's backend job); see `## synthetic` below.
+- Tests stub the local-Whisper `/health` probe and refuse to resolve unmocked hostnames (#937). A test that needs the real probe carries `@pytest.mark.real_asr_probe`; one that needs a genuinely local server carries `@pytest.mark.allow_network`.
+
+## synthetic (the synthetic-session harness, about 5 min)
+
+These four modules are deselected from the default backend run. CI's `synthetic-session` job is where they normally run; run them locally only when you touched the harness. They are deliberately serial (#684): one command, no pytest-xdist.
+
+```powershell
+docker run --rm --network qb-test-<s> -v "<repo>:/repo" -w /repo/webapp/backend `
+  -e SECRET_KEY=ci-dummy-secret-key-0000000000000000000000000000000000 `
+  -e TEST_DATABASE_URL="postgresql+asyncpg://questboard:questboard@qb-pg-<s>:5432/questboard_test" `
+  -e PYTHONDONTWRITEBYTECODE=1 qb-backend-test:local python -m pytest -q -p no:cacheprovider -m synthetic `
+  tests/test_synthetic_session_manifest.py tests/test_synthetic_session_scorers.py `
+  tests/test_synthetic_session_assembly.py tests/test_synthetic_session_guards.py
+```
 
 ## lint (ruff 0.4.4, CI-exact)
 

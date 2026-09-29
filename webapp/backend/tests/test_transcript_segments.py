@@ -499,6 +499,7 @@ async def test_a_row_written_without_words_reads_back_as_not_recorded(
     assert render_transcript_from_rows([row]) == "[00:00:01] Kira: from before"
 
 
+@pytest.mark.real_asr_probe
 async def test_the_persisted_shape_is_the_same_whichever_provider_measured_it(
     db: AsyncSession, recorded_session: Session, monkeypatch, tmp_path
 ):

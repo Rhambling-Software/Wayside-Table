@@ -22,6 +22,8 @@ from evals.synthetic_session import (
 )
 from tests.synthetic_session_support import load_manifest
 
+pytestmark = pytest.mark.synthetic
+
 
 @pytest.fixture(scope="module")
 def manifest() -> dict:
