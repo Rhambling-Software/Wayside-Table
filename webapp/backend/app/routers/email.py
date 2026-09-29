@@ -177,7 +177,8 @@ async def one_click_opened(t: str) -> RedirectResponse:
     it gets the page, which asks before it stops anything."""
     base = settings.app_url.rstrip("/")
     return RedirectResponse(
-        f"{base}/email/stop?{urlencode({'t': t})}", status_code=status.HTTP_303_SEE_OTHER
+        f"{base}/email/stop?{urlencode({'t': t})}",
+        status_code=status.HTTP_303_SEE_OTHER,
     )
 
 

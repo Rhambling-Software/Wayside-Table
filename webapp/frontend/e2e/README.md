@@ -213,6 +213,7 @@ somebody is:
 | `priya` | Priya Raghunathan (she/her) | player, plays Ossian Vale |
 | `newcomer` | Wren Abiodun (they/them) | has never signed in — for journeys that need a stranger |
 | `joaquin` | Joaquín Ferreira (he/him) | player in J4's campaign only, plays Lio Tanner — so J4's bell rows are nobody else's |
+| `ines` | Ines Carvalho (she/her) | J2's own player (lane 10): in no seeded campaign, Discord linked, zone Europe/London — the one whose grid J2 changes (Sessions by DM on, Sessions email stopped) |
 
 Dana is first in the list on purpose: the backend makes the first non-system user
 it ever sees an admin, which is what lets the seed write the instance settings
@@ -275,8 +276,8 @@ J4's campaign's `table.voices` on its server and the two of `recording.tracks` a
 else, which is what "1 of 1 here" is counted from,
 D120), until `/record/stop` publishes `{"active": false}`. A second start on a server
 already recording is the real bot's 409, in its words; `/record/status?guild_id=`
-answers from the same state. Nothing is handed to the backend on a stop — the audio
-handoff is J5's, and the seed plays it.
+answers from the same state. Nothing is handed to the backend on a session's stop —
+that audio handoff is J5's, and the seed plays it (a test's is the fake's; see below).
 
 ```sh
 curl -s localhost:8098/__e2e/recordings | jq     # what is being recorded now
@@ -285,6 +286,26 @@ curl -sX POST localhost:8098/__e2e/reset         # stop everything, drop queued 
 
 J4 resets before it starts and after it ends: the three projects share one stack, and a
 project that died mid-recording would otherwise have the next one's Start refused.
+
+A start answers `announced_in` — `"channel"` with the campaign's channel, `"voice_chat"`
+without — and the live status carries it too, as the real bot's does. To make the next
+start one whose announcement landed nowhere (D171: the bot records anyway, and the
+recording panel tells the GM to tell the table), `curl -sX POST
+localhost:8098/__e2e/announce-fails`. One start only; a reset disarms it.
+
+**Test the bot (J4b, D124).** `/record/test` records a test on the same keys, with
+`test_id` in its status, and after its `seconds` — or `/record/stop` with its `test_id` —
+it **hands the test over as the real bot does**: one WAV per voice and a `speakers.json`
+in `audio_temp/tests/{test_id}/`, then `POST /api/bot/recording-tests/{id}/audio` on the
+backend with `X-Bot-Key`. So `fakebot` mounts the named `audio_temp` volume, as the seed
+does. The WAVs are generated at run time by the stdlib `wave` module — never committed,
+never a voice — and are **near-silence**, a tone about 44 dB below full scale: the
+backend drops a track with no audible sample in it (#348), so a test of pure silence
+could only ever end "Nobody was heard". The fake AI never listens; it answers from the
+file names, so the lines are the fiction's. The handoff lands in the request log as
+`"path": "handoff:/api/bot/recording-tests/audio"` with the backend's `answered` status;
+a 404 (the GM closed the test first) deletes the folder, as the real bot does. A reset
+stops a test *without* handing it over.
 
 To make the bot fail on purpose (a channel the bot cannot see, say):
 
@@ -408,6 +429,10 @@ What it makes:
   left it"), two open quests, one of them the players', and a rules pack with a
   creature and a rule imported through the GM's own import. It ends by asking the
   rules search for the creature. See "The prep" below.
+- **Ines**, J2's own player (lane 10): signed in for the first time, her pronouns
+  and zone set, and her Discord linked the way Priya's is. In no campaign — J2 adds
+  her to the ones it makes — because J2 turns her Sessions × Discord DM on and stops
+  her Sessions email, and Priya's grid is what every other journey's notices go by.
 
 Two of those wiki events are `gm` and `player_private`, and they are seeded **so
 that they can be absent**: the server filters a timeline by its reader, and a
@@ -546,7 +571,15 @@ schedules by email, under names unique to the run. Its lane 7 half asks its
 question on the session it made, under a title unique to the run, and sends its
 anonymous suggestion into a campaign of its own: the GM's count of what waits is
 per campaign, and three projects sending into the seeded one would each count
-the others'. J5 cannot create what it
+the others'. Its lane 10 half (#736) makes a Discord campaign and a no-Discord one
+of its own, and changes only Ines's grid; it turns her Sessions email back on
+before it relies on it, because the previous project ended by stopping it. The
+bell check in the first test asks the server, page by page, for the seeded
+Session 3 row rather than the panel's newest twenty, which every earlier J2 run —
+and any retry — pushes it out of (#887). J4b tests the bot in the seeded campaign
+because a test attaches to nothing and changes nothing; it deletes every run it
+makes, before it starts as well as as it goes, and records its D171 evening in a
+campaign of its own. J5 cannot create what it
 reviews — a recording is the seed's to make — so the seed makes one per
 project, and J5 touches only its own.
 
