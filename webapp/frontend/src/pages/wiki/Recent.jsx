@@ -71,7 +71,7 @@ export default function Recent() {
         </Banner>
       ) : (load.result?.items ?? []).length === 0 ? (
         <p className="muted">
-          Nothing has changed yet. The first page anyone writes{gm ? ", or you reveal," : ", or Dana reveals,"} appears here.
+          Nothing has changed yet. The first page anyone writes{gm ? ", or you reveal," : ", or the GMs reveal,"} appears here.
         </p>
       ) : (
         <List>

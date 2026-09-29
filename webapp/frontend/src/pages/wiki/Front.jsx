@@ -301,7 +301,7 @@ export default function Front() {
 
   const [entriesPage, sessions, members] = core.result;
   const entries = entriesPage.items;
-  const lead = `What the table has written down about the Amber Coast, and everything ${gm ? "you have" : "Dana has"} revealed.`;
+  const lead = `What the table has written down, and everything ${gm ? "you have" : "the GMs have"} revealed.`;
 
   if (entries.length === 0) {
     return (
@@ -309,7 +309,7 @@ export default function Front() {
         <p className="muted">
           {gm
             ? "Nothing is written down yet. Pages appear here as you write them, and as you approve what each recording suggests."
-            : "Nothing is written down yet. Pages appear here as Dana writes them and as the story goes."}
+            : "Nothing is written down yet. Pages appear here as the GMs write them and as the story goes."}
         </p>
         {gm && (
           <div className="row-wrap" style={{ marginTop: "var(--sp-4)" }}>
