@@ -177,6 +177,35 @@ def reset_asr_capability_cache():
 
 
 @pytest.fixture(autouse=True)
+def stub_asr_health_probe(request, monkeypatch):
+    """Answer the local-Whisper ``/health`` probe without touching the network (#937).
+
+    ``LocalWhisperProvider.submit()`` probes ``/health`` first. Against the fake
+    hosts tests use, that was a failing DNS lookup plus a 5 s timeout before the
+    probe's broad ``except`` fell back to the v1 declaration, so every
+    recording-pipeline test paid ~8 s for an answer it always got. The stub
+    returns exactly what the real probe returns on failure. Tests that exercise
+    the probe itself carry ``@pytest.mark.real_asr_probe`` and mock the HTTP
+    themselves.
+    """
+    if request.node.get_closest_marker("real_asr_probe"):
+        return
+    from app.providers import asr as asr_module
+
+    async def _probe_unreachable(endpoint_url, *, api_key="", force=False):
+        return asr_module._local_whisper_capabilities(None)
+
+    monkeypatch.setattr(
+        asr_module, "probe_local_whisper_capabilities", _probe_unreachable
+    )
+    import app.providers as providers_pkg
+
+    monkeypatch.setattr(
+        providers_pkg, "probe_local_whisper_capabilities", _probe_unreachable
+    )
+
+
+@pytest.fixture(autouse=True)
 def reset_llm_context_ratio_cache():
     """Forget every calibrated LLM endpoint between tests (#613, #614).
 

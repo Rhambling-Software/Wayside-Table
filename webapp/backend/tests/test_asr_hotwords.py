@@ -45,6 +45,7 @@ from app.providers.asr import (
     probe_local_whisper_capabilities,
 )
 from app.services import session_beat_service
+npytestmark = pytest.mark.real_asr_probe
 from app.services.audio_service import SummarisationRecord
 
 ENDPOINT = "http://whisper.hotwords.invalid:9000"

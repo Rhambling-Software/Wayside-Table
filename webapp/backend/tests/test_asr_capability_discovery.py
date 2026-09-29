@@ -27,7 +27,7 @@ from app.providers.asr import (
 from app.providers.stub import StubAsrProvider
 from app.providers.registry import resolve_asr_provider
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.real_asr_probe]
 
 ENDPOINT = "http://whisper.discovery.invalid:9000"
 
