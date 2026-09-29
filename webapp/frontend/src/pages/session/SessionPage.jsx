@@ -278,27 +278,28 @@ async function readSession(id) {
   return { id, session, members: members ?? [] };
 }
 
-function useSessionData(id) {
+export function useSessionData(id) {
   const [data, setData] = useState({ id: null, session: null, members: null });
-  // `useAsync` drops an answer a newer read has overtaken, so moving between
-  // two sessions can never draw the first one's data under the second's id.
   const reader = useAsync(readSession);
   const { run } = reader;
-
-  useEffect(() => {
-    run(id).then((r) => {
-      if (r) setData(r);
+  // Only the newest read may draw the page. `useAsync` keeps an overtaken
+  // answer out of its own state but still hands it back, so without this a
+  // poll that left before a GM's action and lands after it would put the
+  // old session back: Withdraw, then "Approved" again until the next poll.
+  const newest = useRef(0);
+  const read = useCallback(() => {
+    const n = ++newest.current;
+    return run(id).then((r) => {
+      if (r && n === newest.current) setData(r);
+      return r?.session ?? null;
     });
   }, [id, run]);
 
-  const load = useCallback(
-    () =>
-      run(id).then((r) => {
-        if (r) setData(r);
-        return r?.session ?? null;
-      }),
-    [id, run],
-  );
+  useEffect(() => {
+    read();
+  }, [read]);
+
+  const load = read;
 
   const current = data.id === id ? data : { id, session: null, members: null };
   return { ...current, error: reader.failed ? reader.error : null, load };
