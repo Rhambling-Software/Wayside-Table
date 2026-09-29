@@ -1,0 +1,399 @@
+/**
+ * Settings → Wiki (CAMP-14, lane 8 PR P3, #734; the drawing is
+ * `lane2b.html:762-801`, and the templates `lane6c.html`'s `templateDoc`).
+ *
+ * Three things, each saved on its own:
+ * - **Who may edit** (IS-053, #593): four answers rather than a toggle,
+ *   because "players suggest, I decide" is a different shape from more or
+ *   less permission. Each says what it means for a player. The server
+ *   enforces it on every write the editor makes (lane 8 PR 2a).
+ * - **What a new page starts with** (IS-046): each kind's starting text,
+ *   per campaign, with Quest Board's own to go back to. GM blocks in it are
+ *   checked like any page's, and a player starting a page gets it without
+ *   them.
+ * - **Reputation** (IS-088): the levels a group's standing with the party is
+ *   counted in, best first, starting from Pathfinder's seven. "Back to
+ *   Pathfinder's" clears the campaign's own rows rather than writing the
+ *   default out as if it were chosen. Order is the list's, moved with ▲ ▼
+ *   (buttons rather than dragging, for a list this short).
+ *
+ * `built: true` in `settingsSections.js` is flipped in the same change.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { useParams } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  ChipButton,
+  Choices,
+  Form,
+  FormActions,
+  Icon,
+  InlineError,
+  Section,
+  SectionBoundary,
+  useAsync,
+  useLeaveGuard,
+} from "../ui/index.js";
+import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
+import { settingsSection } from "../shell/settingsSections.js";
+import {
+  fetchWikiSettings,
+  fetchWikiTemplates,
+  resetWikiTemplate,
+  setWikiTemplate,
+  updateWikiSettings,
+} from "../api/campaigns.js";
+import { ENTRY_TYPES, ENTRY_TYPE_LABELS } from "../entryTypes.js";
+import "./CampaignSettingsWiki.css";
+
+const SECTION = settingsSection("wiki");
+const LEAD =
+  "Who may edit the wiki, what a new page starts with, and the levels a group’s standing with the party is counted in.";
+
+const EDIT_MODES = [
+  { value: "gm_only", title: "Only the GMs", description: "Players read the wiki. Nobody but the GMs writes in it." },
+  {
+    value: "own_pages",
+    title: "Players write their own pages",
+    description: "Their character, their notes, anything they made. Everything else is the GMs’.",
+  },
+  {
+    value: "everyone",
+    title: "Players write anything",
+    description: "Any member can edit any page. Every change is kept, so nothing is lost to a bad edit.",
+  },
+  {
+    value: "suggest",
+    title: "Players suggest, the GMs decide",
+    description: "They write, you see it in Suggested wiki updates, and nothing changes until you accept it.",
+  },
+];
+
+let seq = 0;
+const localKey = () => `new-${++seq}`;
+
+/* ── Who may edit ────────────────────────────────────────────────────────── */
+
+function WhoMayEdit({ campaignId, initial, onDirty }) {
+  const [saved, setSaved] = useState(initial);
+  const [mode, setMode] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(false);
+  const dirty = mode !== saved;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    setDone(false);
+    try {
+      const out = await updateWikiSettings(campaignId, { edit_mode: mode });
+      setSaved(out.edit_mode);
+      setMode(out.edit_mode);
+      setDone(true);
+    } catch (err) {
+      setError(err.message ?? "That didn't save.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section first>
+      <Form onSubmit={save}>
+        <Choices legend="Who may edit" name="wiki-edit-mode" options={EDIT_MODES} value={mode} onChange={setMode} />
+        {error && <InlineError>{error}</InlineError>}
+        <FormActions>
+          <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
+            Save
+          </Button>
+          <Button type="button" disabled={!dirty} onClick={() => setMode(saved)}>
+            Cancel
+          </Button>
+          {done && !dirty && <span className="faint">Saved.</span>}
+        </FormActions>
+      </Form>
+    </Section>
+  );
+}
+
+/* ── What a new page starts with (IS-046) ────────────────────────────────── */
+
+function Templates({ campaignId, initial, onDirty }) {
+  const [saved, setSaved] = useState(() => Object.fromEntries(initial.map((t) => [t.entry_type, t])));
+  const [kind, setKind] = useState("npc");
+  const [text, setText] = useState(() => initial.find((t) => t.entry_type === "npc")?.text ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(false);
+  const current = saved[kind];
+  const dirty = text !== (current?.text ?? "");
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  const pick = (k) => {
+    if (dirty) return;
+    setKind(k);
+    setText(saved[k]?.text ?? "");
+    setDone(false);
+    setError(null);
+  };
+
+  const run = async (fn) => {
+    setBusy(true);
+    setError(null);
+    setDone(false);
+    try {
+      const out = await fn();
+      setSaved((s) => ({ ...s, [out.entry_type]: out }));
+      setText(out.text);
+      setDone(true);
+    } catch (err) {
+      setError(err.message ?? "That didn't save.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="What a new page starts with" className="wikiset__tpl">
+      <p className="muted wikiset__lead">Each kind of page starts from its own text. Change them for this campaign.</p>
+      <div className="row-wrap wikiset__kinds" role="group" aria-label="Which kind">
+        {ENTRY_TYPES.map((t) => (
+          <ChipButton
+            key={t}
+            pressed={t === kind}
+            disabled={dirty && t !== kind}
+            title={dirty && t !== kind ? "Save or cancel this one first" : undefined}
+            onClick={() => pick(t)}
+          >
+            {ENTRY_TYPE_LABELS[t] ?? t}
+          </ChipButton>
+        ))}
+      </div>
+      <Form
+        onSubmit={() => run(() => setWikiTemplate(campaignId, kind, text))}
+        className="wikiset__tplform"
+      >
+        <div className="form__row">
+          <label className="form__lab" htmlFor="wikiset-tpl">
+            A new {ENTRY_TYPE_LABELS[kind] ?? kind} starts with
+          </label>
+          <textarea
+            id="wikiset-tpl"
+            className="field wikiset__src"
+            rows={10}
+            spellCheck
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setDone(false);
+            }}
+          />
+          <p className="form__hint">
+            {current?.is_default ? "Quest Board’s own." : "This campaign’s own."} A <code>:::gm</code> block in it is
+            left out of a player’s copy.
+          </p>
+        </div>
+        {error && <InlineError>{error}</InlineError>}
+        <FormActions>
+          <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
+            Save
+          </Button>
+          <Button type="button" disabled={!dirty} onClick={() => setText(current?.text ?? "")}>
+            Cancel
+          </Button>
+          {!current?.is_default && (
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => run(() => resetWikiTemplate(campaignId, kind))}>
+              Back to Quest Board’s
+            </Button>
+          )}
+          {done && !dirty && <span className="faint">Saved.</span>}
+        </FormActions>
+      </Form>
+    </Section>
+  );
+}
+
+/* ── Reputation (IS-088) ─────────────────────────────────────────────────── */
+
+const withKeys = (levels) => levels.map((l) => ({ ...l, key: l.id ?? localKey() }));
+const names = (levels) => JSON.stringify((levels ?? []).map((l) => l.name));
+
+function Reputation({ campaignId, initial, onDirty }) {
+  const [saved, setSaved] = useState(initial);
+  const [levels, setLevels] = useState(() => withKeys(initial.reputation_levels));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(false);
+  const dirty = names(levels) !== names(saved.reputation_levels);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  const take = (out) => {
+    setSaved(out);
+    setLevels(withKeys(out.reputation_levels));
+    setDone(true);
+  };
+
+  const run = async (body) => {
+    setBusy(true);
+    setError(null);
+    setDone(false);
+    try {
+      take(await updateWikiSettings(campaignId, body));
+    } catch (err) {
+      setError(err.message ?? "That didn't save.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const move = (i, by) =>
+    setLevels((rows) => {
+      const j = i + by;
+      if (j < 0 || j >= rows.length) return rows;
+      const next = [...rows];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+
+  return (
+    <Section title="Reputation" className="wikiset__rep">
+      <p className="muted wikiset__lead">
+        How the party stands with each group, best first. It shows on every group’s page, and each change is recorded
+        against the session it happened in.
+      </p>
+      <Form
+        onSubmit={() =>
+          run({ reputation_levels: levels.map((l) => ({ id: l.id ?? null, name: l.name })) })
+        }
+      >
+        <ol className="wikiset__levels">
+          {levels.map((level, i) => {
+            const label = level.name || `level ${i + 1}`;
+            return (
+              <li key={level.key} className="wikiset__level">
+                <span className="wikiset__n" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <input
+                  className="field"
+                  aria-label={`Level ${i + 1}`}
+                  value={level.name}
+                  maxLength={40}
+                  onChange={(e) =>
+                    setLevels((rows) => rows.map((r) => (r.key === level.key ? { ...r, name: e.target.value } : r)))
+                  }
+                />
+                <Button type="button" size="sm" variant="ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${label} up`}>
+                  ▲
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={i === levels.length - 1}
+                  onClick={() => move(i, 1)}
+                  aria-label={`Move ${label} down`}
+                >
+                  ▼
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={levels.length === 1}
+                  onClick={() => setLevels((rows) => rows.filter((r) => r.key !== level.key))}
+                  aria-label={`Remove ${label}`}
+                >
+                  Remove
+                </Button>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="row-wrap">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={levels.length >= 20}
+            onClick={() => setLevels((rows) => [...rows, { key: localKey(), id: null, name: "" }])}
+          >
+            <Icon name="add" /> Add a level
+          </Button>
+          {!saved.reputation_levels_are_default && (
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => run({ reputation_levels: null })}>
+              Back to Pathfinder’s
+            </Button>
+          )}
+        </div>
+        <p className="form__hint">
+          {saved.reputation_levels_are_default
+            ? "Pathfinder’s seven, to begin with. Rename them, add your own, or take some away."
+            : "This campaign’s own levels."}
+        </p>
+        {error && <InlineError>{error}</InlineError>}
+        <FormActions>
+          <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
+            Save
+          </Button>
+          <Button type="button" disabled={!dirty} onClick={() => setLevels(withKeys(saved.reputation_levels))}>
+            Cancel
+          </Button>
+          {done && !dirty && <span className="faint">Saved.</span>}
+        </FormActions>
+      </Form>
+    </Section>
+  );
+}
+
+/* ── The section ─────────────────────────────────────────────────────────── */
+
+function WikiSettings({ campaignId }) {
+  const load = useAsync(() => Promise.all([fetchWikiSettings(campaignId), fetchWikiTemplates(campaignId)]));
+  const { run } = load;
+  useEffect(() => {
+    run();
+  }, [run]);
+
+  const [dirty, setDirty] = useState({});
+  const mark = useCallback((part) => (value) => setDirty((d) => (d[part] === value ? d : { ...d, [part]: value })), []);
+  const [onMode] = useState(() => mark("mode"));
+  const [onTpl] = useState(() => mark("tpl"));
+  const [onRep] = useState(() => mark("rep"));
+  useLeaveGuard(Object.values(dirty).some(Boolean), SECTION.label);
+
+  if (load.status === "idle" || load.busy) return <Busy>Loading the wiki’s settings…</Busy>;
+  if (load.failed) {
+    return (
+      <Banner kind="warn" title="This didn't load" actions={<Button onClick={load.retry}>Try again</Button>}>
+        Nothing has changed.
+      </Banner>
+    );
+  }
+  const [settings, templates] = load.result;
+  return (
+    <>
+      <WhoMayEdit campaignId={campaignId} initial={settings.edit_mode} onDirty={onMode} />
+      <Templates campaignId={campaignId} initial={templates} onDirty={onTpl} />
+      <Reputation campaignId={campaignId} initial={settings} onDirty={onRep} />
+    </>
+  );
+}
+
+export default function CampaignSettingsWiki() {
+  const { id: campaignId } = useParams();
+  const access = useSettingsAccess(campaignId);
+
+  return (
+    <SettingsSection campaignId={campaignId} section={SECTION} lead={LEAD} access={access}>
+      <SectionBoundary>
+        <WikiSettings key={access.campaign?.id} campaignId={campaignId} />
+      </SectionBoundary>
+    </SettingsSection>
+  );
+}

@@ -1,0 +1,562 @@
+/* The wiki's editor (WIKI-7, WIKI-8, lane 8 PR P3): the drawing's
+   `.qbw-ed` (shared/kit.css:528-587) and lane 6c's `.edfields`/`.edtbl`,
+   in the app's tokens. D110: the editor is a full-width document; the text
+   and its preview split the width on a desktop and take turns on a phone. */
+
+.ed .leafbar {
+  margin-bottom: var(--sp-3);
+}
+
+/* ── The fields above the text ─────────────────────────────────────────── */
+
+.ed-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--sp-2) var(--sp-4);
+  margin: var(--sp-3) 0 var(--sp-4);
+  align-items: start;
+}
+
+.ed-fields .form__row {
+  margin: 0;
+}
+
+.ed-fields__wide {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.ed-fields__aud .audctl {
+  display: inline-flex;
+}
+
+.ed-rename {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: baseline;
+  font-size: var(--step--1);
+}
+
+.ed-from,
+.ed-notice {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--step--1);
+}
+
+/* ── The pane: toolbar, text, preview ─────────────────────────────────── */
+
+.ed-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--paper-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3);
+}
+
+.ed-pane__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ed-pane__title b {
+  font: 600 var(--step-1) / 1.2 var(--display, var(--sans));
+}
+
+.ed-pane__badge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  font-size: var(--step--1);
+}
+
+.ed-badge {
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+}
+
+.ed-sectionpick {
+  display: inline-flex;
+  gap: var(--sp-2);
+  align-items: center;
+  font-size: var(--step--1);
+}
+
+.ed-sectionpick .field {
+  width: auto;
+  max-width: 14rem;
+}
+
+.ed-pane__note {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  background: var(--paper-sunk);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ed-pane__bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-sunk);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ed-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ed-tool {
+  appearance: none;
+  flex: none;
+  white-space: nowrap;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  padding: 0 0.45rem;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-soft);
+  font: 600 var(--step--1) / 1 var(--sans);
+  cursor: pointer;
+}
+
+.ed-tool:hover {
+  background: var(--paper-raised);
+  border-color: var(--rule);
+  color: var(--ink);
+}
+
+.ed-tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ed-tool--italic {
+  font-style: italic;
+}
+
+.ed-tool--strike {
+  text-decoration: line-through;
+}
+
+.ed-tool--link {
+  font-family: var(--mono, monospace);
+}
+
+.ed-tool--gm {
+  color: var(--gm);
+  border: 1px dashed var(--gm);
+  background: var(--gm-soft);
+}
+
+.ed-blockpick__panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+}
+
+.ed-blockpick__panel .menu {
+  position: static;
+}
+
+.ed-blockpick__done {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--sp-2);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule-strong);
+  border-top: 0;
+  border-radius: 0 0 var(--r-2) var(--r-2);
+}
+
+.ed-pane__pasted {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-2) var(--sp-4);
+  font-size: var(--step--1);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ed-pane__panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 18rem;
+}
+
+.ed-pane--write .ed-pane__panes,
+.ed-pane--preview .ed-pane__panes {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ed-pane--write .ed-pane__pre,
+.ed-pane--preview .ed-pane__src {
+  display: none;
+}
+
+.ed-pane__src {
+  position: relative;
+  min-width: 0;
+  background: var(--paper);
+  border-right: 1px solid var(--rule);
+}
+
+.ed-pane--write .ed-pane__src {
+  border-right: 0;
+}
+
+.ed-pane__ta {
+  display: block;
+  width: 100%;
+  min-height: 24rem;
+  height: 100%;
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  resize: vertical;
+  background: transparent;
+  color: var(--ink);
+  font: 0.875rem / 1.6 var(--mono, monospace);
+  tab-size: 2;
+}
+
+.ed-pane__ta:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.ed-pane__pre {
+  min-width: 0;
+  max-height: 40rem;
+  overflow: auto;
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.ed-pane__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  border-top: 1px solid var(--rule);
+  font-size: var(--step--1);
+}
+
+.ed-pane__foot code {
+  font: 0.85em var(--mono, monospace);
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0.05em 0.3em;
+}
+
+/* A phone: the toolbar scrolls sideways, and Write | Preview is full width. */
+/* One line, not wrapping: a wrapping column's line is as wide as its widest
+   item, which let the toolbar push the phone page sideways. */
+.ed-pane--phone .ed-pane__bar {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+
+.ed-pane--phone .ed-tools {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+.ed-pane--phone .ed-pane__tabs {
+  width: 100%;
+}
+
+.ed-pane--phone .ed-pane__tabs .seg__btn {
+  flex: 1;
+  min-height: 44px;
+}
+
+.ed-pane--phone .ed-pane__ta {
+  min-height: 18rem;
+}
+
+/* `[[` autocomplete, under the text box's top edge */
+.ed-ac {
+  position: absolute;
+  z-index: 10;
+  left: var(--sp-3);
+  top: var(--sp-5, 2.5rem);
+  width: min(18rem, calc(100% - 2 * var(--sp-3)));
+  display: grid;
+  gap: 1px;
+  padding: var(--sp-1);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow, 0 4px 16px rgb(0 0 0 / 0.2));
+}
+
+.ed-ac__opt {
+  appearance: none;
+  min-height: 40px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font: 500 var(--step-0) / 1.2 var(--sans);
+  cursor: pointer;
+}
+
+.ed-ac__opt.is-active,
+.ed-ac__opt:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.ed-ac__opt--new .ed-ac__t {
+  font-style: italic;
+}
+
+.ed-ac__type {
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+/* ── Saving, and when it goes wrong ───────────────────────────────────── */
+
+.ed-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+  justify-content: flex-end;
+  margin: var(--sp-3) 0 var(--sp-5);
+  padding: var(--sp-2) 0;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+}
+
+.ed-actions .save,
+.ed-actions .form__err {
+  margin: 0 auto 0 0;
+}
+
+.ed-saveline {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: baseline;
+}
+
+.ed-upload {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--step--1);
+}
+
+.ed-conflict {
+  display: grid;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--warn-soft, var(--paper-sunk));
+  border: 1px solid var(--warn);
+  border-radius: var(--r-2);
+  font-size: var(--step--1);
+}
+
+.ed-conflict__msg {
+  margin: 0;
+}
+
+.ed-conflict__msg b {
+  color: var(--warn);
+  font-size: var(--step-0);
+}
+
+.ed-conflict__vers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.ed-ver {
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}
+
+.ed-ver pre,
+.ed-theirs {
+  margin: var(--sp-1) 0 0;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 0.8125rem / 1.5 var(--mono, monospace);
+}
+
+.ed-ver--theirs {
+  border-color: var(--accent);
+}
+
+/* ── The rows: facts and timeline ─────────────────────────────────────── */
+
+.ed-rows__list {
+  list-style: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.ed-rows__row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 2fr) auto auto;
+  gap: var(--sp-2);
+  align-items: end;
+  padding: var(--sp-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}
+
+.ed-rows__row--gm {
+  background: var(--gm-hatch, var(--gm-soft));
+  border-color: var(--gm);
+}
+
+.ed-rows__cell {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ed-rows__lab {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.ed-rows__rm {
+  align-self: center;
+}
+
+.ed-rows__empty {
+  margin: 0 0 var(--sp-2);
+}
+
+@media (max-width: 640px) {
+  .ed-rows__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── Links you could add, the picture, relationships, owners ──────────── */
+
+.ed-sugg,
+.ed-rels,
+.ed-owners {
+  list-style: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.ed-sugg__row,
+.ed-rels__row,
+.ed-owners__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.ed-owners__row .form__row,
+.ed-owners__add .form__row {
+  margin: 0;
+}
+
+.ed-owners__add,
+.ed-rels__form,
+.ed-picture__url {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: end;
+}
+
+.ed-rels__form .form__row,
+.ed-picture__url .form__row {
+  margin: 0;
+  flex: 1 1 12rem;
+}
+
+.ed-rels__in {
+  margin: var(--sp-3) 0 var(--sp-1);
+  font-size: var(--step-0);
+}
+
+.ed-picture__img {
+  display: block;
+  max-width: min(100%, 20rem);
+  height: auto;
+  margin-bottom: var(--sp-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}
+
+.ed-picture__choose {
+  cursor: pointer;
+}
+
+/* ── D72: the bare name, afterwards (NamePage) ─────────────────────────── */
+
+.namepage__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+  max-width: var(--measure, 70ch);
+}
+
+.namepage__item {
+  display: grid;
+  gap: var(--sp-1);
+  justify-items: start;
+  padding: var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}

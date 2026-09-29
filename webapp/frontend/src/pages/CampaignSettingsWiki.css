@@ -1,0 +1,49 @@
+/* Settings → Wiki (CAMP-14, lane 8 PR P3): lane2b.html's `.levels` and
+   lane 6c's templates, in the app's tokens. */
+
+.wikiset__lead {
+  max-width: 62ch;
+  margin: 0 0 var(--sp-3);
+}
+
+.wikiset__kinds {
+  margin-bottom: var(--sp-3);
+}
+
+.wikiset__src {
+  width: 100%;
+  font: 0.875rem / 1.6 var(--mono, monospace);
+}
+
+.wikiset__levels {
+  list-style: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+  max-width: 34rem;
+}
+
+.wikiset__level {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto auto auto;
+  gap: var(--sp-1) var(--sp-2);
+  align-items: center;
+}
+
+.wikiset__n {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@media (max-width: 480px) {
+  .wikiset__level {
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto auto;
+  }
+
+  .wikiset__level > :last-child {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+}

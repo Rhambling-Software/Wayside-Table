@@ -30,7 +30,8 @@
  *
  * Inline tokens: `{type:"text",value}`, `{type:"strong"|"em"|"del",
  * children}`, `{type:"code",value}`, `{type:"link",title,section,display,
- * embed}`, `{type:"footnoteRef",label}`.
+ * embed}`, `{type:"footnoteRef",label}`, `{type:"weblink",href,value}`,
+ * `{type:"image",src,alt}`.
  */
 
 // ── Lines ────────────────────────────────────────────────────────────────────
@@ -314,6 +315,9 @@ function parseLinkInner(inner) {
  * `**` are adjacent in one continuous string again, which they are not if
  * atoms are cut out of it only after emphasis has already looked for them.
  */
+const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
+const SAFE_SRC = /^(https?:\/\/|\/api\/campaigns\/[\w-]+\/files\/|\/media\/)/i;
+
 function extractAtoms(src) {
   const keep = [];
   const put = (atom) => {
@@ -326,6 +330,16 @@ function extractAtoms(src) {
     put({ type: "link", embed: bang === "!", ...parseLinkInner(inner) }),
   );
   text = text.replace(/\[\^([^\]\s]+)\]/g, (m, label) => put({ type: "footnoteRef", label }));
+  // A picture and a web link (the editor's ▣ and ↗, lane 8 PR P3). Only an
+  // address that is safe to hand the browser becomes one — a web address,
+  // or a picture this server serves (a page's private files route, or the
+  // public media alias); anything else (`javascript:`, `data:`) stays text.
+  text = text.replace(/!\[([^\]\n]*)\]\(([^()\s]+)\)/g, (m, alt, src) =>
+    SAFE_SRC.test(src) ? put({ type: "image", alt, src }) : m,
+  );
+  text = text.replace(/\[([^\]\n]+)\]\(([^()\s]+)\)/g, (m, label, href) =>
+    SAFE_HREF.test(href) ? put({ type: "weblink", href, value: label }) : m,
+  );
   return { text, keep };
 }
 

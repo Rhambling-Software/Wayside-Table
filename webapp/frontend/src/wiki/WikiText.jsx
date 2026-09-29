@@ -84,6 +84,15 @@ function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
       case "link":
         // `wantedHref` reaches `WikiLink` through `WantedHrefCtx`, not a prop.
         return <WikiLink key={key} token={tok} resolveLink={resolveLink} />;
+      case "weblink":
+        // Only an http(s) or mailto address reaches here (`wikiText.js`).
+        return (
+          <a key={key} className="wtx-link wtx-link--web" href={tok.href} target="_blank" rel="noopener noreferrer">
+            {tok.value}
+          </a>
+        );
+      case "image":
+        return <img key={key} className="wtx-img" src={tok.src} alt={tok.alt} loading="lazy" />;
       default:
         return null;
     }

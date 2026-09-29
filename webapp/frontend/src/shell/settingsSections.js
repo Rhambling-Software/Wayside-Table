@@ -81,12 +81,9 @@ export const SETTINGS_SECTIONS = [
     icon: "wiki",
     summary: "Who may edit the campaign’s pages, and how reputation is counted.",
     who: "GM",
-    // Not built, and not for want of a page: neither of its two rows has a
-    // server. Who may edit (`IS-053`, #593) is today a rule in code — a GM
-    // edits anything, a player their own character — with no setting behind
-    // it, and reputation's levels (`IS-088`) are stored nowhere. A form that
-    // saved neither would be D36's dead control twice over.
-    built: false,
+    // Built in lane 8 PR P3 on PR 2a's server: Who may edit (`IS-053`), what
+    // a new page starts with (`IS-046`) and the reputation levels (`IS-088`).
+    built: true,
   },
   {
     id: "packs",

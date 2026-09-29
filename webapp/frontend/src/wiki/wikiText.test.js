@@ -232,3 +232,29 @@ describe("parseInline", () => {
     ]);
   });
 });
+
+describe("parseInline — web links and pictures (lane 8 PR P3)", () => {
+  it("parses a web link and a picture", () => {
+    expect(parseInline("See [the charter](https://example.org/charter).")).toEqual([
+      { type: "text", value: "See " },
+      { type: "weblink", href: "https://example.org/charter", value: "the charter" },
+      { type: "text", value: "." },
+    ]);
+    expect(parseInline("![A wren](/api/campaigns/c-1/files/f-1)")).toEqual([
+      { type: "image", alt: "A wren", src: "/api/campaigns/c-1/files/f-1" },
+    ]);
+  });
+
+  it("leaves an address that is not safe to follow as text", () => {
+    expect(parseInline("[x](javascript:alert(1))")).toEqual([{ type: "text", value: "[x](javascript:alert(1))" }]);
+    expect(parseInline("![x](data:image/png;base64,AAAA)")).toEqual([
+      { type: "text", value: "![x](data:image/png;base64,AAAA)" },
+    ]);
+  });
+
+  it("never mistakes a wiki link for a web link", () => {
+    expect(parseInline("[[Kettlebridge]]")).toEqual([
+      { type: "link", embed: false, title: "Kettlebridge", section: null, display: null },
+    ]);
+  });
+});
