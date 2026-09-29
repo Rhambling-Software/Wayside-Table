@@ -497,14 +497,21 @@ def _scripted_lore(prompt: str) -> dict | None:
     wiki = RECORDING.get("wiki_suggestion")
     if not wiki:
         return None
+    # The new page, and (lane 8's journeys) an update to a page the wiki
+    # already has, each from the chunk that mentions its ``cite``.
+    scripted = [w for w in (wiki, RECORDING.get("wiki_update")) if w]
     if prompt.startswith(_LORE_CHUNK):
-        found = wiki["cite"] in prompt
-        entry = {
-            "title": wiki["title"],
-            "entry_type": wiki["entry_type"],
-            "description": wiki["description"],
+        return {
+            "extracts": [
+                {
+                    "title": w["title"],
+                    "entry_type": w["entry_type"],
+                    "description": w["description"],
+                }
+                for w in scripted
+                if w["cite"] in prompt
+            ]
         }
-        return {"extracts": [entry] if found else []}
     if prompt.startswith(_LORE_DEDUP):
         unique: dict[str, dict] = {}
         for item in _json_list(prompt[len(_LORE_DEDUP) :]):
@@ -512,20 +519,48 @@ def _scripted_lore(prompt: str) -> dict | None:
                 unique.setdefault(str(item["title"]).lower(), item)
         return {"extracts": list(unique.values())}
     if prompt.startswith(_LORE_MATCH) and _LORE_EXISTING in prompt:
-        candidates = prompt[len(_LORE_MATCH) :].split(_LORE_EXISTING, 1)[0]
+        candidates, existing = prompt[len(_LORE_MATCH) :].split(_LORE_EXISTING, 1)
+        # The scripted update is an update to the existing page of its title.
+        # Only that one: J5's three projects share a database, and the new
+        # page an earlier project added must stay a new page in the next.
+        update = RECORDING.get("wiki_update") or {}
+        page_of = {
+            str(page.get("title", "")).lower(): page.get("id")
+            for page in _json_list(existing)
+            if isinstance(page, dict)
+            and str(page.get("title", "")).lower() == str(update.get("title", "")).lower()
+        }
         return {
             "proposals": [
                 {
                     "entry_type": item.get("entry_type") or wiki["entry_type"],
                     "title": item["title"],
                     "body": item.get("description") or wiki["description"],
-                    "proposed_for_entry_id": None,
+                    "proposed_for_entry_id": page_of.get(str(item["title"]).lower()),
                 }
                 for item in _json_list(candidates)
                 if isinstance(item, dict) and item.get("title")
             ]
         }
     return None
+
+
+#: How ``audio_service.merge_lore_entry_body`` opens its prompt (a merge
+#: draft of an update, lane 8's journeys).
+_MERGE_HEAD = "Entry title: "
+_MERGE_EXISTING = "\n\nExisting entry:\n"
+_MERGE_NEW = "\n\nNew addition from latest session:\n"
+
+
+def _scripted_merge(prompt: str) -> str | None:
+    """A merge draft's text: the page as it is, then what the session added,
+    so a journey can find both halves in the merged page. None when *prompt*
+    is not a merge."""
+    if not prompt.startswith(_MERGE_HEAD) or _MERGE_EXISTING not in prompt:
+        return None
+    body = prompt.split(_MERGE_EXISTING, 1)[1]
+    existing, _, added = body.partition(_MERGE_NEW)
+    return f"{existing.strip()}\n\n{added.strip()}".strip()
 
 
 def _is_beats_schema(schema: dict) -> bool:
@@ -590,6 +625,9 @@ def _answer(schema: dict | None, prompt: str) -> tuple[str, str]:
     lore = _scripted_lore(prompt)
     if lore is not None:
         return json.dumps(lore), "lore"
+    merged = _scripted_merge(prompt)
+    if merged is not None:
+        return merged, "merge"
     recap = _scripted_recap(prompt)
     if recap is not None:
         return recap, "recap"

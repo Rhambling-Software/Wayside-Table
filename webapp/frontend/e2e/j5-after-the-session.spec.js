@@ -24,9 +24,13 @@
 // over. One conversation in serial steps: a later step has nothing to say if
 // an earlier one failed.
 //
-// **The wiki run stops at the door.** Approving starts the search for
-// suggested wiki updates (#610); the journey follows the checklist's row to
-// the suggestions page, which is lane 8's (#734) to redraw, and stops there.
+// **Then the wiki run.** Approving starts the search for suggested wiki
+// updates (#610). The fake finds one new page and one update to a page the
+// seed has (`recording.wiki_suggestion`, `wiki_update`); the journey follows
+// the checklist's row to lane 8's Suggested wiki updates (#734), adds the new
+// page, reads the update merged into its page as a draft (WIKI-9), and
+// approves it — scanning each page on the way, as J5 could not while the old
+// suggestions page failed the contrast check.
 
 import { test, expect, campaign, people, recording, openAs, axe as scan } from "./fixtures.js";
 
@@ -460,9 +464,18 @@ test.describe("J5 after the session", () => {
     await scan(page);
   });
 
-  /* ── The wiki run, to the door ─────────────────────────────────────────── */
+  /* ── The wiki run, through the door (lane 8, #734) ─────────────────────── */
 
-  test("Dana follows the wiki run's row to the suggestions page, where the journey stops", async () => {
+  // **One evening acts on what the recording heard; the next finds nothing
+  // new.** All three projects' evenings are the same recording in one
+  // database. The first to reach the wiki run (desktop, in a full run) adds
+  // the new page and merges the update; after that, a later evening's run
+  // matches both to pages that already say it and suggests nothing
+  // (`lore_service._prepare_lore_proposals`), which its row says. That later
+  // evening still opens Suggested wiki updates on its own layout and scans it.
+  let suggested = false;
+
+  test("Dana follows the wiki run's row to Suggested wiki updates", async () => {
     const project = test.info().project.name;
     const page = dana.page;
 
@@ -476,25 +489,85 @@ test.describe("J5 after the session", () => {
       .getByRole("listitem")
       .filter({ hasText: "Suggested wiki updates" });
     const review = lore.getByRole("link", { name: /^Review them/ });
-    await expect(review).toBeVisible({ timeout: 120_000 });
-    await expect(lore).toContainText("1 suggested wiki update ready");
+    const nothingNew = lore.getByText("None left to review");
+    await expect(review.or(nothingNew)).toBeVisible({ timeout: 120_000 });
     await expect(lore).toContainText("Done");
     await reviewSettled(page);
     await scan(page);
 
-    // **The journey stops at the door.** The suggestions page is still the
-    // pre-redesign `WikiProposals.jsx` markup, which lane 8 (#734) replaces, and it
-    // fails the WCAG 2.2 AA scan today (`color-contrast`: the sky-blue link,
-    // the amber heading and the emerald buttons, 1.7:1 to 3.3:1). None of that
-    // is lane 4's to re-colour on a page lane 8 redraws, so J5 proves the row
-    // leads there, and to this session's suggestion, and does not scan it —
-    // as J6 once stopped at the old session page's door. Lane 8's journey
-    // takes it from here, with the scan.
+    suggested = await review.isVisible();
+    if (!suggested) {
+      // An earlier evening already put what this one heard into the wiki.
+      await page.goto(`/campaigns/${campaignId}/wiki/proposals`);
+      await expect(page.getByRole("heading", { level: 1, name: /^Suggested wiki updates/ })).toBeVisible();
+      await expect(proposalRow(page, recording.wiki_update.title)).toHaveCount(0);
+      await scan(page);
+      return;
+    }
+    await expect(lore).toContainText("2 suggested wiki updates ready");
+
+    // Lane 8's page (WIKI-10), where J5 once stopped at the door: scanned now.
     await activate(project, review);
     await page.waitForURL(new RegExp(`/campaigns/${campaignId}/wiki/proposals$`));
-    await expect(page.getByText(recording.wiki_suggestion.title).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Suggested wiki updates/ })).toBeVisible();
+    // Where each session's suggestions stand (IS-002).
+    await expect(page.getByRole("list", { name: "Where each session’s suggestions stand" })).toBeVisible();
+    await expect(proposalRow(page, recording.wiki_suggestion.title)).toBeVisible();
+    await expect(proposalRow(page, recording.wiki_update.title)).toBeVisible();
+    await scan(page);
+  });
+
+  test("Dana adds the new page the session found", async () => {
+    test.skip(!suggested, "An earlier evening in this run already added it.");
+    const project = test.info().project.name;
+    const page = dana.page;
+
+    const row = proposalRow(page, recording.wiki_suggestion.title);
+    await expect(row.getByText("New page")).toBeVisible();
+    await activate(project, row.getByRole("button", { name: "Add it" }));
+    await expect(row).toHaveCount(0);
+
+    // It is a page now, in its group, the campaign's rather than a suggestion.
+    const pages = await api(page, "GET", `/api/campaigns/${campaignId}/lore?entry_type=${recording.wiki_suggestion.entry_type}`);
+    expect(pages.some((e) => e.title === recording.wiki_suggestion.title && !e.proposed_by_bot)).toBe(true);
+  });
+
+  test("Dana reads the update merged into its page, and approves it", async () => {
+    test.skip(!suggested, "An earlier evening in this run already merged it.");
+    const project = test.info().project.name;
+    const page = dana.page;
+
+    const row = proposalRow(page, recording.wiki_update.title);
+    await expect(row.getByText("Update", { exact: true })).toBeVisible();
+    await activate(project, row.getByRole("button", { name: "Review the merge…" }));
+
+    // WIKI-9: the draft, beside the page as it is. The merge runs on the
+    // worker; the page watches it and says when it is ready.
+    await page.waitForURL(new RegExp(`/campaigns/${campaignId}/wiki/[0-9a-f-]+/draft$`));
+    await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^${recording.wiki_update.title}, with .*update$`) })).toBeVisible();
+    const approve = page.getByRole("button", { name: "Replace the page with the merged one" });
+    await expect(approve).toBeEnabled({ timeout: 120_000 });
+    await expect(page.getByLabel("The text")).toHaveValue(new RegExp(escapeRe(recording.wiki_update.description)));
+    await scan(page);
+
+    await activate(project, approve);
+    // The page reads the merged text.
+    await page.waitForURL(new RegExp(`/campaigns/${campaignId}/wiki/[0-9a-f-]+$`));
+    await expect(page.getByText(recording.wiki_update.description).first()).toBeVisible();
+    await scan(page);
   });
 });
+
+/** A suggestion on Suggested wiki updates, by its title. Each project's run
+ * makes its own pair; an earlier project has already added or merged its
+ * own, so what is left is this evening's. */
+function proposalRow(page, title) {
+  return page.locator("li.sugg-prop").filter({ has: page.getByText(title, { exact: true }) }).first();
+}
+
+function escapeRe(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 

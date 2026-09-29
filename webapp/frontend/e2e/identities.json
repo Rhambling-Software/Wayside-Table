@@ -381,17 +381,27 @@
     ],
     "whats_next": "What's next? Four pages in Sister Quill's hand, and whoever sealed them in a box that was still warm.",
     "_wiki_suggestion_comment": [
-      "What the wiki run finds once J5 approves an evening (#610): one new entry,",
-      "extracted from the chunk that mentions `cite`. The run's three calls —",
-      "extract, merge duplicates, match against the wiki — are scripted by the",
-      "fake, so the checklist's row reaches \"1 suggested wiki update ready\" and",
-      "J5 can follow it to the suggestions page, where the journey stops."
+      "What the wiki run finds once J5 approves an evening (#610): one new entry",
+      "(`wiki_suggestion`) and one update to a page the seed already has",
+      "(`wiki_update`, lane 8's journeys), each extracted from the chunk that",
+      "mentions its `cite`. The run's three calls — extract, merge duplicates,",
+      "match against the wiki — are scripted by the fake, which matches the",
+      "update to the existing page by its title, and answers the merge draft",
+      "with the page as it was followed by `description`. The checklist's row",
+      "reaches \"2 suggested wiki updates ready\"; J5 adds the new page and",
+      "approves the merged one on lane 8's Suggested wiki updates page."
     ],
     "wiki_suggestion": {
       "cite": "harbour master's wax",
       "title": "The harbour master's seal",
       "entry_type": "artifact",
       "description": "The harbour master's wax seal, on a tin box hidden under the clerk's desk in the customs house. It was still warm when the box was found."
+    },
+    "wiki_update": {
+      "cite": "four pages in Sister Quill's hand",
+      "title": "Sister Quill",
+      "entry_type": "npc",
+      "description": "Four more pages in her hand turned up in the harbour master's tin box, and nobody at the table knows who put them there."
     },
     "highlights": {
       "quotes": [
