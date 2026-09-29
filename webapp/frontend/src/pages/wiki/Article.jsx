@@ -434,7 +434,9 @@ export default function Article() {
   const { entry, relationships, sessions: appearances, viewing_as: viewingAsRaw, mentioned_in, links, references } = load.result;
   const viewingAs = viewingAsRaw ? { name: viewingAsRaw.name, id: viewingAsRaw.user_id } : null;
   const group = groupOfType(entry.entry_type);
-  const typeLabel = ENTRY_TYPE_LABELS[entry.entry_type] ?? entry.entry_type;
+  // A quest is a page kind of its own (lane 8 PR 4), made from the quest log
+  // rather than picked from the new page's kinds, so it isn't in that list.
+  const typeLabel = ENTRY_TYPE_LABELS[entry.entry_type] ?? (entry.entry_type === "quest" ? "Quest" : entry.entry_type);
   const canHistory = isGm || entry.viewer_owner_role === "primary";
 
   const resolveLink = (title) => {
