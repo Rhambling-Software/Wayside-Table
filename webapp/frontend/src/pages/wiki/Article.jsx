@@ -56,6 +56,7 @@ import {
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
+import QuestFacts from "./QuestFacts.jsx";
 import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
 import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
@@ -506,6 +507,12 @@ export default function Article() {
               with a file (IS-095). Not while seeing it as someone: the files
               route answers for the reader, not for the preview. */}
           {entry.entry_type === "document" && !viewingAs && <ArticleHandout campaignId={campaignId} entry={entry} isGm={isGm} sessions={sessions} />}
+          {/* A quest's own facts (#925, D242). Not while seeing it as
+              someone: its objectives are read for the reader, not the
+              preview. */}
+          {entry.entry_type === "quest" && !viewingAs && (
+            <QuestFacts campaignId={campaignId} entryId={entry.id} isGm={isGm} sessions={sessions} onChanged={load.retry} />
+          )}
           <WikiText
             text={entry.text}
             resolveLink={resolveLink}
