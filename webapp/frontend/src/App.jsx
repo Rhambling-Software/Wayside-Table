@@ -125,10 +125,13 @@ const CampaignSettingsDiscord = lazy(() => import("./pages/CampaignSettingsDisco
 const CampaignSettingsRecording = lazy(() => import("./pages/CampaignSettingsRecording.jsx"));
 const CampaignSettingsPacks = lazy(() => import("./pages/CampaignSettingsPacks.jsx"));
 const CampaignSettingsArchive = lazy(() => import("./pages/CampaignSettingsArchive.jsx"));
-// One of the two react-markdown consumers (HelpPage is the other); splitting
-// them keeps micromark/mdast out of the entry chunk.
-const WikiArticle = lazy(() => import("./pages/WikiArticle.jsx"));
-const WikiNewEntry = lazy(() => import("./pages/WikiNewEntry.jsx"));
+// Settings → Wiki (CAMP-14, lane 8 PR P3): who may edit, the templates, reputation.
+const CampaignSettingsWiki = lazy(() => import("./pages/CampaignSettingsWiki.jsx"));
+// The editor and a new page (WIKI-7, WIKI-8, lane 8 PR P3, #734), replacing
+// `WikiArticle.jsx`'s edit form and `WikiNewEntry.jsx` (both deleted); and
+// D72's page for a name two pages share.
+const WikiEditorPage = lazy(() => import("./pages/wiki/Editor.jsx"));
+const WikiNamePage = lazy(() => import("./pages/wiki/NamePage.jsx"));
 // The wiki's front page and a group (WIKI-1, WIKI-2, lane 8 PR P1, #734),
 // replacing `WikiFront.jsx` (deleted). Aliased: `Front` is also the public
 // landing page's name, and `Group` reads badly bare in this file's route
@@ -136,8 +139,7 @@ const WikiNewEntry = lazy(() => import("./pages/WikiNewEntry.jsx"));
 const WikiFrontPage = lazy(() => import("./pages/wiki/Front.jsx"));
 const WikiGroupPage = lazy(() => import("./pages/wiki/Group.jsx"));
 // An article's read view, its History, Recent changes and Deleted articles
-// (WIKI-3, WIKI-5, WIKI-17, WIKI-18, lane 8 PR P2, #734), replacing the read
-// half of `WikiArticle.jsx` (its edit half stays, at `/edit`, until PR 3).
+// (WIKI-3, WIKI-5, WIKI-17, WIKI-18, lane 8 PR P2, #734).
 const WikiArticlePage = lazy(() => import("./pages/wiki/Article.jsx"));
 const WikiHistoryPage = lazy(() => import("./pages/wiki/History.jsx"));
 const WikiRecentPage = lazy(() => import("./pages/wiki/Recent.jsx"));
@@ -162,9 +164,8 @@ const JoinCampaign = lazy(() => import("./pages/JoinCampaign.jsx"));
 // The two pages an email opens, signed out (D154, D155, lane 10 PR 7b, #736).
 const EmailStop = lazy(() => import("./pages/EmailStop.jsx"));
 const EmailAnswer = lazy(() => import("./pages/EmailAnswer.jsx"));
-// The second consumer of react-markdown, and lazy for the same reason
-// WikiArticle is: the guides are read once, and the markdown toolchain should
-// not ride along in the entry chunk for everyone else.
+// A react-markdown consumer, and lazy so the markdown toolchain does not ride
+// along in the entry chunk for everyone else: the guides are read once.
 const HelpPage = lazy(() => import("./pages/HelpPage.jsx"));
 // The three public pages that are nowhere but the footer (lane 2, #728). Each
 // is read once, by somebody who went looking, so each is a chunk of its own.
@@ -434,13 +435,14 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/settings/recording" element={<CampaignSettingsRecording />} />
       <Route path="/campaigns/:id/settings/packs" element={<CampaignSettingsPacks />} />
       <Route path="/campaigns/:id/settings/archive" element={<CampaignSettingsArchive />} />
+      <Route path="/campaigns/:id/settings/wiki" element={<CampaignSettingsWiki />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are
           Storyline, at an address of their own. `/wiki` is unchanged — it is
           in people's history and in the Contents. Lane 8 PR P1 rebuilds the
           front page and gives four of the six groups their own address
           (`/wiki/g/:group`); the article page and its History, Recent
-          changes and Deleted articles are P2's (`WikiArticle mode="edit"`
-          stays P1's/pre-lane-8's edit form until PR 3 rebuilds it). */}
+          changes and Deleted articles are P2's; the editor, a new page and
+          D72's shared-name page are P3's. */}
       <Route path="/campaigns/:id/storyline" element={<CampaignStoryline />} />
       <Route path="/campaigns/:id/wiki" element={<WikiFrontPage />} />
       <Route path="/campaigns/:id/wiki/g/:group" element={<WikiGroupPage />} />
@@ -452,8 +454,9 @@ export const routes = createRoutesFromElements(
           the same way `/wiki/deleted` and `/wiki/new` do. */}
       <Route path="/campaigns/:id/wiki/party" element={<WikiPartyPage />} />
       <Route path="/campaigns/:id/wiki/quests" element={<WikiQuestsPage />} />
-      <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />
-      <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle />} />
+      <Route path="/campaigns/:id/wiki/new" element={<WikiEditorPage />} />
+      <Route path="/campaigns/:id/wiki/name/:title" element={<WikiNamePage />} />
+      <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiEditorPage key="edit" />} />
       <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />
       <Route path="/campaigns/:id/wiki/:entryId/history" element={<WikiHistoryPage />} />
       <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticlePage />} />

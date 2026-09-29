@@ -76,7 +76,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     asGm();
     renderIndex();
     expect(
-      await screen.findByText("Seven sections. Each says whose it is, so nobody has to find out by clicking."),
+      await screen.findByText("Eight sections. Each says whose it is, so nobody has to find out by clicking."),
     ).toBeInTheDocument();
   });
 
@@ -89,7 +89,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     expect(screen.queryByText("Ownership")).toBeNull();
     // Archive, export & delete stays: its export is any GM's.
     expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
-    expect(screen.getByText(/Six sections\./)).toBeInTheDocument();
+    expect(screen.getByText(/Seven sections\./)).toBeInTheDocument();
   });
 
   it("gives a plain player no sections and says whose it is", async () => {
@@ -262,6 +262,7 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
       "Ownership",
       "Discord",
       "Recording, retention & AI",
+      "Wiki",
       "Content packs",
       "Archive, export & delete",
     ]);
@@ -339,9 +340,10 @@ describe("Settings · its addresses", () => {
     expect(all).toContain("/campaigns/:id/settings/recording");
     expect(all).toContain("/campaigns/:id/settings/packs");
     expect(all).toContain("/campaigns/:id/settings/archive");
-    // The two with no server behind them are not mounted: an address that does
+    // Wiki: lane 8 PR P3, on PR 2a's server.
+    expect(all).toContain("/campaigns/:id/settings/wiki");
+    // The one with no server behind it is not mounted: an address that does
     // not exist says so rather than drawing an empty page.
-    expect(all).not.toContain("/campaigns/:id/settings/wiki");
     expect(all).not.toContain("/campaigns/:id/settings/foundry");
   });
 });

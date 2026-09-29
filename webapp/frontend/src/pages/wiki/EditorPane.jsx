@@ -1,0 +1,420 @@
+/**
+ * EditorPane — the text half of the wiki's editor (WIKI-7, WIKI-8; the
+ * drawing's `QBW.editor`, `shared/wiki.js:1397-1448`, lane 8 PR P3).
+ *
+ * D58: write on the left, the page as it will read on the right; on a
+ * phone, Write and Preview. A native `<textarea>` — the survey's
+ * recommendation (§2.5): it keeps the platform's own text editing, undo and
+ * screen-reader behaviour, and adds no dependency. The drawing's coloured
+ * copy under the text (`hl`) is not built; the preview beside it says the
+ * same thing in the page's own type.
+ *
+ * - **The toolbar** (IS-039): bold, italic, strikethrough, heading, a wiki
+ *   link, a web link, lists, a task list, a quote, a table, a picture, and
+ *   — a GM's — a GM block; **◐** opens lane 7's `AudienceMenu`, characters
+ *   first (IS-126), and writes the `:::` line for whoever was chosen
+ *   (`markerFor`). Each button's name carries its shortcut (IS-040).
+ * - **`[[` autocomplete** (IS-041): the pages this reader can see whose
+ *   names start with (then contain) what is typed, ending with "Create …".
+ *   The textarea keeps focus and drives the list: ↑↓, Enter or Tab, Escape.
+ * - **Pasting** (IS-044, IS-045): a picture uploads to the page's private
+ *   files and lands as `![…](…)` where it was pasted; a document's HTML
+ *   comes across as Markdown, with an Undo.
+ * - **The preview** renders through `WikiText`, which never filters: the
+ *   text in this pane is already only what the writer may read.
+ */
+
+import { useEffect, useId, useRef, useState } from "react";
+import { AudienceMenu, Button, Icon, Segmented, useOnClickOutside } from "../../ui/index.js";
+import { WikiText } from "../../wiki/WikiText.jsx";
+import { acInsert, acItems, acQuery, applyTool, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
+import { loreFileUrl, uploadLoreAttachment } from "../../api/campaigns.js";
+import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
+
+const TOOLS = [
+  ["bold", "B", "Bold · Ctrl+B"],
+  ["italic", "I", "Italic · Ctrl+I"],
+  ["strike", "S", "Strikethrough"],
+  ["h2", "H", "Heading"],
+  ["link", "[[ ]]", "Wiki link · Ctrl+K"],
+  ["url", "↗", "Web link"],
+  ["list", "•", "Bulleted list"],
+  ["olist", "1.", "Numbered list"],
+  ["task", "☐", "Task list"],
+  ["quote", "❝", "Quote"],
+  ["table", "⊞", "Table"],
+  ["img", "▣", "Picture · or paste one"],
+];
+
+const SHORTCUTS = { b: "bold", i: "italic", k: "link" };
+
+/** ◐: lane 7's picker, anchored under the toolbar, writing a block. */
+function BlockPicker({ roster, isGm, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(null);
+  const anchor = useRef(null);
+  const panel = useRef(null);
+  const button = useRef(null);
+  const panelId = useId();
+
+  const close = (answer) => {
+    setOpen(false);
+    button.current?.focus();
+    if (answer) onDone(answer);
+  };
+  useOnClickOutside(anchor, () => setOpen(false), open);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    (panel.current?.querySelector("input[type=radio]:checked") ?? panel.current?.querySelector("input"))?.focus();
+    const onKey = (e) => {
+      if (!panel.current?.contains(e.target)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close(null);
+      } else if (e.key === "Enter" && e.target.matches?.("input")) {
+        e.preventDefault();
+        close(value);
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+    // `close` is recreated each render and reads `value`; the listener is
+    // re-bound whenever either would change what it does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, value]);
+
+  const gms = roster?.gms ?? [];
+  return (
+    <span className="anchor ed-blockpick" ref={anchor}>
+      <button
+        type="button"
+        ref={button}
+        className="ed-tool ed-tool--for"
+        aria-label="A block for some people"
+        title="A block for some people"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => {
+          if (open) {
+            setOpen(false);
+            return;
+          }
+          setValue(isGm ? { kind: "gm", people: [], by: "characters", gms } : null);
+          setOpen(true);
+        }}
+      >
+        ◐
+      </button>
+      {open && (
+        <div className="ed-blockpick__panel">
+          <AudienceMenu
+            floating
+            id={panelId}
+            panelRef={panel}
+            value={value}
+            onChange={setValue}
+            roster={roster}
+            gm={isGm}
+            use="article"
+            options={isGm ? ["gm", "party", "chosen"] : ["party", "chosen"]}
+            label="Who is this block for?"
+            onPick={(next) => close(next)}
+          />
+          {value?.kind === "chosen" && (
+            <div className="ed-blockpick__done">
+              <Button size="sm" variant="primary" disabled={!value.people?.length} onClick={() => close(value)}>
+                Add the block
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </span>
+  );
+}
+
+export default function EditorPane({
+  value,
+  onChange,
+  campaignId,
+  entryId,
+  entries,
+  roster,
+  isGm,
+  phone,
+  heading,
+  badge,
+  resolveLink,
+  wantedHref,
+  onSave,
+  onUploadState,
+}) {
+  const ta = useRef(null);
+  const [layout, setLayout] = useState(phone ? "write" : "split");
+  const [caret, setCaret] = useState(null);
+  const [acActive, setAcActive] = useState(0);
+  const [acClosedAt, setAcClosedAt] = useState(null);
+  const [pasted, setPasted] = useState(null); // { before } — the document paste's Undo
+  const listId = useId();
+  const liveId = useId();
+
+  // A phone has no room for two panes: Split is not offered there, and a
+  // layout left on it reads as Write.
+  const shown = phone && layout === "split" ? "write" : layout;
+
+  const select = (start, end = start) => {
+    requestAnimationFrame(() => {
+      const el = ta.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(start, end);
+      setCaret(end);
+    });
+  };
+
+  const tool = (k, marker) => {
+    const el = ta.current;
+    const start = el ? el.selectionStart : value.length;
+    const end = el ? el.selectionEnd : value.length;
+    const out = applyTool(value, start, end, k, marker);
+    onChange(out.value);
+    select(out.start, out.end);
+  };
+
+  /* `[[` autocomplete */
+  const query = caret != null && caret !== acClosedAt ? acQuery(value, caret) : null;
+  const items = query != null ? acItems(query, entries) : [];
+  const options =
+    query != null
+      ? [
+          ...items.map((e) => ({ title: e.title, type: ENTRY_TYPE_LABELS[e.entry_type] ?? e.entry_type })),
+          ...(query.trim() ? [{ title: query.trim(), type: "New page", create: true }] : []),
+        ]
+      : [];
+  const acOpen = options.length > 0;
+  const active = Math.min(acActive, Math.max(0, options.length - 1));
+
+  const pick = (opt) => {
+    const out = acInsert(value, caret ?? value.length, opt.title);
+    onChange(out.value);
+    setAcActive(0);
+    select(out.caret);
+  };
+
+  const onKeyDown = (e) => {
+    if (acOpen) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const n = options.length;
+        setAcActive((active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        pick(options[active]);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setAcClosedAt(caret);
+        return;
+      }
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "s") {
+        e.preventDefault();
+        onSave?.();
+        return;
+      }
+      if (SHORTCUTS[k]) {
+        e.preventDefault();
+        tool(SHORTCUTS[k]);
+      }
+    }
+  };
+
+  const trackCaret = (e) => setCaret(e.currentTarget.selectionEnd);
+
+  /* Pasting */
+  const onPaste = async (e) => {
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const file = [...(e.clipboardData?.items ?? [])]
+      .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
+      .map((it) => it.getAsFile())
+      .find(Boolean);
+    if (file) {
+      e.preventDefault();
+      if (!entryId) {
+        onUploadState?.({ state: "failed", name: file.name, message: "Create the page first, then paste the picture." });
+        return;
+      }
+      onUploadState?.({ state: "uploading", name: file.name });
+      try {
+        const att = await uploadLoreAttachment(campaignId, entryId, file);
+        const md = `![${file.name.replace(/\.[^.]+$/, "")}](${loreFileUrl(campaignId, att.id)})`;
+        const at = Math.min(start, value.length);
+        onChange(value.slice(0, at) + md + value.slice(end));
+        onUploadState?.(null);
+        select(at + md.length);
+      } catch (err) {
+        onUploadState?.({ state: "failed", name: file.name, message: err?.message ?? "It did not upload." });
+      }
+      return;
+    }
+    const md = htmlToMarkdown(e.clipboardData?.getData?.("text/html"));
+    if (md) {
+      e.preventDefault();
+      setPasted({ before: value });
+      onChange(value.slice(0, start) + md + value.slice(end));
+      select(start + md.length);
+    }
+  };
+
+  const layoutOptions = phone
+    ? [
+        { value: "write", label: "Write" },
+        { value: "preview", label: "Preview" },
+      ]
+    : [
+        { value: "split", label: "Split" },
+        { value: "write", label: "Write" },
+        { value: "preview", label: "Preview" },
+      ];
+
+  return (
+    <div className={`ed-pane ed-pane--${shown}${phone ? " ed-pane--phone" : ""}`}>
+      <div className="ed-pane__head">
+        <div className="ed-pane__title">{heading}</div>
+        {badge && <div className="ed-pane__badge">{badge}</div>}
+      </div>
+      {!isGm && (
+        <p className="ed-pane__note">
+          You are editing what players can see. Anything the GM keeps private on this page stays exactly as it is.
+        </p>
+      )}
+      <div className="ed-pane__bar">
+        <div className="ed-tools" role="toolbar" aria-label="Formatting">
+          {TOOLS.map(([k, glyph, label]) => (
+            <button
+              key={k}
+              type="button"
+              className={`ed-tool ed-tool--${k}`}
+              aria-label={label}
+              title={label}
+              onClick={() => tool(k)}
+            >
+              {glyph}
+            </button>
+          ))}
+          {isGm && (
+            <button
+              type="button"
+              className="ed-tool ed-tool--gm"
+              aria-label="GM-only block"
+              title="GM-only block"
+              onClick={() => tool("block", ":::gm")}
+            >
+              GM
+            </button>
+          )}
+          <BlockPicker roster={roster} isGm={isGm} onDone={(aud) => tool("block", markerFor(aud))} />
+        </div>
+        <Segmented className="ed-pane__tabs" label="Show" value={shown} options={layoutOptions} onChange={setLayout} />
+      </div>
+      {pasted && (
+        <div className="ed-pane__pasted" role="status">
+          <span>
+            <b>Pasted from a document, as Markdown.</b> Its headings, bold and lists came across; its colours and fonts
+            did not.
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              onChange(pasted.before);
+              setPasted(null);
+            }}
+          >
+            Undo
+          </Button>
+        </div>
+      )}
+      <div className="ed-pane__panes">
+        <div className="ed-pane__src">
+          <textarea
+            ref={ta}
+            className="ed-pane__ta"
+            aria-label="Page source (Markdown)"
+            spellCheck
+            value={value}
+            role={acOpen ? "combobox" : undefined}
+            aria-expanded={acOpen ? true : undefined}
+            aria-autocomplete="list"
+            aria-controls={acOpen ? listId : undefined}
+            aria-activedescendant={acOpen ? `${listId}-${active}` : undefined}
+            aria-describedby={liveId}
+            onChange={(e) => {
+              onChange(e.target.value);
+              setCaret(e.target.selectionEnd);
+              setAcClosedAt(null);
+              if (pasted) setPasted(null);
+            }}
+            onKeyDown={onKeyDown}
+            onSelect={trackCaret}
+            onClick={trackCaret}
+            onPaste={onPaste}
+          />
+          {acOpen && (
+            <div className="ed-ac" role="listbox" id={listId} aria-label="Link to a page">
+              {options.map((o, i) => (
+                <button
+                  key={`${o.title}-${i}`}
+                  id={`${listId}-${i}`}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={i === active}
+                  className={`ed-ac__opt${i === active ? " is-active" : ""}${o.create ? " ed-ac__opt--new" : ""}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pick(o);
+                  }}
+                >
+                  <span className="ed-ac__t">{o.create ? `Create “${o.title}…”` : o.title}</span>
+                  <span className="ed-ac__type">{o.type}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="sr-only" id={liveId} role="status">
+            {acOpen
+              ? `${items.length} page${items.length === 1 ? "" : "s"} match “${query}”. Enter links the first, arrow keys choose, Escape closes.`
+              : ""}
+          </span>
+        </div>
+        <div className="ed-pane__pre" aria-label="Preview">
+          {value.trim() ? (
+            <WikiText text={value} resolveLink={resolveLink} wantedHref={wantedHref} idPrefix="pv-" />
+          ) : (
+            <p className="faint">Nothing written yet.</p>
+          )}
+        </div>
+      </div>
+      <div className="ed-pane__foot faint">
+        <Icon name="wiki" /> Markdown · <code>[[</code> links a page
+        {isGm && (
+          <>
+            {" "}
+            · <code>:::gm</code> starts a GM-only block, <code>:::for</code> a block for some people
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

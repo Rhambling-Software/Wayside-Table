@@ -47,8 +47,9 @@ vi.mock("./pages/CampaignSettingsInvites.jsx", () => ({ default: () => <div>Sett
 vi.mock("./pages/CampaignSettingsOwnership.jsx", () => ({ default: () => <div>Settings Ownership</div> }));
 vi.mock("./pages/CampaignSettingsDiscord.jsx", () => ({ default: () => <div>Settings Discord</div> }));
 vi.mock("./pages/CampaignSettingsRecording.jsx", () => ({ default: () => <div>Settings Recording</div> }));
-vi.mock("./pages/WikiArticle.jsx", () => ({ default: () => <div>Wiki Article edit</div> }));
-vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
+vi.mock("./pages/CampaignSettingsWiki.jsx", () => ({ default: () => <div>Settings Wiki</div> }));
+vi.mock("./pages/wiki/Editor.jsx", () => ({ default: () => <div>Wiki Editor</div> }));
+vi.mock("./pages/wiki/NamePage.jsx", () => ({ default: () => <div>Wiki Name</div> }));
 vi.mock("./pages/wiki/Front.jsx", () => ({ default: () => <div>Wiki Front</div> }));
 vi.mock("./pages/wiki/Group.jsx", () => ({ default: () => <div>Wiki Group</div> }));
 vi.mock("./pages/wiki/Article.jsx", () => ({ default: () => <div>Wiki Article read</div> }));
@@ -103,10 +104,17 @@ describe("App routes", () => {
     expect(await screen.findByText("Wiki Front")).toBeInTheDocument();
   });
 
-  it("routes /wiki/new to the new entry page", async () => {
+  it("routes /wiki/new to the editor, starting a page", async () => {
     renderAt("/campaigns/campaign-1/wiki/new");
 
-    expect(await screen.findByText("Wiki New Entry")).toBeInTheDocument();
+    expect(await screen.findByText("Wiki Editor")).toBeInTheDocument();
+  });
+
+  // D72: "name" outranks the article route's `:entryId`.
+  it("routes /wiki/name/:title to the page for a shared name", async () => {
+    renderAt("/campaigns/campaign-1/wiki/name/Kettlebridge");
+
+    expect(await screen.findByText("Wiki Name")).toBeInTheDocument();
   });
 
   // WIKI-2 (lane 8 PR P1): a group's own address, ahead of the article
@@ -143,7 +151,7 @@ describe("App routes", () => {
   it("routes article edit URLs to the article editor", async () => {
     renderAt("/campaigns/campaign-1/wiki/entry-1/edit");
 
-    expect(await screen.findByText("Wiki Article edit")).toBeInTheDocument();
+    expect(await screen.findByText("Wiki Editor")).toBeInTheDocument();
   });
 
   // Lane 8 PR P2: the read view, History, Recent changes and Deleted
@@ -193,6 +201,7 @@ describe("App routes", () => {
     ["/campaigns/c1/settings/ownership", "Settings Ownership"],
     ["/campaigns/c1/settings/discord", "Settings Discord"],
     ["/campaigns/c1/settings/recording", "Settings Recording"],
+    ["/campaigns/c1/settings/wiki", "Settings Wiki"],
   ])("routes %s to its own page", async (path, text) => {
     renderAt(path);
     expect(await screen.findByText(text)).toBeInTheDocument();

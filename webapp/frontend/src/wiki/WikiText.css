@@ -141,3 +141,13 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
 }
+
+/* A picture in the text (lane 8 PR P3's ▣, or one pasted in). */
+.wtx-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: var(--sp-3) 0;
+  border-radius: var(--r-2);
+  border: 1px solid var(--rule);
+}
