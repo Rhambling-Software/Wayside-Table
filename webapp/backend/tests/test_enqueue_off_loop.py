@@ -314,6 +314,6 @@ async def test_a_stalled_publish_does_not_stall_other_requests(
 
     assert resp.status_code == 200
     assert resp.json()["status"] == "confirmed"
-    # The GM and the player, each told once: behaviour unchanged.
-    assert len(stalled_delivery["published"]) == 2
+    # The player, told once; the GM who confirmed is not told (#887).
+    assert len(stalled_delivery["published"]) == 1
     reminder_tasks.send_session_confirmed.delay.assert_called_once()

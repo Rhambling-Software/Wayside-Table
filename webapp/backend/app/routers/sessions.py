@@ -391,6 +391,7 @@ async def confirm_session(
     session_id: uuid.UUID,
     body: ConfirmRequest,
     session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Confirm a proposed session (GM only).
@@ -399,7 +400,9 @@ async def confirm_session(
     For tentative mode: omit time_slot_id (the single slot is used automatically).
     """
     try:
-        return await session_service.confirm_session(db, session, body.time_slot_id)
+        return await session_service.confirm_session(
+            db, session, body.time_slot_id, actor_id=current_user.id
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 

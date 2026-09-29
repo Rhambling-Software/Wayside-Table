@@ -1458,6 +1458,58 @@ async def test_confirming_a_session_tells_the_table(
     assert all(row.subject_id == vote_session.id for row in rows)
 
 
+async def _confirmed_rows(db: AsyncSession) -> set[uuid.UUID]:
+    rows = await db.scalars(
+        select(Notification).where(
+            Notification.kind == NotificationKind.session_confirmed.value
+        )
+    )
+    return {row.user_id for row in rows}
+
+
+async def test_the_gm_who_confirms_is_not_told_they_did(
+    db: AsyncSession,
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+    vote_session: Session,
+):
+    """#887: the bell row is also the email, so the GM got both about their
+    own click. The table is still told."""
+    slot = await db.scalar(
+        select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
+    )
+    with patch("app.tasks.reminder_tasks.send_session_confirmed.delay"):
+        response = await gm_client.post(
+            f"/api/sessions/{vote_session.id}/confirm",
+            json={"time_slot_id": str(slot.id)},
+        )
+    assert response.status_code == 200, response.text
+    assert await _confirmed_rows(db) == {player_user.id}
+
+
+async def test_the_gm_who_books_a_session_directly_is_not_told_either(
+    db: AsyncSession,
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    with patch("app.tasks.reminder_tasks.send_session_confirmed.delay"):
+        response = await gm_client.post(
+            f"/api/campaigns/{campaign_with_player.id}/sessions",
+            json={
+                "title": "Booked",
+                "scheduling_mode": "direct",
+                "proposed_times": [future],
+            },
+        )
+    assert response.status_code == 201, response.text
+    assert await _confirmed_rows(db) == {player_user.id}
+
+
 async def test_cancelling_a_session_tells_the_table(
     db: AsyncSession,
     campaign_with_player: Campaign,
