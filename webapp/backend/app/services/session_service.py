@@ -53,8 +53,14 @@ async def _send_confirmation_notice(
     session: Session,
     campaign: Campaign,
     confirmed_time: datetime,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> None:
     """Queue the immediate notification that a session has been confirmed.
+
+    ``actor_id`` is the GM who confirmed, created or moved it by hand; they are
+    not told what they just did (#887). Auto-close and the bot's vote-driven
+    confirm have no human actor and pass none.
 
     Always queued when there's a campaign — even with neither a bot guild nor
     a Discord webhook configured — because send_session_confirmed also emails
@@ -83,6 +89,7 @@ async def _send_confirmation_notice(
         campaign_id=campaign.id,
         subject_type="session",
         subject_id=session.id,
+        actor_id=actor_id,
     )
 
     webhook_url = _effective_webhook(campaign)
@@ -194,7 +201,9 @@ async def create_session(
         if is_direct:
             confirmed_time = session.confirmed_time
             if confirmed_time is not None:
-                await _send_confirmation_notice(db, session, campaign, confirmed_time)
+                await _send_confirmation_notice(
+                    db, session, campaign, confirmed_time, actor_id=creator.id
+                )
             # Reminders are delivered by the poll_session_reminders beat task.
             pass
         elif data.scheduling_mode == SchedulingMode.vote:
@@ -913,7 +922,7 @@ async def update_session_with_plan(
             for moved in [session] + [m.session for m in plan.moves]:
                 if moved.confirmed_time is not None:
                     await _send_confirmation_notice(
-                        db, moved, campaign, moved.confirmed_time
+                        db, moved, campaign, moved.confirmed_time, actor_id=actor_id
                     )
             await db.commit()
 
@@ -1317,8 +1326,13 @@ async def confirm_session(
     db: AsyncSession,
     session: Session,
     time_slot_id: uuid.UUID | None,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> Session:
-    """Confirm a proposed session, setting confirmed_time from the chosen slot."""
+    """Confirm a proposed session, setting confirmed_time from the chosen slot.
+
+    ``actor_id`` is the GM confirming by hand; auto-close passes none.
+    """
     if session.status != SessionStatus.proposed:
         raise ValueError(
             f"Cannot confirm a session with status '{session.status.value}'"
@@ -1356,7 +1370,9 @@ async def confirm_session(
 
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign:
-        await _send_confirmation_notice(db, session, campaign, confirmed_time)
+        await _send_confirmation_notice(
+            db, session, campaign, confirmed_time, actor_id=actor_id
+        )
 
     # Reminders are delivered by the poll_session_reminders beat task.
     await db.commit()
