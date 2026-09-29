@@ -8,6 +8,10 @@ sessions: 15, 16, 18
 ---
 Idra Marrow rang the Fogshore fog-bells for whoever paid before she rang anything for the party, and has never pretended the two loyalties don't occasionally cross. She lies well and sings louder, usually about the same subject.
 
+:::for Idra Marrow
+The bell-keepers still pay Idra a retainer. She has rung for them twice since joining the party, both times on nights the party was in Fogshore.
+:::
+
 ## Before she joined
 
 In Session 15, still an NPC of the bell-house, she was the one who explained that the bell on the coast road was the keepers' own, rung for [[The Gull's Wake]] when the patrols had passed — a detail that shone brighter than most things said by a name on the sheet that night.

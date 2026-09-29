@@ -7,6 +7,10 @@ sessions: 13, 23
 ---
 The Drowned Halls are a tidal undercroft under the old sea wall south of [[Amberwake]]: galleries, stairs and chambers cut into the rock long before the city, and flooded twice a day. The lower gallery goes under four feet of black water on a turning tide, and anything left in it moves.
 
+:::gm
+The lower gallery's flood takes six rounds to fill. The drowned sexton rings on the fourth, which is the party's only warning if nobody is watching the water.
+:::
+
 ## What the party found here
 
 In Session 13 the party woke on the wrong side of the Halls with their marked passage flooded. Wren read the water and forbade it; Ossian tried the ledge anyway and was hauled back, cold and slowed. Below, Bastian found a camp abandoned in a hurry, and under a stone at the tideline, [[The Tidewatch Ledger]].

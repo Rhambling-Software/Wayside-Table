@@ -8,6 +8,10 @@ sessions: 12
 ---
 Tamsin Reed runs the first boat at [[Sallow Reach]], where [[The Sallow]] meets the sea, and will not take a fare's coin if she can help it. She ferried the party for free in Session 12, both ways, for as long as they liked, on the condition that they carry one crate south to the bell-house at [[Fogshore]] and not open it.
 
+:::gm
+Tamsin knows exactly what was in the crate. She carried three more like it for the Company before the ferrymen voted to stop.
+:::
+
 ## The tariff
 
 Nobody at the [[Sallow Reach ferrymen]] takes coin the way the rest of the coast does; their tariff runs on favours, crates and things carried, not paid for. Tamsin is the one who explains the custom to strangers, usually while already rowing them across.

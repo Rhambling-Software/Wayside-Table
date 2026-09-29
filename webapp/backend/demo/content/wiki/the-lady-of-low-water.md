@@ -8,6 +8,10 @@ sessions: 1, 6, 23
 ---
 The Lady of Low Water is the goddess of the ebb tide: of the things the sea gives back when it goes out, of secrets that come to light, and of honest weights. Her temples on [[The Amber Coast]] are built below the high-water line, so that twice a day they are cut off and twice a day they open again.
 
+:::for Sister Quill
+In the chapel under the sea wall, the Lady spoke to Quill in a voice like the tide going out: the ledger must be read aloud, once, where the Accord was signed.
+:::
+
 ## Worship
 
 Her clergy keep a vial of the first low tide after [[The Amberwake Accord]] was signed, and swear on it. Merchants pray to her before a weighing, and assayers keep her small bronze on the bench beside the scale; the Kettlebridge weighhouse has one over the door.

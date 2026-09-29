@@ -7,6 +7,10 @@ sessions: 21
 ---
 On [[The Blackfen|the Blackfen]], nobody gives their true name to a stranger, because [[The Tidewright]] trades passage for names and keeps every one it is given. A name-debt is what you owe once the Tidewright has taken yours: not your name in the sense of a word, but some part of what answering to it costs you, paid slowly and never in a way you can point to directly.
 
+:::for Ossian Vale
+Ossian gave the Tidewright his true name the winter before the ledger, to get his sister across the marsh. Whatever it took from him has not been asked for yet.
+:::
+
 ## How it works
 
 Marsh folk say a name-debt can be paid with someone else's name instead of your own, provided the Tidewright accepts it — and the Tidewright always accepts, because a name is a name to something that does not care whose it was. Whether the person whose name was spent notices anything is a separate question, one the marsh does not like to answer out loud.

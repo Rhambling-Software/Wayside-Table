@@ -8,6 +8,10 @@ sessions: 4, 11, 20
 ---
 Petronella Vay is the senior assayer at the [[Kettlebridge Assay Office]], exacting, kind, and dangerous to lie to. Her thumb on the scale is famous for never being there, which is why her word carried the party out of a near-arrest in Session 4.
 
+:::gm
+Petronella stamped the half-mark on the courier's ledger page herself, under protest, on the Assay Office's standing orders. She will admit it if Nix asks her plainly.
+:::
+
 ## What she's found
 
 In Session 11 she weighed the courier's ledger page on [[The Kettlebridge weighhouse|the weighhouse]] scales and found a half-mark pressed into its seal — proof that someone inside her own office had handled the page before the courier did. She asked the party to find out who, quietly, and set [[Niamh Carrow]] to watch them while they worked.

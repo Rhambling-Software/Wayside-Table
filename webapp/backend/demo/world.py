@@ -3886,3 +3886,743 @@ BRINEWATCH_SESSION = SaltCrownSession(
     "A one-shot at the old watchtower: three strangers, one working lantern, and a tide that came in early.",
     "Rook: A one-shot. Three strangers, one working lantern, and the tide came in early.",
 )
+
+
+# ── Lane 8: the wiki as built (#734) ──────────────────────────────────────────
+#
+# Everything below is written by ``engine.Builder.lane8()``. Page keys are wiki
+# slugs; people are Person keys or :data:`MEMBER`; characters are Character
+# keys. Pages the seed makes that no writer writes (three handouts, the ring)
+# are listed here with their text, like the Tuesday Tide's pages.
+
+
+@dataclass(frozen=True)
+class PartyDef:
+    key: str
+    name: str
+    main: bool
+    #: The party's own wiki page, and its home base (IS-112), by slug.
+    page: str | None = None
+    home: str | None = None
+
+
+#: The Amberwake Accord's two parties (D168). Hesper Doyle moved to the
+#: Tuesday Watch at Session 7, when Jun went to the Tuesday group.
+PARTIES: tuple[PartyDef, ...] = (
+    PartyDef(
+        "irregulars", "The Lowmoor Irregulars", True, "the-lowmoor-irregulars", "lowmoor"
+    ),
+    PartyDef("tuesday-watch", "The Tuesday Watch", False),
+)
+
+#: The Tuesday Tide's one party.
+TUESDAY_PARTY = "The Brannock Lot"
+
+
+@dataclass(frozen=True)
+class Membership:
+    """One span of one member in one party (``party_members``)."""
+
+    party: str
+    #: A character key, or None for a page member (``page``).
+    character: str | None = None
+    page: str | None = None
+    role: str = "member"
+    joined: int = 1
+    joined_reason: str = "joined"
+    left: int | None = None
+    left_reason: str | None = None
+    #: A companion's character.
+    of: str | None = None
+    #: Where it happened, by slug.
+    place: str | None = None
+    note: str | None = None
+
+
+#: Everyone who has been in either party, over time: joined, left, retired,
+#: died and swapped; a companion and two hirelings. Every character in play is
+#: a current member of the Lowmoor Irregulars.
+MEMBERSHIPS: tuple[Membership, ...] = (
+    *(
+        Membership("irregulars", c.key, joined=c.first)
+        for c in CHARACTERS
+        if c.key not in ("aldous", "idra")
+    ),
+    Membership(
+        "irregulars",
+        "aldous",
+        left=15,
+        left_reason="retired",
+        place="fogshore",
+        note="Stayed at the Fogshore chapel with Brother Temperance.",
+    ),
+    Membership("irregulars", "idra", joined=16, place="fogshore"),
+    Membership(
+        "irregulars",
+        page="hesper-doyle",
+        left=6,
+        left_reason="swapped",
+        place="amberwake",
+        note="Went to the Tuesday Watch when Jun moved groups.",
+    ),
+    Membership(
+        "tuesday-watch",
+        page="hesper-doyle",
+        joined=7,
+        joined_reason="swapped",
+        place="amberwake",
+    ),
+    Membership(
+        "irregulars",
+        page="garrow",
+        role="hireling",
+        joined=8,
+        left=10,
+        left_reason="died",
+        place="nobodys-bridge",
+        note="Went into the river with the bridge.",
+    ),
+    Membership("irregulars", page="pike", role="companion", joined=7, of="wren"),
+    Membership(
+        "irregulars",
+        page="wick",
+        role="hireling",
+        joined=12,
+        left=13,
+        left_reason="left",
+        place="amberwake",
+        note="Paid off at the quay. Took the fee and the rumours with him.",
+    ),
+    Membership("irregulars", page="sim-ashgrove", role="hireling", joined=21),
+)
+
+#: Where the Lowmoor Irregulars stand with the coast's organisations (IS-088):
+#: (org slug, level position — 1 is the best of Pathfinder's seven —, session,
+#: note, audience). The latest change per organisation is its standing.
+REPUTATION: tuple[tuple[str, int, int, str, str], ...] = (
+    ("tidewatch-company", 4, 1, "Five strangers in a booth. Nobody yet.", "table"),
+    ("tidewatch-company", 5, 8, "Odile's warrant names all five.", "table"),
+    ("tidewatch-company", 6, 17, "Wanted posters on the coast road.", "table"),
+    ("sallow-reach-ferrymen", 4, 11, "Strangers at the landing.", "table"),
+    (
+        "sallow-reach-ferrymen",
+        3,
+        12,
+        "Carried Tamsin's crate south, no questions.",
+        "table",
+    ),
+    ("kettlebridge-assay-office", 3, 4, "Petronella vouched for Nix.", "table"),
+    ("the-bell-keepers", 3, 19, "Idra rang for them twice.", "party"),
+    ("the-salt-signatories", 2, 22, "They would pay a fortune for the ledger.", "gm"),
+)
+
+#: What characters did between sessions (IS-218 to IS-221): (character, the
+#: session it follows, activity, days, note, status, edited by the GM).
+DOWNTIME: tuple[tuple[str, int, str, int, str | None, str, bool], ...] = (
+    (
+        "hollis",
+        23,
+        "Copying the ledger's twelfth landing onto clean paper",
+        4,
+        "Working from memory where the salt got in.",
+        "pending",
+        False,
+    ),
+    ("bastian", 23, "A shift behind the bar at the Drowned Lantern", 2, None, "pending", False),
+    ("nix", 22, "Brewing antidotes", 3, "Two doses of Blackfen antidote.", "approved", False),
+    (
+        "ossian",
+        21,
+        "Asking the ferrymen about the Tidewright",
+        2,
+        "Dana: two days, not five; the ferrymen stop talking after two.",
+        "approved",
+        True,
+    ),
+    ("wren", 20, "Training Pike to track by scent", 5, None, "approved", False),
+    ("keir", 19, "Scouting the Blackfen road", 3, "Found where the road moved.", "approved", False),
+)
+
+#: Items with their own page (IS-119): loot key -> page slug.
+ITEM_PAGES: dict[str, str] = {
+    "rapier": "ossians-rapier",
+    "fog-glass": "the-fog-glass",
+    "split-key": "the-split-key",
+    "survey-rod": "the-brass-survey-rod",
+    "reliquary": "quills-reliquary",
+}
+
+#: Items an NPC or a place holds (IS-120): loot key -> (kind, page slug).
+ITEM_HOLDERS: dict[str, tuple[str, str]] = {
+    "amber-brooch": ("npc", "jory-callander"),
+    "accord-coins": ("place", "the-drowned-lantern"),
+}
+
+#: "Who has had it" (IS-121), on five items: (loot key, event, from, to,
+#: session, note). A holder is ``pool``, a character key, or ``npc:<slug>`` /
+#: ``place:<slug>``.
+CUSTODY: tuple[tuple[str, str, str | None, str | None, int, str | None], ...] = (
+    ("rapier", "given", "pool", "ossian", 4, "Bought with party money at the Gull and Gavel."),
+    ("fog-glass", "found", None, "pool", 14, "In the chapel under the sea wall."),
+    ("fog-glass", "given", "pool", "hollis", 14, None),
+    ("split-key", "found", None, "pool", 16, None),
+    ("split-key", "taken", "pool", "nix", 17, "Nix took it to test the milling. Did not ask."),
+    ("amber-brooch", "found", None, "pool", 3, None),
+    ("amber-brooch", "sold", "pool", "npc:jory-callander", 18, "For passage to Gullrock."),
+    ("accord-coins", "found", None, "pool", 6, None),
+    (
+        "accord-coins",
+        "given",
+        "pool",
+        "place:the-drowned-lantern",
+        9,
+        "Behind the charter frame, for emergencies.",
+    ),
+)
+
+#: The one unidentified item (IS-122): its page (slug, title, what players
+#: read instead, body, session found). Players read the ``player_title`` until
+#: a GM identifies it; its ledger line is held by the party's pool.
+RING = (
+    "ring-of-the-drowned-tide",
+    "Ring of the Drowned Tide",
+    "A tarnished silver ring",
+    ":::gm\nThe Drowned Saint's ring. Whoever wears it cannot drown, and cannot lie "
+    "below the tideline. Nobody at the table has tried it on.\n:::\n\n"
+    "A plain silver band, black with salt, found on the drowned sexton's hand in the "
+    "lower gallery.",
+    21,
+)
+
+#: Page audiences other than the table (D166): slug -> (kind, people). Mercy
+#: Adlam stays the table's: lane 7's "Theories: who is Mercy Adlam?" is a table
+#: thread about her page, and a page the players cannot see would strand it.
+PAGE_AUDIENCES: dict[str, tuple[str, tuple[str, ...]]] = {
+    # GM-only pages: nothing the party has come near yet.
+    "the-first-survey": ("gm", ()),
+    "the-customs-house-fire": ("gm", ()),
+    "the-great-flood-of-640": ("gm", ()),
+    "halvard-crane": ("gm", ()),
+    "dagny-holm": ("gm", ()),
+    # The main party's own pages.
+    "the-lowmoor-irregulars": ("party", ()),
+    "the-twelve-landings": ("party", ()),
+    # Chosen: the owner and Priya.
+    "a-marker-returned": ("chosen", (MEMBER, "priya")),
+}
+
+#: Pages with a picture, drawn at seed time and stored privately (#894): one
+#: for each audience a page can have.
+PICTURES: tuple[str, ...] = (
+    "hollis-fenwright",
+    "pike",
+    "amberwake",
+    "the-lowmoor-irregulars",
+    "the-first-survey",
+    "a-marker-returned",
+)
+
+#: Footnotes (IS-130 to IS-134): slug -> ((kind, target), ...). ``thread`` is
+#: a thread key ("decided in"), ``session`` is (number, "h:mm:ss"), ``rule`` a
+#: house rule's name, ``url`` a web address (the server never fetches one).
+REFERENCES: dict[str, tuple[tuple[str, object], ...]] = {
+    "the-tidewatch-ledger": (
+        ("thread", "who-sent-it"),
+        ("session", (13, "0:41:10")),
+    ),
+    "the-tide-gates": (
+        ("url", "https://en.wikipedia.org/wiki/Sluice"),
+        ("rule", "Slack water"),
+        ("session", (23, "0:38:30")),
+    ),
+    "the-amberwake-accord": (
+        ("url", "https://en.wikipedia.org/wiki/Treaty"),
+        ("session", (6, "0:12:05")),
+    ),
+    "the-blackfen": (("url", "https://en.wikipedia.org/wiki/Fen"),),
+    "surveyors-warrant": (("rule", "Survey warrant"),),
+}
+
+#: The one GM-only edit (§3.5): an earlier version of Odile's page that
+#: differs from today's only inside a GM block, so a player's History shows
+#: one fewer change than a GM's.
+GM_ONLY_EDIT = "odile-marsh"
+
+#: Pages made from a rules entry ("Based on …", IS-068): slug -> house rule.
+BASED_ON: dict[str, str] = {"surveyors-warrant": "Survey warrant"}
+
+
+@dataclass(frozen=True)
+class QuestDetail:
+    arc: str | None = None
+    main: bool = False
+    giver: str | None = None
+    giver_note: str | None = None
+    reward: str | None = None
+    #: What the reward really is, in a ``:::gm`` block on the page.
+    truth: str | None = None
+
+
+#: Quest-only fields (#925): quest key -> details. Quests not listed have their
+#: status, sessions and page only, as the migration left them.
+QUEST_DETAILS: dict[str, QuestDetail] = {
+    "who-sent-the-courier": QuestDetail(
+        "five-strangers",
+        True,
+        reward="The courier's fee, if anyone can find who owed it",
+    ),
+    "what-the-warehouse-held": QuestDetail(
+        "five-strangers", giver="petronella-vay", reward="30 gp from the Assay Office"
+    ),
+    "hear-the-accord-read": QuestDetail(
+        "five-strangers",
+        giver="ysolde-ferrant",
+        reward="A seat at the reading, and the magistrate's ear",
+    ),
+    "file-the-manifest": QuestDetail(
+        "five-strangers", giver="ignatius-mott", giver_note="Mott, by way of a form."
+    ),
+    "across-nobodys-bridge": QuestDetail(
+        "drowned-road", giver="orla-brennock", reward="The room over the Drowned Lantern"
+    ),
+    "the-ferrymans-crate": QuestDetail(
+        "drowned-road",
+        giver="tamsin-reed",
+        reward="Free passage at Sallow Reach, for as long as you like",
+        truth="The crate held three survey rods. The ferrymen were paid by the "
+        "Company to move them, and voted to stop.",
+    ),
+    "open-the-tide-gate": QuestDetail(
+        "tide-gates", True, giver="ansel-ruddock", reward="Ansel's old survey notes"
+    ),
+    "the-tidewatch-ledger": QuestDetail(
+        "tide-gates",
+        True,
+        reward="Whatever the ledger proves",
+        truth="The Salt Signatories will pay 2,000 gp to see the ledger burned.",
+    ),
+    "map-the-twelve-landings": QuestDetail(
+        "tide-gates", giver="ansel-ruddock", giver_note="Asked in a letter, never in person."
+    ),
+    "clear-our-names": QuestDetail(
+        "provost", True, giver="ysolde-ferrant", reward="The warrant quashed"
+    ),
+    "the-provosts-door": QuestDetail("provost", True),
+    "the-tidewrights-due": QuestDetail(
+        "salt-archive",
+        giver="the-tidewright",
+        reward="Ossian's name, back",
+        truth="The Tidewright cannot give a name back. It can only trade it on.",
+    ),
+    "keep-garrow-safe": QuestDetail(
+        "drowned-road",
+        giver_note="Garrow's mother, at Lowmoor.",
+        reward="10 gp and a good word",
+    ),
+}
+
+#: A quest's objectives (IS-100): quest key -> ((text, done at session or None,
+#: audience, people, note), ...). A ``gm`` objective is a hidden one.
+OBJECTIVES: dict[
+    str, tuple[tuple[str, int | None, str, tuple[str, ...], str | None], ...]
+] = {
+    "who-sent-the-courier": (
+        ("Find out who the courier was", 1, "table", (), None),
+        ("Find out who the page was for", 3, "table", (), None),
+        ("Learn why the half-mark is on it", 4, "table", (), "Revealed at Session 3."),
+    ),
+    "the-ferrymans-crate": (
+        ("Carry the crate south to the bell-house", 12, "table", (), None),
+        ("Do not open it", None, "table", (), None),
+        ("Learn who paid the ferrymen", None, "gm", (), None),
+    ),
+    "open-the-tide-gate": (
+        ("Find a survey rod", 16, "table", (), None),
+        ("Learn when slack water is", 20, "table", (), "Revealed at Session 19."),
+        ("Open the gate at slack water", 23, "table", (), None),
+        ("Survive the sexton's bell", 23, "gm", (), None),
+    ),
+    "the-tidewatch-ledger": (
+        ("Keep the ledger out of the Company's hands", None, "table", (), None),
+        ("Read the twelve landings", 15, "table", (), None),
+        ("Find the twelfth gate", None, "table", (), "Revealed at Session 21."),
+        ("Learn that the twelfth landing is a decoy", None, "gm", (), None),
+        ("Get it read aloud where the Accord was signed", None, "party", (), None),
+    ),
+    "map-the-twelve-landings": (
+        ("Chart the first four landings", 18, "table", (), None),
+        ("Chart the rest", None, "table", (), None),
+        ("Compare the chart with Ansel's notes", None, "gm", (), None),
+    ),
+    "clear-our-names": (
+        ("Prove the warrant was backdated", None, "table", (), "Revealed at Session 17."),
+        ("Get the magistrate to hear it", None, "table", (), None),
+        ("Find Odile's real orders", None, "gm", (), None),
+    ),
+    "the-provosts-door": (
+        ("Decide: through the door, or back up the stair", None, "table", (), None),
+        ("Find out what Hollis's old key opens", None, "chosen", (MEMBER,), None),
+        ("Get out before the sluice refills", None, "gm", (), None),
+    ),
+    "mercys-contingency": (
+        ("Learn what Mercy will do if the ledger is read", None, "gm", (), None),
+        ("Warn the Signatories", None, "gm", (), None),
+    ),
+    "the-tidewrights-due": (
+        ("Learn what the Tidewright took from Ossian", None, "party", (), None),
+        ("Find something the Tidewright wants more", None, "table", (), "Revealed at Session 22."),
+    ),
+    "keep-garrow-safe": (
+        ("Get Garrow to Kettlebridge", None, "table", (), None),
+        ("Get him home to his mother", None, "table", (), None),
+    ),
+    "find-pikes-owner": (
+        ("Ask the ferrymen about the whistle", None, "table", (), None),
+        ("Learn who trained Pike", None, "gm", (), None),
+    ),
+}
+
+#: A rumour about no quest at all, waiting for the GM (W10): Dana can make it
+#: a quest or rule on it. Written as a lane 7 thread (``THREADS`` shape).
+UNATTACHED_RUMOUR = (
+    "thirteenth-gate",
+    "Someone at Gullrock says there's a thirteenth gate",
+    "tomas",
+    "Jory's first mate swears there's a gate the ledger doesn't show, out past the glass reef. He was very drunk.",
+)
+
+#: A player's own notes on a page (D197): (person, ``quest:<key>`` or
+#: ``handout:<key>``, text).
+PERSONAL_NOTES: tuple[tuple[str, str, str], ...] = (
+    (MEMBER, "quest:the-provosts-door", "The old copying-room key. Try it before anyone forces the lock."),
+    ("priya", "quest:the-tidewrights-due", "Do not let Ossian bargain alone again."),
+    ("marcus", "quest:find-pikes-owner", "Two short notes. Ask Tamsin, not Sim."),
+    (MEMBER, "handout:chandlery-note", "Same hand as the crossed-out name on Ossian's marker? Check."),
+)
+
+
+@dataclass(frozen=True)
+class HandoutReveal:
+    session: int | None
+    audience: str  # "table" | "party" | "chosen"
+    people: tuple[str, ...] = ()
+    characters: tuple[str, ...] = ()
+    piece: str | None = None
+    #: Taken back this many hours after it was shown.
+    taken_back_hours: int | None = None
+
+
+@dataclass(frozen=True)
+class Handout:
+    """A handout (§3.8): a ``document`` page with a file, shown by reveals."""
+
+    key: str
+    #: An existing article, or None for a page made here (``title``/``body``),
+    #: which starts as the GM's only (a handout is GM prep until shown).
+    slug: str | None
+    title: str
+    body: str
+    file: str  # "image" | "pdf" | "text"
+    by: str
+    reveals: tuple[HandoutReveal, ...]
+
+
+#: Six handouts, one of each shape: an image, a four-page PDF, a text file
+#: shown and taken back, a torn letter in three pieces (everyone, Wren alone,
+#: not shown), one for the owner alone, and one Priya uploaded.
+HANDOUTS: tuple[Handout, ...] = (
+    Handout("ledgers-map", "the-ledgers-map", "", "", "image", "dana", (HandoutReveal(13, "table"),)),
+    Handout("accord", "the-amberwake-accord", "", "", "pdf", "dana", (HandoutReveal(6, "table"),)),
+    Handout(
+        "tally",
+        None,
+        "The ferrymen's tally sheet",
+        "A ferry family's tally of what it carried, and for whom. Shown by mistake, "
+        "and taken back the same night.",
+        "text",
+        "dana",
+        (HandoutReveal(12, "table", taken_back_hours=1),),
+    ),
+    Handout(
+        "torn-letter",
+        None,
+        "The torn letter",
+        "A letter in a Company hand, torn in three. The party has two of the "
+        "pieces; the third is wherever it is.",
+        "image",
+        "dana",
+        (
+            HandoutReveal(21, "table", piece="The top half"),
+            HandoutReveal(21, "chosen", characters=("wren",), piece="The middle strip"),
+        ),
+    ),
+    Handout(
+        "chandlery-note",
+        None,
+        "A note left at the chandlery",
+        "Pushed under the door of Fenwright's Chandlery, addressed to Hollis by "
+        "their old clerk's number.",
+        "text",
+        "dana",
+        (HandoutReveal(22, "chosen", people=(MEMBER,)),),
+    ),
+    Handout("poster", "wanted-five-strangers", "", "", "image", "priya", (HandoutReveal(17, "table"),)),
+)
+
+#: The torn letter's third piece: named on the page, never shown.
+TORN_LETTER_UNSHOWN = "The bottom corner"
+
+
+@dataclass(frozen=True)
+class AtlasDef:
+    key: str
+    name: str
+    audience: str
+    root: str
+
+
+@dataclass(frozen=True)
+class MapDef:
+    key: str
+    atlas: str
+    name: str
+    audience: str
+    scale: str | None = None
+    #: Pixels, or None for a map with no image (its tiling failed).
+    size: tuple[int, int] | None = None
+    #: The marker on another map that zooms into this one.
+    parent: str | None = None
+    failure: str | None = None
+
+
+#: The Amber Coast atlas (the coast, then Amberwake); the Drowned Halls as
+#: their own underground atlas, for the party; the Glass Archipelago, which
+#: only the GM has drawn.
+ATLASES: tuple[AtlasDef, ...] = (
+    AtlasDef("amber-coast", "The Amber Coast", "table", "coast"),
+    AtlasDef("drowned-halls", "The Drowned Halls", "party", "halls"),
+    AtlasDef("glass", "The Glass Archipelago", "gm", "glass"),
+)
+
+MAPS: tuple[MapDef, ...] = (
+    MapDef("coast", "amber-coast", "The Amber Coast", "table", "1 inch : 10 miles", (1536, 1024)),
+    MapDef(
+        "town",
+        "amber-coast",
+        "Amberwake",
+        "table",
+        "1 inch : 200 feet",
+        (1024, 768),
+        parent="coast:amberwake",
+    ),
+    MapDef(
+        "halls",
+        "drowned-halls",
+        "The Drowned Halls",
+        "party",
+        "1 square : 5 feet",
+        (1024, 768),
+        parent="town:sluice-stair",
+    ),
+    MapDef("glass", "glass", "The Glass Archipelago", "gm", "1 inch : 20 miles", (1024, 768)),
+    # Its tiling failed: the state the map page says so plainly in.
+    MapDef(
+        "survey",
+        "amber-coast",
+        "The Sallow Reach survey",
+        "gm",
+        failure="No image was uploaded for this map.",
+    ),
+)
+
+
+@dataclass(frozen=True)
+class MarkerDef:
+    key: str
+    map: str
+    x: int
+    y: int
+    kind: str
+    label: str
+    line: str | None = None
+    page: str | None = None
+    #: A map key this marker zooms into.
+    child: str | None = None
+    org: str | None = None
+    audience: str = "table"
+    by: str = "dana"
+    #: A GM-only marker the GM has since revealed to the table.
+    revealed: bool = False
+
+
+#: At least five of every kind (place, quest, note, holding, portal, danger).
+MARKERS: tuple[MarkerDef, ...] = (
+    # The Amber Coast
+    MarkerDef("coast:amberwake", "coast", 1180, 300, "place", "Amberwake", "The harbour city.", "amberwake", child="town"),
+    MarkerDef("coast:lowmoor", "coast", 820, 420, "place", "Lowmoor", "The party's room.", "lowmoor"),
+    MarkerDef("coast:kettlebridge", "coast", 520, 360, "place", "Kettlebridge", "Three days inland.", "kettlebridge"),
+    MarkerDef("coast:fogshore", "coast", 1100, 820, "place", "Fogshore", None, "fogshore"),
+    MarkerDef("coast:sallow-reach", "coast", 900, 640, "place", "Sallow Reach", None, "sallow-reach"),
+    MarkerDef("coast:wendle-cross", "coast", 700, 560, "place", "Wendle Cross", None, "wendle-cross"),
+    MarkerDef("coast:nobodys-bridge", "coast", 640, 390, "danger", "Nobody's Bridge", "Gone. Ford at low water.", "nobodys-bridge"),
+    MarkerDef("coast:blackfen", "coast", 760, 500, "danger", "The Blackfen road", "The road moves.", "the-blackfen"),
+    MarkerDef("coast:gullrock", "coast", 1320, 900, "holding", "Gullrock", "Where the Gull's Wake waits.", "gullrock", org="the-gulls-wake"),
+    MarkerDef("coast:assay", "coast", 540, 330, "holding", "The Assay Office", None, "kettlebridge-assay-office", org="kettlebridge-assay-office"),
+    MarkerDef("coast:ferry-landing", "coast", 930, 610, "holding", "The ferrymen's landing", None, org="sallow-reach-ferrymen"),
+    MarkerDef("coast:twelfth", "coast", 480, 700, "quest", "The twelfth landing?", "Where the ledger says. Maybe.", audience="party", by="meilin"),
+    MarkerDef("coast:first-gate", "coast", 1150, 360, "quest", "The first tide-gate", "Opened, Session 23.", "the-tide-gates"),
+    # The owner's own note: "just me and Dana".
+    MarkerDef("coast:owner-note", "coast", 905, 655, "note", "The ferryman lied", "Tamsin said the tide turns at six. It turned at five.", audience="mine", by=MEMBER),
+    MarkerDef("coast:cortal", "coast", 260, 940, "place", "Cortal", "Nobody has been.", "cortal", audience="gm"),
+    # Was the GM's only; revealed when Tamsin let it slip.
+    MarkerDef("coast:salt-archive", "coast", 300, 880, "quest", "The Salt Archive", "Somewhere near Cortal, Tamsin says.", revealed=True),
+    # Amberwake
+    MarkerDef("town:quay", "town", 520, 600, "place", "The quay", None, "fenwrights-chandlery"),
+    MarkerDef("town:counting-house", "town", 700, 140, "holding", "The counting-house", "The Company's seat.", "the-counting-house", org="tidewatch-company"),
+    MarkerDef("town:customs", "town", 400, 520, "holding", "The customs house", None, "amberwake-customs-house", org="amberwake-customs-house"),
+    MarkerDef("town:brass-kettle", "town", 300, 360, "place", "The Brass Kettle", "Where it started.", "the-brass-kettle"),
+    MarkerDef("town:sluice-stair", "town", 820, 660, "portal", "The sluice-keeper's stair", "Down to the Drowned Halls.", "the-drowned-halls", child="halls"),
+    MarkerDef("town:sea-wall", "town", 900, 700, "danger", "The sea wall at high water", None, "the-sea-wall"),
+    MarkerDef("town:gull-gavel", "town", 460, 300, "note", "Ask for Ennis, not the auctioneer", None, by="priya"),
+    MarkerDef("town:wick", "town", 560, 560, "note", "Wick sells directions here", None, "wick", by="ines"),
+    MarkerDef("town:posters", "town", 350, 420, "quest", "Wanted posters", None, "wanted-five-strangers"),
+    # The Drowned Halls
+    MarkerDef("halls:stair-foot", "halls", 120, 120, "portal", "The stair foot", "Back up to Amberwake.", child="town"),
+    MarkerDef("halls:gate", "halls", 520, 380, "portal", "The first tide-gate", None, "the-tide-gates"),
+    MarkerDef("halls:door", "halls", 880, 400, "quest", "The Provost's Door", None, audience="party"),
+    MarkerDef("halls:lower-gallery", "halls", 500, 640, "danger", "The lower gallery", "Floods on a turning tide.", "the-drowned-halls"),
+    MarkerDef("halls:sexton", "halls", 300, 600, "danger", "The sexton's bell", "Rings on the fourth round.", "drowned-sexton", audience="gm"),
+    MarkerDef("halls:chapel", "halls", 200, 320, "note", "Quill prayed here", None, by="ade"),
+    MarkerDef("halls:ledger-stone", "halls", 700, 200, "quest", "Where the ledger was", None, "the-tidewatch-ledger"),
+    # The Glass Archipelago
+    MarkerDef("glass:first-isle", "glass", 300, 300, "place", "The first isle", None, audience="gm"),
+    MarkerDef("glass:signatories", "glass", 600, 420, "holding", "The Signatories' house", None, "the-salt-signatories", org="the-salt-signatories", audience="gm"),
+    MarkerDef("glass:wreck", "glass", 780, 600, "danger", "The glass reef", None, audience="gm"),
+    MarkerDef("glass:gate", "glass", 460, 640, "portal", "A thirteenth gate", "Not in the ledger.", audience="gm"),
+    MarkerDef("glass:note", "glass", 200, 520, "note", "If they get this far", None, audience="gm"),
+)
+
+#: Travel links between markers (IS-071): (from, to, note, audience).
+MAP_LINKS: tuple[tuple[str, str, str | None, str], ...] = (
+    ("coast:amberwake", "coast:lowmoor", "Two days by the Amber road", "table"),
+    ("coast:lowmoor", "coast:kettlebridge", "Three days, one bridge fewer", "table"),
+    ("coast:sallow-reach", "coast:fogshore", "Tamsin's ferry", "table"),
+    ("coast:fogshore", "coast:gullrock", "The Gull's Wake, at night", "gm"),
+)
+
+#: The Lowmoor Irregulars' trail (IS-077, IS-093): one stop per played
+#: session, (session, marker key, days on the road since the stop before).
+TRAIL: tuple[tuple[int, str, int | None], ...] = (
+    (1, "town:brass-kettle", None),
+    (2, "coast:lowmoor", 2),
+    (3, "coast:amberwake", 2),
+    (4, "coast:kettlebridge", 3),
+    (6, "coast:amberwake", 3),
+    (7, "coast:blackfen", 1),
+    (8, "coast:lowmoor", 1),
+    (10, "coast:nobodys-bridge", 2),
+    (11, "coast:sallow-reach", 2),
+    (12, "coast:fogshore", 1),
+    (13, "town:sluice-stair", 3),
+    (14, "coast:fogshore", 1),
+    (15, "coast:fogshore", None),
+    (16, "coast:kettlebridge", 4),
+    (17, "coast:wendle-cross", 2),
+    (18, "coast:gullrock", 2),
+    (19, "coast:fogshore", 1),
+    (20, "coast:amberwake", 3),
+    (21, "town:quay", None),
+    (22, "town:sea-wall", None),
+    (23, "halls:gate", None),
+)
+
+
+# ── Lane 10: outside the app (#736) ───────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class RecordingTestDef:
+    """A finished run of "Test the bot" (D124): every one terminal and kept,
+    its audio deleted (D150), and no files anywhere."""
+
+    key: str
+    days_ago: int
+    status: str  # "done" | "failed" | "stopped"
+    seconds: int = 30
+    failed_stage: str | None = None
+    error: str | None = None
+    #: Who was heard, by Quest Board name, and for how long.
+    speakers: tuple[tuple[str, float], ...] = ()
+    silent: tuple[str, ...] = ()
+    #: Voices not linked to Quest Board, counted rather than named.
+    unlinked: int = 0
+    transcript: str | None = None
+    summary: str | None = None
+    #: What the run spent (D227): None for a run that never reached the
+    #: transcriber, else the ``session_usage`` status.
+    usage: str | None = None
+
+
+RECORDING_TESTS: tuple[RecordingTestDef, ...] = (
+    RecordingTestDef(
+        "worked",
+        12,
+        "done",
+        speakers=(
+            ("Dana Whitlock", 9.5),
+            ("Priya Raghunathan", 6.2),
+            ("Tomás Ferreira", 4.8),
+            ("Ines Okonkwo", 5.1),
+        ),
+        transcript="Dana: Can everyone hear me?\nPriya: Loud and clear.\n"
+        "Tomás: Yes, fine here.\nInes: Bit of an echo, but yes.\n"
+        "Dana: Good. That's the test, then.",
+        summary="Dana checked that everyone could hear her. Priya, Tomás and Ines "
+        "said they could; Ines noticed an echo. Nothing else was said.",
+        usage="succeeded",
+    ),
+    RecordingTestDef(
+        "nobody-spoke",
+        11,
+        "failed",
+        failed_stage="recording",
+        error="Nobody spoke while I was in the voice channel.",
+        silent=("Marcus Vane",),
+    ),
+    RecordingTestDef(
+        "transcriber-timeout",
+        9,
+        "failed",
+        failed_stage="transcribing",
+        error="Transcription didn't answer within 60 seconds.",
+        speakers=(("Dana Whitlock", 11.0), ("Yusuf Demir", 7.4)),
+        usage="failed",
+    ),
+    RecordingTestDef(
+        "summariser-error",
+        6,
+        "failed",
+        failed_stage="summarising",
+        error="The summariser answered with an error: that model isn't loaded.",
+        speakers=(("Dana Whitlock", 8.0), ("Mei-Lin Zhao", 6.5), ("Ade Bankole", 5.0)),
+        transcript="Dana: One more try, sorry.\nMei-Lin: Still here.\nAde: Here.",
+        usage="failed",
+    ),
+    RecordingTestDef(
+        "worked-unlinked",
+        3,
+        "done",
+        speakers=(("Dana Whitlock", 10.2), ("Marcus Vane", 7.7)),
+        unlinked=1,
+        transcript="Dana: Testing, before Monday.\nMarcus: Hearing you fine.\n"
+        "Someone: Is this the bot? Hi, bot.\nDana: That's my flatmate. Ignore him.",
+        summary="Dana tested the bot before Monday's session. Marcus could hear "
+        "her, and someone not linked to Quest Board said hello.",
+        usage="succeeded",
+    ),
+    RecordingTestDef("stopped", 1, "stopped", seconds=8),
+)
+
+#: A test whose results Dana deleted (D227): its spend stays on the campaign's
+#: usage, attached to no test, this many days after it ran.
+DELETED_TEST_USAGE_DAYS_AGO = 20

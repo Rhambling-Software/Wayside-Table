@@ -6,6 +6,10 @@ sessions: 2
 ---
 Lowmoor sits where the Amber road meets the edge of [[The Blackfen]], close enough to the marsh that the well tastes of it in a wet year. It is not on the way to anywhere important, which is most of why the party chose it.
 
+:::party
+The room above the Drowned Lantern is the party's safe house. The key is under the third stair, and Orla keeps the shutters closed when anyone asks after them.
+:::
+
 ## The Drowned Lantern
 
 [[The Drowned Lantern]] is the only bar worth the name for ten miles, and the only reason most travellers stop at all. [[Bastian Crowe]] poured drinks there for six years before he left for Amberwake; [[Orla Brennock]] kept his old room over the taproom empty the whole time, and it was into that room the party carried a dying courier's secret in Session 2.

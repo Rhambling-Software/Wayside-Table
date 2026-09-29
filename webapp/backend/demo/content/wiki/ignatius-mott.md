@@ -8,6 +8,10 @@ sessions: 8
 ---
 Ignatius Mott is a clerk of the [[Survey Office]], and the single most frightening person the party has met on the coast, despite carrying nothing more dangerous than a blotter and three kinds of ink.
 
+:::gm
+Mott copied the warehouse manifest before stamping it, and the copy is in Halvard Crane's desk. Mott did it because he was told to, and resents it.
+:::
+
 ## Six hours of paperwork
 
 Getting the warehouse manifest stamped in Session 8 took six hours at Mott's desk, with [[Odile Marsh]] sitting in beside two more clerks the whole time. Mott stamped the manifest. Mott also, without telling anyone, copied it — a fact the party does not know.
