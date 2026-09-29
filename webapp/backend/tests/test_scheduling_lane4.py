@@ -303,7 +303,9 @@ async def test_changing_a_pencilled_in_time_through_its_slots_clears_too(
 async def test_needs_you_asks_again_after_a_move(
     db: AsyncSession, accord: Campaign, gm_user: User, player_user: User, quiet_notices
 ):
-    when = _wall(_monday(1))
+    # Three days out, not next Monday: that is up to 13 days away, and the
+    # move below would carry it past the 14-day RSVP horizon on a Tuesday.
+    when = _wall(datetime.now(timezone.utc).date() + timedelta(days=3))
     s = await _confirmed(db, accord, gm_user, when, "A Civil Matter")
     await _answer(db, s, player_user, RsvpStatus.yes)
 
