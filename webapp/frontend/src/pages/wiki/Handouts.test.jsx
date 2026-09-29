@@ -50,7 +50,6 @@ const BASTIAN = {
 const MAP = { id: "map", title: "The ledger’s map", entry_type: "document", audience: { kind: "gm", people: [], gms: GMS }, text: "" };
 const ACCORD = { id: "accord", title: "The Amberwake Accord", entry_type: "document", audience: TABLE, text: "" };
 const POSTER = { id: "poster", title: "Wanted: five strangers", entry_type: "document", audience: { kind: "gm", people: [], gms: GMS }, text: "" };
-const NOTE = { id: "note", title: "A marker, returned", entry_type: "document", audience: { kind: "chosen", people: [{ user_id: "u-priya", name: "Priya Raghunathan" }], gms: GMS }, text: "" };
 const PLAIN = { id: "plain", title: "Tidewatch minutes", entry_type: "document", audience: TABLE, text: "" };
 
 const SESSIONS = [
