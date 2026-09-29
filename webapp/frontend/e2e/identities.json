@@ -182,6 +182,54 @@
           "title": "A letter for a name Ossian does not use",
           "details": "Left at the customs house, addressed to eleven years ago."
         }
+      ],
+      "_blocks_comment": [
+        "Lane 8's blocks (#734), written into the page after `body`: a GM's",
+        "block Priya must never be sent, and one for Ossian Vale alone, which",
+        "she reads because she plays him. The server renders the page for the",
+        "reader; J6 asserts what arrives."
+      ],
+      "gm_block": "She has answered to the thing under the Amberwake since the accord was signed.",
+      "for_block": "She knows the name Ossian Vale is not his own, and has not said so."
+    },
+    "wiki_scenery": {
+      "_comment": [
+        "What J6's wiki act reads beside Sister Quill's page (lane 8, #734). A",
+        "page that links to hers (Mentioned in); a GM-only page the same",
+        "search would find, which a player must not; a quest with an objective",
+        "the table knows and one only the GM does; a line Ossian carries; and",
+        "two handouts, one shown to Priya alone and one the GM has not shown."
+      ],
+      "linking_page": {
+        "title": "The customs house at Cortal",
+        "entry_type": "settlement",
+        "body": "Where [[Sister Quill]] read the missing pages aloud, and three cities' clerks wrote nothing down."
+      },
+      "gm_page": {
+        "title": "What sleeps under the Amberwake",
+        "entry_type": "concept",
+        "body": "The thing Sister Quill answers to. The accord keeps it asleep, and it knows who signed."
+      },
+      "quest": {
+        "title": "The missing pages",
+        "visible": "Find where Sister Quill keeps the missing pages of the accord.",
+        "hidden": "The pages are in the bell under Kettlebridge, and the bell is ringing."
+      },
+      "carry": {
+        "name": "A tide-gate key",
+        "notes": "Taken from the harbour master's desk."
+      },
+      "handouts": [
+        {
+          "title": "A note left for Ossian",
+          "text": "Returned to Ossian Vale, with thanks, by one who owes him.",
+          "shown_to": "priya"
+        },
+        {
+          "title": "The warden's own orders",
+          "text": "Nobody crosses the sea wall after the third bell.",
+          "shown_to": null
+        }
       ]
     },
     "talk": {

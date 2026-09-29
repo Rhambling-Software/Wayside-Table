@@ -560,7 +560,14 @@ def seed_canon(dana: httpx.Client, campaign_id: str, sessions: dict[str, dict]) 
                     "entry_type": wiki["entry_type"],
                     "title": wiki["title"],
                     "pronouns": wiki["pronouns"],
-                    "body": wiki["body"],
+                    # Lane 8's blocks (#734): one for the GMs, and one for
+                    # Ossian Vale, whom Priya plays (``seed_character`` made
+                    # him first, so the ``:::for`` line resolves).
+                    "body": (
+                        f"{wiki['body']}\n\n"
+                        f":::gm\n{wiki['gm_block']}\n:::\n\n"
+                        f":::for {PEOPLE['priya']['character']}\n{wiki['for_block']}\n:::"
+                    ),
                     "timeline_events": [
                         {
                             "title": event["title"],
@@ -585,6 +592,125 @@ def seed_canon(dana: httpx.Client, campaign_id: str, sessions: dict[str, dict]) 
         campaign_id,
         [CAMPAIGN["earlier_session_title"], CAMPAIGN["past_session_title"]],
     )
+
+
+def seed_character(dana: httpx.Client, campaign_id: str, priya_user_id: str) -> dict:
+    """Ossian Vale, Priya's character, active (identities.json has always said
+    she plays him; the seed never made him). Lane 8 needs him: a ``:::for``
+    block names him, the party is the characters in it, and a handout or a
+    line carried is shown to or held by a character, not a player."""
+    name = PEOPLE["priya"]["character"]
+    base = f"{APP}/api/campaigns/{campaign_id}/members/{priya_user_id}/characters"
+    mine = expect(dana.get(base), 200)
+    found = next((c for c in mine if c.get("name") == name), None)
+    if found is None:
+        found = expect(dana.post(base, json={"name": name, "make_active": True}), 201)
+        log(f"{name}, Priya's character, active")
+    return found
+
+
+def seed_wiki_scenery(
+    dana: httpx.Client, campaign_id: str, sessions: dict[str, dict], ossian: dict, priya_user_id: str
+) -> None:
+    """What J6's wiki act reads beside Sister Quill (lane 8, #734): see
+    ``canon.wiki_scenery`` in identities.json. Written as Dana, through the
+    GM's own routes; nothing here is test-only."""
+    scenery = FICTION["canon"]["wiki_scenery"]
+    base = f"{APP}/api/campaigns/{campaign_id}"
+    have = {e.get("title") for e in expect(dana.get(f"{base}/lore"), 200)}
+
+    def page(spec: dict, audience: str) -> None:
+        if spec["title"] in have:
+            return
+        expect(
+            dana.post(
+                f"{base}/lore",
+                json={
+                    "entry_type": spec["entry_type"],
+                    "title": spec["title"],
+                    "body": spec["body"],
+                    "audience": {"kind": audience},
+                },
+            ),
+            201,
+        )
+        log(f"wiki page {spec['title']!r} ({audience})")
+
+    # A page that links to Sister Quill's (her "Mentioned in"), and a
+    # GM-only one that mentions her: a player's search must not find it.
+    page(scenery["linking_page"], "table")
+    page(scenery["gm_page"], "gm")
+
+    # A quest the table knows, with an objective only the GM does.
+    quest = scenery["quest"]
+    if quest["title"] not in have:
+        made = expect(
+            dana.post(
+                f"{base}/lore/quests",
+                json={"title": quest["title"], "status": "active", "audience_kind": "table"},
+            ),
+            201,
+        )
+        expect(
+            dana.patch(
+                f"{base}/lore/{made['id']}",
+                json={"body": f"{quest['visible']}\n\n:::gm\n{quest['hidden']}\n:::"},
+            ),
+            200,
+        )
+        log(f"quest {quest['title']!r}, one objective the GM's alone")
+
+    # A line Ossian carries (the party's What we carry).
+    carry = scenery["carry"]
+    lines = expect(dana.get(f"{base}/loot"), 200)
+    if not any(line.get("name") == carry["name"] for line in lines):
+        expect(
+            dana.post(
+                f"{base}/loot",
+                json={
+                    "name": carry["name"],
+                    "notes": carry["notes"],
+                    "holder": {"kind": "character", "character_id": ossian["id"]},
+                },
+            ),
+            201,
+        )
+        log(f"{carry['name']!r}, carried by {ossian['name']}")
+
+    # Two handouts: one shown to Priya alone, one the GM has not shown.
+    for handout in scenery["handouts"]:
+        if handout["title"] in have:
+            continue
+        made = expect(
+            dana.post(
+                f"{base}/lore",
+                json={
+                    "entry_type": "document",
+                    "title": handout["title"],
+                    "body": handout["text"],
+                    "audience": {"kind": "gm"},
+                },
+            ),
+            201,
+        )
+        if handout["shown_to"] == "priya":
+            expect(
+                dana.post(
+                    f"{base}/lore/{made['id']}/reveals",
+                    json={
+                        "discord": False,
+                        "audience": {
+                            "kind": "chosen",
+                            "by": "players",
+                            "people": [{"user_id": priya_user_id}],
+                        },
+                        "session_id": sessions["past"]["id"],
+                    },
+                ),
+                200,
+                201,
+            )
+        log(f"handout {handout['title']!r}" + (" shown to Priya" if handout["shown_to"] else ""))
 
 
 def confirm_upcoming(dana: httpx.Client, session: dict) -> None:
@@ -1433,8 +1559,10 @@ def main() -> None:
     configure_instance(dana)
 
     campaign = seed_campaign(dana, priya_id)
+    ossian = seed_character(dana, campaign["id"], priya_id)
     sessions, created_upcoming = seed_sessions(dana, campaign["id"])
     seed_canon(dana, campaign["id"], sessions)
+    seed_wiki_scenery(dana, campaign["id"], sessions, ossian, priya_id)
     seed_talk(dana, priya, campaign["id"], sessions)
 
     # J5's: after the three, so they are Sessions 4, 5 and 6.
