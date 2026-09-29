@@ -111,6 +111,7 @@ from app.models.vote import Availability, Vote
 from app.services import wiki_text
 from demo import world
 from demo.content import Content, SessionScript, WikiArticle
+from demo.engine_wiki import WikiMixin
 from demo.filler import Segment, expand
 from demo.ids import DEMO_ISSUER, did, rng
 
@@ -171,6 +172,9 @@ class SeedReport:
     scripts_written: int = 0
     tripwires_armed: list[str] = field(default_factory=list)
     tripwire_attempts: list[str] = field(default_factory=list)
+    #: Files to write under ``settings.media_root`` once the transaction has
+    #: committed: ``(path relative to media_root, bytes)`` (see write_media).
+    files: list[tuple[str, bytes]] = field(default_factory=list)
 
     @property
     def counts(self) -> dict[str, int]:
@@ -185,6 +189,45 @@ async def demo_exists(db: AsyncSession) -> bool:
         select(func.count()).select_from(Campaign).where(Campaign.id.in_(CAMPAIGN_IDS))
     )
     return bool(found)
+
+
+async def _delete_lane8_first(db: AsyncSession) -> None:
+    """Delete lane 8's rows before the campaigns, deepest first.
+
+    One ``DELETE FROM campaigns`` reaches these by two routes at once — a
+    quest objective by its quest (CASCADE) and by the session it was done in
+    (SET NULL) — and Postgres can run the SET NULL's update after the row it
+    points at is gone, failing the objective's own foreign key. The app's
+    purge deletes through the ORM and never meets it; the seed's one
+    statement does, so it clears these first, each by a single route.
+    """
+    from app.models.lore_entry import LoreEntry, LoreLink
+    from app.models.map import Atlas, Map, MapLink, MapMarker, TrailStop
+    from app.models.party import DowntimeEntry, LootCustody, Party, PartyMember
+    from app.models.party import ReputationChange
+    from app.models.quest import QuestDetails
+    from app.models.wiki_event import WikiEvent
+
+    pages = select(LoreEntry.id).where(LoreEntry.campaign_id.in_(CAMPAIGN_IDS))
+    parties = select(Party.id).where(Party.campaign_id.in_(CAMPAIGN_IDS))
+    maps = select(Map.id).where(Map.campaign_id.in_(CAMPAIGN_IDS))
+    markers = select(MapMarker.id).where(MapMarker.map_id.in_(maps))
+    for statement in (
+        delete(WikiEvent).where(WikiEvent.campaign_id.in_(CAMPAIGN_IDS)),
+        delete(LoreLink).where(LoreLink.campaign_id.in_(CAMPAIGN_IDS)),
+        delete(LootCustody).where(LootCustody.campaign_id.in_(CAMPAIGN_IDS)),
+        delete(DowntimeEntry).where(DowntimeEntry.campaign_id.in_(CAMPAIGN_IDS)),
+        delete(ReputationChange).where(ReputationChange.campaign_id.in_(CAMPAIGN_IDS)),
+        delete(QuestDetails).where(QuestDetails.lore_entry_id.in_(pages)),
+        delete(TrailStop).where(TrailStop.party_id.in_(parties)),
+        delete(PartyMember).where(PartyMember.party_id.in_(parties)),
+        delete(MapLink).where(MapLink.from_marker_id.in_(markers)),
+        delete(MapLink).where(MapLink.to_marker_id.in_(markers)),
+        delete(MapMarker).where(MapMarker.map_id.in_(maps)),
+        delete(Map).where(Map.campaign_id.in_(CAMPAIGN_IDS)),
+        delete(Atlas).where(Atlas.campaign_id.in_(CAMPAIGN_IDS)),
+    ):
+        await db.execute(statement)
 
 
 async def delete_demo(db: AsyncSession) -> None:
@@ -221,6 +264,7 @@ async def delete_demo(db: AsyncSession) -> None:
     )
     # Every child table cascades from campaigns (sessions, lore, loot, notes,
     # notifications, packs, invites, …) — the same cascade trash-purge uses.
+    await _delete_lane8_first(db)
     await db.execute(delete(Campaign).where(Campaign.id.in_(CAMPAIGN_IDS)))
     await db.execute(
         delete(User).where(User.id.in_(people), User.oidc_issuer == DEMO_ISSUER)
@@ -231,10 +275,42 @@ async def delete_demo(db: AsyncSession) -> None:
     db.expunge_all()
 
 
+def write_media(files: list[tuple[str, bytes]], media_root: str | None = None) -> int:
+    """Replace the demo campaigns' files under the media root with *files*.
+
+    Called by the CLI only **after** the transaction has committed (and never
+    for ``--dry-run``), so a run that fails or is rolled back leaves the disk
+    as it was. First removes every demo campaign's own directory — private,
+    and the public one a picture used before #894 — so ``--reset`` leaves no
+    file from the last run behind; then writes *files*. Every path must lie
+    under ``private/campaigns/<a demo campaign>/``: nothing else on the
+    server's media volume is ever touched. Returns how many files it wrote.
+    """
+    import shutil
+    from pathlib import Path
+
+    from app.config import settings
+
+    root = Path(media_root or settings.media_root).resolve()
+    allowed = [root / "private" / "campaigns" / str(cid) for cid in CAMPAIGN_IDS]
+    for rel, _data in files:
+        target = (root / rel).resolve()
+        if not any(target.is_relative_to(base) for base in allowed):
+            raise SeedError(f"refusing to write {rel}: not a demo campaign's file")
+    for cid in CAMPAIGN_IDS:
+        for base in (root / "private" / "campaigns" / str(cid), root / "campaigns" / str(cid)):
+            shutil.rmtree(base, ignore_errors=True)
+    for rel, data in files:
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return len(files)
+
+
 # ── The builder ───────────────────────────────────────────────────────────────
 
 
-class Builder:
+class Builder(WikiMixin):
     def __init__(
         self, db: AsyncSession, member: User, now: datetime, content: Content
     ) -> None:
@@ -340,8 +416,12 @@ class Builder:
         # articles made above.
         await self.prep_and_planning()
         await self.flush()
-        # Every campaign has its party (lane 8 PR 3, D168), with everyone
-        # playing in it. Who has been in it over time is the seed's next job.
+        # Lane 8 (#734): parties, items, handouts, pictures, maps, the link
+        # index and the wiki's feed, now every page and person exists.
+        await self.lane8()
+        # Every campaign has its main party (D168) with every active character
+        # in one; the rows above already make it so, and this proves it — it
+        # would add a party or a member only if the seed had missed one.
         from app.services.party_service import ensure_main_party
 
         for campaign_id in (MAIN_ID, TUESDAY_ID):
@@ -517,6 +597,8 @@ class Builder:
         await self.membership_paperwork()
         await self.notifications()
         await self.audit()
+        # Lane 10 (D124, D227): Dana's bot tests, and what they spent.
+        await self.recording_tests(MAIN_ID)
 
     # — sessions —
 
@@ -869,6 +951,7 @@ class Builder:
         for slug, article in self.content.articles.items():
             sessions = sorted(appearances[slug] | set(article.sessions))
             self._article(article, sessions)
+        self.lore_ids[world.RING[0]] = self.ring_page(MAIN_ID)
         await self.flush()
         # The rest of the article's rows, now every entry exists.
         for slug, article in self.content.articles.items():
@@ -958,13 +1041,13 @@ class Builder:
                 title=article.title,
                 pronouns=article.pronouns,
                 # Lane 8: the notes are blocks in the text, where the
-                # migration (8a1b2c3d4e5f) would have put them.
-                body=wiki_text.compose_legacy(
-                    article.gm_notes,
-                    article.body,
-                    article.player_notes,
-                    self._private_header(article),
-                ),
+                # migration (8a1b2c3d4e5f) would have put them; footnotes
+                # (IS-130) at the foot of the page's own text.
+                body=self._article_body(article),
+                # Who sees the page (D166), and its private picture (#894).
+                **self._page_audience(article.slug),
+                image_url=self._picture_url(MAIN_ID, article.slug),
+                version_id=did(f"version-id:{world.CAMPAIGN_KEY}:{article.slug}"),
                 summary=article.summary,
                 linked_session_id=self.sid(first) if first else None,
                 created_by=self._author(article),
@@ -978,8 +1061,18 @@ class Builder:
             )
         )
 
+    def _article_body(self, article: WikiArticle) -> str:
+        return wiki_text.compose_legacy(
+            article.gm_notes,
+            article.body + self.footnotes(article.slug),
+            article.player_notes,
+            self._private_header(article),
+        )
+
     def _article_extras(self, article: WikiArticle, sessions: list[int]) -> None:
         entry_id = self.lore_ids[article.slug]
+        if article.slug == world.GM_ONLY_EDIT:
+            self.gm_only_edit(article, self._article_body(article), *self._structured(article))
         for alias in article.aliases:
             self.add(
                 LoreEntryAlias(
@@ -1060,6 +1153,22 @@ class Builder:
                 created_by=self.uid("ade"),
                 created_at=self.start_of(14) + timedelta(days=1),
                 deleted_at=self.start_of(15),
+                deleted_by_id=self.dana,
+            )
+        )
+        # Lane 8: a second one, going soon — two days inside the default
+        # 30-day trash window, so the page says so. The nightly purge deletes
+        # it for real if the seed is not re-run; ``--reset`` writes it back.
+        self.add(
+            LoreEntry(
+                id=did("lore:amberwake:trashed-old-tally"),
+                campaign_id=MAIN_ID,
+                entry_type=LoreType.document,
+                title="Ferry tally (old draft)",
+                body="Superseded by the ferrymen's tally sheet.",
+                created_by=self.dana,
+                created_at=self.start_of(11),
+                deleted_at=self.now - timedelta(days=28),
                 deleted_by_id=self.dana,
             )
         )
@@ -1767,12 +1876,20 @@ class Builder:
                 self.uid(world.CHAR_BY_KEY[item.holder].player) if item.holder else None
             )
             # D198: a character holds it; the player's column is written too.
+            # Lane 8: or an NPC or a place does (IS-120), and a notable item
+            # has its own page (IS-119).
+            held_by = world.ITEM_HOLDERS.get(item.key)
+            page = world.ITEM_PAGES.get(item.key)
             self.add(
                 LootEntry(
-                    holder_kind="character" if item.holder else "pool",
+                    holder_kind=held_by[0]
+                    if held_by
+                    else ("character" if item.holder else "pool"),
                     holder_character_id=did(f"character:{item.holder}")
                     if item.holder
                     else None,
+                    holder_entry_id=self.lore_ids[held_by[1]] if held_by else None,
+                    lore_entry_id=self.lore_ids.get(page) if page else None,
                     id=did(f"loot:{item.key}"),
                     campaign_id=MAIN_ID,
                     session_id=self.sid(item.session),
@@ -1788,6 +1905,24 @@ class Builder:
                     deleted_at=at + timedelta(days=1) if item.deleted else None,
                 )
             )
+        # The unidentified ring (IS-122): the pool's, read by players as the
+        # page's ``player_title`` until Dana identifies it.
+        slug, _title, player_title, _body, found = world.RING
+        at = self.start_of(found) + timedelta(minutes=50)
+        self.add(
+            LootEntry(
+                id=did("loot:ring"),
+                campaign_id=MAIN_ID,
+                session_id=self.sid(found),
+                name=player_title,
+                holder_kind="pool",
+                lore_entry_id=self.lore_ids[slug],
+                notes="Unidentified. On the drowned sexton's hand.",
+                created_by_id=self.dana,
+                created_at=at,
+                updated_at=at,
+            )
+        )
         for index, gold in enumerate(world.GOLD):
             member = (
                 self.uid(world.CHAR_BY_KEY[gold.holder].player) if gold.holder else None
@@ -1955,6 +2090,12 @@ class Builder:
                 generated_at=self.start_of(world.LAST_PLAYED - 1) + timedelta(hours=2),
             )
         )
+        await self.flush()
+        # Lane 8 (#925): every thread above is also a quest page, as the
+        # migration would have made it, with details and objectives.
+        self.quest_pages(MAIN_ID, opened, closed)
+        await self.flush()
+        self.quest_objectives()
         await self.flush()
 
     # — the shelf and the workbench —
@@ -2263,10 +2404,15 @@ class Builder:
                 title=thread.title,
                 started_by=self.uid(thread.by),
                 session_id=self.sid(thread.session) if thread.session else None,
+                # A rumour about a quest names its page (lane 8, #925), as the
+                # quests migration repointed every such thread.
                 lore_entry_id=(
-                    self.lore_ids.get(thread.article) if thread.article else None
+                    self.lore_ids.get(thread.article)
+                    if thread.article
+                    else self.quest_ids[thread.quest]
+                    if thread.quest
+                    else None
                 ),
-                plot_thread_id=did(f"quest:{thread.quest}") if thread.quest else None,
                 audience_kind=thread.audience,
                 audience_user_id=(
                     self.uid(thread.by) if thread.audience == "mine" else None
@@ -3073,6 +3219,9 @@ class Builder:
                 transcript_retention_mode="retain_indefinitely",
                 highlights_in_discord=False,
                 next_session_number=len(world.TUESDAY_SESSIONS) + 1,
+                # Lane 8: "Players suggest, I decide" (IS-054), so the owner
+                # sees the other setting, and players' suggestions wait here.
+                wiki_edit_mode="suggest",
                 created_at=created,
             )
         )
@@ -3116,6 +3265,7 @@ class Builder:
                     summary=body.split(". ")[0] + ".",
                     created_by=self.dana,
                     created_at=created + timedelta(days=2),
+                    version_id=did(f"version-id:{key}:{slug}"),
                 )
             )
         await self.flush()
@@ -3316,6 +3466,7 @@ class Builder:
                     resolved_session_id=self.sid(resolved, key) if resolved else None,
                 )
             )
+            self.tuesday_quest(quest_key, title, status, intro, resolved, created)
         self.add(
             CampaignMute(
                 user_id=did("user:ines"),

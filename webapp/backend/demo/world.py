@@ -3660,6 +3660,25 @@ THREADS: tuple[Thread, ...] = (
             ),
         ),
     ),
+    # A rumour about no quest at all, waiting for the GM (lane 8, W10): Dana
+    # can rule on it, or make it a quest.
+    Thread(
+        "thirteenth-gate",
+        "rumour",
+        "There is a thirteenth gate past the glass reef",
+        "tomas",
+        after=22,
+        minutes=2 * DAY,
+        audience="table",
+        posts=(
+            Post(
+                "tomas",
+                "Jory's first mate swears there is a gate the ledger does not show, out past the glass reef. He was very drunk.",
+                0,
+            ),
+            Post("meilin", "Keir would like to know how a drunk man found a reef.", 45),
+        ),
+    ),
 )
 
 #: The owner explicitly follows one and has unfollowed one.
@@ -4065,8 +4084,8 @@ CUSTODY: tuple[tuple[str, str, str | None, str | None, int, str | None], ...] = 
     ("rapier", "given", "pool", "ossian", 4, "Bought with party money at the Gull and Gavel."),
     ("fog-glass", "found", None, "pool", 14, "In the chapel under the sea wall."),
     ("fog-glass", "given", "pool", "hollis", 14, None),
-    ("split-key", "found", None, "pool", 16, None),
-    ("split-key", "taken", "pool", "nix", 17, "Nix took it to test the milling. Did not ask."),
+    ("split-key", "found", None, "pool", 11, None),
+    ("split-key", "taken", "pool", "nix", 12, "Nix took it to test the milling. Did not ask."),
     ("amber-brooch", "found", None, "pool", 3, None),
     ("amber-brooch", "sold", "pool", "npc:jory-callander", 18, "For passage to Gullrock."),
     ("accord-coins", "found", None, "pool", 6, None),
@@ -4123,11 +4142,11 @@ PICTURES: tuple[str, ...] = (
 )
 
 #: Footnotes (IS-130 to IS-134): slug -> ((kind, target), ...). ``thread`` is
-#: a thread key ("decided in"), ``session`` is (number, "h:mm:ss"), ``rule`` a
+#: a thread key, ``post`` (thread key, index) — "decided in" —, ``session`` is (number, "h:mm:ss"), ``rule`` a
 #: house rule's name, ``url`` a web address (the server never fetches one).
 REFERENCES: dict[str, tuple[tuple[str, object], ...]] = {
     "the-tidewatch-ledger": (
-        ("thread", "who-sent-it"),
+        ("post", ("ledger-scale", 1)),
         ("session", (13, "0:41:10")),
     ),
     "the-tide-gates": (
@@ -4281,15 +4300,6 @@ OBJECTIVES: dict[
         ("Learn who trained Pike", None, "gm", (), None),
     ),
 }
-
-#: A rumour about no quest at all, waiting for the GM (W10): Dana can make it
-#: a quest or rule on it. Written as a lane 7 thread (``THREADS`` shape).
-UNATTACHED_RUMOUR = (
-    "thirteenth-gate",
-    "Someone at Gullrock says there's a thirteenth gate",
-    "tomas",
-    "Jory's first mate swears there's a gate the ledger doesn't show, out past the glass reef. He was very drunk.",
-)
 
 #: A player's own notes on a page (D197): (person, ``quest:<key>`` or
 #: ``handout:<key>``, text).
@@ -4626,3 +4636,14 @@ RECORDING_TESTS: tuple[RecordingTestDef, ...] = (
 #: A test whose results Dana deleted (D227): its spend stays on the campaign's
 #: usage, attached to no test, this many days after it ran.
 DELETED_TEST_USAGE_DAYS_AGO = 20
+
+#: Players' suggested edits in the Tuesday Tide, whose wiki is "Players
+#: suggest, I decide" (IS-054): (person, page slug, the paragraph they added).
+#: One suggestion per page per player, as the app allows; two are the owner's.
+TUESDAY_SUGGESTIONS: tuple[tuple[str, str, str], ...] = (
+    (MEMBER, "the-gulls-wake", "They keep a second set of papers under the bosun's bunk."),
+    (MEMBER, "brannock-tull", "Brannock owes Jory eleven gold and says it is ten."),
+    ("ines", "the-salt-archive", "Coral heard the archive floods at spring tides."),
+    ("ines", "jory-callander", "Jory never drinks on board. Only ashore."),
+    ("jun", "hesper-doyle", "Hesper keeps her old spellbook in a waxed bag."),
+)
