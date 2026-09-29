@@ -5365,6 +5365,22 @@ async def update_lore_entry(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You cannot edit those fields on this lore entry",
             )
+        if "title" in updates and wiki_audience.is_unidentified(entry):
+            # IS-122/#912: a player only ever sees the party's name for an
+            # item that isn't identified yet, never its real title — so a
+            # save can't be trusted to know the real one exists, let alone
+            # mean to change it. Sending back what she was shown is a no-op
+            # (the editor round-trips it); anything else is refused outright
+            # rather than silently discarded, since the request tried to
+            # write a title she can't read.
+            sent_title = (updates["title"] or "").strip()
+            if sent_title == wiki_audience.title_for(entry, reader.viewer):
+                updates.pop("title")
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You can't rename this until it's identified.",
+                )
 
     if base_version_id is not None:
         # Held until this request ends, so two saves from the same version

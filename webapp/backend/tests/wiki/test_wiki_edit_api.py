@@ -143,6 +143,71 @@ async def test_where_players_write_anything_they_can_see(api, world):
     assert response.status_code == 403
 
 
+# ── Unidentified items (IS-122, #912) ───────────────────────────────────────
+
+
+async def _unidentified_ring(api, world) -> dict:
+    """An artifact page Priya may edit (``everyone`` mode), named to the
+    party as "A tarnished silver ring" until a GM identifies it."""
+    await _mode(api, world, "everyone")
+    ring = await _create(
+        api,
+        world,
+        "Ring of the Drowned Tide",
+        "A plain silver band.",
+        entry_type="artifact",
+    )
+    response = await api(
+        "dana",
+        "PUT",
+        _lore(world, ring["id"], "identity"),
+        json={"player_title": "A tarnished silver ring"},
+    )
+    assert response.status_code == 200, response.text
+    return ring
+
+
+async def test_a_player_may_send_back_the_partys_name_for_an_unidentified_item(
+    api, world
+):
+    ring = await _unidentified_ring(api, world)
+    response = await _save(
+        api,
+        world,
+        "priya",
+        ring["id"],
+        title="A tarnished silver ring",
+        text="A plain silver band, cold to the touch.",
+    )
+    assert response.status_code == 200, response.text
+    # The real title is unchanged, silently — and the rest of her edit applied.
+    page = await _read(api, world, "dana", ring["id"])
+    assert page["title"] == "Ring of the Drowned Tide"
+    assert page["text"] == "A plain silver band, cold to the touch."
+
+
+async def test_a_player_cant_rename_an_unidentified_item(api, world):
+    ring = await _unidentified_ring(api, world)
+    response = await _save(
+        api, world, "priya", ring["id"], title="The Ring of Whispers"
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]
+    page = await _read(api, world, "dana", ring["id"])
+    assert page["title"] == "Ring of the Drowned Tide"
+    assert page["player_title"] == "A tarnished silver ring"
+
+
+async def test_a_gm_may_still_rename_an_unidentified_item(api, world):
+    ring = await _unidentified_ring(api, world)
+    response = await _save(
+        api, world, "dana", ring["id"], title="Ring of the Drowned Tide, Reforged"
+    )
+    assert response.status_code == 200, response.text
+    page = await _read(api, world, "dana", ring["id"])
+    assert page["title"] == "Ring of the Drowned Tide, Reforged"
+
+
 # ── Suggestions (IS-054) ─────────────────────────────────────────────────────
 
 
