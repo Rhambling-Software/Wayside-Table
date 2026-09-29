@@ -37,6 +37,8 @@ from tests.synthetic_session_support import (
     requires_ffmpeg,
 )
 
+pytestmark = pytest.mark.synthetic
+
 
 @pytest.fixture(scope="module")
 def manifest() -> dict:

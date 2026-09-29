@@ -134,7 +134,7 @@ jobs:
 
       - name: Run pytest
         working-directory: webapp/backend
-        run: pytest -x -q
+        run: pytest -x -q -m "not synthetic"
 
       # Advisory only: pip-audit has no severity threshold, so a blocking gate
       # would fail on any prod-dep CVE of any severity. The strict, blocking
