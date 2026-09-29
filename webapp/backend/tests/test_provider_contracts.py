@@ -277,6 +277,7 @@ def fake_http_v2(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_asr_probe
 async def test_local_provider_echoes_the_track_id(tmp_path, fake_http):
     audio = tmp_path / "track.wav"
     audio.write_bytes(b"RIFF....")
@@ -292,6 +293,7 @@ async def test_local_provider_echoes_the_track_id(tmp_path, fake_http):
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_asr_probe
 async def test_local_provider_declares_its_interpolation(tmp_path, fake_http):
     audio = tmp_path / "track.wav"
     audio.write_bytes(b"RIFF....")
@@ -306,6 +308,7 @@ async def test_local_provider_declares_its_interpolation(tmp_path, fake_http):
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_asr_probe
 async def test_local_provider_sends_vocabulary_as_initial_prompt(
     tmp_path, fake_http_v2
 ):
@@ -325,6 +328,7 @@ async def test_local_provider_sends_vocabulary_as_initial_prompt(
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_asr_probe
 async def test_vocabulary_is_not_sent_to_a_server_that_ignores_it(tmp_path, fake_http):
     """A v1 server accepts ``initial_prompt`` and does nothing with it (#352).
 
@@ -348,6 +352,7 @@ async def test_vocabulary_is_not_sent_to_a_server_that_ignores_it(tmp_path, fake
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_asr_probe
 async def test_vocabulary_is_truncated_to_the_declared_limit(tmp_path, fake_http_v2):
     audio = tmp_path / "track.wav"
     audio.write_bytes(b"RIFF....")

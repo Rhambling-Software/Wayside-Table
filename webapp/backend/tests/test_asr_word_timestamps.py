@@ -281,6 +281,7 @@ def test_a_word_with_half_a_span_is_not_a_measurement():
 # ── What the result admits ────────────────────────────────────────────────────
 
 
+@pytest.mark.real_asr_probe
 async def test_a_fully_aligned_result_is_not_marked_degraded(monkeypatch, tmp_path):
     result, provider = await _transcribe(
         monkeypatch,
@@ -310,6 +311,7 @@ async def test_a_fully_aligned_result_is_not_marked_degraded(monkeypatch, tmp_pa
     assert all(not w.interpolated for w in result.words)
 
 
+@pytest.mark.real_asr_probe
 async def test_one_unaligned_word_marks_the_result_and_nothing_more(
     monkeypatch, tmp_path
 ):
@@ -342,6 +344,7 @@ async def test_one_unaligned_word_marks_the_result_and_nothing_more(
     assert provider.capabilities.word_timestamps is True
 
 
+@pytest.mark.real_asr_probe
 async def test_silence_admits_nothing(monkeypatch, tmp_path):
     result, _ = await _transcribe(
         monkeypatch, tmp_path, V2_HEALTH, {"api_version": 2, "segments": []}
@@ -355,6 +358,7 @@ async def test_silence_admits_nothing(monkeypatch, tmp_path):
 # ── The v1 server is untouched ────────────────────────────────────────────────
 
 
+@pytest.mark.real_asr_probe
 async def test_a_v1_response_produces_exactly_the_old_result(monkeypatch, tmp_path):
     """The regression that would cost a self-hoster their transcripts.
 
@@ -383,6 +387,7 @@ async def test_a_v1_response_produces_exactly_the_old_result(monkeypatch, tmp_pa
     assert result.text == "we open the door a troll waits below"
 
 
+@pytest.mark.real_asr_probe
 async def test_words_behind_an_unreachable_health_are_not_used_but_are_reported(
     monkeypatch, tmp_path, caplog
 ):

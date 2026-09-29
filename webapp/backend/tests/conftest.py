@@ -205,6 +205,66 @@ def stub_asr_health_probe(request, monkeypatch):
     )
 
 
+def _is_ip_literal(name: str) -> bool:
+    import ipaddress
+
+    try:
+        ipaddress.ip_address(name.strip("[]").split("%", 1)[0])
+    except ValueError:
+        return False
+    return True
+
+
+@pytest.fixture(autouse=True)
+def network_guard(request, monkeypatch):
+    """Fail any test that resolves a hostname it has not mocked (#937).
+
+    Code under test that reaches for the network usually swallows the failure
+    (the ASR probe's broad ``except`` is the classic), so a test can pass while
+    silently paying a DNS lookup and a timeout. Resolving anything but loopback
+    and the test database now raises ``gaierror`` at once, as a real DNS failure
+    would, and the test fails at teardown naming the host even if the code
+    under test hid the error. Mock the call, or mark the test
+    ``@pytest.mark.allow_network`` if it needs a genuinely local server.
+    """
+    import socket
+
+    if request.node.get_closest_marker("allow_network"):
+        yield
+        return
+
+    from sqlalchemy.engine import make_url
+
+    allowed = {"localhost", "127.0.0.1", "::1"}
+    db_host = make_url(TEST_DATABASE_URL).host
+    if db_host:
+        allowed.add(db_host)
+    blocked: list[str] = []
+    real_getaddrinfo = socket.getaddrinfo
+
+    def _guarded_getaddrinfo(host, *args, **kwargs):
+        if isinstance(host, bytes):
+            name = host.decode("ascii", "ignore")
+        else:
+            name = host
+        if not name or name in allowed or _is_ip_literal(name):
+            # An IP literal never touches DNS, so there is nothing to block.
+            return real_getaddrinfo(host, *args, **kwargs)
+        blocked.append(str(name))
+        raise socket.gaierror(socket.EAI_NONAME, "blocked by test network guard")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _guarded_getaddrinfo)
+    yield
+    monkeypatch.setattr(socket, "getaddrinfo", real_getaddrinfo)
+    if blocked:
+        hosts = sorted(set(blocked))
+        pytest.fail(
+            f"Unmocked network access: tried to resolve {hosts}. Mock the call, "
+            "or mark the test @pytest.mark.allow_network if it needs a "
+            "genuinely local server."
+        )
+
+
 @pytest.fixture(autouse=True)
 def reset_llm_context_ratio_cache():
     """Forget every calibrated LLM endpoint between tests (#613, #614).

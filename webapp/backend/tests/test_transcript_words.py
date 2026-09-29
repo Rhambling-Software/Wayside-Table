@@ -92,6 +92,7 @@ def _track(tmp_path: Path, owner_id: str = "111", label: str = "Kira") -> Track:
 # ── Out of the adapter and onto the segment dict ──────────────────────────────
 
 
+@pytest.mark.real_asr_probe
 async def test_a_measured_track_carries_its_words(tmp_path, monkeypatch):
     _install(monkeypatch, V2_HEALTH, V2_BODY)
 
@@ -109,6 +110,7 @@ async def test_a_measured_track_carries_its_words(tmp_path, monkeypatch):
     assert segments[0]["text"] == "we open the door"
 
 
+@pytest.mark.real_asr_probe
 async def test_a_v1_track_carries_words_too_and_says_they_are_estimates(
     tmp_path, monkeypatch
 ):
@@ -177,6 +179,7 @@ def test_offset_segments_tolerates_a_segment_with_no_words():
     assert "words" not in out[0]
 
 
+@pytest.mark.real_asr_probe
 async def test_a_vad_span_at_two_minutes_yields_words_at_two_minutes(
     tmp_path, monkeypatch
 ):

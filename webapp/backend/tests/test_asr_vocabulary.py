@@ -438,6 +438,7 @@ def _track(tmp_path: Path, owner_id: str, label: str) -> Track:
 VOCABULARY = ("Kira Ashvale", "Greymarch", "The Ashen Covenant")
 
 
+@pytest.mark.real_asr_probe
 async def test_vocabulary_reaches_every_request_on_the_plain_path(
     tmp_path, recorded_asr
 ):
@@ -459,6 +460,7 @@ async def test_vocabulary_reaches_every_request_on_the_plain_path(
         )
 
 
+@pytest.mark.real_asr_probe
 async def test_no_vocabulary_means_no_prompt_field_at_all(tmp_path, recorded_asr):
     """A campaign with nothing to say sends nothing, rather than an empty
     prompt the server would have to interpret."""
@@ -469,6 +471,7 @@ async def test_no_vocabulary_means_no_prompt_field_at_all(tmp_path, recorded_asr
     assert "initial_prompt" not in recorded_asr.requests[0]["data"]
 
 
+@pytest.mark.real_asr_probe
 async def test_vocabulary_reaches_every_span_on_the_vad_path(
     tmp_path, monkeypatch, recorded_asr
 ):
@@ -511,6 +514,7 @@ async def test_vocabulary_reaches_every_span_on_the_vad_path(
 # ── 4. The task decides whether to build a list at all ────────────────────────
 
 
+@pytest.mark.real_asr_probe
 async def test_the_task_sends_the_campaign_list_to_a_provider_that_takes_one(
     db: AsyncSession, campaign: Campaign, gm_user: User, recorded_asr
 ):
@@ -537,6 +541,7 @@ async def test_the_task_sends_the_campaign_list_to_a_provider_that_takes_one(
     assert "Greymarch" in vocabulary
 
 
+@pytest.mark.real_asr_probe
 async def test_a_provider_that_declares_no_vocabulary_support_gets_nothing(
     db: AsyncSession, campaign: Campaign, gm_user: User, monkeypatch, recorded_asr_v1
 ):
