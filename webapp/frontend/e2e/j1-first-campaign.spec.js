@@ -294,7 +294,7 @@ test.describe("J1 a GM's first campaign", () => {
           await save.click();
         }
         await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-        await page.getByRole("link", { name: "Admin", exact: true }).first().click();
+        await page.getByRole("link", { name: "Admin", exact: true }).first().press("Enter");
         await page.waitForURL(/\/admin$/);
         await expect(page.getByRole("link", { name: "Set up backups" })).toHaveCount(0);
         const after = await (await page.request.get("/api/setup/state")).json();
