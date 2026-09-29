@@ -30,3 +30,8 @@
   margin-top: 0;
   padding-top: 0;
 }
+
+/* "Where the party is" (IS-124, lane 8 page P7). */
+.wiki-where {
+  margin: 0;
+}

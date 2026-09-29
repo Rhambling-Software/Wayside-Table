@@ -46,6 +46,7 @@ export const QUESTS = "Quests";
 /** The party's own wiki page (WIKI-12, lane 8 PR P5): who is in it, what it
  * carries, XP and gold, reputation, downtime. */
 export const PARTY = "The party";
+export const THE_MAP = "The map";
 /** Approved session quotes. Formerly the "Quote Board". */
 export const HIGHLIGHTS = "Highlights";
 /** Imported rules and bestiary reference material (#553). Never "library". */

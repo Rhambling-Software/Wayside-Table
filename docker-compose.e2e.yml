@@ -105,7 +105,7 @@ services:
     volumes: !override
       - audio_temp:/tmp/questboard-audio
       - backups:/app/backups
-      - media:/app/media:ro
+      - media:/app/media
     depends_on:
       db:
         condition: service_healthy

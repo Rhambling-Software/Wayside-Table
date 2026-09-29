@@ -36,6 +36,7 @@ import {
   PREP,
   PROFILE,
   QUESTS,
+  THE_MAP,
   REVIEW,
   RULES_AND_BESTIARY,
   SESSIONS,
@@ -299,8 +300,8 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  *
  * Three groups and the way out. What is *not* here is the point: four of the
  * wiki's six browsing groups have pages now (lane 8 PR P1), and so do
- * Quests and The party (P5), Handouts and Rules & bestiary (P6) and, for a GM,
- * Wiki health (P4); The map is still drawn only, and waits on P7. Discussions
+ * Quests, The map and The party (P5, P7), Handouts and Rules & bestiary (P6)
+ * and, for a GM, Wiki health (P4). Discussions
  * is lane 7's, with its count from the frame's `talk` counts.
  *
  * `talk` is the frame's one read of `…/talk-counts`: Discussions' unread
@@ -435,8 +436,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         { id: "wiki", label: WIKI_FRONT, crumb: WIKI, href: at("/wiki"), prefix: true },
         // Four of the drawing's six groups (lane 8 PR P1, WIKI-2): Events and
         // Lore are reached only from the front page's Browse by group
-        // (§2.1), not from here — the drawing's own split. The map is drawn
-        // too, and waits on the PR that builds its page (P7). No `crumb` override,
+        // (§2.1), not from here — the drawing's own split. No `crumb` override,
         // unlike `wiki` above: each reads its own name in the breadcrumb
         // ("Campaign › People"), the same as every other flat entry here
         // (Members, Highlights) — a group page is not a child of the front
@@ -449,6 +449,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // the quest log and the party, both read by every member, replacing
         // the old campaign page's quest log and loot ledger.
         { id: "w-quests", label: QUESTS, href: at("/wiki/quests") },
+        { id: "w-map", label: THE_MAP, href: at("/wiki/map") },
         { id: "w-party", label: PARTY, href: at("/wiki/party") },
         // Handouts and Rules & bestiary (lane 8 page P6, WIKI-14, WIKI-15),
         // after The party as the drawing has them; every member's.

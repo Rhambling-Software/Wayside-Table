@@ -56,6 +56,7 @@ import {
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
+import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
 import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
@@ -321,6 +322,7 @@ function Margin({ campaignId, entry, isGm }) {
           <p>{entry.aliases.map((a) => a.alias).join(", ")}</p>
         </div>
       )}
+      <OnTheMap campaignId={campaignId} entryId={entry.id} />
     </aside>
   );
 }
