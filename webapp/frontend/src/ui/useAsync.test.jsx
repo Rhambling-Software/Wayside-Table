@@ -60,6 +60,43 @@ describe("useAsync", () => {
     expect(result.current.result).toBe("second");
   });
 
+  it("hands an overtaken answer back to nobody, so a caller can't draw it either (#941)", async () => {
+    let resolveFirst;
+    const { result } = renderHook(() =>
+      useAsync((x) => (x === 1 ? new Promise((r) => (resolveFirst = r)) : Promise.resolve("second"))),
+    );
+    let first;
+    act(() => {
+      first = result.current.run(1);
+    });
+    let second;
+    await act(async () => {
+      second = await result.current.run(2);
+    });
+    expect(second).toBe("second");
+    await act(async () => {
+      resolveFirst("first");
+      await tick();
+    });
+    await expect(first).resolves.toBeUndefined();
+  });
+
+  it("hands back nothing for a run that reset overtook", async () => {
+    let resolveIt;
+    const { result } = renderHook(() => useAsync(() => new Promise((r) => (resolveIt = r))));
+    let p;
+    act(() => {
+      p = result.current.run();
+    });
+    act(() => result.current.reset());
+    await act(async () => {
+      resolveIt("late");
+      await tick();
+    });
+    await expect(p).resolves.toBeUndefined();
+    expect(result.current.status).toBe("idle");
+  });
+
   it("runs at once when asked to", async () => {
     const { result } = renderHook(() => useAsync(async () => "now", { immediate: true }));
     await act(tick);
