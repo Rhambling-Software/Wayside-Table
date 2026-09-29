@@ -728,6 +728,7 @@ export default function Draft() {
   const sessionNo = (loaded.sessions ?? []).find((s) => s.id === draft.current_linked_session_id)?.number ?? null;
   const other = kind === "merge" ? (loaded.entries ?? []).find((e) => e.id === draft.source_proposal_id) : null;
   const who = draft.suggested_by?.name ?? null;
+  const whose = who ? `${who}’s` : "Their";
   const words = draftWords(kind, { title, system, session: sessionNo, other: other ? displayTitle(other) : null, who });
   const isReady = draft.status === "ready";
   const isFailed = draft.status === "failed";
@@ -861,7 +862,7 @@ export default function Draft() {
     right = (
       <>
         <h2 className="draft-cmp__h">
-          {kind === "suggestion" ? `${who ?? "Their"} change` : "The draft"}
+          {kind === "suggestion" ? `${whose} change` : "The draft"}
           {isFailed && <span className="faint"> · cannot be edited while it has failed</span>}
         </h2>
         <Field label="Name" value={form.title} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
@@ -980,7 +981,7 @@ export default function Draft() {
       >
         <p>
           {kind === "suggestion"
-            ? `${who ?? "Their"} suggestion goes, and the page stays as it is.`
+            ? `${whose} suggestion goes, and the page stays as it is.`
             : "The draft and your changes to it go. The page stays as it is."}
         </p>
       </Modal>
