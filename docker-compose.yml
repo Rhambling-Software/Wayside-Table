@@ -158,10 +158,10 @@ services:
       # under /var/lib/docker, which is exactly the path people do not include
       # in ad-hoc host backups.
       - ./backups:/app/backups
-      # Read-only: the backup task only tars this volume (#795, IS-396, A6);
-      # the worker never writes uploaded media, so it does not need write
-      # access the way the backend container does.
-      - media:/app/media:ro
+      # Writable: the worker cuts a map into tiles beside its image (lane 8
+      # PR 6, IS-080), and the backup task tars this volume (#795, IS-396).
+      # Nothing else here writes uploaded media.
+      - media:/app/media
     depends_on:
       db:
         condition: service_healthy

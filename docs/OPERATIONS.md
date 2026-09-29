@@ -1133,9 +1133,10 @@ docker compose exec backend alembic upgrade head
 - **`media` volume** — uploaded lore/character images. Permanent user data, and
   **not** captured by the DB dump — but covered by the built-in backup by
   default since #795/A6 (`include_media`, on unless you turn it off). Upgrading
-  from before that: the `worker` service needs `media:/app/media:ro` added to
-  its volumes (already in `docker-compose.yml`; a customised
-  `docker-compose.override.yml` that redefines `worker`'s volumes needs it
+  from before that: the `worker` service needs `media:/app/media` (writable since
+  v4.5.0: it cuts maps into tiles) in its volumes (already in
+  `docker-compose.yml`; a customised `docker-compose.override.yml` that
+  redefines `worker`'s volumes needs it
   added by hand), or the snapshot silently does nothing rather than failing —
   `snapshot_directory` logs and skips a volume that is not mounted.
 - **`audio_temp` volume** — **not** transient, despite the name, and covered by

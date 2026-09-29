@@ -33,6 +33,15 @@ logger = logging.getLogger(__name__)
 TILE_SIZE = 256
 
 
+def failure_words(exc: BaseException) -> str:
+    """Why a map's tiles failed, as the GM's map page says it: in words,
+    never the exception, which carries the server's paths (the log has it
+    all)."""
+    if type(exc).__name__ in {"UnidentifiedImageError", "DecompressionBombError"}:
+        return "That picture couldn't be read as an image."
+    return "The server couldn't save the map's tiles."
+
+
 @celery_app.task(name="app.tasks.map_tiles.cut_map_tiles")
 def cut_map_tiles(map_id: str) -> dict:
     return asyncio.run(_cut_map_tiles_async(map_id))
@@ -77,6 +86,18 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
                             min(y0 + TILE_SIZE, height),
                         )
                         tile = img.crop(box)
+                        if tile.size != (TILE_SIZE, TILE_SIZE):
+                            # A map viewer draws every tile at the full
+                            # 256 px, so a short edge tile would be
+                            # stretched to fill it. Pad it out instead, in
+                            # the colour of its own last corner.
+                            full = Image.new(
+                                "RGB",
+                                (TILE_SIZE, TILE_SIZE),
+                                tile.getpixel((tile.width - 1, tile.height - 1)),
+                            )
+                            full.paste(tile, (0, 0))
+                            tile = full
                         tile.save(col_dir / f"{row}.jpg", format="JPEG", quality=85)
                         tiles_written += 1
 
@@ -89,7 +110,7 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
             m = await db.get(Map, uuid.UUID(map_id))
             if m is not None:
                 m.tiles_status = "failed"
-                m.tiles_failure_reason = str(exc)[:2000]
+                m.tiles_failure_reason = failure_words(exc)
                 await db.commit()
             logger.warning("cut_map_tiles %s failed: %s", map_id, exc)
             return {"status": "failed", "map_id": map_id, "error": str(exc)}

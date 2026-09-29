@@ -33,6 +33,7 @@ export const KIND_NAME = {
 };
 
 const toLatLng = (x, y) => L.latLng(-y, x);
+const ALWAYS_LABELLED = new Set(["place", "portal"]);
 
 function iconFor({ kind, label, gm, selected, quiet }) {
   const root = document.createElement("span");
@@ -111,6 +112,9 @@ export default function MapCanvas({
     if (map.tiles_status === "ready") {
       L.tileLayer(mapTileTemplate(campaignId, map.id), {
         tileSize: 256,
+        // The layer's own minZoom defaults to 0, and a whole map fits at a
+        // negative zoom: without this it hides itself and asks for nothing.
+        minZoom: -6,
         minNativeZoom: 0,
         maxNativeZoom: 0,
         noWrap: true,
@@ -167,7 +171,9 @@ export default function MapCanvas({
       ).addTo(group);
     }
     for (const p of trail?.places ?? []) {
-      add(`trail:${p.key}`, p.x, p.y, { kind: "trail", label: p.label, selected: selected === `trail:${p.key}` }, `The party's trail: ${p.label}`);
+      // Its label is the sessions ("5·6"), above the point: the place's own
+      // marker already says its name below it.
+      add(`trail:${p.key}`, p.x, p.y, { kind: "trail", label: p.badge, selected: selected === `trail:${p.key}` }, `The party's trail: ${p.label}`);
     }
     const hereNear = here && markers.find((m) => Math.abs(m.x - here.x) + Math.abs(m.y - here.y) < 24);
     for (const m of markers) {
@@ -176,7 +182,17 @@ export default function MapCanvas({
         m.id,
         m.x,
         m.y,
-        { kind: m.kind, label: m.label, gm, selected: selected === m.id, quiet: hereNear?.id === m.id },
+        {
+          kind: m.kind,
+          label: m.label,
+          gm,
+          selected: selected === m.id,
+          // The drawing's rule: places and travel links always say their
+          // names; a note, a quest, a danger or a holding says it on hover,
+          // focus or selection, so close markers don't pile up their labels.
+          // A place the party stands in gives its label to the party's.
+          quiet: hereNear?.id === m.id || !ALWAYS_LABELLED.has(m.kind),
+        },
         `${KIND_NAME[m.kind] ?? "Marker"}: ${m.label}${gm ? " (GMs only)" : ""}`,
       );
     }
@@ -199,6 +215,9 @@ export default function MapCanvas({
     <div
       ref={el}
       className={`qmap__canvas${placing ? " qmap__canvas--placing" : ""}`}
+      // The map's own shape, capped in height: a wide coast on a phone is a
+      // short strip, not a strip inside a tall empty box.
+      style={{ aspectRatio: `${w} / ${h}` }}
       role="region"
       aria-label={label}
     />

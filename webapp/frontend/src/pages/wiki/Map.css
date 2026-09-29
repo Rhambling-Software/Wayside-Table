@@ -64,7 +64,10 @@
   margin-top: var(--sp-3);
 }
 .qmap__canvas {
-  height: min(70vh, 560px);
+  width: 100%;
+  height: auto;
+  min-height: 15rem;
+  max-height: min(70vh, 560px);
   border: 1px solid var(--rule);
   border-radius: 8px;
   background: var(--paper-sunk);
@@ -147,7 +150,7 @@
 /* On a phone the panel is a sheet under the map, not a card over it. */
 @media (max-width: 640px) {
   .qmap__canvas {
-    height: 60vh;
+    max-height: 60vh;
   }
   .qmap__pop {
     position: static;
@@ -278,6 +281,7 @@
 .qmk--danger { --qk: var(--live); }
 .qmk--trail { --qk: var(--kind-events); }
 .qmk--trail .qmk__glyph { width: 12px; height: 12px; left: -6px; top: -6px; }
+.qmk--trail .qmk__label { top: auto; bottom: 10px; font-weight: 500; }
 .qmk--party { --qk: var(--good); z-index: 1000 !important; }
 .qmk--party .qmk__glyph { width: 20px; height: 20px; left: -10px; top: -10px; }
 .qmk--gm .qmk__glyph {
@@ -287,7 +291,8 @@
 /* A label that would sit under the party's shows on hover and focus only. */
 .qmk--quiet .qmk__label { display: none; }
 .qmk--quiet:hover .qmk__label,
-.qmk--quiet:focus .qmk__label { display: block; }
+.qmk--quiet:focus .qmk__label,
+.qmk--quiet.is-sel .qmk__label { display: block; z-index: 1; }
 .qmk.is-sel .qmk__glyph {
   box-shadow: 0 0 0 3px var(--accent), 0 1px 3px rgb(0 0 0 / 0.35);
 }

@@ -511,7 +511,8 @@ export default function MapPage() {
     const numberOf = (s) => world.sessions.find((x) => x.id === s.session_id)?.number;
     const places = [...byPlace.values()].map((p) => ({
       ...p,
-      label: `${p.name} ${p.stops.map(numberOf).filter((n) => n != null).join("·")}`.trim(),
+      badge: p.stops.map(numberOf).filter((n) => n != null).join("·"),
+      label: `${p.name}${p.stops.length ? `, ${p.stops.length === 1 ? "one visit" : `${p.stops.length} visits`}` : ""}`,
     }));
     const last = world.trail[world.trail.length - 1];
     const here = last && last.map_id === current.id && last.x != null ? { x: last.x, y: last.y, label: "The party is here" } : null;
