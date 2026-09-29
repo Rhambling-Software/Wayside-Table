@@ -35,6 +35,9 @@ const api = vi.hoisted(() => ({
   markAllRead: vi.fn(),
   fetchMyPlan: vi.fn(),
   fetchTalkCounts: vi.fn(),
+  countLoreProposals: vi.fn(),
+  fetchLoreSuggestions: vi.fn(),
+  fetchRelationshipProposals: vi.fn(),
 }));
 
 vi.mock("../hooks/useAuth.jsx", () => ({
@@ -46,6 +49,10 @@ vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => child
 vi.mock("../api/campaigns.js", async () => ({
   fetchCampaigns: api.fetchCampaigns,
   fetchCampaignLive: api.fetchCampaignLive,
+  // A GM's Contents counts Suggested wiki updates (lane 8 PR P4).
+  countLoreProposals: api.countLoreProposals,
+  fetchLoreSuggestions: api.fetchLoreSuggestions,
+  fetchRelationshipProposals: api.fetchRelationshipProposals,
   // The real rule: which writes the frame re-reads the list after is the
   // thing under test in "the Contents keeps up", not something to stub.
   changesCampaignList: (await vi.importActual("../api/campaigns.js")).changesCampaignList,
@@ -247,6 +254,9 @@ beforeEach(() => {
   // What every instance answers today (#642, D49).
   api.fetchMyPlan.mockResolvedValue({ hosted: false });
   api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: null, safety_waiting: null });
+  api.countLoreProposals.mockResolvedValue({ items: [], total: 0 });
+  api.fetchLoreSuggestions.mockResolvedValue([]);
+  api.fetchRelationshipProposals.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -430,6 +440,36 @@ describe("inside a campaign", () => {
       "page",
     );
     expect(api.fetchTalkCounts).toHaveBeenCalledWith("c1", {}, expect.anything());
+  });
+
+  // WK-005, WK-017 (lane 8 PR P4): Suggested wiki updates carries the
+  // queue's count for a GM — "?" when it could not be counted, never nothing.
+  it("counts Suggested wiki updates for the GM, and says when it could not", async () => {
+    api.countLoreProposals.mockResolvedValue({ items: [{ id: "p" }], total: 2 });
+    api.fetchLoreSuggestions.mockResolvedValue([{ id: "s" }]);
+    api.fetchRelationshipProposals.mockResolvedValue([{ id: "r" }]);
+    renderAt("/campaigns/c1/safety");
+    await waitFor(() =>
+      expect(within(rail()).getByRole("link", { name: /Suggested wiki updates/ })).toHaveTextContent("Suggested wiki updates4"),
+    );
+    expect(api.countLoreProposals).toHaveBeenCalledWith("c1", expect.anything());
+  });
+
+  it("marks the count '?' when the queue could not be read (WK-017)", async () => {
+    api.fetchLoreSuggestions.mockRejectedValue(new Error("down"));
+    renderAt("/campaigns/c1/safety");
+    await waitFor(() =>
+      expect(within(rail()).getByRole("link", { name: /Suggested wiki updates/ })).toHaveTextContent(
+        "Couldn’t count the suggestions",
+      ),
+    );
+  });
+
+  it("never reads the queue for a player", async () => {
+    renderAt("/campaigns/c2/safety");
+    expect(await screen.findByText("Table rules page")).toBeInTheDocument();
+    expect(api.countLoreProposals).not.toHaveBeenCalled();
+    expect(api.fetchLoreSuggestions).not.toHaveBeenCalled();
   });
 
   it("draws no safety count for a player, even if a number came back", async () => {

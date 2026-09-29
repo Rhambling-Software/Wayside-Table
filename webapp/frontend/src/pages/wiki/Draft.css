@@ -1,0 +1,206 @@
+/* A draft (WIKI-9, lane 8 PR P4): lane 6c's `.cmp2` — the page on the left,
+   the draft on the right, one under the other in a narrow frame — in the
+   app's tokens. D110: a full-width document; the two sides split it. */
+
+.draft-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+
+.draft-bar .leafbar__back {
+  padding-left: 0;
+}
+
+.draft-bar .save,
+.draft-bar .form__err {
+  margin: 0;
+}
+
+.draft-status {
+  margin: var(--sp-4) 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.draft-status .save,
+.draft-status .form__err {
+  margin: 0;
+}
+
+.draft-note {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--step--1);
+}
+
+/* ── The two sides ────────────────────────────────────────────────────── */
+
+.draft-cmp {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-5);
+  margin-top: var(--sp-4);
+}
+
+@container app (max-width: 760px) {
+  .draft-cmp {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.draft-cmp__side {
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+}
+
+.draft-cmp__h {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--step-0);
+}
+
+.draft-cmp__read {
+  max-height: 32rem;
+  overflow: auto;
+  font-size: var(--step--1);
+}
+
+.draft-text textarea {
+  font-family: var(--mono);
+  font-size: var(--step--1);
+}
+
+/* ── Stats ────────────────────────────────────────────────────────────── */
+
+.draft-statgroup {
+  border: 0;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  min-width: 0;
+}
+
+.draft-statgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--sp-2) var(--sp-4);
+}
+
+.draft-statgrid .form__row {
+  margin: 0;
+}
+
+.draft-stat--check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.draft-stat__note {
+  font-size: var(--step--1);
+}
+
+.draft-sees {
+  max-width: 20rem;
+}
+
+.draft-raw {
+  margin: 0;
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+}
+
+.draft-raw div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+  padding: var(--sp-1) 0;
+}
+
+.draft-raw dt {
+  font-family: var(--mono);
+}
+
+.draft-raw dd {
+  margin: 0;
+}
+
+.draft-rows {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.draft-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--sp-2) var(--sp-3);
+  align-items: end;
+  padding-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+}
+
+.draft-row .form__row {
+  margin: 0;
+}
+
+.draft-row__sees {
+  display: grid;
+  gap: var(--sp-1);
+  justify-items: start;
+}
+
+/* ── What a suggestion changes ────────────────────────────────────────── */
+
+.draft-diff {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: var(--step--1);
+}
+
+.draft-diff li {
+  padding: 0.1rem var(--sp-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.draft-diff__mark {
+  display: inline-block;
+  width: 1.2em;
+  font-weight: 700;
+}
+
+.draft-diff__add {
+  background: var(--good-soft, var(--paper-raised));
+  text-decoration: none;
+}
+
+.draft-diff__del {
+  background: var(--warn-soft, var(--paper-raised));
+  text-decoration: line-through;
+}
+
+.draft-diff__gap {
+  color: var(--ink-faint);
+  font-family: var(--sans, inherit);
+  font-style: italic;
+}
+
+.draft-acts {
+  margin-top: var(--sp-5);
+}

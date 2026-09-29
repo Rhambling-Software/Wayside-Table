@@ -49,7 +49,14 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import { useTheme } from "../hooks/useTheme.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { useActiveCampaignId, useActiveSession } from "../components/CampaignContext.jsx";
-import { changesCampaignList, fetchCampaignLive, fetchCampaigns } from "../api/campaigns.js";
+import {
+  changesCampaignList,
+  countLoreProposals,
+  fetchCampaignLive,
+  fetchCampaigns,
+  fetchLoreSuggestions,
+  fetchRelationshipProposals,
+} from "../api/campaigns.js";
 import { onApiWrite } from "../api/client.js";
 import { StatusBanners } from "./StatusBanners.jsx";
 import { changesAttention, fetchAttention } from "../api/users.js";
@@ -271,6 +278,54 @@ function useTalkCounts(campaignId, pathname) {
   }, [campaignId, pathname, bumps]);
 
   return counts.id === campaignId ? counts.value : null;
+}
+
+/**
+ * How many Suggested wiki updates wait (WK-005, CA-181), for a GM's Contents:
+ * the same three queues the page itself counts (new pages and updates,
+ * players' changes, relationships), so the rail and the page's heading agree.
+ *
+ * Read once per campaign and again after any write to the wiki (`/lore…`,
+ * which is where every suggestion is added, merged or discarded) — not on
+ * every navigation, since it is three reads. The server has no single count
+ * of all three; `talk-counts` carries only Discussions' and the safety
+ * queue's. `"failed"` when it could not be read, which the Contents shows as
+ * "?" (WK-017) rather than as nothing waiting.
+ */
+function useWikiWaiting(campaignId) {
+  const [state, setState] = useState({ id: null, value: null });
+  const [bumps, setBumps] = useState(0);
+
+  useEffect(
+    () =>
+      onApiWrite(({ path }) => {
+        if (/\/lore(\/|$|\?)/.test(path ?? "")) setBumps((n) => n + 1);
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    if (!campaignId) return undefined;
+    const ctrl = new AbortController();
+    const opts = { signal: ctrl.signal };
+    Promise.all([
+      countLoreProposals(campaignId, opts),
+      fetchLoreSuggestions(campaignId, opts),
+      fetchRelationshipProposals(campaignId, opts),
+    ])
+      .then(([p, s, r]) =>
+        setState({
+          id: campaignId,
+          value: (p?.total ?? p?.items?.length ?? 0) + (s?.length ?? 0) + (r?.length ?? 0),
+        }),
+      )
+      .catch((e) => {
+        if (e?.name !== "AbortError") setState({ id: campaignId, value: "failed" });
+      });
+    return () => ctrl.abort();
+  }, [campaignId, bumps]);
+
+  return campaignId && state.id === campaignId ? state.value : null;
 }
 
 /**
@@ -560,6 +615,7 @@ export default function AppFrame() {
     [campaigns, campaignId],
   );
   const gm = campaign?.my_role === "gm";
+  const wikiWaiting = useWikiWaiting(gm ? campaignId : null);
 
   // Profile's sections, and a session page's (#730) — the ones that page
   // declared, since they differ by the session's state. Anything else has
@@ -595,6 +651,7 @@ export default function AppFrame() {
     section,
     session: activeSession,
     talk,
+    wikiWaiting,
   });
   // The tab's title, set once here on every navigation rather than by each
   // page (#796, WCAG 2.4.2) — the same crumb the bar already computed, read

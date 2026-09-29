@@ -18,7 +18,9 @@
  *     back={{ label: "All campaigns", href: "/" }}
  *   />
  *
- * An item is `{ id, label, icon?, count?, href, current?, sub?, subHead? }`.
+ * An item is `{ id, label, icon?, count?, countTitle?, href, current?, sub?, subHead? }`.
+ * `countTitle` says what a count that is not a number means ("?": it could
+ * not be counted, WK-017), to a pointer and to a screen reader.
  * `id` is also how it finds its icon, through `CONTENTS_ICONS` — the kit's
  * `ICON_BY_KEY`, exported so a caller can read it rather than repeat it. A few
  * keys mean different things in different places (Home's campaign list reuses
@@ -88,7 +90,12 @@ function TocItem({ item }) {
           {icon && <Icon name={icon} />}
           {item.label}
         </span>
-        {item.count != null && <span className="toc__count">{item.count}</span>}
+        {item.count != null && (
+          <span className="toc__count" title={item.countTitle}>
+            {item.count}
+            {item.countTitle && <span className="sr-only"> {item.countTitle}</span>}
+          </span>
+        )}
       </a>
       {sub && (
         <ul className="toc toc--sub">

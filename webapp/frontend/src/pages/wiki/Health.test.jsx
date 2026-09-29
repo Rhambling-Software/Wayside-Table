@@ -1,0 +1,112 @@
+/**
+ * Health — Wiki health's five lists, each row with its fix (WIKI-16, IS-055
+ * to IS-060, lane 8 PR P4).
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import Health from "./Health.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchCampaigns: vi.fn(),
+  fetchWikiHealth: vi.fn(),
+  fetchLoreTrash: vi.fn(),
+  startLoreMerge: vi.fn(),
+}));
+vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+
+const page = (id, title, entry_type = "npc") => ({ id, title, entry_type });
+
+const REPORT = {
+  wanted: [{ title: "The Sallow Reach", wanted_by: ["e-1", "e-2"], count: 2 }],
+  unlinked_mentions: [{ from: page("e-odile", "Odile Marsh"), to: page("e-kettle", "Kettlebridge", "settlement") }],
+  possible_duplicates: [{ a: page("e-odile", "Odile Marsh"), b: page("e-surveyor", "Surveyor Marsh"), exact: false }],
+  orphans: [page("e-garrow", "Garrow")],
+  stale: [{ ...page("e-halls", "The Drowned Halls", "geography"), appeared_in_session: 12 }],
+};
+
+function renderIt() {
+  return render(
+    <MemoryRouter initialEntries={["/campaigns/c1/wiki/health"]}>
+      <Routes>
+        <Route path="/campaigns/:id/wiki/health" element={<Health />} />
+        <Route path="/campaigns/:id/wiki/:entryId/draft" element={<p>The merge draft</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+  api.fetchWikiHealth.mockResolvedValue(REPORT);
+  api.fetchLoreTrash.mockResolvedValue([{ id: "x" }, { id: "y" }]);
+});
+
+it("turns a player away without reading the report", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+  renderIt();
+  expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
+  expect(api.fetchWikiHealth).not.toHaveBeenCalled();
+});
+
+it("lists the five kinds of loose end, each row with its fix", async () => {
+  renderIt();
+  expect(await screen.findByRole("heading", { name: /Wanted pages/ })).toBeInTheDocument();
+  for (const title of ["Unlinked mentions", "Orphans", "Possible duplicates", "Stale"]) {
+    expect(screen.getByRole("heading", { name: new RegExp(title) })).toBeInTheDocument();
+  }
+  expect(screen.getByRole("link", { name: "Create" })).toHaveAttribute("href", "/campaigns/c1/wiki/new?title=The%20Sallow%20Reach");
+  expect(screen.getByRole("link", { name: "Link it: Kettlebridge in Odile Marsh" })).toHaveAttribute(
+    "href",
+    "/campaigns/c1/wiki/e-odile/edit",
+  );
+  expect(screen.getByRole("link", { name: "Find a home for Garrow" })).toHaveAttribute("href", "/campaigns/c1/wiki/e-garrow");
+  expect(screen.getByRole("link", { name: "Review The Drowned Halls" })).toHaveAttribute("href", "/campaigns/c1/wiki/e-halls/edit");
+  expect(screen.getByText(/in Session 12, and not updated since/)).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Deleted articles · 2" })).toHaveAttribute("href", "/campaigns/c1/wiki/deleted");
+});
+
+it("merges a possible duplicate through a merge draft (IS-060)", async () => {
+  api.startLoreMerge.mockResolvedValue({ id: "d-1" });
+  renderIt();
+  await userEvent.click(await screen.findByRole("button", { name: "Merge Surveyor Marsh into Odile Marsh" }));
+  await waitFor(() => expect(api.startLoreMerge).toHaveBeenCalledWith("c1", "e-odile", "e-surveyor"));
+  expect(await screen.findByText("The merge draft")).toBeInTheDocument();
+});
+
+it("says on the row why a merge did not start", async () => {
+  api.startLoreMerge.mockRejectedValue(Object.assign(new Error("exists"), { status: 409 }));
+  renderIt();
+  await userEvent.click(await screen.findByRole("button", { name: "Merge Surveyor Marsh into Odile Marsh" }));
+  expect(await screen.findByText("Odile Marsh already has a draft. Finish or throw that one away first.")).toBeInTheDocument();
+});
+
+it("keeps both, and remembers it on this device", async () => {
+  const { unmount } = renderIt();
+  const section = (await screen.findByRole("heading", { name: /Possible duplicates/ })).closest("section");
+  await userEvent.click(within(section).getByRole("button", { name: "Keep both Odile Marsh and Surveyor Marsh" }));
+  await waitFor(() => expect(screen.queryByText("“Surveyor Marsh”", { exact: false })).not.toBeInTheDocument());
+  unmount();
+  renderIt();
+  await screen.findByRole("heading", { name: /Possible duplicates/ });
+  expect(screen.queryByRole("button", { name: /Keep both/ })).not.toBeInTheDocument();
+});
+
+it("says there is nothing to tidy", async () => {
+  api.fetchWikiHealth.mockResolvedValue({ wanted: [], unlinked_mentions: [], possible_duplicates: [], orphans: [], stale: [] });
+  renderIt();
+  expect(
+    await screen.findByText("Nothing to tidy: every link goes somewhere, and every page is linked from another."),
+  ).toBeInTheDocument();
+});
+
+it("says it did not load, and tries again", async () => {
+  api.fetchWikiHealth.mockRejectedValueOnce(new Error("down"));
+  renderIt();
+  expect(await screen.findByText("Wiki health did not load")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { name: /Wanted pages/ })).toBeInTheDocument();
+});
