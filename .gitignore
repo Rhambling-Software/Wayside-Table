@@ -91,7 +91,14 @@ celerybeat.pid
 .pre-commit-cache/
 
 # ── Claude ─────────────────────────────────────────────────────────────────────
-.claude/
+# Everything under .claude/ is local (worktrees, settings.local.json) except the
+# shared delegation setup (#935). `.claude/*` rather than `.claude/` so the
+# negations below can reach inside it.
+.claude/*
+!.claude/agents/
+!.claude/skills/
+!.claude/workflows/
+!.claude/settings.json
 docs/.internal/
 # Local database backups (#414). The app writes dumps here; they are data,
 # not source, and can contain every table in the instance.
