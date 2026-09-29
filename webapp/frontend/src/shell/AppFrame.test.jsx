@@ -610,6 +610,7 @@ describe("inside a campaign", () => {
       "Ownership",
       "Discord",
       "Recording, retention & AI",
+      "Wiki",
       "Content packs",
       "Archive, export & delete",
     ]);

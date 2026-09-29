@@ -1,0 +1,112 @@
+/**
+ * Settings → Wiki (CAMP-14, lane 8 PR P3), with the server stubbed: who may
+ * edit, what a new page starts with, and the reputation levels — each saved
+ * on its own, and each sending only its own part.
+ */
+
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import CampaignSettingsWiki from "./CampaignSettingsWiki.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchCampaign: vi.fn(),
+  fetchCampaigns: vi.fn(),
+  fetchWikiSettings: vi.fn(),
+  fetchWikiTemplates: vi.fn(),
+  updateWikiSettings: vi.fn(),
+  setWikiTemplate: vi.fn(),
+  resetWikiTemplate: vi.fn(),
+}));
+vi.mock("../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+
+const LEVELS = ["Revered", "Admired", "Liked", "Ignored", "Disliked", "Hated", "Hunted"];
+const SETTINGS = {
+  edit_mode: "own_pages",
+  reputation_levels: LEVELS.map((name, i) => ({ id: null, position: i + 1, name })),
+  reputation_levels_are_default: true,
+  viewer_may_create: "edit",
+};
+
+function renderPage({ role = "gm" } = {}) {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: role }]);
+  api.fetchCampaign.mockResolvedValue({ id: "c1", name: "The Amberwake Accord", is_owner: role === "gm" });
+  api.fetchWikiSettings.mockResolvedValue(SETTINGS);
+  api.fetchWikiTemplates.mockResolvedValue([
+    { entry_type: "npc", text: "## Appearance\n\n## Wants\n\n:::gm\n## Secrets\n\n:::", is_default: true },
+    { entry_type: "settlement", text: "## Who lives there", is_default: false },
+  ]);
+  render(
+    <MemoryRouter initialEntries={["/campaigns/c1/settings/wiki"]}>
+      <Routes>
+        <Route path="/campaigns/:id/settings/wiki" element={<CampaignSettingsWiki />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("Settings → Wiki", () => {
+  it("offers the four answers, each saying what it means for a player, and saves the one chosen", async () => {
+    api.updateWikiSettings.mockResolvedValue({ ...SETTINGS, edit_mode: "suggest" });
+    renderPage();
+    const group = await screen.findByRole("group", { name: "Who may edit" });
+    expect(within(group).getByRole("radio", { name: /Players write their own pages/ })).toBeChecked();
+    expect(within(group).getAllByRole("radio")).toHaveLength(4);
+
+    await userEvent.click(within(group).getByRole("radio", { name: /Players suggest/ }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await waitFor(() => expect(api.updateWikiSettings).toHaveBeenCalledWith("c1", { edit_mode: "suggest" }));
+  });
+
+  it("changes what a new page of one kind starts with, and nothing else", async () => {
+    api.setWikiTemplate.mockResolvedValue({ entry_type: "npc", text: "## Appearance", is_default: false });
+    renderPage();
+    const box = await screen.findByRole("textbox", { name: "A new NPC starts with" });
+    expect(box).toHaveValue("## Appearance\n\n## Wants\n\n:::gm\n## Secrets\n\n:::");
+    fireEvent.change(box, { target: { value: "## Appearance" } });
+    const section = box.closest("section");
+    await userEvent.click(within(section).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.setWikiTemplate).toHaveBeenCalledWith("c1", "npc", "## Appearance"));
+    expect(api.updateWikiSettings).not.toHaveBeenCalled();
+  });
+
+  it("goes back to Quest Board's own for a kind the campaign changed", async () => {
+    api.resetWikiTemplate.mockResolvedValue({ entry_type: "settlement", text: "## Who lives there\n\n## Trade", is_default: true });
+    renderPage();
+    await screen.findByRole("textbox", { name: "A new NPC starts with" });
+    await userEvent.click(screen.getByRole("button", { name: "Settlement" }));
+    await userEvent.click(screen.getByRole("button", { name: "Back to Quest Board’s" }));
+    await waitFor(() => expect(api.resetWikiTemplate).toHaveBeenCalledWith("c1", "settlement"));
+    expect(await screen.findByRole("textbox", { name: "A new Settlement starts with" })).toHaveValue(
+      "## Who lives there\n\n## Trade",
+    );
+  });
+
+  it("renames, reorders and removes reputation levels, best first", async () => {
+    api.updateWikiSettings.mockResolvedValue(SETTINGS);
+    renderPage();
+    const first = await screen.findByRole("textbox", { name: "Level 1" });
+    fireEvent.change(first, { target: { value: "Beloved" } });
+    await userEvent.click(screen.getByRole("button", { name: "Move Hunted up" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Ignored" }));
+    const section = first.closest("section");
+    await userEvent.click(within(section).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateWikiSettings).toHaveBeenCalledTimes(1));
+    expect(api.updateWikiSettings.mock.calls[0][1].reputation_levels.map((l) => l.name)).toEqual([
+      "Beloved",
+      "Admired",
+      "Liked",
+      "Disliked",
+      "Hunted",
+      "Hated",
+    ]);
+  });
+
+  it("stops a player at the door", async () => {
+    renderPage({ role: "player" });
+    expect(await screen.findByText(/The GM keeps this one behind the screen/)).toBeInTheDocument();
+    expect(api.fetchWikiSettings).not.toHaveBeenCalled();
+  });
+});

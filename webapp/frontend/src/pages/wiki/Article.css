@@ -57,3 +57,10 @@
 .leaf__refs ol {
   padding-left: 1.4em;
 }
+
+/* "See it as" — the two kinds of answer, captioned (IS-128, lane 8 PR P3). */
+.seeas__cap {
+  padding: var(--sp-1) var(--sp-3) 0;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}

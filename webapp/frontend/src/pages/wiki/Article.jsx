@@ -1,7 +1,7 @@
 /**
  * Article — a wiki page, as this reader reads it (WIKI-3, lane 8 PR P2,
- * #734). Replaces the read half of `WikiArticle.jsx` (deleted; its edit half
- * stays at `/wiki/:entryId/edit` until PR 3 rebuilds the editor).
+ * #734). Replaced the read half of `WikiArticle.jsx`; the editor at
+ * `/wiki/:entryId/edit` is `Editor.jsx` (lane 8 PR P3).
  *
  * The body renders through P1's `WikiText`, which never filters — the server
  * already did, in `entry.text` (lane 8 PR 1's `render_for`). **This
@@ -11,11 +11,9 @@
  *
  * "See it as…" (IS-128) is the same rule the other way: it refetches from
  * the server with `?as_user=`, so the preview is the server's own answer for
- * that reader, never a client-side re-filter of the GM's own copy. Only a
- * campaign member can be chosen (the drawing's "any player"); a particular
- * character is not offered here — the campaign has no single "every
- * character" list to pick from yet, only per-member ones, so this is scoped
- * to a departure in the PR description rather than half-built.
+ * that reader, never a client-side re-filter of the GM's own copy. A player
+ * or — lane 8 PR P3, now the editor needs the roster for `:::for` — a
+ * character can be chosen (`?as_character=`: whoever plays them now).
  *
  * W3 (the article's error screen): a page outside the reader's audience
  * answers "This page isn't shared with you", saying nothing else about it —
@@ -71,6 +69,9 @@ import "./Article.css";
 function SeeItAs({ members, viewingAs, onPick, onReset }) {
   const [open, setOpen] = useState(false);
   const players = members.filter((m) => m.role !== "gm");
+  const characters = players
+    .flatMap((m) => (m.characters ?? []).map((c) => ({ id: c.id, name: c.name, by: m.display_name })))
+    .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <Menu
       open={open}
@@ -85,9 +86,24 @@ function SeeItAs({ members, viewingAs, onPick, onReset }) {
         </button>
       )}
     >
+      {characters.length > 0 && (
+        <MenuGroup>
+          <li role="none" className="seeas__cap">A character</li>
+          {characters.map((c) => (
+            <MenuItem key={`c-${c.id}`} onSelect={() => onPick({ asCharacter: c.id })}>
+              {c.name} <span className="faint">· {c.by}</span>
+            </MenuItem>
+          ))}
+        </MenuGroup>
+      )}
       <MenuGroup last={!viewingAs}>
+        {characters.length > 0 && (
+          <li role="none" className="seeas__cap">
+            A player
+          </li>
+        )}
         {players.map((m) => (
-          <MenuItem key={m.user_id} onSelect={() => onPick(m.user_id)}>
+          <MenuItem key={m.user_id} onSelect={() => onPick({ asUser: m.user_id })}>
             {m.display_name}
           </MenuItem>
         ))}
@@ -318,7 +334,10 @@ export default function Article() {
   const { gm: isGm } = useIsGm(campaignId);
   const talkCount = useTalkCount(campaignId, { kind: "wiki", id: entryId });
 
-  const [asUser, setAsUser] = useState(null);
+  // Who “See it as” is showing: `{asUser}` or `{asCharacter}`, or null.
+  const [asWho, setAsWho] = useState(null);
+  const asUser = asWho?.asUser ?? null;
+  const asCharacter = asWho?.asCharacter ?? null;
   const [members, setMembers] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [currentDraft, setCurrentDraft] = useState(null);
@@ -327,14 +346,16 @@ export default function Article() {
   // effect would have to reach back and clear on every navigation (adjusted
   // during render, as `Group.jsx`'s own reset does).
   const [deletedFor, setDeletedFor] = useState(null);
-  const articleKey = `${campaignId}|${entryId}|${asUser ?? ""}`;
+  const articleKey = `${campaignId}|${entryId}|${asUser ?? ""}|${asCharacter ?? ""}`;
   const deleted = deletedFor === articleKey;
 
-  const load = useAsync(() => fetchLoreEntry(campaignId, entryId, { asUser }));
+  const load = useAsync(() =>
+    fetchLoreEntry(campaignId, entryId, asCharacter ? { asCharacter } : { asUser }),
+  );
   const { run } = load;
   useEffect(() => {
     run();
-  }, [run, campaignId, entryId, asUser]);
+  }, [run, campaignId, entryId, asUser, asCharacter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -418,7 +439,9 @@ export default function Article() {
     if (!l) return null;
     if (l.state === "page") return { kind: "page", href: `/campaigns/${campaignId}/wiki/${l.entry_id}` };
     if (l.state === "wanted") return { kind: "wanted", title: l.title };
-    return null; // "name" (disambiguation) and "plain" both render as text until P3's D72 page
+    // D72: a name two pages share opens the page that lists both.
+    if (l.state === "name") return { kind: "page", href: `/campaigns/${campaignId}/wiki/name/${encodeURIComponent(l.title)}` };
+    return null; // "plain": text
   };
 
   return (
@@ -435,8 +458,8 @@ export default function Article() {
             <SeeItAs
               members={members}
               viewingAs={viewingAs}
-              onPick={(userId) => setAsUser(userId)}
-              onReset={() => setAsUser(null)}
+              onPick={setAsWho}
+              onReset={() => setAsWho(null)}
             />
           )}
           {isGm && !viewingAs && (
@@ -449,9 +472,9 @@ export default function Article() {
               onDeleted={() => setDeletedFor(articleKey)}
             />
           )}
-          {entry.can_edit && !viewingAs && (
+          {(entry.can_edit || entry.edit_as === "suggest") && !viewingAs && (
             <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}/edit`}>
-              Edit
+              {entry.can_edit ? "Edit" : "Suggest a change"}
             </Link>
           )}
         </div>
