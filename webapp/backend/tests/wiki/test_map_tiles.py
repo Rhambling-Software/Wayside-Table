@@ -76,6 +76,12 @@ async def test_cutting_tiles_writes_a_pyramid_and_marks_ready(
     tile_dir = files_service.map_tile_dir(m.campaign_id, m.id)
     assert (tile_dir / "0" / "0" / "0.jpg").is_file()
     assert (tile_dir / "0" / "1" / "1.jpg").is_file()
+    # The 300 px map's edge tiles are 44 px of picture, padded to a full
+    # tile: a map viewer draws every tile at 256 px and would stretch them.
+    from PIL import Image
+
+    with Image.open(tile_dir / "0" / "1" / "1.jpg") as edge:
+        assert edge.size == (256, 256)
 
     await task_db.refresh(m)
     assert m.tiles_status == "ready"
@@ -100,3 +106,18 @@ async def test_a_map_with_no_image_fails_cleanly(task_db, world):
 async def test_a_map_that_no_longer_exists_is_reported_gone():
     result = await _cut_map_tiles_async(str(uuid.uuid4()))
     assert result["status"] == "gone"
+
+
+def test_a_failure_is_told_in_words_without_the_servers_paths():
+    """A read-only media volume (the worker's mount before v4.5.0) failed
+    every map, and the GM's page showed the raw exception, paths and all."""
+    from PIL import UnidentifiedImageError
+
+    from app.tasks.map_tiles import failure_words
+
+    read_only = OSError(30, "Read-only file system", "/app/media/private/x/tiles")
+    assert failure_words(read_only) == "The server couldn't save the map's tiles."
+    unreadable = UnidentifiedImageError("cannot identify image file '/app/media/x.png'")
+    assert failure_words(unreadable) == "That picture couldn't be read as an image."
+    for exc in (read_only, unreadable):
+        assert "/" not in failure_words(exc)

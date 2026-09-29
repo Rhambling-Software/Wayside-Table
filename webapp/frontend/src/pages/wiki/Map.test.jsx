@@ -1,0 +1,197 @@
+/**
+ * The map (WIKI-11, lane 8 page P7, #734). The Leaflet canvas is replaced by a
+ * stand-in that lists what it was asked to draw, so these tests read the page:
+ * what it fetches, what it lists, what each marker offers and what it sends.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import MapPage from "./Map.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchAtlases: vi.fn(),
+  fetchMaps: vi.fn(),
+  fetchMarkers: vi.fn(),
+  fetchLinks: vi.fn(),
+  fetchMap: vi.fn(),
+  fetchTrail: vi.fn(),
+  createMarker: vi.fn(),
+  deleteMarker: vi.fn(),
+  revealMarker: vi.fn(),
+  undoRevealMarker: vi.fn(),
+  createAtlas: vi.fn(),
+  createMap: vi.fn(),
+  uploadMapImage: vi.fn(),
+  addTrailStop: vi.fn(),
+  fetchParties: vi.fn(),
+  fetchSessions: vi.fn(),
+}));
+const who = vi.hoisted(() => ({ gm: false, search: "" }));
+const drawn = vi.hoisted(() => ({ props: null }));
+
+vi.mock("../../api/maps.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+vi.mock("../../api/parties.js", () => ({ fetchParties: api.fetchParties }));
+vi.mock("../../api/sessions.js", () => ({ fetchSessions: api.fetchSessions }));
+vi.mock("../../hooks/useCampaignRole.js", () => ({ useIsGm: () => ({ gm: who.gm, known: true }) }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: { id: who.gm ? "u-dana" : "u-priya" } }) }));
+vi.mock("../discussions/useTalk.js", () => ({
+  useRoster: () => ({
+    me: null,
+    gms: [{ user_id: "u-dana", name: "Dana" }],
+    players: [{ user_id: "u-priya", name: "Priya" }],
+  }),
+}));
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual("react-router");
+  return { ...actual, useParams: () => ({ id: "c-1" }) };
+});
+vi.mock("./MapCanvas.jsx", async () => {
+  const { useEffect } = await vi.importActual("react");
+  function Canvas(props) {
+    drawn.props = props;
+    const { onReady } = props;
+    useEffect(() => {
+      onReady?.({ center: () => ({ x: 100, y: 50 }) });
+    }, [onReady]);
+    return (
+      <div data-testid="canvas">
+        {props.markers.map((m) => (
+          <span key={m.id}>drawn {m.label}</span>
+        ))}
+        {props.here && <span>drawn the party</span>}
+      </div>
+    );
+  }
+  return { default: Canvas, KIND_NAME: { place: "Place", quest: "Quest", note: "Note", holding: "Holding", portal: "Travel link", danger: "Danger" } };
+});
+
+const COAST = { id: "m-coast", atlas_id: "a-1", parent_marker_id: null, name: "The Amber Coast", scale_label: "Region", width: 1000, height: 600, tiles_status: "ready", has_image: true, audience: { kind: "table" } };
+const TOWN = { id: "m-town", atlas_id: "a-1", parent_marker_id: "k-town", name: "Kettlebridge", scale_label: "Town", width: 800, height: 800, tiles_status: "ready", has_image: true, audience: { kind: "table" } };
+const MARKERS = {
+  "m-coast": [
+    { id: "k-town", map_id: "m-coast", x: 300, y: 200, kind: "place", label: "Kettlebridge", line: "A bridge town.", lore_entry_id: "e-kb", child_map_id: null, created_by: "u-dana", audience: { kind: "table" } },
+    { id: "k-secret", map_id: "m-coast", x: 700, y: 400, kind: "quest", label: "Landing 7", line: null, lore_entry_id: null, child_map_id: null, created_by: "u-dana", audience: { kind: "gm" } },
+  ],
+  "m-town": [],
+};
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={[`/campaigns/c-1/wiki/map${who.search}`]}>
+      <MapPage />
+    </MemoryRouter>,
+  );
+}
+
+function world({ gm }) {
+  who.gm = gm;
+  api.fetchAtlases.mockResolvedValue([{ id: "a-1", name: "The Amber Coast", root_map_id: null, audience: { kind: "table" } }]);
+  api.fetchMaps.mockResolvedValue([COAST, TOWN]);
+  api.fetchMarkers.mockImplementation((_c, mapId) =>
+    Promise.resolve((MARKERS[mapId] ?? []).filter((m) => gm || m.audience.kind !== "gm")),
+  );
+  api.fetchLinks.mockResolvedValue([]);
+  api.fetchParties.mockResolvedValue([{ id: "p-1", name: "The Lowmoor Irregulars", is_main: true }]);
+  api.fetchSessions.mockResolvedValue([{ id: "s-13", number: 13, title: "The Drowned Road", status: "completed" }]);
+  api.fetchTrail.mockResolvedValue([
+    { id: "t-1", session_id: "s-13", days_on_road: 3, marker_id: "k-town", map_id: "m-coast", x: 300, y: 200, place: "Kettlebridge" },
+  ]);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  who.search = "";
+  drawn.props = null;
+});
+
+it("opens the atlas's top map and lists every marker the reader can see", async () => {
+  world({ gm: false });
+  renderPage();
+  const list = await screen.findByRole("heading", { name: "On this map · 1" });
+  const section = list.closest("section");
+  expect(within(section).getByRole("button", { name: /Kettlebridge/ })).toBeInTheDocument();
+  expect(screen.queryByText(/Landing 7/)).not.toBeInTheDocument();
+  expect(screen.getByText("drawn the party")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "The party’s trail" })).toBeInTheDocument();
+  expect(screen.getByText(/3 days on the road/)).toBeInTheDocument();
+});
+
+it("tells the GM how many GM-only markers it shows, and offers Reveal it", async () => {
+  world({ gm: true });
+  api.revealMarker.mockResolvedValue({});
+  renderPage();
+  expect(await screen.findByText("GM view · 1 GM-only marker shown")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /Landing 7/ }));
+  const panel = await screen.findByRole("group", { name: "Landing 7" });
+  await userEvent.click(within(panel).getByRole("button", { name: "Reveal it…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Reveal Landing 7" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Reveal it" }));
+  await waitFor(() => expect(api.revealMarker).toHaveBeenCalledWith("c-1", "k-secret", { kind: "table" }));
+  expect(await screen.findByText("Landing 7 is on the players’ map")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+});
+
+it("a marker with its own map opens it, and the crumbs lead back up", async () => {
+  world({ gm: false });
+  renderPage();
+  await userEvent.click(await screen.findByRole("button", { name: /Kettlebridge/ }));
+  const panel = await screen.findByRole("group", { name: "Kettlebridge" });
+  expect(within(panel).getByRole("link", { name: "Open the page" })).toHaveAttribute("href", "/campaigns/c-1/wiki/e-kb");
+  await userEvent.click(within(panel).getByRole("button", { name: "Open the Kettlebridge map" }));
+  const crumbs = await screen.findByRole("navigation", { name: "Map levels" });
+  expect(within(crumbs).getByRole("button", { name: /The Amber Coast/ })).toBeInTheDocument();
+  expect(within(crumbs).getByText("Kettlebridge", { selector: ".is-here" })).toBeTruthy();
+  expect(await screen.findByText("Kettlebridge has no markers yet.")).toBeInTheDocument();
+});
+
+it("a player's marker takes one of her three audiences, and goes where she put it", async () => {
+  world({ gm: false });
+  api.createMarker.mockResolvedValue({ id: "k-new" });
+  renderPage();
+  await userEvent.click(await screen.findByRole("button", { name: "Add a marker" }));
+  await userEvent.click(screen.getByRole("button", { name: "Put it in the middle" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add a marker" });
+  const who = within(dialog).getByRole("group", { name: "Who sees it" });
+  expect(within(who).getAllByRole("radio").map((r) => r.value)).toEqual(["mine", "party", "table"]);
+  expect(within(who).getByRole("radio", { name: /Just you and the GMs/ })).toBeChecked();
+  await userEvent.type(within(dialog).getByLabelText(/What is here/), "Buried the spare rope here");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add it" }));
+  await waitFor(() =>
+    expect(api.createMarker).toHaveBeenCalledWith("c-1", "m-coast", {
+      x: 100,
+      y: 50,
+      kind: "note",
+      label: "Buried the spare rope here",
+      line: null,
+      audience: { kind: "mine" },
+    }),
+  );
+});
+
+it("says where a trail stop is only when the server does", async () => {
+  world({ gm: false });
+  api.fetchTrail.mockResolvedValue([
+    { id: "t-1", session_id: "s-13", days_on_road: null, marker_id: null, map_id: null, x: null, y: null, place: null },
+  ]);
+  renderPage();
+  expect(await screen.findByText(/somewhere off your maps/)).toBeInTheDocument();
+  expect(screen.queryByText("drawn the party")).not.toBeInTheDocument();
+});
+
+it("with no maps, a player is told the GMs add them and a GM can add the first", async () => {
+  world({ gm: false });
+  api.fetchAtlases.mockResolvedValue([]);
+  renderPage();
+  expect(await screen.findByText(/There are no maps yet. The GMs add them./)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Add the first map/ })).not.toBeInTheDocument();
+});
+
+it("a filter takes a kind off the map and out of the list", async () => {
+  world({ gm: true });
+  renderPage();
+  await screen.findByRole("heading", { name: "On this map · 2" });
+  await userEvent.click(screen.getByRole("button", { name: "Quests" }));
+  expect(await screen.findByRole("heading", { name: "On this map · 1" })).toBeInTheDocument();
+  expect(drawn.props.markers.map((m) => m.id)).toEqual(["k-town"]);
+});

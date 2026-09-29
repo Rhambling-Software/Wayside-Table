@@ -46,12 +46,15 @@ export const QUESTS = "Quests";
 /** The party's own wiki page (WIKI-12, lane 8 PR P5): who is in it, what it
  * carries, XP and gold, reputation, downtime. */
 export const PARTY = "The party";
+export const THE_MAP = "The map";
 /** Approved session quotes. Formerly the "Quote Board". */
 export const HIGHLIGHTS = "Highlights";
 /** Imported rules and bestiary reference material (#553). Never "library". */
 export const CONTENT_PACKS = "Content packs";
 /** The wiki chapter the content packs feed (#553). */
 export const RULES_AND_BESTIARY = "Rules & bestiary";
+/** The wiki chapter of documents with a file, shown to the table (WIKI-14). */
+export const HANDOUTS = "Handouts";
 /**
  * The wiki's six browsing groups (lane 8 PR P1, WIKI-2, "lane 6b,
  * 2026-09-19"). The thirteen entry types keep their own names

@@ -29,6 +29,7 @@ vi.mock("../../api/campaigns.js", async (importOriginal) => ({
 }));
 vi.mock("../../api/sessions.js", () => sessionsApi);
 vi.mock("../../api/discussions.js", () => discussionsApi);
+vi.mock("../../api/maps.js", async (importOriginal) => ({ ...(await importOriginal()), fetchPageMarkers: vi.fn(() => Promise.resolve([])) }));
 
 vi.mock("react-router", async () => {
   const actual = await vi.importActual("react-router");
