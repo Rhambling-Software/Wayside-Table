@@ -298,7 +298,10 @@ def write_media(files: list[tuple[str, bytes]], media_root: str | None = None) -
         if not any(target.is_relative_to(base) for base in allowed):
             raise SeedError(f"refusing to write {rel}: not a demo campaign's file")
     for cid in CAMPAIGN_IDS:
-        for base in (root / "private" / "campaigns" / str(cid), root / "campaigns" / str(cid)):
+        for base in (
+            root / "private" / "campaigns" / str(cid),
+            root / "campaigns" / str(cid),
+        ):
             shutil.rmtree(base, ignore_errors=True)
     for rel, data in files:
         target = root / rel
@@ -1072,7 +1075,9 @@ class Builder(WikiMixin):
     def _article_extras(self, article: WikiArticle, sessions: list[int]) -> None:
         entry_id = self.lore_ids[article.slug]
         if article.slug == world.GM_ONLY_EDIT:
-            self.gm_only_edit(article, self._article_body(article), *self._structured(article))
+            self.gm_only_edit(
+                article, self._article_body(article), *self._structured(article)
+            )
         for alias in article.aliases:
             self.add(
                 LoreEntryAlias(

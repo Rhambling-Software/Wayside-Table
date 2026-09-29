@@ -801,7 +801,10 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     )
     assert len(handout_reveals) >= 6
     assert sum(1 for r in handout_reveals if r.revoked_at) == 1
-    assert all(r.targets == [] and r.discord_message_id is None for r in handout_reveals)
+    assert all(
+        r.targets == [] and r.discord_message_id is None for r in handout_reveals
+    )
+
     async def await_list(viewer):
         return await handout_service.list_revealed_to(db, engine.MAIN_ID, viewer)
 
@@ -867,7 +870,11 @@ async def _bot_tests_are_seeded(db, counts: dict[str, int]) -> None:
     assert all(t.status in FINISHED_STATUSES for t in tests)
     assert all(t.keep and t.audio_deleted_at and t.finished_at for t in tests)
     assert {t.status for t in tests} == {"done", "failed", "stopped"}
-    assert {t.failed_stage for t in tests} >= {"recording", "transcribing", "summarising"}
+    assert {t.failed_stage for t in tests} >= {
+        "recording",
+        "transcribing",
+        "summarising",
+    }
     assert any((t.heard or {}).get("unlinked") for t in tests)
     swept = await recording_test_service.sweep(db, now=NOW + timedelta(days=40))
     assert swept["lost"] == swept["stalled"] == swept["forgotten"] == 0

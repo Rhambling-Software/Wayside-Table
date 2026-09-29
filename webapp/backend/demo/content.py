@@ -341,9 +341,7 @@ def _check_blocks(path: Path, lines: list[tuple[int, str]]) -> None:
     name it cannot resolve would quietly make a block the GMs' only."""
     from app.services import wiki_text
 
-    characters = {
-        wiki_text._key(c.name) for c in (*world.CHARACTERS, world.HESPER)
-    }
+    characters = {wiki_text._key(c.name) for c in (*world.CHARACTERS, world.HESPER)}
     parties = {wiki_text._key(p.name) for p in world.PARTIES}
     opened: int | None = None
     for number, raw in lines:

@@ -3929,7 +3929,11 @@ class PartyDef:
 #: Tuesday Watch at Session 7, when Jun went to the Tuesday group.
 PARTIES: tuple[PartyDef, ...] = (
     PartyDef(
-        "irregulars", "The Lowmoor Irregulars", True, "the-lowmoor-irregulars", "lowmoor"
+        "irregulars",
+        "The Lowmoor Irregulars",
+        True,
+        "the-lowmoor-irregulars",
+        "lowmoor",
     ),
     PartyDef("tuesday-watch", "The Tuesday Watch", False),
 )
@@ -4047,8 +4051,24 @@ DOWNTIME: tuple[tuple[str, int, str, int, str | None, str, bool], ...] = (
         "pending",
         False,
     ),
-    ("bastian", 23, "A shift behind the bar at the Drowned Lantern", 2, None, "pending", False),
-    ("nix", 22, "Brewing antidotes", 3, "Two doses of Blackfen antidote.", "approved", False),
+    (
+        "bastian",
+        23,
+        "A shift behind the bar at the Drowned Lantern",
+        2,
+        None,
+        "pending",
+        False,
+    ),
+    (
+        "nix",
+        22,
+        "Brewing antidotes",
+        3,
+        "Two doses of Blackfen antidote.",
+        "approved",
+        False,
+    ),
     (
         "ossian",
         21,
@@ -4059,7 +4079,15 @@ DOWNTIME: tuple[tuple[str, int, str, int, str | None, str, bool], ...] = (
         True,
     ),
     ("wren", 20, "Training Pike to track by scent", 5, None, "approved", False),
-    ("keir", 19, "Scouting the Blackfen road", 3, "Found where the road moved.", "approved", False),
+    (
+        "keir",
+        19,
+        "Scouting the Blackfen road",
+        3,
+        "Found where the road moved.",
+        "approved",
+        False,
+    ),
 )
 
 #: Items with their own page (IS-119): loot key -> page slug.
@@ -4081,13 +4109,34 @@ ITEM_HOLDERS: dict[str, tuple[str, str]] = {
 #: session, note). A holder is ``pool``, a character key, or ``npc:<slug>`` /
 #: ``place:<slug>``.
 CUSTODY: tuple[tuple[str, str, str | None, str | None, int, str | None], ...] = (
-    ("rapier", "given", "pool", "ossian", 4, "Bought with party money at the Gull and Gavel."),
+    (
+        "rapier",
+        "given",
+        "pool",
+        "ossian",
+        4,
+        "Bought with party money at the Gull and Gavel.",
+    ),
     ("fog-glass", "found", None, "pool", 14, "In the chapel under the sea wall."),
     ("fog-glass", "given", "pool", "hollis", 14, None),
     ("split-key", "found", None, "pool", 11, None),
-    ("split-key", "taken", "pool", "nix", 12, "Nix took it to test the milling. Did not ask."),
+    (
+        "split-key",
+        "taken",
+        "pool",
+        "nix",
+        12,
+        "Nix took it to test the milling. Did not ask.",
+    ),
     ("amber-brooch", "found", None, "pool", 3, None),
-    ("amber-brooch", "sold", "pool", "npc:jory-callander", 18, "For passage to Gullrock."),
+    (
+        "amber-brooch",
+        "sold",
+        "pool",
+        "npc:jory-callander",
+        18,
+        "For passage to Gullrock.",
+    ),
     ("accord-coins", "found", None, "pool", 6, None),
     (
         "accord-coins",
@@ -4141,9 +4190,10 @@ PICTURES: tuple[str, ...] = (
     "a-marker-returned",
 )
 
-#: Footnotes (IS-130 to IS-134): slug -> ((kind, target), ...). ``thread`` is
-#: a thread key, ``post`` (thread key, index) — "decided in" —, ``session`` is (number, "h:mm:ss"), ``rule`` a
-#: house rule's name, ``url`` a web address (the server never fetches one).
+#: Footnotes (IS-130 to IS-134): slug -> ((kind, target), ...). ``post`` is
+#: (thread key, post index), the "decided in" answer; ``thread`` a thread key;
+#: ``session`` is (number, "h:mm:ss"); ``rule`` a house rule's name; ``url`` a
+#: web address (the server never fetches one).
 REFERENCES: dict[str, tuple[tuple[str, object], ...]] = {
     "the-tidewatch-ledger": (
         ("post", ("ledger-scale", 1)),
@@ -4202,7 +4252,9 @@ QUEST_DETAILS: dict[str, QuestDetail] = {
         "five-strangers", giver="ignatius-mott", giver_note="Mott, by way of a form."
     ),
     "across-nobodys-bridge": QuestDetail(
-        "drowned-road", giver="orla-brennock", reward="The room over the Drowned Lantern"
+        "drowned-road",
+        giver="orla-brennock",
+        reward="The room over the Drowned Lantern",
     ),
     "the-ferrymans-crate": QuestDetail(
         "drowned-road",
@@ -4221,7 +4273,9 @@ QUEST_DETAILS: dict[str, QuestDetail] = {
         truth="The Salt Signatories will pay 2,000 gp to see the ledger burned.",
     ),
     "map-the-twelve-landings": QuestDetail(
-        "tide-gates", giver="ansel-ruddock", giver_note="Asked in a letter, never in person."
+        "tide-gates",
+        giver="ansel-ruddock",
+        giver_note="Asked in a letter, never in person.",
     ),
     "clear-our-names": QuestDetail(
         "provost", True, giver="ysolde-ferrant", reward="The warrant quashed"
@@ -4274,7 +4328,13 @@ OBJECTIVES: dict[
         ("Compare the chart with Ansel's notes", None, "gm", (), None),
     ),
     "clear-our-names": (
-        ("Prove the warrant was backdated", None, "table", (), "Revealed at Session 17."),
+        (
+            "Prove the warrant was backdated",
+            None,
+            "table",
+            (),
+            "Revealed at Session 17.",
+        ),
         ("Get the magistrate to hear it", None, "table", (), None),
         ("Find Odile's real orders", None, "gm", (), None),
     ),
@@ -4289,7 +4349,13 @@ OBJECTIVES: dict[
     ),
     "the-tidewrights-due": (
         ("Learn what the Tidewright took from Ossian", None, "party", (), None),
-        ("Find something the Tidewright wants more", None, "table", (), "Revealed at Session 22."),
+        (
+            "Find something the Tidewright wants more",
+            None,
+            "table",
+            (),
+            "Revealed at Session 22.",
+        ),
     ),
     "keep-garrow-safe": (
         ("Get Garrow to Kettlebridge", None, "table", (), None),
@@ -4304,10 +4370,18 @@ OBJECTIVES: dict[
 #: A player's own notes on a page (D197): (person, ``quest:<key>`` or
 #: ``handout:<key>``, text).
 PERSONAL_NOTES: tuple[tuple[str, str, str], ...] = (
-    (MEMBER, "quest:the-provosts-door", "The old copying-room key. Try it before anyone forces the lock."),
+    (
+        MEMBER,
+        "quest:the-provosts-door",
+        "The old copying-room key. Try it before anyone forces the lock.",
+    ),
     ("priya", "quest:the-tidewrights-due", "Do not let Ossian bargain alone again."),
     ("marcus", "quest:find-pikes-owner", "Two short notes. Ask Tamsin, not Sim."),
-    (MEMBER, "handout:chandlery-note", "Same hand as the crossed-out name on Ossian's marker? Check."),
+    (
+        MEMBER,
+        "handout:chandlery-note",
+        "Same hand as the crossed-out name on Ossian's marker? Check.",
+    ),
 )
 
 
@@ -4341,8 +4415,24 @@ class Handout:
 #: shown and taken back, a torn letter in three pieces (everyone, Wren alone,
 #: not shown), one for the owner alone, and one Priya uploaded.
 HANDOUTS: tuple[Handout, ...] = (
-    Handout("ledgers-map", "the-ledgers-map", "", "", "image", "dana", (HandoutReveal(13, "table"),)),
-    Handout("accord", "the-amberwake-accord", "", "", "pdf", "dana", (HandoutReveal(6, "table"),)),
+    Handout(
+        "ledgers-map",
+        "the-ledgers-map",
+        "",
+        "",
+        "image",
+        "dana",
+        (HandoutReveal(13, "table"),),
+    ),
+    Handout(
+        "accord",
+        "the-amberwake-accord",
+        "",
+        "",
+        "pdf",
+        "dana",
+        (HandoutReveal(6, "table"),),
+    ),
     Handout(
         "tally",
         None,
@@ -4376,7 +4466,15 @@ HANDOUTS: tuple[Handout, ...] = (
         "dana",
         (HandoutReveal(22, "chosen", people=(MEMBER,)),),
     ),
-    Handout("poster", "wanted-five-strangers", "", "", "image", "priya", (HandoutReveal(17, "table"),)),
+    Handout(
+        "poster",
+        "wanted-five-strangers",
+        "",
+        "",
+        "image",
+        "priya",
+        (HandoutReveal(17, "table"),),
+    ),
 )
 
 #: The torn letter's third piece: named on the page, never shown.
@@ -4415,7 +4513,14 @@ ATLASES: tuple[AtlasDef, ...] = (
 )
 
 MAPS: tuple[MapDef, ...] = (
-    MapDef("coast", "amber-coast", "The Amber Coast", "table", "1 inch : 10 miles", (1536, 1024)),
+    MapDef(
+        "coast",
+        "amber-coast",
+        "The Amber Coast",
+        "table",
+        "1 inch : 10 miles",
+        (1536, 1024),
+    ),
     MapDef(
         "town",
         "amber-coast",
@@ -4434,7 +4539,14 @@ MAPS: tuple[MapDef, ...] = (
         (1024, 768),
         parent="town:sluice-stair",
     ),
-    MapDef("glass", "glass", "The Glass Archipelago", "gm", "1 inch : 20 miles", (1024, 768)),
+    MapDef(
+        "glass",
+        "glass",
+        "The Glass Archipelago",
+        "gm",
+        "1 inch : 20 miles",
+        (1024, 768),
+    ),
     # Its tiling failed: the state the map page says so plainly in.
     MapDef(
         "survey",
@@ -4468,49 +4580,384 @@ class MarkerDef:
 #: At least five of every kind (place, quest, note, holding, portal, danger).
 MARKERS: tuple[MarkerDef, ...] = (
     # The Amber Coast
-    MarkerDef("coast:amberwake", "coast", 1180, 300, "place", "Amberwake", "The harbour city.", "amberwake", child="town"),
-    MarkerDef("coast:lowmoor", "coast", 820, 420, "place", "Lowmoor", "The party's room.", "lowmoor"),
-    MarkerDef("coast:kettlebridge", "coast", 520, 360, "place", "Kettlebridge", "Three days inland.", "kettlebridge"),
-    MarkerDef("coast:fogshore", "coast", 1100, 820, "place", "Fogshore", None, "fogshore"),
-    MarkerDef("coast:sallow-reach", "coast", 900, 640, "place", "Sallow Reach", None, "sallow-reach"),
-    MarkerDef("coast:wendle-cross", "coast", 700, 560, "place", "Wendle Cross", None, "wendle-cross"),
-    MarkerDef("coast:nobodys-bridge", "coast", 640, 390, "danger", "Nobody's Bridge", "Gone. Ford at low water.", "nobodys-bridge"),
-    MarkerDef("coast:blackfen", "coast", 760, 500, "danger", "The Blackfen road", "The road moves.", "the-blackfen"),
-    MarkerDef("coast:gullrock", "coast", 1320, 900, "holding", "Gullrock", "Where the Gull's Wake waits.", "gullrock", org="the-gulls-wake"),
-    MarkerDef("coast:assay", "coast", 540, 330, "holding", "The Assay Office", None, "kettlebridge-assay-office", org="kettlebridge-assay-office"),
-    MarkerDef("coast:ferry-landing", "coast", 930, 610, "holding", "The ferrymen's landing", None, org="sallow-reach-ferrymen"),
-    MarkerDef("coast:twelfth", "coast", 480, 700, "quest", "The twelfth landing?", "Where the ledger says. Maybe.", audience="party", by="meilin"),
-    MarkerDef("coast:first-gate", "coast", 1150, 360, "quest", "The first tide-gate", "Opened, Session 23.", "the-tide-gates"),
+    MarkerDef(
+        "coast:amberwake",
+        "coast",
+        1180,
+        300,
+        "place",
+        "Amberwake",
+        "The harbour city.",
+        "amberwake",
+        child="town",
+    ),
+    MarkerDef(
+        "coast:lowmoor",
+        "coast",
+        820,
+        420,
+        "place",
+        "Lowmoor",
+        "The party's room.",
+        "lowmoor",
+    ),
+    MarkerDef(
+        "coast:kettlebridge",
+        "coast",
+        520,
+        360,
+        "place",
+        "Kettlebridge",
+        "Three days inland.",
+        "kettlebridge",
+    ),
+    MarkerDef(
+        "coast:fogshore", "coast", 1100, 820, "place", "Fogshore", None, "fogshore"
+    ),
+    MarkerDef(
+        "coast:sallow-reach",
+        "coast",
+        900,
+        640,
+        "place",
+        "Sallow Reach",
+        None,
+        "sallow-reach",
+    ),
+    MarkerDef(
+        "coast:wendle-cross",
+        "coast",
+        700,
+        560,
+        "place",
+        "Wendle Cross",
+        None,
+        "wendle-cross",
+    ),
+    MarkerDef(
+        "coast:nobodys-bridge",
+        "coast",
+        640,
+        390,
+        "danger",
+        "Nobody's Bridge",
+        "Gone. Ford at low water.",
+        "nobodys-bridge",
+    ),
+    MarkerDef(
+        "coast:blackfen",
+        "coast",
+        760,
+        500,
+        "danger",
+        "The Blackfen road",
+        "The road moves.",
+        "the-blackfen",
+    ),
+    MarkerDef(
+        "coast:gullrock",
+        "coast",
+        1320,
+        900,
+        "holding",
+        "Gullrock",
+        "Where the Gull's Wake waits.",
+        "gullrock",
+        org="the-gulls-wake",
+    ),
+    MarkerDef(
+        "coast:assay",
+        "coast",
+        540,
+        330,
+        "holding",
+        "The Assay Office",
+        None,
+        "kettlebridge-assay-office",
+        org="kettlebridge-assay-office",
+    ),
+    MarkerDef(
+        "coast:ferry-landing",
+        "coast",
+        930,
+        610,
+        "holding",
+        "The ferrymen's landing",
+        None,
+        org="sallow-reach-ferrymen",
+    ),
+    MarkerDef(
+        "coast:twelfth",
+        "coast",
+        480,
+        700,
+        "quest",
+        "The twelfth landing?",
+        "Where the ledger says. Maybe.",
+        audience="party",
+        by="meilin",
+    ),
+    MarkerDef(
+        "coast:first-gate",
+        "coast",
+        1150,
+        360,
+        "quest",
+        "The first tide-gate",
+        "Opened, Session 23.",
+        "the-tide-gates",
+    ),
     # The owner's own note: "just me and Dana".
-    MarkerDef("coast:owner-note", "coast", 905, 655, "note", "The ferryman lied", "Tamsin said the tide turns at six. It turned at five.", audience="mine", by=MEMBER),
-    MarkerDef("coast:cortal", "coast", 260, 940, "place", "Cortal", "Nobody has been.", "cortal", audience="gm"),
-    MarkerDef("coast:glass-reef", "coast", 1460, 980, "portal", "Out past the glass reef", None, child="glass", audience="gm"),
+    MarkerDef(
+        "coast:owner-note",
+        "coast",
+        905,
+        655,
+        "note",
+        "The ferryman lied",
+        "Tamsin said the tide turns at six. It turned at five.",
+        audience="mine",
+        by=MEMBER,
+    ),
+    MarkerDef(
+        "coast:cortal",
+        "coast",
+        260,
+        940,
+        "place",
+        "Cortal",
+        "Nobody has been.",
+        "cortal",
+        audience="gm",
+    ),
+    MarkerDef(
+        "coast:glass-reef",
+        "coast",
+        1460,
+        980,
+        "portal",
+        "Out past the glass reef",
+        None,
+        child="glass",
+        audience="gm",
+    ),
     # Was the GM's only; revealed when Tamsin let it slip.
-    MarkerDef("coast:salt-archive", "coast", 300, 880, "quest", "The Salt Archive", "Somewhere near Cortal, Tamsin says.", revealed=True),
+    MarkerDef(
+        "coast:salt-archive",
+        "coast",
+        300,
+        880,
+        "quest",
+        "The Salt Archive",
+        "Somewhere near Cortal, Tamsin says.",
+        revealed=True,
+    ),
     # Amberwake
-    MarkerDef("town:quay", "town", 520, 600, "place", "The quay", None, "fenwrights-chandlery"),
-    MarkerDef("town:counting-house", "town", 700, 140, "holding", "The counting-house", "The Company's seat.", "the-counting-house", org="tidewatch-company"),
-    MarkerDef("town:customs", "town", 400, 520, "holding", "The customs house", None, "amberwake-customs-house", org="amberwake-customs-house"),
-    MarkerDef("town:brass-kettle", "town", 300, 360, "place", "The Brass Kettle", "Where it started.", "the-brass-kettle"),
-    MarkerDef("town:sluice-stair", "town", 820, 660, "portal", "The sluice-keeper's stair", "Down to the Drowned Halls.", "the-drowned-halls", child="halls"),
-    MarkerDef("town:sea-wall", "town", 900, 700, "danger", "The sea wall at high water", None, "the-sea-wall"),
-    MarkerDef("town:gull-gavel", "town", 460, 300, "note", "Ask for Ennis, not the auctioneer", None, by="priya"),
-    MarkerDef("town:wick", "town", 560, 560, "note", "Wick sells directions here", None, "wick", by="ines"),
-    MarkerDef("town:posters", "town", 350, 420, "quest", "Wanted posters", None, "wanted-five-strangers"),
+    MarkerDef(
+        "town:quay", "town", 520, 600, "place", "The quay", None, "fenwrights-chandlery"
+    ),
+    MarkerDef(
+        "town:counting-house",
+        "town",
+        700,
+        140,
+        "holding",
+        "The counting-house",
+        "The Company's seat.",
+        "the-counting-house",
+        org="tidewatch-company",
+    ),
+    MarkerDef(
+        "town:customs",
+        "town",
+        400,
+        520,
+        "holding",
+        "The customs house",
+        None,
+        "amberwake-customs-house",
+        org="amberwake-customs-house",
+    ),
+    MarkerDef(
+        "town:brass-kettle",
+        "town",
+        300,
+        360,
+        "place",
+        "The Brass Kettle",
+        "Where it started.",
+        "the-brass-kettle",
+    ),
+    MarkerDef(
+        "town:sluice-stair",
+        "town",
+        820,
+        660,
+        "portal",
+        "The sluice-keeper's stair",
+        "Down to the Drowned Halls.",
+        "the-drowned-halls",
+        child="halls",
+    ),
+    MarkerDef(
+        "town:sea-wall",
+        "town",
+        900,
+        700,
+        "danger",
+        "The sea wall at high water",
+        None,
+        "the-sea-wall",
+    ),
+    MarkerDef(
+        "town:gull-gavel",
+        "town",
+        460,
+        300,
+        "note",
+        "Ask for Ennis, not the auctioneer",
+        None,
+        by="priya",
+    ),
+    MarkerDef(
+        "town:wick",
+        "town",
+        560,
+        560,
+        "note",
+        "Wick sells directions here",
+        None,
+        "wick",
+        by="ines",
+    ),
+    MarkerDef(
+        "town:posters",
+        "town",
+        350,
+        420,
+        "quest",
+        "Wanted posters",
+        None,
+        "wanted-five-strangers",
+    ),
     # The Drowned Halls
-    MarkerDef("halls:stair-foot", "halls", 120, 120, "portal", "The stair foot", "Back up to Amberwake.", child="town"),
-    MarkerDef("halls:gate", "halls", 520, 380, "portal", "The first tide-gate", None, "the-tide-gates"),
-    MarkerDef("halls:door", "halls", 880, 400, "quest", "The Provost's Door", None, audience="party"),
-    MarkerDef("halls:lower-gallery", "halls", 500, 640, "danger", "The lower gallery", "Floods on a turning tide.", "the-drowned-halls"),
-    MarkerDef("halls:sexton", "halls", 300, 600, "danger", "The sexton's bell", "Rings on the fourth round.", "drowned-sexton", audience="gm"),
-    MarkerDef("halls:chapel", "halls", 200, 320, "note", "Quill prayed here", None, by="ade"),
-    MarkerDef("halls:ledger-stone", "halls", 700, 200, "quest", "Where the ledger was", None, "the-tidewatch-ledger"),
+    MarkerDef(
+        "halls:stair-foot",
+        "halls",
+        120,
+        120,
+        "portal",
+        "The stair foot",
+        "Back up to Amberwake.",
+        child="town",
+    ),
+    MarkerDef(
+        "halls:gate",
+        "halls",
+        520,
+        380,
+        "portal",
+        "The first tide-gate",
+        None,
+        "the-tide-gates",
+    ),
+    MarkerDef(
+        "halls:door",
+        "halls",
+        880,
+        400,
+        "quest",
+        "The Provost's Door",
+        None,
+        audience="party",
+    ),
+    MarkerDef(
+        "halls:lower-gallery",
+        "halls",
+        500,
+        640,
+        "danger",
+        "The lower gallery",
+        "Floods on a turning tide.",
+        "the-drowned-halls",
+    ),
+    MarkerDef(
+        "halls:sexton",
+        "halls",
+        300,
+        600,
+        "danger",
+        "The sexton's bell",
+        "Rings on the fourth round.",
+        "drowned-sexton",
+        audience="gm",
+    ),
+    MarkerDef(
+        "halls:chapel", "halls", 200, 320, "note", "Quill prayed here", None, by="ade"
+    ),
+    MarkerDef(
+        "halls:ledger-stone",
+        "halls",
+        700,
+        200,
+        "quest",
+        "Where the ledger was",
+        None,
+        "the-tidewatch-ledger",
+    ),
     # The Glass Archipelago
-    MarkerDef("glass:first-isle", "glass", 300, 300, "place", "The first isle", None, audience="gm"),
-    MarkerDef("glass:signatories", "glass", 600, 420, "holding", "The Signatories' house", None, "the-salt-signatories", org="the-salt-signatories", audience="gm"),
-    MarkerDef("glass:wreck", "glass", 780, 600, "danger", "The glass reef", None, audience="gm"),
-    MarkerDef("glass:gate", "glass", 460, 640, "portal", "A thirteenth gate", "Not in the ledger.", audience="gm"),
-    MarkerDef("glass:note", "glass", 200, 520, "note", "If they get this far", None, audience="gm"),
+    MarkerDef(
+        "glass:first-isle",
+        "glass",
+        300,
+        300,
+        "place",
+        "The first isle",
+        None,
+        audience="gm",
+    ),
+    MarkerDef(
+        "glass:signatories",
+        "glass",
+        600,
+        420,
+        "holding",
+        "The Signatories' house",
+        None,
+        "the-salt-signatories",
+        org="the-salt-signatories",
+        audience="gm",
+    ),
+    MarkerDef(
+        "glass:wreck",
+        "glass",
+        780,
+        600,
+        "danger",
+        "The glass reef",
+        None,
+        audience="gm",
+    ),
+    MarkerDef(
+        "glass:gate",
+        "glass",
+        460,
+        640,
+        "portal",
+        "A thirteenth gate",
+        "Not in the ledger.",
+        audience="gm",
+    ),
+    MarkerDef(
+        "glass:note",
+        "glass",
+        200,
+        520,
+        "note",
+        "If they get this far",
+        None,
+        audience="gm",
+    ),
 )
 
 #: Travel links between markers (IS-071): (from, to, note, audience).
@@ -4642,7 +5089,11 @@ DELETED_TEST_USAGE_DAYS_AGO = 20
 #: suggest, I decide" (IS-054): (person, page slug, the paragraph they added).
 #: One suggestion per page per player, as the app allows; two are the owner's.
 TUESDAY_SUGGESTIONS: tuple[tuple[str, str, str], ...] = (
-    (MEMBER, "the-gulls-wake", "They keep a second set of papers under the bosun's bunk."),
+    (
+        MEMBER,
+        "the-gulls-wake",
+        "They keep a second set of papers under the bosun's bunk.",
+    ),
     (MEMBER, "brannock-tull", "Brannock owes Jory eleven gold and says it is ten."),
     ("ines", "the-salt-archive", "Coral heard the archive floods at spring tides."),
     ("ines", "jory-callander", "Jory never drinks on board. Only ashore."),

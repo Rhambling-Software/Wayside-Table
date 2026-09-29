@@ -47,7 +47,6 @@ from app.models.lore_entry import (
 from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.lore_personal_note import LorePersonalNote
-from app.models.loot import LootEntry
 from app.models.map import Atlas, Map, MapLink, MapMarker, TrailStop
 from app.models.party import (
     DowntimeEntry,
@@ -324,7 +323,8 @@ class WikiMixin:
                     session_id=self.sid(number),
                     note=note,
                     created_by_id=by,
-                    created_at=self.start_of(number) + timedelta(minutes=52, seconds=index),
+                    created_at=self.start_of(number)
+                    + timedelta(minutes=52, seconds=index),
                 )
             )
 
@@ -492,9 +492,7 @@ class WikiMixin:
     async def _personal_notes(self) -> None:
         for person, target, text in world.PERSONAL_NOTES:
             kind, key = target.split(":", 1)
-            entry_id = (
-                self.quest_ids[key] if kind == "quest" else self.handout_ids[key]
-            )
+            entry_id = self.quest_ids[key] if kind == "quest" else self.handout_ids[key]
             self.add(
                 LorePersonalNote(
                     id=did(f"personal-note:{person}:{target}"),
@@ -507,7 +505,9 @@ class WikiMixin:
 
     # ── handouts ─────────────────────────────────────────────────────────────
 
-    def _handout_file(self, handout: world.Handout, title: str) -> tuple[str, bytes, int | None]:
+    def _handout_file(
+        self, handout: world.Handout, title: str
+    ) -> tuple[str, bytes, int | None]:
         """``(extension, bytes, pages)``: an image, a four-page PDF or text."""
         from PIL import Image, ImageDraw
 
@@ -586,7 +586,9 @@ class WikiMixin:
         for handout in world.HANDOUTS:
             entry_id = self.handout_ids[handout.key]
             title = (
-                world.WIKI_BY_SLUG[handout.slug].title if handout.slug else handout.title
+                world.WIKI_BY_SLUG[handout.slug].title
+                if handout.slug
+                else handout.title
             )
             ext, data, pages = self._handout_file(handout, title)
             attachment_id = did(f"attachment:{handout.key}")
@@ -628,7 +630,9 @@ class WikiMixin:
                 for person in reveal.people:
                     self.add(
                         ShelfRevealAudiencePerson(
-                            id=did(f"handout-reveal-person:{handout.key}:{index}:{person}"),
+                            id=did(
+                                f"handout-reveal-person:{handout.key}:{index}:{person}"
+                            ),
                             reveal_id=reveal_id,
                             user_id=self.uid(person),
                         )
@@ -636,7 +640,9 @@ class WikiMixin:
                 for char in reveal.characters:
                     self.add(
                         ShelfRevealAudiencePerson(
-                            id=did(f"handout-reveal-person:{handout.key}:{index}:{char}"),
+                            id=did(
+                                f"handout-reveal-person:{handout.key}:{index}:{char}"
+                            ),
                             reveal_id=reveal_id,
                             character_id=did(f"character:{char}"),
                         )
@@ -656,9 +662,17 @@ class WikiMixin:
         draw = ImageDraw.Draw(image)
         if underground:
             for _ in range(14):
-                x, y = draw_rng.randrange(40, width - 200), draw_rng.randrange(40, height - 160)
+                x, y = (
+                    draw_rng.randrange(40, width - 200),
+                    draw_rng.randrange(40, height - 160),
+                )
                 draw.rectangle(
-                    (x, y, x + draw_rng.randrange(80, 200), y + draw_rng.randrange(60, 140)),
+                    (
+                        x,
+                        y,
+                        x + draw_rng.randrange(80, 200),
+                        y + draw_rng.randrange(60, 140),
+                    ),
                     fill=(120, 112, 98),
                     outline=(200, 190, 170),
                     width=3,
@@ -808,10 +822,7 @@ class WikiMixin:
         """Players' suggested edits (IS-054), waiting for Dana or Priya. Each
         is the page as its player read it, edited, against the page's
         version at the time."""
-        pages = {
-            slug: (title, body)
-            for slug, title, _kind, body in world.TUESDAY_WIKI
-        }
+        pages = {slug: (title, body) for slug, title, _kind, body in world.TUESDAY_WIKI}
         for index, (person, slug, added) in enumerate(world.TUESDAY_SUGGESTIONS):
             title, body = pages[slug]
             self.add(
@@ -1067,9 +1078,7 @@ class WikiMixin:
         await self.flush()
         # D227: a run whose results Dana deleted afterwards. Its spend stays.
         started = self.now - timedelta(days=world.DELETED_TEST_USAGE_DAYS_AGO)
-        self._test_usage(
-            main_id, None, None, started, started + timedelta(seconds=70)
-        )
+        self._test_usage(main_id, None, None, started, started + timedelta(seconds=70))
 
     def _test_usage(self, main_id, test_id, test, started, finished) -> None:
         from app.models.session_usage import USAGE_PURPOSE_TEST
