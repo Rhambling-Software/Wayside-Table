@@ -1,0 +1,315 @@
+/* The map (WIKI-11, lane 8 page P7): the drawing's `qbw-map`, over Leaflet. */
+
+.qmap__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  margin-top: var(--sp-4);
+}
+.qmap__where {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.qmap__crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1);
+}
+.qmap__crumbwrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+}
+.qmap__crumb {
+  font: 600 var(--step-0) / 1.3 var(--sans);
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent-ink);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.qmap__crumb.is-here {
+  color: var(--ink);
+  text-decoration: none;
+}
+.qmap__lvl {
+  display: inline-block;
+  margin-right: 0.35em;
+  font-size: var(--step--1);
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+.qmap__sep {
+  color: var(--ink-faint);
+}
+.qmap__gmnote {
+  font-size: var(--step--1);
+}
+.qmap__atlases,
+.qmap__filters {
+  margin-top: var(--sp-3);
+}
+.qmap__filters .chip {
+  gap: 0.4em;
+}
+
+/* The canvas and the panel beside it. */
+.qmap__frame {
+  position: relative;
+  margin-top: var(--sp-3);
+}
+.qmap__canvas {
+  height: min(70vh, 560px);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-sunk);
+  overflow: hidden;
+}
+.qmap__canvas:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.qmap__canvas--placing,
+.qmap__canvas--placing .leaflet-interactive {
+  cursor: crosshair;
+}
+.qmap__blank {
+  display: grid;
+  place-items: center;
+  min-height: 12rem;
+  border: 1px dashed var(--rule-strong);
+  border-radius: 8px;
+  background: var(--paper-sunk);
+  padding: var(--sp-4);
+}
+.qmap__pop {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  z-index: 500;
+  width: min(22rem, calc(100% - 2 * var(--sp-3)));
+  background: var(--paper-raised);
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-lift);
+  padding: var(--sp-3);
+}
+.qmap__pop--gm {
+  border-color: var(--gm);
+  border-style: dashed;
+}
+.qmap__pophead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.qmap__x {
+  margin-left: auto;
+  background: none;
+  border: 0;
+  padding: 0.25rem;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.qmap__poptitle {
+  font: 600 var(--step-1) / 1.25 var(--display);
+  margin-top: var(--sp-1);
+  overflow-wrap: break-word;
+}
+.qmap__popbody {
+  margin: var(--sp-2) 0 0;
+}
+.qmap__popmeta {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--step--1);
+}
+.qmap__popacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.qmap__visits {
+  margin: var(--sp-2) 0 0;
+  padding-left: 1.1em;
+}
+.qmap__hint {
+  font-size: var(--step--1);
+  margin: 0;
+}
+
+/* On a phone the panel is a sheet under the map, not a card over it. */
+@media (max-width: 640px) {
+  .qmap__canvas {
+    height: 60vh;
+  }
+  .qmap__pop {
+    position: static;
+    width: auto;
+    margin-top: var(--sp-3);
+    box-shadow: none;
+  }
+}
+
+/* The legend, and the kind swatches it shares with the filters and the list. */
+.qmap__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  margin-top: var(--sp-2);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.qmap__legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+.qmap__kind {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  border: 2px solid var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--ink-soft);
+  background: var(--qk, var(--ink-soft));
+  flex: none;
+}
+.qmap__kind--place { --qk: var(--kind-places); }
+.qmap__kind--quest { --qk: var(--accent); border-radius: 2px; }
+.qmap__kind--note { --qk: var(--kind-lore); }
+.qmap__kind--holding { --qk: var(--kind-groups); border-radius: 2px; transform: rotate(45deg); }
+.qmap__kind--portal { --qk: var(--kind-things); }
+.qmap__kind--danger { --qk: var(--live); border-radius: 2px; }
+.qmap__kind--trail { --qk: var(--kind-events); }
+.qmap__kind--party { --qk: var(--good); }
+.qmap__kind--gm { --qk: var(--gm-soft); border-style: dashed; box-shadow: 0 0 0 1px var(--gm); }
+
+/* The marker list: the canvas's text alternative. */
+.qmap__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+.qmap__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: var(--sp-2);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.qmap__row:hover,
+.qmap__row.is-sel {
+  background: var(--paper-sunk);
+  border-color: var(--rule);
+}
+.qmap__rowlabel {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.qmap__trail {
+  margin: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: var(--sp-1);
+}
+
+/* Markers on the canvas (Leaflet divIcons). The glyph sits on the point;
+   the label hangs under it. */
+.qmk {
+  position: relative;
+  width: 0;
+  height: 0;
+  background: none;
+  border: 0;
+}
+.qmk__glyph {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--paper-raised);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.35);
+  background: var(--qk, var(--ink-soft));
+}
+.qmk__label {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 12px / 1.2 var(--sans);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
+  border-radius: 3px;
+  padding: 1px 4px;
+  pointer-events: none;
+}
+.qmk--place { --qk: var(--kind-places); }
+.qmk--quest { --qk: var(--accent); }
+.qmk--quest .qmk__glyph,
+.qmk--danger .qmk__glyph { border-radius: 3px; }
+.qmk--note { --qk: var(--kind-lore); }
+.qmk--holding { --qk: var(--kind-groups); }
+.qmk--holding .qmk__glyph { border-radius: 2px; transform: rotate(45deg); }
+.qmk--portal { --qk: var(--kind-things); }
+.qmk--danger { --qk: var(--live); }
+.qmk--trail { --qk: var(--kind-events); }
+.qmk--trail .qmk__glyph { width: 12px; height: 12px; left: -6px; top: -6px; }
+.qmk--party { --qk: var(--good); z-index: 1000 !important; }
+.qmk--party .qmk__glyph { width: 20px; height: 20px; left: -10px; top: -10px; }
+.qmk--gm .qmk__glyph {
+  border-style: dashed;
+  border-color: var(--gm);
+}
+/* A label that would sit under the party's shows on hover and focus only. */
+.qmk--quiet .qmk__label { display: none; }
+.qmk--quiet:hover .qmk__label,
+.qmk--quiet:focus .qmk__label { display: block; }
+.qmk.is-sel .qmk__glyph {
+  box-shadow: 0 0 0 3px var(--accent), 0 1px 3px rgb(0 0 0 / 0.35);
+}
+.qmk:focus-visible {
+  outline: none;
+}
+.qmk:focus-visible .qmk__glyph {
+  box-shadow: 0 0 0 3px var(--accent), 0 0 0 5px var(--paper-raised);
+}
+.qmap-trail {
+  stroke: var(--kind-events);
+  stroke-width: 3;
+  stroke-dasharray: 6 6;
+  fill: none;
+}
+/* Leaflet's own controls, in the kit's colours. */
+.qmap .leaflet-container {
+  font: inherit;
+  background: var(--paper-sunk);
+}
+.qmap .leaflet-bar a {
+  background: var(--paper-raised);
+  color: var(--ink);
+  border-bottom-color: var(--rule);
+}
