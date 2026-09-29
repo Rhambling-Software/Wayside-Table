@@ -16,8 +16,23 @@ concurrency:
 
 jobs:
   frontend:
-    name: Frontend tests, audit, and build
+    name: Frontend (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+
+    # Vitest in two shards, two workers each (#939).
+    #
+    # A job gets 2 CPUs (runner `--cpus 2`), Node reports availableParallelism
+    # as 2, and vitest's default is CPUs - 1 — so in CI the whole suite ran on
+    # ONE worker: 1,603 s, against ~160 s on a workstation. Measured under the
+    # same limits locally: defaults 579 s, `--maxWorkers=2` 397 s. Two workers
+    # alone is a third off; sharding is what scales, because each shard is its
+    # own 2-CPU container. Two, not three: past two, the backend and journeys
+    # jobs are the long pole and a third shard would only take a runner slot.
+    # Lint, the build and the audit run once, in shard 1.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     env:
       # `@playwright/test` is a devDependency (the journeys harness, #726) and
@@ -47,14 +62,16 @@ jobs:
         run: npm ci
 
       - name: Run ESLint
+        if: matrix.shard == 1
         working-directory: webapp/frontend
         run: npm run lint
 
-      - name: Run Vitest
+      - name: Run Vitest (shard ${{ matrix.shard }}/2)
         working-directory: webapp/frontend
-        run: npm test
+        run: npm test -- --shard=${{ matrix.shard }}/2 --maxWorkers=2
 
       - name: Build frontend
+        if: matrix.shard == 1
         working-directory: webapp/frontend
         run: npm run build
 
@@ -66,6 +83,7 @@ jobs:
       # an allowlisted, non-applicable advisory (documented in the script) does
       # not. Keep the allowlist empty of anything with an available fix.
       - name: Audit production dependencies (high/critical, allowlisted)
+        if: matrix.shard == 1
         working-directory: webapp/frontend
         run: |
           npm audit --omit=dev --json > audit.json || true
@@ -553,9 +571,25 @@ jobs:
   #     images that do not build — and it keeps this job's failures about
   #     journeys rather than about Dockerfiles.
   journeys:
-    name: End-to-end journeys (desktop, phone, keyboard-only)
+    name: End-to-end journeys (${{ matrix.project }})
     runs-on: ubuntu-latest
     needs: docker
+
+    # One job per Playwright project, each with a stack of its own (#939).
+    #
+    # The suite runs one worker on purpose (e2e/playwright.config.js): login is
+    # rate limited per client IP and every journey shares one seeded database.
+    # Both constraints are per *stack*, so three stacks can run side by side
+    # without touching a spec. That took the journeys from ~23 min in one job to
+    # a third of that in each. `fail-fast: false` so a failure on the phone does
+    # not cancel the desktop run halfway and hide whether it was phone-only.
+    #
+    # `needs: docker` stays: the stack builds its own images, but on the same
+    # runner it builds them from the layers the docker job just cached.
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop, phone, keyboard]
 
     # One stack per run, sharing nothing with another run on the same runner.
     #
@@ -572,8 +606,11 @@ jobs:
     # ports — the two stacks would then collide on those instead. QB_E2E_NO_PORTS
     # drops them; they exist for a person watching, and the suite reaches the
     # stack by service name (`baseURL` is `http://frontend`).
+    #
+    # With the matrix, the three jobs of one run are three stacks too, so the
+    # project name carries the Playwright project as well as the run id.
     env:
-      COMPOSE_PROJECT_NAME: questboard-e2e-${{ github.run_id }}
+      COMPOSE_PROJECT_NAME: questboard-e2e-${{ github.run_id }}-${{ matrix.project }}
       QB_E2E_NO_PORTS: "1"
 
     steps:
@@ -595,7 +632,7 @@ jobs:
       # tearing anything down, pass or fail, so the two upload steps below find
       # them.
       - name: Run the journeys
-        run: sh scripts/journeys.sh
+        run: sh scripts/journeys.sh --project=${{ matrix.project }}
 
       # On failure only: a green run leaves nothing worth keeping, and these are
       # videos and screenshots of a browser driving the app.
@@ -605,7 +642,7 @@ jobs:
         # Forgejo with "not currently supported on GHES".
         uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
-          name: journeys-test-results
+          name: journeys-test-results-${{ matrix.project }}
           path: webapp/frontend/e2e/test-results
           retention-days: 7
           if-no-files-found: ignore
@@ -616,7 +653,7 @@ jobs:
         # Forgejo with "not currently supported on GHES".
         uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
-          name: journeys-report
+          name: journeys-report-${{ matrix.project }}
           path: webapp/frontend/e2e/playwright-report
           retention-days: 7
           if-no-files-found: ignore
