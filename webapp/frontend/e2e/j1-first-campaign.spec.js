@@ -207,8 +207,26 @@ test.describe("J1 a GM's first campaign", () => {
       // later project may find it already gone. Asked fresh rather than
       // assumed, the pattern `completed_at` above already uses.
       const state = await (await page.request.get("/api/setup/state")).json();
-      if (state.skipped.includes("backups")) {
+      // Every skipped step that Admin can do is listed with its own link;
+      // the two only the wizard asks (who you are, the key) are not.
+      const doneInAdmin = {
+        backups: "backups",
+        retention: "what is kept",
+        ai: "the models",
+        discord: "Discord",
+      };
+      const owed = state.skipped.filter((id) => id in doneInAdmin);
+      if (owed.length) {
         await expect(page.getByText(/Setting this server up skipped/)).toBeVisible();
+        for (const id of owed) {
+          await expect(
+            page.getByRole("link", { name: `Set up ${doneInAdmin[id]}`, exact: true }),
+          ).toBeVisible();
+        }
+      } else {
+        await expect(page.getByText(/Setting this server up skipped/)).toHaveCount(0);
+      }
+      if (state.skipped.includes("backups")) {
         await expect(page.getByRole("link", { name: "Set up backups" })).toHaveAttribute(
           "href",
           "/admin/backup",
@@ -241,21 +259,39 @@ test.describe("J1 a GM's first campaign", () => {
       } else {
         // No Contents on a phone (D21): the section carries its own bar back.
         await expect(page.locator(".leafbar__back")).toBeVisible();
+        await expect(page.getByRole("link", { name: "Admin", exact: true }).first()).toHaveAttribute(
+          "href",
+          "/admin",
+        );
+        // One column: the document itself never scrolls sideways (WCAG 1.4.10;
+        // the tables scroll inside their own box).
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        ).toBe(true);
       }
       // The whole page: 4b rebuilt Backup, so the legacy section 4a had to
       // scope away from (#866) is gone.
       await axe();
 
-      if (testInfo.project.name === "desktop") {
+      if (testInfo.project.name !== "phone") {
         // Settle the step for real, from the section that does its job
-        // (D108) — page 4b's own switch and button, not the legacy
-        // `BackupSection`'s checkbox.
-        await page.getByRole("switch", { name: "Back up every night" }).click();
-        await page.getByRole("button", { name: "Save" }).click();
-        await expect(page.getByText("Saved")).toBeVisible();
+        // (D108). Set, not toggled, so a retry (or a project that follows
+        // one which already did it) cannot turn it back off. The desktop
+        // clicks Save; the keyboard project saves with Enter.
+        await page.getByRole("switch", { name: "Back up every night" }).setChecked(true);
+        const save = page.getByRole("button", { name: "Save", exact: true });
+        if (testInfo.project.name === "keyboard") {
+          await save.focus();
+          await save.press("Enter");
+        } else {
+          await save.click();
+        }
+        await expect(page.getByText("Saved", { exact: true })).toBeVisible();
         await page.getByRole("link", { name: "Admin", exact: true }).first().click();
         await page.waitForURL(/\/admin$/);
-        await expect(page.getByText(/Setting this server up skipped/)).toHaveCount(0);
+        await expect(page.getByRole("link", { name: "Set up backups" })).toHaveCount(0);
+        const after = await (await page.request.get("/api/setup/state")).json();
+        expect(after.skipped).not.toContain("backups");
       }
 
       await page.goto("/dashboard");
