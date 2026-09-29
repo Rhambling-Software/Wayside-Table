@@ -53,6 +53,26 @@
       "role": "player",
       "pronouns": "he/him",
       "character": "Lio Tanner"
+    },
+    {
+      "_comment": [
+        "J2's own player (lane 10, #736): hears about sessions by Discord DM",
+        "and by email, and stops those emails. Every one of those changes her",
+        "notification grid, which Priya's must never have changed under the",
+        "journeys that read it. In no seeded campaign: J2 adds her to the",
+        "campaigns it makes. Her Discord is linked by the seed, through the",
+        "bot's own flow, and she has a zone of her own so the bell's line and",
+        "the DM's are the same sentence."
+      ],
+      "key": "ines",
+      "sub": "e2e-ines-carvalho",
+      "name": "Ines Carvalho",
+      "preferred_username": "ines",
+      "email": "ines@e2e.invalid",
+      "role": "player",
+      "pronouns": "she/her",
+      "timezone": "Europe/London",
+      "discord_user_id": "900000000000000104"
     }
   ],
   "campaign": {

@@ -183,6 +183,9 @@ test.describe("J4 a live session", () => {
     // ── Start ────────────────────────────────────────────────────────────
     // In the bar where the GM is (TB-008), or at the foot of the phone face.
     const since = await fakebotNow(page);
+    const answered = page.waitForResponse(
+      (r) => r.url().endsWith(`/api/sessions/${session.id}/record/start`) && r.request().method() === "POST",
+    );
     await activate(project, page.getByRole("button", { name: "Start recording" }));
 
     // The invisible half first: the bot was asked, for this session.
@@ -192,6 +195,15 @@ test.describe("J4 a live session", () => {
         timeout: 15_000,
       })
       .toBe(1);
+    // …to announce it in the campaign's own channel, by its real id — never
+    // the "0" it used to send for none (#839) — and the bot says that is
+    // where the announcement went (lane 10).
+    const asked = (await botRequests("/record/start", since)).find(
+      (entry) => entry.body?.session_id === session.id,
+    );
+    expect(asked.body.channel_id).toBe(TABLE.campaign.notification_channel_id);
+    const reply = await (await answered).json();
+    expect(reply.announced_in).toBe("channel");
 
     // The bar hears the bot's own status: the word, a running clock, and who
     // is in the voice channel out of the campaign's players (D120).

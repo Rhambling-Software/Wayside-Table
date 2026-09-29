@@ -1268,11 +1268,39 @@ def seed_person(client: httpx.Client, who: str) -> None:
     whichever journey happened to set them, which is an ordering between specs
     nobody should have to know about.
     """
-    pronouns = PEOPLE.get(who, {}).get("pronouns")
-    if not pronouns:
+    person = PEOPLE.get(who, {})
+    # A zone only where the fiction gives one (J2's own player): everybody
+    # else reads times in the campaign's, which is what a real table's players
+    # mostly do.
+    changes = {
+        field: person[field] for field in ("pronouns", "timezone") if person.get(field)
+    }
+    if not changes:
         return
-    expect(client.patch(f"{APP}/api/me", json={"pronouns": pronouns}), 200)
-    log(f"{who}'s pronouns are {pronouns}")
+    expect(client.patch(f"{APP}/api/me", json=changes), 200)
+    log(f"{who}: {changes}")
+
+
+# ── J2's own player (lane 10, #736) ───────────────────────────────────────────
+
+#: Who J2's Discord-DM and email legs happen to. Her own because both change
+#: her notification grid — Sessions by DM on, Sessions email stopped — and
+#: Priya's grid is what every other journey's notifications are delivered by.
+J2_PLAYER = "ines"
+
+
+def seed_notified(who: str) -> None:
+    """Sign *who* in for the first time and link her Discord, the bot's way.
+
+    She is in no seeded campaign: J2 adds her to the ones it makes, so its
+    sessions' notices are hers and no other journey's. The link is what puts
+    the Discord DM column on her grid (D36) and gives the DM somewhere to go.
+    """
+    person = PEOPLE[who]
+    client = sign_in(who)
+    seed_person(client, who)
+    user_id = expect(client.get(f"{APP}/api/me"), 200)["id"]
+    link_discord(client, who, person["discord_user_id"], user_id)
 
 
 # ── J4's campaign: the table on the night (#731) ──────────────────────────────
@@ -1609,6 +1637,8 @@ def main() -> None:
     seed_table(dana)
     # J3's, which numbers its own sessions too.
     seed_prep(dana)
+    # J2's own player, for the Discord DM and the email she stops.
+    seed_notified(J2_PLAYER)
 
     # Read the world back as the player, which is the assertion that matters:
     # the seed is only done when the person the journeys sign in as can see it.

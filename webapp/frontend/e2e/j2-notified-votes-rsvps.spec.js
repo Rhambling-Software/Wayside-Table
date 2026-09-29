@@ -30,7 +30,17 @@
 // in once for the whole half: every sign-in costs one of the limiter's ten a
 // minute, three times over (see fixtures.js).
 
-import { test, expect, campaign, people, openAs, openContents, axe as scan } from "./fixtures.js";
+import {
+  test,
+  expect,
+  campaign,
+  fiction,
+  people,
+  openAs,
+  openContents,
+  axe as scan,
+  MAILPIT_ORIGIN,
+} from "./fixtures.js";
 
 test.describe("J2 a player is notified, votes, RSVPs", () => {
   test("Priya is asked whether she is in, on Home and in the bell", async ({
@@ -105,10 +115,28 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     // has to walk them (SH-5).
     const panel = page.getByRole("dialog", { name: "Notifications" });
     await expect(panel).toBeVisible();
-    // A bell row names the session by its number (#760, D86).
-    await expect(
-      panel.getByText(new RegExp(`^Session ${campaign.next_session_number} is on`)),
-    ).toBeVisible();
+    // A bell row names the session by its number (#760, D86), and the one
+    // about Session 3 is there and unread. Asked of the server, page by page,
+    // rather than of the panel: the panel shows the newest twenty, and every
+    // other J2 run in this database — the earlier projects, and a retry of
+    // any of them — has put newer rows above it (#887). The seed made it the
+    // newest on purpose, but "among the first twenty" is a fact about how
+    // much ran before, not about the bell.
+    const bellRows = await everyBellRow(page);
+    const sessionThree = bellRows.find(
+      (row) =>
+        row.what.startsWith(`Session ${campaign.next_session_number} is on`) &&
+        row.meta?.includes(campaign.name),
+    );
+    expect(sessionThree, "the bell holds the seeded Session 3's confirmation").toBeTruthy();
+    expect(sessionThree.unread, "and nobody has read it for her").toBe(true);
+    // What the panel shows is the server's first page, newest first: its
+    // newest row is on it, and so is Session 3's whenever it is still that
+    // recent.
+    await expect(panel.getByText(bellRows[0].what, { exact: false }).first()).toBeVisible();
+    if (bellRows.slice(0, 20).includes(sessionThree)) {
+      await expect(panel.getByText(sessionThree.what, { exact: false }).first()).toBeVisible();
+    }
     // Unread is carried in words as well as by the dot (IS-295).
     await expect(panel.getByText("unread").first()).toBeAttached();
 
@@ -136,13 +164,19 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     let dana;
     /** @type {{context: any, page: any, person: any}} */
     let priya;
+    /** J2's own player (lane 10): her grid is the one this half changes. */
+    /** @type {{context: any, page: any, person: any}} */
+    let ines;
     let priyaId;
+    let inesId;
     let campaignId;
 
     test.beforeAll(async ({ browser }, testInfo) => {
       dana = await openAs(browser, testInfo, "dana");
       priya = await openAs(browser, testInfo, "priya");
+      ines = await openAs(browser, testInfo, "ines");
       priyaId = (await api(priya.page, "GET", "/api/me")).id;
+      inesId = (await api(ines.page, "GET", "/api/me")).id;
       const mine = await api(dana.page, "GET", "/api/campaigns");
       campaignId = mine.find((c) => c.name === campaign.name)?.id;
       expect(campaignId, "the seeded campaign is Dana's").toBeTruthy();
@@ -154,7 +188,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       // was looking at.
       const testInfo = test.info();
       if (testInfo.status === testInfo.expectedStatus) return;
-      for (const [who, held] of [["dana", dana], ["priya", priya]]) {
+      for (const [who, held] of [["dana", dana], ["priya", priya], ["ines", ines]]) {
         if (!held) continue;
         await testInfo.attach(`${who}.png`, {
           body: await held.page.screenshot({ fullPage: true }).catch(() => Buffer.alloc(0)),
@@ -166,6 +200,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     test.afterAll(async () => {
       await dana?.context.close();
       await priya?.context.close();
+      await ines?.context.close();
     });
 
     test("Priya votes on a time, is told it is confirmed, and says she is in", async ({
@@ -550,6 +585,256 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await expect(needsYou(home, "Are you in?", `${label} · ${name}`)).toHaveCount(0);
     });
 
+    /* ── Discord and email (lane 10, #736) ──────────────────────────────── */
+    //
+    // Journeys cannot see Discord: the fake bot records what the backend asks
+    // of it and renders nothing. So these assert what *reaches* the bot — the
+    // events and the facts in their `extra` — and what reaches Mailpit, and
+    // walk the web pages. How each event looks once it is a Discord post is
+    // the bot's golden tests' (`bot/tests/test_faces*.py`).
+    //
+    // What happens to somebody's notification grid is Ines's, not Priya's:
+    // turning Sessions by DM on and stopping Sessions email both change it,
+    // and Priya's grid is what every other journey's notices are sent by.
+
+    test("a Discord group: what each post carries, a ❔ from Discord, and a DM", async ({
+      botRequests,
+    }) => {
+      const project = test.info().project.name;
+
+      // A campaign of the spec's own, with a Discord server of its own. The
+      // seeded one closes no votes by itself, and setting that on it would
+      // change it under every other journey; `closes_at` exists only where
+      // the campaign closes its votes (EX-019).
+      const name = unique("On Discord", project);
+      const table = await api(dana.page, "POST", "/api/campaigns", {
+        name,
+        game_system: campaign.game_system,
+        timezone: campaign.timezone,
+      });
+      const guildId = snowflake();
+      await api(dana.page, "PATCH", `/api/campaigns/${table.id}`, {
+        guild_id: guildId,
+        notification_channel_id: `${guildId}2`,
+        vote_auto_close_hours: 72,
+      });
+      await api(dana.page, "POST", `/api/campaigns/${table.id}/members`, { user_id: priyaId });
+      await api(dana.page, "POST", `/api/campaigns/${table.id}/members`, { user_id: inesId });
+
+      // ── Ines chooses Sessions by Discord DM (D36, D48) ───────────────────
+      // Her Discord is linked (the seed), and the bot says it can DM, so the
+      // column is there: a switch that can work. Idempotent, because the
+      // three projects share her grid: an earlier project already turned it
+      // on, and this one must not turn it off again.
+      await ines.page.goto("/profile/notifications");
+      const grid = ines.page.getByRole("main");
+      await expect(grid.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
+      await expect(grid.getByRole("columnheader", { name: "Discord DM" })).toBeVisible();
+      const byDm = grid.getByRole("switch", { name: "Sessions Discord DM", exact: true });
+      await expect(byDm).toBeVisible();
+      if ((await byDm.getAttribute("aria-checked")) !== "true") {
+        await activate(project, byDm);
+        await expect(byDm).toHaveAttribute("aria-checked", "true");
+        await activate(project, grid.getByRole("button", { name: "Save", exact: true }));
+        await expect(grid.getByText("Saved", { exact: true }).first()).toBeVisible();
+      }
+      await ines.page.reload();
+      await expect(byDm).toHaveAttribute("aria-checked", "true");
+      await settled(ines.page);
+      // The grid with the DM column in it (D36's point).
+      await scan(ines.page);
+
+      // ── A vote: its number, and when it closes (EX-019) ──────────────────
+      const opened = Date.now();
+      const session = await api(dana.page, "POST", `/api/campaigns/${table.id}/sessions`, {
+        title: unique("Vote on Discord", project),
+        scheduling_mode: "vote",
+        proposed_times: [daysOut(9), daysOut(10)],
+      });
+      const proposed = await eventOf(botRequests, session.id, "session_proposed");
+      expect(proposed.extra.number, "the poll names the session by number").toBe(session.number);
+      // "Voting closes Thursday": three days from when it opened.
+      const closes = Date.parse(proposed.extra.closes_at);
+      expect(closes - opened).toBeGreaterThan(71 * HOUR);
+      expect(closes - opened).toBeLessThan(73 * HOUR);
+
+      // ── Dana confirms it ─────────────────────────────────────────────────
+      const full = await api(dana.page, "GET", `/api/sessions/${session.id}`);
+      await api(dana.page, "POST", `/api/sessions/${session.id}/confirm`, {
+        time_slot_id: full.time_slots[0].id,
+      });
+      const confirmed = await eventOf(botRequests, session.id, "session_confirmed");
+      expect(confirmed.extra.number).toBe(session.number);
+      expect(Date.parse(confirmed.extra.confirmed_time)).toBe(
+        Date.parse(full.time_slots[0].proposed_time),
+      );
+
+      // ── Ines is told by DM: the bell's line, and a link (D152) ───────────
+      const dm = await eventOf(
+        botRequests,
+        session.id,
+        "notification_dm",
+        (event) =>
+          event.extra?.discord_user_id === people.ines.discord_user_id &&
+          event.extra?.kind === "session_confirmed",
+      );
+      const hers = (await everyBellRow(ines.page)).find(
+        (row) => row.kind === "session_confirmed" && row.href?.includes(session.id),
+      );
+      expect(hers, "the confirmation is in Ines's bell").toBeTruthy();
+      expect(dm.extra.line, "the DM says what the bell says").toBe(hers.what);
+      expect(dm.extra.url).toMatch(new RegExp(`/sessions/${session.id}(#.*)?$`));
+      expect(dm.extra.number).toBe(session.number);
+      // Nothing but the line, the link and the time (D152): no summary, no
+      // campaign content.
+      expect(Object.keys(dm.extra).sort()).toEqual(
+        ["campaign_name", "discord_user_id", "kind", "line", "number", "url", "when"].sort(),
+      );
+
+      // ── Priya reacts ❔ on Discord, and the session page says maybe ──────
+      // The bot's own call (EX-023, D50), with the stack's key.
+      const reacted = await dana.page.request.put(
+        `/api/bot/sessions/${session.id}/attendance/${discordIdOf("priya")}`,
+        { data: { rsvp: "maybe" }, headers: { "X-Bot-Key": botKey() } },
+      );
+      expect(reacted.ok(), `the ❔ answered ${reacted.status()}`).toBe(true);
+      await priya.page.goto(`/sessions/${session.id}`);
+      const areYouIn = priya.page.getByRole("group", { name: "Are you in?" });
+      await expect(areYouIn.getByRole("button", { name: "Maybe", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect(rosterRow(priya.page, people.priya.name)).toContainText("Maybe");
+      await confirmedSettled(priya.page);
+      await scan(priya.page);
+
+      // ── Dana cancels it, saying why (D101) ───────────────────────────────
+      const reason = "Half the table is away that week. We will find another.";
+      await api(dana.page, "POST", `/api/sessions/${session.id}/cancel`, { reason });
+      const cancelled = await eventOf(botRequests, session.id, "session_cancelled");
+      expect(cancelled.extra.reason).toBe(reason);
+      expect(cancelled.extra.number).toBe(session.number);
+    });
+
+    test("a group without Discord: Ines answers from the email, then stops them", async ({
+      mail,
+      mailMessage,
+      request,
+    }) => {
+      const project = test.info().project.name;
+
+      // Where an earlier project left her: it ended by stopping these
+      // emails. On again, as she would turn it on, before anything is sent.
+      await api(ines.page, "PUT", "/api/me/notification-settings", {
+        grid: { sessions: { email: true } },
+      });
+
+      const name = unique("By email, answered", project);
+      const table = await api(dana.page, "POST", "/api/campaigns", {
+        name,
+        game_system: campaign.game_system,
+        timezone: campaign.timezone,
+      });
+      await api(dana.page, "POST", `/api/campaigns/${table.id}/members`, { user_id: inesId });
+      // Pencilled in, then confirmed: a time vote's email opens the session
+      // instead of offering the three answers (D155, O8), so this is the
+      // confirmation that carries them.
+      const session = await api(dana.page, "POST", `/api/campaigns/${table.id}/sessions`, {
+        title: unique("Answered by email", project),
+        scheduling_mode: "tentative",
+        proposed_times: [daysOut(13)],
+      });
+      await api(dana.page, "POST", `/api/sessions/${session.id}/confirm`, {});
+      const label = `Session ${session.number}`;
+
+      // ── The email: hers, with the time in her zone, and the headers ──────
+      let summary;
+      await expect
+        .poll(
+          async () => {
+            summary = await mailFor(mail, mailMessage, session.id, people.ines.email, `${label} is on`);
+            return Boolean(summary);
+          },
+          { message: "the confirmation should reach Ines by email", timeout: 30_000 },
+        )
+        .toBe(true);
+      const message = await mailMessage(summary.ID);
+      // To her, and only her: not the server's own address (headline 2).
+      expect(message.To.map((to) => to.Address)).toEqual([people.ines.email]);
+      expect(message.Cc ?? []).toEqual([]);
+      expect(message.Bcc ?? []).toEqual([]);
+      expect(message.Subject).toMatch(new RegExp(`^\\[Quest Board\\] ${label} is on: `));
+      // "Mon 22 Sep, 8:00 PM BST" — the reader's zone, named (#736).
+      expect(message.Text).toMatch(/\b\d{1,2}:\d{2} (AM|PM) (BST|GMT)\b/);
+      // A mail app's own Unsubscribe (RFC 8058, D154).
+      const headers = await (await request.get(`${MAILPIT_ORIGIN}/api/v1/message/${summary.ID}/headers`)).json();
+      expect(headers["List-Unsubscribe"]?.[0]).toMatch(/^<http:\/\/frontend\/email\/stop\?t=[^>]+>, <mailto:/);
+      expect(headers["List-Unsubscribe-Post"]).toEqual(["List-Unsubscribe=One-Click"]);
+
+      const links = hrefsOf(message.HTML);
+      const answers = links.filter((href) => href.includes("/email/answer?t="));
+      expect(answers.map((href) => new URL(href).searchParams.get("a")).sort()).toEqual(
+        ["maybe", "no", "yes"],
+      );
+      const imIn = answers.find((href) => new URL(href).searchParams.get("a") === "yes");
+      const stopLink = links.find((href) => href.includes("/email/stop?t="));
+      expect(stopLink, "the footer carries a stop link").toBeTruthy();
+
+      // ── I'm in → Confirm → "You're in" (D155) ────────────────────────────
+      // A public page: the email's button works signed out, and is walked
+      // here in Ines's own browser only because the session page comes next.
+      await ines.page.goto(imIn);
+      await expect(
+        ines.page.getByRole("heading", { level: 1, name: `Are you in for ${label}?` }),
+      ).toBeVisible();
+      const choice = ines.page.getByRole("radiogroup", { name: "Your answer" });
+      // The email's button chose it; nothing is recorded until Confirm.
+      await expect(choice.getByRole("radio", { name: "I’m in" })).toHaveAttribute("aria-checked", "true");
+      await settled(ines.page);
+      await scan(ines.page);
+      await activate(project, ines.page.getByRole("button", { name: "Confirm", exact: true }));
+      await expect(ines.page.getByText(`You're in for ${label}`, { exact: true })).toBeVisible();
+      await scan(ines.page);
+
+      // The session page agrees: one writer for both (attendance_service).
+      await ines.page.goto(`/sessions/${session.id}`);
+      await expect(
+        ines.page
+          .getByRole("group", { name: "Are you in?" })
+          .getByRole("button", { name: "Yes", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(ines.page.getByText("Saved — you are in.")).toBeVisible();
+
+      // ── Stop these emails → Undo → Stop (D154) ───────────────────────────
+      await ines.page.goto(stopLink);
+      await expect(ines.page.getByRole("heading", { level: 1, name: /^Stop emails about / })).toBeVisible();
+      await settled(ines.page);
+      await scan(ines.page);
+      await activate(project, ines.page.getByRole("button", { name: "Stop these emails" }));
+      await expect(ines.page.getByText("Stopped", { exact: true })).toBeVisible();
+      await scan(ines.page);
+      await activate(project, ines.page.getByRole("button", { name: "Undo" }));
+      await expect(ines.page.getByText("Back on", { exact: true })).toBeVisible();
+      await activate(project, ines.page.getByRole("button", { name: "Stop them" }));
+      await expect(ines.page.getByText("Stopped", { exact: true })).toBeVisible();
+
+      // A link that has run out says so, and where to go instead.
+      await ines.page.goto("/email/stop?t=not-a-real-token");
+      await expect(ines.page.getByText("This link has run out")).toBeVisible();
+      await scan(ines.page);
+
+      // ── And her grid agrees: Sessions × Email is off ─────────────────────
+      await ines.page.goto("/profile/notifications");
+      const grid = ines.page.getByRole("main");
+      await expect(grid.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
+      await expect(grid.getByRole("combobox", { name: "Sessions Email", exact: true })).toHaveValue("off");
+      // Only that row: stopping session news stops nothing else (D154).
+      await expect(grid.getByRole("switch", { name: "Sessions Discord DM", exact: true })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
+
     // #121's "end to end", sharing the two people signed in above: a
     // suggestion with no name on it reaches the GM as a count and a queue, and
     // comes back to the table as a veil. That no author is stored is the
@@ -637,7 +922,92 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+/**
+ * Every row in the reader's bell, newest first, by walking the server's pages
+ * (`next_before`). The panel shows the first twenty; a fact about an older row
+ * has to be asked of the server rather than of the panel (#887).
+ */
+async function everyBellRow(page) {
+  const rows = [];
+  let before = null;
+  for (let pages = 0; pages < 20; pages += 1) {
+    const query = new URLSearchParams({ limit: "50" });
+    if (before) query.set("before", before);
+    const answer = await api(page, "GET", `/api/me/notifications?${query}`);
+    rows.push(...answer.items);
+    before = answer.next_before;
+    if (!before) break;
+  }
+  return rows;
+}
+
+/** A Discord server id nobody else's run has: snowflake-shaped, invented. */
+function snowflake() {
+  return `9000000${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(0, 19);
+}
+
+/** The Discord account the seed linked for `who` (identities.json). */
+function discordIdOf(who) {
+  const track = fiction.recording.tracks.find((t) => t.key === who);
+  return track?.discord_user_id ?? people[who]?.discord_user_id;
+}
+
+/**
+ * The stack's bot key, from `.env.e2e` by way of the runner's environment
+ * (docker-compose.e2e.yml) — never written into a spec.
+ */
+function botKey() {
+  const key = process.env.E2E_BOT_API_KEY;
+  expect(key, "E2E_BOT_API_KEY should reach the runner (docker-compose.e2e.yml)").toBeTruthy();
+  return key;
+}
+
+/**
+ * The newest event of `type` the bot was sent about one session, by either
+ * path, once it has arrived; `match` narrows it further (whose DM it is).
+ */
+async function eventOf(botRequests, sessionId, type, match = () => true) {
+  let found;
+  await expect
+    .poll(
+      async () => {
+        found = (await botRequests())
+          .map((entry) => entry.body)
+          .filter((body) => body?.session_id === sessionId && body?.event_type === type)
+          .filter(match)
+          .at(-1);
+        return Boolean(found);
+      },
+      { message: `the bot should be sent ${type} for this session`, timeout: 30_000 },
+    )
+    .toBe(true);
+  return found;
+}
+
+/**
+ * The summary (Mailpit's list entry) of the mail to `address` about one
+ * session whose subject says `about`, or undefined. By the link in the body,
+ * as `mailAbout`, because subjects repeat across the projects' campaigns.
+ */
+async function mailFor(mail, mailMessage, sessionId, address, about) {
+  for (const summary of await mail()) {
+    if (!(summary.To ?? []).some((to) => to.Address === address)) continue;
+    if (!summary.Subject?.includes(about)) continue;
+    const message = await mailMessage(summary.ID);
+    if ((message.HTML ?? "").includes(`/sessions/${sessionId}`)) return summary;
+  }
+  return undefined;
+}
+
+/** Every link in an email's HTML, as the reader's mail app would follow it. */
+function hrefsOf(html) {
+  return [...(html ?? "").matchAll(/href="([^"]+)"/g)].map((match) =>
+    match[1].replaceAll("&amp;", "&"),
+  );
+}
 
 /** A title nobody else's run has: the act, the project, and the moment. */
 function unique(what, project) {
