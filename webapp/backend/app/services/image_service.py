@@ -6,9 +6,11 @@ Security model:
 - EXIF metadata stripped before save.
 - URL import: https-only, SSRF IP blocklist (RFC 1918 + loopback + link-local).
 - Files stored under a campaign-scoped path; no user-controlled filename in path.
+- Stored privately and served only through the page's authorised route (#894).
 - Max upload size enforced before reading body.
 """
 
+import hashlib
 import ipaddress
 import logging
 import socket
@@ -77,25 +79,93 @@ def _resolve_and_check(hostname: str) -> None:
             raise ImageError("URL resolves to a private or reserved address")
 
 
+# ── Where a page's picture lives (#894) ───────────────────────────────────
+#
+# A page's picture is private, like its attachments (lane 8 PR 5, W7): it is
+# stored under ``media_root/private/`` and served only through
+# ``GET /api/campaigns/{cid}/lore/{eid}/image``, which checks the reader
+# against the page's audience on every request. Before #894 it was written to
+# the public ``media_root/campaigns/…`` and served by nginx's ``/media/`` to
+# anyone with the URL, whatever the page's audience. Those legacy files are
+# moved into the private store the first time the route serves them, and
+# nginx refuses ``/media/campaigns/`` outright, so a legacy URL stops working
+# the moment this ships rather than when each picture happens to be read.
+
+_PRIVATE_ROOT = "private"
+
+
+def _relative_dir(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str:
+    return f"campaigns/{campaign_id}/lore/{entry_id}"
+
+
 def _media_dir(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path:
+    """The private directory a page's picture lives in."""
     return (
-        Path(settings.media_root)
-        / "campaigns"
-        / str(campaign_id)
-        / "lore"
-        / str(entry_id)
+        Path(settings.media_root) / _PRIVATE_ROOT / _relative_dir(campaign_id, entry_id)
     )
 
 
+def _legacy_dir(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path:
+    """Where a picture uploaded before #894 was written: public."""
+    return Path(settings.media_root) / _relative_dir(campaign_id, entry_id)
+
+
+def _first_file(directory: Path) -> Path | None:
+    if not directory.exists():
+        return None
+    files = [path for path in directory.iterdir() if path.is_file()]
+    return sorted(files)[0] if files else None
+
+
 def get_entry_image_path(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path | None:
-    """Return the stored image path for a lore entry, if one exists."""
-    dest_dir = _media_dir(campaign_id, entry_id)
-    if not dest_dir.exists():
-        return None
-    files = [path for path in dest_dir.iterdir() if path.is_file()]
-    if not files:
-        return None
-    return sorted(files)[0]
+    """Return the stored image path for a lore entry, if one exists: the
+    private copy, or a picture uploaded before #894 not yet moved."""
+    return _first_file(_media_dir(campaign_id, entry_id)) or _first_file(
+        _legacy_dir(campaign_id, entry_id)
+    )
+
+
+def private_image_relative(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str | None:
+    """The page's picture as a path under ``private/`` (what the files
+    route's ``X-Accel-Redirect`` names), moving a legacy public picture into
+    the private store first. None when the page has no stored picture."""
+    private = _first_file(_media_dir(campaign_id, entry_id))
+    if private is None:
+        legacy = _first_file(_legacy_dir(campaign_id, entry_id))
+        if legacy is None:
+            return None
+        dest_dir = _media_dir(campaign_id, entry_id)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        private = dest_dir / legacy.name
+        legacy.replace(private)
+        try:
+            legacy.parent.rmdir()
+        except OSError:
+            pass
+    return f"{_relative_dir(campaign_id, entry_id)}/{private.name}"
+
+
+def image_route_url(campaign_id: uuid.UUID, entry_id: uuid.UUID, version: str) -> str:
+    """What a page's ``image_url`` holds for a stored picture: the
+    authorised route, with *version* so a new picture isn't a cached old one."""
+    return f"/api/campaigns/{campaign_id}/lore/{entry_id}/image?v={version}"
+
+
+def present_image_url(
+    url: str | None, campaign_id: uuid.UUID, entry_id: uuid.UUID
+) -> str | None:
+    """A page's ``image_url`` as a reader is given it. A picture stored
+    before #894 has a public ``/media/campaigns/…`` URL, which nginx no
+    longer serves; it is given as the authorised route instead. A web
+    address a GM typed (W16) is left alone."""
+    if is_legacy_url(url):
+        return image_route_url(campaign_id, entry_id, "1")
+    return url
+
+
+def is_legacy_url(url: str | None) -> bool:
+    """Whether *url* is a picture's public address from before #894."""
+    return bool(url) and url.startswith(settings.media_url.rstrip("/") + "/campaigns/")
 
 
 def validate_and_reencode(
@@ -169,22 +239,22 @@ def validate_and_reencode(
 
 
 def _validate_and_save(data: bytes, campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str:
-    """Validate MIME type, re-encode through Pillow, strip EXIF, save, return public URL."""
+    """Validate MIME type, re-encode through Pillow, strip EXIF, save
+    privately, and return the authorised route's URL (#894)."""
     ext, clean_bytes = validate_and_reencode(data)
 
+    # Remove any previous image for this entry before writing the new one,
+    # including a public one from before #894.
+    delete_image(campaign_id, entry_id)
     dest_dir = _media_dir(campaign_id, entry_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
-
-    # Remove any previous image for this entry before writing the new one.
-    for old in dest_dir.iterdir():
-        old.unlink(missing_ok=True)
 
     filename = f"image{ext}"
     dest_path = dest_dir / filename
     dest_path.write_bytes(clean_bytes)
 
-    relative = f"campaigns/{campaign_id}/lore/{entry_id}/{filename}"
-    return settings.media_url.rstrip("/") + "/" + relative
+    version = hashlib.sha256(clean_bytes).hexdigest()[:12]
+    return image_route_url(campaign_id, entry_id, version)
 
 
 def save_uploaded_image(
@@ -252,8 +322,15 @@ async def import_image_from_url(
 
 
 def delete_image(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> None:
-    """Remove all stored image files for a lore entry."""
-    dest_dir = _media_dir(campaign_id, entry_id)
+    """Remove all stored image files for a lore entry, private and legacy."""
+    for dest_dir in (
+        _media_dir(campaign_id, entry_id),
+        _legacy_dir(campaign_id, entry_id),
+    ):
+        _remove_dir_files(dest_dir)
+
+
+def _remove_dir_files(dest_dir: Path) -> None:
     if dest_dir.exists():
         for f in dest_dir.iterdir():
             f.unlink(missing_ok=True)

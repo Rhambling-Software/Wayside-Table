@@ -92,6 +92,7 @@ from app.services import (
     files_service,
     game_system_service,
     handout_service,
+    image_service,
     invite_service,
     lore_service,
     loot_service,
@@ -1000,7 +1001,9 @@ def _lore_response(
         ),
         stats=_filter_stats(getattr(entry, "stats", None), is_gm, owner_role),
         summary=entry.summary,
-        image_url=entry.image_url,
+        image_url=image_service.present_image_url(
+            entry.image_url, entry.campaign_id, entry.id
+        ),
         session_appearance_ids=appearance_ids,
         linked_session_id=entry.linked_session_id,
         proposed_for_entry_id=entry.proposed_for_entry_id,
@@ -5943,6 +5946,41 @@ async def upload_lore_image(
     entry.image_url = image_url
     await db.commit()
     return {"image_url": image_url}
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/image", response_model=None)
+async def download_lore_image(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """A page's picture (#894), for a reader who may read the page, the way
+    its attachments are served (W7): ``X-Accel-Redirect`` to nginx's
+    ``internal`` location, decided on every request. A page the reader
+    can't see is the same 404 as one with no picture. A picture stored
+    publicly before #894 is moved into the private store on the way."""
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    try:
+        entry = await _readable_entry(
+            db, campaign_id, entry_id, reader, via_reveal=True
+        )
+    except HTTPException:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    relative = image_service.private_image_relative(campaign_id, entry_id)
+    if relative is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    if image_service.is_legacy_url(entry.image_url):
+        entry.image_url = image_service.image_route_url(campaign_id, entry_id, "1")
+        await db.commit()
+
+    resp = Response(status_code=status.HTTP_200_OK)
+    resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(relative)
+    narrower_than_table = entry.audience_kind != "table"
+    resp.headers["Cache-Control"] = (
+        "private, no-store" if narrower_than_table else "private, max-age=3600"
+    )
+    return resp
 
 
 class _ImageFromUrlRequest(BaseModel):
