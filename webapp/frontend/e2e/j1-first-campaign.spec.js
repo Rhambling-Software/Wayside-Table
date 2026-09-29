@@ -278,7 +278,14 @@ test.describe("J1 a GM's first campaign", () => {
         // (D108). Set, not toggled, so a retry (or a project that follows
         // one which already did it) cannot turn it back off. The desktop
         // clicks Save; the keyboard project saves with Enter.
-        await page.getByRole("switch", { name: "Back up every night" }).setChecked(true);
+        const nightly = page.getByRole("switch", { name: "Back up every night" });
+        if (testInfo.project.name === "keyboard") {
+          await nightly.focus();
+          if ((await nightly.getAttribute("aria-checked")) !== "true") await nightly.press(" ");
+          await expect(nightly).toHaveAttribute("aria-checked", "true");
+        } else {
+          await nightly.setChecked(true);
+        }
         const save = page.getByRole("button", { name: "Save", exact: true });
         if (testInfo.project.name === "keyboard") {
           await save.focus();
