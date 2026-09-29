@@ -24,6 +24,7 @@ identity here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import urlsplit, urlunsplit
 
 
 @dataclass(frozen=True)
@@ -120,13 +121,32 @@ def _strip_tags(html: str) -> str:
     return "\n".join(line.strip() for line in text.strip().splitlines() if line.strip())
 
 
+#: Where a mail app's own Unsubscribe button POSTs (``app.routers.email``).
+ONE_CLICK_PATH = "/api/email/stop/one-click"
+
+
+def one_click_url(stop_url: str) -> str:
+    """The address for ``List-Unsubscribe``: the backend's, with the same token.
+
+    Not *stop_url* itself. That is the page (``/email/stop?t=``), which the
+    frontend's nginx serves as static files and answers a POST to with a 405 —
+    so a mail app pressing its own Unsubscribe, which POSTs
+    ``List-Unsubscribe=One-Click`` to exactly this address (RFC 8058), stopped
+    nothing, silently. Found by J2 (#736).
+    """
+    parts = urlsplit(stop_url)
+    return urlunsplit((parts.scheme, parts.netloc, ONE_CLICK_PATH, parts.query, ""))
+
+
 def unsubscribe_headers(stop_url: str, mailto: str) -> dict[str, str]:
     """RFC 8058 one-click headers: the mail app's own Unsubscribe button.
 
-    ``mailto`` is the instance's own from-address — a mail client that only
-    honours the mailto form still gives the reader *something* to click.
+    *stop_url* is the footer's page link; the header carries its one-click
+    twin (:func:`one_click_url`). ``mailto`` is the instance's own
+    from-address — a mail client that only honours the mailto form still gives
+    the reader *something* to click.
     """
     return {
-        "List-Unsubscribe": f"<{stop_url}>, <mailto:{mailto}>",
+        "List-Unsubscribe": f"<{one_click_url(stop_url)}>, <mailto:{mailto}>",
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     }

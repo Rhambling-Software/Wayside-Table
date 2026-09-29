@@ -766,10 +766,18 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       expect(message.Subject).toMatch(new RegExp(`^\\[Quest Board\\] ${label} is on: `));
       // "Mon 22 Sep, 8:00 PM BST" — the reader's zone, named (#736).
       expect(message.Text).toMatch(/\b\d{1,2}:\d{2} (AM|PM) (BST|GMT)\b/);
-      // A mail app's own Unsubscribe (RFC 8058, D154).
-      const headers = await (await request.get(`${MAILPIT_ORIGIN}/api/v1/message/${summary.ID}/headers`)).json();
-      expect(headers["List-Unsubscribe"]?.[0]).toMatch(/^<http:\/\/frontend\/email\/stop\?t=[^>]+>, <mailto:/);
+      // A mail app's own Unsubscribe (RFC 8058, D154): the backend's address,
+      // because that is where the mail app POSTs — the page is static files,
+      // which answered a POST with 405 until this journey found it (#736).
+      const headers = await (
+        await request.get(`${MAILPIT_ORIGIN}/api/v1/message/${summary.ID}/headers`)
+      ).json();
+      const unsubscribe = headers["List-Unsubscribe"]?.[0] ?? "";
+      expect(unsubscribe).toMatch(
+        /^<http:\/\/frontend\/api\/email\/stop\/one-click\?t=[^>]+>, <mailto:[^>]+>$/,
+      );
       expect(headers["List-Unsubscribe-Post"]).toEqual(["List-Unsubscribe=One-Click"]);
+      const oneClick = unsubscribe.slice(1, unsubscribe.indexOf(">"));
 
       const links = hrefsOf(message.HTML);
       const answers = links.filter((href) => href.includes("/email/answer?t="));
@@ -833,6 +841,24 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         "aria-checked",
         "true",
       );
+      await settled(ines.page);
+      await scan(ines.page);
+
+      // ── Her mail app's own Unsubscribe does the same (RFC 8058) ──────────
+      // She turns them on again in the grid, and then presses Unsubscribe in
+      // her mail app instead: a POST of `List-Unsubscribe=One-Click` to the
+      // header's address, with no page and no sign-in.
+      const sessionsEmail = grid.getByRole("combobox", { name: "Sessions Email", exact: true });
+      await sessionsEmail.selectOption("each");
+      await activate(project, grid.getByRole("button", { name: "Save", exact: true }));
+      await expect(grid.getByText("Saved", { exact: true }).first()).toBeVisible();
+      const unsubscribed = await request.post(oneClick, {
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        data: "List-Unsubscribe=One-Click",
+      });
+      expect(unsubscribed.status(), "the mail app's one-click POST should stop them").toBe(200);
+      await ines.page.reload();
+      await expect(sessionsEmail).toHaveValue("off");
     });
 
     // #121's "end to end", sharing the two people signed in above: a
@@ -989,23 +1015,41 @@ async function eventOf(botRequests, sessionId, type, match = () => true) {
 
 /**
  * The summary (Mailpit's list entry) of the mail to `address` about one
- * session whose subject says `about`, or undefined. By the link in the body,
- * as `mailAbout`, because subjects repeat across the projects' campaigns.
+ * session whose subject says `about`, or undefined. By the body rather than
+ * the subject, because subjects repeat across the projects' campaigns: a
+ * confirmation with the three answers in it has no link to the session page,
+ * only answer links, whose token names the session it answers (D155).
  */
 async function mailFor(mail, mailMessage, sessionId, address, about) {
   for (const summary of await mail()) {
     if (!(summary.To ?? []).some((to) => to.Address === address)) continue;
     if (!summary.Subject?.includes(about)) continue;
     const message = await mailMessage(summary.ID);
-    if ((message.HTML ?? "").includes(`/sessions/${sessionId}`)) return summary;
+    const answers = hrefsOf(message.HTML).filter((href) => href.includes("/email/answer?t="));
+    if (
+      (message.HTML ?? "").includes(`/sessions/${sessionId}`) ||
+      answers.some((href) => answeredSession(href) === sessionId)
+    ) {
+      return summary;
+    }
   }
   return undefined;
 }
 
+/** The session an answer link's token is for: its signed payload's `s`. */
+function answeredSession(href) {
+  const token = new URL(href).searchParams.get("t") ?? "";
+  try {
+    return JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString("utf8")).s;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Every link in an email's HTML, as the reader's mail app would follow it. */
 function hrefsOf(html) {
-  return [...(html ?? "").matchAll(/href="([^"]+)"/g)].map((match) =>
-    match[1].replaceAll("&amp;", "&"),
+  return [...(html ?? "").matchAll(/href=(["'])(.+?)\1/g)].map((match) =>
+    match[2].replaceAll("&amp;", "&"),
   );
 }
 

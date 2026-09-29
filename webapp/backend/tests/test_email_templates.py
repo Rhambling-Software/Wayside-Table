@@ -60,8 +60,11 @@ def test_unsubscribe_headers_are_rfc_8058():
         "https://example.test/email/stop?t=abc", "noreply@example.test"
     )
 
+    # The backend's one-click address, not the page: a mail app POSTs to it,
+    # and the page is static files that answer a POST with 405 (#736).
     assert headers["List-Unsubscribe"] == (
-        "<https://example.test/email/stop?t=abc>, <mailto:noreply@example.test>"
+        "<https://example.test/api/email/stop/one-click?t=abc>, "
+        "<mailto:noreply@example.test>"
     )
     assert headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
 
