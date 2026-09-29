@@ -25,8 +25,8 @@
 //      about Session 2 and its Talk tab, and what the table has agreed in
 //      Table rules & safety; with a GMs-only thread and a GM's note that must
 //      not reach her.
-//   5. **The wiki**, which is lane 8's — walked against what exists today,
-//      and marked as a seam where it is. See the note at act 5.
+//   5. **The wiki** (lane 8): search, an article rendered for her, a group,
+//      the quest log, the party and Handouts. See act 5.
 //
 // **Nothing here reads the wall clock.** The recap, a highlight's session date
 // and the timeline's order are all dates, and all three come from the seed:
@@ -61,7 +61,10 @@ const RECORDED_SPEAKERS = [
   ...new Set(
     recording.highlights.quotes.map((quote) => {
       const line = recording.lines.find((l) => l.text.includes(quote));
-      return recording.tracks.find((t) => t.key === line.who).speaker_name;
+      const track = recording.tracks.find((t) => t.key === line.who);
+      // A player with a character is heard as the character (the speaker
+      // legend's rule): Priya's lines are Ossian Vale's.
+      return people[track.key]?.character ?? track.speaker_name;
     }),
   ),
 ];
@@ -126,7 +129,7 @@ test.describe("J6 a player finds out what happened", () => {
     // over it when the runner is busy — twice in a row on #866, with every
     // step still moving. The config's minute is for a page; this is a journey,
     // and J1 and J2 have budgets of their own for the same reason.
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
 
     // One sign-in for the whole journey, and that is not tidiness: sign-in is
     // rate limited to 10/minute per client IP and every worker in the
@@ -575,51 +578,45 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(loading).toHaveCount(0);
     await axe();
 
-    /* ── 5. The wiki — lane 8's front page now, WikiArticle.jsx still ─────── */
+    /* ── 5. The wiki (lane 8, #734) ─────────────────────────────────────────── */
     //
-    // The brief's J6 is "recap, wiki, highlights". Lane 8 PR P1 replaced the
-    // wiki's front page outright (`pages/wiki/Front.jsx`, WIKI-1, WIKI-2); the
-    // article a search result opens is still `WikiArticle.jsx`, pre-redesign,
-    // which a later PR replaces (P2). It is walked rather than stubbed, for
-    // the reason the note this replaces gave: a journey that does not walk a
-    // path cannot tell anyone the path broke. What it says is only what the
-    // act needs: a player reaches the wiki from the Contents, finds an entry
-    // by search, and reads it — with a GM's wiki event kept off what she
-    // reads, same as the timeline's own rule (act 3).
+    // The brief's J6 is "recap, wiki, highlights", on lane 8's pages now: the
+    // front page and its search (WIKI-1), an article (WIKI-3), a group
+    // (WIKI-2), the quest log (WIKI-13), the party (WIKI-12) and Handouts
+    // (WIKI-14). Every page is rendered for Priya by the server; what this act
+    // proves is what arrives. Scenery: `canon.wiki` and `canon.wiki_scenery`.
+    const scenery = canon.wiki_scenery;
 
     await goVia("Front page & search", /\/wiki$/);
 
     // The wiki's own search box, scoped to the wiki and the rules
-    // (`useWikiSearch.js`) — never the app bar's wider one, and never the
-    // category rail even before it existed, since the rail was `hidden
-    // md:flex` and had no route to it below 768px at all.
+    // (`useWikiSearch.js`) — never the app bar's wider one.
     const search = page.getByRole("searchbox", { name: "Search the wiki and the rules" });
     await expect(search).toBeVisible();
-    // **Wait for the slowest thing on the page before scanning it.** The
-    // whole front page waits on one fetch (the campaign's lore, sessions and
-    // members) before it draws anything at all — there is no second, slower
-    // request the way the old page's story was — so "Browse by group" being
-    // on screen is already proof the page has fully settled.
+    // The front page waits on one fetch before it draws anything, so "Browse
+    // by group" on screen means it has settled.
     await expect(page.getByRole("heading", { name: "Browse by group" })).toBeVisible();
     await axe();
+
+    // A result is a button whose name is its title and its one-line summary.
+    // The GM-only page that mentions her is never among them.
     await search.fill(canon.wiki.title);
-    // A result is a button, not a link (`ui/Search`'s own shape), and its
-    // accessible name is the title *and* its one-line summary together, so
-    // the match is "contains", not exact.
     const hit = page.getByRole("button", { name: canon.wiki.title });
-    await expect(hit).toBeVisible();
-    await hit.press("Enter");
+    await expect(hit.first()).toBeVisible();
+    await expect(page.getByRole("button", { name: scenery.gm_page.title })).toHaveCount(0);
+    await hit.first().press("Enter");
     await page.waitForURL(/\/wiki\/[0-9a-f-]{36}$/);
 
-    // The entry, as a player reads it.
-    await expect(
-      page.getByRole("heading", { level: 1, name: canon.wiki.title }),
-    ).toBeVisible();
+    // The page as a player reads it: the table's text and her block for
+    // Ossian are there; the GM's block never reached her.
+    await expect(page.getByRole("heading", { level: 1, name: canon.wiki.title })).toBeVisible();
     await expect(page.getByText(canon.wiki.body)).toBeVisible();
-
-    // And the same rule as the timeline, on the page the events belong to:
-    // the article draws its own timeline from `timeline_events`, filtered by
-    // the same predicate, so the GM's line is not here either.
+    await expect(page.getByText(canon.wiki.for_block)).toBeVisible();
+    await expect(
+      page.getByText(canon.wiki.gm_block),
+      "a GM's block was sent to a player",
+    ).toHaveCount(0);
+    // The same rule for the page's own timeline as for the Storyline's (act 3).
     for (const event of publicEvents) {
       await expect(page.getByText(event.title)).toBeVisible();
     }
@@ -629,7 +626,40 @@ test.describe("J6 a player finds out what happened", () => {
         `a ${event.visibility} event was drawn on the article a player is reading`,
       ).toHaveCount(0);
     }
+    // Mentioned in: the page that links to hers.
+    await expect(page.getByRole("link", { name: scenery.linking_page.title }).first()).toBeVisible();
+    await axe();
 
+    // From inside an article, the Contents still reaches a group (#734's
+    // first comment: on a phone it could not).
+    await goVia("People", /\/wiki\/g\/People$/);
+    await expect(page.getByRole("link", { name: canon.wiki.title }).first()).toBeVisible();
+    await axe();
+
+    // The quest log, and a quest's page: the objective the table knows, and
+    // not the GM's.
+    await goVia("Quests", /\/wiki\/quests$/);
+    const quest = page.getByRole("link", { name: scenery.quest.title });
+    await expect(quest).toBeVisible();
+    await axe();
+    await quest.press("Enter");
+    await page.waitForURL(/\/wiki\/[0-9a-f-]{36}$/);
+    await expect(page.getByText(scenery.quest.visible)).toBeVisible();
+    await expect(page.getByText(scenery.quest.hidden), "a GM-only objective reached a player").toHaveCount(0);
+
+    // The party: what Ossian carries.
+    await goVia("The party", /\/wiki\/party$/);
+    await expect(page.getByText(scenery.carry.name).first()).toBeVisible();
+    await axe();
+
+    // Handouts: the one shown to her alone, marked so, and not the one the GM
+    // has not shown anyone.
+    const [shown, unshown] = scenery.handouts;
+    await goVia("Handouts", /\/wiki\/handouts$/);
+    const mine = page.getByRole("listitem").filter({ hasText: shown.title }).first();
+    await expect(mine).toBeVisible();
+    await expect(mine.getByText("Just you")).toBeVisible();
+    await expect(page.getByText(unshown.title)).toHaveCount(0);
     await axe();
   });
 });

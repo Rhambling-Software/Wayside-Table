@@ -56,6 +56,7 @@ import {
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
+import QuestFacts from "./QuestFacts.jsx";
 import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
 import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
@@ -433,7 +434,9 @@ export default function Article() {
   const { entry, relationships, sessions: appearances, viewing_as: viewingAsRaw, mentioned_in, links, references } = load.result;
   const viewingAs = viewingAsRaw ? { name: viewingAsRaw.name, id: viewingAsRaw.user_id } : null;
   const group = groupOfType(entry.entry_type);
-  const typeLabel = ENTRY_TYPE_LABELS[entry.entry_type] ?? entry.entry_type;
+  // A quest is a page kind of its own (lane 8 PR 4), made from the quest log
+  // rather than picked from the new page's kinds, so it isn't in that list.
+  const typeLabel = ENTRY_TYPE_LABELS[entry.entry_type] ?? (entry.entry_type === "quest" ? "Quest" : entry.entry_type);
   const canHistory = isGm || entry.viewer_owner_role === "primary";
 
   const resolveLink = (title) => {
@@ -506,6 +509,12 @@ export default function Article() {
               with a file (IS-095). Not while seeing it as someone: the files
               route answers for the reader, not for the preview. */}
           {entry.entry_type === "document" && !viewingAs && <ArticleHandout campaignId={campaignId} entry={entry} isGm={isGm} sessions={sessions} />}
+          {/* A quest's own facts (#925, D242). Not while seeing it as
+              someone: its objectives are read for the reader, not the
+              preview. */}
+          {entry.entry_type === "quest" && !viewingAs && (
+            <QuestFacts campaignId={campaignId} entryId={entry.id} isGm={isGm} sessions={sessions} onChanged={load.retry} />
+          )}
           <WikiText
             text={entry.text}
             resolveLink={resolveLink}
