@@ -78,9 +78,12 @@ beforeEach(() => {
 });
 
 describe("a wiki card with a block (IS-422)", () => {
-  it("draws the block, marked for the GM, with the hit points and conditions", () => {
-    atTheTable(<CardFace card={ODILE_CARD} />);
-    expect(screen.getByRole("region", { name: "Stat block: Odile Marsh" })).toBeInTheDocument();
+  it("draws the level, then the hit points and conditions; the other lines, marked for the GM, behind Show more", () => {
+    const { unmount } = atTheTable(<CardFace card={ODILE_CARD} />);
+    expect(screen.getByRole("region", { name: "Stat block: Odile Marsh" })).toHaveTextContent("Creature 4");
+    expect(screen.queryByText("AC 21")).not.toBeInTheDocument();
+    unmount();
+    atTheTable(<CardFace card={ODILE_CARD} open />);
     expect(screen.getByText("AC 21").closest("p")).toHaveClass("gmline");
     const hp = screen.getByRole("group", { name: "HP" });
     expect(within(hp).getByText("44")).toBeInTheDocument();
@@ -133,8 +136,10 @@ describe("a wiki card with a block (IS-422)", () => {
     expect(screen.queryByRole("button", { name: "−5 HP" })).not.toBeInTheDocument();
   });
 
-  it("has Show more only for a long summary", () => {
-    expect(hasMore(ODILE_CARD)).toBe(false);
+  it("has Show more when there is more than the level and traits to read", () => {
+    expect(hasMore(ODILE_CARD)).toBe(true);
+    const bare = { ...ODILE_CARD.snapshot, summary: "", stats: { ...ODILE_CARD.snapshot.stats, block: ODILE_CARD.snapshot.stats.block.slice(0, 1) } };
+    expect(hasMore({ ...ODILE_CARD, snapshot: bare })).toBe(false);
   });
 });
 

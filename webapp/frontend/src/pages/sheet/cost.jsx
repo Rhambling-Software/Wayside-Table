@@ -42,7 +42,6 @@ export function withCosts(text) {
   return text.split(GLYPHS).map((part, i) => {
     const words = BY_GLYPH[part];
     return words ? (
-      // eslint-disable-next-line react/no-array-index-key
       <span key={i} role="img" aria-label={words} title={words}>
         {part}
       </span>

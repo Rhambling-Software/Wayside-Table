@@ -136,7 +136,6 @@ export function positionFor(card, index) {
   return { x, y, w, h };
 }
 
-
 /** Stored pixels to the rems the board draws in (D118): 16 stored px = 1rem. */
 export const rem = (px) => `${px / 16}rem`;
 

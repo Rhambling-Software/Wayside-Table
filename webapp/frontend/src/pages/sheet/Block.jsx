@@ -113,7 +113,6 @@ function Mark({ shown }) {
   );
 }
 
-
 function Line({ stats, line, gm, compact }) {
   const shown = gm ? lineShown(stats, line) : true;
   const cls = cx("sb__line", gm && !shown && "gmline");
