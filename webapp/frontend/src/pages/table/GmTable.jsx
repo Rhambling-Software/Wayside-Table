@@ -575,13 +575,20 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     }
   };
 
+  // Where a card added now lands (#980): beside the last card on screen, never
+  // on another. Null with no board to judge by (the phone), and the card is
+  // then packed with the others nobody placed.
+  const spotForNew = useCallback(() => boardApi.current?.spotForNew?.() ?? null, []);
+
   const addNote = async ({ title: noteTitle, text }) => {
     try {
+      const position = spotForNew();
       const card = await addShelfCard(sessionId, {
         card_kind: "note",
         ...(noteTitle ? { title: noteTitle } : {}),
         ...(text ? { text } : {}),
         ...(addInto ? { scene_id: addInto } : {}),
+        ...(position ? { position } : {}),
       });
       setCards((prev) => [...prev, card]);
       return null;
@@ -969,6 +976,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
                 campaignId={campaignId}
                 sessionId={sessionId}
                 sceneId={addInto}
+                spotForNew={spotForNew}
                 statLabel={statLabel}
                 onAdded={onCardAdded}
                 onStage={pickOnStage}

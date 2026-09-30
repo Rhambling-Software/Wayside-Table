@@ -530,8 +530,21 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-1) var(--sp-4);
+  min-width: 0;
+  max-width: 100%;
 }
+/* One pool: its label-and-pips unit, and the lock chip, which wraps under it
+   when the card is narrow — so the widest thing in the row is one unit, and
+   nothing is wider than the card. */
 .charsheet .cs__pips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
+}
+.charsheet .cs__pipsunit {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);

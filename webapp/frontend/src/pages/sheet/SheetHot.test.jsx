@@ -593,6 +593,16 @@ describe("targets and the hit points' pips", () => {
     expect(row).not.toBeNull();
     expect(within(row).getByRole("group", { name: "Dying, 0 of 4" })).toBeInTheDocument();
     expect(within(row).getByRole("group", { name: "Wounded, 0 of 3" })).toBeInTheDocument();
+    // Hero points first, as drawn; each label with its own pips.
+    const names = [...row.querySelectorAll(".cs__pipsunit")].map((u) => u.querySelector(".rem").textContent);
+    expect(names).toEqual(["Hero Points", "Dying", "Wounded"]);
+  });
+
+  it("lets each unit and its lock chip wrap, so nothing is wider than the card", () => {
+    const sheet = css("./Sheet.css");
+    expect(sheet).toMatch(/\.cs__pipsrow \{ display: flex; flex-wrap: wrap;[^}]*min-width: 0; max-width: 100%;/);
+    expect(sheet).toMatch(/\.cs__pips \{ display: inline-flex; flex-wrap: wrap;[^}]*min-width: 0; max-width: 100%;/);
+    expect(sheet).toMatch(/\.cs__pipsunit \{[^}]*white-space: nowrap;/);
   });
 });
 

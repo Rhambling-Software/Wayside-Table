@@ -25,7 +25,7 @@
  * find out.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   Banner,
@@ -226,8 +226,15 @@ function NeedsYou({ items, failed, onRetry, routed, now }) {
  * Asked once, on Home, the day after a session, and gone tomorrow either way.
  * Never a blocker: a failure is one line inside the card, and the campaigns
  * below it are untouched.
+ *
+ * One card per campaign that played (#980), all at once: a player in two
+ * campaigns that both played last night is asked about both side by side,
+ * not about the second only after answering the first and reloading. With
+ * more than one on the page each says which campaign it is about (`many`),
+ * because two cards reading "Session 13, last night" would be the same
+ * question twice.
  */
-function StarWish({ prompt, onDone }) {
+function StarWish({ prompt, many = false, onDone }) {
   const [star, setStar] = useState("");
   const [wish, setWish] = useState("");
   const [signed, setSigned] = useState(false);
@@ -244,6 +251,8 @@ function StarWish({ prompt, onDone }) {
 
   const session = prompt.session_title || "your last session";
   const gm = prompt.gm_name || "your GM";
+  const where = many && prompt.campaign_name ? ` in ${prompt.campaign_name}` : "";
+  const askId = useId();
 
   if (sent) {
     return (
@@ -254,9 +263,9 @@ function StarWish({ prompt, onDone }) {
   }
 
   return (
-    <Card className="qb-home__starwish">
+    <Card className="qb-home__starwish" role="group" aria-labelledby={askId}>
       <div>
-        <b>{`${session}, last night: one star, one wish?`}</b>
+        <b id={askId}>{`${session}${where}, last night: one star, one wish?`}</b>
         <p className="form__hint">
           {`A line each, for ${gm}. Not required, and gone from here tomorrow either way.`}
         </p>
@@ -656,7 +665,8 @@ export default function Home() {
   const { user } = useAuth();
   const now = useMinute();
   const [joining, setJoining] = useState(false);
-  const [wishDone, setWishDone] = useState(false);
+  // The prompts waved away this visit, by session: each card goes on its own.
+  const [wishDone, setWishDone] = useState(() => new Set());
 
   const home = useAsync(fetchHome, { immediate: true });
   const attention = useAsync(fetchAttention, { immediate: true });
@@ -705,7 +715,13 @@ export default function Home() {
     .sort((a, b) => (a.kind === "in_progress" ? -1 : 0) - (b.kind === "in_progress" ? -1 : 0));
   const needs = attention.failed || items.length > 0;
 
-  const prompt = wish.status === "done" ? wish.result?.prompt : null;
+  // Every session being asked about, one per campaign (#980); `prompt` alone
+  // is what a server from before that answers with.
+  const asked =
+    wish.status === "done"
+      ? (wish.result?.prompts ?? (wish.result?.prompt ? [wish.result.prompt] : []))
+      : [];
+  const prompts = asked.filter((p) => !wishDone.has(p.session_id));
 
   const head = (
     <span className="row-wrap">
@@ -740,9 +756,16 @@ export default function Home() {
         />
       </SectionBoundary>
 
-      {prompt && !wishDone && (
+      {prompts.length > 0 && (
         <SectionBoundary name="One star, one wish">
-          <StarWish prompt={prompt} onDone={() => setWishDone(true)} />
+          {prompts.map((p) => (
+            <StarWish
+              key={p.session_id}
+              prompt={p}
+              many={asked.length > 1}
+              onDone={() => setWishDone((done) => new Set(done).add(p.session_id))}
+            />
+          ))}
         </SectionBoundary>
       )}
 

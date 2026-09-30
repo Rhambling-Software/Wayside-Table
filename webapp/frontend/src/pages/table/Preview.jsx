@@ -67,6 +67,7 @@ export function Preview({
   campaignId,
   sessionId,
   sceneId,
+  spotForNew,
   statLabel,
   onAdded,
   onStage,
@@ -122,14 +123,17 @@ export function Preview({
 
   const ensure = useCallback(async () => {
     if (already) return already;
+    // Beside the last card on screen (#980); none when there is no board.
+    const position = spotForNew?.() ?? null;
     const card = await addShelfCard(sessionId, {
       card_kind: kind === "wiki" ? "lore" : "rule",
       ...(kind === "wiki" ? { lore_entry_id: id } : { reference_entry_id: id }),
       ...(sceneId ? { scene_id: sceneId } : {}),
+      ...(position ? { position } : {}),
     });
     onAdded(card);
     return card;
-  }, [already, sessionId, kind, id, sceneId, onAdded]);
+  }, [already, sessionId, kind, id, sceneId, spotForNew, onAdded]);
 
   const act = (which, after) => async () => {
     setBusy(which);
