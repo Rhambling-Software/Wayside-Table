@@ -425,7 +425,10 @@ def for_viewer(
         if all(sees(p) for p in line.get("fields") or [])
     ]
     values = {k: v for k, v in (stats.get("values") or {}).items() if sees(k)}
-    if not lines and not values:
+    # A rule or a fixed text line reads no field; alone, it would only say
+    # that a block the reader can't see exists (D205: a GM-only block stays
+    # unseen, as the old envelope was).
+    if not any(line.get("fields") for line in lines) and not values:
         return None
     # ``legacy`` is the old editor's copy of the block (GMs only, until PR 13).
     out = {

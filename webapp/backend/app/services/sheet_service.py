@@ -840,25 +840,26 @@ def projection(
         values=values,
         visibility=ctx.visibility(),
     )
-    found = _legacy_member(ctx, value_of)
+    found = _legacy_member(ctx, state)
     if found is not None:
         out["legacy"] = found
     return out
 
 
-def _legacy_member(ctx: Ctx, value_of) -> dict[str, Any] | None:
+def _legacy_member(ctx: Ctx, state: Mapping[str, Any]) -> dict[str, Any] | None:
     """The block in the old editor's keys, so ``StatBlockEditor`` keeps
     working on a converted block until PR 13 retires it (GMs only: every
     other reader goes through ``sheet_projection.for_viewer``, which drops
     it). A block that fell back to the generic creature shows its old
-    envelope, read-only (it is not the campaign's system)."""
+    envelope, read-only (it is not the campaign's system). The values are
+    what was typed (``data``), not defaults the evaluator fills in."""
     if ctx.sheet.entity_kind != "creature":
         return None
     kept = (ctx.sheet.source_ref or {}).get("legacy")
     kept = kept if isinstance(kept, Mapping) else {}
     legacy_map = ctx.definition.get("legacy_map") or {}
     if legacy_map:
-        values = legacy.legacy_values(legacy_map, value_of)
+        values = legacy.legacy_values(legacy_map, state["data"].get)
         system = ctx.ref.system_key
     elif kept:
         values = dict(kept.get("values") or {})
