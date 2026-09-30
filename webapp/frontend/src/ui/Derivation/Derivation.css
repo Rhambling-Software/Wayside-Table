@@ -1,0 +1,40 @@
+/* From lane9.html's `.der` and `.stat b`. The total is the large figure; the
+   terms are the small line under it. The button shows, and the terms hide until
+   it is pressed, only when the shell is phone-sized. */
+.der {
+  display: grid;
+  gap: 0.1rem;
+  justify-items: start;
+}
+.der__total {
+  font: 700 var(--step-2) / 1 var(--serif);
+  color: var(--ink);
+}
+.der__terms,
+.der__override {
+  font: var(--step--2) / 1.4 var(--mono);
+  color: var(--ink-faint);
+}
+.der__note {
+  color: var(--ink-faint);
+}
+.der__btn {
+  display: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: 500 var(--step--1) / 1.3 var(--sans);
+  color: var(--accent-ink);
+  text-decoration: underline;
+  cursor: pointer;
+}
+@container app (max-width: 640px) {
+  .der--fold .der__btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch);
+  }
+  .der--fold .der__terms:not([data-open]) {
+    display: none;
+  }
+}
