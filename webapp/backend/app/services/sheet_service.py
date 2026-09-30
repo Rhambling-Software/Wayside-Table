@@ -916,6 +916,7 @@ def projection(
         visibility=ctx.visibility(),
     )
     out["definition_id"] = str(ctx.ref.id)
+    out["definition_name"] = ctx.ref.name
     hot = _hot_member(ctx, state, value_of)
     if hot:
         out["hot"] = hot

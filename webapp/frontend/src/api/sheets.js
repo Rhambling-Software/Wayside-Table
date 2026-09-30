@@ -147,3 +147,7 @@ export const projectSheet = (campaignId, sheetId, title = null, options = {}) =>
     body: JSON.stringify(title ? { title } : {}),
     ...options,
   });
+
+/** Route #2: the campaign's definitions — `{character, creature, generic}`, each `{id, version, name, digest, system}`. */
+export const fetchCampaignSheetDefinitions = (campaignId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheet-definitions`, { cacheTtlMs: 60 * 1000, ...options });

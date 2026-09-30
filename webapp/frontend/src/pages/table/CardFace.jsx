@@ -7,8 +7,10 @@
  * rolls and results, loot keeps how many and what it is worth, read-aloud
  * keeps its one-liner above the paragraph. A generated NPC gets the glance
  * face — a lead, the facts, a voice cue, and **no secret** until the card is
- * opened (TB-026, TB-095). A wiki card shows the page's summary, and today's
- * stat block from `snapshot.stats` (lane 11 redraws the block). Anything the
+ * opened (TB-026, TB-095). A wiki card shows the page's summary and, when the
+ * page has a sheet, its block (`Block`, lane 11 PR 12, IS-422) with the hit
+ * points and conditions changed from the card (`CardHot`); a rules card keeps
+ * its own (D207). An old stat envelope still reads as a list. Anything the
  * formatter does not know falls back to the flat text (TB-097), so a new
  * tool still shows something.
  *
@@ -19,6 +21,8 @@
 import { Icon } from "../../ui/index.js";
 import { npcGlance } from "../../components/generationPreview.js";
 import { statsOf, textOf } from "./cardKinds.js";
+import { Block, isBlock } from "../sheet/Block.jsx";
+import { CardHot } from "./CardHot.jsx";
 
 /** A text longer than this is clamped on the glance, with Show more. */
 const LONG = 160;
@@ -90,6 +94,7 @@ export function hasMore(card) {
       return str(o.paragraph).length > READ_GLANCE;
     case "lore":
     case "rule":
+      if (isBlock(s.stats)) return (s.summary || "").length > LONG;
       return (s.summary || "").length > LONG || statsOf(card).length > GLANCE_STATS || Boolean(s.traits?.length);
     case "note":
       return (s.summary || "").length > LONG;
@@ -278,6 +283,16 @@ export function CardFace({ card, open: asked = false, stage = false, statLabel }
     case "flavour":
       return <p className="fc__flavour">{o.flavor}</p>;
     case "lore":
+      if (isBlock(s.stats)) {
+        // The card is the GM's side of the table: every line, and which the party reads.
+        return (
+          <>
+            <Block stats={s.stats} gm compact title={s.title} />
+            <CardHot card={card} readOnly={stage} />
+            <Line text={s.summary} open={open} />
+          </>
+        );
+      }
       return (
         <>
           <Stats card={card} label={statLabel} glance={!open} />
@@ -290,6 +305,7 @@ export function CardFace({ card, open: asked = false, stage = false, statLabel }
           <Line text={s.summary} open={open} />
           {open && s.traits?.length > 0 && <p className="tc__line">{s.traits.join(" · ")}</p>}
           <Stats card={card} label={statLabel} glance={!open} />
+          <CardHot card={card} readOnly={stage} />
         </>
       );
     case "note":

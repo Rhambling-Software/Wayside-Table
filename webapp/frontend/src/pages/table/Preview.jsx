@@ -22,6 +22,8 @@ import { fetchLoreEntry } from "../../api/campaigns.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { addShelfCard } from "../../api/shelf.js";
 import { CardFace } from "./CardFace.jsx";
+import { isBlock } from "../sheet/Block.jsx";
+import { SHOW_THE_TABLE } from "../../vocabulary.js";
 import { displayTitle, kindOf } from "./cardKinds.js";
 
 /** A raw lore entry, shaped the way `_lore_snapshot` would shape it. */
@@ -180,7 +182,7 @@ export function Preview({
               <Icon name="spotlight" /> Spotlight
             </Button>
             <Button size="sm" busy={busy === "show"} onClick={act("show", onShowTable)}>
-              <Icon name="reveal" /> Show the table
+              <Icon name="reveal" /> {isBlock(snapshot.stats) ? SHOW_THE_TABLE : "Show the table"}
             </Button>
             {already ? (
               <Chip kind="on" icon="good">
