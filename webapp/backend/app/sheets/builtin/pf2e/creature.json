@@ -1,0 +1,548 @@
+{
+  "sheet": {
+    "id": "pf2e-creature",
+    "system": "pf2e",
+    "entity_kind": "creature",
+    "version": 1,
+    "name": "Pathfinder 2e creature (Remaster)",
+    "licence": {
+      "id": "orc",
+      "name": "ORC License",
+      "url": "https://www.azoralaw.com/orclicense",
+      "notice": "This product is licensed under the ORC License held in the Library of Congress at TX 9-307-067 and available online at various locations including www.azoralaw.com/orclicense, www.gencon.com/orclicense and others. All warranties are disclaimed as set forth therein. Attribution: this product is based on the following Licensed Material: Pathfinder Monster Core, © 2024 Paizo Inc.; Pathfinder GM Core, © 2023 Paizo Inc. Reserved Material: none. Expressly Designated Licensed Material: this sheet definition, which contains no Reserved Material."
+    }
+  },
+  "tables": {
+    "conditions": {
+      "blinded": {"name": "Blinded", "valued": false},
+      "clumsy": {"name": "Clumsy", "valued": true},
+      "concealed": {"name": "Concealed", "valued": false},
+      "confused": {"name": "Confused", "valued": false},
+      "controlled": {"name": "Controlled", "valued": false},
+      "dazzled": {"name": "Dazzled", "valued": false},
+      "deafened": {"name": "Deafened", "valued": false},
+      "doomed": {"name": "Doomed", "valued": true},
+      "drained": {"name": "Drained", "valued": true},
+      "encumbered": {"name": "Encumbered", "valued": false},
+      "enfeebled": {"name": "Enfeebled", "valued": true},
+      "fascinated": {"name": "Fascinated", "valued": false},
+      "fatigued": {"name": "Fatigued", "valued": false},
+      "fleeing": {"name": "Fleeing", "valued": false},
+      "frightened": {"name": "Frightened", "valued": true},
+      "grabbed": {"name": "Grabbed", "valued": false},
+      "hidden": {"name": "Hidden", "valued": false},
+      "immobilized": {"name": "Immobilized", "valued": false},
+      "invisible": {"name": "Invisible", "valued": false},
+      "off-guard": {"name": "Off-guard", "valued": false},
+      "paralyzed": {"name": "Paralyzed", "valued": false},
+      "persistent-damage": {"name": "Persistent damage", "valued": true},
+      "petrified": {"name": "Petrified", "valued": false},
+      "prone": {"name": "Prone", "valued": false},
+      "quickened": {"name": "Quickened", "valued": false},
+      "restrained": {"name": "Restrained", "valued": false},
+      "sickened": {"name": "Sickened", "valued": true},
+      "slowed": {"name": "Slowed", "valued": true},
+      "stunned": {"name": "Stunned", "valued": true},
+      "stupefied": {"name": "Stupefied", "valued": true},
+      "unconscious": {"name": "Unconscious", "valued": false},
+      "undetected": {"name": "Undetected", "valued": false}
+    }
+  },
+  "repeat": {
+    "abilities": {
+      "keys": ["str", "dex", "con", "int", "wis", "cha"],
+      "labels": {
+        "str": "Strength",
+        "dex": "Dexterity",
+        "con": "Constitution",
+        "int": "Intelligence",
+        "wis": "Wisdom",
+        "cha": "Charisma"
+      },
+      "fields": {"mod": {"type": "modifier", "label": "$label", "min": -5, "max": 15, "default": 0}}
+    },
+    "saves": {
+      "keys": ["fortitude", "reflex", "will"],
+      "labels": {"fortitude": "Fortitude", "reflex": "Reflex", "will": "Will"},
+      "params": {
+        "fortitude": {"attr": "con", "mental": "attr.none"},
+        "reflex": {"attr": "dex", "mental": "attr.none"},
+        "will": {"attr": "wis", "mental": "attr.mental"}
+      },
+      "fields": {
+        "value": {
+          "type": "modifier",
+          "label": "$label",
+          "min": -10,
+          "max": 60,
+          "default": 0,
+          "stack": "bonus",
+          "selectors": ["all", "save", "defense", "attr.$attr", "$mental"]
+        }
+      }
+    }
+  },
+  "fields": {
+    "name": {"type": "str", "label": "Name", "max_length": 200, "required": true},
+    "level": {"type": "int", "label": "Level", "min": -1, "max": 25, "default": 1, "required": true},
+    "rarity": {
+      "type": "enum",
+      "label": "Rarity",
+      "choices": ["common", "uncommon", "rare", "unique"],
+      "default": "common"
+    },
+    "size": {
+      "type": "enum",
+      "label": "Size",
+      "choices": ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"],
+      "default": "Medium"
+    },
+    "traits": {"type": "tags", "label": "Traits", "free": true},
+    "perception": {
+      "type": "modifier",
+      "label": "Perception",
+      "min": -10,
+      "max": 60,
+      "default": 0,
+      "stack": "bonus",
+      "selectors": ["all", "perception", "attr.wis", "attr.mental"]
+    },
+    "senses": {"type": "tags", "label": "Senses", "free": true},
+    "languages": {"type": "tags", "label": "Languages", "free": true},
+    "languages.details": {"type": "str", "label": "Languages (more)", "max_length": 200},
+    "skills": {
+      "type": "rows",
+      "label": "Skills",
+      "row": {
+        "name": {"type": "str", "label": "Skill", "max_length": 100},
+        "value": {"type": "modifier", "label": "Modifier"},
+        "note": {"type": "str", "label": "Note", "max_length": 200}
+      }
+    },
+    "lores": {
+      "type": "rows",
+      "label": "Lore",
+      "row": {
+        "name": {"type": "str", "label": "Lore", "max_length": 100},
+        "value": {"type": "modifier", "label": "Modifier"}
+      }
+    },
+    "items": {"type": "tags", "label": "Items", "free": true},
+    "interaction_abilities": {
+      "type": "rows",
+      "label": "Abilities",
+      "row": {
+        "name": {"type": "str", "label": "Ability", "max_length": 200},
+        "cost": {"type": "action_cost", "label": "Cost"},
+        "traits": {"type": "tags", "label": "Traits", "free": true},
+        "text": {"type": "text", "label": "What it does", "max_length": 5000}
+      }
+    },
+    "ac": {
+      "type": "int",
+      "label": "AC",
+      "min": 0,
+      "max": 70,
+      "stack": "bonus",
+      "selectors": ["all", "dc", "defense", "attr.dex"]
+    },
+    "ac.note": {"type": "str", "label": "AC note", "max_length": 200},
+    "saves.note": {"type": "str", "label": "Saves note", "max_length": 200},
+    "hp": {"type": "resource", "label": "HP", "min": 0},
+    "hp.note": {"type": "str", "label": "HP note", "max_length": 200},
+    "immunities": {"type": "tags", "label": "Immunities", "free": true},
+    "weaknesses": {
+      "type": "rows",
+      "label": "Weaknesses",
+      "row": {
+        "type": {"type": "str", "label": "Weakness", "max_length": 100},
+        "value": {"type": "int", "label": "Value", "min": 0}
+      }
+    },
+    "resistances": {
+      "type": "rows",
+      "label": "Resistances",
+      "row": {
+        "type": {"type": "str", "label": "Resistance", "max_length": 100},
+        "value": {"type": "int", "label": "Value", "min": 0},
+        "note": {"type": "str", "label": "Except", "max_length": 200}
+      }
+    },
+    "defensive_abilities": {
+      "type": "rows",
+      "label": "Defensive abilities",
+      "row": {
+        "name": {"type": "str", "label": "Ability", "max_length": 200},
+        "cost": {"type": "action_cost", "label": "Cost"},
+        "traits": {"type": "tags", "label": "Traits", "free": true},
+        "text": {"type": "text", "label": "What it does", "max_length": 5000}
+      }
+    },
+    "speed": {"type": "quantity", "label": "Speed", "unit": "feet", "min": 0, "default": 25},
+    "other_speeds": {
+      "type": "rows",
+      "label": "Other speeds",
+      "row": {
+        "type": {"type": "str", "label": "Movement", "max_length": 50},
+        "value": {"type": "int", "label": "Feet", "min": 0}
+      }
+    },
+    "strikes": {
+      "type": "rows",
+      "label": "Strikes",
+      "row": {
+        "name": {"type": "str", "label": "Strike", "max_length": 100},
+        "kind": {"type": "enum", "label": "Melee or ranged", "choices": ["melee", "ranged"], "default": "melee"},
+        "attack": {"type": "modifier", "label": "Attack"},
+        "traits": {"type": "tags", "label": "Traits", "free": true},
+        "damage": {"type": "str", "label": "Damage", "max_length": 200}
+      }
+    },
+    "spell_lists": {
+      "type": "rows",
+      "label": "Spells",
+      "row": {
+        "name": {"type": "str", "label": "Spells", "max_length": 100},
+        "dc": {"type": "int", "label": "DC", "min": 0},
+        "attack": {"type": "modifier", "label": "Attack"},
+        "spells": {"type": "text", "label": "By rank", "max_length": 5000}
+      }
+    },
+    "offensive_abilities": {
+      "type": "rows",
+      "label": "Offensive abilities",
+      "row": {
+        "name": {"type": "str", "label": "Ability", "max_length": 200},
+        "cost": {"type": "action_cost", "label": "Cost"},
+        "traits": {"type": "tags", "label": "Traits", "free": true},
+        "text": {"type": "text", "label": "What it does", "max_length": 5000}
+      }
+    },
+    "gm_notes": {"type": "text", "label": "GM notes", "max_length": 10000, "audience": "gm"}
+  },
+  "modifiers": [
+    {
+      "id": "frightened",
+      "label": "Frightened",
+      "target": "all",
+      "mode": "add",
+      "value": "-@conditions.frightened.value",
+      "when": "@conditions.frightened.value",
+      "stack": "status"
+    },
+    {
+      "id": "sickened",
+      "label": "Sickened",
+      "target": "all",
+      "mode": "add",
+      "value": "-@conditions.sickened.value",
+      "when": "@conditions.sickened.value",
+      "stack": "status"
+    },
+    {
+      "id": "clumsy",
+      "label": "Clumsy",
+      "target": "attr.dex",
+      "mode": "add",
+      "value": "-@conditions.clumsy.value",
+      "when": "@conditions.clumsy.value",
+      "stack": "status"
+    },
+    {
+      "id": "drained",
+      "label": "Drained",
+      "target": "attr.con",
+      "mode": "add",
+      "value": "-@conditions.drained.value",
+      "when": "@conditions.drained.value",
+      "stack": "status"
+    },
+    {
+      "id": "drained-hp",
+      "label": "Drained",
+      "target": "hp.max",
+      "mode": "add",
+      "value": "-@conditions.drained.value * max(@level, 1)",
+      "when": "@conditions.drained.value",
+      "stack": "untyped"
+    },
+    {
+      "id": "stupefied",
+      "label": "Stupefied",
+      "target": "attr.mental",
+      "mode": "add",
+      "value": "-@conditions.stupefied.value",
+      "when": "@conditions.stupefied.value",
+      "stack": "status"
+    },
+    {
+      "id": "fatigued",
+      "label": "Fatigued",
+      "target": "defense",
+      "mode": "add",
+      "value": "-1",
+      "when": "@conditions.fatigued.value",
+      "stack": "status"
+    },
+    {
+      "id": "off-guard",
+      "label": "Off-guard",
+      "target": "ac",
+      "mode": "add",
+      "value": "-2",
+      "when": "@conditions.off_guard.value or @conditions.prone.value or @conditions.grabbed.value or @conditions.restrained.value or @conditions.paralyzed.value or @conditions.unconscious.value",
+      "stack": "circumstance"
+    },
+    {
+      "id": "unconscious-ac",
+      "label": "Unconscious",
+      "target": "ac",
+      "mode": "add",
+      "value": "-4",
+      "when": "@conditions.unconscious.value",
+      "stack": "status"
+    },
+    {
+      "id": "unconscious-perception",
+      "label": "Unconscious",
+      "target": "perception",
+      "mode": "add",
+      "value": "-4",
+      "when": "@conditions.unconscious.value",
+      "stack": "status"
+    },
+    {
+      "id": "unconscious-reflex",
+      "label": "Unconscious",
+      "target": "saves.reflex.value",
+      "mode": "add",
+      "value": "-4",
+      "when": "@conditions.unconscious.value",
+      "stack": "status"
+    }
+  ],
+  "views": {
+    "sheet": [
+      {
+        "page": "Block",
+        "id": "block",
+        "groups": [
+          {
+            "title": "Name, level and traits",
+            "blocks": [
+              {"field": "name"},
+              {"field": "level"},
+              {"field": "rarity"},
+              {"field": "size"},
+              {"field": "traits"}
+            ]
+          },
+          {
+            "title": "Perception and languages",
+            "blocks": [
+              {"field": "perception"},
+              {"field": "senses"},
+              {"field": "languages"},
+              {"field": "languages.details"}
+            ]
+          },
+          {"title": "Skills", "blocks": [{"field": "skills"}, {"field": "lores"}]},
+          {"title": "Attributes", "blocks": [{"field": "abilities.*.mod", "layout": "row"}]},
+          {"title": "Items and abilities", "blocks": [{"field": "items"}, {"field": "interaction_abilities"}]},
+          {
+            "title": "Defenses",
+            "blocks": [
+              {"field": "ac"},
+              {"field": "ac.note"},
+              {"field": "saves.*.value", "layout": "row"},
+              {"field": "saves.note"},
+              {"field": "hp"},
+              {"field": "hp.note"},
+              {"field": "immunities"},
+              {"field": "weaknesses"},
+              {"field": "resistances"},
+              {"field": "defensive_abilities"}
+            ]
+          },
+          {
+            "title": "Offense",
+            "blocks": [
+              {"field": "speed"},
+              {"field": "other_speeds"},
+              {"field": "strikes"},
+              {"field": "spell_lists"},
+              {"field": "offensive_abilities"}
+            ]
+          },
+          {"title": "GM notes", "blocks": [{"field": "gm_notes"}]}
+        ]
+      }
+    ],
+    "block": [
+      {"type": "heading", "fields": ["name", "level"], "group": "identity"},
+      {"type": "traits", "fields": ["rarity", "size", "traits"], "group": "identity"},
+      {"type": "property", "label": "Perception", "fields": ["perception", "senses"], "group": "perception"},
+      {
+        "type": "property",
+        "label": "Languages",
+        "fields": ["languages", "languages.details"],
+        "conditioned": true,
+        "group": "languages"
+      },
+      {
+        "type": "property",
+        "label": "Skills",
+        "fields": ["skills", "lores"],
+        "conditioned": true,
+        "group": "skills"
+      },
+      {"type": "inline", "field": "abilities.*.mod", "group": "attributes"},
+      {"type": "property", "label": "Items", "field": "items", "conditioned": true, "group": "items"},
+      {"type": "list", "field": "interaction_abilities", "conditioned": true, "group": "abilities"},
+      {"type": "rule"},
+      {
+        "type": "saves",
+        "fields": ["ac", "ac.note", "saves.fortitude.value", "saves.reflex.value", "saves.will.value", "saves.note"],
+        "group": "defenses"
+      },
+      {
+        "type": "property",
+        "label": "HP",
+        "fields": ["hp.max", "hp.note", "immunities", "weaknesses", "resistances"],
+        "group": "defenses"
+      },
+      {"type": "list", "field": "defensive_abilities", "conditioned": true, "group": "abilities"},
+      {"type": "rule"},
+      {"type": "property", "label": "Speed", "fields": ["speed", "other_speeds"], "group": "speed"},
+      {"type": "table", "label": "Strikes", "field": "strikes", "conditioned": true, "group": "strikes_names"},
+      {"type": "property", "label": "Spells", "field": "spell_lists", "conditioned": true, "group": "spells"},
+      {"type": "list", "field": "offensive_abilities", "conditioned": true, "group": "abilities"}
+    ]
+  },
+  "reveal": [
+    {
+      "id": "identity",
+      "label": "Name, level and traits",
+      "fields": ["name", "level", "rarity", "size", "traits"]
+    },
+    {"id": "perception", "label": "Perception and senses", "fields": ["perception", "senses"]},
+    {"id": "languages", "label": "Languages", "fields": ["languages", "languages.details"]},
+    {"id": "skills", "label": "Skills", "fields": ["skills", "lores"]},
+    {"id": "attributes", "label": "Attributes", "fields": ["abilities.*.mod"]},
+    {"id": "items", "label": "Items", "fields": ["items"]},
+    {
+      "id": "defenses",
+      "label": "AC, saves and HP",
+      "fields": [
+        "ac",
+        "ac.note",
+        "saves.*.value",
+        "saves.note",
+        "hp.max",
+        "hp.note",
+        "immunities",
+        "weaknesses",
+        "resistances"
+      ]
+    },
+    {"id": "speed", "label": "Speed", "fields": ["speed", "other_speeds"]},
+    {"id": "strikes_names", "label": "Strikes: names only", "fields": ["strikes[*].name"]},
+    {
+      "id": "strikes_numbers",
+      "label": "Strikes: attack and damage",
+      "fields": ["strikes[*].kind", "strikes[*].attack", "strikes[*].traits", "strikes[*].damage"]
+    },
+    {
+      "id": "abilities",
+      "label": "Abilities",
+      "fields": ["interaction_abilities", "defensive_abilities", "offensive_abilities"]
+    },
+    {"id": "spells", "label": "Spells", "fields": ["spell_lists"]}
+  ],
+  "reminders": [
+    {
+      "title": "Actions",
+      "text": "◆ one action · ◆◆ two actions · ◆◆◆ three actions · ◇ free action · ↺ reaction"
+    },
+    {
+      "title": "Multiple attack penalty",
+      "text": "Your second attack in a turn takes −5, the third and later −10; with an agile weapon, −4 and −8."
+    },
+    {
+      "title": "Degrees of success",
+      "text": "Beat the DC by 10 or more for a critical success; miss it by 10 or more for a critical failure. A natural 20 or 1 moves the result one step."
+    }
+  ],
+  "project_from": {
+    "character": {
+      "name": "@name",
+      "level": "@level",
+      "rarity": "\"unique\"",
+      "size": "@size",
+      "traits": "@traits",
+      "perception": "@perception.total",
+      "senses": "@senses",
+      "languages": "@languages",
+      "skills": "@skill_list",
+      "lores": "@lore_list",
+      "items": "@entries.inventory[*].name",
+      "ac": "@ac",
+      "hp.max": "@hp.max",
+      "speed": "@speed.total",
+      "strikes": "@strikes",
+      "defensive_abilities": "@actions_from.feats",
+      "offensive_abilities": "@features_list",
+      "abilities.str.mod": "@abilities.str.mod",
+      "abilities.dex.mod": "@abilities.dex.mod",
+      "abilities.con.mod": "@abilities.con.mod",
+      "abilities.int.mod": "@abilities.int.mod",
+      "abilities.wis.mod": "@abilities.wis.mod",
+      "abilities.cha.mod": "@abilities.cha.mod",
+      "saves.fortitude.value": "@saves.fortitude.total",
+      "saves.reflex.value": "@saves.reflex.total",
+      "saves.will.value": "@saves.will.total"
+    }
+  },
+  "legacy_map": {
+    "armor_class": "ac",
+    "hit_points": "hp.max",
+    "creature_level": "level",
+    "perception": "perception",
+    "speed": "speed",
+    "strength": "abilities.str.mod",
+    "dexterity": "abilities.dex.mod",
+    "constitution": "abilities.con.mod",
+    "intelligence": "abilities.int.mod",
+    "wisdom": "abilities.wis.mod",
+    "charisma": "abilities.cha.mod",
+    "size": "size"
+  },
+  "draft_fields": [
+    "level",
+    "rarity",
+    "size",
+    "traits",
+    "perception",
+    "senses",
+    "languages",
+    "languages.details",
+    "skills",
+    "lores",
+    "abilities.*.mod",
+    "items",
+    "interaction_abilities",
+    "ac",
+    "saves.*.value",
+    "hp.max",
+    "immunities",
+    "weaknesses",
+    "resistances",
+    "defensive_abilities",
+    "speed",
+    "other_speeds",
+    "strikes",
+    "spell_lists",
+    "offensive_abilities"
+  ],
+  "imports": {"generic": {"map": {"name": "name"}}}
+}

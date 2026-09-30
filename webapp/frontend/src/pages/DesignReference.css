@@ -61,6 +61,15 @@
   background: var(--paper-raised);
   padding: var(--sp-4);
 }
+/* A phone state is a 390px box: the `app` container the kit's phone queries ask about
+   (a nested `.app` frame, like AppShell's own, is nearer and still wins for its
+   descendants), and a frame wider than the box scrolls inside it rather than widening
+   the page. Only phone states: any other box keeps visible overflow, so an open menu
+   or popover drawn in it isn't clipped. */
+.design__state--phone .design__box {
+  container: app / inline-size;
+  overflow-x: auto;
+}
 /* A fold drawn first in a box has nothing above it to rule off (the kit's
    `.doc > .fold:first-child` rule, for the reference boxes). */
 .design__box > .fold:first-child {

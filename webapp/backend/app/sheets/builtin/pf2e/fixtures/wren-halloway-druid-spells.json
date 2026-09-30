@@ -1,0 +1,196 @@
+{
+  "name": "Wren Halloway, Druid 6 — the Spells still",
+  "description": "A prepared primal caster: the Spells page is present (its `when` is the tradition), spell DC 22 = 10 + Wis 4 + Prof 8 and attack +12; slots by rank are resources whose max is the count per day (rank 3: 2, of which 1 is left); cantrips at rank 3 = ceil(6 / 2); a focus pool of 2. Ranks with no slots are absent.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Wren Halloway",
+    "level": 6,
+    "ancestry": "Human",
+    "ancestry.hp": 8,
+    "heritage": "Skilled",
+    "background": "Herbalist",
+    "class": "Druid",
+    "class.subclass": "Storm",
+    "class.key_attribute": "wis",
+    "class.hp": 8,
+    "speed.base": 25,
+    "abilities.str.mod": 0,
+    "abilities.dex.mod": 2,
+    "abilities.con.mod": 1,
+    "abilities.int.mod": 1,
+    "abilities.wis.mod": 4,
+    "abilities.cha.mod": 0,
+    "proficiency.unarmored.rank": 1,
+    "proficiency.light.rank": 1,
+    "proficiency.medium.rank": 1,
+    "proficiency.unarmed.rank": 1,
+    "proficiency.simple.rank": 1,
+    "saves.fortitude.rank": 2,
+    "saves.reflex.rank": 1,
+    "saves.will.rank": 2,
+    "perception.rank": 2,
+    "class_dc.rank": 1,
+    "skills.nature.rank": 2,
+    "skills.medicine.rank": 1,
+    "skills.survival.rank": 1,
+    "skills.athletics.rank": 1,
+    "skills.diplomacy.rank": 1,
+    "spellcasting.tradition": "primal",
+    "spellcasting.type": "prepared",
+    "spellcasting.attribute": "wis",
+    "spellcasting.rank": 1,
+    "slots.1.count": 3,
+    "slots.2.count": 3,
+    "slots.3.count": 2,
+    "focus.max_points": 2
+  },
+  "entries": [
+    {
+      "id": "s-bolt",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Lightning Bolt",
+      "fields": {"rank": 3, "prepared": true, "expended": true}
+    },
+    {
+      "id": "s-heal3",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Heal",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-water",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Water Breathing",
+      "fields": {"rank": 2, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-flora",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Entangling Flora",
+      "fields": {"rank": 2, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-heal2",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Heal",
+      "fields": {"rank": 2, "prepared": true, "expended": true}
+    },
+    {
+      "id": "s-heal1",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Heal",
+      "fields": {"rank": 1, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-pest",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Pest Form",
+      "fields": {"rank": 1, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-rune",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Runic Weapon",
+      "fields": {"rank": 1, "prepared": true, "expended": false}
+    },
+    {
+      "id": "c-arc",
+      "field": "cantrips",
+      "kind": "spell",
+      "ref": null,
+      "name": "Electric Arc",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    },
+    {
+      "id": "c-guid",
+      "field": "cantrips",
+      "kind": "spell",
+      "ref": null,
+      "name": "Guidance",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    },
+    {
+      "id": "c-stab",
+      "field": "cantrips",
+      "kind": "spell",
+      "ref": null,
+      "name": "Stabilize",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    },
+    {
+      "id": "fs-tempest",
+      "field": "focus_spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Tempest Surge",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    }
+  ],
+  "resources": {
+    "hp": {"current": 62},
+    "slots.3.left": {"current": 1},
+    "slots.2.left": {"current": 2},
+    "focus": {"current": 1},
+    "hero": {"current": 1}
+  },
+  "ext": {"xp_awarded": 120},
+  "expect": {
+    "values": {
+      "spellcasting.dc": 22,
+      "spellcasting.attack": 12,
+      "spellcasting.attribute_mod": 4,
+      "spellcasting.cantrip_rank": 3,
+      "slots.1.left.max": 3,
+      "slots.2.left.max": 3,
+      "slots.3.left.max": 2,
+      "slots.1.count": 3,
+      "focus.max": 2,
+      "hp.max": 62,
+      "perception.total": 14,
+      "saves.will.total": 14,
+      "class_dc.total": 22,
+      "ac": 20,
+      "strikes": [],
+      "skill_list": [
+        {"name": "Athletics", "value": 8},
+        {"name": "Diplomacy", "value": 8},
+        {"name": "Medicine", "value": 12},
+        {"name": "Nature", "value": 14},
+        {"name": "Survival", "value": 12}
+      ]
+    },
+    "derivations": {
+      "spellcasting.dc": [["10", 10], ["Attribute", 4, "Wis"], ["Prof", 8, "Trained"]],
+      "spellcasting.attack": [["Attribute", 4, "Wis"], ["Prof", 8, "Trained"]],
+      "ac": [["10", 10], ["Dex", 2], ["Prof", 8, "Trained, unarmored"], ["Item", 0]]
+    },
+    "present": [
+      "spellcasting.type",
+      "spellcasting.dc",
+      "spells",
+      "cantrips",
+      "slots.1.left",
+      "slots.3.left",
+      "focus",
+      "focus_spells",
+      "abilities.wis.partial"
+    ],
+    "absent": ["slots.4.left", "slots.5.left", "slots.10.left", "abilities.int.partial"]
+  }
+}

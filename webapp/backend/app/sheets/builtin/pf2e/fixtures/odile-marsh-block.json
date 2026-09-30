@@ -1,0 +1,112 @@
+{
+  "name": "Odile Marsh, the block (Monster Core order)",
+  "description": "A creature block keeps its printed numbers: Creature 4, Perception +11, AC 20, Fort +9, Ref +12, Will +13, HP 58, Speed 25, two Strikes (a row's missing kind reads its default, melee). Nothing on it is computed, so nothing moves without a condition.",
+  "definition": "pf2e/creature",
+  "data": {
+    "name": "Odile Marsh",
+    "level": 4,
+    "rarity": "unique",
+    "size": "Medium",
+    "traits": ["human", "humanoid"],
+    "perception": 11,
+    "senses": [],
+    "languages": ["Common"],
+    "languages.details": "Littoral cant",
+    "skills": [
+      {"name": "Athletics", "value": 8},
+      {"name": "Diplomacy", "value": 11},
+      {"name": "Society", "value": 13},
+      {"name": "Stealth", "value": 10},
+      {"name": "Survival", "value": 12}
+    ],
+    "lores": [{"name": "Tidewatch Lore", "value": 13}],
+    "abilities.str.mod": 0,
+    "abilities.dex.mod": 3,
+    "abilities.con.mod": 1,
+    "abilities.int.mod": 3,
+    "abilities.wis.mod": 4,
+    "abilities.cha.mod": 2,
+    "items": ["Brass survey rod", "Satchel of blank warrants", "Hand crossbow with 10 bolts"],
+    "ac": 20,
+    "saves.fortitude.value": 9,
+    "saves.reflex.value": 12,
+    "saves.will.value": 13,
+    "hp.max": 58,
+    "speed": 25,
+    "strikes": [
+      {"name": "Survey rod", "attack": 12, "traits": ["shove", "two-hand-d10"], "damage": "1d8+4 bludgeoning"},
+      {
+        "name": "Hand crossbow",
+        "kind": "ranged",
+        "attack": 13,
+        "traits": ["range-increment-60", "reload-1"],
+        "damage": "1d6+2 piercing"
+      }
+    ],
+    "defensive_abilities": [
+      {
+        "name": "Fog-Wise",
+        "cost": "reaction",
+        "traits": [],
+        "text": "Trigger A creature she can see becomes concealed. Effect Odile Steps to keep it in view; for her, the flat check to target it drops to DC 3."
+      },
+      {
+        "name": "Behind the Clerk",
+        "cost": "free",
+        "traits": [],
+        "text": "Trigger A ranged Strike targets Odile while she is adjacent to an ally. Effect She ducks and gains standard cover against that Strike."
+      }
+    ],
+    "offensive_abilities": [
+      {
+        "name": "Take Your Name",
+        "cost": "one",
+        "traits": ["auditory", "concentrate"],
+        "text": "Odile says a creature's name aloud and writes it down. Until it leaves her sight she gains a +2 circumstance bonus to Perception and Society checks against it, and it cannot Hide from her in fog."
+      },
+      {
+        "name": "Warrant Already Written",
+        "cost": "two",
+        "traits": ["manipulate"],
+        "text": "Odile holds up a signed warrant naming a creature whose name she has taken. Company allies within 30 feet who can see it gain a +1 status bonus to attack rolls against that creature for 1 minute."
+      }
+    ],
+    "gm_notes": "Reports to the Provost; knows of the ledger. Backs down if refused twice in front of witnesses."
+  },
+  "entries": [],
+  "resources": {},
+  "expect": {
+    "values": {
+      "name": "Odile Marsh",
+      "level": 4,
+      "rarity": "unique",
+      "size": "Medium",
+      "perception": 11,
+      "ac": 20,
+      "saves.fortitude.value": 9,
+      "saves.reflex.value": 12,
+      "saves.will.value": 13,
+      "hp.max": 58,
+      "speed": 25,
+      "abilities.wis.mod": 4,
+      "languages.details": "Littoral cant",
+      "lores": [{"name": "Tidewatch Lore", "value": 13}],
+      "strikes": [
+        {
+          "name": "Survey rod",
+          "kind": "melee",
+          "attack": 12,
+          "traits": ["shove", "two-hand-d10"],
+          "damage": "1d8+4 bludgeoning"
+        },
+        {
+          "name": "Hand crossbow",
+          "kind": "ranged",
+          "attack": 13,
+          "traits": ["range-increment-60", "reload-1"],
+          "damage": "1d6+2 piercing"
+        }
+      ]
+    }
+  }
+}

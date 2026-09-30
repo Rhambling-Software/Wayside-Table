@@ -1,0 +1,128 @@
+{
+  "name": "A level-1 fighter typed by hand, with no content loaded",
+  "description": "Class and ancestry are free text (owner answer L8), their numbers typed in. Level 1: trained = 3, expert = 5. Chain mail's Str +3 is met by Str +4, so there is no armor check penalty and the speed penalty drops by 5 to nothing. HP 22 = 10 + (10 + 2) × 1.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Tamsin Ferro",
+    "level": 1,
+    "ancestry": "Dwarf",
+    "ancestry.hp": 10,
+    "class": "Fighter",
+    "class.key_attribute": "str",
+    "class.hp": 10,
+    "speed.base": 20,
+    "abilities.str.mod": 4,
+    "abilities.dex.mod": 1,
+    "abilities.con.mod": 2,
+    "abilities.int.mod": 0,
+    "abilities.wis.mod": 1,
+    "abilities.cha.mod": 0,
+    "proficiency.unarmored.rank": 1,
+    "proficiency.light.rank": 1,
+    "proficiency.medium.rank": 1,
+    "proficiency.heavy.rank": 1,
+    "proficiency.unarmed.rank": 2,
+    "proficiency.simple.rank": 2,
+    "proficiency.martial.rank": 2,
+    "proficiency.advanced.rank": 1,
+    "saves.fortitude.rank": 2,
+    "saves.reflex.rank": 2,
+    "saves.will.rank": 1,
+    "perception.rank": 2,
+    "class_dc.rank": 1,
+    "skills.athletics.rank": 1,
+    "skills.intimidation.rank": 1,
+    "skills.crafting.rank": 1
+  },
+  "entries": [
+    {
+      "id": "inv-chain",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Chain mail",
+      "fields": {"where": "worn"},
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "armor",
+          "bulk": 2,
+          "armor": {
+            "category": "medium",
+            "ac_bonus": 4,
+            "dex_cap": 1,
+            "check_penalty": -2,
+            "speed_penalty": -5,
+            "strength": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-sword",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Longsword",
+      "fields": {"where": "held"},
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 1,
+          "weapon": {
+            "category": "martial",
+            "damage": {"dice": 1, "die": "d8", "type": "slashing"},
+            "traits": ["versatile-p"],
+            "range": null
+          }
+        }
+      }
+    }
+  ],
+  "resources": {},
+  "expect": {
+    "values": {
+      "ac": 18,
+      "saves.fortitude.total": 7,
+      "saves.reflex.total": 6,
+      "saves.will.total": 4,
+      "perception.total": 6,
+      "class_dc.total": 17,
+      "hp.max": 22,
+      "speed.total": 20,
+      "skills.athletics.total": 7,
+      "skills.intimidation.total": 3,
+      "skills.acrobatics.total": 1,
+      "strikes": [
+        {
+          "name": "Longsword",
+          "kind": "melee",
+          "attack": 9,
+          "map2": 4,
+          "map3": -1,
+          "damage": "1d8+4 S/P",
+          "traits": ["versatile-p"]
+        }
+      ],
+      "armor.check_penalty": 0,
+      "armor.speed_penalty": 0,
+      "bulk.total": 3,
+      "bulk.encumbered_at": 9,
+      "bulk.max": 14,
+      "bulk.encumbered": false,
+      "xp.current": 0,
+      "xp.ready": false,
+      "skill_rank_max": 1,
+      "proficiency.martial.bonus": 5,
+      "proficiency.advanced.bonus": 3
+    },
+    "derivations": {
+      "ac": [["10", 10], ["Dex", 1], ["Prof", 3, "Trained, medium"], ["Item", 4]],
+      "hp.max": [["Ancestry", 10], ["(Class + Con) × level", 12, "(10 + 2) × 1"]],
+      "strikes[0].attack": [["Attribute", 4, "Str"], ["Prof", 5, "Expert"], ["Item", 0], ["Clumsy or enfeebled", 0]],
+      "speed.total": [["Base", 20], ["Armor", 0]]
+    },
+    "modifiers": {"skills.athletics.total": [], "ac": []},
+    "present": ["abilities.str.partial"],
+    "absent": ["abilities.dex.partial", "spellcasting.dc", "slots.1.left", "focus"]
+  }
+}

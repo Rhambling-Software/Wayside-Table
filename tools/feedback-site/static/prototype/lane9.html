@@ -254,7 +254,15 @@
       <li><b>Q15</b> Rolling at the table &mdash; <b>Foundry&rsquo;s, not Quest Board&rsquo;s</b>; D85 amended and the roll buttons gone.</li>
     </ul>
 
-    <p class="prose"><b>The coverage check: 38 placements, none missing.</b> 37 drawn on this page and 1 deferred (a group or party sheet, phase 3); the seven seams on other lanes’ surfaces are classified in their scripts. The check is
+    <h3 style="margin-top: var(--sp-5)">After the build survey (D200, D208 to D210)</h3>
+    <ul class="prose">
+      <li><b>D200</b> &mdash; Foundry, Pathbuilder, converting between systems and Update to version n wait for #958; Export keeps Quest Board JSON and Print the sheet.</li>
+      <li><b>D208</b> &mdash; the sheet page carries no product explanations; the game&rsquo;s own printed reminders stay.</li>
+      <li><b>D209</b> &mdash; Notes &amp; actions lists Actions with their cost and full text, and the header gains Rest…; hero points refill when a session starts.</li>
+      <li><b>D210</b> &mdash; reaching a level adds a milestone; the promise about the recap is gone.</li>
+    </ul>
+
+    <p class="prose"><b>The coverage check: 42 placements, none missing.</b> 35 drawn, 5 deferred (a group or party sheet, phase 3; Foundry import, Pathbuilder, conversion and Update to version n, D200) and 2 catalogued for lane 11 to build (levels by XP or milestone, and the milestone a level adds); the seams on other lanes’ surfaces are classified in their scripts. The check is
       <code>coverage/lane9.py</code> beside the catalogue.</p>
   </section>
 
@@ -347,7 +355,7 @@ function csHead(o) {
   o = o || {};
   return `<div class="cs__head"><span class="label">The wiki &middot; People &middot; ${esc(OSS.name)} &middot; Sheet</span></div>
     <div class="cs__head"><h1 style="margin: 0">${esc(OSS.name)}</h1><p class="muted">${OSS.cls} &middot; ${OSS.ancestry} (${OSS.heritage}) &middot; ${OSS.background} &middot; Level ${OSS.level}, ${OSS.xp}/1,000 XP &middot; ${OSS.size} &middot; played by ${OSS.player}</p></div>
-    <div class="row-wrap" style="justify-content: space-between">${saveLine(o.save)}<span class="row-wrap">${o.level ? `<span class="chip chip--on">${ic('xp')} Level 7 is waiting</span>${b('Level up', { primary: true })}` : ''}${o.edit ? b('Done editing', { primary: true }) : (o.mayEdit === false ? '' : b('Edit', { primary: !o.level }))}${b('Open the page', { ghost: true })}${b('Export…', { ghost: true })}${isGM(o) ? b('Project to a block', { ghost: true }) : ''}</span></div>`;
+    <div class="row-wrap" style="justify-content: space-between">${saveLine(o.save)}<span class="row-wrap">${o.level ? `<span class="chip chip--on">${ic('xp')} Level 7 is waiting</span>${b('Level up', { primary: true })}` : ''}${o.edit ? b('Done editing', { primary: true }) : (o.mayEdit === false ? '' : b('Edit', { primary: !o.level }))}${b('Open the page', { ghost: true })}${o.mayEdit === false ? '' : b('Rest…', { ghost: true })}${b('Export…', { ghost: true })}${isGM(o) ? b('Project to a block', { ghost: true }) : ''}</span></div>`;
 }
 function csStats(o) {
   o = o || {};
@@ -378,7 +386,7 @@ function csStats(o) {
         <tr><td><b>+1 striking rapier</b></td><td>+13 <span class="der">Dex 4 + Prof 8 + Item 1</span></td><td>2d6+4 P <span class="rem">deadly d8; Thief: Dex to damage</span></td><td>deadly d8, disarm, finesse</td><td class="from">Player Core &middot; runes added S11</td></tr>
         <tr><td>Dagger</td><td>+12</td><td>1d4+4 P/S</td><td>agile, finesse, thrown 10 ft, versatile S</td><td class="from">Player Core</td></tr>
         <tr><td>Shortbow</td><td>+12 <span class="der">Dex 4 + Prof 8</span></td><td>1d6 P <span class="rem">deadly d10, range 60</span></td><td>deadly d10</td><td class="from">Player Core</td></tr></tbody></table>
-      <p class="rem" style="margin: 0">Sneak Attack 2d6 when the target is off-guard. Quest Board does not roll these: the table rolls its own dice, or Foundry does (D85).</p></div>
+    </div>
   </div>`;
 }
 function csAbilities(o) {
@@ -392,8 +400,8 @@ function csAbilities(o) {
         <tr><td>4</td><td>Gang Up <span class="rem">class</span> &middot; Quick Jump <span class="rem">skill</span></td></tr>
         <tr><td>5</td><td>Cooperative Nature <span class="rem">ancestry</span> &middot; <span class="rem">boosts: Dex, Con, Wis, Cha</span></td></tr>
         <tr><td>6</td><td>Skirmish Strike <span class="rem">class</span> &middot; Wall Jump <span class="rem">skill</span></td></tr></tbody></table>
-      <p class="rem" style="margin: 0">Class features: Sneak Attack 2d6, Surprise Attack, Deny Advantage, Weapon Tricks. Each opens its pack entry.</p></div>
-    <div class="csg"><h3>Inventory <span class="rem">Bulk 4.6 &middot; encumbered at 5, max 10</span></h3>
+      <p class="rem" style="margin: 0">Class features: Sneak Attack 2d6, Surprise Attack, Deny Advantage, Weapon Tricks.</p></div>
+    <div class="csg"><h3>Inventory <span class="rem">Bulk 4.9 &middot; encumbered at 5, max 10</span></h3>
       <table class="rows"><thead><tr><th>Item</th><th>Qty</th><th>Where</th><th>Bulk</th></tr></thead><tbody>
         <tr><td><b>+1 striking rapier</b></td><td>1</td><td>held</td><td>1</td></tr>
         <tr><td>Shortbow</td><td>1</td><td>held</td><td>1</td></tr>
@@ -406,6 +414,26 @@ function csAbilities(o) {
       <div class="row-wrap"><span class="rem">Wealth 34 gp, 12 sp &middot; invested 1 of 10</span>${o.edit ? b(`${ic('add')} Add from the loaded content`, { ghost: true }) : ''}</div></div>
   </div>`;
 }
+/* Actions (D209): the character's own, with cost and full text, and no roll buttons (D85). */
+const cost = c => ({ one: ['◆', 'one action'], two: ['◆◆', 'two actions'], free: ['◇', 'free action'], react: ['↺', 'reaction'] })[c];
+const costCell = c => `<span aria-label="${cost(c)[1]}" title="${cost(c)[1]}">${cost(c)[0]}</span>`;
+const ACTIONS = [
+  ['Nimble Dodge', 'react', 'Trigger: a creature you can see targets you with an attack. You gain a +2 circumstance bonus to AC against that attack, as long as you are not encumbered and wear light armor or none.', 'Rogue feat, level 1'],
+  ['Quick Draw', 'one', 'Interact to draw a weapon, then Strike with it.', 'Rogue feat, level 2'],
+  ['Skirmish Strike', 'one', 'Step and then Strike, or Strike and then Step.', 'Rogue feat, level 6'],
+  ['Quick Jump', 'one', 'High Jump or Long Jump, without the Stride they usually need first.', 'Skill feat, level 4'],
+  ['Wall Jump', 'free', 'Trigger: you are next to a wall at the end of a Leap or fall. Jump off it, and take another Leap. Once each round, until you touch the ground.', 'Skill feat, level 6'],
+  ['Drink a healing potion (minor)', 'one', 'Interact to drink one. You regain 1d8 Hit Points.', 'Inventory, 2 left'],
+];
+const BASIC = [['Stride', 'one', 'Move up to your Speed.'], ['Step', 'one', 'Move 5 feet, without triggering reactions to your movement.'], ['Strike', 'one', 'Attack with a weapon or an unarmed attack.'],
+  ['Interact', 'one', 'Grab, open, draw or pick something up.'], ['Seek', 'one', 'Look or listen for creatures and things nearby.'], ['Hide', 'one', 'Try to be unobserved by creatures that cannot see you clearly.'],
+  ['Sneak', 'one', 'Move up to half your Speed, staying hidden.'], ['Take Cover', 'one', 'Press against a wall or object for cover.'], ['Escape', 'one', 'Get free of being grabbed, restrained or held.'],
+  ['Ready', 'two', 'Pick an action and a trigger; use the action as a reaction when it happens.'], ['Aid', 'react', 'Help an ally with a check, once you have prepared.']];
+const csActions = open => `<div class="csg" style="grid-column: 1 / -1"><h3>Actions <span class="rem">from feats, class features and items</span></h3>
+  <table class="rows"><thead><tr><th>Action</th><th>Cost</th><th>What it does</th><th>From</th></tr></thead><tbody>
+    ${ACTIONS.map(a => `<tr><td><b>${esc(a[0])}</b></td><td>${costCell(a[1])}</td><td>${esc(a[2])}</td><td class="from">${esc(a[3])}</td></tr>`).join('')}</tbody></table>
+  <details class="fold"${open ? ' open' : ''} style="margin-top: var(--sp-2); padding-top: var(--sp-2)"><summary>${ic('more')}Basic actions</summary>
+    <table class="rows"><tbody>${BASIC.map(a => `<tr><td><b>${esc(a[0])}</b></td><td>${costCell(a[1])}</td><td>${esc(a[2])}</td></tr>`).join('')}</tbody></table></details></div>`;
 function csNotes(o) {
   o = o || {};
   return `<div class="cs__grid">
@@ -419,8 +447,8 @@ function csNotes(o) {
     <div class="csg"><h3>Campaign notes <span class="row-wrap">${T.audPill({ k: 'party' })}</span></h3>
       <p style="margin: 0">Allies: Wren, the Tidewatch clerk. Organizations: none, on paper.</p></div>
     <div class="csg csg--gm"><h3>Just Priya and the GM <span class="row-wrap">${minePill()}</span></h3>
-      <p style="margin: 0">Owes the Survey Office 30 gp from the Kettlebridge job. Bastian does not know.</p>
-      <p class="rem" style="margin: 0">A field a player keeps to themselves and the GM: it wears the GM colour everywhere, as lane 6a decided.</p></div>
+      <p style="margin: 0">Owes the Survey Office 30 gp from the Kettlebridge job. Bastian does not know.</p></div>
+    ${csActions(o.foldOpen)}
   </div>`;
 }
 const csPages = active => `<ul class="wiz">${[['stats', 'Statistics'], ['abilities', 'Abilities & inventory'], ['notes', 'Notes & actions'], ['spells', 'Spells']].map(([k, l]) => `<li class="${k === active ? 'is-on' : ''}">${l}</li>`).join('')}</ul>`;
@@ -443,12 +471,29 @@ function fiveE() {
       <div class="csg" style="grid-column: 1 / -1"><h3>Abilities <span class="rem">a score each; the modifier is ⌊(score − 10) / 2⌋</span></h3>
         <div class="abil">${sc.map(([l, s, m, p]) => `<div><small>${l}</small><b>${sign(m)}</b><span class="sc">${s}</span><small>save ${sign(p ? m + 2 : m)}${p ? ' ●' : ''}</small></div>`).join('')}</div></div>
       <div class="csg"><h3>Combat</h3><div class="stat"><span>Armor Class</span><b>18</b>${der(['Chain mail 16', 'Shield 2'], 18)}</div>
-        <div class="stat"><span>Hit points</span><div class="res"><b>24</b><span class="muted">/ 31</span>${b('−', { ghost: true })}${b('+', { ghost: true })}</div>${der(['10', '2 × (d10 → 6, 5)', 'Con 2 × 3'], 31)}</div>
+        <div class="stat"><span>Hit points</span><div class="res"><b>24</b><span class="muted">/ 31</span>${b('−', { ghost: true })}${b('+', { ghost: true })}</div>${der(['10', '2 × (d10 → 8, 7)', 'Con 2 × 3'], 31)}</div>
         <div class="row-wrap"><span class="rem">Hit dice</span><span>2 of 3 left (d10)</span><span class="rem">Death saves</span>${track(0, 3)}</div>
         <div class="row-wrap"><span class="rem">Proficiency bonus</span><b>+2</b><span class="der">2 + ⌊(3 − 1) / 4⌋</span></div></div>
       <div class="csg"><h3>Skills</h3><ul class="skl"><li><span class="n">Athletics ●</span><span>+5</span></li><li><span class="n">Intimidation ●</span><span>+1</span></li><li><span class="n">Perception</span><span>+1 <span class="rem">passive 11</span></span></li><li><span class="n">Survival ●</span><span>+3</span></li></ul></div>
     </div></div>`;
 }
+
+/* ── Rest… (D209): the game's own rests; what each restores is said before it is taken ── */
+const restChoice = (name, rows, on) => `<div class="reveal">${rows.map(([l, r, off, why], i) => `<label class="${off ? 'seam' : ''}"><input type="radio" name="${name}"${i === on ? ' checked' : ''}${off ? ' disabled' : ''}> ${l} <span class="rem">${r}${off ? ' &middot; ' + why : ''}</span></label>`).join('')}</div>`;
+const restPf2e = () => modal('Rest', `<p class="muted" style="margin: 0 0 var(--sp-2)">Ossian Vale &middot; Pathfinder 2e</p>
+  ${restChoice('rest-pf2e', [['Daily preparations', 'after 8 hours of rest'], ['Refocus', '10 minutes', true, 'Ossian has no focus points']], 0)}
+  <table class="rows" style="margin-top: var(--sp-3)"><thead><tr><th>Restores</th><th>Now</th><th>After</th></tr></thead><tbody>
+    <tr><td>Hit points <span class="der">Con 2 &times; level 6</span></td><td>51</td><td><b>63</b> <span class="rem">of 68</span></td></tr>
+    <tr><td>Spell slots</td><td colspan="2" class="from">none on this sheet</td></tr>
+    <tr><td>Hero points</td><td>2 of 3</td><td class="from">unchanged: 1 comes back at the start of each session</td></tr></tbody></table>`,
+  b('Cancel') + b('Take the daily preparations', { primary: true }));
+const rest5e = () => modal('Rest', `<p class="muted" style="margin: 0 0 var(--sp-2)">Tam Ridley &middot; D&amp;D 5e</p>
+  ${restChoice('rest-5e', [['Short rest', 'an hour'], ['Long rest', '8 hours']], 1)}
+  <table class="rows" style="margin-top: var(--sp-3)"><thead><tr><th>Restores</th><th>Now</th><th>After</th></tr></thead><tbody>
+    <tr><td>Hit points</td><td>24</td><td><b>31</b> <span class="rem">of 31</span></td></tr>
+    <tr><td>Hit dice <span class="der">all of them (SRD 5.2.1)</span></td><td>2 of 3</td><td><b>3 of 3</b></td></tr>
+    <tr><td>Second Wind</td><td>spent</td><td><b>ready</b></td></tr></tbody></table>`,
+  b('Cancel') + b('Take a long rest', { primary: true }));
 
 /* ── The picker: from the loaded content (D79) ─────────────────────────── */
 function picker(o) {
@@ -536,7 +581,7 @@ const levelStep = () => docBed(`<span class="label">Ossian Vale &middot; Level 7
 const levelReview = () => docBed(`<span class="label">Ossian Vale &middot; Level 7</span><h2 style="margin-top: 0">What changes</h2>${lsteps(5)}
   <table class="rows" style="margin-top: var(--sp-3)"><thead><tr><th></th><th>Level 6</th><th>Level 7</th><th>Why</th></tr></thead><tbody>
   ${[['Hit points', '68', '78', 'Class 8 + Con 2'], ['Perception', '+12', '+15', 'Vigilant Senses: master'], ['Armor Class', '23', '24', 'the level'], ['Fortitude &middot; Reflex &middot; Will', '+12 &middot; +16 &middot; +12', '+13 &middot; +17 &middot; +13', 'the level'], ['Deception', '+11', '+14', 'skill increase: master'], ['Every other skill', '', '+1', 'the level'], ['+1 striking rapier', '+13, 2d6+4', '+14, 2d6+6', 'the level; Weapon Specialization'], ['Speed', '25 feet', '30 feet', 'Fleet'], ['New', '', 'Evasion &middot; Vigilant Senses &middot; Weapon Specialization &middot; Fleet &middot; Quiet Allies', 'level 7']].map(r => `<tr><td>${r[0]}</td><td class="from">${r[1]}</td><td><b>${r[2]}</b></td><td class="from">${r[3]}</td></tr>`).join('')}</tbody></table>
-  <p class="form__hint">The sheet at level 6 is kept as a version first. Session 15&rsquo;s recap will say he reached level 7.</p>
+  <p class="form__hint">The sheet at level 6 is kept as a version first. Reaching level 7 adds a milestone to the campaign&rsquo;s history (D210).</p>
   <div class="row-wrap">${b('Back')}${b('Reach level 7', { primary: true })}</div>`);
 const asi5e = () => docBed(`<span class="label">Hollow &amp; Ash &middot; Tam Ridley &middot; Level 4</span><h2 style="margin-top: 0">An improvement, or a feat</h2>
   <ol class="wiz">${['Hit points', 'Improvement or feat', 'What changes'].map((s, i) => `<li class="${i === 1 ? 'is-on' : i < 1 ? 'is-done' : ''}">${s}</li>`).join('')}</ol>
@@ -598,7 +643,7 @@ const foundryImport = () => modal('Import from Foundry', `<div class="drop"><spa
   <p style="margin: var(--sp-2) 0 0"><b>Read:</b> 61 fields and 14 items through the Player Core pack&rsquo;s map. <b>Not mapped, and why:</b></p>
   <ul class="vr"><li class="warn">${ic('warning')} <code>details.privateNotes</code> &mdash; kept on the page as GM notes, not on the sheet.</li><li class="warn">${ic('warning')} <code>flags.pf2e</code> &mdash; Foundry&rsquo;s own; ignored.</li><li class="ok">${ic('good')} <code>items[]</code>: 3 weapons, 1 armor, 9 gear, 1 feat not in the loaded content (kept by name).</li></ul>
   <p class="form__hint">This actor was imported before (14 Sep): importing again updates the sheet rather than making a second one.</p>`, b('Cancel') + b('Import, updating the sheet', { primary: true }));
-const exportMenu = () => docBed(`<div class="menu" role="menu" style="max-width: 22rem"><ul class="menu__list"><li><button type="button" role="menuitem">Quest Board JSON&nbsp;<span class="rem">everything, with provenance</span></button></li><li><button type="button" role="menuitem">Foundry actor&nbsp;<span class="rem">pf2e, through the pack&rsquo;s map</span></button></li><li><button type="button" role="menuitem">Print the sheet</button></li></ul></div>`);
+const exportMenu = () => docBed(`<div class="menu" role="menu" style="max-width: 22rem"><ul class="menu__list"><li><button type="button" role="menuitem">Quest Board JSON&nbsp;<span class="rem">everything, with provenance</span></button></li><li><button type="button" role="menuitem">Print the sheet</button></li></ul></div>`);
 const pathbuilder = () => modal('Import from Pathbuilder', `<div class="form__row"><label class="form__lab" for="pb">Paste the export</label><textarea class="field" id="pb" rows="3">{"success":true,"build":{"name":"Ossian Vale","class":"Rogue","level":6,…</textarea></div>
   <p style="margin: 0"><b>Pathbuilder 2e: Ossian Vale, Rogue 6.</b> 23 fields matched; feats, lores and equipment come as entries where the loaded content has them. Pathbuilder&rsquo;s format is undocumented, so this is an importer only: the sheet is Quest Board&rsquo;s afterwards.</p>`, b('Cancel') + b('Import', { primary: true }));
 
@@ -656,12 +701,22 @@ SECTIONS.push(`<section class="screen" id="sheet">
   <div class="grid grid--full">
     ${shot('Abilities &amp; inventory', 'Feats by level, class features, the inventory with bulk and where each thing is, wealth. Each feat and item opens its pack entry.', sheetFrame(GM, { page: 'abilities' }), 'shot--page')}
   </div>
+  <div class="grid grid--full">
+    ${shot('Notes &amp; actions', 'IS-402, IS-415, IS-459: the appearance and backstory are the page&rsquo;s own sections, shown here and edited there (D81). One group is Priya&rsquo;s and the GM&rsquo;s alone (D77). Actions list the character&rsquo;s own with their cost and full text, and no roll buttons (D209, D85).', sheetFrame(GM, { page: 'notes' }), 'shot--page')}
+  </div>
   <div class="grid grid--pair">
-    ${shot('Notes &amp; actions', 'IS-402, IS-415: the appearance and backstory are the page&rsquo;s own sections, shown here and edited there (D81). One group is Priya&rsquo;s and the GM&rsquo;s alone (D77).', docBed(csNotes({ viewer: 'player' })))}
+    ${shot('Actions, with the basic actions open', 'IS-459: the fold holds the rules&rsquo; basic actions; the character&rsquo;s own stay above it.', docBed(`<div class="cs__grid">${csActions(true)}</div>`))}
+    ${shot('Notes &amp; actions, on a phone', 'IS-459: one column; the action&rsquo;s cost stays beside its name.', sheetFrame(Object.assign({}, PRIYA, { phone: true }), { page: 'notes' }), 'shot--phone shot--page')}
+  </div>
+  <div class="grid grid--pair">
     ${shot('On a phone', 'One column; the pages in the Contents sheet; the derivation on tap.', sheetFrame(Object.assign({}, PRIYA, { phone: true }), { page: 'stats' }), 'shot--phone shot--page')}
+    ${shot('Rest…', 'IS-460, D209: in the header. The game&rsquo;s own rests; what each restores is said before it is taken. A quick change, with no version. Refocus is off for a character with no focus points, and says why.', restPf2e())}
   </div>
   <div class="grid grid--pair">
     ${shot('A second definition: D&amp;D 5e', 'Hollow &amp; Ash plays 5e. Scores and modifiers, proficiency by level, hit dice, death saves: a different definition, the same sheet page, no code (D76).', docBed(fiveE().replace('<div class="doc cs">', '<div class="cs">')))}
+    ${shot('Rest…, 5e', 'IS-460, D209: short rest and long rest, with the hit dice they give back.', rest5e())}
+  </div>
+  <div class="grid grid--pair">
     ${shot('Reminders', 'IS-434: the printed rules a sheet shows once, from the definition, never per character.', docBed(`<p class="rem" style="margin: 0">Untrained +0 &middot; Trained 2 + level &middot; Expert 4 + level &middot; Master 6 + level &middot; Legendary 8 + level</p><p class="rem" style="margin: var(--sp-2) 0 0">Actions: ◆ one &middot; ◆◆ two &middot; ◆◆◆ three &middot; ◇ free &middot; ↺ reaction</p><p class="rem" style="margin: var(--sp-2) 0 0">Hero points: 1 at the start of each session and when the GM grants one; spend 1 to reroll; spend all to avoid death.</p>`))}
   </div>
 </section>`);
@@ -793,7 +848,7 @@ SECTIONS.push(`<section class="screen" id="states">
   <div class="grid">
     ${shot('A kind with no sheet', 'IS-426', noSheetKind())}
     ${shot('Import from Foundry', 'IS-062, IS-427: the pack&rsquo;s map, a report of what was read and what was not, and an update rather than a duplicate.', foundryImport())}
-    ${shot('Export', 'IS-428', exportMenu())}
+    ${shot('Export', 'IS-428: Quest Board JSON and Print the sheet. The Foundry actor is deferred (D200, #958).', exportMenu())}
   </div>
   <div class="grid grid--pair">
     ${shot('Import from Pathbuilder', 'IS-429: an importer only.', pathbuilder())}

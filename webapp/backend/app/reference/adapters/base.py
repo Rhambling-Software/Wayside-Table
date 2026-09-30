@@ -18,6 +18,10 @@ KINDS = (
     "class",
     "background",
     "other",
+    # Lane 11 (#737, contract §3.3): PF2e ancestries and heritages; a 5e
+    # species is an ``ancestry``.
+    "ancestry",
+    "heritage",
 )
 
 

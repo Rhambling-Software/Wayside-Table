@@ -1,0 +1,73 @@
+{
+  "name": "A level-5 Ranger: medium armor caps Dex at 2, half-caster slots",
+  "description": "Breastplate is medium armor (base 14): Dex +3 counts only +2, and a shield adds 2, so AC 18. Hit points took the fixed 6 at levels 2-5: 10 + 24 + Con 2 × 5 = 44. Proficiency +3 at level 5. A half caster's slots are the full-caster table at half its level rounded up (caster level 3): four 1st-level slots and two 2nd-level, no 3rd. Spell save DC 8 + 3 + Wis 2 = 13, spell attack +5. Longbow (ranged) and shortsword (finesse) both use Dex.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Isolde Varr",
+    "level": 5,
+    "abilities.str.score": 10,
+    "abilities.dex.score": 16,
+    "abilities.con.score": 14,
+    "abilities.int.score": 8,
+    "abilities.wis.score": 14,
+    "abilities.cha.score": 10,
+    "abilities.str.save_prof": true,
+    "abilities.dex.save_prof": true,
+    "skills.stealth.prof": "proficient",
+    "skills.survival.prof": "proficient",
+    "skills.perception.prof": "proficient",
+    "hp_levels": [
+      { "level": 2, "method": "fixed", "value": 6 },
+      { "level": 3, "method": "fixed", "value": 6 },
+      { "level": 4, "method": "fixed", "value": 6 },
+      { "level": 5, "method": "fixed", "value": 6 }
+    ],
+    "weapon_training": ["simple", "martial"],
+    "armor_training": ["light", "medium", "shields"],
+    "spellcasting.ability": "wis",
+    "spellcasting.progression": "half"
+  },
+  "entries": [
+    { "id": "c1", "field": "class", "kind": "class", "ref": null, "name": "Ranger", "overrides": { "hit_die": 10 } },
+    { "id": "i1", "field": "inventory", "kind": "item", "ref": null, "name": "Breastplate",
+      "overrides": { "category": "armor", "weight_lb": 20, "armor": { "category": "medium", "base_ac": 14 } }, "fields": { "equipped": true } },
+    { "id": "i2", "field": "inventory", "kind": "item", "ref": null, "name": "Shield",
+      "overrides": { "category": "armor", "weight_lb": 6, "armor": { "category": "shield", "base_ac": 2 } }, "fields": { "equipped": true } },
+    { "id": "i3", "field": "inventory", "kind": "item", "ref": null, "name": "Longbow",
+      "overrides": { "category": "weapon", "weight_lb": 2, "weapon": { "category": "martial_ranged", "damage": { "dice": "1d8", "type": "Piercing" }, "properties": ["ammunition", "heavy", "two-handed"] } } },
+    { "id": "i4", "field": "inventory", "kind": "item", "ref": null, "name": "Shortsword",
+      "overrides": { "category": "weapon", "weight_lb": 2, "weapon": { "category": "martial_melee", "damage": { "dice": "1d6", "type": "Piercing" }, "properties": ["finesse", "light"] } } }
+  ],
+  "resources": { "spell_slots.1": { "current": 3 } },
+  "ext": { "xp_awarded": 6500 },
+  "expect": {
+    "values": {
+      "proficiency_bonus": 3,
+      "ac": 18, "ac.armor": 14, "ac.dex": 2, "ac.shield": 2,
+      "hp.max": 44,
+      "hit_dice.max": 5,
+      "abilities.str.save": 3, "abilities.dex.save": 6,
+      "skills.stealth.total": 6,
+      "passive_perception": 15,
+      "spellcasting.mod": 2,
+      "spellcasting.caster_level": 3,
+      "spellcasting.save_dc": 13,
+      "spellcasting.attack": 5,
+      "spell_slots.1.max": 4,
+      "spell_slots.2.max": 2,
+      "xp.next": 14000,
+      "attacks": [
+        { "name": "Longbow", "attack": 6, "damage": "1d8+3 Piercing" },
+        { "name": "Shortsword", "attack": 6, "damage": "1d6+3 Piercing" }
+      ]
+    },
+    "derivations": {
+      "ac": [["Armor", 14, ""], ["Dex", 2], ["Shield", 2]],
+      "hp.max": [["Level 1", 10, "d10"], ["Later levels", 24, "4 × d10"], ["Con", 10, "+2 × 5"]],
+      "spellcasting.save_dc": [["8", 8], ["Prof", 3], ["Ability", 2, "Wis"]],
+      "attacks[1].attack": [["Ability", 3, "Dex"], ["Prof", 3], ["Item", 0]]
+    },
+    "absent": ["spell_slots.3", "spell_slots.9", "pact_slots"],
+    "present": ["spellcasting.progression", "spell_slots.1", "spell_slots.2", "cantrips", "spells"]
+  }
+}

@@ -1,0 +1,759 @@
+{
+  "sheet": {
+    "id": "dnd5e-creature",
+    "system": "dnd5e",
+    "entity_kind": "creature",
+    "version": 1,
+    "name": "D&D 5e stat block (SRD 5.2.1)",
+    "licence": {
+      "id": "cc-by-4.0",
+      "name": "Creative Commons Attribution 4.0 International",
+      "url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+      "notice": "This work includes material from the System Reference Document 5.2.1 (\"SRD 5.2.1\") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode."
+    }
+  },
+  "scales": {"proficiency": {"names": ["none", "proficient", "expertise"], "bonus": [0, 1, 2]}},
+  "tables": {
+    "cr_xp": {
+      "0": 10,
+      "1/8": 25,
+      "1/4": 50,
+      "1/2": 100,
+      "1": 200,
+      "2": 450,
+      "3": 700,
+      "4": 1100,
+      "5": 1800,
+      "6": 2300,
+      "7": 2900,
+      "8": 3900,
+      "9": 5000,
+      "10": 5900,
+      "11": 7200,
+      "12": 8400,
+      "13": 10000,
+      "14": 11500,
+      "15": 13000,
+      "16": 15000,
+      "17": 18000,
+      "18": 20000,
+      "19": 22000,
+      "20": 25000,
+      "21": 33000,
+      "22": 41000,
+      "23": 50000,
+      "24": 62000,
+      "25": 75000,
+      "26": 90000,
+      "27": 105000,
+      "28": 120000,
+      "29": 135000,
+      "30": 155000
+    },
+    "cr_pb": {
+      "0": 2,
+      "1/8": 2,
+      "1/4": 2,
+      "1/2": 2,
+      "1": 2,
+      "2": 2,
+      "3": 2,
+      "4": 2,
+      "5": 3,
+      "6": 3,
+      "7": 3,
+      "8": 3,
+      "9": 4,
+      "10": 4,
+      "11": 4,
+      "12": 4,
+      "13": 5,
+      "14": 5,
+      "15": 5,
+      "16": 5,
+      "17": 6,
+      "18": 6,
+      "19": 6,
+      "20": 6,
+      "21": 7,
+      "22": 7,
+      "23": 7,
+      "24": 7,
+      "25": 8,
+      "26": 8,
+      "27": 8,
+      "28": 8,
+      "29": 9,
+      "30": 9
+    },
+    "conditions": {
+      "blinded": "Blinded",
+      "charmed": "Charmed",
+      "deafened": "Deafened",
+      "exhaustion": "Exhaustion",
+      "frightened": "Frightened",
+      "grappled": "Grappled",
+      "incapacitated": "Incapacitated",
+      "invisible": "Invisible",
+      "paralyzed": "Paralyzed",
+      "petrified": "Petrified",
+      "poisoned": "Poisoned",
+      "prone": "Prone",
+      "restrained": "Restrained",
+      "stunned": "Stunned",
+      "unconscious": "Unconscious"
+    }
+  },
+  "repeat": {
+    "abilities": {
+      "keys": ["str", "dex", "con", "int", "wis", "cha"],
+      "labels": {
+        "str": "Strength",
+        "dex": "Dexterity",
+        "con": "Constitution",
+        "int": "Intelligence",
+        "wis": "Wisdom",
+        "cha": "Charisma"
+      },
+      "params": {
+        "str": {"short": "Str"},
+        "dex": {"short": "Dex"},
+        "con": {"short": "Con"},
+        "int": {"short": "Int"},
+        "wis": {"short": "Wis"},
+        "cha": {"short": "Cha"}
+      },
+      "fields": {
+        "score": {"type": "int", "label": "$label", "min": 1, "max": 30, "default": 10},
+        "mod": {"type": "computed", "label": "$short modifier", "expr": "floor((@abilities.$.score - 10) / 2)"},
+        "save_prof": {"type": "bool", "label": "$label saving throw proficiency", "default": false},
+        "save": {
+          "type": "computed",
+          "label": "$label saving throw",
+          "expr": "@abilities.$.mod + if(@abilities.$.save_prof, @proficiency_bonus, 0)",
+          "derivation": ["$short", "Prof"],
+          "selectors": ["d20.save", "save.$"],
+          "overridable": true
+        }
+      }
+    },
+    "skills": {
+      "keys": [
+        "acrobatics",
+        "animal_handling",
+        "arcana",
+        "athletics",
+        "deception",
+        "history",
+        "insight",
+        "intimidation",
+        "investigation",
+        "medicine",
+        "nature",
+        "perception",
+        "performance",
+        "persuasion",
+        "religion",
+        "sleight_of_hand",
+        "stealth",
+        "survival"
+      ],
+      "labels": {
+        "acrobatics": "Acrobatics",
+        "animal_handling": "Animal Handling",
+        "arcana": "Arcana",
+        "athletics": "Athletics",
+        "deception": "Deception",
+        "history": "History",
+        "insight": "Insight",
+        "intimidation": "Intimidation",
+        "investigation": "Investigation",
+        "medicine": "Medicine",
+        "nature": "Nature",
+        "perception": "Perception",
+        "performance": "Performance",
+        "persuasion": "Persuasion",
+        "religion": "Religion",
+        "sleight_of_hand": "Sleight of Hand",
+        "stealth": "Stealth",
+        "survival": "Survival"
+      },
+      "params": {
+        "acrobatics": {"ability": "dex", "ability_short": "Dex"},
+        "animal_handling": {"ability": "wis", "ability_short": "Wis"},
+        "arcana": {"ability": "int", "ability_short": "Int"},
+        "athletics": {"ability": "str", "ability_short": "Str"},
+        "deception": {"ability": "cha", "ability_short": "Cha"},
+        "history": {"ability": "int", "ability_short": "Int"},
+        "insight": {"ability": "wis", "ability_short": "Wis"},
+        "intimidation": {"ability": "cha", "ability_short": "Cha"},
+        "investigation": {"ability": "int", "ability_short": "Int"},
+        "medicine": {"ability": "wis", "ability_short": "Wis"},
+        "nature": {"ability": "int", "ability_short": "Int"},
+        "perception": {"ability": "wis", "ability_short": "Wis"},
+        "performance": {"ability": "cha", "ability_short": "Cha"},
+        "persuasion": {"ability": "cha", "ability_short": "Cha"},
+        "religion": {"ability": "int", "ability_short": "Int"},
+        "sleight_of_hand": {"ability": "dex", "ability_short": "Dex"},
+        "stealth": {"ability": "dex", "ability_short": "Dex"},
+        "survival": {"ability": "wis", "ability_short": "Wis"}
+      },
+      "fields": {
+        "prof": {"type": "rank", "label": "$label proficiency", "scale": "proficiency", "default": "none"},
+        "total": {
+          "type": "computed",
+          "label": "$label",
+          "expr": "@abilities.$ability.mod + rank(@skills.$.prof) * @proficiency_bonus",
+          "derivation": ["$ability_short", {"label": "Prof", "note": "rank_name(@skills.$.prof)"}],
+          "selectors": ["d20.check", "check.$ability", "skill.$"],
+          "when": "rank(@skills.$.prof) > 0",
+          "overridable": true
+        }
+      }
+    }
+  },
+  "fields": {
+    "name": {"type": "str", "label": "Name", "max_length": 200, "required": true, "audience": "gm"},
+    "size": {
+      "type": "enum",
+      "label": "Size",
+      "choices": ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"],
+      "default": "Medium",
+      "audience": "gm"
+    },
+    "creature_type": {
+      "type": "enum",
+      "label": "Creature type",
+      "choices": [
+        "Aberration",
+        "Beast",
+        "Celestial",
+        "Construct",
+        "Dragon",
+        "Elemental",
+        "Fey",
+        "Fiend",
+        "Giant",
+        "Humanoid",
+        "Monstrosity",
+        "Ooze",
+        "Plant",
+        "Undead"
+      ],
+      "free": true,
+      "audience": "gm"
+    },
+    "creature_tags": {"type": "tags", "label": "Tags", "free": true, "audience": "gm"},
+    "alignment": {
+      "type": "enum",
+      "label": "Alignment",
+      "choices": [
+        "Lawful Good",
+        "Neutral Good",
+        "Chaotic Good",
+        "Lawful Neutral",
+        "Neutral",
+        "Chaotic Neutral",
+        "Lawful Evil",
+        "Neutral Evil",
+        "Chaotic Evil",
+        "Unaligned"
+      ],
+      "free": true,
+      "audience": "gm"
+    },
+    "ac": {"type": "int", "label": "Armor Class", "min": 0, "max": 40, "default": 10, "audience": "gm"},
+    "initiative.prof": {"type": "rank", "label": "Initiative proficiency", "scale": "proficiency", "default": "none", "audience": "gm"},
+    "initiative.bonus": {
+      "type": "computed",
+      "label": "Initiative",
+      "expr": "@abilities.dex.mod + rank(@initiative.prof) * @proficiency_bonus",
+      "derivation": ["Dex", {"label": "Prof", "note": "rank_name(@initiative.prof)"}],
+      "overridable": true,
+      "selectors": ["d20.check", "check.dex", "initiative"],
+      "audience": "gm"
+    },
+    "initiative.score": {"type": "computed", "label": "Initiative score", "expr": "10 + @initiative.bonus", "audience": "gm"},
+    "hp": {"type": "resource", "label": "Hit Points", "min": 0, "audience": "gm"},
+    "hp.formula": {"type": "dice_expr", "label": "Hit Point formula", "audience": "gm"},
+    "speed": {"type": "str", "label": "Speed", "max_length": 200, "default": "30 ft.", "audience": "gm"},
+    "proficiency_bonus.fixed": {
+      "type": "int",
+      "label": "Proficiency Bonus, when not the CR's",
+      "min": 0,
+      "max": 9,
+      "hint": "Leave empty to use the Challenge Rating's.",
+      "audience": "gm"
+    },
+    "proficiency_bonus": {
+      "type": "computed",
+      "label": "Proficiency Bonus",
+      "expr": "if(@proficiency_bonus.fixed > 0, @proficiency_bonus.fixed, lookup(\"cr_pb\", @cr, 2))",
+      "audience": "gm"
+    },
+    "passive_perception": {
+      "type": "computed",
+      "label": "Passive Perception",
+      "expr": "10 + @abilities.wis.mod + rank(@skills.perception.prof) * @proficiency_bonus",
+      "derivation": ["10", "Wis", {"label": "Prof", "note": "rank_name(@skills.perception.prof)"}],
+      "overridable": true,
+      "selectors": ["passive.perception"],
+      "audience": "gm"
+    },
+    "vulnerabilities": {
+      "type": "tags",
+      "choices": [
+        "Acid",
+        "Bludgeoning",
+        "Cold",
+        "Fire",
+        "Force",
+        "Lightning",
+        "Necrotic",
+        "Piercing",
+        "Poison",
+        "Psychic",
+        "Radiant",
+        "Slashing",
+        "Thunder"
+      ],
+      "free": true,
+      "label": "Vulnerabilities",
+      "audience": "gm"
+    },
+    "resistances": {
+      "type": "tags",
+      "choices": [
+        "Acid",
+        "Bludgeoning",
+        "Cold",
+        "Fire",
+        "Force",
+        "Lightning",
+        "Necrotic",
+        "Piercing",
+        "Poison",
+        "Psychic",
+        "Radiant",
+        "Slashing",
+        "Thunder"
+      ],
+      "free": true,
+      "label": "Resistances",
+      "audience": "gm"
+    },
+    "immunities": {
+      "type": "tags",
+      "choices": [
+        "Acid",
+        "Bludgeoning",
+        "Cold",
+        "Fire",
+        "Force",
+        "Lightning",
+        "Necrotic",
+        "Piercing",
+        "Poison",
+        "Psychic",
+        "Radiant",
+        "Slashing",
+        "Thunder"
+      ],
+      "free": true,
+      "label": "Damage immunities",
+      "audience": "gm"
+    },
+    "condition_immunities": {
+      "type": "tags",
+      "label": "Condition immunities",
+      "choices": [
+        "Blinded",
+        "Charmed",
+        "Deafened",
+        "Exhaustion",
+        "Frightened",
+        "Grappled",
+        "Incapacitated",
+        "Invisible",
+        "Paralyzed",
+        "Petrified",
+        "Poisoned",
+        "Prone",
+        "Restrained",
+        "Stunned",
+        "Unconscious"
+      ],
+      "free": true,
+      "audience": "gm"
+    },
+    "senses": {"type": "str", "label": "Senses", "max_length": 300, "audience": "gm"},
+    "languages": {"type": "tags", "label": "Languages", "free": true, "audience": "gm"},
+    "cr": {
+      "type": "enum",
+      "label": "Challenge Rating",
+      "choices": [
+        "0",
+        "1/8",
+        "1/4",
+        "1/2",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30"
+      ],
+      "free": true,
+      "audience": "gm"
+    },
+    "xp": {"type": "computed", "label": "XP", "expr": "lookup(\"cr_xp\", @cr)", "overridable": true, "audience": "gm"},
+    "gear": {"type": "tags", "label": "Gear", "free": true, "audience": "gm"},
+    "traits": {
+      "type": "rows",
+      "label": "Traits",
+      "row": {
+        "name": {"type": "str", "label": "Name", "max_length": 200},
+        "text": {"type": "text", "label": "Text", "max_length": 4000}
+      },
+      "audience": "gm"
+    },
+    "actions": {
+      "type": "rows",
+      "label": "Actions",
+      "row": {
+        "name": {"type": "str", "label": "Name", "max_length": 200},
+        "attack": {"type": "modifier", "label": "Attack roll", "min": -5, "max": 30},
+        "damage": {"type": "str", "label": "Damage", "max_length": 200},
+        "text": {"type": "text", "label": "Text", "max_length": 4000}
+      },
+      "audience": "gm"
+    },
+    "bonus_actions": {
+      "type": "rows",
+      "label": "Bonus Actions",
+      "row": {
+        "name": {"type": "str", "label": "Name", "max_length": 200},
+        "text": {"type": "text", "label": "Text", "max_length": 4000}
+      },
+      "audience": "gm"
+    },
+    "reactions": {
+      "type": "rows",
+      "label": "Reactions",
+      "row": {
+        "name": {"type": "str", "label": "Name", "max_length": 200},
+        "text": {"type": "text", "label": "Text", "max_length": 4000}
+      },
+      "audience": "gm"
+    },
+    "legendary_uses": {"type": "int", "label": "Legendary Action uses", "min": 0, "max": 10, "audience": "gm"},
+    "legendary_actions": {
+      "type": "rows",
+      "label": "Legendary Actions",
+      "row": {
+        "name": {"type": "str", "label": "Name", "max_length": 200},
+        "text": {"type": "text", "label": "Text", "max_length": 4000}
+      },
+      "audience": "gm"
+    }
+  },
+  "modifiers": [
+    {
+      "id": "exhaustion-d20",
+      "label": "Exhaustion",
+      "target": "d20.*",
+      "value": "-2 * @conditions.exhaustion.value",
+      "when": "@conditions.exhaustion.value > 0",
+      "source": "Exhaustion: each level is -2 to every D20 Test"
+    }
+  ],
+  "views": {
+    "sheet": [
+      {
+        "page": "Stat block",
+        "id": "block",
+        "groups": [
+          {
+            "title": "Creature",
+            "columns": 2,
+            "blocks": [
+              {"field": "name"},
+              {"field": "size"},
+              {"field": "creature_type"},
+              {"field": "creature_tags"},
+              {"field": "alignment"}
+            ]
+          },
+          {
+            "title": "Defenses",
+            "columns": 2,
+            "blocks": [
+              {"field": "ac"},
+              {"field": "initiative.bonus"},
+              {"field": "initiative.prof"},
+              {"field": "hp"},
+              {"field": "hp.formula"},
+              {"field": "speed"}
+            ]
+          },
+          {
+            "title": "Abilities",
+            "blocks": [
+              {"field": "abilities.*.score", "layout": "row"},
+              {"field": "abilities.*.mod", "layout": "row"},
+              {"field": "abilities.*.save", "layout": "row"},
+              {"field": "abilities.*.save_prof", "layout": "row"}
+            ]
+          },
+          {
+            "title": "Details",
+            "columns": 2,
+            "blocks": [
+              {"field": "skills.*.prof"},
+              {"field": "skills.*.total"},
+              {"field": "vulnerabilities"},
+              {"field": "resistances"},
+              {"field": "immunities"},
+              {"field": "condition_immunities"},
+              {"field": "gear"},
+              {"field": "senses"},
+              {"field": "passive_perception"},
+              {"field": "languages"},
+              {"field": "cr"},
+              {"field": "xp"},
+              {"field": "proficiency_bonus"},
+              {"field": "proficiency_bonus.fixed"}
+            ]
+          },
+          {"title": "Traits", "blocks": [{"field": "traits"}]},
+          {"title": "Actions", "blocks": [{"field": "actions"}]},
+          {"title": "Bonus Actions", "blocks": [{"field": "bonus_actions"}]},
+          {"title": "Reactions", "blocks": [{"field": "reactions"}]},
+          {"title": "Legendary Actions", "blocks": [{"field": "legendary_uses"}, {"field": "legendary_actions"}]}
+        ]
+      }
+    ],
+    "block": [
+      {"type": "heading", "field": "name", "group": "identity"},
+      {"type": "traits", "fields": ["size", "creature_type", "creature_tags", "alignment"], "group": "identity"},
+      {"type": "rule"},
+      {"type": "property", "label": "AC", "field": "ac", "group": "defenses"},
+      {
+        "type": "property",
+        "label": "Initiative",
+        "fields": ["initiative.bonus", "initiative.score"],
+        "group": "defenses"
+      },
+      {"type": "property", "label": "HP", "fields": ["hp.max", "hp.formula"], "group": "defenses"},
+      {"type": "property", "label": "Speed", "field": "speed", "group": "defenses"},
+      {"type": "rule"},
+      {
+        "type": "saves",
+        "fields": ["abilities.*.score", "abilities.*.mod", "abilities.*.save"],
+        "group": "abilities"
+      },
+      {"type": "rule"},
+      {"type": "property", "label": "Skills", "fields": ["skills.*.total"], "conditioned": true, "group": "skills"},
+      {
+        "type": "property",
+        "label": "Vulnerabilities",
+        "field": "vulnerabilities",
+        "conditioned": true,
+        "group": "resistances"
+      },
+      {
+        "type": "property",
+        "label": "Resistances",
+        "field": "resistances",
+        "conditioned": true,
+        "group": "resistances"
+      },
+      {
+        "type": "property",
+        "label": "Immunities",
+        "fields": ["immunities", "condition_immunities"],
+        "conditioned": true,
+        "group": "resistances"
+      },
+      {"type": "property", "label": "Gear", "field": "gear", "conditioned": true, "group": "skills"},
+      {"type": "property", "label": "Senses", "fields": ["senses", "passive_perception"], "group": "skills"},
+      {"type": "property", "label": "Languages", "field": "languages", "group": "skills"},
+      {"type": "property", "label": "CR", "fields": ["cr", "xp", "proficiency_bonus"], "group": "challenge"},
+      {"type": "rule"},
+      {"type": "list", "label": "Traits", "field": "traits", "conditioned": true, "group": "traits"},
+      {"type": "list", "label": "Actions", "field": "actions", "conditioned": true, "group": "actions"},
+      {"type": "list", "label": "Bonus Actions", "field": "bonus_actions", "conditioned": true, "group": "actions"},
+      {"type": "list", "label": "Reactions", "field": "reactions", "conditioned": true, "group": "actions"},
+      {
+        "type": "list",
+        "label": "Legendary Actions",
+        "fields": ["legendary_uses", "legendary_actions"],
+        "conditioned": true,
+        "group": "legendary"
+      }
+    ]
+  },
+  "reveal": [
+    {
+      "id": "identity",
+      "label": "Name, size, type and alignment",
+      "fields": ["name", "size", "creature_type", "creature_tags", "alignment"]
+    },
+    {
+      "id": "defenses",
+      "label": "AC, initiative, hit points and speed",
+      "fields": ["ac", "initiative.bonus", "initiative.score", "hp", "hp.formula", "speed"]
+    },
+    {
+      "id": "abilities",
+      "label": "Ability scores and saving throws",
+      "fields": ["abilities.*.score", "abilities.*.mod", "abilities.*.save"]
+    },
+    {
+      "id": "skills",
+      "label": "Skills, gear, senses and languages",
+      "fields": ["skills.*.total", "gear", "senses", "passive_perception", "languages"]
+    },
+    {
+      "id": "resistances",
+      "label": "Vulnerabilities, resistances and immunities",
+      "fields": ["vulnerabilities", "resistances", "immunities", "condition_immunities"]
+    },
+    {"id": "challenge", "label": "Challenge Rating", "fields": ["cr", "xp", "proficiency_bonus"]},
+    {"id": "traits", "label": "Traits", "fields": ["traits"]},
+    {
+      "id": "actions_names",
+      "label": "Actions: names only",
+      "fields": ["actions[*].name", "bonus_actions[*].name", "reactions[*].name"]
+    },
+    {
+      "id": "actions",
+      "label": "Actions, bonus actions and reactions in full",
+      "fields": ["actions", "bonus_actions", "reactions"]
+    },
+    {"id": "legendary", "label": "Legendary Actions", "fields": ["legendary_uses", "legendary_actions"]}
+  ],
+  "reminders": [
+    {
+      "title": "Ability modifier",
+      "text": "⌊(score − 10) / 2⌋; a saving throw adds the Proficiency Bonus when proficient."
+    },
+    {
+      "title": "Challenge Rating",
+      "text": "CR 0–4 is PB +2, 5–8 +3, 9–12 +4, 13–16 +5, 17–20 +6, 21–24 +7, 25–28 +8, 29–30 +9."
+    },
+    {"title": "Passive Perception", "text": "10 + Wisdom (Perception)."}
+  ],
+  "project_from": {
+    "character": {
+      "name": "@name",
+      "size": "@size",
+      "creature_type": "\"Humanoid\"",
+      "alignment": "@alignment",
+      "ac": "@ac",
+      "hp.max": "@hp.max",
+      "speed": "concat(str(@speed.base), \" ft.\")",
+      "proficiency_bonus.fixed": "@proficiency_bonus",
+      "languages": "@languages",
+      "actions": "@attacks",
+      "abilities.str.score": "@abilities.str.score",
+      "abilities.str.save_prof": "@abilities.str.save_prof",
+      "abilities.dex.score": "@abilities.dex.score",
+      "abilities.dex.save_prof": "@abilities.dex.save_prof",
+      "abilities.con.score": "@abilities.con.score",
+      "abilities.con.save_prof": "@abilities.con.save_prof",
+      "abilities.int.score": "@abilities.int.score",
+      "abilities.int.save_prof": "@abilities.int.save_prof",
+      "abilities.wis.score": "@abilities.wis.score",
+      "abilities.wis.save_prof": "@abilities.wis.save_prof",
+      "abilities.cha.score": "@abilities.cha.score",
+      "abilities.cha.save_prof": "@abilities.cha.save_prof",
+      "skills.acrobatics.prof": "@skills.acrobatics.prof",
+      "skills.animal_handling.prof": "@skills.animal_handling.prof",
+      "skills.arcana.prof": "@skills.arcana.prof",
+      "skills.athletics.prof": "@skills.athletics.prof",
+      "skills.deception.prof": "@skills.deception.prof",
+      "skills.history.prof": "@skills.history.prof",
+      "skills.insight.prof": "@skills.insight.prof",
+      "skills.intimidation.prof": "@skills.intimidation.prof",
+      "skills.investigation.prof": "@skills.investigation.prof",
+      "skills.medicine.prof": "@skills.medicine.prof",
+      "skills.nature.prof": "@skills.nature.prof",
+      "skills.perception.prof": "@skills.perception.prof",
+      "skills.performance.prof": "@skills.performance.prof",
+      "skills.persuasion.prof": "@skills.persuasion.prof",
+      "skills.religion.prof": "@skills.religion.prof",
+      "skills.sleight_of_hand.prof": "@skills.sleight_of_hand.prof",
+      "skills.stealth.prof": "@skills.stealth.prof",
+      "skills.survival.prof": "@skills.survival.prof"
+    }
+  },
+  "legacy_map": {
+    "armor_class": "ac",
+    "hit_points": "hp.max",
+    "speed": "speed",
+    "challenge_rating": "cr",
+    "strength": "abilities.str.score",
+    "dexterity": "abilities.dex.score",
+    "constitution": "abilities.con.score",
+    "intelligence": "abilities.int.score",
+    "wisdom": "abilities.wis.score",
+    "charisma": "abilities.cha.score",
+    "size": "size",
+    "creature_type": "creature_type"
+  },
+  "draft_fields": [
+    "name",
+    "size",
+    "creature_type",
+    "creature_tags",
+    "alignment",
+    "ac",
+    "initiative.prof",
+    "hp.max",
+    "hp.formula",
+    "speed",
+    "abilities.*.score",
+    "abilities.*.save_prof",
+    "skills.*.prof",
+    "vulnerabilities",
+    "resistances",
+    "immunities",
+    "condition_immunities",
+    "gear",
+    "senses",
+    "languages",
+    "cr",
+    "traits",
+    "actions",
+    "bonus_actions",
+    "reactions",
+    "legendary_uses",
+    "legendary_actions"
+  ],
+  "imports": {"generic": {"name": "name", "inventory": "gear"}}
+}
