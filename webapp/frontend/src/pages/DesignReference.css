@@ -60,8 +60,11 @@
   border-radius: var(--r-3);
   background: var(--paper-raised);
   padding: var(--sp-4);
-  /* A phone-width frame (390 px) is wider than this box on a phone; it
-     scrolls here rather than widening the page. */
+}
+/* A phone-width frame (390 px) is wider than its box on a phone; it scrolls
+   there rather than widening the page. Only phone states: any other box keeps
+   visible overflow, so an open menu or popover drawn in it isn't clipped. */
+.design__state--phone .design__box {
   overflow-x: auto;
 }
 /* A fold drawn first in a box has nothing above it to rule off (the kit's
