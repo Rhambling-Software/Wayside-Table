@@ -2190,13 +2190,8 @@ async def picker(
 # envelope that arrives later, from a campaign import). Its projection is
 # rebuilt lazily (:func:`refresh_projections`, on read), by the CLI
 # (``python -m app.sheets.rebuild_projections``) and once at worker start.
-# Until PR 13 the old editor still posts ``stats``: :func:`write_legacy_stats`
-# writes it into the sheet.
-
-LEGACY_MORE_ON_SHEET = (
-    "This stat block has more on its sheet than the old editor shows. "
-    "Remove it from the sheet instead."
-)
+# A converted envelope reaches a draft approval through :func:`write_legacy_stats`
+# (an approved stat-block draft), which writes it into the sheet.
 
 
 async def _system_ctx(
@@ -2561,35 +2556,6 @@ async def write_legacy_stats(
         )
 
 
-async def clear_legacy_stats(
-    db: AsyncSession, campaign: Campaign, entry: LoreEntry, user: User
-) -> bool:
-    """The old editor's "Delete this stat block" on a page with a sheet:
-    the sheet goes too, but only if the old editor could see all of it
-    (a sheet with more on it answers 409 — it is removed from the sheet).
-    False if the page has no sheet (the caller clears the envelope)."""
-    sheet = await _sheet(db, CharacterSheet.lore_entry_id == entry.id, for_update=True)
-    if sheet is None:
-        return False
-    roster = await load_roster(db, campaign.id)
-    ctx = await _ctx(db, campaign, entry, sheet, roster, user)
-    _editor(ctx)
-    shown = set((ctx.definition.get("legacy_map") or {}).values()) | {"name"}
-    if set(sheet.data or {}) - shown or sheet.entries or sheet.overrides:
-        raise SheetError(LEGACY_MORE_ON_SHEET, 409)
-    from sqlalchemy import delete
-
-    await db.execute(delete(CharacterSheet).where(CharacterSheet.id == sheet.id))
-    await db.execute(
-        update(LoreEntry)
-        .where(LoreEntry.id == entry.id)
-        .values(stats=None, updated_at=LoreEntry.updated_at)
-        .execution_options(synchronize_session=False)
-    )
-    set_committed_value(entry, "stats", None)
-    return True
-
-
 async def write_draft_values(
     db: AsyncSession,
     campaign: Campaign,
@@ -2701,7 +2667,6 @@ __all__ = [
     "SheetError",
     "access",
     "add_entry",
-    "clear_legacy_stats",
     "convert_legacy_page",
     "legacy_data",
     "make_sheet",

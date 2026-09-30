@@ -32,7 +32,6 @@ const api = vi.hoisted(() => ({
   uploadLoreAttachment: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
-vi.mock("../../api/gameSystems.js", () => ({ fetchGameSystemSchema: vi.fn().mockResolvedValue(null) }));
 
 let mockUser = { id: "u-dana" };
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) }));
@@ -342,6 +341,30 @@ describe("Editor — the rest of the page", () => {
     await source();
     expect(screen.getByRole("heading", { name: "Relationships" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Who plays them" })).toBeInTheDocument();
+  });
+
+  it("points a GM at the sheet on an NPC that has one, with no stat form (lane 11 PR 13)", async () => {
+    setup({ who: "gm", entry: { sheet: { id: "sheet-1" } } });
+    await source();
+    expect(screen.getByRole("heading", { name: "Stat block" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the sheet" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/entry-1/sheet",
+    );
+    expect(screen.queryByRole("button", { name: "Make a sheet" })).not.toBeInTheDocument();
+  });
+
+  it("offers a GM a sheet on an NPC that has none, and gives a player nothing", async () => {
+    setup({ who: "gm" });
+    await source();
+    expect(screen.getByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open the sheet" })).not.toBeInTheDocument();
+  });
+
+  it("gives a player no stat block section", async () => {
+    setup({ who: "player", entry: { sheet: { id: "sheet-1" } } });
+    await source();
+    expect(screen.queryByRole("heading", { name: "Stat block" })).not.toBeInTheDocument();
   });
 
   it("gives a player neither the GM block button nor who sees the page", async () => {
