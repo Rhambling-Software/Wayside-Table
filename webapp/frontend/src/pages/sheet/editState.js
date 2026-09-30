@@ -45,6 +45,14 @@ export const initialEditor = {
   message: null,
 };
 
+/** A player's draft less what the GM has locked on *sheet*; the GM keeps all of it. */
+function withoutLocked(draft, sheet) {
+  if (sheet?.access?.can_lock) return draft;
+  const locked = new Set(sheet?.locked_paths ?? []);
+  if (!locked.size) return draft;
+  return { ...draft, data: Object.fromEntries(Object.entries(draft.data ?? {}).filter(([p]) => !locked.has(p))) };
+}
+
 const isBlank = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
 /** Deep equality for what a sheet holds (numbers, text, lists, rows). */
@@ -135,7 +143,8 @@ export function editorReducer(state, action) {
         server: action.sheet,
         from: action.sheet,
         base: action.restored?.base ?? action.sheet?.version ?? null,
-        draft: action.restored?.draft ?? EMPTY_DRAFT,
+        // What this device kept, less any field locked since (as "adopt" does).
+        draft: action.restored?.draft ? withoutLocked(action.restored.draft, action.sheet) : EMPTY_DRAFT,
         // Nothing is said as saved until something is saved in this sitting.
         savedAt: null,
       };
@@ -253,10 +262,7 @@ export function editorReducer(state, action) {
     // The sheet as the server has it now (a version put back, a lock refused):
     // typing on a field that has since been locked cannot be kept.
     case "adopt": {
-      const locked = new Set(action.sheet.locked_paths ?? []);
-      const isGm = Boolean(action.sheet.access?.can_lock);
-      const data = isGm ? state.draft.data : Object.fromEntries(Object.entries(state.draft.data).filter(([p]) => !locked.has(p)));
-      const draft = action.keepDraft ? { ...state.draft, data } : EMPTY_DRAFT;
+      const draft = action.keepDraft ? withoutLocked(state.draft, action.sheet) : EMPTY_DRAFT;
       return {
         ...state,
         server: action.sheet,
