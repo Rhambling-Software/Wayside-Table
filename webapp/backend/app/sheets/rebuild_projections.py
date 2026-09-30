@@ -39,7 +39,9 @@ async def run(
     from app.services import sheet_service
 
     if session_factory is None:
-        from app.database import AsyncSessionLocal as session_factory
+        # The worker runs this at start, so it takes a task session, not the
+        # pooled factory (#129, #814).
+        from app.database import task_session as session_factory
     started = time.perf_counter()
     async with session_factory() as db:
         found = await sheet_service.rebuild_projections(
