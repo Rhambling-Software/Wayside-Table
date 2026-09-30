@@ -1,0 +1,281 @@
+/* The sheet page (lane 11 PR 9, #737). From lane9.html's "The sheet (WIKI-19)"
+   block, lines 67-115: the drawing's class names, scoped to `.sheet` so they
+   cannot reach a page that has a `.stat` or a `.rows` of its own. The pieces
+   that have a component (`.der`, `.rank`, `.res`, `.track`, `.wiz`) keep their
+   own stylesheets; what is here is the page's arrangement of them. */
+
+.sheet .cs {
+  display: grid;
+  gap: var(--sp-4);
+  margin-top: var(--sp-3);
+}
+
+/* The header's second line: the save state slot on the left, what can be done
+   on the right (`.doc__meta` is already a wrapping row). */
+.sheet .cs__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.sheet .cs__acts {
+  margin-left: auto;
+}
+
+/* The pages of the sheet: the flow's own pills, as links. */
+.sheet .cs__pages .wiz a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  margin: -0.2rem -0.6rem;
+  padding: 0.2rem 0.6rem;
+}
+.sheet .cs__pages .wiz li {
+  padding-block: 0;
+}
+.sheet .cs__pages .wiz li.is-on a {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.sheet .cs__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+.sheet .cs__page {
+  display: grid;
+  gap: var(--sp-3);
+}
+.sheet .cs__pagehead {
+  margin: var(--sp-3) 0 0;
+}
+
+/* A group: one card. */
+.sheet .csg {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--sp-3);
+  background: var(--paper-raised);
+  display: grid;
+  gap: var(--sp-2);
+  align-content: start;
+  min-width: 0;
+}
+.sheet .csg--wide {
+  grid-column: 1 / -1;
+}
+/* The GM's colour: a group narrower than the table (lane 6a's rule) is tinted,
+   and says so in words too (the pill beside its title). */
+.sheet .csg--gm {
+  border-color: var(--gm);
+  background: var(--gm-soft);
+}
+.sheet .csg__t {
+  margin: 0;
+  font-size: var(--step-0);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+}
+.sheet .csg__t .rem {
+  font-weight: 400;
+}
+.sheet .csg__item {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.sheet .csg p {
+  margin: 0;
+}
+
+.sheet .rem {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+
+/* A computed figure, once, large; its terms are the Derivation's. */
+.sheet .stat {
+  display: grid;
+  gap: 0.1rem;
+}
+.sheet .stat > span {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.sheet .cs__res {
+  display: grid;
+  gap: var(--sp-1);
+}
+
+/* Attributes and abilities. */
+.sheet .abil {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-2);
+  text-align: center;
+}
+.sheet .abil div {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--sp-2) 0;
+  background: var(--paper);
+  min-width: 0;
+}
+.sheet .abil b {
+  display: block;
+  font: 700 var(--step-1) / 1.1 var(--serif);
+}
+.sheet .abil small {
+  color: var(--ink-soft);
+  display: block;
+}
+.sheet .abil .sc {
+  color: var(--ink-faint);
+  font-size: var(--step--1);
+}
+@container app (max-width: 640px) {
+  .sheet .abil {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Skills, spells, formulas: a name and a figure. */
+.sheet .skl {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem var(--sp-5);
+  font-size: var(--step--1);
+}
+.sheet .skl--wide {
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+.sheet .skl li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  align-items: center;
+}
+.sheet .skl li .n {
+  color: var(--ink-soft);
+}
+
+/* Rows the sheet lists. */
+.sheet .rows {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.sheet .rows th,
+.sheet .rows td {
+  text-align: left;
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+.sheet .rows th {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.sheet .rows td.from {
+  color: var(--ink-faint);
+}
+.sheet .rows tr.gone td {
+  color: var(--ink-faint);
+}
+/* A figure in a table cell is a figure, not the stat block's headline. */
+.sheet .rows .der__total {
+  font: 600 var(--step--1) / 1.4 var(--sans);
+}
+.sheet .rows .der--cell {
+  gap: 0;
+}
+/* Skill and save ranks are the pips; the word is for a screen reader. */
+.sheet .skl .rank__word,
+.sheet .stat .rank__word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.sheet .rank {
+  margin-left: 0.35rem;
+}
+
+/* Prose that lives on the page. */
+.sheet .cs__prose > b {
+  display: block;
+}
+.sheet .cs__prose .prose > :first-child {
+  margin-top: 0;
+}
+.sheet .cs__prose .prose > :last-child {
+  margin-bottom: 0;
+}
+
+/* The game's printed reminders, and where the rules came from. */
+.sheet .cs__foot {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.sheet .cs__rems {
+  display: grid;
+  gap: var(--sp-1);
+}
+.sheet .cs__foot p {
+  margin: 0;
+  max-width: var(--measure-long, 98ch);
+}
+
+/* Print the sheet: the sheet and nothing round it. Only while the button's own
+   print is under way (`body.printing-sheet`), so no other page's printing
+   changes. */
+@media print {
+  body.printing-sheet .app > :not(.book) {
+    display: none !important;
+  }
+  body.printing-sheet .book > :not(.book__main) {
+    display: none !important;
+  }
+  body.printing-sheet .app,
+  body.printing-sheet .book,
+  body.printing-sheet .book__main {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  body.printing-sheet .sheet {
+    padding: 0;
+    max-width: none;
+  }
+  body.printing-sheet .sheet .doc__meta .cs__acts,
+  body.printing-sheet .sheet .cs__pages {
+    display: none !important;
+  }
+  body.printing-sheet .sheet .csg {
+    break-inside: avoid;
+    background: none;
+  }
+  body.printing-sheet .sheet .cs__pagehead {
+    break-before: page;
+  }
+  body.printing-sheet .sheet .cs__page:first-of-type .cs__pagehead {
+    break-before: auto;
+  }
+}

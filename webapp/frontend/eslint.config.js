@@ -126,6 +126,9 @@ export default [
       // shares with This week.
       "src/pages/session/**/*.{js,jsx}",
       "src/components/session/**/*.{js,jsx}",
+      // Lane 11 (#737): the sheet page, held to the library's bar from its first
+      // line.
+      "src/pages/sheet/**/*.{js,jsx}",
     ],
     rules: jsxA11y.flatConfigs.recommended.rules,
   },

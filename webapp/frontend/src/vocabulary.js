@@ -174,6 +174,16 @@ export const LICENCES_AND_NOTICES = "Licences & notices";
 
 /** A character's numbers, as a document of its own (D73). */
 export const THE_SHEET = "The sheet";
+/** From a page to its sheet, and back (D202: a sheet belongs to its page). */
+export const OPEN_THE_SHEET = "Open the sheet";
+export const OPEN_THE_PAGE = "Open the page";
+/** The sheet's export menu (IS-428): Quest Board JSON, and paper. */
+export const EXPORT_THE_SHEET = "Export…";
+export const QUEST_BOARD_JSON = "Quest Board JSON";
+export const PRINT_THE_SHEET = "Print the sheet";
+/** The sheet while it loads, and when it will not (IS-404). */
+export const LOADING_THE_SHEET = "Loading the sheet…";
+export const SHEET_WOULD_NOT_LOAD = "The sheet would not load";
 /** A creature's numbers, on its wiki page (D74). */
 export const THE_BLOCK = "The block";
 /** What tells the app a system's sheet — data in a content pack (D76). */

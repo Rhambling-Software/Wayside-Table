@@ -1,0 +1,469 @@
+/**
+ * One page of a sheet, drawn from the definition's `views.sheet` (lane 11 PR 9,
+ * #737; contract §3.2 and §3.9).
+ *
+ * The page is a list of groups and a group a list of blocks, each naming a
+ * field or a glob of them. This file turns those into the drawing's cards, so
+ * Pathfinder, 5e and the generic sheet are one renderer: what differs is the
+ * definition, never this code. The rules it follows are in the order it needs
+ * them:
+ *
+ *   atoms   a block, with its glob expanded over the definition's fields
+ *   runs    neighbouring atoms that are one thing to look at (Str, Dex … as a
+ *           row of six, skills and lores as one list, the three kinds of
+ *           action as one table)
+ *   items   what a run draws: a line, a block in the card, or a card of its own
+ *           (a spell rank)
+ *
+ * A field the reader may not see is not in the server's `values`, `data` or
+ * `entries`, so it draws nothing; a group with nothing to draw is not drawn.
+ */
+
+import { Link } from "react-router";
+import { AudiencePill, Chip, Fold, cx } from "../../ui/index.js";
+import {
+  AbilitiesGrid,
+  ActionsTable,
+  ArmorLine,
+  BasicActions,
+  DerivedTable,
+  FeatsByLevel,
+  InventoryTable,
+  NameList,
+  Prose,
+  RankLine,
+  ResourceLine,
+  RowsTable,
+  SkillList,
+  Stat,
+  TrackLine,
+  fieldOf,
+  slotHint,
+  spellNote,
+  spellRank,
+  words,
+} from "./Fields.jsx";
+import { grouped, isSignedSpec, plain } from "./model.js";
+
+/** What the header says, so the page body does not say it twice. */
+export const HEADER_FIELDS = new Set([
+  "name",
+  "class",
+  "class.subclass",
+  "ancestry",
+  "heritage",
+  "species",
+  "background",
+  "level",
+  "xp.current",
+  "xp.next",
+  "size",
+  "alignment",
+  "deity",
+]);
+
+const FOOT = /^(bulk|invested|wealth|coins|carrying)\./;
+const FOOT_GLOBS = new Set(["wealth", "coins"]);
+const SLOT_PATHS = [/^slots\.(\d+)\.left$/, /^spell_slots\.(\d+)$/];
+const NARROW = new Set(["gm", "mine", "chosen"]);
+const TEXTY = new Set(["str", "text"]);
+
+/* ── Atoms and runs ───────────────────────────────────────────────────────── */
+
+function atomsOf(model, block) {
+  if (block.text) return [{ t: "text", text: block.text }];
+  if (!block.field) return [];
+  const paths = model.expand(block.field);
+  if (!paths.length) return [];
+  if (block.field.includes("*")) {
+    const segs = block.field.split(".");
+    const star = segs.indexOf("*");
+    return [
+      {
+        t: "glob",
+        glob: block.field,
+        prefix: segs.slice(0, star).join("."),
+        last: segs.slice(star + 1).join("."),
+        star,
+        paths,
+      },
+    ];
+  }
+  return [{ t: "field", path: block.field }];
+}
+
+const isFoot = (a) => (a.t === "field" ? FOOT.test(a.path) : a.t === "glob" && FOOT_GLOBS.has(a.prefix));
+
+/** A derived list of `name` and `value` alone is a skill by another name (a Lore). */
+function isLoreLike(model, path) {
+  const spec = model.spec(path);
+  if (spec?.type !== "derived_rows") return false;
+  const keys = Object.keys(spec.columns ?? {});
+  return keys.length === 2 && keys.includes("name") && keys.includes("value");
+}
+
+function buildRuns(model, atoms) {
+  const runs = [];
+  for (const a of atoms) {
+    const prev = runs[runs.length - 1];
+    if (a.t === "glob" && prev?.t === "globrun" && prev.prefix === a.prefix) {
+      prev.atoms.push(a);
+    } else if (a.t === "glob") {
+      runs.push({ t: "globrun", prefix: a.prefix, atoms: [a], extras: [] });
+    } else if (a.t === "field" && a.path.startsWith("actions_from.")) {
+      if (prev?.t === "actions") prev.paths.push(a.path);
+      else runs.push({ t: "actions", paths: [a.path] });
+    } else if (a.t === "field" && prev?.t === "globrun" && isLoreLike(model, a.path)) {
+      prev.extras.push(a.path);
+    } else {
+      runs.push(a);
+    }
+  }
+  return runs;
+}
+
+/* ── The line under an inventory: Bulk, wealth, invested ──────────────────── */
+
+function footOf(model) {
+  const v = (p) => model.value(p);
+  const num = (n) => typeof n === "number";
+  let hint = null;
+  if (num(v("bulk.total")) && num(v("bulk.encumbered_at")) && num(v("bulk.max"))) {
+    hint = `Bulk ${plain(v("bulk.total"))} · encumbered at ${plain(v("bulk.encumbered_at"))}, max ${plain(v("bulk.max"))}`;
+  } else if (num(v("carrying.weight")) && num(v("carrying.capacity"))) {
+    hint = `Carrying ${plain(v("carrying.weight"))} of ${plain(v("carrying.capacity"))}`;
+  }
+  const parts = [];
+  const coins = ["pp", "gp", "ep", "sp", "cp"]
+    .map((d) => [d, v(`wealth.${d}`) ?? v(`coins.${d}`)])
+    .filter(([, n]) => num(n) && n > 0);
+  if (coins.length) parts.push(`Wealth ${coins.map(([d, n]) => `${grouped(n)} ${d}`).join(", ")}`);
+  if (num(v("invested.count")) && num(v("invested.max"))) {
+    parts.push(`invested ${v("invested.count")} of ${v("invested.max")}`);
+  }
+  const encumbered = v("bulk.encumbered") === true;
+  return { hint, foot: parts.join(" · "), encumbered };
+}
+
+/* ── What each run draws ──────────────────────────────────────────────────── */
+
+const unitOf = (model, path) => {
+  const spec = model.spec(path);
+  if (spec?.unit) return spec.unit;
+  const dir = path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : path;
+  return model.spec(`${path}.base`)?.unit ?? model.spec(`${dir}.base`)?.unit;
+};
+
+function isStat(model, path, spec) {
+  return Boolean(spec.overridable) || isSignedSpec(path, spec) || model.rankSibling(path) !== null;
+}
+
+function entriesItems(ctx, path, spec) {
+  const { model } = ctx;
+  const rows = model.entriesOf(path);
+  if (!rows.length) return [];
+  const kinds = spec.kinds ?? [];
+  if (kinds.includes("spell")) return spellItems(ctx, path, spec, rows);
+  if (kinds.includes("item")) {
+    return [{ t: "inline", key: path, node: <InventoryTable model={model} rows={rows} kind="item" /> }];
+  }
+  if (kinds.includes("feat")) {
+    if (rows.every((r) => fieldOf(r, "slot") === "feature")) {
+      return [{ t: "line", key: path, style: "rem", label: spec.label, text: rows.map((r) => r.name ?? r.entry?.name ?? r.ref?.name).join(", ") }];
+    }
+    if (rows.some((r) => typeof fieldOf(r, "level") === "number")) {
+      return [{ t: "inline", key: path, node: <FeatsByLevel rows={rows} /> }];
+    }
+  }
+  return [{ t: "inline", key: path, node: <NameList rows={rows} /> }];
+}
+
+/** Rank cards for spells, with the slots each rank has left. */
+function spellItems(ctx, path, spec, rows) {
+  const { model } = ctx;
+  const cantrip = path.includes("cantrip");
+  const focus = path.includes("focus");
+  if (cantrip || focus) {
+    return [
+      {
+        t: "inline",
+        key: path,
+        node: (
+          <NameList
+            rows={rows}
+            note={(r) => (focus && spellRank(r) !== null ? `rank ${spellRank(r)}` : spellNote(r))}
+          />
+        ),
+      },
+    ];
+  }
+  const word = model.spec("spell_slots.1") ? "Level" : "Rank";
+  const ranks = new Set(rows.map(spellRank).filter((n) => n !== null));
+  for (const r of ctx.slotRanks()) ranks.add(r);
+  const cards = [...ranks]
+    .sort((a, b) => b - a)
+    .map((r) => ({
+      t: "card",
+      key: `${path}-${r}`,
+      title: `${word} ${r}`,
+      hint: slotHint(ctx.slotFor(r)),
+      node: <NameList rows={rows.filter((row) => spellRank(row) === r)} note={spellNote} />,
+    }));
+  const loose = rows.filter((row) => spellRank(row) === null);
+  if (loose.length) cards.push({ t: "inline", key: `${path}-loose`, node: <NameList rows={loose} note={spellNote} /> });
+  return cards;
+}
+
+function fieldItems(ctx, path) {
+  const { model } = ctx;
+  const spec = model.spec(path);
+  if (!spec || model.absent.has(path) || HEADER_FIELDS.has(path)) return [];
+  const raw = model.value(path);
+  switch (spec.type) {
+    case "computed": {
+      if (raw === undefined || raw === null || typeof raw === "object") return [];
+      if (isStat(model, path, spec)) return [{ t: "inline", key: path, node: <Stat model={model} path={path} /> }];
+      const unit = unitOf(model, path);
+      return [{ t: "line", key: path, style: "rem", label: spec.label, text: `${plain(raw)}${unit ? ` ${unit}` : ""}` }];
+    }
+    case "resource":
+      return [{ t: "inline", key: path, node: <ResourceLine model={model} path={path} /> }];
+    case "track":
+      return [{ t: "inline", key: path, node: <TrackLine model={model} path={path} /> }];
+    case "rank":
+      return [{ t: "inline", key: path, node: <RankLine model={model} path={path} /> }];
+    case "richtext": {
+      const text = model.sheet.prose?.[spec.wiki_section];
+      return text ? [{ t: "inline", key: path, prose: true, node: <Prose label={spec.label} text={text} /> }] : [];
+    }
+    case "rows":
+      return Array.isArray(raw) && raw.length ? [{ t: "inline", key: path, node: <RowsTable model={model} path={path} /> }] : [];
+    case "derived_rows":
+      if (!Array.isArray(raw) || !raw.length) return [];
+      if (path === "armor.worn") return [{ t: "inline", key: path, node: <ArmorLine model={model} path={path} /> }];
+      return [{ t: "inline", key: path, wide: true, node: <DerivedTable model={model} path={path} withFrom={path === "strikes"} /> }];
+    case "entries":
+      return entriesItems(ctx, path, spec);
+    case "bool":
+      return raw === true ? [{ t: "inline", key: path, node: <Chip>{spec.label}</Chip> }] : [];
+    default: {
+      const text = words(spec, raw);
+      if (text === null) return [];
+      return [{ t: "line", key: path, style: TEXTY.has(spec.type) ? "text" : "rem", label: spec.label, text: unitOf(model, path) && typeof raw === "number" ? `${text} ${unitOf(model, path)}` : text }];
+    }
+  }
+}
+
+function globItems(ctx, run) {
+  const { model } = ctx;
+  const firstPaths = run.atoms[0].paths;
+  const spec = model.spec(firstPaths[0]);
+  const lasts = run.atoms.map((a) => a.last);
+  const keyIndex = run.atoms[0].star;
+  const keys = [...new Set(run.atoms.flatMap((a) => a.paths.map((p) => p.split(".")[keyIndex])))];
+  if (lasts.includes("mod") || lasts.includes("score")) {
+    return [{ t: "inline", key: run.prefix, wide: true, node: <AbilitiesGrid model={model} prefix={run.prefix} keys={keys} /> }];
+  }
+  if (spec?.type === "resource") {
+    if (ctx.spellsShown) return [];
+    return run.atoms.flatMap((a) => a.paths.flatMap((p) => fieldItems(ctx, p)));
+  }
+  const computed = run.atoms.filter((a) => model.spec(a.paths[0])?.type === "computed");
+  if (computed.length) {
+    const paths = computed.flatMap((a) => a.paths);
+    if (paths.length <= 6 && !run.extras.length) {
+      return paths.flatMap((p) => fieldItems(ctx, p));
+    }
+    return [{ t: "inline", key: run.prefix, wide: true, node: <SkillList model={model} paths={paths} extras={run.extras} /> }];
+  }
+  return run.atoms.flatMap((a) => a.paths.flatMap((p) => fieldItems(ctx, p)));
+}
+
+function runItems(ctx, run, index) {
+  if (run.t === "text") {
+    return [{ t: "inline", key: `text-${index}`, node: <p className="rem">{run.text}</p> }];
+  }
+  if (run.t === "globrun") return globItems(ctx, run);
+  if (run.t === "actions") {
+    const { model } = ctx;
+    const basic = model.definition?.actions?.basic ?? [];
+    return [
+      {
+        t: "inline",
+        key: `actions-${index}`,
+        wide: true,
+        actions: true,
+        node: (
+          <>
+            <ActionsTable model={model} paths={run.paths} />
+            {basic.length > 0 && (
+              <Fold summary="Basic actions">
+                <BasicActions actions={basic} />
+              </Fold>
+            )}
+          </>
+        ),
+      },
+    ];
+  }
+  return fieldItems(ctx, run.path);
+}
+
+/* ── A group: the card, its title, who can see it ─────────────────────────── */
+
+function audienceOf(ctx, group) {
+  const { model } = ctx;
+  const first = group.blocks.map((b) => b.field).find(Boolean);
+  const path = first ? model.expand(first)[0] : null;
+  const spec = path ? model.spec(path) : null;
+  const vis = model.sheet.visibility;
+  const said = vis ? (vis[spec?.group] ?? vis[path] ?? vis["*"] ?? null) : null;
+  const kind = said?.kind ?? spec?.audience ?? null;
+  return { said, kind };
+}
+
+/** Lines of one kind that sit next to each other are one paragraph. */
+function paragraphs(items) {
+  const out = [];
+  for (const it of items) {
+    const prev = out[out.length - 1];
+    if (it.t === "line" && prev?.t === "lines" && prev.style === it.style) prev.lines.push(it);
+    else if (it.t === "line") out.push({ t: "lines", style: it.style, key: it.key, lines: [it] });
+    else out.push(it);
+  }
+  return out.map((it) => {
+    if (it.t !== "lines") return it;
+    const node =
+      it.style === "text" ? (
+        <p key={it.key}>
+          {it.lines.map((l, i) => (
+            <span key={l.key}>
+              {i > 0 ? " " : ""}
+              <b>{l.label}.</b> {l.text}
+            </span>
+          ))}
+        </p>
+      ) : (
+        <p key={it.key} className="rem">
+          {it.lines.map((l, i) => (
+            <span key={l.key}>
+              {i > 0 ? " · " : ""}
+              {l.label}: {l.text}
+            </span>
+          ))}
+        </p>
+      );
+    return { t: "inline", key: it.key, node };
+  });
+}
+
+export function renderGroup(ctx, group, gi) {
+  const { model } = ctx;
+  const atoms = group.blocks.flatMap((b) => atomsOf(model, b));
+  const foot = atoms.some(isFoot) ? footOf(model) : { hint: null, foot: "", encumbered: false };
+  const rest = atoms.filter((a) => !isFoot(a));
+  const items = paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)));
+  const inline = items.filter((it) => it.t === "inline");
+  const cards = items.filter((it) => it.t === "card");
+  const out = [];
+  const footText = foot.foot || foot.encumbered;
+  if (inline.length || footText) {
+    const { said, kind } = audienceOf(ctx, group);
+    const gm = kind !== null && NARROW.has(kind);
+    const wide = inline.some((it) => it.wide);
+    const pill = group.audience_group && said ? <AudiencePill audience={said} me={ctx.me} /> : null;
+    const hasProse = inline.some((it) => it.prose);
+    out.push(
+      <div key={`g-${gi}`} className={cx("csg", gm && "csg--gm", wide && "csg--wide", inline.some((it) => it.actions) && "csg--actions")}>
+        <h2 className="csg__t">
+          {group.title}
+          {foot.hint && <span className="rem">{foot.hint}</span>}
+          {pill && <span className="row-wrap">{pill}</span>}
+        </h2>
+        {inline.map((it) => (
+          <div key={it.key} className="csg__item">
+            {it.node}
+          </div>
+        ))}
+        {footText && (
+          <div className="row-wrap">
+            {foot.foot && <span className="rem">{foot.foot}</span>}
+            {foot.encumbered && <Chip kind="warn">Encumbered</Chip>}
+          </div>
+        )}
+        {hasProse && ctx.pageEditUrl && (
+          <div className="row-wrap">
+            <Link className="btn btn--ghost btn--sm" to={ctx.pageEditUrl}>
+              Edit on the page
+            </Link>
+          </div>
+        )}
+      </div>,
+    );
+  }
+  for (const c of cards) {
+    out.push(
+      <div key={c.key} className="csg">
+        <h2 className="csg__t">
+          {c.title}
+          {c.hint && <span className="rem">{c.hint}</span>}
+        </h2>
+        {c.node}
+      </div>,
+    );
+  }
+  return out;
+}
+
+/**
+ * The reading context for one page: the model, and the few things a group
+ * needs to know about its neighbours (whether slots are drawn with the spells
+ * that use them, where "Edit on the page" goes, who the reader is).
+ */
+export function pageContext(model, page, { me, pageEditUrl }) {
+  const slotRanks = () => {
+    const found = [];
+    for (const path of model.specs.keys()) {
+      for (const re of SLOT_PATHS) {
+        const m = re.exec(path);
+        if (m && !model.absent.has(path) && (model.value(`${path}.max`) ?? 0) > 0) found.push(Number(m[1]));
+      }
+    }
+    return found;
+  };
+  const slotFor = (rank) => {
+    for (const path of [`slots.${rank}.left`, `spell_slots.${rank}`]) {
+      if (!model.specs.has(path) || model.absent.has(path)) continue;
+      const max = model.value(`${path}.max`);
+      if (typeof max !== "number" || max <= 0) continue;
+      const raw = model.resources[path];
+      const left = raw && typeof raw === "object" ? (raw.current ?? raw.value ?? max) : (raw ?? max);
+      return { left, max };
+    }
+    return null;
+  };
+  const spellsShown = page.groups.some((g) =>
+    g.blocks.some((b) => {
+      const spec = b.field ? model.spec(b.field) : null;
+      return (
+        spec?.type === "entries" &&
+        (spec.kinds ?? []).includes("spell") &&
+        !b.field.includes("cantrip") &&
+        !b.field.includes("focus") &&
+        model.entriesOf(b.field).length > 0
+      );
+    }),
+  );
+  return { model, me, pageEditUrl, slotRanks, slotFor, spellsShown };
+}
+
+export function SheetPageBody({ model, page, me, pageEditUrl, headed = false }) {
+  const ctx = pageContext(model, page, { me, pageEditUrl });
+  const cards = page.groups.flatMap((g, i) => renderGroup(ctx, g, i));
+  return (
+    <section className="cs__page" aria-label={page.page}>
+      {headed && <h2 className="cs__pagehead">{page.page}</h2>}
+      {cards.length ? <div className="cs__grid">{cards}</div> : <p className="muted">Nothing on this page yet.</p>}
+    </section>
+  );
+}

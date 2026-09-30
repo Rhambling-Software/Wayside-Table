@@ -1,0 +1,673 @@
+/**
+ * The sheet's pieces, one per kind of field (lane 11 PR 9, #737). Each one
+ * draws what the definition says a field is and what the server says it holds;
+ * none computes anything (`model.js` says which things are looked up).
+ *
+ * Read-only: no roll buttons anywhere (D85), and none of the controls PR 10 and
+ * PR 11 add. Where the drawing has a button (−/+, Cast) the piece draws the
+ * figure and leaves the button out.
+ */
+
+import { Chip, Derivation, RankPips, Resource, Track } from "../../ui/index.js";
+import { WikiText } from "../../wiki/WikiText.jsx";
+import {
+  bulkText,
+  capitalise,
+  derivationProps,
+  isSignedSpec,
+  plain,
+  rowName,
+  signed,
+  traitText,
+} from "./model.js";
+
+/* ── Small things ─────────────────────────────────────────────────────────── */
+
+const COST = {
+  one: ["◆", "one action"],
+  two: ["◆◆", "two actions"],
+  three: ["◆◆◆", "three actions"],
+  free: ["◇", "free action"],
+  reaction: ["↺", "reaction"],
+};
+
+/** An action's cost: the glyph a Pathfinder sheet prints, named for a screen reader. */
+export function Cost({ cost }) {
+  if (cost === null || cost === undefined || cost === "") return null;
+  const known = COST[cost];
+  if (!known) return <span>{capitalise(String(cost).replace(/_/g, " "))}</span>;
+  return (
+    <span role="img" aria-label={known[1]} title={known[1]}>
+      {known[0]}
+    </span>
+  );
+}
+
+/** A number as this field prints it: "+12" for a bonus, "23" for a total. */
+export const figure = (path, spec, raw) =>
+  typeof raw === "number" ? (isSignedSpec(path, spec) ? signed(raw) : plain(raw)) : raw;
+
+/** A field's value as a line of words, or null when there is nothing to say. */
+export function words(spec, raw) {
+  if (raw === null || raw === undefined || raw === "" || raw === false) return null;
+  if (Array.isArray(raw)) return raw.length ? raw.map((v) => (typeof v === "object" ? rowName(v) : String(v))).join(", ") : null;
+  if (typeof raw === "object") return null;
+  if (typeof raw === "number") return `${plain(raw)}${spec?.unit ? ` ${spec.unit}` : ""}`;
+  return String(raw);
+}
+
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const REASON = { removed: "removed", disabled: "turned off", missing: "not found" };
+
+/** "Tidal Press pack, removed 14 Sep": where a gone row came from, and when it went. */
+export function goneText(gone) {
+  const when = gone.when ? DATE.format(new Date(gone.when)) : null;
+  const what = `${REASON[gone.reason] ?? gone.reason ?? "gone"}${when && when !== "Invalid Date" ? ` ${when}` : ""}`;
+  return gone.pack_name ? `${gone.pack_name}, ${what}` : what;
+}
+
+export function GoneChip() {
+  return (
+    <Chip kind="warn" icon="warning">
+      no longer in the loaded content
+    </Chip>
+  );
+}
+
+/* ── Numbers: a computed value, once, with its terms beneath ──────────────── */
+
+export function Stat({ model, path }) {
+  const spec = model.spec(path);
+  const raw = model.value(path);
+  if (raw === undefined || raw === null || typeof raw === "object") return null;
+  const d = derivationProps(model.derivation(path));
+  const rankPath = model.rankSibling(path);
+  const rank = rankPath ? model.rankOf(rankPath) : null;
+  return (
+    <div className="stat">
+      <span>
+        {spec.label}
+        {rank && <RankPips value={rank.value} scale={rank.scale} />}
+      </span>
+      <Derivation
+        total={figure(path, spec, raw)}
+        terms={d?.terms}
+        modifiers={d?.modifiers}
+        override={d?.override}
+      />
+    </div>
+  );
+}
+
+/* ── The hot half: hit points, hero points, dying, focus ──────────────────── */
+
+const scalarOf = (r, ...keys) => {
+  if (r === null || r === undefined) return undefined;
+  if (typeof r !== "object") return r;
+  for (const k of keys) if (r[k] !== undefined) return r[k];
+  return undefined;
+};
+
+export function ResourceLine({ model, path }) {
+  const spec = model.spec(path);
+  const max = model.value(`${path}.max`) ?? spec.max;
+  if (typeof max !== "number") return null;
+  const raw = model.resources[path];
+  // Never spent: a resource starts full (the server's own default).
+  const current = scalarOf(raw, "current", "value") ?? max;
+  const temp = raw && typeof raw === "object" && "temp" in raw ? raw.temp : undefined;
+  const d = derivationProps(model.derivation(`${path}.max`));
+  const reset = Array.isArray(spec.reset) ? spec.reset[0] : spec.reset;
+  // A small pool with nothing to work out and no rest of its own is a row of
+  // dots (Hero Points); anything else is a number to read.
+  if (!d?.terms.length && !reset && max <= 6 && temp === undefined) {
+    return (
+      <div className="row-wrap">
+        <span className="rem">{spec.label}</span>
+        <Track value={current} size={max} label={spec.label} />
+      </div>
+    );
+  }
+  return (
+    <div className="cs__res">
+      <span className="rem">{spec.label}</span>
+      <Resource current={current} max={max} temp={temp} label={spec.label} />
+      {d && d.terms.length > 0 && <Derivation bare total={max} terms={d.terms} modifiers={d.modifiers} />}
+    </div>
+  );
+}
+
+export function TrackLine({ model, path }) {
+  const spec = model.spec(path);
+  const raw = model.resources[path];
+  const value = scalarOf(raw, "value", "current") ?? 0;
+  return (
+    <div className="row-wrap">
+      <span className="rem">{spec.label}</span>
+      <Track value={value} size={spec.size} label={spec.label} />
+    </div>
+  );
+}
+
+export function RankLine({ model, path }) {
+  const rank = model.rankOf(path);
+  if (!rank) return null;
+  return (
+    <div className="row-wrap">
+      <span className="rem">{model.spec(path).label}</span>
+      <RankPips value={rank.value} scale={rank.scale} />
+    </div>
+  );
+}
+
+/* ── Abilities: a score, a modifier and a save each ───────────────────────── */
+
+export function AbilitiesGrid({ model, prefix, keys }) {
+  const params = model.definition?.repeat?.[prefix]?.params ?? {};
+  const labels = model.definition?.repeat?.[prefix]?.labels ?? {};
+  const cells = keys
+    .map((k) => {
+      const at = (last) => model.value(`${prefix}.${k}.${last}`);
+      const mod = at("mod");
+      const score = at("score");
+      if ((mod === undefined || mod === null) && (score === undefined || score === null)) return null;
+      const short = params[k]?.short ?? capitalise(k);
+      return {
+        k,
+        short,
+        full: labels[k] ?? short,
+        mod,
+        score,
+        save: at("save"),
+        proficient: at("save_prof") === true,
+      };
+    })
+    .filter(Boolean);
+  if (!cells.length) return null;
+  return (
+    <div className="abil">
+      {cells.map((c) => (
+        <div key={c.k} role="group" aria-label={c.full}>
+          <small>{c.short}</small>
+          <b>{typeof c.mod === "number" ? signed(c.mod) : plain(c.score)}</b>
+          {typeof c.mod === "number" && typeof c.score === "number" && (
+            <span className="sc">
+              <span className="sr-only">score </span>
+              {c.score}
+            </span>
+          )}
+          {typeof c.save === "number" && (
+            <small>
+              save {signed(c.save)}
+              {c.proficient && (
+                <>
+                  <span aria-hidden="true"> {"●"}</span>
+                  <span className="sr-only">, proficient</span>
+                </>
+              )}
+            </small>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ── Skills: a name, its rank, its bonus ──────────────────────────────────── */
+
+export function SkillList({ model, paths, extras = [] }) {
+  const items = paths
+    .map((p) => ({ p, raw: model.value(p) }))
+    .filter((i) => typeof i.raw === "number");
+  const lores = extras.flatMap((path) =>
+    (model.value(path) ?? []).map((row, i) => ({ path, row, i })),
+  );
+  if (!items.length && !lores.length) return null;
+  return (
+    <ul className="skl skl--wide">
+      {items.map(({ p, raw }) => {
+        const spec = model.spec(p);
+        const rankPath = model.rankSibling(p);
+        const rank = rankPath ? model.rankOf(rankPath) : null;
+        const penalised = (Array.isArray(spec.selectors) ? spec.selectors : []).includes("armor_check");
+        return (
+          <li key={p}>
+            <span className="n">
+              {spec.label}
+              {rank && <RankPips value={rank.value} scale={rank.scale} />}
+            </span>
+            <span>
+              {figure(p, spec, raw)}
+              {penalised && (
+                <>
+                  {" "}
+                  <span className="rem" role="img" aria-label="armor check penalty applies" title="armor check penalty applies">
+                    a
+                  </span>
+                </>
+              )}
+            </span>
+          </li>
+        );
+      })}
+      {lores.map(({ path, row, i }) => (
+        <li key={`${path}-${i}`}>
+          <span className="n">{row.name}</span>
+          <span>{typeof row.value === "number" ? signed(row.value) : row.value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/* ── Rows the sheet's owner typed: the generic sheet's, and 5e's lists ────── */
+
+const keysOf = (spec) => Object.keys(spec.row ?? {});
+const sameKeys = (spec, want) => {
+  const have = keysOf(spec);
+  return want.every((k) => have.includes(k)) && have.length <= want.length + 1;
+};
+
+export function RowsTable({ model, path }) {
+  const spec = model.spec(path);
+  const rows = model.value(path);
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const label = spec.label;
+
+  if (sameKeys(spec, ["label", "current", "max"])) {
+    return (
+      <table className="rows" aria-label={label}>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <th scope="row">{r.label}</th>
+              <td>
+                <Resource current={r.current ?? 0} max={r.max ?? 0} label={r.label} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+  if (sameKeys(spec, ["label", "size", "filled"])) {
+    return (
+      <table className="rows" aria-label={label}>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <th scope="row">{r.label}</th>
+              <td>
+                <Track value={r.filled ?? 0} size={r.size ?? 4} label={r.label} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+  if (sameKeys(spec, ["label", "value"])) {
+    return (
+      <table className="rows" aria-label={label}>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <th scope="row">{r.label}</th>
+              <td>{r.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+  if (sameKeys(spec, ["label", "formula"])) {
+    return (
+      <ul className="skl" aria-label={label}>
+        {rows.map((r, i) => (
+          <li key={i}>
+            <span className="n">{r.label}</span>
+            <code>{r.formula}</code>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (sameKeys(spec, ["name", "qty"])) {
+    return (
+      <table className="rows" aria-label={label}>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <th scope="row">
+                {r.name}
+                {r.notes ? <div className="rem">{r.notes}</div> : null}
+              </th>
+              <td>{r.qty}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+  const columns = Object.entries(spec.row ?? {});
+  return (
+    <table className="rows" aria-label={label}>
+      <thead>
+        <tr>
+          {columns.map(([k, c]) => (
+            <th key={k} scope="col">
+              {c.label ?? k}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i}>
+            {columns.map(([k, c]) => (
+              <td key={k}>{cellText(c, r?.[k])}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function cellText(colSpec, raw) {
+  if (raw === true) return "yes";
+  if (raw === false || raw === null || raw === undefined) return "";
+  if (Array.isArray(raw)) return raw.map(traitText).join(", ");
+  return typeof raw === "number" ? plain(raw) : String(raw);
+}
+
+/* ── Rows the sheet works out: strikes, attacks ───────────────────────────── */
+
+const HIDDEN_COLUMNS = new Set(["kind", "map2", "map3"]);
+
+/** The pack a derived row's item came from, by its name among the inventory. */
+function fromOf(model, row) {
+  const found = model.entries.find((e) => rowName(e) === row.name && e.ref);
+  return found?.gone ? goneText(found.gone) : (found?.ref?.pack_name ?? "");
+}
+
+export function DerivedTable({ model, path, withFrom = false }) {
+  const spec = model.spec(path);
+  const rows = model.value(path);
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const columns = Object.entries(spec.columns ?? {}).filter(([k]) => !HIDDEN_COLUMNS.has(k));
+  const from = withFrom ? rows.map((r) => fromOf(model, r)) : [];
+  const showFrom = from.some(Boolean);
+  return (
+    <div className="scroll-x">
+      <table className="rows" aria-label={spec.label}>
+        <thead>
+          <tr>
+            {columns.map(([k, c]) => (
+              <th key={k} scope="col">
+                {c.label ?? k}
+              </th>
+            ))}
+            {showFrom && <th scope="col">From</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i}>
+              {columns.map(([k, c], ci) => (
+                <td key={k}>{derivedCell(model, path, i, k, c, row[k], ci === 0)}</td>
+              ))}
+              {showFrom && <td className="from">{from[i]}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function derivedCell(model, path, i, key, col, raw, first) {
+  if (raw === null || raw === undefined) return null;
+  if (key === "cost") return <Cost cost={raw} />;
+  if (Array.isArray(raw)) return raw.map(traitText).join(", ");
+  if (typeof raw !== "number") return first ? <b>{String(raw)}</b> : String(raw);
+  const total = isSignedSpec(key, col) ? signed(raw) : plain(raw);
+  const d = derivationProps(model.derivation(`${path}[${i}].${key}`));
+  if (!d || (!d.terms.length && !d.modifiers.length)) return total;
+  return <Derivation className="der--cell" total={total} terms={d.terms} modifiers={d.modifiers} override={d.override} />;
+}
+
+/** "Armor: leather armor +1, Dex cap +4." for the armor a character wears. */
+export function ArmorLine({ model, path }) {
+  const rows = model.value(path);
+  if (!Array.isArray(rows) || !rows.length) return null;
+  return (
+    <p className="rem">
+      {rows
+        .map((r) => {
+          const bits = [`${r.name}${typeof r.item === "number" && r.item > 0 ? ` +${r.item}` : ""}`];
+          if (typeof r.dex_cap === "number") bits.push(`Dex cap +${r.dex_cap}`);
+          return bits.join(", ");
+        })
+        .join("; ")}
+      .
+    </p>
+  );
+}
+
+/* ── Actions: cost and full text, and no buttons (D209, D85) ──────────────── */
+
+const FROM = {
+  "actions_from.feats": (r) =>
+    `${(r.traits ?? []).filter((t) => t !== "general").map(capitalise).join(" ") || "General"} feat${r.level ? `, level ${r.level}` : ""}`,
+  "actions_from.features": (r) => `Class feature${r.level ? `, level ${r.level}` : ""}`,
+  "actions_from.items": (r) => `Inventory${typeof r.qty === "number" ? `, ${r.qty} left` : ""}`,
+};
+
+export function ActionsTable({ model, paths }) {
+  const rows = paths.flatMap((path) => {
+    const list = model.value(path);
+    if (!Array.isArray(list)) return [];
+    const from = FROM[path] ?? (() => "");
+    return list.map((r) => ({ ...r, from: from(r) }));
+  });
+  if (!rows.length) return null;
+  return (
+    <div className="scroll-x">
+      <table className="rows" aria-label="Actions">
+        <thead>
+          <tr>
+            <th scope="col">Action</th>
+            <th scope="col">Cost</th>
+            <th scope="col">What it does</th>
+            <th scope="col">From</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td>
+                <b>{r.name}</b>
+              </td>
+              <td>
+                <Cost cost={r.cost} />
+              </td>
+              <td>{r.text}</td>
+              <td className="from">{r.from}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function BasicActions({ actions }) {
+  return (
+    <table className="rows" aria-label="Basic actions">
+      <tbody>
+        {actions.map((a) => (
+          <tr key={a.name}>
+            <td>
+              <b>{a.name}</b>
+            </td>
+            <td>
+              <Cost cost={a.cost} />
+            </td>
+            <td>{a.text}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/* ── Entries: rows that came from the loaded content ──────────────────────── */
+
+export const fieldOf = (row, key) => (row.fields && key in row.fields ? row.fields[key] : row.entry?.fields?.[key]);
+
+export function InventoryTable({ model, rows, kind }) {
+  const rowSpec = model.definition?.entries?.[kind]?.row ?? {};
+  const keys = Object.keys(rowSpec);
+  const enums = keys.filter((k) => rowSpec[k].type === "enum");
+  const flags = keys.filter((k) => rowSpec[k].type === "bool");
+  const hasQty = keys.includes("qty");
+  const bulky = rows.some((r) => r.entry?.fields?.bulk !== undefined && r.entry?.fields?.bulk !== null);
+  const heavy = !bulky && rows.some((r) => typeof r.entry?.fields?.weight_lb === "number");
+  const showFrom = rows.some((r) => r.gone);
+  return (
+    <div className="scroll-x">
+      <table className="rows" aria-label={model.label(rows[0]?.field ?? "inventory")}>
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            {hasQty && <th scope="col">Qty</th>}
+            {enums.map((k) => (
+              <th key={k} scope="col">
+                {rowSpec[k].label ?? k}
+              </th>
+            ))}
+            {bulky && <th scope="col">Bulk</th>}
+            {heavy && <th scope="col">Weight</th>}
+            {showFrom && <th scope="col">From</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const on = flags.filter((k) => r.fields?.[k] === true).map((k) => (rowSpec[k].label ?? k).toLowerCase());
+            return (
+              <tr key={r.id} className={r.gone ? "gone" : undefined}>
+                <td>
+                  <b>{rowName(r)}</b>
+                  {r.gone && (
+                    <>
+                      {" "}
+                      <GoneChip />
+                    </>
+                  )}
+                  {!enums.length && on.length > 0 && <span className="rem"> {on.join(" · ")}</span>}
+                  {r.fields?.notes ? <div className="rem">{r.fields.notes}</div> : null}
+                </td>
+                {hasQty && <td>{r.fields?.qty ?? 1}</td>}
+                {enums.map((k, i) => (
+                  <td key={k}>
+                    {r.fields?.[k] ?? ""}
+                    {i === enums.length - 1 && on.length > 0 ? ` · ${on.join(" · ")}` : ""}
+                  </td>
+                ))}
+                {bulky && <td>{bulkText(r.entry?.fields?.bulk)}</td>}
+                {heavy && <td>{plain(r.entry?.fields?.weight_lb ?? 0)}</td>}
+                {showFrom && <td className="from">{r.gone ? goneText(r.gone) : (r.ref?.pack_name ?? "")}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Feats by the level they were taken at, each with the slot it filled. */
+export function FeatsByLevel({ rows }) {
+  const byLevel = new Map();
+  for (const r of rows) {
+    const level = fieldOf(r, "level") ?? 0;
+    if (!byLevel.has(level)) byLevel.set(level, []);
+    byLevel.get(level).push(r);
+  }
+  const levels = [...byLevel.keys()].sort((a, b) => a - b);
+  return (
+    <table className="rows" aria-label="Feats by level">
+      <tbody>
+        {levels.map((level) => (
+          <tr key={level}>
+            <th scope="row">{level || ""}</th>
+            <td>
+              {byLevel.get(level).map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 ? " · " : ""}
+                  {rowName(r)}
+                  {r.gone && (
+                    <>
+                      {" "}
+                      <GoneChip />
+                    </>
+                  )}
+                  {fieldOf(r, "slot") ? <span className="rem"> {fieldOf(r, "slot")}</span> : null}
+                </span>
+              ))}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** A plain list of what a sheet has taken: feats with no level, 5e's cantrips. */
+export function NameList({ rows, note }) {
+  return (
+    <ul className="skl">
+      {rows.map((r) => (
+        <li key={r.id}>
+          <span className="n">
+            {rowName(r)}
+            {r.gone && (
+              <>
+                {" "}
+                <GoneChip />
+              </>
+            )}
+          </span>
+          <span className="rem">{note ? note(r) : ""}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The rank a spell is cast at: the row's, else the pack's. */
+export function spellRank(row) {
+  const v = fieldOf(row, "rank") ?? fieldOf(row, "level") ?? row.entry?.level ?? row.snapshot?.level;
+  return typeof v === "number" ? v : null;
+}
+
+export const spellNote = (r) => (r.fields?.expended ? "expended" : r.fields?.prepared ? "prepared" : "");
+
+/** "1 of 2 slots left" for one rank, when the sheet keeps slots for it. */
+export function slotHint(slot) {
+  if (!slot) return null;
+  return `${slot.left} of ${slot.max} slot${slot.max === 1 ? "" : "s"} left`;
+}
+
+/* ── Prose: what the page says, read from the page ────────────────────────── */
+
+export function Prose({ label, text }) {
+  if (!text) return null;
+  return (
+    <div className="cs__prose">
+      <b>{label}.</b>
+      <WikiText text={text} resolveLink={() => null} />
+    </div>
+  );
+}

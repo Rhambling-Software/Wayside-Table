@@ -326,8 +326,12 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * the sections that exist are listed, which is `settingsSections.js`'s `built`
  * flag.
  */
-export function campaignContents({ campaign, campaignId, pathname, section, session = null, talk = null, wikiWaiting = null }) {
+export function campaignContents({ campaign, campaignId, pathname, section, session = null, sheet = null, talk = null, wikiWaiting = null }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
+  // On a character's sheet (lane 11 PR 9) the wiki group the person is in is
+  // where the rail says you are, with the sheet's own pages under it.
+  const onSheet = isSheetAddress(pathname, sheet, campaignId);
+  const sheetGroup = onSheet ? (SHEET_GROUP_ENTRY[sheet.group] ?? "wiki") : null;
   const gm = campaign?.my_role === "gm";
   // On one of a session's own pages, Sessions is where you are, and the rail
   // names the session under it the way the drawing does: "Session 14" (D86).
@@ -503,6 +507,20 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
     },
   ];
 
+  if (onSheet) {
+    for (const g of defs) {
+      for (const item of g.items) {
+        if (item.id !== sheetGroup) continue;
+        item.subHead = `${sheet.title} · Sheet`;
+        item.sub = sheet.pages.map((p) => ({
+          id: p.id,
+          label: p.label,
+          href: at(`/wiki/${sheet.entryId}/sheet?page=${p.id}`),
+        }));
+      }
+    }
+  }
+
   return {
     title: campaign?.name ?? "Campaign",
     // Two lines, as the rail draws it: what you are playing, then what you are
@@ -521,7 +539,12 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       campaign?.game_system,
       gm ? "You run it" : campaign?.is_owner ? "You're a player, and you own this campaign." : "You're a player",
     ].filter(Boolean),
-    groups: toGroups(defs, pathname, section, onPrep ? "prep" : onSession ? "sessions" : null),
+    groups: toGroups(
+      defs,
+      pathname,
+      onSheet ? sheet.page : section,
+      onPrep ? "prep" : onSession ? "sessions" : sheetGroup,
+    ),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
     defs,
   };
@@ -530,6 +553,29 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
 /* ── The bar above it ────────────────────────────────────────────────────── */
 
 const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review|talk|prep))?$/;
+
+/** The Contents entry each wiki group is, for the group a sheet's page is in. */
+const SHEET_GROUP_ENTRY = { People: "w-People", Places: "w-Places", Groups: "w-Groups", Things: "w-Things" };
+
+/** Whether this is the address of the sheet the page on screen declared. */
+function isSheetAddress(pathname, sheet, campaignId) {
+  return Boolean(sheet) && pathname === `/campaigns/${campaignId}/wiki/${sheet.entryId}/sheet`;
+}
+
+/**
+ * The trail a character's sheet gets — the wiki group, the person, then the
+ * sheet — or null. The group is a place in the crumb and not a word in the
+ * tab, as Sessions is above a session: "Ossian Vale · Sheet · The Amberwake
+ * Accord · Quest Board".
+ */
+function sheetTrail(pathname, sheet, campaignId) {
+  if (!isSheetAddress(pathname, sheet, campaignId)) return null;
+  return [
+    { label: sheet.group, href: `/campaigns/${campaignId}/wiki/g/${sheet.group}`, inTitle: false },
+    { label: sheet.title, href: `/campaigns/${campaignId}/wiki/${sheet.entryId}` },
+    { label: "Sheet" },
+  ];
+}
 
 /** The session id a session address is about, or null if it is not one. */
 function sessionIdOf(pathname) {
@@ -641,7 +687,7 @@ function adminTrail(pathname) {
  * they are the same fact in two shapes and the container query, not the
  * caller, decides which is drawn.
  */
-export function barFor({ pathname, campaign, campaignId, defs, session = null }) {
+export function barFor({ pathname, campaign, campaignId, defs, session = null, sheet = null }) {
   if (!campaignId) {
     const admin = adminTrail(pathname);
     if (admin) {
@@ -670,13 +716,16 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null })
   // The fallback is the campaign's landing page, which is This week (lane 3):
   // an address inside a campaign that no entry claims is still somewhere in
   // this week's campaign rather than nowhere.
+  const onSheet = sheetTrail(pathname, sheet, campaignId);
   const trail =
     sessionTrail(pathname, session, campaignId) ??
+    onSheet ??
     settingsTrail(pathname, campaignId) ??
     planningTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
-    title: trail[trail.length - 1].label,
+    // A phone's one line reads "Ossian Vale · Sheet", the whole of where it is.
+    title: onSheet ? `${sheet.title} · Sheet` : trail[trail.length - 1].label,
     sub: root.label,
   };
 }
@@ -725,12 +774,13 @@ export function useShellPlace({
   billing,
   section,
   session = null,
+  sheet = null,
   talk = null,
   wikiWaiting = null,
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
-      ? campaignContents({ campaign, campaignId, pathname, section, session, talk, wikiWaiting })
+      ? campaignContents({ campaign, campaignId, pathname, section, session, sheet, talk, wikiWaiting })
       : homeContents({
           name: user?.effective_display_name ?? user?.display_name,
           campaigns,
@@ -740,6 +790,6 @@ export function useShellPlace({
           section,
           isAdmin: Boolean(user?.is_admin),
         });
-    return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, talk, wikiWaiting]);
+    return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session, sheet }) };
+  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, sheet, talk, wikiWaiting]);
 }
