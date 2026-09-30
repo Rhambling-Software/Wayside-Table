@@ -1,0 +1,470 @@
+{
+  "name": "Ossian Vale, frightened 1 and off-guard",
+  "description": "The drawing's Conditions still: Frightened 1 is a −1 status penalty to every check and DC, so Reflex +16 reads +15; off-guard is a −2 circumstance penalty to AC, which stacks with the status penalty (different types), so AC 23 reads 20. Strikes take the −1 too, and the attribute-specific term stays 0 because frightened already covers it.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Ossian Vale",
+    "level": 6,
+    "ancestry": "Human",
+    "ancestry.hp": 8,
+    "heritage": "Versatile",
+    "background": "Sailor",
+    "class": "Rogue",
+    "class.subclass": "Thief",
+    "class.key_attribute": "dex",
+    "class.hp": 8,
+    "size": "Medium",
+    "speed.base": 25,
+    "languages": ["Common", "Littoral cant"],
+    "xp.spent": 0,
+    "options.finesse_dex_damage": true,
+    "abilities.str.mod": 0,
+    "abilities.dex.mod": 4,
+    "abilities.con.mod": 2,
+    "abilities.int.mod": 1,
+    "abilities.wis.mod": 2,
+    "abilities.cha.mod": 1,
+    "proficiency.unarmored.rank": 1,
+    "proficiency.light.rank": 1,
+    "proficiency.unarmed.rank": 1,
+    "proficiency.simple.rank": 1,
+    "proficiency.martial.rank": 1,
+    "saves.fortitude.rank": 2,
+    "saves.reflex.rank": 3,
+    "saves.will.rank": 2,
+    "perception.rank": 2,
+    "class_dc.rank": 1,
+    "skills.acrobatics.rank": 3,
+    "skills.athletics.rank": 1,
+    "skills.deception.rank": 2,
+    "skills.diplomacy.rank": 1,
+    "skills.medicine.rank": 1,
+    "skills.society.rank": 1,
+    "skills.stealth.rank": 3,
+    "skills.survival.rank": 1,
+    "skills.thievery.rank": 3,
+    "lores": [{"name": "Sailing", "rank": 1}, {"name": "Tidewatch", "rank": 1}],
+    "wealth.gp": 34,
+    "wealth.sp": 12
+  },
+  "entries": [
+    {
+      "id": "inv-rapier",
+      "field": "inventory",
+      "kind": "item",
+      "name": "+1 striking rapier",
+      "fields": {"qty": 1, "where": "held"},
+      "ref": {
+        "pack_id": "pack-player-core",
+        "pack_name": "Pathfinder Player Core",
+        "licence_id": "orc",
+        "kind": "item",
+        "entry_id": "e-rapier",
+        "slug": "rapier",
+        "name": "Rapier"
+      },
+      "overrides": {"runes": {"potency": 1, "striking": 1}}
+    },
+    {
+      "id": "inv-shortbow",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Shortbow",
+      "fields": {"qty": 1, "where": "held"},
+      "ref": {
+        "pack_id": "pack-player-core",
+        "pack_name": "Pathfinder Player Core",
+        "licence_id": "orc",
+        "kind": "item",
+        "entry_id": "e-shortbow-gone",
+        "slug": "shortbow",
+        "name": "Shortbow"
+      },
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 1,
+          "weapon": {
+            "category": "martial",
+            "damage": {"dice": 1, "die": "d6", "type": "piercing"},
+            "traits": ["deadly-d10"],
+            "range": 60
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-dagger",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Dagger",
+      "fields": {"qty": 1, "where": "held"},
+      "ref": {
+        "pack_id": "pack-player-core",
+        "pack_name": "Pathfinder Player Core",
+        "licence_id": "orc",
+        "kind": "item",
+        "entry_id": "e-dagger",
+        "slug": "dagger",
+        "name": "Dagger"
+      }
+    },
+    {
+      "id": "inv-leather",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Leather armor",
+      "fields": {"qty": 1, "where": "worn", "invested": true},
+      "ref": {
+        "pack_id": "pack-player-core",
+        "pack_name": "Pathfinder Player Core",
+        "licence_id": "orc",
+        "kind": "item",
+        "entry_id": "e-leather",
+        "slug": "leather-armor",
+        "name": "Leather Armor"
+      }
+    },
+    {
+      "id": "inv-toolkit",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Thieves' toolkit",
+      "fields": {"qty": 1, "where": "worn"},
+      "ref": null,
+      "snapshot": {"fields": {"category": "gear", "bulk": 0.1}}
+    },
+    {
+      "id": "inv-potion",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Healing potion (minor)",
+      "fields": {"qty": 2, "where": "worn"},
+      "ref": {
+        "pack_id": "pack-player-core",
+        "pack_name": "Pathfinder Player Core",
+        "licence_id": "orc",
+        "kind": "item",
+        "entry_id": "e-potion",
+        "slug": "healing-potion-minor",
+        "name": "Healing Potion (Minor)"
+      }
+    },
+    {
+      "id": "inv-arrows",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Arrows",
+      "fields": {"qty": 50, "where": "worn"},
+      "ref": {
+        "pack_id": "pack-player-core",
+        "pack_name": "Pathfinder Player Core",
+        "licence_id": "orc",
+        "kind": "item",
+        "entry_id": "e-arrows",
+        "slug": "arrows",
+        "name": "Arrows"
+      }
+    },
+    {
+      "id": "inv-rope",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Rope (50 feet)",
+      "fields": {"qty": 1, "where": "stowed"},
+      "ref": null,
+      "snapshot": {"fields": {"category": "gear", "bulk": 1}}
+    },
+    {
+      "id": "f-ambition",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Natural Ambition",
+      "fields": {"level": 1, "slot": "ancestry"}
+    },
+    {
+      "id": "f-dodge",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Nimble Dodge",
+      "fields": {"level": 1, "slot": "class"},
+      "snapshot": {
+        "fields": {
+          "category": "class",
+          "actions": "reaction",
+          "traits": ["rogue"],
+          "description": "Trigger: a creature you can see targets you with an attack. You gain a +2 circumstance bonus to AC against that attack, as long as you are not encumbered and wear light armor or none."
+        }
+      }
+    },
+    {
+      "id": "f-marauder",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Underwater Marauder",
+      "fields": {"level": 1, "slot": "background"}
+    },
+    {
+      "id": "f-draw",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Quick Draw",
+      "fields": {"level": 2, "slot": "class"},
+      "snapshot": {
+        "fields": {
+          "category": "class",
+          "actions": "one",
+          "traits": ["rogue"],
+          "description": "Interact to draw a weapon, then Strike with it."
+        }
+      }
+    },
+    {
+      "id": "f-catfall",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Cat Fall",
+      "fields": {"level": 2, "slot": "skill"}
+    },
+    {
+      "id": "f-tough",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Toughness",
+      "fields": {"level": 3, "slot": "general"}
+    },
+    {
+      "id": "f-gangup",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Gang Up",
+      "fields": {"level": 4, "slot": "class"}
+    },
+    {
+      "id": "f-qjump",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Quick Jump",
+      "fields": {"level": 4, "slot": "skill"},
+      "snapshot": {
+        "fields": {
+          "category": "skill",
+          "actions": "one",
+          "traits": ["general", "skill"],
+          "description": "High Jump or Long Jump, without the Stride they usually need first."
+        }
+      }
+    },
+    {
+      "id": "f-coop",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Cooperative Nature",
+      "fields": {"level": 5, "slot": "ancestry"}
+    },
+    {
+      "id": "f-skirmish",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Skirmish Strike",
+      "fields": {"level": 6, "slot": "class"},
+      "snapshot": {
+        "fields": {
+          "category": "class",
+          "actions": "one",
+          "traits": ["rogue"],
+          "description": "Step and then Strike, or Strike and then Step."
+        }
+      }
+    },
+    {
+      "id": "f-walljump",
+      "field": "feats",
+      "kind": "feat",
+      "ref": null,
+      "name": "Wall Jump",
+      "fields": {"level": 6, "slot": "skill"},
+      "snapshot": {
+        "fields": {
+          "category": "skill",
+          "actions": "free",
+          "traits": ["general", "skill"],
+          "description": "Trigger: you are next to a wall at the end of a Leap or fall. Jump off it, and take another Leap. Once each round, until you touch the ground."
+        }
+      }
+    },
+    {
+      "id": "cf-sneak",
+      "field": "class_features",
+      "kind": "feat",
+      "ref": null,
+      "name": "Sneak Attack 2d6",
+      "fields": {"level": 1, "slot": "feature"}
+    },
+    {
+      "id": "cf-surprise",
+      "field": "class_features",
+      "kind": "feat",
+      "ref": null,
+      "name": "Surprise Attack",
+      "fields": {"level": 1, "slot": "feature"}
+    },
+    {
+      "id": "cf-deny",
+      "field": "class_features",
+      "kind": "feat",
+      "ref": null,
+      "name": "Deny Advantage",
+      "fields": {"level": 3, "slot": "feature"}
+    },
+    {
+      "id": "cf-tricks",
+      "field": "class_features",
+      "kind": "feat",
+      "ref": null,
+      "name": "Weapon Tricks",
+      "fields": {"level": 5, "slot": "feature"}
+    }
+  ],
+  "resources": {
+    "hp": {"current": 51, "temp": 0},
+    "hero": {"current": 2},
+    "dying": {"value": 0},
+    "wounded": {"value": 0},
+    "conditions": {"frightened": {"value": 1}, "off-guard": {}}
+  },
+  "overrides": {},
+  "reference": {
+    "e-rapier": {
+      "kind": "item",
+      "slug": "rapier",
+      "name": "Rapier",
+      "fields": {
+        "category": "weapon",
+        "bulk": 1,
+        "weapon": {
+          "category": "martial",
+          "damage": {"dice": 1, "die": "d6", "type": "piercing"},
+          "traits": ["deadly-d8", "disarm", "finesse"],
+          "range": null
+        }
+      }
+    },
+    "e-dagger": {
+      "kind": "item",
+      "slug": "dagger",
+      "name": "Dagger",
+      "fields": {
+        "category": "weapon",
+        "bulk": 0.1,
+        "weapon": {
+          "category": "simple",
+          "damage": {"dice": 1, "die": "d4", "type": "piercing"},
+          "traits": ["agile", "finesse", "thrown-10", "versatile-s"],
+          "range": null
+        }
+      }
+    },
+    "e-leather": {
+      "kind": "item",
+      "slug": "leather-armor",
+      "name": "Leather Armor",
+      "fields": {
+        "category": "armor",
+        "bulk": 1,
+        "armor": {
+          "category": "light",
+          "ac_bonus": 1,
+          "dex_cap": 4,
+          "check_penalty": -1,
+          "speed_penalty": 0,
+          "strength": 0
+        }
+      }
+    },
+    "e-potion": {
+      "kind": "item",
+      "slug": "healing-potion-minor",
+      "name": "Healing Potion (Minor)",
+      "fields": {
+        "category": "consumable",
+        "bulk": 0.1,
+        "actions": "one",
+        "description": "Interact to drink one. You regain 1d8 Hit Points."
+      }
+    },
+    "e-arrows": {
+      "kind": "item",
+      "slug": "arrows",
+      "name": "Arrows",
+      "fields": {"category": "consumable", "bulk": 0.1, "bulk_per": 25}
+    }
+  },
+  "ext": {"xp_awarded": 340},
+  "expect": {
+    "values": {
+      "ac": 20,
+      "saves.fortitude.total": 11,
+      "saves.reflex.total": 15,
+      "saves.will.total": 11,
+      "perception.total": 11,
+      "class_dc.total": 21,
+      "skills.acrobatics.total": 15,
+      "skills.athletics.total": 7,
+      "lore_list": [{"name": "Sailing Lore", "value": 8}, {"name": "Tidewatch Lore", "value": 8}],
+      "strikes": [
+        {
+          "name": "+1 striking rapier",
+          "kind": "melee",
+          "attack": 12,
+          "map2": 7,
+          "map3": 2,
+          "damage": "2d6+4 P",
+          "traits": ["deadly-d8", "disarm", "finesse"]
+        },
+        {
+          "name": "Shortbow",
+          "kind": "ranged",
+          "attack": 11,
+          "map2": 6,
+          "map3": 1,
+          "damage": "1d6 P",
+          "traits": ["deadly-d10"]
+        },
+        {
+          "name": "Dagger",
+          "kind": "melee",
+          "attack": 11,
+          "map2": 7,
+          "map3": 3,
+          "damage": "1d4+4 P/S",
+          "traits": ["agile", "finesse", "thrown-10", "versatile-s"]
+        }
+      ],
+      "penalty.general": -1,
+      "hp.max": 68,
+      "speed.total": 25
+    },
+    "derivations": {
+      "saves.reflex.total": [["Dex", 4], ["Prof", 12, "Master"]],
+      "ac": [["10", 10], ["Dex", 4], ["Prof", 8, "Trained, light"], ["Item", 1]],
+      "strikes[0].attack": [["Attribute", 4, "Dex"], ["Prof", 8, "Trained"], ["Item", 1], ["Clumsy or enfeebled", 0]]
+    },
+    "modifiers": {
+      "ac": [["Frightened", -1, true], ["Off-guard", -2, true]],
+      "saves.reflex.total": [["Frightened", -1, true]],
+      "class_dc.total": [["Frightened", -1, true]],
+      "strikes[0].attack": [["Frightened", -1, true]]
+    }
+  }
+}
