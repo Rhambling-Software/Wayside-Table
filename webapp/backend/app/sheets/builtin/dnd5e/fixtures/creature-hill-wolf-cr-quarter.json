@@ -1,0 +1,48 @@
+{
+  "name": "A creature block with a fractional CR, an override and Exhaustion",
+  "description": "CR 1/4 reads the tables by its written form: 50 XP, PB +2. A GM override on XP (a lair's award) keeps the computed value alongside. A creature card at the table can carry conditions (D207): Exhaustion 1 is -2 on its saving throws, checks and initiative, listed under each.",
+  "definition": "dnd5e/creature",
+  "data": {
+    "name": "Hill Wolf",
+    "size": "Medium",
+    "creature_type": "Beast",
+    "alignment": "Unaligned",
+    "ac": 12,
+    "hp.max": 11,
+    "hp.formula": "2d8 + 2",
+    "speed": "40 ft.",
+    "abilities.str.score": 12,
+    "abilities.dex.score": 15,
+    "abilities.con.score": 12,
+    "abilities.int.score": 3,
+    "abilities.wis.score": 12,
+    "abilities.cha.score": 6,
+    "skills.perception.prof": "proficient",
+    "skills.stealth.prof": "proficient",
+    "senses": "Darkvision 60 ft.",
+    "cr": "1/4",
+    "traits": [ { "name": "Pack Tactics", "text": "The wolf has Advantage on an attack roll against a creature if at least one of the wolf's allies is within 5 feet of the creature and the ally doesn't have the Incapacitated condition." } ],
+    "actions": [ { "name": "Bite", "attack": 4, "damage": "5 (1d6 + 2) Piercing", "text": "Melee Attack Roll: +4, reach 5 ft. Hit: 5 (1d6 + 2) Piercing damage. If the target is a Large or smaller creature, it has the Prone condition." } ]
+  },
+  "overrides": { "xp": { "value": 75, "reason": "Fought in its den" } },
+  "resources": { "conditions": { "exhaustion": { "value": 1 } } },
+  "expect": {
+    "values": {
+      "proficiency_bonus": 2,
+      "xp": 75,
+      "abilities.dex.mod": 2,
+      "abilities.dex.save": 0,
+      "skills.perception.total": 1,
+      "skills.stealth.total": 2,
+      "initiative.bonus": 0,
+      "passive_perception": 13
+    },
+    "overrides": { "xp": { "value": 75, "computed": 50, "reason": "Fought in its den" } },
+    "modifiers": {
+      "abilities.dex.save": [["Exhaustion", -2, true]],
+      "skills.stealth.total": [["Exhaustion", -2, true]],
+      "passive_perception": []
+    },
+    "absent": ["skills.athletics.total"]
+  }
+}

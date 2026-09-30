@@ -1,0 +1,86 @@
+{
+  "name": "A level-1 Rogue from the standard array",
+  "description": "15/14/13/12/10/8 assigned freely (Dex 15, Con 14, Wis 13, Int 12, Cha 10, Str 8). Level 1: HP is the d8's maximum + Con, one Hit Point Die, 0 of 300 XP. No armor worn (the leather is carried, not equipped), so AC is 10 + Dex. Expertise doubles the proficiency bonus (Stealth +6). The Rogue's weapon training is simple weapons plus martial ones with Finesse or Light: the rapier (martial, finesse) is proficient, the greataxe (martial, heavy) is not and uses Str -1. Finesse picks the better of Str and Dex; the shortbow is ranged, so Dex.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Wick Harrow",
+    "level": 1,
+    "abilities.str.score": 8,
+    "abilities.dex.score": 15,
+    "abilities.con.score": 14,
+    "abilities.int.score": 12,
+    "abilities.wis.score": 13,
+    "abilities.cha.score": 10,
+    "abilities.dex.save_prof": true,
+    "abilities.int.save_prof": true,
+    "skills.stealth.prof": "expertise",
+    "skills.sleight_of_hand.prof": "proficient",
+    "skills.perception.prof": "proficient",
+    "weapon_training": ["simple", "martial_finesse", "martial_light"],
+    "armor_training": ["light"]
+  },
+  "entries": [
+    { "id": "c1", "field": "class", "kind": "class", "ref": null, "name": "Rogue", "overrides": { "hit_die": 8 } },
+    { "id": "i1", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-leather", "slug": "leather-armor", "name": "Leather armor", "kind": "item" } },
+    { "id": "i2", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-dagger", "slug": "dagger", "name": "Dagger", "kind": "item" }, "fields": { "qty": 2 } },
+    { "id": "i3", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-rapier", "slug": "rapier", "name": "Rapier", "kind": "item" } },
+    { "id": "i4", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-shortbow", "slug": "shortbow", "name": "Shortbow", "kind": "item" } },
+    { "id": "i5", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-greataxe", "slug": "greataxe", "name": "Greataxe", "kind": "item" } }
+  ],
+  "reference": {
+    "srd-leather": { "kind": "item", "slug": "leather-armor", "name": "Leather armor",
+      "fields": { "category": "armor", "weight_lb": 10, "armor": { "category": "light", "base_ac": 11 } } },
+    "srd-dagger": { "kind": "item", "slug": "dagger", "name": "Dagger",
+      "fields": { "category": "weapon", "weight_lb": 1,
+                  "weapon": { "category": "simple_melee", "damage": { "dice": "1d4", "type": "Piercing" }, "properties": ["finesse", "light", "thrown"], "range": "20/60" } } },
+    "srd-rapier": { "kind": "item", "slug": "rapier", "name": "Rapier",
+      "fields": { "category": "weapon", "weight_lb": 2,
+                  "weapon": { "category": "martial_melee", "damage": { "dice": "1d8", "type": "Piercing" }, "properties": ["finesse"] } } },
+    "srd-shortbow": { "kind": "item", "slug": "shortbow", "name": "Shortbow",
+      "fields": { "category": "weapon", "weight_lb": 2,
+                  "weapon": { "category": "simple_ranged", "damage": { "dice": "1d6", "type": "Piercing" }, "properties": ["ammunition", "two-handed"], "range": "80/320" } } },
+    "srd-greataxe": { "kind": "item", "slug": "greataxe", "name": "Greataxe",
+      "fields": { "category": "weapon", "weight_lb": 7,
+                  "weapon": { "category": "martial_melee", "damage": { "dice": "1d12", "type": "Slashing" }, "properties": ["heavy", "two-handed"] } } }
+  },
+  "resources": {},
+  "expect": {
+    "values": {
+      "abilities.str.mod": -1, "abilities.dex.mod": 2, "abilities.con.mod": 2,
+      "abilities.int.mod": 1, "abilities.wis.mod": 1, "abilities.cha.mod": 0,
+      "abilities.dex.save": 4, "abilities.int.save": 3, "abilities.str.save": -1,
+      "proficiency_bonus": 2,
+      "hit_die": 8,
+      "hp.max": 10,
+      "hit_dice.max": 1,
+      "ac": 12, "ac.armor": 10, "ac.dex": 2, "ac.shield": 0,
+      "armor_worn": [],
+      "skills.stealth.total": 6,
+      "skills.sleight_of_hand.total": 4,
+      "skills.acrobatics.total": 2,
+      "skills.athletics.total": -1,
+      "skills.perception.total": 3,
+      "passive_perception": 13,
+      "initiative": 2,
+      "speed": 30,
+      "xp.current": 0,
+      "xp.next": 300,
+      "attacks": [
+        { "name": "Dagger", "attack": 4, "damage": "1d4+2 Piercing" },
+        { "name": "Rapier", "attack": 4, "damage": "1d8+2 Piercing" },
+        { "name": "Shortbow", "attack": 4, "damage": "1d6+2 Piercing" },
+        { "name": "Greataxe", "attack": -1, "damage": "1d12-1 Slashing" }
+      ],
+      "carrying.weight": 23
+    },
+    "derivations": {
+      "hp.max": [["Level 1", 8, "d8"], ["Later levels", 0, "0 × d8"], ["Con", 2, "+2 × 1"]],
+      "ac": [["Armor", 10, "unarmored"], ["Dex", 2], ["Shield", 0]],
+      "skills.stealth.total": [["Dex", 2], ["Prof", 4, "expertise"]],
+      "attacks[0].attack": [["Ability", 2, "Dex"], ["Prof", 2], ["Item", 0]],
+      "attacks[2].attack": [["Ability", 2, "Dex"], ["Prof", 2], ["Item", 0]],
+      "attacks[3].attack": [["Ability", -1, "Str"], ["Prof", 0], ["Item", 0]]
+    },
+    "absent": ["spellcasting.save_dc", "spell_slots.1"]
+  }
+}
