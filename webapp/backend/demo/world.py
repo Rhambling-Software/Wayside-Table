@@ -2484,7 +2484,19 @@ SHELF_RULE_CARDS: tuple[tuple[str, str, str, str], ...] = (
     ),
     ("turning", "Turning tide", "The drained sluice", ""),
     ("read-ledger", "Read the Ledger", "Anywhere", ""),
+    # A creature from the rules (lane 11, D207): no page and no sheet, so the
+    # fight's hit points and conditions live on the card itself.
+    ("sluice-eel", "Sluice eel", "The drained sluice", ""),
 )
+
+#: What a rules creature's card has taken so far (D207, route #19's shape):
+#: by card key, ``shelf_cards.resources``.
+SHELF_RULE_CARD_RESOURCES: dict[str, dict] = {
+    "sluice-eel": {
+        "hp": {"current": 27},
+        "conditions": {"off-guard": {"value": None, "until": "its next turn"}},
+    },
+}
 
 #: Notes written on the shelf itself (D119): (key, title, text, scene). A
 #: title and text both, text alone (it reads "Untitled"), and one filed in the
@@ -3100,7 +3112,77 @@ HOUSE_RULES: tuple[tuple[str, str, str, str], ...] = (
         "Feat 2: the flat check to target you in fog drops to DC 3.",
         "**Fog-Wise** (feat 2, general). You have spent years in coast fog. The flat check to target a creature you can see in fog is DC 3 for you, not DC 5.",
     ),
+    (
+        "creature",
+        "Sluice eel",
+        "Creature 3: a grey eel as long as a rowing boat, left behind when a sluice drains.",
+        "A **sluice eel** waits in the silt of a drained tide-gate sluice for the water to come back, and for anything that climbs down before it does.",
+    ),
 )
+
+#: A house-rules creature's numbers (lane 11, D207): the record's legacy
+#: ``stats`` (what a rules card's hit points are read from) and its
+#: structured ``fields``, a Pathfinder 2e creature sheet's data.
+HOUSE_RULE_CREATURES: dict[str, dict] = {
+    "Sluice eel": {
+        "stats": {
+            "creature_level": 3,
+            "armor_class": 18,
+            "hit_points": 45,
+            "perception": 9,
+            "speed": 5,
+            "strength": 4,
+            "dexterity": 2,
+            "constitution": 3,
+            "intelligence": -5,
+            "wisdom": 1,
+            "charisma": -4,
+            "size": "Large",
+        },
+        "fields": {
+            "name": "Sluice eel",
+            "level": 3,
+            "rarity": "uncommon",
+            "size": "Large",
+            "traits": ["animal", "aquatic"],
+            "perception": 9,
+            "senses": ["darkvision"],
+            "skills": [
+                {"name": "Athletics", "value": 11},
+                {"name": "Stealth", "value": 9},
+            ],
+            "abilities.str.mod": 4,
+            "abilities.dex.mod": 2,
+            "abilities.con.mod": 3,
+            "abilities.int.mod": -5,
+            "abilities.wis.mod": 1,
+            "abilities.cha.mod": -4,
+            "ac": 18,
+            "saves.fortitude.value": 12,
+            "saves.reflex.value": 9,
+            "saves.will.value": 6,
+            "hp.max": 45,
+            "speed": 5,
+            "other_speeds": [{"type": "swim", "value": 30}],
+            "strikes": [
+                {
+                    "name": "Jaws",
+                    "attack": 12,
+                    "traits": ["reach-10"],
+                    "damage": "2d6+4 piercing plus Grab",
+                }
+            ],
+            "offensive_abilities": [
+                {
+                    "name": "Back Into the Silt",
+                    "cost": "two",
+                    "traits": ["move"],
+                    "text": "The eel Swims up to its Speed with a creature it has grabbed, and both end the move buried in the silt: the creature is off-guard until it Escapes.",
+                }
+            ],
+        },
+    },
+}
 
 
 # ── Invites, join requests, ownership offers ─────────────────────────────────
@@ -5098,4 +5180,90 @@ TUESDAY_SUGGESTIONS: tuple[tuple[str, str, str], ...] = (
     ("ines", "the-salt-archive", "Coral heard the archive floods at spring tides."),
     ("ines", "jory-callander", "Jory never drinks on board. Only ashore."),
     ("jun", "hesper-doyle", "Hesper keeps her old spellbook in a waxed bag."),
+)
+
+
+# ── Hollow & Ash: the 5e table (lane 11, #737, D248) ──────────────────────────
+#
+# The prototype's second campaign, and the only one that plays D&D 5e (SRD
+# 5.2.1), so the 5e sheet definition has real sheets to be reviewed against.
+# Thin on purpose, like the Salt Crown: a campaign, its people, five
+# characters with their pages and sheets, and two blocks. No sessions, no
+# shelf, no quests or discussions. Tomás runs it; the owner's account plays
+# Tam Ridley, the drawing's 5e sheet. Everything here is invented: no
+# setting of anyone else's, only the SRD's mechanics.
+
+HOLLOW_KEY = "hollow"
+HOLLOW_NAME = "Hollow & Ash"
+HOLLOW_BLURB = (
+    "Charcoal-burners' villages at the bottom of a valley that burned twice "
+    "in one summer, and a watch that would like to know why."
+)
+#: Whose table it is: GM and owner.
+HOLLOW_GM = "tomas"
+#: How long ago the campaign was made, in days before the run.
+HOLLOW_CREATED_DAYS_AGO = 75
+#: The main party (D168): every character in it.
+HOLLOW_PARTY = "The Kiln Street lot"
+
+#: (character key, name, pronouns, player key or MEMBER, class, page slug).
+HOLLOW_CAST: tuple[tuple[str, str, str, str, str, str], ...] = (
+    ("tam", "Tam Ridley", "he/him", MEMBER, "Fighter", "tam-ridley"),
+    ("wynn", "Wynn Cadell", "she/her", "priya", "Rogue", "wynn-cadell"),
+    ("oswin", "Oswin Marl", "he/him", "ines", "Cleric", "oswin-marl"),
+    ("nell", "Nell Brask", "she/her", "meilin", "Wizard", "nell-brask"),
+    ("pell", "Pell Rudd", "they/them", "ade", "Ranger", "pell-rudd"),
+)
+
+#: (slug, title, kind, body). The five characters' pages, a place, and two
+#: pages with a block.
+HOLLOW_WIKI: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "cinder-hollow",
+        "Cinder Hollow",
+        "settlement",
+        "A charcoal-burners' village at the valley's floor. The kilns never quite go out, and nobody asks what the second fire was.",
+    ),
+    (
+        "tam-ridley",
+        "Tam Ridley",
+        "player_character",
+        "A soldier who came home to a village that had burned without him. Chain mail, a shield and a very long memory.",
+    ),
+    (
+        "wynn-cadell",
+        "Wynn Cadell",
+        "player_character",
+        "Picks locks for the watch when it pays, and for herself when it doesn't. Knows every roof in Cinder Hollow.",
+    ),
+    (
+        "oswin-marl",
+        "Oswin Marl",
+        "player_character",
+        "Keeps the hollow's one shrine swept and its one bell rung. Heals first and asks afterwards.",
+    ),
+    (
+        "nell-brask",
+        "Nell Brask",
+        "player_character",
+        "A wizard who studies fire because it took her house. Writes everything in a book she will not lend.",
+    ),
+    (
+        "pell-rudd",
+        "Pell Rudd",
+        "player_character",
+        "Tracks for the charcoal-burners through the burned wood. Talks more to the wolves than to people.",
+    ),
+    (
+        "maren-oake",
+        "Maren Oake",
+        "npc",
+        "Captain of the Cinder Hollow watch. Wants the fires explained, and has decided who she thinks lit them.",
+    ),
+    (
+        "grey-hill-wolf",
+        "Grey hill wolf",
+        "creature",
+        "The wolves came down out of the burned hills with the smoke, and have not gone back up.",
+    ),
 )

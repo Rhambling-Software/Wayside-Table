@@ -98,8 +98,9 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     counts = report.counts
     played = len(world.PLAYED)
     assert played >= 20
-    # + The Salt Crown, Brinewatch (#879, D145), and the GM copy (#951)
-    assert counts["campaigns"] == 5
+    # + The Salt Crown, Brinewatch (#879, D145), the GM copy (#951) and
+    # Hollow & Ash, the 5e table (lane 11, D248)
+    assert counts["campaigns"] == 6
     assert (
         counts["sessions"]
         == AMBERWAKES * (played + len(world.CANCELLED_PAST) + len(world.UPCOMING))
@@ -148,6 +149,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
         engine.MAIN_ID: MemberRole.player,
         engine.TUESDAY_ID: MemberRole.player,
         engine.GM_COPY_ID: MemberRole.gm,
+        engine.HOLLOW_ID: MemberRole.player,
     }
     owners = dict(
         (
@@ -161,6 +163,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     assert owners[engine.MAIN_ID] != member.id
     assert owners[engine.TUESDAY_ID] == member.id
     assert owners[engine.GM_COPY_ID] == member.id
+    assert owners[engine.HOLLOW_ID] == engine.did(f"user:{world.HOLLOW_GM}")
     assert not await db.scalar(
         select(func.count())
         .select_from(Vote)
@@ -269,6 +272,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     await _admin_surfaces_are_seeded(db, counts)
     await _the_wiki_is_seeded(db, counts, member)
     await _bot_tests_are_seeded(db, counts)
+    await _sheets_are_seeded(db, counts, member)
     await _the_gm_copy_mirrors_amberwake(db, member)
     _the_files_are_written(report, tmp_path)
 
@@ -772,9 +776,9 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     ring = next(p for p in pages if p.player_title)
     assert ring.identified_at is None
 
-    # ── Parties: two here, one at the Tuesday Tide; every span shape ─────
+    # ── Parties: two here, one at the Tuesday Tide and one at Hollow & Ash
     assert len(world.PARTIES) == 2
-    assert counts["parties"] == AMBERWAKES * len(world.PARTIES) + 1
+    assert counts["parties"] == AMBERWAKES * len(world.PARTIES) + 2
     members = list((await db.execute(select(PartyMember))).scalars())
     assert counts["party_members"] == len(members)  # nothing the seed missed
     assert {m.left_reason for m in members} >= {"left", "retired", "died", "swapped"}
@@ -959,6 +963,350 @@ async def _bot_tests_are_seeded(db, counts: dict[str, int]) -> None:
     assert all(u.session_id is None for u in usage)
     assert sum(1 for u in usage if u.recording_test_id is None) == 1  # D227
     assert {u.status for u in usage} == {"succeeded", "failed"}
+
+
+async def _sheets_are_seeded(db, counts: dict[str, int], member: User) -> None:
+    """Lane 11's rows (#737), wave A: the sheets and blocks the drawing
+    shows, with their states — and Hollow & Ash, the 5e table (D248)."""
+    from app.models.campaign_character import CampaignCharacter
+    from app.models.content_pack import ContentPack
+    from app.models.lore_entry import LoreEntry
+    from app.models.shelf_card import ShelfCard
+    from app.models.sheet import CharacterSheet, CharacterSheetVersion
+    from app.services import sheet_projection, sheet_service
+    from app.services.audience_service import load_roster
+    from app.services.game_system_service import DND5E_SYSTEM_ID, PF2E_SYSTEM_ID
+    from app.services.shelf_service import rule_hp_max
+    from demo import sheets
+
+    amberwake = (
+        len(sheets.CHARACTERS) + 1 + len(sheets.CONVERTED) + len(sheets.BLOCKS)
+    )  # + Hesper's projected block
+    hollow = len(sheets.HOLLOW_CHARACTERS) + len(sheets.HOLLOW_BLOCKS)
+    assert counts["character_sheets"] == AMBERWAKES * amberwake + hollow
+    assert len(sheets.CHARACTERS) >= 6 and amberwake - len(sheets.CHARACTERS) >= 5
+    assert len(sheets.HOLLOW_CHARACTERS) == 5
+
+    async def sheet_of(campaign_id, title) -> tuple[CharacterSheet, LoreEntry]:
+        return (
+            await db.execute(
+                select(CharacterSheet, LoreEntry)
+                .join(LoreEntry, LoreEntry.id == CharacterSheet.lore_entry_id)
+                .where(LoreEntry.campaign_id == campaign_id, LoreEntry.title == title)
+            )
+        ).one()
+
+    async def read(campaign_id, sheet, who) -> dict:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet.id, await db.get(User, who)
+        )
+        return await sheet_service.sheet_out(db, ctx)
+
+    main = engine.MAIN_ID
+    dana = engine.did("user:dana")
+    priya = engine.did("user:priya")
+
+    # ── Ossian: the drawing's Statistics, exactly ────────────────────────
+    drawn = sheets.fixture("pf2e", "ossian-vale-level-6")
+    ossian, _page = await sheet_of(main, "Ossian Vale")
+    out = await read(main, ossian, priya)
+    assert out["access"]["role"] == "owner"
+    for path in (
+        "ac",
+        "hp.max",
+        "saves.fortitude.total",
+        "saves.reflex.total",
+        "saves.will.total",
+        "perception.total",
+        "class_dc.total",
+        "bulk.total",
+        "invested.count",
+        "strikes",
+        "skill_list",
+    ):
+        assert out["values"][path] == drawn["expect"]["values"][path], path
+    assert out["values"]["bulk.total"] == 4.9  # decided in the build
+    assert out["resources"]["hp"]["current"] == 51 and out["values"]["hp.max"] == 68
+    assert out["resources"]["hero"]["current"] == 2
+
+    # ── Wren: the Spells page, and a focus pool ──────────────────────────
+    wren, _page = await sheet_of(main, "Wren Halloway")
+    out = await read(main, wren, dana)
+    assert "spells" not in out["absent"] and "focus" not in out["absent"]
+    assert out["values"]["focus.max"] == 2 and out["resources"]["focus"]["current"] == 1
+    assert {r["field"] for r in out["entries"]} >= {
+        "spells",
+        "cantrips",
+        "focus_spells",
+    }
+
+    # ── Conditions and hurt HP, on two characters ────────────────────────
+    hurt = []
+    for title in ("Wren Halloway", "Bastian Crowe"):
+        sheet, _page = await sheet_of(main, title)
+        out = await read(main, sheet, dana)
+        if (
+            out["resources"].get("conditions")
+            and out["resources"]["hp"]["current"] < out["values"]["hp.max"]
+        ):
+            hurt.append(title)
+    assert len(hurt) == 2
+
+    # ── Hollis, the owner's: a GM lock and "just you and the GM" ─────────
+    hollis, _page = await sheet_of(main, "Hollis Fenwright")
+    assert {"level", "xp.spent"} <= set(hollis.locked_paths)
+    mine = hollis.field_visibility[sheets.CAMPAIGN_NOTES]
+    assert mine["kind"] == "mine" and mine["user_id"] == str(member.id)
+    owner = await read(main, hollis, member.id)
+    assert owner["access"]["role"] == "owner" and "campaign.allies" in owner["data"]
+    assert "campaign.allies" in (await read(main, hollis, dana))["data"]
+    assert "campaign.allies" not in (await read(main, hollis, priya))["data"]
+    ctx = await sheet_service.open_sheet(db, main, hollis.id, member)
+    with pytest.raises(sheet_service.SheetError) as refused:
+        await sheet_service.patch_sheet(
+            db, ctx, {"expected_version": hollis.version, "data": {"level": 7}}
+        )
+    assert refused.value.status == 403 and "locked by the GM" in refused.value.detail
+    # A gone row: the Salt Crown marginalia pack is disabled (IS-411).
+    gone = [r for r in owner["entries"] if r["gone"]]
+    assert len(gone) == 1
+    assert gone[0]["gone"]["reason"] == "disabled"
+    assert gone[0]["gone"]["pack_name"] == "Salt Crown marginalia"
+    assert gone[0]["entry"]["name"] == "Signatory's seal"
+
+    # ── Aldous: retired, still readable ──────────────────────────────────
+    aldous, _page = await sheet_of(main, "Brother Aldous Penn")
+    character = await db.scalar(
+        select(CampaignCharacter).where(
+            CampaignCharacter.campaign_id == main,
+            CampaignCharacter.lore_entry_id == aldous.lore_entry_id,
+        )
+    )
+    assert not character.is_active
+    out = await read(main, aldous, character.user_id)
+    assert out["access"]["role"] == "owner" and out["values"]["hp.max"] > 0
+
+    # ── Blocks: Odile, partly shown, wholly the GMs', projected, converted
+    roster = await load_roster(db, main)
+    party_member = roster.viewer(priya)
+    odile, page = await sheet_of(main, "Odile Marsh")
+    block = sheets.fixture("pf2e", "odile-marsh-block")["data"]
+    assert odile.data == block
+    assert odile.resources["hp"]["current"] == 44
+    assert odile.resources["conditions"]["frightened"]["value"] == 1
+    assert sheet_projection.for_viewer(page.stats, party_member) is None
+    sexton, page = await sheet_of(main, "Drowned sexton")
+    shown = sheet_projection.for_viewer(page.stats, party_member)
+    assert shown is not None and shown["block"]
+    assert len(shown["block"]) < len(page.stats["block"])  # partly
+    assert not any("gm_notes" in (line.get("fields") or []) for line in shown["block"])
+    tidewright, page = await sheet_of(main, "The Tidewright")
+    assert tidewright.field_visibility["*"] == {"kind": "gm"}
+    assert sheet_projection.for_viewer(page.stats, party_member) is None
+    projected, page = await sheet_of(main, sheets.HESPER_BLOCK_TITLE)
+    hesper, _hesper_page = await sheet_of(main, "Hesper Doyle")
+    assert projected.entity_kind == "creature" and page.audience_kind == "gm"
+    assert projected.source_ref["projected_from"]["sheet_id"] == str(hesper.id)
+    assert projected.data["name"] == "Hesper Doyle" and projected.data["level"] == 2
+    converted, _page = await sheet_of(main, "Tide-wraith")
+    assert converted.source_ref["legacy"]["schema_version"] == 1
+    kinds = (
+        (
+            await db.execute(
+                select(CharacterSheetVersion.kind).where(
+                    CharacterSheetVersion.sheet_id == converted.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert kinds == ["conversion"]
+    # Every old stat block in the Amberwake Accord is a sheet now (D205).
+    legacy = (
+        await db.execute(
+            select(func.count())
+            .select_from(LoreEntry)
+            .where(
+                LoreEntry.campaign_id == main,
+                LoreEntry.stats.has_key("schema_version"),
+            )
+        )
+    ).scalar()
+    assert legacy == 0
+
+    # ── Version histories of 3 to 8 rows, on at least five sheets ────────
+    histories = dict(
+        (
+            await db.execute(
+                select(CharacterSheetVersion.sheet_id, func.count())
+                .join(
+                    CharacterSheet, CharacterSheet.id == CharacterSheetVersion.sheet_id
+                )
+                .where(CharacterSheet.campaign_id == main)
+                .group_by(CharacterSheetVersion.sheet_id)
+            )
+        ).all()
+    )
+    assert max(histories.values()) <= 8
+    assert sum(1 for n in histories.values() if 3 <= n <= 8) >= 5
+    # Each history reads in order, and not all at once.
+    for sheet_id in histories:
+        stamps = (
+            (
+                await db.execute(
+                    select(CharacterSheetVersion.created_at)
+                    .where(CharacterSheetVersion.sheet_id == sheet_id)
+                    .order_by(CharacterSheetVersion.number)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert stamps == sorted(stamps) and all(s <= NOW for s in stamps)
+
+    # ── A rules creature on Session 24's shelf, with its own HP (D207) ───
+    eel = await db.scalar(
+        select(ShelfCard).where(ShelfCard.id == engine.did("card:24:sluice-eel"))
+    )
+    assert eel.card_kind == "rule" and rule_hp_max(eel.snapshot) == 45
+    assert 0 < eel.resources["hp"]["current"] < 45
+
+    # ── The packs sheets read from: the campaigns' own, never an instance's
+    packs = (
+        (
+            await db.execute(
+                select(ContentPack).where(ContentPack.key.like("qb-%-characters"))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {(p.campaign_id, p.system_id) for p in packs} == {
+        (engine.MAIN_ID, PF2E_SYSTEM_ID),
+        (engine.GM_COPY_ID, PF2E_SYSTEM_ID),
+        (engine.HOLLOW_ID, DND5E_SYSTEM_ID),
+    }
+    assert all(p.scope == "campaign" and p.status == "active" for p in packs)
+
+    # ── Hollow & Ash: 5e, five characters, the owner playing Tam ─────────
+    hollow_id = engine.HOLLOW_ID
+    hollow_campaign = await db.get(Campaign, hollow_id)
+    assert hollow_campaign.name == "Hollow & Ash"
+    assert hollow_campaign.game_system_id == DND5E_SYSTEM_ID
+    characters = (
+        (
+            await db.execute(
+                select(CampaignCharacter).where(
+                    CampaignCharacter.campaign_id == hollow_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(characters) == 5 and all(c.lore_entry_id for c in characters)
+    tam = next(c for c in characters if c.name == "Tam Ridley")
+    assert tam.user_id == member.id
+    tam_sheet, _page = await sheet_of(hollow_id, "Tam Ridley")
+    out = await read(hollow_id, tam_sheet, member.id)
+    assert out["access"]["role"] == "owner" and out["system"]["key"] == "dnd5e"
+    drawn = sheets.fixture("dnd5e", "tam-ridley-level-3")["expect"]["values"]
+    for path in ("ac", "hp.max", "proficiency_bonus", "skills.athletics.total"):
+        assert out["values"][path] == drawn[path], path
+    assert out["values"]["hp.max"] == 31  # Tam's rolls: 8 and 7
+    assert out["resources"]["hp"]["current"] == 24
+    assert out["resources"]["hit_dice"]["current"] == 2
+    assert out["values"]["xp.current"] == 900 and out["values"]["xp.next"] == 2700
+    hollow_sheets = (
+        (
+            await db.execute(
+                select(CharacterSheet).where(CharacterSheet.campaign_id == hollow_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(hollow_sheets) == hollow
+    assert {s.system_id for s in hollow_sheets} == {DND5E_SYSTEM_ID}
+    wolf, page = await sheet_of(hollow_id, "Grey hill wolf")
+    party_view = sheet_projection.for_viewer(
+        page.stats, (await load_roster(db, hollow_id)).viewer(priya)
+    )
+    assert party_view is not None
+    assert len(party_view["block"]) < len(page.stats["block"])
+
+
+async def test_every_seeded_sheet_validates_and_reads_for_its_gm_and_its_player(
+    db, game_systems, member
+):
+    """Every seeded sheet holds only values its definition takes, evaluates
+    without an error, and builds the route's response for its GM, its player
+    (a character's), and another member — through the same service calls
+    the sheet routes make."""
+    from app.models.campaign_character import CampaignCharacter
+    from app.models.lore_entry import LoreEntry
+    from app.models.sheet import CharacterSheet
+    from app.services import sheet_service, sheet_values, wiki_audience
+    from app.services.audience_service import load_roster
+    from app.sheets import legacy
+
+    await run_seed(db, member_user_id=member.id, now=NOW)
+    seeded = (await db.execute(select(CharacterSheet))).scalars().all()
+    assert len(seeded) >= 30
+    for sheet in seeded:
+        roster = await load_roster(db, sheet.campaign_id)
+        gm = next(iter(roster.gm_ids))
+        players = (
+            (
+                await db.execute(
+                    select(CampaignCharacter.user_id).where(
+                        CampaignCharacter.lore_entry_id == sheet.lore_entry_id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        others = sorted(
+            uid
+            for uid in roster.people
+            if uid not in roster.gm_ids and uid not in players
+        )
+        readers = [(gm, "gm"), *[(p, "owner") for p in players]]
+        readers.append((others[0], "member"))
+        page = await db.get(LoreEntry, sheet.lore_entry_id)
+        for who, role in readers:
+            user = await db.get(User, who)
+            if not wiki_audience.can_see_page(roster.viewer(who), page):
+                # A page the reader can't open has no sheet, as far as they know.
+                with pytest.raises(sheet_service.SheetError) as hidden:
+                    await sheet_service.open_sheet(
+                        db, sheet.campaign_id, sheet.id, user
+                    )
+                assert hidden.value.status == 404 and role == "member"
+                continue
+            ctx = await sheet_service.open_sheet(db, sheet.campaign_id, sheet.id, user)
+            out = await sheet_service.sheet_out(db, ctx)
+            assert out["access"]["role"] == role, (sheet.id, role)
+            if role == "gm":
+                fields = sheet_service.fields_of(ctx.cd)
+                for path, value in (sheet.data or {}).items():
+                    spec = legacy.spec_for(fields, path)
+                    assert spec is not None, (out["data"].get("name"), path)
+                    _clean, problems = sheet_values.check(
+                        spec, value, path, scales=ctx.cd.scales
+                    )
+                    assert not problems, (out["data"].get("name"), problems)
+                resolved = await sheet_service.resolve_entries(
+                    db, sheet.campaign_id, sheet.entries or []
+                )
+                evaluation = sheet_service.run(
+                    ctx, sheet_service._state(sheet), resolved
+                )
+                assert evaluation["errors"] == [], (sheet.id, evaluation["errors"])
+                stats = ctx.entry.stats
+                assert stats["kind"] == "sheet" and stats["sheet_id"] == str(sheet.id)
 
 
 async def _the_gm_copy_mirrors_amberwake(db, member: User) -> None:

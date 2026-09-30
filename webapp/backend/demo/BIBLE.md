@@ -137,6 +137,17 @@ Swashbuckler) in it; Dana runs it. Jun Takahashi plays Hesper Doyle there and In
 upcoming, aboard the Gull's Wake and up the Salt Archive stairs.
 It is written entirely in `world.py`; writers do not touch it.
 
+## The 5e table: Hollow & Ash
+
+The prototype's other campaign (lane 11, D248), and the only one that plays **D&D 5e** (SRD 5.2.1 mechanics
+only). Charcoal-burners' villages at the bottom of a valley that burned twice in one summer — **Cinder Hollow**
+and the burned wood around it — and a watch captain, **Maren Oake**, who wants the fires explained and has
+decided who she thinks lit them. **Tomás Ferreira** runs it. The characters: **Tam Ridley** (he/him, Fighter,
+a soldier who came home to a burned village; **the owner's account plays him**), **Wynn Cadell** (Priya,
+Rogue), **Oswin Marl** (Ines, Cleric), **Nell Brask** (Mei-Lin, Wizard) and **Pell Rudd** (Ade, Ranger), all
+level 3. No sessions yet; it exists for the 5e sheet. Written in `world.py` and `sheets.py`; writers do not
+touch it.
+
 ## Rules for writers
 
 - Invent freely inside this bible; contradict nothing in it. If a session needs a new NPC, give them a line in
