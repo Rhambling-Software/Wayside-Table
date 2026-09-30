@@ -19,6 +19,7 @@
  * `entries`, so it draws nothing; a group with nothing to draw is not drawn.
  */
 
+import { Fragment } from "react";
 import { Link } from "react-router";
 import { AUDIENCE_ICONS, AudiencePill, Chip, Fold, Icon, cx } from "../../ui/index.js";
 import {
@@ -262,7 +263,7 @@ function fieldItems(ctx, path) {
       ];
     }
     case "track":
-      return [{ t: "inline", key: path, pips: true, node: <TrackLine model={model} path={path} hot={ctx.hot} /> }];
+      return [{ t: "inline", key: path, pips: true, track: true, node: <TrackLine model={model} path={path} hot={ctx.hot} /> }];
     case "rank":
       return [{ t: "inline", key: path, node: <RankLine model={model} path={path} ed={ed} /> }];
     case "richtext": {
@@ -446,8 +447,9 @@ function pipRows(items) {
           key: it.key,
           node: (
             <div className="cs__pipsrow">
-              {it.parts.map((p) => (
-                <span key={p.key}>{p.node}</span>
+              {/* A pool of points first (Hero points), then the tracks, as drawn. */}
+              {[...it.parts.filter((p) => !p.track), ...it.parts.filter((p) => p.track)].map((p) => (
+                <Fragment key={p.key}>{p.node}</Fragment>
               ))}
             </div>
           ),
