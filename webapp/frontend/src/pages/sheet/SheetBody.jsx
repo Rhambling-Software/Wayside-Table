@@ -419,14 +419,14 @@ export function renderGroup(ctx, group, gi) {
     const wide = inline.some((it) => it.wide);
     // Being edited, the pill is the picker (and the GM can lock the whole group).
     const { ed } = ctx;
-    const pill = !group.audience_group ? null : ed ? (
-      <>
+    const pill = group.audience_group && !ed ? <GroupPill ctx={ctx} said={said} kind={kind} /> : null;
+    const picker =
+      group.audience_group && ed ? (
+        <div className="cs__audrow">
         <GroupAudience ed={ed} groupKey={groupKey} current={said ?? ed.defaultAudience(kind)} label={group.title} />
         <GroupLock ed={ed} lockKey={groupKey} label={group.title} />
-      </>
-    ) : (
-      <GroupPill ctx={ctx} said={said} kind={kind} />
-    );
+        </div>
+      ) : null;
     const hasProse = inline.some((it) => it.prose);
     out.push(
       <div key={`g-${gi}`} className={cx("csg", gm && "csg--gm", wide && "csg--wide", inline.some((it) => it.actions) && "csg--actions")}>
@@ -435,6 +435,7 @@ export function renderGroup(ctx, group, gi) {
           {foot.hint && <span className="rem">{foot.hint}</span>}
           {pill && <span className="row-wrap">{pill}</span>}
         </h2>
+        {picker}
         {inline.map((it) => (
           <div key={it.key} className="csg__item">
             {it.node}

@@ -95,7 +95,8 @@ export function editorReducer(state, action) {
         from: action.sheet,
         base: action.restored?.base ?? action.sheet?.version ?? null,
         draft: action.restored?.draft ?? EMPTY_DRAFT,
-        savedAt: action.sheet?.updated_at ? new Date(action.sheet.updated_at) : null,
+        // Nothing is said as saved until something is saved in this sitting.
+        savedAt: null,
       };
 
     case "edit": {

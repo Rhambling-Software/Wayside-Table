@@ -382,7 +382,7 @@ export default function SheetPage() {
   if (!entry.sheet) {
     const mayMake = mayMakeSheet(entry, { isGm, members, userId: user?.id ?? null });
     return (
-      <Doc className={shell} label={label} title={title}>
+      <Doc className={shell} label={`The wiki · ${group} · ${title}`} title={title}>
         <p className="muted">This page has no sheet yet.</p>
         <div className="row-wrap">
           {mayMake && <MakeSheetButton campaignId={campaignId} entryId={entryId} variant="primary" onMade={() => runEntry()} />}
@@ -421,6 +421,12 @@ export default function SheetPage() {
   const theirs = editor.state.current;
   const theirName = theirs?.updated_by?.name ? firstName(theirs.updated_by.name) : undefined;
 
+  // The panel that had focus goes with the choice: focus goes to the save line, which says what happened.
+  const choose = (action) => {
+    action();
+    setTimeout(() => document.getElementById("cs-save")?.focus(), 0);
+  };
+
   const onDone = () => {
     if (!editor.dirty && save === "saved") {
       setEditing(false);
@@ -447,7 +453,12 @@ export default function SheetPage() {
         <h1>{heading}</h1>
         {canEdit && (
           <SaveState
-            state={save}
+            id="cs-save"
+            tabIndex={-1}
+            blank
+            // A refused save put the field back: the line warns, in words that are true of it.
+            state={editor.state.refusal ? "failed" : save}
+            note={editor.state.refusal ? "Not saved. That part of the sheet is the GM's to change." : undefined}
             at={editor.state.savedAt ?? undefined}
             who={theirName}
             when={theirs?.updated_at ? agoText(theirs.updated_at) : undefined}
@@ -487,8 +498,8 @@ export default function SheetPage() {
             server={editor.sheet}
             draft={editor.state.draft}
             current={theirs}
-            onKeepMine={editor.keepMine}
-            onTakeTheirs={editor.takeTheirs}
+            onKeepMine={() => choose(editor.keepMine)}
+            onTakeTheirs={() => choose(editor.takeTheirs)}
           />
         )}
 

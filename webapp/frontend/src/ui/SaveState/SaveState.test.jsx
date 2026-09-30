@@ -65,3 +65,18 @@ describe("SaveState", () => {
     expect(first).toHaveTextContent("Saved at 21:14");
   });
 });
+
+describe("SaveState, blank and with a note", () => {
+  it("blank: keeps the line and says nothing until there is a time to give", () => {
+    const { rerender } = render(<SaveState state="saved" blank />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    rerender(<SaveState state="saved" at={AT} blank />);
+    expect(screen.getByRole("status")).toHaveTextContent("Saved at 21:14");
+  });
+
+  it("failed with a note: the page's words, an alert, and no Try again", () => {
+    render(<SaveState state="failed" note="Not saved. That part is the GM's." />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Not saved. That part is the GM's.");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});

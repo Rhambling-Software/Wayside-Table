@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppBar } from "./index.jsx";
 
@@ -21,6 +21,13 @@ describe("AppBar", () => {
     // The tails are what the container query hides; what is left is "QB".
     const tails = [...brand.querySelectorAll(".appbar__word")].map((n) => n.textContent);
     expect(tails).toEqual(["uest ", "oard"]);
+  });
+
+  it("gives each crumb segment its full text as a title, for when a long one is cut short", () => {
+    render(<AppBar crumb={[{ label: "A very long campaign name", href: "/c/1" }, { label: "The page with a very long name" }]} />);
+    const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(nav).getByRole("link")).toHaveAttribute("title", "A very long campaign name");
+    expect(nav.querySelector("[aria-current=page]")).toHaveAttribute("title", "The page with a very long name");
   });
 
   it("draws the crumb as a named landmark: the campaign bold, the last one where you are", () => {

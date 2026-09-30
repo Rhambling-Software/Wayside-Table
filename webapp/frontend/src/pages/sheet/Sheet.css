@@ -330,33 +330,34 @@
   margin: 0;
 }
 .charsheet .csf {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-2);
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-1);
   margin: 0 0 var(--sp-2);
   padding: 0;
   border: 0;
   min-width: 0;
 }
+.charsheet .csf__head {
+  display: flex;
+  align-items: center;
+  gap: 0 var(--sp-2);
+  min-width: 0;
+  max-width: 100%;
+}
 .charsheet .csf__l {
-  flex: 0 0 auto;
-  min-width: 7rem;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: var(--step--1);
   color: var(--ink-soft);
 }
 .charsheet .csf .field {
-  flex: 1 1 8rem;
+  width: 100%;
   min-width: 0;
   max-width: 24rem;
 }
 .charsheet .csf .cs__num {
-  flex: 0 0 auto;
   width: 5.5rem;
-}
-.charsheet .csf--check .field,
-.charsheet .csf--check input[type="checkbox"] {
-  flex: 0 0 auto;
 }
 .charsheet .csf--check input[type="checkbox"] {
   width: var(--touch, 2.75rem);
@@ -384,6 +385,7 @@
 }
 .charsheet .cs__err {
   flex: 1 0 100%;
+  max-width: 100%;
   margin: 0;
 }
 
@@ -493,4 +495,27 @@
 .charsheet .cs__versions .skl li {
   align-items: center;
   gap: var(--sp-2);
+}
+
+/* A long name wraps rather than pushing the page wider than the window. */
+.charsheet h1,
+.charsheet > .label {
+  overflow-wrap: anywhere;
+}
+/* A checkbox field keeps its box beside its words. */
+.charsheet .csf--check {
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: start;
+}
+.charsheet .csf--check .csf__head {
+  order: 2;
+}
+/* The audience picker sits under the group's title, not inside it, so the
+   title's type does not reach the popover. */
+.charsheet .cs__audrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
 }

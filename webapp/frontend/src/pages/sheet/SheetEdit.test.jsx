@@ -102,7 +102,8 @@ describe("who is offered Edit", () => {
     serve({ with: ossian() });
     open();
     expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/^Saved/);
+    // Nothing is said as saved before anything is: the line is there and empty.
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("offers nothing to a reader who may not, and says whose it is (IS-426)", async () => {
@@ -208,12 +209,31 @@ describe("autosave (D40)", () => {
       Object.assign(new Error("Level is at most 20"), { status: 422, body: { errors: [{ path: "level", message: "is at most 20" }] } }),
     );
     await edit();
-    type(level(), 25);
-    expect(await screen.findByText("Is at most 20.", undefined, WAIT)).toBeInTheDocument();
+    type(level(), 15);
+    const message = await screen.findByText("Is at most 20.", undefined, WAIT);
     expect(level()).toBeInvalid();
+    // The message is tied to the input, so it is read when focus lands.
+    expect(level().getAttribute("aria-describedby")).toContain(message.closest("p").id);
     // Not tried again by itself: the same number would be refused again.
     await new Promise((r) => setTimeout(r, 1000));
     expect(sheets.patchSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a number is out of the definition's range before it is saved, and does not send it", async () => {
+    serve({ with: ossian() });
+    await edit();
+    expect(level()).toHaveAttribute("min", "1");
+    expect(level()).toHaveAttribute("max", "20");
+    type(level(), 25);
+    const message = screen.getByText("Is at most 20.");
+    expect(level().getAttribute("aria-describedby")).toContain(message.closest("p").id);
+    type(level(), 0);
+    expect(screen.getByText("Is at least 1.")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(sheets.patchSheet).not.toHaveBeenCalled();
+    type(level(), 8);
+    expect(screen.queryByText(/^Is at (most|least)/)).toBeNull();
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalled(), WAIT);
   });
 });
 
@@ -263,6 +283,8 @@ describe("changed elsewhere (409)", () => {
     await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(2), WAIT);
     expect(sheets.patchSheet.mock.calls[1][2]).toEqual({ expected_version: 4, data: { level: 7 } });
     expect(screen.queryByRole("region", { name: "What changed" })).toBeNull();
+    // The panel had focus and is gone: focus goes to the save line, not the page.
+    await waitFor(() => expect(document.getElementById("cs-save")).toHaveFocus());
   });
 
   it("Use Dana’s lets go of what was typed, and sends nothing", async () => {
@@ -274,6 +296,7 @@ describe("changed elsewhere (409)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Use Dana’s" }));
     await waitFor(() => expect(level()).toHaveValue(8));
     expect(sheets.patchSheet).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(document.getElementById("cs-save")).toHaveFocus());
     expect(window.localStorage.getItem(`qb:sheet-draft:${SHEET_ID}`)).toBeNull();
   });
 
@@ -331,7 +354,9 @@ describe("the GM's locks (IS-407)", () => {
     await waitFor(() => expect(level()).toHaveAttribute("readonly"));
     // What could not be kept is not kept: the field is the GM's again.
     expect(level()).toHaveValue(6);
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Saved/));
+    // The line warns in words true of it, not "Saved at".
+    expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toContain("Not saved. That part of the sheet is the GM's to change.");
+    expect(screen.queryByText(/^Saved at/)).toBeNull();
   });
 });
 
@@ -468,9 +493,11 @@ describe("the generic sheet's rows", () => {
     );
     await edit();
     const resources = screen.getByRole("group", { name: "Resources" });
-    type(within(resources).getByRole("spinbutton", { name: "Current, row 1" }), 2.5);
-    expect(await within(resources).findByText("Is a whole number.", undefined, WAIT)).toBeInTheDocument();
-    expect(within(resources).getByRole("spinbutton", { name: "Current, row 1" })).toBeInvalid();
+    const cell = within(resources).getByRole("spinbutton", { name: "Current, row 1" });
+    type(cell, 4);
+    const message = await within(resources).findByText("Is a whole number.", undefined, WAIT);
+    expect(cell).toBeInvalid();
+    expect(cell.getAttribute("aria-describedby")).toContain(message.closest("p").id);
   });
 });
 
@@ -535,5 +562,19 @@ describe("the draft", () => {
     expect(live.values["saves.reflex.total"]).toBe(sheet.values["saves.reflex.total"] + 1);
     expect(live.values["abilities.dex.mod"]).toBe(sheet.values["abilities.dex.mod"]);
     expect(liveSheet(sheet, definition, { data: {}, visibility: {}, locks: {} })).toBe(sheet);
+  });
+});
+
+describe("a number out of range in a cell", () => {
+  it("says so at that cell before anything is sent", async () => {
+    serve({ with: buildSheet("generic", "character-rows", { changes: { access: OWNER } }) });
+    await edit();
+    const tracks = screen.getByRole("group", { name: "Tracks" });
+    const boxes = within(tracks).getByRole("spinbutton", { name: "Boxes, row 1" });
+    expect(boxes).toHaveAttribute("max", "20");
+    type(boxes, 30);
+    expect(within(tracks).getByText("Is at most 20.")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(sheets.patchSheet).not.toHaveBeenCalled();
   });
 });
