@@ -705,6 +705,9 @@ Ossian with "Level 7 is waiting" (XP awards reach 1,000), a level-up milestone o
 
 ## 5. Questions for the owner (the build proceeds on the recommendation)
 
+**Answered 2026-09-30, every one as recommended:** Q1–Q10 are recorded as **D243–D252**, and the Hit Points
+wording question (L11 on the morning page) as **D253** (`docs/design/redesign-surfaces/sources/intro.md`).
+
 | # | Question | Options | Recommendation |
 |---|---|---|---|
 | Q1 | **Character content on real servers.** `STARTERS` is empty, so no server has classes, ancestries, feats or gear, and D203 asks the starters to carry them. | (a) extend the build scripts and ship a small committed pack only for tests/demo/journeys; the full Player Core + SRD 5.2.1 starters are built and published as release assets by the owner; (b) commit the full starters into the repo; (c) leave content to each admin | **(a)**. Tonight: scripts + adapters + a ~60-entry mechanics-only pack per system. Publishing (pinned upstream, release asset URL into `STARTERS`) is a release step for you, before v4.5.1. |

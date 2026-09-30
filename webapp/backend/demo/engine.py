@@ -811,11 +811,6 @@ class Builder(WikiMixin):
                     "erased_at": (self.start_of(7) + timedelta(days=2)).isoformat(),
                 }
             ]
-        present = [
-            c.name
-            for c in world.characters_at(played.number)
-            if c.key not in played.absent
-        ]
         session = Session(
             id=self.sid(played.number),
             campaign_id=self.main_id,
@@ -829,7 +824,10 @@ class Builder(WikiMixin):
             created_by=self.gm,
             created_at=start - timedelta(days=10),
             updated_at=processed,
-            canonical_names=present,
+            # canonical_names holds the name generator's picks
+            # ({category, prompt, selected_name, ...}), not who was there; a
+            # bare name here makes the session fail to load.
+            canonical_names=[],
             beat_notes=f"Want: {played.line} Keep it moving; let {', '.join(world.CHAR_BY_KEY[k].short for k in played.shines)} carry it.",
             **self._series_fields(played.number, played.series),
             **fields,

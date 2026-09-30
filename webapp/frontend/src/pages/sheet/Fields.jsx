@@ -138,14 +138,17 @@ export function ResourceLine({ model, path, hot = null, bare = false }) {
   if (isDotPool(model, path)) {
     return (
       <span className="cs__pips">
-        <span className="rem">{spec.label}</span>
-        <Track
-          value={current}
-          size={max}
-          label={spec.label}
-          disabled={locked}
-          onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined}
-        />
+        {/* The label and its pips never part; the lock chip may take a line of its own. */}
+        <span className="cs__pipsunit">
+          <span className="rem">{spec.label}</span>
+          <Track
+            value={current}
+            size={max}
+            label={spec.label}
+            disabled={locked}
+            onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined}
+          />
+        </span>
         {locked && <LockedChip />}
       </span>
     );
@@ -183,14 +186,16 @@ export function TrackLine({ model, path, hot = null }) {
   const locked = lockedFor(hot, path);
   return (
     <span className="cs__pips">
-      <span className="rem">{spec.label}</span>
-      <Track
-        value={value}
-        size={spec.size}
-        label={spec.label}
-        disabled={locked}
-        onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined}
-      />
+      <span className="cs__pipsunit">
+        <span className="rem">{spec.label}</span>
+        <Track
+          value={value}
+          size={spec.size}
+          label={spec.label}
+          disabled={locked}
+          onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined}
+        />
+      </span>
       {locked && <LockedChip />}
     </span>
   );
