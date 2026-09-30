@@ -102,7 +102,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
 
   /* ── What the page knows ─────────────────────────────────────────────── */
 
-  const [cards, setCards] = useState([]);
+  const [shelfCards, setCards] = useState([]);
   const [shelf, setShelf] = useState("loading"); // loading | done | failed
   const [campaign, setCampaign] = useState(null);
   const [scenes, setScenes] = useState([]);
@@ -110,6 +110,24 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const [schema, setSchema] = useState(null);
   const [reveals, setReveals] = useState([]);
   const [revealsFailed, setRevealsFailed] = useState(false);
+  // A card reads as shown when any live showing names it: the card itself, or
+  // the page it is of, shown by its block from the page (Show the table, D206)
+  // — one answer for the card, the stage, the shelf's count and the Shown panel,
+  // wherever the showing was made.
+  const cards = useMemo(
+    () =>
+      shelfCards.map((c) => {
+        const up =
+          c.revealed ||
+          reveals.some(
+            (r) =>
+              r.shelf_card_id === c.id ||
+              (r.kind === "stat_block" && r.lore_entry_id && r.lore_entry_id === c.lore_entry_id),
+          );
+        return up === c.revealed ? c : { ...c, revealed: up };
+      }),
+    [shelfCards, reveals],
+  );
   // How many wait in Table rules & safety (T4(a), lane 7): a number, polled.
   const waiting = useWaitingCount(campaignId);
 
@@ -255,7 +273,11 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
         if (!Array.isArray(data)) return;
         setCards((prev) => {
           const byId = new Map(prev.map((c) => [c.id, c]));
-          return data.map((sc) => byId.get(sc.id) ?? sc);
+          return data.map((sc) => {
+            const had = byId.get(sc.id);
+            // What the server says is shown, from wherever it was shown.
+            return had ? { ...had, revealed: sc.revealed } : sc;
+          });
         });
         setShelf("done");
       })

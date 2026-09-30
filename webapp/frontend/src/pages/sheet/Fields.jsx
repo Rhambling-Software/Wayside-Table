@@ -11,6 +11,7 @@
 
 import { Chip, Derivation, RankPips, Resource, Track } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
+import { Cost } from "./cost.jsx";
 import { LockedChip, RankControl, ValueControl, isEditable } from "./EditFields.jsx";
 import { QuickRest, TempInput } from "./HotBits.jsx";
 import {
@@ -25,26 +26,6 @@ import {
 } from "./model.js";
 
 /* ── Small things ─────────────────────────────────────────────────────────── */
-
-const COST = {
-  one: ["◆", "one action"],
-  two: ["◆◆", "two actions"],
-  three: ["◆◆◆", "three actions"],
-  free: ["◇", "free action"],
-  reaction: ["↺", "reaction"],
-};
-
-/** An action's cost: the glyph a Pathfinder sheet prints, named for a screen reader. */
-export function Cost({ cost }) {
-  if (cost === null || cost === undefined || cost === "") return null;
-  const known = COST[cost];
-  if (!known) return <span>{capitalise(String(cost).replace(/_/g, " "))}</span>;
-  return (
-    <span role="img" aria-label={known[1]} title={known[1]}>
-      {known[0]}
-    </span>
-  );
-}
 
 /** A number as this field prints it: "+12" for a bonus, "23" for a total. */
 export const figure = (path, spec, raw) =>

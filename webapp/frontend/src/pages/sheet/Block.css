@@ -17,7 +17,6 @@
 }
 .sb__bar {
   display: flex;
-  justify-content: space-between;
   align-items: baseline;
   gap: var(--sp-3);
   padding-bottom: var(--sp-1);
@@ -25,6 +24,8 @@
   border-bottom: 2px solid var(--ink);
 }
 .sb__name {
+  flex: 1 1 auto;
+  min-width: 0;
   font: 700 var(--step-1) / 1.2 var(--serif);
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -32,6 +33,15 @@
 }
 .sb--compact .sb__name {
   font-size: var(--step-0);
+}
+/* The level sits at the bar's right edge, before the party mark, however the name wraps. */
+.sb__end {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
 }
 .sb__lvl {
   font: 700 var(--step-0) / 1 var(--serif);
@@ -84,6 +94,7 @@
   background: var(--gm-hatch);
 }
 .sb .sb__bar.gmline,
+.sb .sb__glance.gmline,
 .sb .sb__traits.gmline {
   padding-left: var(--sp-2);
 }
@@ -96,15 +107,6 @@
   color: var(--ink-faint);
   align-items: center;
 }
-.sb-legend__gm {
-  display: inline-block;
-  width: 0.9rem;
-  height: 0.9rem;
-  border-radius: 2px;
-  vertical-align: middle;
-  margin-right: 0.3rem;
-  background: var(--gm);
-}
 
 /* The block on its page (IS-419): its actions, what it is, the legend. */
 .blk {
@@ -113,7 +115,32 @@
   margin: 0 0 var(--sp-4);
 }
 .blk__acts {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--sp-2);
+}
+.blk__acts > .btn {
+  justify-content: center;
+  text-align: center;
+}
+/* On a phone: the one action that matters takes the first row, the other three
+   share the next evenly, none of them staggered. */
+@media (max-width: 34rem) {
+  .blk__acts > .blk__primary {
+    flex: 1 0 100%;
+  }
+  .blk__acts > .anchor {
+    display: flex;
+  }
+  .blk__acts > .anchor > .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .blk__acts > :not(.blk__primary) {
+    flex: 1 1 0;
+    min-width: max-content;
+  }
 }
 
 /* Show the table (IS-420): a checklist by group; "never" in the GM's colour. */
@@ -145,7 +172,70 @@
   align-items: center;
   gap: var(--sp-1);
 }
-.card-hot__btn {
-  min-width: 24px;
-  min-height: 24px;
+
+/* A GM-only line's non-colour mark: the crossed eye, with its words for a
+   screen reader (WCAG 1.4.1), and the legend draws the same one. */
+.sb__gmtag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.3rem;
+  color: var(--gm);
+  vertical-align: middle;
+}
+.sb-legend .sb__gmtag {
+  margin-left: 0;
+}
+/* What a condition did to a figure: "AC 19 (frightened −2)". */
+.sb__adj {
+  color: var(--ink-soft);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+/* The card's block: level and traits on one wrapped row; the lines behind Show more. */
+.sb__glance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--sp-2);
+}
+
+/* The card's controls are pressed all evening, often on a tablet: the hit
+   point buttons are the Resource's own (44px), and the condition's −/+ and
+   Add a condition are the same size. The sheet's rules for them are scoped to
+   the sheet page, so the card draws its own. */
+.card-hot {
+  gap: var(--sp-2);
+}
+.card-hot .cs__conds {
+  display: grid;
+  gap: var(--sp-1);
+}
+.card-hot .cs__condrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+}
+.card-hot .cs__condunit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  white-space: nowrap;
+}
+.card-hot .cs__stepper {
+  display: inline-flex;
+}
+.card-hot .cs__condbtn,
+.card-hot .cs__addcond {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 var(--sp-2);
+  font-weight: 700;
+}
+.card-hot .cs__addcond {
+  font-weight: 600;
 }

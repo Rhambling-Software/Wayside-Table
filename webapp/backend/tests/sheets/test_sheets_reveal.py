@@ -603,6 +603,40 @@ async def test_the_projection_carries_the_cards_hot_half_for_the_gms(api, world,
     assert "hot" not in player
 
 
+async def test_a_figure_a_condition_moved_says_so_on_its_line(api, world, db):
+    """Frightened 2 makes AC and Perception read 2 lower than the sheet's own
+    number; the line says which condition did it, for the GM and the party."""
+    sheet = await _odile(api, db, world, audience_kind="table")
+    r = await api(
+        "dana",
+        "POST",
+        f"{_base(world)}/sheets/{sheet['id']}/resources",
+        json={
+            "ops": [{"path": "conditions.frightened", "op": "set", "value": {"value": 2}}]
+        },
+    )
+    assert r.status_code == 200, r.text
+    await _reveal(api, "dana", sheet, groups=["identity", "perception", "defenses"])
+    for who in ("dana", "priya"):
+        block = (await _stats(api, who, sheet)).json()["entry"]["stats"]["block"]
+        moved = {
+            a["field"]: (a["by"], a["because"])
+            for line in block
+            for a in line.get("adjusted") or []
+        }
+        assert moved.get("ac") == (-2, "frightened"), (who, moved)
+        assert moved.get("perception") == (-2, "frightened"), (who, moved)
+    # Nothing moved it, nothing is said.
+    await api(
+        "dana",
+        "POST",
+        f"{_base(world)}/sheets/{sheet['id']}/resources",
+        json={"ops": [{"path": "conditions.frightened", "op": "set", "value": None}]},
+    )
+    block = (await _stats(api, "dana", sheet)).json()["entry"]["stats"]["block"]
+    assert not [line for line in block if line.get("adjusted")]
+
+
 async def _rule_card(db, world, **snapshot) -> ShelfCard:
     card = ShelfCard(
         session_id=world.upcoming.id,

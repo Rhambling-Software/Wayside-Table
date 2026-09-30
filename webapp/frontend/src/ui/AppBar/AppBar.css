@@ -144,6 +144,15 @@
   .appbar .appsearch-anchor .appsearch {
     flex: 1 1 auto;
   }
+  /* The results hang from the box, which is narrower than they are: anchored
+     by their right edge they ran off the screen's left (seen on the wiki's
+     phone bar). From the box's left edge, at the window's width less the
+     bar's 16px gutters, they stay inside it. */
+  .appbar .appsearch-anchor > .menu {
+    left: 0;
+    right: auto;
+    width: min(24rem, calc(100vw - 2 * var(--sp-4)));
+  }
 }
 
 /* Brand, page title, bell and Contents all have to share 390px (looks.css
