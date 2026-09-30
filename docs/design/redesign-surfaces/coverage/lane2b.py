@@ -35,6 +35,7 @@ A = {
     'IS-310': (D, 'the Contents opens into the nine'),
     'CA-011': (E, 'CAMP-1, lane 2'), 'CA-062': (D, 'Close a time vote after'), 'CA-063': (D, 'Fewest players'),
     'IS-355': (E, 'CAMP-1, lane 2 (D45)'),
+    'IS-461': (B, 'levels by XP or by milestone (D204): a Settings field, not drawn; built in lane 11 PR 16 (drawn on WIKI-19 in the sheet)'),
   },
   'CAMP-10': {
     'CA-218': was, 'CA-219': (D, 'Expired, Used up, No longer works'), 'CA-220': was, 'CA-221': was, 'CA-222': was,
