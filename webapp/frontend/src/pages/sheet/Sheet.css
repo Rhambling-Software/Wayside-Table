@@ -25,17 +25,16 @@
 }
 
 /* The pages of the sheet: the flow's own pills, as links. */
+.sheet .cs__pages .wiz li {
+  padding: 0;
+}
 .sheet .cs__pages .wiz a {
   color: inherit;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
   min-height: var(--touch);
-  margin: -0.2rem -0.6rem;
   padding: 0.2rem 0.6rem;
-}
-.sheet .cs__pages .wiz li {
-  padding-block: 0;
 }
 .sheet .cs__pages .wiz li.is-on a {
   color: var(--accent-ink);
