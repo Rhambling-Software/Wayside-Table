@@ -586,14 +586,14 @@ def fields(doc: dict, kind: str, *, description: str = "") -> dict:
     return _prune(out)
 
 
-def _prune(value: Any) -> Any:
+def _prune(value: Any, *, weapon: bool = False) -> Any:
     """Drop ``None`` from objects, recursively — except a weapon's ``range``,
     whose ``null`` is meaningful (a melee weapon)."""
     if isinstance(value, dict):
         return {
-            key: _prune(item)
+            key: _prune(item, weapon=key == "weapon")
             for key, item in value.items()
-            if item is not None or key == "range"
+            if item is not None or (weapon and key == "range")
         }
     return value
 

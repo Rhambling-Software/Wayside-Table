@@ -1,0 +1,49 @@
+{
+  "_id": "tallowclub000001",
+  "name": "Tallowwood Club",
+  "type": "weapon",
+  "system": {
+    "description": {
+      "value": "<p>A club of waxy, heavy wood.</p>"
+    },
+    "bulk": {
+      "value": 1
+    },
+    "category": "simple",
+    "group": "club",
+    "damage": {
+      "damageType": "bludgeoning",
+      "dice": 1,
+      "die": "d6"
+    },
+    "level": {
+      "value": 0
+    },
+    "price": {
+      "value": {
+        "sp": 5
+      }
+    },
+    "range": null,
+    "runes": {
+      "potency": 0,
+      "property": [],
+      "striking": 0
+    },
+    "traits": {
+      "value": [
+        "thrown-10"
+      ],
+      "rarity": "common"
+    },
+    "usage": {
+      "value": "held-in-one-hand"
+    },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "_id": "legacylantern001",
+  "name": "Legacy Lantern",
+  "type": "equipment",
+  "system": {
+    "description": {
+      "value": "<p>A lantern from an older book.</p>"
+    },
+    "bulk": {
+      "value": 1
+    },
+    "level": {
+      "value": 0
+    },
+    "traits": {
+      "value": []
+    },
+    "publication": {
+      "title": "Invented Legacy Rulebook",
+      "authors": "",
+      "license": "OGL",
+      "remaster": false
+    }
+  }
+}
