@@ -1,0 +1,27 @@
+{
+  "name": "Malformed entry rows and non-finite ranks evaluate; they do not raise",
+  "description": "An entry row whose kind is not a string (a list, an object) still counts as a row of its field, gets no kind row defaults, and is not found by has(); nothing is reported. A rank stored as a non-finite number (1e400 parses as infinity on both sides) is not a rank: rank() is null with no runtime error, and the stored value itself is emitted as null.",
+  "definition": {
+    "sheet": { "id": "test-malformed", "system": "test", "entity_kind": "character", "version": 1, "name": "Malformed" },
+    "scales": { "prof": { "names": ["untrained", "trained"], "bonus": [0, 2] } },
+    "entries": { "item": { "row": { "qty": { "type": "int", "default": 1 } } } },
+    "fields": {
+      "inv": { "type": "entries" },
+      "p": { "type": "rank", "scale": "prof" },
+      "rank_p": { "type": "computed", "expr": "rank(@p)" },
+      "rank_named": { "type": "computed", "expr": "rank_name(@p)" },
+      "rows": { "type": "computed", "expr": "count(@entries.inv[*])" },
+      "qty": { "type": "computed", "expr": "sum(@entries.inv[*].fields.qty)" },
+      "found": { "type": "computed", "expr": "has(\"item\", \"rope\")" }
+    }
+  },
+  "data": { "p": 1e400 },
+  "entries": [
+    { "id": "a", "field": "inv", "kind": ["item"], "ref": null, "name": "Odd", "fields": {} },
+    { "id": "b", "field": "inv", "kind": { "k": "item" }, "ref": { "slug": "rope" }, "name": "Odder" },
+    { "id": "c", "field": "inv", "kind": "item", "ref": null, "name": "Plain" }
+  ],
+  "expect": {
+    "values": { "rank_p": null, "rank_named": null, "p": null, "rows": 3, "qty": 1, "found": false }
+  }
+}

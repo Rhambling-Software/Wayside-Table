@@ -458,13 +458,13 @@
     "derivations": {
       "saves.reflex.total": [["Dex", 4], ["Prof", 12, "Master"]],
       "ac": [["10", 10], ["Dex", 4], ["Prof", 8, "Trained, light"], ["Item", 1]],
-      "strikes[0].attack": [["Attribute", 4, "Dex"], ["Prof", 8, "Trained"], ["Item", 1], ["Clumsy or enfeebled", 0]]
+      "strikes[0].attack": [["Dex", 4], ["Prof", 8, "Trained"], ["Item", 1], ["Clumsy", 0]]
     },
     "modifiers": {
-      "ac": [["Frightened", -1, true], ["Off-guard", -2, true]],
-      "saves.reflex.total": [["Frightened", -1, true]],
-      "class_dc.total": [["Frightened", -1, true]],
-      "strikes[0].attack": [["Frightened", -1, true]]
+      "ac": [["Frightened 1", -1, true], ["Off-guard", -2, true]],
+      "saves.reflex.total": [["Frightened 1", -1, true]],
+      "class_dc.total": [["Frightened 1", -1, true]],
+      "strikes[0].attack": [["Frightened 1", -1, true]]
     }
   }
 }

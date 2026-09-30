@@ -3,10 +3,10 @@
  *
  * Every component in every state, collected from each `src/ui/<component>/states.jsx`, in
  * the current theme, with a switch for the other one and for Table mode.
- * Present in the dev build only: App.jsx mounts the route behind
- * `import.meta.env.DEV`, so production never carries it. It is what the
- * prototype's `look` and `icons` pages are, inside the app; there is no
- * Storybook.
+ * Open to anyone in the dev build; in production only a server administrator
+ * sees it (`DesignAccess` in App.jsx shows anyone else the not-found page). It
+ * is what the prototype's `look` and `icons` pages are, inside the app; there
+ * is no Storybook.
  */
 
 import { useEffect, useState } from "react";
@@ -54,7 +54,7 @@ export default function DesignReference() {
           <h1>Every component, every state</h1>
           <p className="muted">
             {SPECS.length} components, {SPECS.reduce((n, s) => n + s.states.length, 0)} states. The
-            prototype is the drawing; this is the build. Dev only.
+            prototype is the drawing; this is the build.
           </p>
         </div>
         <div className="row-wrap" role="group" aria-label="Theme">

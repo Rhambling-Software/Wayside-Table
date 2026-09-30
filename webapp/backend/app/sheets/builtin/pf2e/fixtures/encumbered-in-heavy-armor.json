@@ -126,7 +126,7 @@
     "derivations": {
       "ac": [["10", 10], ["Dex", 2], ["Prof", 4, "Trained, medium"], ["Item", 3]],
       "speed.total": [["Base", 25], ["Armor", -5]],
-      "strikes[0].attack": [["Attribute", 3, "Dex"], ["Prof", 4, "Trained"], ["Item", 0], ["Clumsy or enfeebled", -1]]
+      "strikes[0].attack": [["Dex", 3], ["Prof", 4, "Trained"], ["Item", 0], ["Clumsy", -1]]
     },
     "modifiers": {
       "ac": [["Encumbered", -1, true]],

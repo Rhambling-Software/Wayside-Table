@@ -77,6 +77,9 @@ export const FUNCTIONS = {
   concat: [1, null],
   str: [1, 1],
   signed: [1, 1],
+  first: [1, 1],
+  last: [1, 1],
+  join: [1, 2],
 };
 // The second argument of these is evaluated once per list element, with
 // `it`, `row` and `entry` bound to that element.
@@ -726,7 +729,10 @@ function rankOrdinal(call, env, loc) {
     const i = names.indexOf(value);
     return [scale, i >= 0 ? i : null];
   }
-  if (isNumber(value) && value === Math.floor(value) && value >= 0) return [scale, value];
+  // A non-finite number is not a rank.
+  if (isNumber(value) && Number.isFinite(value) && value === Math.floor(value) && value >= 0) {
+    return [scale, value];
+  }
   return [scale, null];
 }
 
@@ -836,6 +842,25 @@ const CALLS = {
   },
   str(call, env, loc) {
     return toText(ev(call.args[0], env, loc));
+  },
+  // The first/last element of a list (null is an empty list, a non-list a
+  // one-element list); null when there is none.
+  first(call, env, loc) {
+    const items = asList(ev(call.args[0], env, loc));
+    return items.length ? (items[0] ?? null) : null;
+  },
+  last(call, env, loc) {
+    const items = asList(ev(call.args[0], env, loc));
+    return items.length ? (items[items.length - 1] ?? null) : null;
+  },
+  // The text of every non-null element joined by `sep` (default ", ").
+  join(call, env, loc) {
+    const items = asList(ev(call.args[0], env, loc));
+    const sep = call.args.length === 2 ? toText(ev(call.args[1], env, loc)) : ", ";
+    return items
+      .filter((item) => item !== null && item !== undefined)
+      .map(toText)
+      .join(sep);
   },
   signed(call, env, loc) {
     const value = ev(call.args[0], env, loc);

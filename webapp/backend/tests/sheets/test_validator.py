@@ -597,3 +597,55 @@ def test_a_fixture_expecting_no_errors_fails_when_evaluation_reports_one():
     report = validate(broken, fixtures={"f.json": {"expect": {"values": {"x": None}}}})
     assert "parse" in _codes(report)
     assert report.fixtures["failures"][0]["path"] == "errors"
+
+
+# ── Labels from expressions, first/last/join (PR 2b) ──────────────────────
+
+
+def test_an_unknown_function_suggests_the_closest_name():
+    d = _definition(
+        {"x": {"type": "computed", "expr": "jion(@y)"}, "y": {"type": "int"}}
+    )
+    [err] = [i for i in validate(d).errors if i.code == "unknown_function"]
+    assert err.suggestion == "join"
+    d = _definition(
+        {"x": {"type": "computed", "expr": "1"}},
+        modifiers=[{"target": "x", "value": "1", "label_expr": "frist(@x)"}],
+    )
+    [err] = [i for i in validate(d).errors if i.code == "unknown_function"]
+    assert err.suggestion == "first"
+
+
+def test_label_expressions_parse_and_their_paths_resolve():
+    d = _definition(
+        {
+            "x": {
+                "type": "computed",
+                "expr": "1 + 2",
+                "derivation": [
+                    {"label": "A", "label_expr": "@nope"},
+                    {"label": "B", "note_expr": "1 +"},
+                ],
+            }
+        },
+        modifiers=[{"target": "x", "value": "1", "label_expr": "@missing"}],
+    )
+    got = {(i.code, i.where) for i in validate(d).errors}
+    assert ("unknown_path", 'fields["x"].derivation[0].label_expr') in got
+    assert ("parse", 'fields["x"].derivation[1].note_expr') in got
+    assert ("unknown_path", "modifiers[0].label_expr") in got
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"label": "A", "note": "1", "note_expr": "2"},
+        {"label": "A"},
+        {"label_expr": "1"},
+    ],
+)
+def test_a_derivation_term_object_is_checked(item):
+    d = _definition(
+        {"x": {"type": "computed", "expr": "1 + 2", "derivation": [item, "B"]}}
+    )
+    assert "schema" in _codes(validate(d))

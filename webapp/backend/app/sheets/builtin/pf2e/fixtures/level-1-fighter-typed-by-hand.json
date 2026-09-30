@@ -117,8 +117,8 @@
     },
     "derivations": {
       "ac": [["10", 10], ["Dex", 1], ["Prof", 3, "Trained, medium"], ["Item", 4]],
-      "hp.max": [["Ancestry", 10], ["(Class + Con) × level", 12, "(10 + 2) × 1"]],
-      "strikes[0].attack": [["Attribute", 4, "Str"], ["Prof", 5, "Expert"], ["Item", 0], ["Clumsy or enfeebled", 0]],
+      "hp.max": [["Ancestry", 10], ["1 level", 12, "Class 10 + Con 2 each"]],
+      "strikes[0].attack": [["Str", 4], ["Prof", 5, "Expert"], ["Item", 0], ["Enfeebled", 0]],
       "speed.total": [["Base", 20], ["Armor", 0]]
     },
     "modifiers": {"skills.athletics.total": [], "ac": []},
