@@ -1,0 +1,72 @@
+{
+  "name": "Entries (live, gone, hand-typed), their modifiers, rows, has()",
+  "description": "An entries field lists the sheet's entry rows whose field is it (and kind is in kinds), kept by its filter (entry.* and row.* bound). Each row exposes id, kind, name, fields (the sheet-owned row, defaults from entries.<kind>.row filled in) and entry (the pack record's fields: live from reference when the entry_id resolves, else the row's snapshot; the row's overrides merged over either). A modifier carried by an entry applies with row/entry bound; its default label is the row's name. has(kind, slug) sees every row with a slug, resolved or gone. A rows field's rows get their column defaults.",
+  "definition": {
+    "sheet": { "id": "test-entries", "system": "test", "entity_kind": "character", "version": 1, "name": "Entries" },
+    "entries": {
+      "item": { "row": { "qty": { "type": "int", "default": 1 }, "equipped": { "type": "bool", "default": false } } },
+      "spell": { "row": { "prepared": { "type": "bool" } } }
+    },
+    "fields": {
+      "max_rank": { "type": "int" },
+      "inventory": { "type": "entries", "kinds": ["item"] },
+      "spells": { "type": "entries", "kinds": ["spell"], "filter": "entry.rank <= @max_rank" },
+      "feats": { "type": "entries", "kinds": ["feat"] },
+      "bulk": { "type": "computed", "expr": "sum(@entries.inventory[*], row.qty * entry.bulk)" },
+      "items": { "type": "computed", "expr": "count(@entries.inventory[*])" },
+      "castable": { "type": "computed", "expr": "count(@entries.spells[*])" },
+      "top_rank": { "type": "computed", "expr": "max(@spells[*].entry.rank)" },
+      "ac": { "type": "computed", "expr": "10", "stack": "bonus" },
+      "evasive": { "type": "computed", "expr": "if(has(\"feat\", \"evasion\"), 1, 0)" },
+      "lantern": { "type": "computed", "expr": "has(\"item\", \"old-lantern\")" },
+      "lores": { "type": "rows", "row": { "name": { "type": "str" }, "rank": { "type": "int", "default": 1 } } },
+      "lore_total": { "type": "computed", "expr": "sum(@lores[*].rank)" }
+    }
+  },
+  "data": {
+    "max_rank": 2,
+    "lores": [ { "name": "Sailing" }, { "name": "Underworld", "rank": 2 } ]
+  },
+  "entries": [
+    { "id": "r1", "field": "inventory", "kind": "item",
+      "ref": { "entry_id": "e-armor", "slug": "leather-armor", "name": "Leather armor", "kind": "item" },
+      "fields": { "equipped": true } },
+    { "id": "r2", "field": "inventory", "kind": "item",
+      "ref": { "entry_id": "e-gone", "slug": "old-lantern", "name": "Old lantern", "kind": "item" },
+      "snapshot": { "fields": { "bulk": 0.1 } },
+      "fields": { "qty": 3 } },
+    { "id": "r3", "field": "inventory", "kind": "item", "ref": null, "name": "Rope",
+      "fields": { "qty": 2 }, "overrides": { "bulk": 0.5 } },
+    { "id": "r4", "field": "inventory", "kind": "item",
+      "ref": { "entry_id": "e-shield", "slug": "buckler", "name": "Buckler", "kind": "item" },
+      "fields": { "equipped": false } },
+    { "id": "r5", "field": "spells", "kind": "spell", "ref": { "entry_id": "s-light", "slug": "light" } },
+    { "id": "r6", "field": "spells", "kind": "spell", "ref": { "entry_id": "s-fireball", "slug": "fireball" } },
+    { "id": "r7", "field": "feats", "kind": "feat", "ref": { "entry_id": "f-evasion", "slug": "evasion", "name": "Evasion" } }
+  ],
+  "reference": {
+    "e-armor": { "kind": "item", "slug": "leather-armor", "name": "Leather armor",
+      "fields": { "bulk": 1, "ac_bonus": 1,
+        "modifiers": [ { "target": "ac", "value": "entry.ac_bonus", "when": "row.equipped", "stack": "item" } ] } },
+    "e-shield": { "kind": "item", "slug": "buckler", "name": "Buckler",
+      "fields": { "bulk": 1, "ac_bonus": 2,
+        "modifiers": [ { "target": "ac", "value": "entry.ac_bonus", "when": "row.equipped", "stack": "circumstance" } ] } },
+    "s-light": { "kind": "spell", "slug": "light", "name": "Light", "fields": { "rank": 1 } },
+    "s-fireball": { "kind": "spell", "slug": "fireball", "name": "Fireball", "fields": { "rank": 3 } },
+    "f-evasion": { "kind": "feat", "slug": "evasion", "name": "Evasion", "fields": {} }
+  },
+  "expect": {
+    "values": {
+      "bulk": 3.3,
+      "items": 4,
+      "castable": 1,
+      "top_rank": 1,
+      "ac": 11,
+      "evasive": 1,
+      "lantern": true,
+      "lores": [ { "name": "Sailing", "rank": 1 }, { "name": "Underworld", "rank": 2 } ],
+      "lore_total": 3
+    },
+    "modifiers": { "ac": [["Leather armor", 1, true]] }
+  }
+}

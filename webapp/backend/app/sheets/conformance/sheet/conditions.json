@@ -1,0 +1,36 @@
+{
+  "name": "Conditions: values, their modifiers, and slugs with hyphens",
+  "description": "resources.conditions maps a slug to {value, ref}. A condition's resolved entry (reference[ref.entry_id]) may carry modifiers; they apply with row = the condition ({value}) and entry = its fields, and their default label is the name plus the value (\"Frightened 2\"). Conditions are taken in slug order. Two status penalties under stack bonus: only the worse applies. In a path a hyphen in a slug is written as an underscore (@conditions.off_guard.value); a condition without a value reads as true. has(\"condition\", slug) uses the real slug.",
+  "definition": {
+    "sheet": { "id": "test-conditions", "system": "test", "entity_kind": "character", "version": 1, "name": "Conditions" },
+    "fields": {
+      "reflex": { "type": "computed", "expr": "16", "stack": "bonus", "selectors": ["checks.reflex", "checks.save"] },
+      "perception": { "type": "computed", "expr": "12", "stack": "bonus", "selectors": ["checks.perception"] },
+      "ac": { "type": "computed", "expr": "18 - if(@conditions.off_guard.value, 2, 0)" },
+      "frightened_now": { "type": "computed", "expr": "@conditions.frightened.value" },
+      "clumsy_now": { "type": "computed", "expr": "@conditions.clumsy.value + 0" },
+      "is_off_guard": { "type": "computed", "expr": "has(\"condition\", \"off-guard\")" }
+    }
+  },
+  "data": {},
+  "resources": {
+    "conditions": {
+      "sickened": { "value": 1, "ref": { "entry_id": "c-sick", "slug": "sickened", "name": "Sickened" } },
+      "frightened": { "value": 2, "ref": { "entry_id": "c-fright", "slug": "frightened", "name": "Frightened" } },
+      "off-guard": {}
+    }
+  },
+  "reference": {
+    "c-fright": { "kind": "condition", "slug": "frightened", "name": "Frightened",
+      "fields": { "modifiers": [ { "target": "checks.*", "value": "-row.value", "stack": "status" } ] } },
+    "c-sick": { "kind": "condition", "slug": "sickened", "name": "Sickened",
+      "fields": { "modifiers": [ { "target": "checks.*", "value": "-row.value", "stack": "status" } ] } }
+  },
+  "expect": {
+    "values": { "reflex": 14, "perception": 10, "ac": 16, "frightened_now": 2, "clumsy_now": 0, "is_off_guard": true },
+    "modifiers": {
+      "reflex": [["Frightened 2", -2, true], ["Sickened 1", -1, false]],
+      "perception": [["Frightened 2", -2, true], ["Sickened 1", -1, false]]
+    }
+  }
+}

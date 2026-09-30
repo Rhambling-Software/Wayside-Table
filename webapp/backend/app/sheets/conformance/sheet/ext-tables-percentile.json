@@ -1,0 +1,37 @@
+{
+  "name": "Server-injected ext values, tables, step(), percentile halves",
+  "description": "@ext.<name> reads the evaluate() ext argument (xp_awarded, milestone, level_waiting); a missing one is null. Tables are the definition's; lookup takes a default; step finds the greatest numeric key <= the argument. A percentile field with derive [half, fifth] also yields <path>.half = floor(v/2) and <path>.fifth = floor(v/5), readable as paths and present in values.",
+  "definition": {
+    "sheet": { "id": "test-ext", "system": "test", "entity_kind": "character", "version": 1, "name": "Ext" },
+    "tables": {
+      "xp_next": { "1": 1000, "2": 1000, "6": 1000 },
+      "pb": { "1": 2, "5": 3, "9": 4, "13": 5, "17": 6 }
+    },
+    "fields": {
+      "level": { "type": "int" },
+      "xp": { "type": "int", "default": 0 },
+      "xp.total": { "type": "computed", "expr": "@xp + @ext.xp_awarded" },
+      "level_waiting": { "type": "computed", "expr": "@xp.total >= lookup(\"xp_next\", @level, 1000)" },
+      "prof": { "type": "computed", "expr": "step(\"pb\", @level)" },
+      "first_threshold": { "type": "computed", "expr": "@tables.xp_next.1" },
+      "advancement": { "type": "computed", "expr": "if(@ext.milestone, \"milestone\", \"xp\")" },
+      "spot": { "type": "percentile", "derive": ["half", "fifth"] },
+      "spot_half_plus": { "type": "computed", "expr": "@spot.half + 1" }
+    }
+  },
+  "data": { "level": 6, "xp": 700, "spot": 55 },
+  "ext": { "xp_awarded": 340 },
+  "expect": {
+    "values": {
+      "xp.total": 1040,
+      "level_waiting": true,
+      "prof": 3,
+      "first_threshold": 1000,
+      "advancement": "xp",
+      "spot": 55,
+      "spot.half": 27,
+      "spot.fifth": 11,
+      "spot_half_plus": 28
+    }
+  }
+}

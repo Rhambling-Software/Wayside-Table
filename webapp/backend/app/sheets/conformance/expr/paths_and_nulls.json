@@ -1,0 +1,48 @@
+{
+  "name": "Paths and the null rules",
+  "description": "A path reads a flat key of context.data (never a nested object); @tables.<t>.<k> reads context.tables; @ext.<name> reads context.ext. A missing path is null; arithmetic treats null as 0; every comparison with a null side is false (== and != alike).",
+  "context": {
+    "data": {
+      "level": 3,
+      "name": "Ossian",
+      "flag": true,
+      "abilities.dex.mod": 4,
+      "list": [1, 2],
+      "obj": { "a": 1 },
+      "nested": { "b": 5 },
+      "conditions.frightened.value": 1
+    },
+    "tables": { "xp": { "2": 1000 }, "t": { "1": 5 } },
+    "ext": { "xp_awarded": 340 }
+  },
+  "cases": [
+    { "expr": "@a.b + 1", "context": { "data": {}, "tables": {}, "ext": {} }, "expect": 1 },
+    { "expr": "@a.b", "expect": null },
+    { "expr": "@a.b > 0", "expect": false },
+    { "expr": "@a.b < 0", "expect": false },
+    { "expr": "@a.b == null", "expect": false, "note": "a null side makes any comparison false" },
+    { "expr": "@a.b != null", "expect": false },
+    { "expr": "null == null", "expect": false },
+    { "expr": "@a.b * 5", "expect": 0 },
+    { "expr": "-@a.b", "expect": 0 },
+    { "expr": "not @a.b", "expect": true },
+    { "expr": "@a.b or 0", "expect": false },
+    { "expr": "@level", "expect": 3 },
+    { "expr": "@level + 1", "expect": 4 },
+    { "expr": "@name", "expect": "Ossian" },
+    { "expr": "@flag + 1", "expect": 2 },
+    { "expr": "@abilities.dex.mod", "expect": 4, "note": "dotted flat key" },
+    { "expr": "@nested.b", "expect": null, "note": "paths never walk into a stored object" },
+    { "expr": "@list", "expect": [1, 2] },
+    { "expr": "@list + 1", "expect": 1, "note": "a list is 0 in arithmetic" },
+    { "expr": "@obj", "expect": { "a": 1 } },
+    { "expr": "@conditions.frightened.value", "expect": 1 },
+    { "expr": "@conditions.sickened.value", "expect": null },
+    { "expr": "@ext.xp_awarded", "expect": 340 },
+    { "expr": "@ext.nope", "expect": null },
+    { "expr": "@tables.xp.2", "expect": 1000 },
+    { "expr": "@tables.xp.9", "expect": null },
+    { "expr": "@ext.xp_awarded >= @tables.xp.2", "expect": false },
+    { "expr": "@level * 2 + @abilities.dex.mod", "expect": 10 }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "name": "Modifier modes and their order",
+  "description": "Per field: add (stacked) -> multiply -> upgrade (max) -> downgrade (min) -> cap (min) -> override (the last one). An upgrade/downgrade/cap that does not change the value is listed as not applied. Source fields take modifiers too (their derivation has no terms), and dependents read the modified value (a rank upgrade raises rank()). Numeric modes do nothing to a string; override still does.",
+  "definition": {
+    "sheet": { "id": "test-modes", "system": "test", "entity_kind": "character", "version": 1, "name": "Modes" },
+    "scales": { "prof": { "names": ["untrained", "trained", "expert", "master", "legendary"], "bonus": [0, 2, 4, 6, 8] } },
+    "fields": {
+      "a": { "type": "computed", "expr": "10" },
+      "b": { "type": "rank", "scale": "prof" },
+      "rank_b": { "type": "computed", "expr": "rank(@b)" },
+      "c": { "type": "int" },
+      "f": { "type": "computed", "expr": "@c * 10" },
+      "d": { "type": "computed", "expr": "7" },
+      "e": { "type": "computed", "expr": "4" },
+      "encumbered": { "type": "bool" },
+      "speed": { "type": "int", "default": 25 },
+      "name": { "type": "str" }
+    },
+    "modifiers": [
+      { "label": "Add", "target": "a", "value": "5" },
+      { "label": "Double", "target": "a", "mode": "multiply", "value": "2" },
+      { "label": "Cap", "target": "a", "mode": "cap", "value": "25" },
+      { "label": "Up", "target": "b", "mode": "upgrade", "value": "2" },
+      { "label": "Up0", "target": "b", "mode": "upgrade", "value": "0" },
+      { "label": "Down", "target": "c", "mode": "downgrade", "value": "1" },
+      { "label": "Plus", "target": "d", "value": "1" },
+      { "label": "Set", "target": "d", "mode": "override", "value": "3" },
+      { "label": "High cap", "target": "e", "mode": "cap", "value": "10" },
+      { "label": "Encumbered", "target": "speed", "value": "-5", "when": "@encumbered" },
+      { "label": "Plus one", "target": "name", "value": "1" },
+      { "label": "Title", "target": "name", "mode": "override", "value": "concat(\"Vale\", \" the Bold\")" }
+    ]
+  },
+  "data": { "b": 1, "c": 3, "encumbered": true, "name": "Vale" },
+  "expect": {
+    "values": { "a": 25, "b": 2, "rank_b": 4, "c": 1, "f": 10, "d": 3, "e": 4, "speed": 20, "name": "Vale the Bold" },
+    "modifiers": {
+      "a": [["Add", 5, true], ["Double", 2, true], ["Cap", 25, true]],
+      "b": [["Up", 2, true], ["Up0", 0, false]],
+      "c": [["Down", 1, true]],
+      "d": [["Plus", 1, true], ["Set", 3, true]],
+      "e": [["High cap", 10, false]],
+      "speed": [["Encumbered", -5, true]],
+      "name": [["Plus one", 1, false], ["Title", "Vale the Bold", true]]
+    },
+    "derivations": { "speed": [] }
+  }
+}

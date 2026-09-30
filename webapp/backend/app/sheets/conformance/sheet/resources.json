@@ -1,0 +1,60 @@
+{
+  "name": "Resources and tracks: the hot half read by expressions",
+  "description": "A resource's max comes from max_expr (with a derivation and modifiers targeting <path>.max), else a numeric max, else the source value data[\"<path>.max\"]; values carry <path>.max. @p and @p.current read resources[p] (a number, or {current}); a missing current is the max. @p.temp is 0 when missing. A track reads resources[p] as a number, 0 when missing. A gone entry still counts for has().",
+  "definition": {
+    "sheet": { "id": "test-resources", "system": "test", "entity_kind": "character", "version": 1, "name": "Resources" },
+    "fields": {
+      "level": { "type": "int" },
+      "con": { "type": "modifier" },
+      "ancestry_hp": { "type": "int" },
+      "class_hp": { "type": "int" },
+      "feats": { "type": "entries", "kinds": ["feat"] },
+      "hp": {
+        "type": "resource",
+        "label": "Hit points",
+        "max_expr": "@ancestry_hp + (@class_hp + @con) * @level",
+        "derivation": ["Ancestry", "Class and Con per level"],
+        "min": 0
+      },
+      "focus": { "type": "resource", "max": 1 },
+      "hero": { "type": "resource" },
+      "dying": { "type": "track", "size": 4 },
+      "wounded": { "type": "track", "size": 3 },
+      "hp_left": { "type": "computed", "expr": "@hp.current + @hp.temp" },
+      "hp_now": { "type": "computed", "expr": "@hp" },
+      "hp_half": { "type": "computed", "expr": "floor(@hp.max / 2)" },
+      "focus_now": { "type": "computed", "expr": "@focus" },
+      "focus_temp": { "type": "computed", "expr": "@focus.temp" },
+      "hero_now": { "type": "computed", "expr": "@hero.current" },
+      "dying_next": { "type": "computed", "expr": "@dying + 1" },
+      "wounded_now": { "type": "computed", "expr": "@wounded" }
+    },
+    "modifiers": [
+      { "label": "Toughness", "target": "hp.max", "value": "@level", "when": "has(\"feat\", \"toughness\")" }
+    ]
+  },
+  "data": { "level": 6, "con": 2, "ancestry_hp": 8, "class_hp": 8, "hero.max": 3 },
+  "entries": [
+    { "id": "f1", "field": "feats", "kind": "feat",
+      "ref": { "entry_id": "gone-toughness", "slug": "toughness", "name": "Toughness", "kind": "feat" },
+      "snapshot": { "fields": {} } }
+  ],
+  "resources": { "hp": { "current": 51, "temp": 5 }, "dying": 1, "hero": { "current": 2 } },
+  "expect": {
+    "values": {
+      "hp.max": 74,
+      "focus.max": 1,
+      "hero.max": 3,
+      "hp_left": 56,
+      "hp_now": 51,
+      "hp_half": 37,
+      "focus_now": 1,
+      "focus_temp": 0,
+      "hero_now": 2,
+      "dying_next": 2,
+      "wounded_now": 0
+    },
+    "derivations": { "hp.max": [["Ancestry", 8], ["Class and Con per level", 60]] },
+    "modifiers": { "hp.max": [["Toughness", 6, true]] }
+  }
+}

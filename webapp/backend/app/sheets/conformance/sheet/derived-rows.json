@@ -1,0 +1,65 @@
+{
+  "name": "Derived rows: strikes from the inventory",
+  "description": "A derived_rows field evaluates over (a list), keeps the elements whose where is true, and builds one row per element from its columns (it/row/entry bound as in sum()). A column may name a derivation, selectors and a stack; modifiers reach a column by <field>.<column> or a selector. Derivations of a column are keyed <field>[<row index>].<column>, counting the kept rows. Other expressions read the rows as a list.",
+  "definition": {
+    "sheet": { "id": "test-strikes", "system": "test", "entity_kind": "character", "version": 1, "name": "Strikes" },
+    "scales": { "prof": { "names": ["untrained", "trained", "expert", "master", "legendary"], "bonus": [0, 2, 4, 6, 8] } },
+    "fields": {
+      "level": { "type": "int" },
+      "dex": { "type": "modifier" },
+      "str": { "type": "modifier" },
+      "weapon_rank": { "type": "rank", "scale": "prof" },
+      "inventory": { "type": "entries", "kinds": ["item"] },
+      "strikes": {
+        "type": "derived_rows",
+        "over": "@entries.inventory[*]",
+        "where": "entry.category == \"weapon\"",
+        "columns": {
+          "name": { "expr": "it.name" },
+          "attack": {
+            "expr": "@dex + rank(@weapon_rank) + @level + entry.potency",
+            "derivation": ["Dex", "Prof", "Level", "Item"],
+            "selectors": ["checks.attack"],
+            "stack": "bonus"
+          },
+          "damage": { "expr": "concat(entry.dice, \"d\", entry.die, signed(@str))" }
+        }
+      },
+      "strike_count": { "type": "computed", "expr": "count(@strikes[*])" },
+      "best_attack": { "type": "computed", "expr": "max(@strikes[*].attack)" }
+    },
+    "modifiers": [
+      { "label": "Frightened", "target": "checks.*", "value": "-@conditions.frightened.value",
+        "when": "@conditions.frightened.value", "stack": "status" }
+    ]
+  },
+  "data": { "level": 6, "dex": 4, "str": 1, "weapon_rank": 1 },
+  "entries": [
+    { "id": "w1", "field": "inventory", "kind": "item", "ref": { "entry_id": "rapier", "slug": "rapier" } },
+    { "id": "g1", "field": "inventory", "kind": "item", "ref": null, "name": "Rope", "overrides": { "category": "gear" } },
+    { "id": "w2", "field": "inventory", "kind": "item", "ref": { "entry_id": "dagger", "slug": "dagger" } }
+  ],
+  "reference": {
+    "rapier": { "kind": "item", "slug": "rapier", "name": "Rapier", "fields": { "category": "weapon", "potency": 1, "dice": 2, "die": 6 } },
+    "dagger": { "kind": "item", "slug": "dagger", "name": "Dagger", "fields": { "category": "weapon", "potency": 0, "dice": 1, "die": 4 } }
+  },
+  "resources": { "conditions": { "frightened": { "value": 1 } } },
+  "expect": {
+    "values": {
+      "strikes": [
+        { "name": "Rapier", "attack": 12, "damage": "2d6+1" },
+        { "name": "Dagger", "attack": 11, "damage": "1d4+1" }
+      ],
+      "strike_count": 2,
+      "best_attack": 12
+    },
+    "derivations": {
+      "strikes[0].attack": [["Dex", 4], ["Prof", 2], ["Level", 6], ["Item", 1]],
+      "strikes[1].attack": [["Dex", 4], ["Prof", 2], ["Level", 6], ["Item", 0]]
+    },
+    "modifiers": {
+      "strikes[0].attack": [["Frightened", -1, true]],
+      "strikes[1].attack": [["Frightened", -1, true]]
+    }
+  }
+}
