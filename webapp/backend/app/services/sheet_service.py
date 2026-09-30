@@ -2650,9 +2650,7 @@ async def write_draft_values(
 # ── Sheets a reader may add to (route #13, IS-433) ───────────────────────────
 
 
-def lists_taking(
-    cd: CompiledDefinition, kind: str | None
-) -> list[dict[str, str]]:
+def lists_taking(cd: CompiledDefinition, kind: str | None) -> list[dict[str, str]]:
     """The ``entries`` lists of a definition that take a record of *kind*
     (any list, when *kind* is None), in the definition's order — the same
     rule :func:`add_entry` uses to choose one when none is named."""

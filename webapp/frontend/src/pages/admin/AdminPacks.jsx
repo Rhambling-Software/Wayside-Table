@@ -19,6 +19,10 @@
  *    and the *other* default: an instance pack starts at every member, the
  *    same fallback the server applies when a request omits it
  *    (`content_packs.py`'s instance import).
+ *  - **Sheet definitions** (IS-430, lane 11 PR 14; `packSheets.jsx`) — every
+ *    definition on the instance (route #21), each pack's own on its row, and
+ *    the load form's validator report (shared, so a campaign's pack shows its
+ *    "not used" note too).
  *
  * **AD-151, already the server's.** A pack turned off through a content
  * notice's own actions (ADMIN-13, `notice_service.apply_actions`) gets a
