@@ -1,0 +1,691 @@
+/**
+ * The sheet page, read (lane 11 PR 9, #737): drawn from a `SheetOut` built out
+ * of the backend's own builtin definitions and fixtures (`sheetFixtures.js`) —
+ * Ossian Vale for Pathfinder 2e, Tam Ridley for 5e, the generic sheet — so one
+ * renderer is shown to draw all three, page by page, and to say what it should
+ * when the sheet is not there, would not load, or is not the reader's to change.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { CampaignProvider, useActiveSheet } from "../../components/CampaignContext.jsx";
+import SheetPage, { identityLine } from "./SheetPage.jsx";
+import { makeModel } from "./model.js";
+import { MEMBER, buildSheet, buildSheetOut, loadDefinition } from "./sheetFixtures.js";
+
+const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn() }));
+const sheets = vi.hoisted(() => ({ fetchSheet: vi.fn(), fetchSheetDefinition: vi.fn() }));
+
+vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheets }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: { id: "u-priya" } }) }));
+
+const ENTRY = {
+  id: "entry-1",
+  entry_type: "player_character",
+  title: "Ossian Vale",
+  can_edit: true,
+  sheet: { id: "sheet-1", entity_kind: "character", system_short_name: "Pathfinder 2e", status: "active", can_edit: true },
+};
+const MEMBERS = [
+  { user_id: "u-priya", display_name: "Priya", characters: [{ id: "c-1", name: "Ossian Vale", lore_entry_id: "entry-1" }] },
+];
+
+function serve({ entry = {}, with: fixture, members = MEMBERS } = {}) {
+  api.fetchLoreEntry.mockResolvedValue({ entry: { ...ENTRY, ...entry } });
+  api.fetchMembers.mockResolvedValue(members);
+  if (fixture) {
+    sheets.fetchSheet.mockResolvedValue(fixture.sheet);
+    sheets.fetchSheetDefinition.mockResolvedValue({ definition: fixture.definition });
+  }
+}
+
+function open(url = "/campaigns/campaign-1/wiki/entry-1/sheet") {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <Routes>
+        <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<SheetPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const ossian = (changes) => buildSheet("pf2e", "ossian-vale-level-6", { changes });
+const tam = (changes) => buildSheet("dnd5e", "tam-ridley-level-3", { changes });
+
+/** A card of the sheet by its title (the heading may carry a hint or a pill after it). */
+const card = (title) => {
+  const heading = screen.getAllByRole("heading", { level: 2 }).find((h) => h.childNodes[0]?.textContent.trim() === title);
+  if (!heading) throw new Error(`no card called ${title}`);
+  return heading.closest(".csg");
+};
+const cardOf = async (title) => {
+  await screen.findByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
+  return card(title);
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+/* ── Pathfinder 2e: Ossian Vale ───────────────────────────────────────────── */
+
+describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
+  beforeEach(() => serve({ with: ossian() }));
+
+  it("names who this is: class, ancestry, background, level and XP, size, and who plays them", async () => {
+    open();
+    expect(await screen.findByRole("heading", { level: 1, name: "Ossian Vale" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("Rogue (Thief) · Human (Versatile) · Sailor · Level 6, 340/1,000 XP · Medium · played by Priya"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows armor class once, with what it is made of beneath", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Defenses" });
+    const ac = within(card("Defenses")).getByText("Armor Class").closest(".stat");
+    expect(ac.textContent.match(/23/g)).toHaveLength(1);
+    expect(ac).toHaveTextContent("10 + Dex 4 + Prof 8 (Trained, light) + Item 1");
+  });
+
+  it("draws the three saves with their rank and a bonus each", async () => {
+    open();
+    const defenses = await cardOf("Defenses");
+    for (const [save, bonus, rank] of [
+      ["Fortitude", "+12", /expert/i],
+      ["Reflex", "+16", /master/i],
+      ["Will", "+12", /expert/i],
+    ]) {
+      const stat = within(defenses).getByText(save, { exact: false }).closest(".stat");
+      expect(stat).toHaveTextContent(bonus);
+      expect(stat).toHaveTextContent(rank);
+    }
+  });
+
+  it("draws hit points, dying, wounded and hero points from the hot half", async () => {
+    open();
+    const hp = await screen.findByRole("group", { name: "Hit Points" });
+    expect(hp).toHaveTextContent("51");
+    expect(hp).toHaveTextContent("/ 68");
+    expect(hp).toHaveTextContent("temp 0");
+    // No −/+ here: the sheet is read.
+    expect(within(hp).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("img", { name: "Dying, 0 of 4" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Wounded, 0 of 3" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Hero Points, 2 of 3" })).toBeInTheDocument();
+    expect(card("Hit points")).toHaveTextContent("Ancestry 8");
+  });
+
+  it("gives perception and the class DC their figures, and the skills and lores a list", async () => {
+    open();
+    const perception = (await screen.findByText("Perception", { exact: false, selector: ".stat > span" })).closest(".stat");
+    expect(perception).toHaveTextContent("+12");
+    expect(screen.getByText("Class DC", { exact: false, selector: ".stat > span" }).closest(".stat")).toHaveTextContent("22");
+    const skills = card("Skills");
+    const row = (name) => within(skills).getByText(name, { exact: false, selector: ".n" }).closest("li");
+    expect(row("Acrobatics")).toHaveTextContent("+16");
+    expect(row("Acrobatics")).toHaveTextContent(/master/i);
+    expect(row("Arcana")).toHaveTextContent("+1");
+    expect(row("Sailing Lore")).toHaveTextContent("+9");
+    // The armor-check penalty is marked where it applies, and named.
+    expect(within(row("Acrobatics")).getByRole("img", { name: "armor check penalty applies" })).toBeInTheDocument();
+    expect(within(row("Arcana")).queryByRole("img")).toBeNull();
+  });
+
+  it("lists the strikes from the inventory, with the arithmetic and where each came from", async () => {
+    open();
+    const table = await screen.findByRole("table", { name: "Strikes" });
+    const rows = within(table).getAllByRole("row");
+    const rapier = rows.find((r) => r.textContent.includes("+1 striking rapier"));
+    expect(rapier).toHaveTextContent("+13");
+    expect(rapier).toHaveTextContent("Prof 8 (Trained) + Item 1");
+    expect(rapier).toHaveTextContent("2d6+4 P");
+    expect(rapier).toHaveTextContent("deadly d8, disarm, finesse");
+    expect(rapier).toHaveTextContent("Pathfinder Player Core");
+    const dagger = rows.find((r) => r.textContent.includes("Dagger"));
+    expect(dagger).toHaveTextContent("1d4+4 P/S");
+    // The secondary columns are not drawn.
+    expect(within(table).queryByRole("columnheader", { name: /second attack|melee or ranged/i })).toBeNull();
+  });
+
+  it("has no roll buttons anywhere (D85)", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Defenses" });
+    for (const b of screen.queryAllByRole("button")) {
+      expect(b.textContent + (b.getAttribute("aria-label") ?? "")).not.toMatch(/roll|cast|rest|refocus|−|\+1|\+5/i);
+    }
+  });
+
+  it("puts the derivation behind a real button, for a phone (IS-404)", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Defenses" });
+    const buttons = within(card("Defenses")).getAllByRole("button", { name: /how it.s worked out/i });
+    expect(buttons.length).toBeGreaterThanOrEqual(4);
+    expect(buttons[0]).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(buttons[0]);
+    expect(buttons[0]).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+describe("Ossian Vale, the pages", () => {
+  beforeEach(() => serve({ with: ossian() }));
+
+  it("lists the pages he has, with the current one marked, and no Spells page for a rogue", async () => {
+    open();
+    const nav = await screen.findByRole("navigation", { name: "Pages of the sheet" });
+    const links = within(nav).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual(["Statistics", "Abilities & inventory", "Notes & actions"]);
+    expect(links[0]).toHaveAttribute("aria-current", "page");
+    expect(links[1]).not.toHaveAttribute("aria-current");
+  });
+
+  it("falls back to the first page for a page that is not there", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
+    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+  });
+
+  it("Abilities & inventory: feats by level, class features, the inventory with bulk and where each thing is (IS-410)", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    const feats = await screen.findByRole("table", { name: "Feats by level" });
+    const level = (n) => within(feats).getByRole("rowheader", { name: String(n) }).closest("tr");
+    expect(level(1)).toHaveTextContent("Natural Ambition ancestry");
+    expect(level(1)).toHaveTextContent("Nimble Dodge class");
+    expect(level(1)).toHaveTextContent("Underwater Marauder background");
+    expect(level(6)).toHaveTextContent("Skirmish Strike class");
+    expect(level(6)).toHaveTextContent("Wall Jump skill");
+    expect(screen.getByText(/Class features: Sneak Attack 2d6, Surprise Attack, Deny Advantage, Weapon Tricks/)).toBeInTheDocument();
+
+    const inventory = screen.getByRole("table", { name: "Inventory" });
+    const row = (name) => within(inventory).getByText(name).closest("tr");
+    expect(row("Leather armor")).toHaveTextContent("worn · invested");
+    expect(row("Dagger")).toHaveTextContent("held");
+    expect(row("Dagger")).toHaveTextContent("L");
+    expect(row("Arrows")).toHaveTextContent("50");
+    expect(card("Inventory")).toHaveTextContent("Bulk 4.9 · encumbered at 5, max 10");
+    expect(card("Inventory")).toHaveTextContent("Wealth 34 gp, 12 sp · invested 1 of 10");
+  });
+
+  it("marks a row whose pack has gone, with where it came from (IS-411)", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    const inventory = await screen.findByRole("table", { name: "Inventory" });
+    const shortbow = within(inventory).getByText("Shortbow").closest("tr");
+    expect(shortbow).toHaveClass("gone");
+    expect(shortbow).toHaveTextContent("no longer in the loaded content");
+    expect(shortbow).toHaveTextContent("Pathfinder Player Core, removed 14 Sep");
+    // It keeps its last numbers: the snapshot's bulk.
+    expect(shortbow).toHaveTextContent("1");
+    expect(within(inventory).getByRole("columnheader", { name: "From" })).toBeInTheDocument();
+  });
+
+  it("Notes & actions: the page's own sections, and Edit on the page (IS-402)", async () => {
+    serve({
+      with: ossian({ prose: { Appearance: "Salt-cracked hands.", Backstory: "Signed onto the Amberwake at fourteen." } }),
+    });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const from = await cardOf("From the page");
+    expect(from).toHaveTextContent("Appearance.");
+    expect(from).toHaveTextContent("Salt-cracked hands.");
+    expect(from).toHaveTextContent("Backstory.");
+    expect(within(from).getByRole("link", { name: "Edit on the page" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/entry-1/edit",
+    );
+  });
+
+  it("Notes & actions: the character's own actions, with their cost and their full text, and no buttons (D209, IS-459)", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const actions = await screen.findByRole("table", { name: "Actions" });
+    const row = (name) => within(actions).getByText(name).closest("tr");
+    expect(within(row("Nimble Dodge")).getByRole("img", { name: "reaction" })).toBeInTheDocument();
+    expect(within(row("Quick Draw")).getByRole("img", { name: "one action" })).toBeInTheDocument();
+    expect(within(row("Wall Jump")).getByRole("img", { name: "free action" })).toBeInTheDocument();
+    expect(row("Nimble Dodge")).toHaveTextContent(
+      "You gain a +2 circumstance bonus to AC against that attack, as long as you are not encumbered and wear light armor or none.",
+    );
+    expect(row("Nimble Dodge")).toHaveTextContent("Rogue feat, level 1");
+    expect(row("Quick Jump")).toHaveTextContent("Skill feat, level 4");
+    expect(row("Healing potion (minor)")).toHaveTextContent("Inventory, 2 left");
+    for (const b of within(card("Actions")).queryAllByRole("button")) {
+      expect(b.textContent).not.toMatch(/roll|use|cast/i);
+    }
+  });
+
+  it("keeps the basic actions in a fold under the character's own", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const fold = (await screen.findByText("Basic actions", { selector: "summary" })).closest("details");
+    expect(fold).not.toHaveAttribute("open");
+    const basic = within(fold).getByRole("table", { name: "Basic actions" });
+    expect(within(basic).getByText("Stride").closest("tr")).toHaveTextContent("Move up to your Speed.");
+  });
+});
+
+/* ── Who can see a group: the GM's colour, and the pill (lane 6a's rule) ──── */
+
+describe("groups narrower than the table (IS-407)", () => {
+  it("tints a private group and says so in words; a party group is drawn plain", async () => {
+    const base = ossian();
+    const me = { user_id: "u-priya", name: "Priya" };
+    serve({
+      with: ossian({
+        data: { ...base.data, "notes.private": "Owes the Survey Office 30 gp.", "campaign.allies": "Wren, the Tidewatch clerk." },
+        visibility: {
+          private_notes: { kind: "mine", user: me, people: [], by: "players", gms: [{ user_id: "u-dana", name: "Dana" }] },
+          campaign_notes: { kind: "party", people: [], by: "players", gms: [{ user_id: "u-dana", name: "Dana" }] },
+        },
+      }),
+    });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const priv = await cardOf("Private notes");
+    expect(priv).toHaveClass("csg--gm");
+    expect(priv).toHaveTextContent("Who can see it: Just you and the GM");
+    expect(priv).toHaveTextContent("Owes the Survey Office 30 gp.");
+    const party = screen.getByRole("heading", { name: /Campaign notes/ }).closest(".csg");
+    expect(party).not.toHaveClass("csg--gm");
+    expect(party).toHaveTextContent("Who can see it: The party");
+  });
+});
+
+/* ── Not the reader's to change ───────────────────────────────────────────── */
+
+describe("a sheet that is not the reader's to edit (IS-408)", () => {
+  it("says so quietly, and still draws what the reader may see", async () => {
+    serve({ with: ossian({ access: MEMBER }), entry: { can_edit: false } });
+    open();
+    expect(await screen.findByText("Priya’s sheet")).toBeInTheDocument();
+    expect(screen.getByText("You can read what the party sees. Ossian Vale’s player and the GM change it.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+  });
+
+  it("says only the GM changes a creature's", async () => {
+    serve({
+      entry: { entry_type: "npc", title: "Odile Marsh", sheet: { ...ENTRY.sheet, entity_kind: "creature" } },
+      with: buildSheet("pf2e", "odile-marsh-block", { changes: { access: MEMBER } }),
+    });
+    open();
+    expect(await screen.findByText("You can read what the party sees. The GM changes it.")).toBeInTheDocument();
+  });
+
+  it("says nothing of the kind to a reader who may edit it", async () => {
+    serve({ with: ossian() });
+    open();
+    await screen.findByRole("heading", { name: "Defenses" });
+    expect(screen.queryByText(/You can read what the party sees/)).toBeNull();
+  });
+});
+
+/* ── Pathfinder 2e: Wren, spells by rank ──────────────────────────────────── */
+
+describe("Wren Halloway, Spells (IS-412, read)", () => {
+  beforeEach(() => {
+    serve({
+      entry: { title: "Wren Halloway" },
+      with: buildSheet("pf2e", "wren-halloway-druid-spells"),
+      members: [],
+    });
+  });
+
+  it("adds a Spells page for a caster", async () => {
+    open();
+    const nav = await screen.findByRole("navigation", { name: "Pages of the sheet" });
+    expect(within(nav).getByRole("link", { name: "Spells" })).toBeInTheDocument();
+  });
+
+  it("draws each rank with 'n of m slots left' and marks what is expended", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
+    const rank3 = await cardOf("Rank 3");
+    expect(rank3).toHaveTextContent("1 of 2 slots left");
+    expect(within(rank3).getByText("Lightning Bolt").closest("li")).toHaveTextContent("expended");
+    expect(within(rank3).getByText("Heal").closest("li")).not.toHaveTextContent("expended");
+    // Every spell of a prepared caster is prepared, so no row says so.
+    expect(rank3).not.toHaveTextContent("prepared");
+    expect(screen.getByRole("heading", { name: /Rank 2/ }).closest(".csg")).toHaveTextContent("2 of 3 slots left");
+    // Never cast from here: no Cast button (D85).
+    expect(screen.queryByRole("button", { name: /cast/i })).toBeNull();
+  });
+
+  it("draws cantrips and the focus pool", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
+    const cantrips = await cardOf("Cantrips");
+    for (const name of ["Electric Arc", "Guidance", "Stabilize"]) expect(within(cantrips).getByText(name)).toBeInTheDocument();
+    expect(cantrips).toHaveTextContent("Cantrip rank: 3");
+    expect(cantrips).not.toHaveTextContent("prepared");
+    const focus = screen.getByRole("heading", { name: "Focus" }).closest(".csg");
+    expect(within(focus).getByRole("group", { name: "Focus Points" })).toHaveTextContent("1");
+    expect(within(focus).getByRole("group", { name: "Focus Points" })).toHaveTextContent("/ 2");
+    expect(focus).toHaveTextContent("Tempest Surge");
+  });
+
+  it("names the tradition and the spell DC and attack", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
+    const casting = await cardOf("Spellcasting");
+    expect(casting).toHaveTextContent("primal");
+    expect(casting).toHaveTextContent("prepared");
+    expect(within(casting).getByText("Spell DC", { exact: false, selector: ".stat > span" })).toBeInTheDocument();
+  });
+});
+
+/* ── Frightened: what a condition does to a figure (IS-413, read) ─────────── */
+
+describe("a condition on the sheet", () => {
+  it("shows the status penalty among the terms of the figure it changes", async () => {
+    serve({ with: buildSheet("pf2e", "ossian-vale-frightened-off-guard") });
+    open();
+    const reflex = (await screen.findByText("Reflex", { exact: false, selector: ".stat > span" })).closest(".stat");
+    expect(reflex).toHaveTextContent(/Frightened/);
+    const ac = within(card("Defenses")).getByText("Armor Class").closest(".stat");
+    expect(ac).toHaveTextContent(/circumstance|Off-guard/i);
+  });
+});
+
+/* ── D&D 5e: Tam Ridley, the same page from another definition (D76) ──────── */
+
+describe("Tam Ridley, D&D 5e", () => {
+  beforeEach(() => {
+    serve({
+      entry: { title: "Tam Ridley", sheet: { ...ENTRY.sheet, system_short_name: "D&D 5e" } },
+      with: tam(),
+      members: [{ user_id: "u-tomas", display_name: "Tomás", characters: [{ id: "c-2", name: "Tam Ridley", lore_entry_id: "entry-1" }] }],
+    });
+  });
+
+  it("names them from the entries the sheet holds", async () => {
+    open();
+    expect(await screen.findByRole("heading", { level: 1, name: "Tam Ridley" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("Fighter (Champion) · Human · Soldier · Level 3, 900/2,700 XP · Medium · Neutral Good · played by Tomás"),
+    ).toBeInTheDocument();
+  });
+
+  it("draws six abilities as a score, a modifier and a save, with the proficient ones marked", async () => {
+    open();
+    const str = await screen.findByRole("group", { name: "Strength" });
+    expect(str).toHaveTextContent("+3");
+    expect(str).toHaveTextContent("16");
+    expect(str).toHaveTextContent("save +5");
+    expect(str).toHaveTextContent(/proficient/i);
+    const dex = screen.getByRole("group", { name: "Dexterity" });
+    expect(dex).toHaveTextContent("save +1");
+    expect(dex).not.toHaveTextContent("proficient");
+    const cha = screen.getByRole("group", { name: "Charisma" });
+    expect(cha).toHaveTextContent("−1");
+    expect(cha).toHaveTextContent("8");
+  });
+
+  it("draws armor class, hit points, hit dice and death saves", async () => {
+    open();
+    const combat = await cardOf("Combat");
+    expect(within(combat).getByText("Armor Class").closest(".stat")).toHaveTextContent("18");
+    const hp = within(combat).getByRole("group", { name: "Hit Points" });
+    expect(hp).toHaveTextContent("24");
+    expect(hp).toHaveTextContent("/ 31");
+    expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("2");
+    expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("/ 3");
+    expect(within(combat).getByRole("img", { name: "Death save successes, 0 of 3" })).toBeInTheDocument();
+    expect(within(combat).getByText("Proficiency Bonus", { exact: false, selector: ".stat > span" }).closest(".stat")).toHaveTextContent("+2");
+  });
+
+  it("draws skills with a proficiency mark and the passive score", async () => {
+    open();
+    const skills = await cardOf("Skills");
+    const athletics = within(skills).getByText("Athletics", { selector: ".n" }).closest("li");
+    expect(athletics).toHaveTextContent("+5");
+    expect(athletics).toHaveTextContent("proficient");
+    expect(skills).toHaveTextContent("Passive Perception: 11");
+  });
+
+  it("offers Statistics, Inventory & features and Notes & actions, and no Spells page for a fighter", async () => {
+    open();
+    const nav = await screen.findByRole("navigation", { name: "Pages of the sheet" });
+    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual([
+      "Statistics",
+      "Inventory & features",
+      "Notes & actions",
+    ]);
+  });
+
+  it("draws the inventory and the weapons on the next page", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=inventory");
+    const attacks = await screen.findByRole("table", { name: "Weapon attacks" });
+    expect(within(attacks).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Name", "Attack", "Damage"]);
+    expect(within(attacks).getByText("Longsword").closest("tr")).toHaveTextContent("+5");
+    expect(within(attacks).getByText("Longsword").closest("tr")).toHaveTextContent("1d8+3 Slashing");
+    expect(card("Inventory")).toBeInTheDocument();
+  });
+
+  it("puts the licence notice at the foot, with the game's reminders (IS-434)", async () => {
+    open();
+    const reminders = await screen.findByRole("region", { name: "Reminders" });
+    expect(reminders).toHaveTextContent("Proficiency Bonus.");
+    expect(reminders).toHaveTextContent("+2 at levels 1–4");
+    expect(screen.getByText(/System Reference Document 5\.2\.1/)).toBeInTheDocument();
+  });
+
+  it("has no roll buttons (D85)", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Combat" });
+    for (const b of screen.queryAllByRole("button")) {
+      expect(b.textContent + (b.getAttribute("aria-label") ?? "")).not.toMatch(/roll|cast|rest|−|\+1/i);
+    }
+  });
+});
+
+describe("a 5e caster's spells, by level", () => {
+  it("draws each level with its slots, and the cantrips and spells the sheet holds", async () => {
+    serve({
+      entry: { title: "Sister Ines", sheet: { ...ENTRY.sheet, system_short_name: "D&D 5e" } },
+      with: buildSheet("dnd5e", "cleric-level-5-full-caster"),
+      members: [],
+    });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
+    const level1 = await cardOf("Level 1");
+    expect(level1).toHaveTextContent("2 of 4 slots left");
+    expect(screen.getByRole("heading", { level: 2, name: /^Level 3/ }).closest(".csg")).toHaveTextContent("2 of 2 slots left");
+    expect(screen.getByText("Cure Wounds")).toBeInTheDocument();
+    expect(screen.getByText("Sacred Flame")).toBeInTheDocument();
+  });
+});
+
+/* ── Where the page is, for the Contents and the crumb ────────────────────── */
+
+describe("declaring its place to the frame", () => {
+  it("names its pages and the one on screen, for the Contents to hang under the person", async () => {
+    serve({ with: ossian() });
+    function Probe() {
+      const place = useActiveSheet();
+      return <output data-testid="place">{place ? [place.group, place.title, place.page, place.pages.map((p) => p.label).join(",")].join("|") : "none"}</output>;
+    }
+    render(
+      <CampaignProvider>
+        <MemoryRouter initialEntries={["/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities"]}>
+          <Routes>
+            <Route
+              path="/campaigns/:id/wiki/:entryId/sheet"
+              element={
+                <>
+                  <SheetPage />
+                  <Probe />
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </CampaignProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("place")).toHaveTextContent("People|Ossian Vale|abilities|Statistics,Abilities & inventory,Notes & actions"),
+    );
+  });
+});
+/* ── The generic sheet (IS-425, read) ─────────────────────────────────────── */
+
+describe("the generic sheet", () => {
+  beforeEach(() => {
+    serve({
+      entry: { title: "Vasko", sheet: { ...ENTRY.sheet, system_short_name: "Generic" } },
+      with: buildSheet("generic", "character-rows"),
+      members: [],
+    });
+  });
+
+  it("draws attributes, resources, tags, inventory and formulas as text", async () => {
+    open();
+    const attributes = await cardOf("Attributes");
+    expect(attributes).toHaveTextContent(/\d/);
+    const resources = screen.getByRole("heading", { name: /Resources/ }).closest(".csg");
+    expect(within(resources).getAllByRole("group").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: /Inventory/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Formulas/ })).toBeInTheDocument();
+    expect(document.querySelectorAll("code").length).toBeGreaterThan(0);
+  });
+
+  it("has one page, so no strip of pages", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Attributes" });
+    expect(screen.queryByRole("navigation", { name: "Pages of the sheet" })).toBeNull();
+  });
+});
+
+/* ── The states (IS-404, IS-426) ──────────────────────────────────────────── */
+
+describe("loading, would not load", () => {
+  it("says it is loading, then draws the sheet", async () => {
+    serve({ with: ossian() });
+    open();
+    expect(screen.getByText("Loading the sheet…")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading the sheet…")).toBeNull();
+  });
+
+  it("keeps the title and the way back when the sheet would not load, and Try again works", async () => {
+    serve({ with: ossian() });
+    sheets.fetchSheet.mockRejectedValueOnce(new Error("boom"));
+    open();
+    expect(await screen.findByText("The sheet would not load")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Ossian Vale" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the page" })).toHaveAttribute("href", "/campaigns/campaign-1/wiki/entry-1");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(screen.queryByText("The sheet would not load")).toBeNull();
+  });
+
+  it("says the same when the page itself would not load", async () => {
+    serve({ with: ossian() });
+    api.fetchLoreEntry.mockReset();
+    api.fetchLoreEntry.mockRejectedValueOnce(new Error("boom")).mockResolvedValue({ entry: ENTRY });
+    open();
+    expect(await screen.findByText("The sheet would not load")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+  });
+
+  it("says a page that is not shared is not shared, and names nothing of it", async () => {
+    api.fetchLoreEntry.mockRejectedValue(Object.assign(new Error("no"), { status: 403 }));
+    open();
+    expect(await screen.findByRole("heading", { name: "This page isn't shared with you" })).toBeInTheDocument();
+  });
+});
+
+describe("a kind with no sheet (IS-426)", () => {
+  it("says a settlement has none, and that a person or a creature does", async () => {
+    serve({ entry: { entry_type: "settlement", title: "Kettlebridge", sheet: null } });
+    open();
+    expect(await screen.findByRole("heading", { level: 1, name: "Kettlebridge" })).toBeInTheDocument();
+    expect(screen.getByText(/A settlement has no sheet: a person or a creature does\./)).toBeInTheDocument();
+    expect(sheets.fetchSheet).not.toHaveBeenCalled();
+  });
+
+  it("says an artifact has none, with the right article", async () => {
+    serve({ entry: { entry_type: "artifact", title: "The Ledger", sheet: null } });
+    open();
+    expect(await screen.findByText(/An artifact has no sheet/)).toBeInTheDocument();
+  });
+
+  it("says a person's page has no sheet yet, and offers nothing else here", async () => {
+    serve({ entry: { sheet: null } });
+    open();
+    expect(await screen.findByText("This page has no sheet yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /make a sheet/i })).toBeNull();
+  });
+});
+
+/* ── Export (IS-428) ──────────────────────────────────────────────────────── */
+
+describe("Export…", () => {
+  beforeEach(() => serve({ with: ossian() }));
+
+  it("offers Quest Board JSON and Print the sheet, and no Foundry actor (D200)", async () => {
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    const menu = screen.getByRole("menu", { name: "Export the sheet" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Quest Board JSON", "Print the sheet"]);
+  });
+
+  it("downloads the Quest Board JSON from the export route", async () => {
+    const clicked = [];
+    const spy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function click() {
+      clicked.push({ href: this.getAttribute("href"), download: this.hasAttribute("download") });
+    });
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Quest Board JSON" }));
+    expect(clicked).toEqual([{ href: "/api/campaigns/campaign-1/sheets/sheet-ossian-vale-level-6/export?format=questboard", download: true }]);
+    spy.mockRestore();
+  });
+
+  it("prints every page of the sheet, and goes back to one when the print is over", async () => {
+    const print = vi.fn();
+    window.print = print;
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Print the sheet" }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    expect(document.body).toHaveClass("printing-sheet");
+    for (const page of ["Statistics", "Abilities & inventory", "Notes & actions"]) {
+      expect(screen.getByRole("heading", { level: 2, name: page })).toBeInTheDocument();
+    }
+    window.dispatchEvent(new Event("afterprint"));
+    await waitFor(() => expect(document.body).not.toHaveClass("printing-sheet"));
+    expect(screen.queryByRole("heading", { level: 2, name: "Abilities & inventory" })).toBeNull();
+  });
+});
+
+/* ── A definition with a view of its own ──────────────────────────────────── */
+
+describe("one renderer for every definition", () => {
+  it("draws a page whose fields are the pack's own, from views.sheet alone", async () => {
+    const definition = {
+      sheet: { id: "mothership", system: "generic", entity_kind: "character", version: 1, name: "Mothership", licence: null },
+      fields: {
+        name: { type: "str", label: "Name" },
+        panic: { type: "int", label: "Panic", default: 2 },
+        stress: { type: "resource", label: "Stress", max: 20, reset: "long" },
+      },
+      views: { sheet: [{ page: "Sheet", id: "sheet", groups: [{ title: "Nerves", blocks: [{ field: "panic" }, { field: "stress" }, { text: "Roll it at the table." }] }] }] },
+    };
+    serve({
+      with: buildSheet("generic", "character-rows", {
+        definition,
+        evaluated: false,
+        changes: { values: { panic: 2 }, data: { name: "Vasko" }, resources: { stress: { current: 4 } } },
+      }),
+    });
+    open();
+    const nerves = await cardOf("Nerves");
+    expect(nerves).toHaveTextContent("Panic: 2");
+    expect(within(nerves).getByRole("group", { name: "Stress" })).toHaveTextContent("4");
+    expect(nerves).toHaveTextContent("Roll it at the table.");
+  });
+});
+
+/* ── The header's line, alone ─────────────────────────────────────────────── */
+
+describe("identityLine", () => {
+  it("leaves out what the definition does not have, and says nothing of a player who is not known", () => {
+    const sheet = buildSheetOut("pf2e", "level-1-fighter-typed-by-hand");
+    const line = identityLine(makeModel(sheet, loadDefinition("pf2e/character")), null);
+    expect(line).toMatch(/^Fighter/);
+    expect(line).not.toMatch(/played by/);
+  });
+});

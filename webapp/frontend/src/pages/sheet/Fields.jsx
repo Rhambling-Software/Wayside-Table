@@ -405,7 +405,7 @@ export function DerivedTable({ model, path, withFrom = false }) {
           <tr>
             {columns.map(([k, c]) => (
               <th key={k} scope="col">
-                {c.label ?? k}
+                {c.label ?? capitalise(k.replace(/_/g, " "))}
               </th>
             ))}
             {showFrom && <th scope="col">From</th>}
@@ -652,7 +652,17 @@ export function spellRank(row) {
   return typeof v === "number" ? v : null;
 }
 
-export const spellNote = (r) => (r.fields?.expended ? "expended" : r.fields?.prepared ? "prepared" : "");
+/**
+ * What a spell's row says beside its name: that it is spent, or — only where
+ * the list holds some that are prepared and some that are not — that it is
+ * prepared. A list of all-prepared spells (a Pathfinder prepared caster's) says
+ * nothing of it, because it would say it of every row.
+ */
+export const spellNotes = (rows) => {
+  const on = (r) => r.fields?.prepared === true;
+  const mixed = rows.some(on) && rows.some((r) => !on(r));
+  return (r) => (r.fields?.expended ? "expended" : mixed && on(r) ? "prepared" : "");
+};
 
 /** "1 of 2 slots left" for one rank, when the sheet keeps slots for it. */
 export function slotHint(slot) {

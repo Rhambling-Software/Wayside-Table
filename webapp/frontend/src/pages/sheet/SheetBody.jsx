@@ -39,7 +39,7 @@ import {
   TrackLine,
   fieldOf,
   slotHint,
-  spellNote,
+  spellNotes,
   spellRank,
   words,
 } from "./Fields.jsx";
@@ -183,6 +183,7 @@ function spellItems(ctx, path, spec, rows) {
   const { model } = ctx;
   const cantrip = path.includes("cantrip");
   const focus = path.includes("focus");
+  const note = spellNotes(rows);
   if (cantrip || focus) {
     return [
       {
@@ -191,7 +192,7 @@ function spellItems(ctx, path, spec, rows) {
         node: (
           <NameList
             rows={rows}
-            note={(r) => (focus && spellRank(r) !== null ? `rank ${spellRank(r)}` : spellNote(r))}
+            note={(r) => (focus && spellRank(r) !== null ? `rank ${spellRank(r)}` : note(r))}
           />
         ),
       },
@@ -207,10 +208,10 @@ function spellItems(ctx, path, spec, rows) {
       key: `${path}-${r}`,
       title: `${word} ${r}`,
       hint: slotHint(ctx.slotFor(r)),
-      node: <NameList rows={rows.filter((row) => spellRank(row) === r)} note={spellNote} />,
+      node: <NameList rows={rows.filter((row) => spellRank(row) === r)} note={note} />,
     }));
   const loose = rows.filter((row) => spellRank(row) === null);
-  if (loose.length) cards.push({ t: "inline", key: `${path}-loose`, node: <NameList rows={loose} note={spellNote} /> });
+  if (loose.length) cards.push({ t: "inline", key: `${path}-loose`, node: <NameList rows={loose} note={note} /> });
   return cards;
 }
 
@@ -249,7 +250,8 @@ function fieldItems(ctx, path) {
     default: {
       const text = words(spec, raw);
       if (text === null) return [];
-      return [{ t: "line", key: path, style: TEXTY.has(spec.type) ? "text" : "rem", label: spec.label, text: unitOf(model, path) && typeof raw === "number" ? `${text} ${unitOf(model, path)}` : text }];
+      const unit = typeof raw === "number" && !spec.unit ? unitOf(model, path) : null;
+      return [{ t: "line", key: path, style: TEXTY.has(spec.type) ? "text" : "rem", label: spec.label, text: unit ? `${text} ${unit}` : text }];
     }
   }
 }

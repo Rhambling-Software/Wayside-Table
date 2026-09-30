@@ -49,6 +49,7 @@ export const capitalise = cap;
 /** "deadly-d8" reads "deadly d8". */
 export const traitText = (t) => String(t).replace(/-/g, " ");
 
+const RANKED_LAST = new Set(["total", "dc", "attack"]);
 const SIGNED_LAST = new Set(["mod", "save", "attack", "initiative", "proficiency_bonus", "map2", "map3"]);
 const SIGNED_SELECTOR = /^(d20\.)?(save|check|attack|skill|perception)(\.|$)/;
 
@@ -141,6 +142,9 @@ export function makeModel(sheet, definition) {
     rankSibling(path) {
       const at = path.lastIndexOf(".");
       if (at < 0) return null;
+      // Only a figure that is a rank's own bonus or DC (`saves.reflex.total`,
+      // `spellcasting.dc`), not anything else that shares its prefix.
+      if (!RANKED_LAST.has(path.slice(at + 1))) return null;
       const base = path.slice(0, at);
       for (const last of ["rank", "prof"]) {
         const p = `${base}.${last}`;
