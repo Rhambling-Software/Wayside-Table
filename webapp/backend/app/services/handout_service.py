@@ -37,6 +37,19 @@ class HandoutError(ValueError):
     """A handout action that cannot be done as asked (422)."""
 
 
+#: The piece a stat block's live showing names (lane 11 PR 12, D206). A page
+#: shown this way is shown as its block's party lines, frozen in the reveal's
+#: ``player_text``: the reveal opens **nothing else** — not the page, not its
+#: files, not the "shown to me" list — so a GM-only NPC's page stays the GMs'.
+STAT_BLOCK_PIECE = "Stat block"
+
+
+def _opens_the_page():
+    """The reveals that open their page to their audience: all but a stat
+    block's showing."""
+    return ShelfReveal.piece_label.is_distinct_from(STAT_BLOCK_PIECE)
+
+
 async def add_attachment(
     db: AsyncSession,
     entry: LoreEntry,
@@ -77,6 +90,7 @@ async def _live_reveals(db: AsyncSession, entry_id: uuid.UUID) -> list[ShelfReve
         .where(
             ShelfReveal.lore_entry_id == entry_id,
             ShelfReveal.revoked_at.is_(None),
+            _opens_the_page(),
         )
     )
     return list(rows.scalars().all())
@@ -352,6 +366,7 @@ async def list_revealed_to(
             LoreEntry.deleted_at.is_(None),
             LoreEntry.proposed_by_bot.is_(False),
             ShelfReveal.revoked_at.is_(None),
+            _opens_the_page(),
         )
         .order_by(ShelfReveal.revealed_at.desc())
     )

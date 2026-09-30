@@ -229,6 +229,9 @@ class ShelfCardOut(BaseModel):
     # The player-safe layer (#245); null until the GM authors one. `revealed` is
     # true while this card has a live (un-revoked) reveal on this session.
     player_text: str | None = None
+    # A rules card's own hit points and conditions (D207, lane 11 PR 12):
+    # ``{"hp": {"current", "temp"}, "conditions": {slug: {"value", "until"}}}``.
+    resources: dict | None = None
     revealed: bool = False
     # Carry-forward state (#254): `pinned` is true while an open-ended pin is
     # riding this card forward; `pin_origin_session_id` is the session it was

@@ -900,9 +900,62 @@ def projection(
         values=values,
         visibility=ctx.visibility(),
     )
+    out["definition_id"] = str(ctx.ref.id)
+    hot = _hot_member(ctx, state, value_of)
+    if hot:
+        out["hot"] = hot
     found = _legacy_member(ctx, state)
     if found is not None:
         out["legacy"] = found
+    return out
+
+
+def condition_name(definition: Mapping[str, Any], slug: str, kept: Any) -> str:
+    """A condition as a sheet names it: its content's name, the definition's
+    ``tables.conditions`` name, else the slug made a word ("off_guard" →
+    "Off-guard")."""
+    if isinstance(kept, Mapping) and isinstance(kept.get("ref"), Mapping):
+        if kept["ref"].get("name"):
+            return str(kept["ref"]["name"])
+    table = ((definition.get("tables") or {}).get("conditions")) or {}
+    for key in (slug, slug.replace("_", "-")):
+        found = table.get(key)
+        if isinstance(found, Mapping) and found.get("name"):
+            return str(found["name"])
+    word = slug.replace("_", "-")
+    return word[:1].upper() + word[1:]
+
+
+def _hot_member(ctx: Ctx, state: Mapping[str, Any], value_of) -> dict[str, Any]:
+    """The table card's hit points and conditions (lane 11 PR 12, IS-414,
+    IS-422): ``{hp: {path, current, max, temp}, conditions: [{slug, name,
+    value, until}]}``. The GMs' only — ``for_viewer`` drops it for anyone
+    else, as the card is the GM's side of the table."""
+    out: dict[str, Any] = {}
+    spec = ctx.fields.get("hp") or {}
+    if spec.get("type") == "resource" and value_of("hp.max") is not None:
+        out["hp"] = {
+            "path": "hp",
+            "label": spec.get("label") or "HP",
+            "current": value_of("hp.current"),
+            "max": value_of("hp.max"),
+            "temp": value_of("hp.temp") or 0,
+        }
+    conditions = []
+    for slug, kept in sorted((state["resources"].get("conditions") or {}).items()):
+        cond = kept if isinstance(kept, Mapping) else {"value": kept}
+        item: dict[str, Any] = {
+            "slug": slug,
+            "name": condition_name(ctx.definition, slug, cond),
+            "value": cond.get("value")
+            if sheet_values._number(cond.get("value"))
+            else None,
+        }
+        if isinstance(cond.get("until"), str):
+            item["until"] = cond["until"]
+        conditions.append(item)
+    if conditions or out:
+        out["conditions"] = conditions
     return out
 
 

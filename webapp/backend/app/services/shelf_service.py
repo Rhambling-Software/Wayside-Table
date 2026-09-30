@@ -301,6 +301,8 @@ def _view(
         # when that page does (lane 5, PR 4b).
         "scene": live_scene.name if live_scene is not None else None,
         "player_text": card.player_text,
+        # A rules card's own hit points and conditions (D207, lane 11 PR 12).
+        "resources": card.resources,
         "revealed": revealed,
         "pinned": pin is not None and pin.end_session_id is None,
         "pin_origin_session_id": pin.start_session_id if pin is not None else None,
@@ -1743,6 +1745,148 @@ async def revoke_reveal(
         )
         await db.refresh(reveal)
     return reveal
+
+
+# ── A rules card's hit points and conditions (D207, lane 11 PR 12) ─────────
+#
+# A creature from the rules has no page and no sheet, so the fight's damage
+# and conditions are kept on its card (``shelf_cards.resources``): the shape
+# a sheet's hot half has — ``{"hp": {"current", "temp"}, "conditions":
+# {slug: {"value", "until"?}}}`` — changed with the ops route #7 takes. The
+# card is the session's alone: another session's card of the same monster
+# starts fresh.
+
+_HP_KEYS = ("hp.max", "hit_points", "hp")
+
+
+class CardResourcesError(ValueError):
+    """A 422: ``detail`` and ``errors: [{path, message}]``."""
+
+    def __init__(self, detail: str, errors: list[dict] | None = None):
+        super().__init__(detail)
+        self.detail = detail
+        self.errors = errors or []
+
+
+def _whole(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def rule_hp_max(snapshot: dict | None) -> int | None:
+    """A rules card's maximum hit points, from the record's stats."""
+    values = ((snapshot or {}).get("stats") or {}).get("values") or {}
+    for key in _HP_KEYS:
+        found = values.get(key)
+        if isinstance(found, dict):
+            found = found.get("max")
+        if _whole(found) and found > 0:
+            return int(found)
+    return None
+
+
+def _card_condition(conditions: dict, slug: str, kind, value, where, problems) -> None:
+    if not slug or len(slug) > 60 or not all(c.isalnum() or c in "-_" for c in slug):
+        problems.append({"path": f"{where}.path", "message": "names a condition"})
+        return
+    if kind == "reset" or (kind == "set" and value is None):
+        conditions.pop(slug, None)
+        return
+    if kind == "set":
+        if not isinstance(value, dict):
+            problems.append({"path": f"{where}.value", "message": "is {value, until?}"})
+            return
+        amount = value.get("value")
+        if amount is not None and not (_whole(amount) and 0 <= amount <= 99):
+            problems.append(
+                {"path": f"{where}.value.value", "message": "is a number from 0 to 99"}
+            )
+            return
+        cond = {"value": int(amount) if _whole(amount) else None}
+        if isinstance(value.get("until"), str) and value["until"].strip():
+            cond["until"] = value["until"].strip()[:100]
+        conditions[slug] = cond
+        return
+    if kind == "add" and _whole(value):
+        current = conditions.get(slug) or {}
+        now = current.get("value") if _whole(current.get("value")) else 0
+        new = min(99, int(now + value))
+        if new <= 0:
+            conditions.pop(slug, None)
+        else:
+            conditions[slug] = {**current, "value": new}
+        return
+    problems.append({"path": f"{where}.op", "message": "is set, add or reset"})
+
+
+async def apply_card_resources(
+    db: AsyncSession, session: Session, card_id: uuid.UUID, ops: list[dict]
+) -> dict | None:
+    """Route #19: change a rules card's hit points and conditions. ``None``
+    if the card isn't on this shelf (404); :class:`CardResourcesError` for
+    any other card, or an op that doesn't fit (422, nothing changed)."""
+    import copy
+
+    card = await _card_on_shelf(db, session.id, card_id)
+    if card is None:
+        return None
+    if card.card_kind != SHELF_CARD_KIND_RULE:
+        raise CardResourcesError(
+            "Only a card from the rules keeps its own hit points; a page's "
+            "are on its sheet."
+        )
+    res = copy.deepcopy(card.resources or {})
+    hp_max = rule_hp_max(card.snapshot)
+    problems: list[dict] = []
+    for i, op in enumerate(ops):
+        where = f"ops[{i}]"
+        path = str(op.get("path") or "")
+        kind = op.get("op")
+        value = op.get("value")
+        if op.get("row") is not None or op.get("column") is not None:
+            problems.append({"path": f"{where}.row", "message": "a card has no rows"})
+            continue
+        if path.startswith("conditions."):
+            conditions = dict(res.get("conditions") or {})
+            _card_condition(
+                conditions, path[len("conditions.") :], kind, value, where, problems
+            )
+            if conditions:
+                res["conditions"] = conditions
+            else:
+                res.pop("conditions", None)
+            continue
+        if path != "hp":
+            problems.append(
+                {"path": f"{where}.path", "message": "is hp or a condition"}
+            )
+            continue
+        if kind == "reset":
+            res.pop("hp", None)
+            continue
+        if kind not in ("set", "add") or not _whole(value):
+            problems.append({"path": f"{where}.value", "message": "is a number"})
+            continue
+        hp = dict(res.get("hp") or {})
+        if (op.get("part") or "current") == "temp":
+            now = hp.get("temp") or 0
+            hp["temp"] = max(0, int(value if kind == "set" else now + value))
+        else:
+            if hp_max is None:
+                problems.append(
+                    {"path": f"{where}.path", "message": "This card has no hit points."}
+                )
+                continue
+            now = hp.get("current")
+            now = hp_max if now is None else now
+            hp["current"] = min(
+                hp_max, max(0, int(value if kind == "set" else now + value))
+            )
+        res["hp"] = hp
+    if problems:
+        raise CardResourcesError("Some of that doesn't fit the card.", problems)
+    card.resources = res or None
+    await db.commit()
+    return {"resources": card.resources, "hp_max": hp_max}
 
 
 # ── Promote a card to a wiki entry (#247) ────────────────────────────────────
