@@ -21,6 +21,21 @@ export default {
       ),
     },
     {
+      name: "A constant labelled with its own figure",
+      note: "The definitions label the base 10 as \"10\"; it is printed once.",
+      render: () => (
+        <Derivation
+          total={23}
+          terms={[
+            { label: "10", value: 10 },
+            { label: "Dex", value: 4 },
+            { label: "Prof", value: 8 },
+            { label: "Item", value: 1 },
+          ]}
+        />
+      ),
+    },
+    {
       name: "One term",
       render: () => <Derivation total={2} terms={[{ label: "Level 3", value: 2 }]} />,
     },

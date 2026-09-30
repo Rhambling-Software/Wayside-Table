@@ -10,6 +10,7 @@
 
 import { Chip, Derivation, RankPips, Resource, Track } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
+import { RankControl, ValueControl, isEditable } from "./EditFields.jsx";
 import {
   bulkText,
   capitalise,
@@ -76,7 +77,21 @@ export function GoneChip() {
 
 /* ── Numbers: a computed value, once, with its terms beneath ──────────────── */
 
-export function Stat({ model, path }) {
+/** A rank: pips to read, or pips to press when the sheet is being edited. */
+function RankBit({ model, rankPath, rank, ed }) {
+  if (!ed) return <RankPips value={rank.value} scale={rank.scale} />;
+  return (
+    <RankControl
+      label={model.label(rankPath)}
+      value={rank.value}
+      scale={rank.scale}
+      readOnly={ed.isLocked(rankPath)}
+      onChange={(v) => ed.edit(rankPath, v)}
+    />
+  );
+}
+
+export function Stat({ model, path, ed = null }) {
   const spec = model.spec(path);
   const raw = model.value(path);
   if (raw === undefined || raw === null || typeof raw === "object") return null;
@@ -87,7 +102,7 @@ export function Stat({ model, path }) {
     <div className="stat">
       <span>
         {spec.label}
-        {rank && <RankPips value={rank.value} scale={rank.scale} />}
+        {rank && <RankBit model={model} rankPath={rankPath} rank={rank} ed={ed} />}
       </span>
       <Derivation
         total={figure(path, spec, raw)}
@@ -149,20 +164,37 @@ export function TrackLine({ model, path }) {
   );
 }
 
-export function RankLine({ model, path }) {
+export function RankLine({ model, path, ed = null }) {
   const rank = model.rankOf(path);
   if (!rank) return null;
   return (
     <div className="row-wrap">
       <span className="rem">{model.spec(path).label}</span>
-      <RankPips value={rank.value} scale={rank.scale} />
+      <RankBit model={model} rankPath={path} rank={rank} ed={ed} />
     </div>
   );
 }
 
 /* ── Abilities: a score, a modifier and a save each ───────────────────────── */
 
-export function AbilitiesGrid({ model, prefix, keys }) {
+/** The one number of an ability a person types, in the cell that draws it. */
+function AbilityInput({ model, prefix, c, ed }) {
+  const path = `${prefix}.${c.k}.${c.source}`;
+  return (
+    <ValueControl
+      spec={model.spec(path)}
+      path={path}
+      value={model.value(path)}
+      label={`${c.full} ${c.source === "mod" ? "modifier" : "score"}`}
+      readOnly={ed.isLocked(path)}
+      scales={model.definition?.scales}
+      ed={ed}
+      onChange={(v) => ed.edit(path, v)}
+    />
+  );
+}
+
+export function AbilitiesGrid({ model, prefix, keys, ed = null }) {
   const params = model.definition?.repeat?.[prefix]?.params ?? {};
   const labels = model.definition?.repeat?.[prefix]?.labels ?? {};
   const cells = keys
@@ -180,6 +212,8 @@ export function AbilitiesGrid({ model, prefix, keys }) {
         score,
         save: at("save"),
         proficient: at("save_prof") === true,
+        // What a person types: the score where there is one, else the modifier.
+        source: ["score", "mod"].find((last) => isEditable(model.spec(`${prefix}.${k}.${last}`))) ?? null,
       };
     })
     .filter(Boolean);
@@ -189,12 +223,20 @@ export function AbilitiesGrid({ model, prefix, keys }) {
       {cells.map((c) => (
         <div key={c.k} role="group" aria-label={c.full}>
           <small>{c.short}</small>
-          <b>{typeof c.mod === "number" ? signed(c.mod) : plain(c.score)}</b>
-          {typeof c.mod === "number" && typeof c.score === "number" && (
+          {ed && c.source === "mod" ? (
+            <AbilityInput model={model} prefix={prefix} c={c} ed={ed} />
+          ) : (
+            <b>{typeof c.mod === "number" ? signed(c.mod) : plain(c.score)}</b>
+          )}
+          {ed && c.source === "score" ? (
+            <AbilityInput model={model} prefix={prefix} c={c} ed={ed} />
+          ) : (
+            typeof c.mod === "number" && typeof c.score === "number" && (
             <span className="sc">
               <span className="sr-only">score </span>
               {c.score}
             </span>
+            )
           )}
           {typeof c.save === "number" && (
             <small>
@@ -215,7 +257,7 @@ export function AbilitiesGrid({ model, prefix, keys }) {
 
 /* ── Skills: a name, its rank, its bonus ──────────────────────────────────── */
 
-export function SkillList({ model, paths, extras = [] }) {
+export function SkillList({ model, paths, extras = [], ed = null }) {
   const items = paths
     .map((p) => ({ p, raw: model.value(p) }))
     .filter((i) => typeof i.raw === "number");
@@ -234,7 +276,7 @@ export function SkillList({ model, paths, extras = [] }) {
           <li key={p}>
             <span className="n">
               {spec.label}
-              {rank && <RankPips value={rank.value} scale={rank.scale} />}
+              {rank && <RankBit model={model} rankPath={rankPath} rank={rank} ed={ed} />}
             </span>
             <span>
               {figure(p, spec, raw)}

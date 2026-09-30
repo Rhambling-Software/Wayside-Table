@@ -603,10 +603,18 @@ describe("a kind with no sheet (IS-426)", () => {
     expect(await screen.findByText(/An artifact has no sheet/)).toBeInTheDocument();
   });
 
-  it("says a person's page has no sheet yet, and offers nothing else here", async () => {
+  it("says a person's page has no sheet yet, and offers Make a sheet to the one who plays them", async () => {
     serve({ entry: { sheet: null } });
     open();
     expect(await screen.findByText("This page has no sheet yet.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
+  });
+
+  it("offers nothing to somebody who does not play them and does not run the table", async () => {
+    serve({ entry: { sheet: null }, members: [{ user_id: "u-tomas", display_name: "Tomás", characters: [] }] });
+    open();
+    expect(await screen.findByText("This page has no sheet yet.")).toBeInTheDocument();
+    await waitFor(() => expect(api.fetchMembers).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /make a sheet/i })).toBeNull();
   });
 });

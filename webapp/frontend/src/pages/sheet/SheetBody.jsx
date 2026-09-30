@@ -43,6 +43,8 @@ import {
   spellRank,
   words,
 } from "./Fields.jsx";
+import { firstName } from "../discussions/talk.js";
+import { GroupAudience, GroupLock, RowsEditor, SourceField, isEditable } from "./EditFields.jsx";
 import { grouped, isSignedSpec, plain } from "./model.js";
 
 /** What the header says, so the page body does not say it twice. */
@@ -219,11 +221,16 @@ function fieldItems(ctx, path) {
   const { model } = ctx;
   const spec = model.spec(path);
   if (!spec || model.absent.has(path) || HEADER_FIELDS.has(path)) return [];
+  const { ed } = ctx;
   const raw = model.value(path);
+  // Being edited, a source field is an input, empty or not; what it works out stays text.
+  if (ed && spec.type !== "rank" && spec.type !== "rows" && isEditable(spec)) {
+    return [{ t: "inline", key: path, node: <SourceField model={model} path={path} ed={ed} /> }];
+  }
   switch (spec.type) {
     case "computed": {
       if (raw === undefined || raw === null || typeof raw === "object") return [];
-      if (isStat(model, path, spec)) return [{ t: "inline", key: path, node: <Stat model={model} path={path} /> }];
+      if (isStat(model, path, spec)) return [{ t: "inline", key: path, node: <Stat model={model} path={path} ed={ed} /> }];
       const unit = unitOf(model, path);
       return [{ t: "line", key: path, style: "rem", label: spec.label, text: `${plain(raw)}${unit ? ` ${unit}` : ""}` }];
     }
@@ -232,12 +239,13 @@ function fieldItems(ctx, path) {
     case "track":
       return [{ t: "inline", key: path, node: <TrackLine model={model} path={path} /> }];
     case "rank":
-      return [{ t: "inline", key: path, node: <RankLine model={model} path={path} /> }];
+      return [{ t: "inline", key: path, node: <RankLine model={model} path={path} ed={ed} /> }];
     case "richtext": {
       const text = model.sheet.prose?.[spec.wiki_section];
       return text ? [{ t: "inline", key: path, prose: true, node: <Prose label={spec.label} text={text} /> }] : [];
     }
     case "rows":
+      if (ed) return [{ t: "inline", key: path, node: <RowsEditor model={model} path={path} ed={ed} /> }];
       return Array.isArray(raw) && raw.length ? [{ t: "inline", key: path, node: <RowsTable model={model} path={path} /> }] : [];
     case "derived_rows":
       if (!Array.isArray(raw) || !raw.length) return [];
@@ -264,7 +272,7 @@ function globItems(ctx, run) {
   const keyIndex = run.atoms[0].star;
   const keys = [...new Set(run.atoms.flatMap((a) => a.paths.map((p) => p.split(".")[keyIndex])))];
   if (lasts.includes("mod") || lasts.includes("score")) {
-    return [{ t: "inline", key: run.prefix, wide: true, node: <AbilitiesGrid model={model} prefix={run.prefix} keys={keys} /> }];
+    return [{ t: "inline", key: run.prefix, wide: true, node: <AbilitiesGrid model={model} prefix={run.prefix} keys={keys} ed={ctx.ed} /> }];
   }
   if (spec?.type === "resource") {
     if (ctx.spellsShown) return [];
@@ -276,7 +284,7 @@ function globItems(ctx, run) {
     if (paths.length <= 6 && !run.extras.length) {
       return paths.flatMap((p) => fieldItems(ctx, p));
     }
-    return [{ t: "inline", key: run.prefix, wide: true, node: <SkillList model={model} paths={paths} extras={run.extras} /> }];
+    return [{ t: "inline", key: run.prefix, wide: true, node: <SkillList model={model} paths={paths} extras={run.extras} ed={ctx.ed} /> }];
   }
   return run.atoms.flatMap((a) => a.paths.flatMap((p) => fieldItems(ctx, p)));
 }
@@ -313,13 +321,13 @@ function runItems(ctx, run, index) {
 
 /* ── A group: the card, its title, who can see it ─────────────────────────── */
 
-function audienceOf(ctx, group) {
+function audienceOf(ctx, group, groupKey) {
   const { model } = ctx;
   const first = group.blocks.map((b) => b.field).find(Boolean);
   const path = first ? model.expand(first)[0] : null;
   const spec = path ? model.spec(path) : null;
   const vis = model.sheet.visibility;
-  const said = vis ? (vis[spec?.group] ?? vis[path] ?? vis["*"] ?? null) : null;
+  const said = vis ? (vis[groupKey] ?? vis[spec?.group] ?? vis[path] ?? vis["*"] ?? null) : null;
   const kind = said?.kind ?? spec?.audience ?? null;
   return { said, kind };
 }
@@ -365,8 +373,17 @@ function paragraphs(items, title) {
  * has the map), else what the definition and the kind of sheet make it. Never
  * a GM by name (D174): "Just you and the GM", "Just Priya and the GM".
  */
+/** An audience with the names a table uses: "Priya", not "Priya Raghunathan" (the drawing's "Just Priya and the GM"). */
+function shortAudience(aud) {
+  if (!aud) return aud;
+  const short = (p) => (p && p.name ? { ...p, name: firstName(p.name) } : p);
+  if (aud.kind === "mine") return { ...aud, user: short(aud.user) };
+  if (aud.kind === "chosen") return { ...aud, people: (aud.people ?? []).map(short) };
+  return aud;
+}
+
 function GroupPill({ ctx, said, kind }) {
-  if (said) return <AudiencePill audience={said} me={ctx.me} />;
+  if (said) return <AudiencePill audience={shortAudience(said)} me={ctx.me} />;
   const sheet = ctx.model.sheet;
   let k = kind ?? (sheet.entity_kind === "character" ? "party" : "gm");
   let text;
@@ -374,7 +391,7 @@ function GroupPill({ ctx, said, kind }) {
   else if (k === "party") text = "The party";
   else if (sheet.entity_kind === "character") {
     k = "mine";
-    text = sheet.access?.role === "owner" ? "Just you and the GM" : `Just ${ctx.playedBy ?? "the player"} and the GM`;
+    text = sheet.access?.role === "owner" ? "Just you and the GM" : `Just ${firstName(ctx.playedBy) || "the player"} and the GM`;
   } else text = "GMs only";
   return (
     <span className={cx("audpill", `audpill--${k}`, "audpill--label")}>
@@ -396,10 +413,20 @@ export function renderGroup(ctx, group, gi) {
   const out = [];
   const footText = foot.foot || foot.encumbered;
   if (inline.length || footText) {
-    const { said, kind } = audienceOf(ctx, group);
+    const groupKey = `view:${ctx.pageId}:${gi}`;
+    const { said, kind } = audienceOf(ctx, group, groupKey);
     const gm = kind !== null && NARROW.has(kind);
     const wide = inline.some((it) => it.wide);
-    const pill = group.audience_group ? <GroupPill ctx={ctx} said={said} kind={kind} /> : null;
+    // Being edited, the pill is the picker (and the GM can lock the whole group).
+    const { ed } = ctx;
+    const pill = !group.audience_group ? null : ed ? (
+      <>
+        <GroupAudience ed={ed} groupKey={groupKey} current={said ?? ed.defaultAudience(kind)} label={group.title} />
+        <GroupLock ed={ed} lockKey={groupKey} label={group.title} />
+      </>
+    ) : (
+      <GroupPill ctx={ctx} said={said} kind={kind} />
+    );
     const hasProse = inline.some((it) => it.prose);
     out.push(
       <div key={`g-${gi}`} className={cx("csg", gm && "csg--gm", wide && "csg--wide", inline.some((it) => it.actions) && "csg--actions")}>
@@ -448,7 +475,9 @@ export function renderGroup(ctx, group, gi) {
  * needs to know about its neighbours (whether slots are drawn with the spells
  * that use them, where "Edit on the page" goes, who the reader is).
  */
-export function pageContext(model, page, { me, pageEditUrl, playedBy }) {
+export function pageContext(model, page, { me, pageEditUrl, playedBy, ed = null }) {
+  const pageIndex = (model.definition?.views?.sheet ?? []).indexOf(page);
+  const pageId = page.id ?? String(pageIndex);
   const slotRanks = () => {
     const found = [];
     for (const path of model.specs.keys()) {
@@ -482,12 +511,45 @@ export function pageContext(model, page, { me, pageEditUrl, playedBy }) {
       );
     }),
   );
-  return { model, me, pageEditUrl, playedBy, slotRanks, slotFor, spellsShown };
+  return { model, me, pageEditUrl, playedBy, slotRanks, slotFor, spellsShown, ed, pageId };
 }
 
-export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false }) {
-  const ctx = pageContext(model, page, { me, pageEditUrl, playedBy });
+/**
+ * The source fields the header names (and the identity fields no page draws),
+ * in the definition's order: the inputs for what the page body leaves out.
+ */
+function identityPaths(model) {
+  const shown = new Set();
+  for (const page of model.definition?.views?.sheet ?? []) {
+    for (const g of page.groups ?? []) for (const b of g.blocks ?? []) if (b.field) for (const p of model.expand(b.field)) shown.add(p);
+  }
+  const out = [];
+  for (const [path, spec] of model.specs) {
+    if (!isEditable(spec) || model.absent.has(path)) continue;
+    if (HEADER_FIELDS.has(path) || (spec.group === "identity" && !shown.has(path))) out.push(path);
+  }
+  return out;
+}
+
+export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false, ed = null, identity = false }) {
+  const ctx = pageContext(model, page, { me, pageEditUrl, playedBy, ed });
   const cards = page.groups.flatMap((g, i) => renderGroup(ctx, g, i));
+  // What the header names is typed in a card of its own, on the first page.
+  if (ed && identity) {
+    const paths = identityPaths(model);
+    if (paths.length) {
+      cards.unshift(
+        <div key="identity" className="csg">
+          <h2 className="csg__t">Who they are</h2>
+          {paths.map((p) => (
+            <div key={p} className="csg__item">
+              <SourceField model={model} path={p} ed={ed} />
+            </div>
+          ))}
+        </div>,
+      );
+    }
+  }
   return (
     <section className="cs__page" aria-label={page.page}>
       {headed && <h2 className="cs__pagehead">{page.page}</h2>}

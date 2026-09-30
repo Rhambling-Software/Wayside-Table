@@ -1,0 +1,229 @@
+/**
+ * Editing a sheet: what is on screen, what is not saved yet, and what happens
+ * when the server and this window disagree (lane 11 PR 10, #737; D40).
+ *
+ * The same shape as the prep sheet's autosave (`pages/prep/sheetState.js`),
+ * pure so the rules can be read and tested without a page:
+ *
+ * - `server` is the sheet as last read or saved, `base` the `version` the
+ *   edits sit on: the one the next PATCH names as `expected_version`.
+ * - `draft` is what has been typed and not saved: source values by path
+ *   (`null` clears one), an audience by key, a lock by key. A key leaves the
+ *   draft when a save that carried it came back and it has not been typed in
+ *   since.
+ * - `save` is one of `saved`, `saving`, `failed` (the text is still here, and
+ *   on this device) and `conflict` (somebody else saved first).
+ *
+ * A save that comes back replaces `server` with the answer, so every computed
+ * value on screen is the server's again (`live.js` only stands in for it while
+ * there is a draft).
+ */
+
+export const DEBOUNCE = 800;
+
+export const EMPTY_DRAFT = Object.freeze({ data: {}, visibility: {}, locks: {} });
+
+export const initialEditor = {
+  server: null,
+  from: null,
+  base: null,
+  draft: EMPTY_DRAFT,
+  save: "saved",
+  savedAt: null,
+  failures: 0,
+  retryable: true,
+  /** `[{path, message}]` from a 422: shown at the field. */
+  problems: [],
+  /** A 403 that said a field is locked: the sentence, shown until it is edited past. */
+  refusal: null,
+  /** The sheet as somebody else saved it, while `save` is `conflict`. */
+  current: null,
+  message: null,
+};
+
+const isBlank = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+
+/** Deep equality for what a sheet holds (numbers, text, lists, rows). */
+export function same(a, b) {
+  if (a === b) return true;
+  if (isBlank(a) && isBlank(b)) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => same(a[k], b[k]));
+}
+
+export const draftSize = (d) => Object.keys(d.data).length + Object.keys(d.visibility).length + Object.keys(d.locks).length;
+export const isDirty = (state) => draftSize(state.draft) > 0;
+
+/** The PATCH for the draft, on the version the edits sit on. */
+export function saveBody(state, toWire) {
+  const { data, visibility, locks } = state.draft;
+  const body = { expected_version: state.base };
+  if (Object.keys(data).length) body.data = data;
+  if (Object.keys(visibility).length) {
+    body.visibility = Object.fromEntries(Object.entries(visibility).map(([k, aud]) => [k, aud ? toWire(aud) : null]));
+  }
+  if (Object.keys(locks).length) body.locks = locks;
+  return body;
+}
+
+/** `sent` is what a save carried; what it carried and has not been typed over since is done. */
+function without(draft, sent) {
+  const keep = (now, was) =>
+    Object.fromEntries(Object.entries(now).filter(([k, v]) => !(k in was) || !same(v, was[k])));
+  return {
+    data: keep(draft.data, sent.data),
+    visibility: keep(draft.visibility, sent.visibility),
+    locks: keep(draft.locks, sent.locks),
+  };
+}
+
+/** A path's own problems (`attributes[0].value` belongs to `attributes`). */
+export const fieldOfPath = (path) => String(path).split(/[[.]/)[0];
+export const problemsFor = (problems, path) =>
+  problems.filter((p) => p.path === path || p.path.startsWith(`${path}[`) || p.path.startsWith(`${path}.`));
+
+export function editorReducer(state, action) {
+  switch (action.type) {
+    case "reset":
+      return {
+        ...initialEditor,
+        server: action.sheet,
+        from: action.sheet,
+        base: action.restored?.base ?? action.sheet?.version ?? null,
+        draft: action.restored?.draft ?? EMPTY_DRAFT,
+        savedAt: action.sheet?.updated_at ? new Date(action.sheet.updated_at) : null,
+      };
+
+    case "edit": {
+      const { path, value } = action;
+      const data = { ...state.draft.data };
+      const was = state.server?.data?.[path];
+      if (same(value, was) && !(value === null && was !== undefined)) delete data[path];
+      else data[path] = value;
+      // Typing past a refusal starts over: the same words would only be refused
+      // again, and the next words may not be.
+      const refused = state.save === "failed" && !state.retryable;
+      return {
+        ...state,
+        draft: { ...state.draft, data },
+        problems: state.problems.filter((p) => fieldOfPath(p.path) !== fieldOfPath(path)),
+        refusal: null,
+        save: refused ? "saved" : state.save,
+        retryable: refused ? true : state.retryable,
+      };
+    }
+
+    case "audience": {
+      const visibility = { ...state.draft.visibility, [action.key]: action.audience };
+      return { ...state, draft: { ...state.draft, visibility }, problems: state.problems.filter((p) => p.path !== `visibility.${action.key}`) };
+    }
+
+    case "lock": {
+      const now = new Set(state.server?.locked_paths ?? []).has(action.key);
+      const locks = { ...state.draft.locks };
+      if (now === action.on) delete locks[action.key];
+      else locks[action.key] = action.on;
+      return { ...state, draft: { ...state.draft, locks }, refusal: null };
+    }
+
+    case "saveStart":
+      return { ...state, save: "saving", refusal: null };
+
+    case "saveOk":
+      return {
+        ...state,
+        server: action.sheet,
+        base: action.sheet.version,
+        draft: without(state.draft, action.sent),
+        save: "saved",
+        savedAt: new Date(),
+        failures: 0,
+        retryable: true,
+        problems: [],
+        refusal: null,
+        current: null,
+      };
+
+    case "saveFailed":
+      return {
+        ...state,
+        save: "failed",
+        failures: state.failures + 1,
+        retryable: action.retryable,
+        problems: action.problems ?? [],
+        message: action.message ?? null,
+      };
+
+    case "refused":
+      return { ...state, save: "failed", failures: state.failures + 1, retryable: false, refusal: action.message, message: action.message };
+
+    case "conflict":
+      return { ...state, save: "conflict", current: action.current, message: action.detail ?? null };
+
+    // Keep what I typed, on top of what they saved.
+    case "keepMine":
+      return { ...state, server: state.current, base: state.current.version, save: "saved", current: null, failures: 0 };
+
+    // Take what they saved; what I typed goes.
+    case "takeTheirs":
+      return { ...state, server: state.current, base: state.current.version, draft: EMPTY_DRAFT, save: "saved", current: null, problems: [], failures: 0 };
+
+    // The sheet as the server has it now (a version put back, a lock refused):
+    // typing on a field that has since been locked cannot be kept.
+    case "adopt": {
+      const locked = new Set(action.sheet.locked_paths ?? []);
+      const isGm = Boolean(action.sheet.access?.can_lock);
+      const data = isGm ? state.draft.data : Object.fromEntries(Object.entries(state.draft.data).filter(([p]) => !locked.has(p)));
+      const draft = action.keepDraft ? { ...state.draft, data } : EMPTY_DRAFT;
+      return {
+        ...state,
+        server: action.sheet,
+        base: action.sheet.version,
+        draft,
+        // A refusal that left nothing to save is not a failed save.
+        save: action.keepDraft && draftSize(draft) > 0 ? state.save : "saved",
+        savedAt: action.keepDraft ? state.savedAt : new Date(),
+        current: null,
+        problems: action.keepDraft ? state.problems : [],
+        failures: action.keepDraft ? state.failures : 0,
+      };
+    }
+
+    default:
+      return state;
+  }
+}
+
+/* ── The draft on this device ─────────────────────────────────────────────── */
+
+const KEY = (sheetId) => `qb:sheet-draft:${sheetId}`;
+
+export function readDraft(sheetId) {
+  try {
+    const raw = window.localStorage.getItem(KEY(sheetId));
+    if (!raw) return null;
+    const found = JSON.parse(raw);
+    if (!found || typeof found !== "object" || !found.draft) return null;
+    const draft = {
+      data: found.draft.data ?? {},
+      visibility: found.draft.visibility ?? {},
+      locks: found.draft.locks ?? {},
+    };
+    return draftSize(draft) ? { base: found.base ?? null, draft } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeDraft(sheetId, base, draft) {
+  try {
+    if (draftSize(draft)) window.localStorage.setItem(KEY(sheetId), JSON.stringify({ base, draft }));
+    else window.localStorage.removeItem(KEY(sheetId));
+  } catch {
+    // A full or blocked store: the draft is still on screen.
+  }
+}

@@ -571,11 +571,10 @@ function isSheetAddress(pathname, sheet, campaignId) {
  */
 function sheetTrail(pathname, sheet, campaignId) {
   if (!isSheetAddress(pathname, sheet, campaignId)) return null;
-  return [
-    { label: sheet.group, href: `/campaigns/${campaignId}/wiki/g/${sheet.group}`, inTitle: false },
-    { label: sheet.title, href: `/campaigns/${campaignId}/wiki/${sheet.entryId}` },
-    { label: "Sheet" },
-  ];
+  const group = { label: sheet.group, href: `/campaigns/${campaignId}/wiki/g/${sheet.group}`, inTitle: false };
+  // A page with no sheet has no "Sheet" to be on: the page is where the crumb ends.
+  if (sheet.has === false) return [group, { label: sheet.title }];
+  return [group, { label: sheet.title, href: `/campaigns/${campaignId}/wiki/${sheet.entryId}` }, { label: "Sheet" }];
 }
 
 /** The session id a session address is about, or null if it is not one. */

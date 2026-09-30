@@ -195,6 +195,17 @@ export const LEVEL_UP = "Level up";
 /** The preview shown before a level applies (D78). */
 export const WHAT_CHANGES = "What changes";
 
+/** Editing a sheet (lane 11 PR 10; IS-406 to IS-408, IS-425). */
+export const EDIT_THE_SHEET = "Edit";
+export const DONE_EDITING = "Done editing";
+export const ADD_A_ROW = "Add a row";
+export const REMOVE_A_ROW = "Remove this row";
+export const LOCKED_BY_THE_GM = "locked by the GM";
+export const VERSIONS = "Versions";
+export const PUT_BACK = "Put back";
+export const MAKE_A_SHEET = "Make a sheet";
+export const SEE_WHAT_CHANGED = "See what changed";
+
 // ── Things the app produces ───────────────────────────────────────────────────
 
 /**
