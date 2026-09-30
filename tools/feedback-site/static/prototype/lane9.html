@@ -479,16 +479,16 @@ function fiveE() {
 }
 
 /* ── Rest… (D209): the game's own rests; what each restores is said before it is taken ── */
-const restChoice = (rows, on) => `<div class="reveal">${rows.map(([l, r, off, why], i) => `<label class="${off ? 'seam' : ''}"><input type="radio" name="rest"${i === on ? ' checked' : ''}${off ? ' disabled' : ''}> ${l} <span class="rem">${r}${off ? ' &middot; ' + why : ''}</span></label>`).join('')}</div>`;
+const restChoice = (name, rows, on) => `<div class="reveal">${rows.map(([l, r, off, why], i) => `<label class="${off ? 'seam' : ''}"><input type="radio" name="${name}"${i === on ? ' checked' : ''}${off ? ' disabled' : ''}> ${l} <span class="rem">${r}${off ? ' &middot; ' + why : ''}</span></label>`).join('')}</div>`;
 const restPf2e = () => modal('Rest', `<p class="muted" style="margin: 0 0 var(--sp-2)">Ossian Vale &middot; Pathfinder 2e</p>
-  ${restChoice([['Daily preparations', 'after 8 hours of rest'], ['Refocus', '10 minutes', true, 'Ossian has no focus points']], 0)}
+  ${restChoice('rest-pf2e', [['Daily preparations', 'after 8 hours of rest'], ['Refocus', '10 minutes', true, 'Ossian has no focus points']], 0)}
   <table class="rows" style="margin-top: var(--sp-3)"><thead><tr><th>Restores</th><th>Now</th><th>After</th></tr></thead><tbody>
     <tr><td>Hit points <span class="der">Con 2 &times; level 6</span></td><td>51</td><td><b>63</b> <span class="rem">of 68</span></td></tr>
     <tr><td>Spell slots</td><td colspan="2" class="from">none on this sheet</td></tr>
     <tr><td>Hero points</td><td>2 of 3</td><td class="from">unchanged: 1 comes back at the start of each session</td></tr></tbody></table>`,
   b('Cancel') + b('Take the daily preparations', { primary: true }));
 const rest5e = () => modal('Rest', `<p class="muted" style="margin: 0 0 var(--sp-2)">Tam Ridley &middot; D&amp;D 5e</p>
-  ${restChoice([['Short rest', 'an hour'], ['Long rest', '8 hours']], 1)}
+  ${restChoice('rest-5e', [['Short rest', 'an hour'], ['Long rest', '8 hours']], 1)}
   <table class="rows" style="margin-top: var(--sp-3)"><thead><tr><th>Restores</th><th>Now</th><th>After</th></tr></thead><tbody>
     <tr><td>Hit points</td><td>24</td><td><b>31</b> <span class="rem">of 31</span></td></tr>
     <tr><td>Hit dice <span class="der">half the total, at least 1</span></td><td>2 of 3</td><td><b>3 of 3</b></td></tr>
@@ -706,6 +706,7 @@ SECTIONS.push(`<section class="screen" id="sheet">
   </div>
   <div class="grid grid--pair">
     ${shot('Actions, with the basic actions open', 'IS-459: the fold holds the rules&rsquo; basic actions; the character&rsquo;s own stay above it.', docBed(`<div class="cs__grid">${csActions(true)}</div>`))}
+    ${shot('Notes &amp; actions, on a phone', 'IS-459: one column; the action&rsquo;s cost stays beside its name.', sheetFrame(Object.assign({}, PRIYA, { phone: true }), { page: 'notes' }), 'shot--phone shot--page')}
   </div>
   <div class="grid grid--pair">
     ${shot('On a phone', 'One column; the pages in the Contents sheet; the derivation on tap.', sheetFrame(Object.assign({}, PRIYA, { phone: true }), { page: 'stats' }), 'shot--phone shot--page')}
