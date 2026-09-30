@@ -74,12 +74,12 @@
       "carrying.weight": 23
     },
     "derivations": {
-      "hp.max": [["Level 1", 8, "d8"], ["Later levels", 0, "0 × d8"], ["Con", 2, "+2 × 1"]],
-      "ac": [["Armor", 10, "unarmored"], ["Dex", 2], ["Shield", 0]],
-      "skills.stealth.total": [["Dex", 2], ["Prof", 4, "expertise"]],
-      "attacks[0].attack": [["Ability", 2, "Dex"], ["Prof", 2], ["Item", 0]],
-      "attacks[2].attack": [["Ability", 2, "Dex"], ["Prof", 2], ["Item", 0]],
-      "attacks[3].attack": [["Ability", -1, "Str"], ["Prof", 0], ["Item", 0]]
+      "hp.max": [["8", 8], ["Later levels", 0], ["Con 2 × 1", 2]],
+      "ac": [["Unarmored 10", 10], ["Dex 2", 2], ["Shield 0", 0]],
+      "skills.stealth.total": [["Dex 2", 2], ["Prof 4", 4, "expertise"]],
+      "attacks[0].attack": [["Dex 2", 2], ["Prof 2", 2], ["Item 0", 0]],
+      "attacks[2].attack": [["Dex 2", 2], ["Prof 2", 2], ["Item 0", 0]],
+      "attacks[3].attack": [["Str -1", -1], ["Prof 0", 0], ["Item 0", 0]]
     },
     "absent": ["spellcasting.save_dc", "spell_slots.1"]
   }

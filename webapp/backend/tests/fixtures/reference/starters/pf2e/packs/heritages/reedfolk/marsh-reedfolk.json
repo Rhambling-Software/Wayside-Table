@@ -1,0 +1,25 @@
+{
+  "_id": "marshreedfolk001",
+  "name": "Marsh Reedfolk",
+  "type": "heritage",
+  "system": {
+    "description": {
+      "value": "<p>SETTINGPROSESENTINEL You grew up in the deep fen.</p>"
+    },
+    "ancestry": {
+      "name": "Reedfolk",
+      "slug": "reedfolk",
+      "uuid": "Compendium.x"
+    },
+    "traits": {
+      "value": [],
+      "rarity": "common"
+    },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    }
+  }
+}

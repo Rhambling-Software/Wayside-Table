@@ -47,16 +47,16 @@
       "attacks": [ { "name": "Longsword", "attack": 0, "damage": "1d8+1 Slashing" } ]
     },
     "derivations": {
-      "abilities.str.save": [["Str", 1], ["Prof", 3]],
-      "attacks[0].attack": [["Ability", 1, "Str"], ["Prof", 3], ["Item", 0]]
+      "abilities.str.save": [["Str 1", 1], ["Prof 3", 3]],
+      "attacks[0].attack": [["Str 1", 1], ["Prof 3", 3], ["Item 0", 0]]
     },
     "modifiers": {
-      "abilities.str.save": [["Exhaustion", -4, true]],
-      "skills.athletics.total": [["Exhaustion", -4, true]],
-      "initiative": [["Exhaustion", -4, true]],
-      "attacks[0].attack": [["Exhaustion", -4, true]],
+      "abilities.str.save": [["Exhaustion 2", -4, true]],
+      "skills.athletics.total": [["Exhaustion 2", -4, true]],
+      "initiative": [["Exhaustion 2", -4, true]],
+      "attacks[0].attack": [["Exhaustion 2", -4, true]],
       "passive_perception": [["Poisoned (Disadvantage)", -5, true]],
-      "speed": [["Exhaustion", -10, true], ["Heavy armor, Strength too low", -10, true]],
+      "speed": [["Exhaustion 2", -10, true], ["Chain mail, needs Str 13", -10, true]],
       "ac": []
     }
   }

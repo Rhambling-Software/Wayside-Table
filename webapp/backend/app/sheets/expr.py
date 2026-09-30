@@ -85,6 +85,9 @@ FUNCTIONS: dict[str, tuple[int, int | None]] = {
     "concat": (1, None),
     "str": (1, 1),
     "signed": (1, 1),
+    "first": (1, 1),
+    "last": (1, 1),
+    "join": (1, 2),
 }
 # The second argument of these is evaluated once per list element, with
 # ``it``, ``row`` and ``entry`` bound to that element.
@@ -110,6 +113,8 @@ class ExprError(Exception):
         self.message = message
         self.at = at
         self.path = path
+        # The name an unknown_function error is about (for did-you-mean).
+        self.subject: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -826,7 +831,13 @@ def _rank_ordinal(call, env, loc) -> tuple[Mapping | None, int | None]:
     names = scale.get("names") or []
     if isinstance(value, str):
         return scale, names.index(value) if value in names else None
-    if is_number(value) and value == math.floor(value) and value >= 0:
+    # A non-finite number is not a rank (math.floor would raise on it).
+    if (
+        is_number(value)
+        and math.isfinite(to_number(value))
+        and value == math.floor(value)
+        and value >= 0
+    ):
         return scale, int(value)
     return scale, None
 
@@ -909,6 +920,26 @@ def _fn_signed(call, env, loc):
     return text if text.startswith("-") else "+" + text
 
 
+def _fn_first(call, env, loc):
+    """The first element of a list (null is an empty list, a non-list a
+    one-element list); null when there is none."""
+    items = as_list(call.args[0].ev(env, loc))
+    return items[0] if items else None
+
+
+def _fn_last(call, env, loc):
+    items = as_list(call.args[0].ev(env, loc))
+    return items[-1] if items else None
+
+
+def _fn_join(call, env, loc):
+    """The text of every non-null element, joined by ``sep`` (default
+    ", "); null is an empty list, so ""."""
+    items = as_list(call.args[0].ev(env, loc))
+    sep = to_text(call.args[1].ev(env, loc)) if len(call.args) == 2 else ", "
+    return sep.join(to_text(item) for item in items if item is not None)
+
+
 _CALLS = {
     "floor": _fn_floor,
     "ceil": _fn_ceil,
@@ -930,6 +961,9 @@ _CALLS = {
     "concat": _fn_concat,
     "str": _fn_str,
     "signed": _fn_signed,
+    "first": _fn_first,
+    "last": _fn_last,
+    "join": _fn_join,
 }
 
 
@@ -1088,9 +1122,11 @@ class _Parser:
     def parse_call(self, name_tok: Token) -> Node:
         name = name_tok.value
         if name not in FUNCTIONS:
-            raise ExprError(
+            exc = ExprError(
                 "unknown_function", f"there is no function '{name}'", name_tok.at
             )
+            exc.subject = name
+            raise exc
         self.take()  # "("
         self.enter(name_tok.at)
         args: list[Node] = []
