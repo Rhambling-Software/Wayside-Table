@@ -279,6 +279,7 @@ export function DefinitionsTable({ definitions, systemName = (k) => k }) {
   return (
     <Table
       className="psd"
+      label="Sheet definitions"
       rowKey={(r) => r.id}
       columns={[
         { key: "name", label: "Definition" },

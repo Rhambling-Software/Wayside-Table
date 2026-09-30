@@ -543,6 +543,18 @@
   font: 600 var(--step--1) / 1.2 var(--sans);
   color: var(--accent-ink);
 }
+/* A state that is a sentence (a page made and its block drafted, with links in
+   it): it reads as one line of text under the buttons, not as a badge whose
+   words are split into columns. */
+.qb-prep .ins__state--line {
+  display: block;
+  flex: 1 0 100%;
+  margin: 0;
+  line-height: 1.45;
+}
+.qb-prep .ins__state--line > .qi {
+  vertical-align: -0.15em;
+}
 .qb-prep .statline {
   display: flex;
   flex-wrap: wrap;

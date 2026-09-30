@@ -85,10 +85,10 @@ function SaveWithBlock({ name, text }) {
   const page = state.entry ? <a {...routed(`/campaigns/${campaignId}/wiki/${state.entry.id}`)}>{state.entry.title}</a> : null;
   if (state.step === "done") {
     return (
-      <span className="ins__state" role="status">
+      <p className="ins__state ins__state--line" role="status">
         <Icon name="good" /> {page} is in the wiki, and a draft of the block is waiting for you.{" "}
         <a {...routed(`/campaigns/${campaignId}/wiki/${state.entry.id}/draft`)}>Review it</a>
-      </span>
+      </p>
     );
   }
   if (state.step === "draft_failed") {
