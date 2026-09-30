@@ -1,0 +1,42 @@
+/* From lane9.html's `.wiz`. The tick is a real (aria-hidden) glyph in the
+   markup, not the drawing's `::before`. */
+.wiz {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+}
+.wiz li {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  color: var(--ink-faint);
+}
+.wiz li.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.wiz li.is-done {
+  color: var(--ink-soft);
+}
+.wiz__tick {
+  color: var(--good);
+}
+.wiz__btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .wiz__btn {
+    min-height: var(--touch);
+  }
+}

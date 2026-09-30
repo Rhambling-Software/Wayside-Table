@@ -59,6 +59,16 @@ export { Doc, Section, KV, StatRow } from "./Doc/index.jsx";
 export { Columns } from "./Columns/index.jsx";
 export { OnThisPage, slug } from "./OnThisPage/index.jsx";
 export { Table } from "./Table/index.jsx";
+export { Picker } from "./Picker/index.jsx";
+export { StepStrip } from "./StepStrip/index.jsx";
+
+// The character sheet's pieces (lane 11, #737)
+export { Derivation } from "./Derivation/index.jsx";
+export { RankPips } from "./RankPips/index.jsx";
+export { Track } from "./Track/index.jsx";
+export { Resource } from "./Resource/index.jsx";
+export { Dice } from "./Dice/index.jsx";
+export { WhatChanges } from "./WhatChanges/index.jsx";
 export { NotifyGrid, EMAIL_CHOICES } from "./NotifyGrid/index.jsx";
 
 // Overlays

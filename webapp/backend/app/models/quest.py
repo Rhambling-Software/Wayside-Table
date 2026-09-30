@@ -107,7 +107,12 @@ class QuestObjective(Base):
     )
     lore_entry_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("quest_details.lore_entry_id", ondelete="CASCADE"),
+        ForeignKey(
+            "quest_details.lore_entry_id",
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         nullable=False,
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

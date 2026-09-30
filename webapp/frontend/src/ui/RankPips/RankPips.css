@@ -1,0 +1,25 @@
+/* From lane9.html's `.rank`. */
+.rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  vertical-align: middle;
+}
+.rank__pips {
+  display: inline-flex;
+  gap: 2px;
+}
+.rank__pips i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: 2px;
+}
+.rank__pips i.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.rank__word {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

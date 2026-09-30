@@ -1,0 +1,28 @@
+import { render, screen, within } from "@testing-library/react";
+import { WhatChanges } from "./index.jsx";
+
+const ROWS = [
+  { label: "Hit points", before: "68", after: "78", why: "Con 2 x 3" },
+  { label: "Speed", before: "25 ft", after: "30 ft", why: "Fleet" },
+];
+
+describe("WhatChanges", () => {
+  it("is a table with the two levels as column headings", () => {
+    render(<WhatChanges rows={ROWS} beforeLabel="Level 6" afterLabel="Level 7" />);
+    expect(screen.getByRole("table", { name: "What changes" })).toBeInTheDocument();
+    ["What", "Level 6", "Level 7", "Why"].forEach((h) => expect(screen.getByRole("columnheader", { name: h })).toBeInTheDocument());
+  });
+
+  it("draws a row per change, with why", () => {
+    render(<WhatChanges rows={ROWS} beforeLabel="Level 6" afterLabel="Level 7" />);
+    const row = screen.getByRole("row", { name: /Hit points/ });
+    expect(within(row).getByText("68")).toBeInTheDocument();
+    expect(within(row).getByText("78")).toBeInTheDocument();
+    expect(within(row).getByText("Con 2 x 3")).toBeInTheDocument();
+  });
+
+  it("draws with one row", () => {
+    render(<WhatChanges rows={ROWS.slice(0, 1)} beforeLabel="Level 1" afterLabel="Level 2" />);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+  });
+});
