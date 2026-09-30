@@ -1989,12 +1989,32 @@
       "type": "object"
     },
     "ResourceOp": {
-      "additionalProperties": true,
-      "description": "A rest's operation. Its full vocabulary is the hot half's (PR 11), so\nbeyond ``op`` and ``path`` the keys are passed through for now.",
+      "additionalProperties": false,
+      "description": "One thing a rest does to the hot half (lane 11 PR 11). Five ops:\n\n``restore {path, value?}``\n    A resource, or a glob of them (``slots.*.left``): back to its max, or\n    with ``value`` (an expression) that much more, never past the max.\n``set {path, value}``\n    A resource's current (``<resource>.temp`` for its temporary points) or\n    a track, to ``value`` (an expression).\n``rows {path, column, value, where?}``\n    Every row of a list (``entries`` or ``rows``) for which ``where`` (an\n    expression over ``row.*``) holds: ``column`` becomes ``value``. A column\n    a rest resets is a *hot* column: the table may change it row by row\n    (route #7's ``{path, row, column}``), with no version.\n``condition {slug, add? | remove?}``\n    A condition's value moves by ``add`` (gone at 0), or it goes.\n``spend {path, into, die, each?}``\n    The rest's one choice: spend ``count`` of resource ``path`` (5e's Hit\n    Point Dice) and add the ``rolled`` total the player read off the dice\n    (``count`` to ``count × die``) plus ``count × each`` to resource\n    ``into``, never less than 1 per die (SRD 5.2.1).\n\n``note`` (an expression) is what the rest dialog prints beside the line;\n``label`` names a glob's line (\"Spell slots\").",
       "properties": {
         "op": {
+          "enum": [
+            "restore",
+            "set",
+            "rows",
+            "condition",
+            "spend"
+          ],
           "title": "Op",
           "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
         },
         "path": {
           "anyOf": [
@@ -2007,6 +2027,184 @@
           ],
           "default": null,
           "title": "Path"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Where"
+        },
+        "slug": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slug"
+        },
+        "add": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Add"
+        },
+        "remove": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remove"
+        },
+        "into": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Into"
+        },
+        "die": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Die"
+        },
+        "each": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Each"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
         }
       },
       "required": [
@@ -2029,6 +2227,19 @@
           ],
           "default": null,
           "title": "Label"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
         },
         "ops": {
           "items": {

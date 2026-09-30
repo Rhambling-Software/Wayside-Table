@@ -497,6 +497,172 @@
   gap: var(--sp-2);
 }
 
+/* ── The hot half at the table (lane 11 PR 11) ────────────────────────────── */
+
+/* "temp 0" beside the hit points, as a number to change. */
+.charsheet .cs__temp {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.charsheet .cs__temp .cs__num {
+  width: 3.5rem;
+  min-height: 2rem;
+  padding: 0.1rem 0.35rem;
+}
+/* The figure, its −5 −1 +, temp and Refocus: one line that wraps as it must. */
+.charsheet .cs__resrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+/* Pips as drawn: each label tight against its pips ("Hero points ●○○"), the
+   pairs side by side and wrapping as units on a phone. The pressable boxes
+   keep a 24px target (WCAG 2.5.8) rather than a 44px one, so the row stays
+   the drawing's size. */
+.charsheet .cs__pipsrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+  min-width: 0;
+  max-width: 100%;
+}
+/* One pool: its label-and-pips unit, and the lock chip, which wraps under it
+   when the card is narrow — so the widest thing in the row is one unit, and
+   nothing is wider than the card. */
+.charsheet .cs__pips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
+}
+.charsheet .cs__pipsunit {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  white-space: nowrap;
+}
+.charsheet .cs__pips .track {
+  gap: 0;
+}
+.charsheet .cs__pips .track__box--btn {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+
+/* A content row's flags ("Invested") are 24px boxes, not the cell's width. */
+.charsheet .cs__cell input[type="checkbox"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+}
+
+/* Conditions: the chip, and the − + stepper beside it; "+ Condition" after. */
+.charsheet .cs__condrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+}
+.charsheet .cs__condunit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  white-space: nowrap;
+}
+.charsheet .cs__stepper {
+  display: inline-flex;
+}
+.charsheet .cs__addcond {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.75rem;
+  padding: 0 0.25rem;
+}
+.charsheet .cs__res .btn--sm {
+  justify-self: start;
+}
+
+/* Conditions: chips beside the hit points, each with its own −/+ or ×. */
+.charsheet .cs__conds {
+  display: grid;
+  gap: var(--sp-1);
+}
+.charsheet .cs__subt {
+  margin: 0;
+  font: 600 var(--step--1) / 1.3 var(--sans);
+  color: var(--ink-soft);
+}
+.charsheet .cs__cond {
+  gap: 0.2rem;
+}
+.charsheet .cs__condbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0 0.25rem;
+  font-weight: 700;
+}
+
+/* Spells: Cast, and "expended" as a toggle to take it back. */
+.charsheet .cs__spells li {
+  align-items: center;
+}
+.charsheet .cs__expended {
+  min-height: 1.75rem;
+  padding: 0 0.25rem;
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+
+/* Rest…: what each rest gives back, before it is taken. */
+.charsheet .cs__restwho {
+  margin: 0 0 var(--sp-2);
+}
+.charsheet .cs__resttable {
+  margin-top: var(--sp-3);
+}
+.charsheet .cs__restnote {
+  display: block;
+  margin: 0;
+  padding: 0;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.charsheet .cs__spend {
+  margin-top: var(--sp-3);
+}
+
+/* Add to the sheet: the picker and its card want more room than a question. */
+.charsheet .modal.cs__addmodal {
+  max-width: min(46rem, calc(100vw - 2 * var(--sp-4)));
+}
+.charsheet .cs__cardsum {
+  margin: var(--sp-2) 0 0;
+}
+.charsheet .cs__addfoot {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+/* A content row being edited: its name, and where it came from. */
+.charsheet .cs__entryname {
+  flex: 2 1 12rem;
+  align-self: center;
+}
+.charsheet .cs__entriesedit .from {
+  color: var(--ink-faint);
+  font-size: var(--step--1);
+}
+
 /* A long name wraps rather than pushing the page wider than the window. */
 .charsheet h1,
 .charsheet > .label {

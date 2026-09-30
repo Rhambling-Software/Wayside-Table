@@ -41,3 +41,7 @@
 .track__box--btn:hover i {
   border-color: var(--ink);
 }
+.track__box--btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

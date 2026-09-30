@@ -755,27 +755,23 @@
   "rests": {
     "short": {
       "label": "Short Rest",
+      "hint": "an hour",
       "ops": [
-        {"op": "spend", "path": "hit_dice", "into": "hp", "plus_each": "@abilities.con.mod"},
+        {"op": "spend", "path": "hit_dice", "into": "hp", "die": "@hit_die", "each": "@abilities.con.mod"},
         {"op": "restore", "path": "pact_slots"},
-        {
-          "op": "reset_rows",
-          "path": "limited_uses",
-          "column": "spent",
-          "value": 0,
-          "where": "row.recharge == \"short\""
-        }
+        {"op": "rows", "path": "limited_uses", "column": "spent", "value": 0, "where": "row.recharge == \"short\""}
       ]
     },
     "long": {
       "label": "Long Rest",
+      "hint": "8 hours",
       "ops": [
         {"op": "restore", "path": "hp"},
         {"op": "set", "path": "hp.temp", "value": 0},
-        {"op": "restore", "path": "hit_dice"},
-        {"op": "restore", "path": "spell_slots.*"},
+        {"op": "restore", "path": "hit_dice", "note": "\"all of them (SRD 5.2.1)\""},
+        {"op": "restore", "path": "spell_slots.*", "label": "Spell slots"},
         {"op": "restore", "path": "pact_slots"},
-        {"op": "reset_rows", "path": "limited_uses", "column": "spent", "value": 0},
+        {"op": "rows", "path": "limited_uses", "column": "spent", "value": 0},
         {"op": "set", "path": "death_saves.successes", "value": 0},
         {"op": "set", "path": "death_saves.failures", "value": 0},
         {"op": "condition", "slug": "exhaustion", "add": -1}

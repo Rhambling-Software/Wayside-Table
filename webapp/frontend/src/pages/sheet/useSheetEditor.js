@@ -65,7 +65,7 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true }) 
     const s = ref.current;
     if (!canSave(s)) return { status: s.save, version: s.base };
     const body = saveBody(s, toWire);
-    const sent = { data: s.draft.data, visibility: s.draft.visibility, locks: s.draft.locks };
+    const sent = { data: s.draft.data, visibility: s.draft.visibility, locks: s.draft.locks, entries: s.draft.entries };
     dispatch({ type: "saveStart" });
     // Straight away, not at the next render: two calls in one tick (a blur and
     // the timer) must not send the same words twice.
@@ -136,9 +136,15 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true }) 
   const edit = useCallback((path, value) => dispatch({ type: "edit", path, value }), []);
   const setAudience = useCallback((key, audience) => dispatch({ type: "audience", key, audience }), []);
   const setLock = useCallback((key, on) => dispatch({ type: "lock", key, on }), []);
+  const editEntry = useCallback((id, key, value) => dispatch({ type: "entry", id, key, value }), []);
+  const removeEntry = useCallback((id) => dispatch({ type: "entry", id, remove: true }), []);
+  const hot = useCallback((answer, mine = false) => dispatch({ type: "hot", hot: answer, mine }), []);
+  const hotRefused = useCallback((message) => dispatch({ type: "hotRefused", message }), []);
   const keepMine = useCallback(() => dispatch({ type: "keepMine" }), []);
   const takeTheirs = useCallback(() => dispatch({ type: "takeTheirs" }), []);
   const adopt = useCallback((sheet) => dispatch({ type: "adopt", sheet, keepDraft: false }), []);
+  /** A save made another way (a row added from the content): the server's sheet, with what is typed kept. */
+  const adoptKeeping = useCallback((sheet) => dispatch({ type: "adopt", sheet, keepDraft: true }), []);
   // "Try again" is now, not at the end of the back-off (a refused draft too).
   const retry = save;
 
@@ -158,6 +164,11 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true }) 
     edit,
     setAudience,
     setLock,
+    editEntry,
+    removeEntry,
+    hot,
+    hotRefused,
+    adoptKeeping,
     keepMine,
     takeTheirs,
     adopt,

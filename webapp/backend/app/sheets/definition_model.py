@@ -415,17 +415,69 @@ class Level(_Strict):
     choose: list[LevelChoice] = Field(default_factory=list)
 
 
-class ResourceOp(BaseModel):
-    """A rest's operation. Its full vocabulary is the hot half's (PR 11), so
-    beyond ``op`` and ``path`` the keys are passed through for now."""
+REST_OPS = ("restore", "set", "rows", "condition", "spend")
 
-    model_config = ConfigDict(extra="allow")
-    op: str
+
+class ResourceOp(_Strict):
+    """One thing a rest does to the hot half (lane 11 PR 11). Five ops:
+
+    ``restore {path, value?}``
+        A resource, or a glob of them (``slots.*.left``): back to its max, or
+        with ``value`` (an expression) that much more, never past the max.
+    ``set {path, value}``
+        A resource's current (``<resource>.temp`` for its temporary points) or
+        a track, to ``value`` (an expression).
+    ``rows {path, column, value, where?}``
+        Every row of a list (``entries`` or ``rows``) for which ``where`` (an
+        expression over ``row.*``) holds: ``column`` becomes ``value``. A column
+        a rest resets is a *hot* column: the table may change it row by row
+        (route #7's ``{path, row, column}``), with no version.
+    ``condition {slug, add? | remove?}``
+        A condition's value moves by ``add`` (gone at 0), or it goes.
+    ``spend {path, into, die, each?}``
+        The rest's one choice: spend ``count`` of resource ``path`` (5e's Hit
+        Point Dice) and add the ``rolled`` total the player read off the dice
+        (``count`` to ``count × die``) plus ``count × each`` to resource
+        ``into``, never less than 1 per die (SRD 5.2.1).
+
+    ``note`` (an expression) is what the rest dialog prints beside the line;
+    ``label`` names a glob's line ("Spell slots").
+    """
+
+    op: Literal["restore", "set", "rows", "condition", "spend"]
+    label: str | None = Field(default=None, max_length=100)
     path: str | None = None
+    value: ExprText | bool | None = None
+    column: str | None = None
+    where: ExprText | None = None
+    slug: str | None = None
+    add: int | None = None
+    remove: bool | None = None
+    into: str | None = None
+    die: ExprText | None = None
+    each: ExprText | None = None
+    note: ExprText | None = None
+
+    @model_validator(mode="after")
+    def _needs(self) -> ResourceOp:
+        need = {
+            "restore": ("path",),
+            "set": ("path", "value"),
+            "rows": ("path", "column", "value"),
+            "condition": ("slug",),
+            "spend": ("path", "into", "die"),
+        }[self.op]
+        missing = [k for k in need if getattr(self, k) is None]
+        if missing:
+            raise ValueError(f"a '{self.op}' op needs {', '.join(missing)}")
+        if self.op == "condition" and (self.add is None) == (self.remove is None):
+            raise ValueError("a 'condition' op has one of add or remove")
+        return self
 
 
 class Rest(_Strict):
     label: str | None = None
+    hint: str | None = Field(default=None, max_length=200)
     ops: list[ResourceOp] = Field(default_factory=list)
 
 

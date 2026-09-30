@@ -7,7 +7,8 @@
  *
  * Buttons are >= 44 px (--touch), named with their own text plus the resource
  * ("−5 Hit points"). At a bound the button is `aria-disabled`, not removed.
- * `busy` holds them while a save is in flight.
+ * `busy` holds them while a save is in flight; `disabled` holds them for good
+ * (a pool the GM locked: the page says so beside it).
  */
 
 import { cx } from "../cx.js";
@@ -15,7 +16,7 @@ import "./Resource.css";
 
 const text = (s) => (s === 1 ? "+" : s > 0 ? `+${s}` : `−${Math.abs(s)}`);
 
-export function Resource({ current, max, temp, steps = [-5, -1, 1], onChange, label, resetLabel, busy = false, className, ...rest }) {
+export function Resource({ current, max, temp, steps = [-5, -1, 1], onChange, label, resetLabel, busy = false, disabled = false, className, ...rest }) {
   return (
     <div className={cx("res", className)} role="group" aria-label={label} {...rest}>
       <b className="res__cur">{current}</b>
@@ -23,7 +24,7 @@ export function Resource({ current, max, temp, steps = [-5, -1, 1], onChange, la
       {temp != null && <span className="res__temp rem">temp {temp}</span>}
       {onChange &&
         steps.map((s) => {
-          const off = busy || (s < 0 ? current <= 0 : current >= max);
+          const off = disabled || busy || (s < 0 ? current <= 0 : current >= max);
           return (
             <button
               key={s}

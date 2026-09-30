@@ -2398,6 +2398,8 @@ async def _auto_complete_sessions_async() -> None:
             .all()
         )
 
+        from app.services import sheet_rest
+
         for session in starting:
             session.status = SessionStatus.in_progress
             # D116: when it began. The confirmed time, not ``now`` — this runs
@@ -2405,6 +2407,8 @@ async def _auto_complete_sessions_async() -> None:
             # whichever minute the poller happened to notice.
             if session.started_at is None:
                 session.started_at = session.confirmed_time
+            # D209: hero points come back at the start of the session.
+            await sheet_rest.session_started_safely(db, session.campaign_id, session.id)
 
         # ── in_progress → completed ────────────────────────────────────────────
         # A session completes when its explicit end_time has passed, or when 8 h
