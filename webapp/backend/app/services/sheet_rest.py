@@ -415,7 +415,8 @@ def _available(w: _Work, rest: Mapping[str, Any], name: str) -> tuple[bool, str 
 
 def _first_name(w: _Work, ctx: S.Ctx) -> str:
     name = w.data.get("name")
-    name = name if isinstance(name, str) and name.strip() else ctx.entry.title
+    if not (isinstance(name, str) and name.strip()):
+        name = ctx.entry.title if ctx.entry is not None else ""
     return (name or "This character").split()[0]
 
 
