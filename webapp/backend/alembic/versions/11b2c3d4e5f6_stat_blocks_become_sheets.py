@@ -819,7 +819,9 @@ def run_downgrade(bind) -> None:
                 "WHERE id = CAST(:id AS uuid)"
             ),
             {
-                "stats": _j(_back(kept, _load(data) or {}, _load(stored) or {}, str(system_id))),
+                "stats": _j(
+                    _back(kept, _load(data) or {}, _load(stored) or {}, str(system_id))
+                ),
                 "id": str(page_id),
             },
         )

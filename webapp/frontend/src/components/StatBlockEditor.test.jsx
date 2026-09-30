@@ -90,6 +90,34 @@ describe("StatBlockEditor (#140)", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated));
   });
 
+  it("edits a sheet's block through the projection's legacy copy (lane 11 PR 7)", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateLoreEntry.mockResolvedValue({ id: "entry-1" });
+    renderEditor({
+      entry: {
+        stats: {
+          kind: "sheet",
+          system: "dnd5e",
+          values: { ac: 14 },
+          block: [],
+          legacy: { system: "dnd5e", schema_version: 2, values: { armor_class: 14 }, visibility: "public" },
+        },
+      },
+    });
+
+    const ac = screen.getByRole("spinbutton", { name: "Armor Class" });
+    expect(ac).toHaveValue(14);
+    await user.clear(ac);
+    await user.type(ac, "16");
+    await user.click(screen.getByRole("button", { name: "Save stat block" }));
+
+    await waitFor(() =>
+      expect(campaignsApi.updateLoreEntry).toHaveBeenCalledWith("campaign-1", "entry-1", {
+        stats: { values: { armor_class: 16 }, visibility: "public" },
+      })
+    );
+  });
+
   it("surfaces a server validation error inline", async () => {
     const user = userEvent.setup();
     campaignsApi.updateLoreEntry.mockRejectedValue(new Error("'Armor Class' must be at most 40"));

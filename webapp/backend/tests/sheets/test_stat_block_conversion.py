@@ -523,6 +523,31 @@ async def test_the_projection_is_rebuilt_on_first_read(api, world, db):
     assert page.stats["legacy"]["values"]["armor_class"] == 21
 
 
+async def test_an_envelope_that_arrives_later_converts_on_first_read(api, world, db):
+    """A campaign import can bring an old envelope after the upgrade."""
+    await _pf2e(db, world)
+    late = await _page(
+        db, world, "Late Lurker", stats=envelope("pf2e", PF2E_VALUES, "gm")
+    )
+    r = await api("priya", "GET", f"{_base(world)}/lore/{late.id}")
+    assert r.status_code == 200 and r.json()["entry"]["stats"] is None
+    sheet = await _sheet(db, late)
+    assert sheet.source_ref["legacy"] == envelope("pf2e", PF2E_VALUES, "gm")
+    r = await api("dana", "GET", f"{_base(world)}/lore/{late.id}")
+    assert r.json()["entry"]["stats"]["values"]["ac"] == 21
+    # A page type with no creature sheet keeps its envelope as it is.
+    town = await _page(
+        db,
+        world,
+        "Amberwake",
+        LoreType.settlement,
+        stats=envelope("pf2e", {"armor_class": 1}, "public"),
+    )
+    r = await api("priya", "GET", f"{_base(world)}/lore/{town.id}")
+    assert r.json()["entry"]["stats"] == envelope("pf2e", {"armor_class": 1}, "public")
+    assert await _sheet(db, town) is None
+
+
 async def test_the_cli_pass_dry_runs_then_converts_and_rebuilds(api, world, db, capsys):
     pages = await _seed(db, world)
     await _run(db, MIG.run_upgrade)
@@ -717,7 +742,11 @@ async def test_the_importer_checks_a_creature_against_the_creature_definition(db
 
     def rec(values):
         return NormalizedRecord(
-            kind="creature", name="Eel", slug="eel", level=None, stats={"values": values}
+            kind="creature",
+            name="Eel",
+            slug="eel",
+            level=None,
+            stats={"values": values},
         )
 
     ok, warning = _validate_stats(
@@ -776,7 +805,6 @@ def _llm(*responses):
 
 
 async def test_route_20_drafts_a_block_and_approval_writes_the_sheet(api, world, db):
-    from app.services import draft_service
     from app.tasks.reminder_tasks import run_lore_entry_draft_generation
 
     await _pf2e(db, world)

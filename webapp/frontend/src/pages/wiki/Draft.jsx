@@ -94,6 +94,22 @@ function rowsFrom(d) {
   return rows.map((f) => ({ label: f.label ?? "", value: f.value ?? "", visibility: f.visibility ?? "gm" }));
 }
 
+/** A staged value as a line: a sheet's rows (strikes, abilities) read by their text. */
+function statText(value) {
+  if (Array.isArray(value) && value.some((v) => v && typeof v === "object")) {
+    return value
+      .map((row) =>
+        row && typeof row === "object"
+          ? Object.values(row)
+              .filter((x) => x !== null && x !== undefined && x !== "" && typeof x !== "object")
+              .join(" ")
+          : String(row)
+      )
+      .join("; ");
+  }
+  return formatStatValue(value);
+}
+
 function statsFrom(d) {
   if (!d) return null;
   if (d.current_stats != null) {
@@ -454,7 +470,11 @@ export default function Draft() {
   }, [statDraft, systemId]);
 
   const schemaNow = schema.key === systemId ? schema : { value: null, failed: false };
-  const section = schemaNow.value?.definition?.[entryType] ?? null;
+  // Lane 11 PR 7: a draft staged for the page's sheet names its own fields
+  // (`labels`), which the old schema's form can't edit; it is shown as a list
+  // and approved as it is (PR 14 draws its review).
+  const sheetDraft = draft?.current_stats?.kind === "sheet_draft";
+  const section = sheetDraft ? null : (schemaNow.value?.definition?.[entryType] ?? null);
 
   const cleanedStats = () =>
     stats && section ? { values: buildValuesPayload(section, stats.values ?? {}), visibility: stats.visibility ?? "gm" } : null;
@@ -808,15 +828,17 @@ export default function Draft() {
           </>
         ) : statRows.length ? (
           <>
-            {schemaNow.failed && (
+            {schemaNow.failed && !sheetDraft && (
               <InlineError>The game system’s field names did not load, so these are shown as they are stored.</InlineError>
             )}
             <dl className="draft-raw">
               {statRows.map(([k, v]) => (
                 <div key={k}>
-                  <dt>{schemaNow.value ? statFieldLabel(schemaNow.value, entryType, k) : k}</dt>
+                  <dt>
+                    {draft.current_stats?.labels?.[k] ?? (schemaNow.value ? statFieldLabel(schemaNow.value, entryType, k) : k)}
+                  </dt>
                   <dd>
-                    {formatStatValue(v)}
+                    {statText(v)}
                     {notesByKey[k] && <span className="faint"> · {sureWord(notesByKey[k].confidence)}</span>}
                   </dd>
                 </div>

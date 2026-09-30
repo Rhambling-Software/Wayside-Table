@@ -1962,8 +1962,10 @@ def _stale(stats: Any, sheet_id: uuid.UUID) -> bool:
 async def refresh_projections(db: AsyncSession, entries: list) -> int:
     """Lazy rebuild on read: a page with a sheet whose ``stats`` is not that
     sheet's projection (a converted block still holding its old envelope)
-    gets it rebuilt now, before anyone reads it. One query when there is
-    nothing to do. Returns how many it rebuilt."""
+    gets it rebuilt now, before anyone reads it — and a creature page still
+    holding an old envelope with no sheet at all (one a campaign import
+    brought after the upgrade) is converted first (D205). One query when
+    there is nothing to do. Returns how many pages it changed."""
     candidates = {
         e.id: e
         for e in entries
@@ -1975,14 +1977,21 @@ async def refresh_projections(db: AsyncSession, entries: list) -> int:
     sheets = (
         await db.scalars(
             select(CharacterSheet).where(
-                CharacterSheet.lore_entry_id.in_(list(candidates)),
-                CharacterSheet.status == "active",
+                CharacterSheet.lore_entry_id.in_(list(candidates))
             )
         )
     ).all()
+    changed = 0
     for sheet in sheets:
-        await rebuild_projection(db, candidates[sheet.lore_entry_id], sheet)
-    return len(sheets)
+        if sheet.status == "active":
+            await rebuild_projection(db, candidates[sheet.lore_entry_id], sheet)
+            changed += 1
+    have = {s.lore_entry_id for s in sheets}
+    for page_id, entry in candidates.items():
+        if page_id not in have and legacy.is_envelope(entry.stats):
+            if await convert_legacy_page(db, entry) is not None:
+                changed += 1
+    return changed
 
 
 def legacy_data(
