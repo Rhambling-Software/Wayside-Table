@@ -51,6 +51,7 @@ import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { agoText, firstName } from "../discussions/talk.js";
 import { useRoster } from "../discussions/useTalk.js";
 import {
+  CARRY_ON_WITH,
   DONE_EDITING,
   EDIT_THE_SHEET,
   EXPORT_THE_SHEET,
@@ -241,7 +242,9 @@ export default function SheetPage() {
     runEntry();
   }, [runEntry, campaignId, entryId]);
   const entry = entryLoad.status === "done" ? entryLoad.result.entry : null;
-  const hasSheet = Boolean(entry?.sheet);
+  // A character still being started is carried on, not read (lane 11 PR 15).
+  const starting = entry?.sheet?.status === "creating";
+  const hasSheet = Boolean(entry?.sheet) && !starting;
 
   const sheetLoad = useAsync(async () => {
     const sheet = await fetchSheet(campaignId, entryId);
@@ -463,6 +466,26 @@ export default function SheetPage() {
         <p className="muted">This page has no sheet yet.</p>
         <div className="row-wrap">
           {mayMake && <MakeSheetButton campaignId={campaignId} entryId={entryId} variant="primary" onMade={() => runEntry()} />}
+          <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
+            {OPEN_THE_PAGE}
+          </Link>
+        </div>
+      </Doc>
+    );
+  }
+
+  // A character still being started: its steps are the way to it (Q7).
+  if (starting) {
+    const carryOn = entry.sheet.can_edit;
+    return (
+      <Doc className={shell} label={`The wiki · ${group} · ${title}`} title={title}>
+        <p className="muted">{carryOn ? `${title} is still being started.` : `${title} is still being started by their player.`}</p>
+        <div className="row-wrap">
+          {carryOn && (
+            <Link className="btn btn--primary" to={`/campaigns/${campaignId}/sheets/${entry.sheet.id}/start`}>
+              {CARRY_ON_WITH} {title}
+            </Link>
+          )}
           <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
             {OPEN_THE_PAGE}
           </Link>

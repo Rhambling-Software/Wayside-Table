@@ -53,6 +53,16 @@ class SheetCreate(BaseModel):
     entries: list[EntryAdd] | None = Field(default=None, max_length=200)
 
 
+class CreationChoices(BaseModel):
+    """What a step of Start a character chose (lane 11 PR 15): a generator's
+    method, PF2e's boosts by source (``{source: [attribute key]}``, plus
+    ``flaws``), the content a step named (kept for the page, not trusted)."""
+
+    methods: dict[str, str | None] | None = None
+    boosts: dict[str, dict[str, list[str]]] | None = None
+    picked: dict[str, dict[str, Any] | None] | None = None
+
+
 class SheetPatch(BaseModel):
     """Autosave (D40): the changes, on the version the page loaded. A
     ``null`` value clears (a source value, an override, an audience)."""
@@ -64,6 +74,7 @@ class SheetPatch(BaseModel):
     visibility: dict[str, AudienceIn | None] | None = None
     locks: dict[str, bool] | None = None
     summary_hint: str | None = Field(default=None, max_length=200)
+    creation: CreationChoices | None = None
 
 
 class EntryPost(BaseModel):
@@ -133,3 +144,28 @@ class ProjectIn(BaseModel):
     """Route #18, Make a block (IS-421): the new page's title."""
 
     title: str | None = Field(default=None, max_length=200)
+
+
+class CreationStart(BaseModel):
+    """Route #22: start a character — for yourself, or (a GM) for
+    ``for_user_id``; for a character already on Members (``character_id``),
+    or on a person's page with an empty sheet (``lore_entry_id``)."""
+
+    character_id: uuid.UUID | None = None
+    for_user_id: uuid.UUID | None = None
+    name: str | None = Field(default=None, max_length=200)
+    lore_entry_id: uuid.UUID | None = None
+
+
+class RollIn(BaseModel):
+    """Route #23: roll a generator's method (D85: creation and levelling
+    only)."""
+
+    generator: str = Field(min_length=1, max_length=200)
+    method: str | None = Field(default=None, max_length=60)
+    step: str | None = Field(default=None, max_length=60)
+    level: int | None = Field(default=None, ge=1, le=30)
+
+
+class FinishIn(BaseModel):
+    expected_version: int

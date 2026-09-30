@@ -30,7 +30,7 @@ const canSave = (s) => Boolean(s.server) && s.save !== "saving" && s.save !== "c
 
 const isLockRefusal = (error) => error?.status === 403 && /locked by the GM/i.test(error.message ?? "");
 
-export function useSheetEditor({ campaignId, entryId, result, enabled = true }) {
+export function useSheetEditor({ campaignId, entryId, result, enabled = true, reread = null }) {
   const incoming = result?.sheet ?? null;
   const definition = result?.definition ?? null;
   const [state, dispatch] = useReducer(editorReducer, initialEditor);
@@ -54,18 +54,19 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true }) 
 
   const refetch = useCallback(async () => {
     try {
-      const fresh = await fetchSheet(campaignId, entryId);
+      // A character still being started has no page to read it through (`reread`).
+      const fresh = reread ? await reread() : await fetchSheet(campaignId, entryId);
       dispatch({ type: "adopt", sheet: fresh, keepDraft: true });
     } catch {
       // The refusal is on screen; the next save or a reload reads it again.
     }
-  }, [campaignId, entryId]);
+  }, [campaignId, entryId, reread]);
 
   const save = useCallback(async () => {
     const s = ref.current;
     if (!canSave(s)) return { status: s.save, version: s.base };
     const body = saveBody(s, toWire);
-    const sent = { data: s.draft.data, visibility: s.draft.visibility, locks: s.draft.locks, entries: s.draft.entries };
+    const sent = { data: s.draft.data, visibility: s.draft.visibility, locks: s.draft.locks, entries: s.draft.entries, creation: s.draft.creation };
     dispatch({ type: "saveStart" });
     // Straight away, not at the next render: two calls in one tick (a blur and
     // the timer) must not send the same words twice.
@@ -138,6 +139,8 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true }) 
   const setLock = useCallback((key, on) => dispatch({ type: "lock", key, on }), []);
   const editEntry = useCallback((id, key, value) => dispatch({ type: "entry", id, key, value }), []);
   const removeEntry = useCallback((id) => dispatch({ type: "entry", id, remove: true }), []);
+  const choose = useCallback((part, key, value) => dispatch({ type: "creation", part, key, value }), []);
+  const rolled = useCallback((roll) => dispatch({ type: "rolled", roll }), []);
   const hot = useCallback((answer, mine = false) => dispatch({ type: "hot", hot: answer, mine }), []);
   const hotRefused = useCallback((message) => dispatch({ type: "hotRefused", message }), []);
   const keepMine = useCallback(() => dispatch({ type: "keepMine" }), []);
@@ -166,6 +169,8 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true }) 
     setLock,
     editEntry,
     removeEntry,
+    choose,
+    rolled,
     hot,
     hotRefused,
     adoptKeeping,

@@ -1,6 +1,8 @@
 """Character sheets and stat blocks (lane 11 PR 3, #737; contract §3.8,
 routes #1–12; PR 11 adds #14, the rests; PR 12 #15–18, Show the table, Take
-it back and Make a block).
+it back and Make a block; PR 15 #22–25, Start a character, with two additive
+reads: the characters still being started (Members' "Carry on with …") and
+one of them).
 
 ``router`` is mounted at ``/api/campaigns`` (like ``parties``);
 ``definitions_router`` at ``/api`` for route #1, which names no campaign.
@@ -31,19 +33,22 @@ from app.models.game_system import GameSystem
 from app.models.sheet import SheetDefinition
 from app.models.user import User
 from app.schemas.sheets import (
+    CreationStart,
     EntryPost,
+    FinishIn,
     ProjectIn,
     ResourcesIn,
     RestIn,
     RestoreIn,
     RevealIn,
+    RollIn,
     SheetCreate,
     SheetPatch,
     TakeBackIn,
 )
 from app.reference import pack_sheets
 from app.services import sheet_definitions_service as defs
-from app.services import sheet_rest, sheet_reveal, sheet_service
+from app.services import sheet_creation, sheet_rest, sheet_reveal, sheet_service
 from app.services.sheet_service import SheetChanged, SheetError
 
 router = APIRouter(tags=["sheets"])
@@ -518,3 +523,122 @@ async def make_a_block(
         return _error(exc)
     await db.commit()
     return _json(out, status.HTTP_201_CREATED)
+
+
+# ── #22–25 Start a character (wave B, PR 15) ─────────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/creations")
+async def list_creations(
+    campaign_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Members' "Carry on with …" (Q7): the characters still being started
+    that this reader may carry on (their own; every one for a GM). Clears
+    those left for 30 days first."""
+    out = await sheet_creation.waiting(db, campaign_id, user)
+    await db.commit()
+    return _json(out)
+
+
+@router.post("/{campaign_id}/sheets/creations")
+async def start_creation(
+    campaign_id: uuid.UUID,
+    payload: CreationStart,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #22: start a character (D202: its page is made at Finish).
+    201 with ``{sheet, steps}``; 200 when the page already had one being
+    started, which is carried on."""
+    try:
+        out, made = await sheet_creation.start(
+            db, campaign_id, user, payload.model_dump(exclude_unset=True)
+        )
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out, status.HTTP_201_CREATED if made else status.HTTP_200_OK)
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/creation")
+async def read_creation(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """A character being started, as route #22 answers: its page reloads
+    from here."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        return _json(await sheet_creation.read(db, ctx))
+    except SheetError as exc:
+        return _error(exc)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/roll")
+async def roll_generator(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: RollIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #23: the server rolls, and keeps every die (D85: creation and
+    levelling only)."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_creation.roll(db, ctx, payload.model_dump())
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/finish")
+async def finish_creation(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: FinishIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #24: 422 names the steps still to do; otherwise the page is
+    made (when there is none), the character linked or made, and the sheet
+    is the character's."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        try:
+            out = await sheet_creation.finish(db, ctx, payload.expected_version)
+        except SheetChanged as exc:
+            current = await sheet_service.sheet_out(db, ctx)
+            return _json({"detail": exc.detail, "current": current}, 409)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+@router.delete("/{campaign_id}/sheets/{sheet_id}")
+async def delete_creation(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #25: only a character still being started (409 otherwise)."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        await sheet_creation.discard(db, ctx)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

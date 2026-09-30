@@ -468,12 +468,16 @@ describe("the generic sheet's rows", () => {
     await userEvent.click(within(attributes).getByRole("button", { name: "Add a row: Attributes" }));
     await userEvent.type(within(attributes).getByRole("textbox", { name: "Attribute, row 2" }), "Wits");
     await userEvent.type(within(attributes).getByRole("textbox", { name: "Value, row 2" }), "d6");
-    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalled(), WAIT);
-    const last = sheets.patchSheet.mock.calls.at(-1)[2];
-    expect(last.data.attributes).toEqual([
-      { label: "Grit", value: "d8" },
-      { label: "Wits", value: "d6" },
-    ]);
+    // The autosave may go while the row is half typed (a slow runner pauses
+    // between keys), so what counts is that the last save carries the row whole.
+    await waitFor(
+      () =>
+        expect(sheets.patchSheet.mock.calls.at(-1)?.[2].data.attributes).toEqual([
+          { label: "Grit", value: "d8" },
+          { label: "Wits", value: "d6" },
+        ]),
+      WAIT,
+    );
   });
 
   it("gives a new inventory row its defaults, and removes a row", async () => {
@@ -483,9 +487,11 @@ describe("the generic sheet's rows", () => {
     await userEvent.click(within(inventory).getByRole("button", { name: "Add a row: Inventory" }));
     expect(within(inventory).getByRole("spinbutton", { name: "Qty, row 3" })).toHaveValue(1);
     await userEvent.click(within(inventory).getByRole("button", { name: "Remove this row: Inventory, row 1" }));
-    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalled(), WAIT);
-    const rows = sheets.patchSheet.mock.calls.at(-1)[2].data.inventory;
-    expect(rows.map((r) => r.name ?? null)).toEqual(["Lantern", null]);
+    // A save may go between the add and the remove; the last one has both.
+    await waitFor(
+      () => expect(sheets.patchSheet.mock.calls.at(-1)?.[2].data.inventory.map((r) => r.name ?? null)).toEqual(["Lantern", null]),
+      WAIT,
+    );
   });
 
   it("puts a refused cell's message at that cell, from the row's own path", async () => {

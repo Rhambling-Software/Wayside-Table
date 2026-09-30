@@ -171,7 +171,9 @@ class Ctx:
     """One reader of one sheet, and everything needed to answer them."""
 
     sheet: CharacterSheet
-    entry: LoreEntry
+    #: The page; ``None`` only for a character still being started from
+    #: Members (wave B, D202): the page is made when it is finished.
+    entry: LoreEntry | None
     campaign: Campaign
     roster: Roster
     viewer: Viewer
@@ -225,16 +227,37 @@ async def _sheet(db: AsyncSession, where, *, for_update: bool) -> CharacterSheet
     return await db.scalar(q)
 
 
+def creation_of(sheet: CharacterSheet) -> dict[str, Any]:
+    """A sheet being started keeps who it is for (and its steps' own
+    choices) in ``source_ref["creation"]`` (lane 11 PR 15)."""
+    found = (sheet.source_ref or {}).get("creation")
+    return dict(found) if isinstance(found, Mapping) else {}
+
+
+def _plays(
+    roster: Roster, user_id: uuid.UUID, entry: LoreEntry | None, sheet: CharacterSheet
+) -> bool:
+    """Whether *user_id* is the sheet's player: they play its page, or it is
+    a character being started for them."""
+    if sheet.entity_kind != "character":
+        return False
+    if entry is not None and roster.plays_page(user_id, entry.id):
+        return True
+    return sheet.status == "creating" and creation_of(sheet).get("for_user_id") == str(
+        user_id
+    )
+
+
 async def _ctx(
     db: AsyncSession,
     campaign: Campaign,
-    entry: LoreEntry,
+    entry: LoreEntry | None,
     sheet: CharacterSheet,
     roster: Roster,
     user: User,
 ) -> Ctx:
     viewer = roster.viewer(user.id)
-    is_owner = sheet.entity_kind == "character" and roster.plays_page(user.id, entry.id)
+    is_owner = _plays(roster, user.id, entry, sheet)
     ref = await defs.get_ref(db, sheet.definition_id)
     cd = await defs.compiled(db, ref)
     return Ctx(
@@ -278,7 +301,10 @@ async def open_page_sheet(
     if sheet is None:
         raise SheetError(NO_SHEET, 404)
     campaign = await db.get(Campaign, campaign_id)
-    return await _ctx(db, campaign, entry, sheet, roster, user)
+    ctx = await _ctx(db, campaign, entry, sheet, roster, user)
+    if sheet.status == "creating" and not ctx.access.can_edit:
+        raise SheetError(NO_SHEET, 404)
+    return ctx
 
 
 async def open_sheet(
@@ -294,17 +320,25 @@ async def open_sheet(
         and_(CharacterSheet.id == sheet_id, CharacterSheet.campaign_id == campaign_id),
         for_update=for_update,
     )
-    # A sheet still being started (wave B) has no page to read it through.
-    if sheet is None or sheet.lore_entry_id is None:
+    if sheet is None:
         raise SheetError(SHEET_NOT_FOUND, 404)
     roster = await load_roster(db, campaign_id)
-    entry = await _readable_page(
-        db, campaign_id, sheet.lore_entry_id, roster.viewer(user.id)
-    )
-    if entry is None:
+    entry = None
+    if sheet.lore_entry_id is not None:
+        entry = await _readable_page(
+            db, campaign_id, sheet.lore_entry_id, roster.viewer(user.id)
+        )
+        if entry is None:
+            raise SheetError(SHEET_NOT_FOUND, 404)
+    elif sheet.status != "creating":
         raise SheetError(SHEET_NOT_FOUND, 404)
     campaign = await db.get(Campaign, campaign_id)
-    return await _ctx(db, campaign, entry, sheet, roster, user)
+    ctx = await _ctx(db, campaign, entry, sheet, roster, user)
+    # A character still being started is its player's and the GMs' alone
+    # (wave B): nobody else knows it is there.
+    if sheet.status == "creating" and not ctx.access.can_edit:
+        raise SheetError(SHEET_NOT_FOUND, 404)
+    return ctx
 
 
 def _editor(ctx: Ctx) -> None:
@@ -660,7 +694,7 @@ def _prose(ctx: Ctx, reader: Reader) -> dict[str, str]:
         for path, spec in ctx.fields.items()
         if spec.get("type") == "richtext" and spec.get("wiki_section")
     }
-    if not wanted:
+    if not wanted or ctx.entry is None:
         return {}
     text = wiki_audience.render(ctx.entry, ctx.viewer, ctx.roster)
     lines = wiki_text.normalise(text).split("\n")
@@ -779,7 +813,16 @@ async def sheet_out(
         "updated_at": sheet.updated_at,
         "updated_by": await _name(db, ctx.roster, sheet.updated_by),
         "notices": notices,
+        **(_creation_out(ctx, part["values"]) if sheet.status == "creating" else {}),
     }
+
+
+def _creation_out(ctx: Ctx, values: Mapping[str, Any]) -> dict[str, Any]:
+    """``creation`` on a sheet still being started (lane 11 PR 15): its
+    steps as they stand, and the choices the steps keep."""
+    from app.services import sheet_creation
+
+    return {"creation": sheet_creation.creation_out(ctx, values)}
 
 
 def _advancement(ctx: Ctx, values: Mapping[str, Any], reader: Reader) -> dict | None:
@@ -1057,7 +1100,11 @@ async def write_projection(
     evaluation: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Write the page's ``stats`` without touching its ``updated_at`` (a hit
-    point is not an edit of the page)."""
+    point is not an edit of the page). A sheet still being started has no
+    page yet, or not one it speaks for: nothing is written until it is
+    finished."""
+    if ctx.entry is None or ctx.sheet.status == "creating":
+        return dict(ctx.entry.stats or {}) if ctx.entry is not None else {}
     stats = projection(ctx, state, evaluation)
     await db.execute(
         update(LoreEntry)
@@ -1239,6 +1286,7 @@ class Change:
         self.overrides = copy.deepcopy(sheet.overrides or {})
         self.visibility = copy.deepcopy(sheet.field_visibility or {})
         self.locked = list(sheet.locked_paths or [])
+        self.source_ref = copy.deepcopy(sheet.source_ref or {})
         self.problems: list[tuple[str, str]] = []
         self.summary: list[str] = []
         self.changed = False
@@ -1589,10 +1637,14 @@ async def _save(
     sheet.overrides = change.overrides
     sheet.field_visibility = change.visibility
     sheet.locked_paths = change.locked
+    sheet.source_ref = change.source_ref
     sheet.version = (sheet.version or 0) + 1
     sheet.updated_by = ctx.user.id
     sheet.updated_at = now
-    await record_version(db, sheet, kind, ctx.user.id, summary, now=now)
+    # A character still being started keeps no history: its first version
+    # is the one Finish makes (``creation``).
+    if sheet.status != "creating":
+        await record_version(db, sheet, kind, ctx.user.id, summary, now=now)
     await db.flush()
     state = _state(sheet)
     evaluation = run(ctx, state, resolved)
@@ -1607,6 +1659,10 @@ async def patch_sheet(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> di
     if body.get("expected_version") != ctx.sheet.version:
         raise SheetChanged()
     change = Change(ctx)
+    if body.get("creation"):
+        from app.services import sheet_creation
+
+        sheet_creation.apply_choices(change, body["creation"])
     if body.get("locks"):
         change.set_locks(body["locks"])
     if body.get("data"):
@@ -2073,7 +2129,11 @@ async def export(db: AsyncSession, ctx: Ctx) -> dict[str, Any]:
         "system": ctx.ref.system_key,
         "entity_kind": ctx.sheet.entity_kind,
         "definition_version": ctx.sheet.definition_version,
-        "name": wiki_audience.title_for(ctx.entry, ctx.viewer),
+        "name": (
+            wiki_audience.title_for(ctx.entry, ctx.viewer)
+            if ctx.entry is not None
+            else str((ctx.sheet.data or {}).get("name") or "")
+        ),
         "data": part["data"],
         "entries": part["entries"],
         "resources": part["resources"],
@@ -2101,8 +2161,15 @@ async def picker(
 
     _editor(ctx)
     lists = {p: s for p, s in ctx.fields.items() if s.get("type") == "entries"}
+    # A choice that names content (PF2e's ancestry, class, background: an
+    # ``enum`` with ``from``) takes that one kind (lane 11 PR 15).
+    named = {
+        p: {"kinds": [s["from"]]}
+        for p, s in ctx.fields.items()
+        if s.get("type") in ("enum", "tags") and isinstance(s.get("from"), str)
+    }
     if field is not None:
-        spec = lists.get(field)
+        spec = lists.get(field) or named.get(field)
         if spec is None:
             raise SheetError(
                 "This sheet has no such list.",
@@ -2121,7 +2188,12 @@ async def picker(
         # A condition goes on the hot half (route #7's conditions.<slug>),
         # not into a list: any sheet takes one.
         accepts = ["condition"]
-    elif kind is not None and accepts and kind not in accepts:
+    elif (
+        kind is not None
+        and accepts
+        and kind not in accepts
+        and not (field is None and any(kind in n["kinds"] for n in named.values()))
+    ):
         raise SheetError(
             "This sheet doesn't take that.",
             422,
@@ -2147,6 +2219,8 @@ async def picker(
         user=ctx.user,
         limit=limit if one_kind or not accepts else search_service.MAX_LIMIT,
     )
+    if accepts and kind is not None and kind not in accepts:
+        accepts = [kind]
     if accepts:
         found = [r for r in found if r["kind"] in accepts]
     found = found[:limit]
