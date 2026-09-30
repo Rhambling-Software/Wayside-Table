@@ -6,6 +6,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
+  /* `Panel` is the kit's frame with no padding of its own, so the room
+     inside the border is this box's to give — the same `--sp-4` the drawing
+     gives it (lane 8's `.tbx`) and the AI panel above it on the same page
+     has (`.aipanel`). Without it the text ran into the border (#980). */
+  padding: var(--sp-4);
   /* Its own room above and below: in Settings it sits between a field's hint
      and "Test runs", neither of which brings any margin of its own, and on a
      phone the three ran together (#902's phone render check). */
