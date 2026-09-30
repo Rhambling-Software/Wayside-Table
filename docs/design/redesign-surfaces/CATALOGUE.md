@@ -357,7 +357,7 @@ All twelve are recorded here with the rest.
 | [CAMP-5](#camp-5) | Highlights (campaign quotes) | 6 | 0 | 0 | 4 |
 | [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 4 | 10 |
 | [CAMP-7](#camp-7) | Analytics | 11 | 0 | 0 | 0 |
-| [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 9 | 3 |
+| [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 9 | 4 |
 | [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 4 | 4 |
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
 | [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 8 |
@@ -404,7 +404,7 @@ All twelve are recorded here with the rest.
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 42 | 1 |
+| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 43 | 1 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
@@ -1684,7 +1684,7 @@ _Today:_ CampaignDetail member list, characters, InvitePanel's member side, Camp
 | IS-382 | Who “Add someone” and “Attach to an account” can find is an instance setting — anyone on this server, or only people the GM has played with — and the line under the search box says which is in force | admin | #659 lane 2 backfill (D56); #702 | anyone on this server; people you have played with · also: ADMIN-1 |
 | IS-383 | The owner can step down as GM and keep ownership, but only while another member is GM | owner | #659 lane 2 backfill (D57) | another GM exists (offered); sole GM (absent) · also: CAMP-11 |
 
-**Also shown or reached here** (3): CA-003 (SH-7), CA-012 (CAMP-1), IS-416 (WIKI-19)
+**Also shown or reached here** (4): CA-003 (SH-7), CA-012 (CAMP-1), IS-416 (WIKI-19), IS-464 (WIKI-19)
 
 <a id="camp-9"></a>
 ### CAMP-9 · Settings: General
@@ -3971,7 +3971,7 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 - **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
 - **Decided (D74 to D85, 2026-09-21):** lane 9 drawn from the research: a sheet is its own document with source values, entries with provenance and hot resources, computed from a **definition that is data in a pack** — two per system, character and creature — with per-field visibility, the system's own creation steps and generators, declarative modifiers, prose left on the page, Foundry both ways and Pathbuilder in, versioned definitions and the block as the card's face at the table (`IS-404` to `IS-436`). The shape is `docs/design/character-sheets-spec.md`. **Reviewed by the owner the same day** ("Looks great"): Q11 to Q14 yes; levelling up added to the sheet (`IS-437`, D78); every derivation shown once with its components beneath; rolling during play is Foundry's, not Quest Board's (D85 amended).
 
-**Planned** (42)
+**Planned** (43)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4017,6 +4017,7 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 | IS-460 | "Rest…" in the sheet header's menu: 5e's short rest and long rest, PF2e's daily preparations and Refocus; a small dialog says what the rest restores (hit dice, spell slots, focus, and what else the game's rules name) before Rest is pressed; it is a quick change with no version; hero points refill when a session starts, not by a rest | GM, char-owner | lane 11 PR 0 (D209) | PF2e: daily preparations; Refocus; 5e: short rest; long rest |
 | IS-462 | Reaching a level adds a milestone ("Ossian Vale reached level 7") tied to the campaign's last played session and shown on the campaign's history as milestones are today; the recap is not promised to say it (D210) | member | lane 11 PR 0 (D210); built in lane 11 PR 16 | a level reached; no session played yet |
 | IS-463 | "Make a sheet" on a person's or a creature's page that has none, from the page and from its sheet address: the GM on any of them, a character's own player on theirs; it opens the sheet it makes (IS-426 says what a page with no sheet says) | GM, char-owner | lane 11 PR 10 (D202, IS-426); built in lane 11 PR 10 | the button; making; refused by the server, with Try again · also: WIKI-3 |
+| IS-464 | "Carry on with …" on Members & characters: a character begun and left, kept for 30 days and offered under the person it is for, the GM seeing every one; the same on the page a sheet is being started for, where the sheet is not shown until it is finished (Q7) | GM, player | lane 11 PR 15 (Q7, D202); built in lane 11 PR 15 | a character with a name; one with none yet; cleared after 30 days · also: CAMP-8 |
 
 **Also shown or reached here** (1): IS-461 (CAMP-9)
 
@@ -4984,12 +4985,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 463 | 463 |
+| IS | 464 | 464 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1732** | **1732** |
+| **Total** | **1733** | **1733** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
