@@ -38,6 +38,7 @@ import {
   Stat,
   TrackLine,
   fieldOf,
+  isDotPool,
   slotHint,
   spellNotes,
   spellRank,
@@ -249,10 +250,19 @@ function fieldItems(ctx, path) {
       const unit = unitOf(model, path);
       return [{ t: "line", key: path, style: "rem", label: spec.label, text: `${plain(raw)}${unit ? ` ${unit}` : ""}` }];
     }
-    case "resource":
-      return [{ t: "inline", key: path, node: <ResourceLine model={model} path={path} hot={ctx.hot} /> }];
+    case "resource": {
+      const bare = String(spec.label ?? "").toLowerCase() === String(ctx.groupTitle ?? "").toLowerCase();
+      return [
+        {
+          t: "inline",
+          key: path,
+          pips: isDotPool(model, path),
+          node: <ResourceLine model={model} path={path} hot={ctx.hot} bare={bare} />,
+        },
+      ];
+    }
     case "track":
-      return [{ t: "inline", key: path, node: <TrackLine model={model} path={path} hot={ctx.hot} /> }];
+      return [{ t: "inline", key: path, pips: true, node: <TrackLine model={model} path={path} hot={ctx.hot} /> }];
     case "rank":
       return [{ t: "inline", key: path, node: <RankLine model={model} path={path} ed={ed} /> }];
     case "richtext": {
@@ -417,12 +427,42 @@ function GroupPill({ ctx, said, kind }) {
   );
 }
 
-export function renderGroup(ctx, group, gi) {
+/**
+ * Pips that follow one another (hero points, dying, wounded) are one row, as
+ * drawn: each label tight against its pips, the pairs wrapping as units.
+ */
+function pipRows(items) {
+  const out = [];
+  for (const it of items) {
+    const prev = out[out.length - 1];
+    if (it.pips && prev?.pipsRow) prev.parts.push(it);
+    else if (it.pips) out.push({ t: "inline", key: `pips-${it.key}`, pipsRow: true, parts: [it] });
+    else out.push(it);
+  }
+  return out.map((it) =>
+    it.pipsRow
+      ? {
+          t: "inline",
+          key: it.key,
+          node: (
+            <div className="cs__pipsrow">
+              {it.parts.map((p) => (
+                <span key={p.key}>{p.node}</span>
+              ))}
+            </div>
+          ),
+        }
+      : it,
+  );
+}
+
+export function renderGroup(outer, group, gi) {
+  const ctx = { ...outer, groupTitle: group.title };
   const { model } = ctx;
   const atoms = group.blocks.flatMap((b) => atomsOf(model, b));
   const foot = atoms.some(isFoot) ? footOf(model) : { hint: null, foot: "", encumbered: false };
   const rest = atoms.filter((a) => !isFoot(a));
-  const items = paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)), group.title);
+  const items = pipRows(paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)), group.title));
   // Conditions sit with the hit points (the drawing's phone still): the group
   // that holds the sheet's first pool.
   if (ctx.primary && atoms.some((a) => a.t === "field" && a.path === ctx.primary)) {

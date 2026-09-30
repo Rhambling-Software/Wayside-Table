@@ -13,6 +13,7 @@ import { Button, Chip, Field, Icon, InlineError, Modal, cx } from "../../ui/inde
 import { fetchSheetPicker } from "../../api/sheets.js";
 import { ADD_A_CONDITION, CAST, EXPENDED } from "../../vocabulary.js";
 import { GoneChip } from "./Fields.jsx";
+import { LockedChip } from "./EditFields.jsx";
 import { conditionName, currentOf, knownConditions } from "./hot.js";
 import { plain, rowName } from "./model.js";
 
@@ -26,6 +27,8 @@ import { plain, rowName } from "./model.js";
  */
 export function SpellList({ model, rows, hot, pool, expendable = false, note }) {
   const poolLeft = pool ? currentOf(model.resources[pool.path], pool.max) : null;
+  // What the GM locked (the slots, or the list's rows) is shown, not pressed.
+  const poolLocked = Boolean(pool && hot.isLocked?.(pool.path));
   return (
     <ul className="skl cs__spells">
       {rows.map((r) => {
@@ -44,6 +47,8 @@ export function SpellList({ model, rows, hot, pool, expendable = false, note }) 
           hot.apply(ops);
         };
         const empty = pool && !(poolLeft > 0);
+        const rowLocked = Boolean(hot.isLocked?.(r.field));
+        const off = poolLocked || (marks && rowLocked) ? "Locked by the GM." : empty ? pool.empty : undefined;
         return (
           <li key={r.id}>
             <span className="n">
@@ -63,7 +68,7 @@ export function SpellList({ model, rows, hot, pool, expendable = false, note }) 
                   className="linkish cs__expended"
                   aria-pressed="true"
                   aria-label={`${name}: ${EXPENDED}. Mark it ready`}
-                  disabled={hot.busy}
+                  disabled={hot.busy || rowLocked}
                   onClick={ready}
                 >
                   {EXPENDED}
@@ -73,7 +78,7 @@ export function SpellList({ model, rows, hot, pool, expendable = false, note }) 
                   variant="ghost"
                   size="sm"
                   aria-label={`${CAST} ${name}`}
-                  why={empty ? pool.empty : undefined}
+                  why={off}
                   busy={hot.busy}
                   onClick={cast}
                 >
@@ -142,27 +147,29 @@ export function Conditions({ model, hot }) {
   const [adding, setAdding] = useState(false);
   const list = conditionsOf(model);
   if (!list.length && !hot) return null;
-  const set = (slug, value) => hot.apply([{ path: `conditions.${slug}`, op: "set", value }]);
+  // The GM's lock on the conditions: shown, and nothing to press.
+  const locked = Boolean(hot?.isLocked?.("conditions"));
+  const can = hot && !locked;
+  const step = (c, by) => hot.apply([{ path: `conditions.${c.slug}`, op: "add", value: by }]);
   return (
     <div className="cs__conds">
-      <h3 className="cs__subt">Conditions</h3>
-      <div className="row-wrap">
-        {list.length === 0 && <span className="rem">None</span>}
+      <h3 className="sr-only">Conditions</h3>
+      <div className="cs__condrow">
         {list.map((c) => (
-          <Chip key={c.slug} kind={c.value !== null ? "warn" : "default"} className="cs__cond">
-            <span>
+          <span key={c.slug} className="cs__condunit">
+            <Chip kind={c.value !== null ? "warn" : "default"} className="cs__cond">
               {c.name}
               {c.value !== null ? ` ${plain(c.value)}` : ""}
-            </span>
-            {c.until && <span className="rem"> until {c.until}</span>}
-            {hot && c.value !== null && (
-              <>
+              {c.until && <span className="rem"> until {c.until}</span>}
+            </Chip>
+            {can && c.value !== null && (
+              <span className="cs__stepper">
                 <button
                   type="button"
                   className="linkish cs__condbtn"
                   aria-label={c.value <= 1 ? `Remove ${c.name}` : `${c.name}: lower to ${plain(c.value - 1)}`}
                   disabled={hot.busy}
-                  onClick={() => hot.apply([{ path: `conditions.${c.slug}`, op: "add", value: -1 }])}
+                  onClick={() => step(c, -1)}
                 >
                   −
                 </button>
@@ -171,33 +178,34 @@ export function Conditions({ model, hot }) {
                   className="linkish cs__condbtn"
                   aria-label={`${c.name}: raise to ${plain(c.value + 1)}`}
                   disabled={hot.busy}
-                  onClick={() => hot.apply([{ path: `conditions.${c.slug}`, op: "add", value: 1 }])}
+                  onClick={() => step(c, 1)}
                 >
                   +
                 </button>
-              </>
+              </span>
             )}
-            {hot && c.value === null && (
+            {can && c.value === null && (
               <button
                 type="button"
                 className="linkish cs__condbtn"
                 aria-label={`Remove ${c.name}`}
                 disabled={hot.busy}
-                onClick={() => set(c.slug, null)}
+                onClick={() => hot.apply([{ path: `conditions.${c.slug}`, op: "set", value: null }])}
               >
                 <Icon name="close" />
               </button>
             )}
-          </Chip>
+          </span>
         ))}
-        {hot && (
-          <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
+        {can && (
+          <button type="button" className="linkish cs__addcond" aria-label={ADD_A_CONDITION} onClick={() => setAdding(true)}>
             <Icon name="add" />
-            {ADD_A_CONDITION}
-          </Button>
+            <span aria-hidden="true">Condition</span>
+          </button>
         )}
+        {locked && list.length > 0 && <LockedChip />}
       </div>
-      {hot && adding && <AddCondition model={model} hot={hot} onClose={() => setAdding(false)} />}
+      {can && adding && <AddCondition model={model} hot={hot} onClose={() => setAdding(false)} />}
     </div>
   );
 }

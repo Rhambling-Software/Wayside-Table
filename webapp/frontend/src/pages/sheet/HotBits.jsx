@@ -11,7 +11,7 @@ import { quickRestFor } from "./hot.js";
 /* ── Temporary hit points ─────────────────────────────────────────────────── */
 
 /** "temp 0", as a number to change: set when it is left or Enter is pressed. */
-export function TempInput({ path, label, value, hot }) {
+export function TempInput({ path, label, value, hot, disabled = false }) {
   const id = useId();
   const [text, setText] = useState(String(value ?? 0));
   const ref = useRef(null);
@@ -19,6 +19,7 @@ export function TempInput({ path, label, value, hot }) {
     if (document.activeElement !== ref.current) setText(String(value ?? 0));
   }, [value]);
   const commit = () => {
+    if (disabled) return;
     const n = Number(text);
     if (text === "" || !Number.isFinite(n) || n < 0) {
       setText(String(value ?? 0));
@@ -44,6 +45,7 @@ export function TempInput({ path, label, value, hot }) {
         inputMode="numeric"
         min={0}
         value={text}
+        readOnly={disabled}
         aria-label={`Temporary ${label.toLowerCase()}`}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}

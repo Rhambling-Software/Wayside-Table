@@ -13,7 +13,10 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import SheetPage from "./SheetPage.jsx";
 import { editorReducer, initialEditor } from "./editState.js";
 import { POLL_MS, knownConditions, useHotHalf } from "./hot.js";
-import { takeLabel } from "./RestDialog.jsx";
+import { countProblem, takeLabel } from "./RestDialog.jsx";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cardLines } from "./AddFromContent.jsx";
 import { buildSheet, loadDefinition } from "./sheetFixtures.js";
 
@@ -150,8 +153,8 @@ describe("hit points at the table", () => {
 });
 
 describe("a pool the GM locked", () => {
-  it("refuses at the table: the save line warns as a refused save does, and the hot half is read again", async () => {
-    const sheet = serve(ossian({ locked_paths: ["hp"] }));
+  it("a lock set since the page loaded refuses: the save line warns as a refused save does, and the hot half is read again", async () => {
+    const sheet = serve(ossian());
     sheets.postSheetResources.mockRejectedValue(Object.assign(new Error("Hit Points is locked by the GM."), { status: 403 }));
     sheets.fetchSheetResources.mockResolvedValueOnce(hotAnswer(sheet));
     open();
@@ -160,6 +163,41 @@ describe("a pool the GM locked", () => {
     expect(await screen.findByText(/That part of the sheet is the GM.s to change/)).toBeInTheDocument();
     await waitFor(() => expect(sheets.fetchSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, { sinceRev: -1 }));
     expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("51");
+  });
+});
+
+describe("what the GM locked, as the page loads", () => {
+  it("draws a locked pool's −5 / −1 / +, temp and pips as locked, with the fields' chip, and nothing is sent", async () => {
+    serve(ossian({ locked_paths: ["hp", "hero"] }));
+    open();
+    const hp = await screen.findByRole("group", { name: "Hit Points" });
+    for (const name of ["−5 Hit Points", "−1 Hit Points", "+ Hit Points"]) {
+      expect(within(hp).getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+    }
+    await userEvent.click(within(hp).getByRole("button", { name: "−1 Hit Points" }));
+    expect(screen.getByRole("spinbutton", { name: "Temporary hit points" })).toHaveAttribute("readonly");
+    const hero = screen.getByRole("button", { name: "Hero Points, box 3 of 3" });
+    expect(hero).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(hero);
+    expect(sheets.postSheetResources).not.toHaveBeenCalled();
+    expect(screen.getAllByText("locked by the GM").length).toBeGreaterThanOrEqual(2);
+    // Dying is not locked: still hers to press.
+    expect(screen.getByRole("button", { name: "Dying, box 1 of 4" })).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("locks the conditions, and never stops the GM", async () => {
+    serve(buildSheet("pf2e", "ossian-vale-frightened-off-guard", { changes: { access: OWNER, locked_paths: ["conditions"] } }));
+    const view = open();
+    const card = (await screen.findByRole("heading", { name: "Conditions" })).closest(".csg");
+    expect(within(card).getByText("Frightened 1")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /Frightened|Add a condition|Remove/ })).toBeNull();
+    expect(within(card).getByText("locked by the GM")).toBeInTheDocument();
+    view.unmount();
+    serve(buildSheet("pf2e", "ossian-vale-frightened-off-guard", { changes: { locked_paths: ["conditions", "hp"] } }));
+    open();
+    const gm = (await screen.findByRole("heading", { name: "Conditions" })).closest(".csg");
+    expect(within(gm).getByRole("button", { name: "Frightened: raise to 2" })).toBeInTheDocument();
+    expect(within(gm).getByRole("button", { name: "−5 Hit Points" })).not.toHaveAttribute("aria-disabled");
   });
 });
 
@@ -371,6 +409,62 @@ describe("Rest…", () => {
     for (const b of screen.queryAllByRole("button")) expect(b.textContent).not.toMatch(/\broll/i);
   });
 
+  it("checks the number of dice before anything is sent, and asks for the total only then", async () => {
+    serve(tam(), { title: "Tam Ridley", sheet: { ...ENTRY.sheet, system_short_name: "D&D 5e" } });
+    sheets.fetchSheetRests.mockResolvedValue([
+      {
+        rest: "short",
+        label: "Short Rest",
+        hint: "an hour",
+        available: true,
+        why: null,
+        spend: { path: "hit_dice", label: "Hit Point Dice", left: 2, die: 10, each: 2, into: "hp" },
+        changes: [],
+      },
+    ]);
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Rest…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rest" });
+    const count = await within(dialog).findByLabelText("Hit Point Dice to spend");
+    fireEvent.change(count, { target: { value: "3" } });
+    expect(count).toHaveAttribute("aria-invalid", "true");
+    expect(count).toHaveAccessibleDescription(/Is at most 2\./);
+    expect(within(dialog).queryByLabelText("What the dice came to")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Take a short rest" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.change(count, { target: { value: "0" } });
+    expect(count).toHaveAccessibleDescription(/Is at least 1\./);
+    expect(within(dialog).queryByLabelText("What the dice came to")).toBeNull();
+    fireEvent.change(count, { target: { value: "2" } });
+    expect(count).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).getByLabelText("What the dice came to")).toBeInTheDocument();
+    // Nothing was asked of the server for a count that did not fit.
+    for (const call of sheets.takeSheetRest.mock.calls) expect(call[2].spend?.count).not.toBe(3);
+  });
+
+  it("says what is wrong with a count", () => {
+    expect(countProblem("", 2)).toBeNull();
+    expect(countProblem("2", 2)).toBeNull();
+    expect(countProblem("3", 2)).toBe("Is at most 2.");
+    expect(countProblem("0", 2)).toBe("Is at least 1.");
+    expect(countProblem("1.5", 2)).toBe("Is a whole number.");
+  });
+
+  it("keeps Tab inside the dialog", async () => {
+    serve(ossian());
+    sheets.fetchSheetRests.mockResolvedValue(PF2E_RESTS);
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Rest…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rest" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    const daily = await within(dialog).findByRole("radio", { name: /Daily preparations/ });
+    const take = within(dialog).getByRole("button", { name: "Take the daily preparations" });
+    take.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(daily);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(take);
+  });
+
   it("names the button for the rest", () => {
     expect(takeLabel("Daily preparations")).toBe("Take the daily preparations");
     expect(takeLabel("Long Rest")).toBe("Take a long rest");
@@ -476,6 +570,29 @@ describe("a row's own fields, edited", () => {
     const shortbow = within(inventory).getByText("Shortbow").closest("li");
     expect(shortbow).toHaveTextContent("no longer in the loaded content");
     expect(shortbow).toHaveTextContent(/Pathfinder Player Core, removed 14 Sep/);
+  });
+});
+
+/* ── Targets of 24px (WCAG 2.5.8), and the pips as drawn ─────────────────── */
+
+describe("targets and the hit points' pips", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const css = (p) => readFileSync(join(here, p), "utf-8").replace(/\s+/g, " ");
+  it("gives the rest's radios and a row's checkboxes a 24px box, and the pips a 24px target", () => {
+    expect(css("../../ui/Choices/Choices.css")).toMatch(/\.choice input\[type="radio"\], \.choice input\[type="checkbox"\] \{ width: 1\.5rem; height: 1\.5rem;/);
+    const sheet = css("./Sheet.css");
+    expect(sheet).toMatch(/\.cs__cell input\[type="checkbox"\] \{ width: 1\.5rem; height: 1\.5rem;/);
+    expect(sheet).toMatch(/\.cs__pips \.track__box--btn \{ min-width: 1\.5rem; min-height: 1\.5rem;/);
+  });
+
+  it("draws hero points, dying and wounded on one row of pips", async () => {
+    serve(ossian());
+    open();
+    const hero = await screen.findByRole("group", { name: "Hero Points, 2 of 3" });
+    const row = hero.closest(".cs__pipsrow");
+    expect(row).not.toBeNull();
+    expect(within(row).getByRole("group", { name: "Dying, 0 of 4" })).toBeInTheDocument();
+    expect(within(row).getByRole("group", { name: "Wounded, 0 of 3" })).toBeInTheDocument();
   });
 });
 

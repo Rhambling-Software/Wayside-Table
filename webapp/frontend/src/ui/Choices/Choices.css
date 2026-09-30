@@ -69,3 +69,10 @@
 .choice--off:hover {
   border-color: var(--rule);
 }
+/* A target of 24px (WCAG 2.5.8), as the audience menu's radios. */
+.choice input[type="radio"],
+.choice input[type="checkbox"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: 0;
+}

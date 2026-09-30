@@ -27,6 +27,19 @@ export function takeLabel(label) {
   return words;
 }
 
+/**
+ * What is wrong with the number of dice typed, before anything is asked of the
+ * server (PR 10's numbers do the same): nothing typed is no dice.
+ */
+export function countProblem(text, left) {
+  if (text === "") return null;
+  const n = Number(text);
+  if (!Number.isInteger(n)) return "Is a whole number.";
+  if (n < 1) return "Is at least 1.";
+  if (n > left) return `Is at most ${plain(left)}.`;
+  return null;
+}
+
 const ofMax = (n, max) => (typeof max === "number" ? `${plain(n)} of ${plain(max)}` : plain(n));
 
 /** One line of what a rest gives back: what it restores, now, after. */
@@ -73,7 +86,7 @@ export function RestDialog({ campaignId, sheet, heading, onHot, onClose }) {
   const [rests, setRests] = useState(null);
   const [failed, setFailed] = useState(null);
   const [key, setKey] = useState(null);
-  const [count, setCount] = useState("0");
+  const [count, setCount] = useState("");
   const [rolled, setRolled] = useState("");
   const [preview, setPreview] = useState({ key: null, answer: null, problem: null });
   const [refused, setRefused] = useState(null);
@@ -97,7 +110,9 @@ export function RestDialog({ campaignId, sheet, heading, onHot, onClose }) {
   const chosen = useMemo(() => rests?.find((r) => r.rest === key) ?? null, [rests, key]);
   const spend = chosen?.spend ?? null;
   const n = Number(count);
-  const spending = spend && Number.isInteger(n) && n > 0;
+  const countBad = spend ? countProblem(count, spend.left) : null;
+  // The dice total is asked for, and Take offered, only once the count is one to spend.
+  const spending = Boolean(spend) && count !== "" && !countBad;
   const spendBody = spending ? { count: n, rolled: rolled === "" ? null : Number(rolled) } : null;
   const previewKey = spending ? JSON.stringify({ rest: key, spend: spendBody }) : null;
 
@@ -126,7 +141,9 @@ export function RestDialog({ campaignId, sheet, heading, onHot, onClose }) {
     ? "Choose a rest."
     : !chosen.available
       ? chosen.why
-      : spending && rolled === ""
+      : countBad
+        ? `${spend.label} to spend: ${countBad.charAt(0).toLowerCase()}${countBad.slice(1)}`
+        : spending && rolled === ""
         ? "Say what the dice came to."
         : spending && problem
           ? problem
@@ -174,7 +191,7 @@ export function RestDialog({ campaignId, sheet, heading, onHot, onClose }) {
             value={key}
             onChange={(v) => {
               setKey(v);
-              setCount("0");
+              setCount("");
               setRolled("");
               setRefused(null);
             }}
@@ -190,9 +207,10 @@ export function RestDialog({ campaignId, sheet, heading, onHot, onClose }) {
               <Field
                 label={`${spend.label} to spend`}
                 hint={`${plain(spend.left)} left, each a d${plain(spend.die)}`}
+                error={countBad ?? undefined}
                 type="number"
                 inputMode="numeric"
-                min={0}
+                min={1}
                 max={spend.left}
                 value={count}
                 onChange={(e) => {

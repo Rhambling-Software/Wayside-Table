@@ -35,11 +35,15 @@ export function groupSpecs(definition) {
 
 const fieldPath = (path) => (path.includes("[") ? path.slice(0, path.indexOf("[")) : path);
 
-export function makeEd({ campaignId, sheet, model, definition, state, actions, roster }) {
+/**
+ * Whether the GM's lock covers *path* (the server's `_locked_by`): the field's
+ * own `locked`, a locked path it is or sits under, or a locked audience group
+ * that names it. Says nothing of who is asking: callers exempt the GM.
+ */
+export function lockTest(sheet, model, definition) {
   const locked = new Set(sheet.locked_paths ?? []);
-  const canLock = Boolean(sheet.access?.can_lock);
   const groups = groupSpecs(definition);
-  const lockedBy = (path) => {
+  return (path) => {
     const fp = fieldPath(path);
     if (model.spec(fp)?.locked) return true;
     for (const lock of locked) {
@@ -47,6 +51,12 @@ export function makeEd({ campaignId, sheet, model, definition, state, actions, r
     }
     return groups.some(([gid, specs]) => locked.has(gid) && specs.some((s) => specMatches(s, path)));
   };
+}
+
+export function makeEd({ campaignId, sheet, model, definition, state, actions, roster }) {
+  const locked = new Set(sheet.locked_paths ?? []);
+  const canLock = Boolean(sheet.access?.can_lock);
+  const lockedBy = lockTest(sheet, model, definition);
   const gms = roster?.gms ?? [];
   return {
     on: true,

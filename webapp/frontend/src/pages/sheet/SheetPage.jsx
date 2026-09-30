@@ -67,7 +67,7 @@ import { SheetPageBody } from "./SheetBody.jsx";
 import { ConflictPanel } from "./ConflictPanel.jsx";
 import { MakeSheetButton, SHEET_KINDS, mayMakeSheet } from "./MakeSheet.jsx";
 import { Versions } from "./Versions.jsx";
-import { makeEd } from "./ed.js";
+import { lockTest, makeEd } from "./ed.js";
 import { grouped, makeModel, rowName, visiblePages } from "./model.js";
 import { useSheetEditor } from "./useSheetEditor.js";
 import { restsOf, useHotHalf } from "./hot.js";
@@ -268,7 +268,6 @@ export default function SheetPage() {
     onRefused: editor.hotRefused,
     enabled: Boolean(editor.sheet),
   });
-  const hot = canRest ? hotHand : null;
   const addFrom = useCallback((field) => setAdding({ field }), [setAdding]);
 
   // Done editing waits for the save it asked for, and stays if that did not land.
@@ -287,6 +286,11 @@ export default function SheetPage() {
     [editor.live, definition],
   );
   const pages = useMemo(() => (model ? visiblePages(model) : []), [model]);
+
+  // The hot half's hand: what the GM locked is drawn locked for anyone else
+  // (the server's `_locked_by`), so it cannot be pressed rather than refused.
+  const lockedHere = model && !editor.live?.access?.can_lock ? lockTest(editor.live, model, definition) : null;
+  const hot = canRest ? { ...hotHand, isLocked: (path) => Boolean(lockedHere?.(path)) } : null;
   const wanted = search.get("page");
   const current = pages.find((p) => p.id === wanted) ?? pages[0] ?? null;
 

@@ -506,8 +506,71 @@
   gap: var(--sp-1);
 }
 .charsheet .cs__temp .cs__num {
-  width: 4.5rem;
-  min-height: var(--touch);
+  width: 3.5rem;
+  min-height: 2rem;
+  padding: 0.1rem 0.35rem;
+}
+/* The figure, its −5 −1 +, temp and Refocus: one line that wraps as it must. */
+.charsheet .cs__resrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+/* Pips as drawn: each label tight against its pips ("Hero points ●○○"), the
+   pairs side by side and wrapping as units on a phone. The pressable boxes
+   keep a 24px target (WCAG 2.5.8) rather than a 44px one, so the row stays
+   the drawing's size. */
+.charsheet .cs__pipsrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+}
+.charsheet .cs__pips {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  white-space: nowrap;
+}
+.charsheet .cs__pips .track {
+  gap: 0;
+}
+.charsheet .cs__pips .track__box--btn {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+
+/* A content row's flags ("Invested") are 24px boxes, not the cell's width. */
+.charsheet .cs__cell input[type="checkbox"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+}
+
+/* Conditions: the chip, and the − + stepper beside it; "+ Condition" after. */
+.charsheet .cs__condrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+}
+.charsheet .cs__condunit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  white-space: nowrap;
+}
+.charsheet .cs__stepper {
+  display: inline-flex;
+}
+.charsheet .cs__addcond {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.75rem;
+  padding: 0 0.25rem;
 }
 .charsheet .cs__res .btn--sm {
   justify-self: start;
