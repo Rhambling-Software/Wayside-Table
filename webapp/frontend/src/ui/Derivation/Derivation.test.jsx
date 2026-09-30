@@ -17,6 +17,22 @@ describe("Derivation", () => {
     expect(container.textContent).not.toContain("=");
   });
 
+  it("says a term whose label is its own figure once", () => {
+    const { container } = render(
+      <Derivation
+        total={23}
+        terms={[
+          { label: "10", value: 10 },
+          { label: "Dex", value: 4 },
+          { label: " 8 ", value: 8 },
+          { label: "Item", value: 1 },
+        ]}
+      />,
+    );
+    expect(container.textContent).toContain("10 + Dex 4 + 8 + Item 1");
+    expect(container.textContent).not.toContain("10 10");
+  });
+
   it("draws modifiers as more terms, negatives with a real minus", () => {
     render(<Derivation total={21} terms={TERMS} modifiers={[{ label: "Frightened", value: -2 }]} />);
     expect(screen.getByText(/Frightened −2/)).toBeInTheDocument();

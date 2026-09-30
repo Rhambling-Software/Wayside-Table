@@ -263,7 +263,10 @@
     padding: 0;
     max-width: none;
   }
-  body.printing-sheet .charsheet .doc__meta .cs__acts,
+  body.printing-sheet .charsheet .cs__acts,
+  body.printing-sheet .charsheet .cs__titlerow .save,
+  body.printing-sheet .charsheet .cs__versions,
+  body.printing-sheet .charsheet .cs__conflict,
   body.printing-sheet .charsheet .cs__pages {
     display: none !important;
   }
@@ -318,4 +321,201 @@
     height: auto !important;
     overflow: visible !important;
   }
+}
+
+/* Editing a sheet (lane 11 PR 10): inputs in the cards' own rhythm. A field is
+   a label and its control on one line where there is room and stacked where
+   there is not; a locked one keeps its value as text and wears the GM's mark. */
+.charsheet .cs__titlerow .save {
+  margin: 0;
+}
+.charsheet .csf {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.charsheet .csf__head {
+  display: flex;
+  align-items: center;
+  gap: 0 var(--sp-2);
+  min-width: 0;
+  max-width: 100%;
+}
+.charsheet .csf__l {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.charsheet .csf .field {
+  width: 100%;
+  min-width: 0;
+  max-width: 24rem;
+}
+.charsheet .csf .cs__num {
+  width: 5.5rem;
+}
+.charsheet .csf--check input[type="checkbox"] {
+  width: var(--touch, 2.75rem);
+  height: var(--touch, 2.75rem);
+  margin: 0;
+}
+.charsheet .csf--locked .field {
+  background: transparent;
+  border-style: dashed;
+}
+.charsheet .cs__locked {
+  flex: 0 0 auto;
+}
+.charsheet .cs__lockbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: var(--touch, 2.75rem);
+  padding: 0 var(--sp-1);
+  font-size: var(--step--1);
+}
+.charsheet .cs__lockbtn[aria-pressed="true"] {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.charsheet .cs__err {
+  flex: 1 0 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+/* The rows a person types (the generic sheet's attributes, resources, tracks and
+   inventory): one row is a wrapping line of labelled cells. */
+.charsheet .csf--rows {
+  display: block;
+}
+.charsheet .csf--rows > .csf__l {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-bottom: var(--sp-1);
+  padding: 0;
+}
+.charsheet .cs__rowsedit {
+  list-style: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.charsheet .cs__rowsedit > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-1) var(--sp-2);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--rule);
+}
+.charsheet .cs__cell {
+  display: grid;
+  gap: 0.15rem;
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+.charsheet .cs__cellt {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.charsheet .cs__cell .cs__num {
+  width: 100%;
+  max-width: 8rem;
+}
+.charsheet .cs__rm {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: var(--touch, 2.75rem);
+  padding: 0 var(--sp-1);
+}
+
+/* An ability's typed number sits where the figure it makes is drawn. */
+.charsheet .abil input.field {
+  width: 100%;
+  max-width: 4.5rem;
+  text-align: center;
+}
+
+/* RankPips as a control: each pip is a button, and a real target (WCAG 2.5.8). */
+.charsheet .rank--ctl .rank__pips {
+  gap: 0;
+}
+.charsheet .rank__pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.charsheet .rank__pip i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: 2px;
+}
+.charsheet .rank__pip.on i {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.charsheet .rank__pip:focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 0;
+}
+
+/* Who sees a group, and the lock, in the group's title line. */
+.charsheet .cs__aud {
+  align-items: center;
+}
+
+/* "What changed" and "Versions": cards like the rest, above the page. */
+.charsheet .cs__conflict table,
+.charsheet .cs__versions ul {
+  margin-bottom: var(--sp-2);
+}
+.charsheet .cs__versions .csg__t {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.charsheet .cs__versions .skl li {
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* A long name wraps rather than pushing the page wider than the window. */
+.charsheet h1,
+.charsheet > .label {
+  overflow-wrap: anywhere;
+}
+/* A checkbox field keeps its box beside its words. */
+.charsheet .csf--check {
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: start;
+}
+.charsheet .csf--check .csf__head {
+  order: 2;
+}
+/* The audience picker sits under the group's title, not inside it, so the
+   title's type does not reach the popover. */
+.charsheet .cs__audrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
 }

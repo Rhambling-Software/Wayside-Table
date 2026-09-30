@@ -6,6 +6,9 @@
  * when the sheet is not there, would not load, or is not the reader's to change.
  */
 
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -603,10 +606,21 @@ describe("a kind with no sheet (IS-426)", () => {
     expect(await screen.findByText(/An artifact has no sheet/)).toBeInTheDocument();
   });
 
-  it("says a person's page has no sheet yet, and offers nothing else here", async () => {
+  it("says a person's page has no sheet yet, and offers Make a sheet to the one who plays them", async () => {
     serve({ entry: { sheet: null } });
     open();
     expect(await screen.findByText("This page has no sheet yet.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
+    // There is no sheet, so the label above the title does not end on one.
+    expect(document.querySelector(".doc > .label")).toHaveTextContent("The wiki · People · Ossian Vale");
+    expect(document.querySelector(".doc > .label")).not.toHaveTextContent("Sheet");
+  });
+
+  it("offers nothing to somebody who does not play them and does not run the table", async () => {
+    serve({ entry: { sheet: null }, members: [{ user_id: "u-tomas", display_name: "Tomás", characters: [] }] });
+    open();
+    expect(await screen.findByText("This page has no sheet yet.")).toBeInTheDocument();
+    await waitFor(() => expect(api.fetchMembers).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /make a sheet/i })).toBeNull();
   });
 });
@@ -752,6 +766,31 @@ describe("a private group's pill", () => {
     expect(priv).toHaveTextContent("Owes the Survey Office 30 gp.");
   });
 
+  it("uses the player's short name, not the whole one, as the drawing does", async () => {
+    const members = [
+      { user_id: "u-priya", display_name: "Priya Raghunathan", characters: [{ id: "c-1", name: "Ossian Vale", lore_entry_id: "entry-1" }] },
+    ];
+    serve({ with: mine("gm"), members });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const priv = await cardOf("Private notes");
+    expect(priv).toHaveTextContent("Who can see it: Just Priya and the GM");
+    expect(priv).not.toHaveTextContent("Raghunathan");
+  });
+
+  it("says the same when the server names them in the audience it kept", async () => {
+    const said = {
+      kind: "mine",
+      user: { user_id: "u-tomas", name: "Tomás Rivera" },
+      people: [],
+      gms: [{ user_id: "u-dana", name: "Dana Whitlock" }],
+    };
+    serve({ with: { ...mine("gm"), sheet: { ...mine("gm").sheet, visibility: { "*": said } } } });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const priv = await cardOf("Private notes");
+    expect(priv).toHaveTextContent("Who can see it: Tomás and the GM");
+    expect(priv).not.toHaveTextContent("Rivera");
+  });
+
   it("says 'Just Priya and the GM' to the GM, never naming a GM", async () => {
     serve({ with: mine("gm") });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
@@ -799,6 +838,18 @@ describe("the Export menu and the tables", () => {
     const shortbow = within(table).getByText("Shortbow").closest("tr");
     expect(shortbow).toHaveTextContent("Prof 8 (Trained)");
     expect(shortbow).not.toHaveTextContent(/Item 0|Clumsy or enfeebled 0/);
+  });
+
+  it("hides the header controls and the save line on paper, where the actions are now (the title's row)", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "Sheet.css"), "utf-8");
+    const print = css.slice(css.indexOf("@media print"));
+    // The @media block ends at the first closing brace that starts a line.
+    const rule = print.slice(0, print.indexOf("\n}\n"));
+    expect(rule).toMatch(/\.charsheet \.cs__acts,/);
+    expect(rule).toMatch(/\.charsheet \.cs__titlerow \.save,/);
+    expect(rule).toMatch(/\.cs__pages \{\s*display: none !important/);
+    // The old selector needed the actions to sit in the header meta, which they no longer do.
+    expect(rule).not.toMatch(/\.doc__meta \.cs__acts/);
   });
 
   it("hangs Print off the Export menu: the class, every page, and the chrome's own rules", async () => {

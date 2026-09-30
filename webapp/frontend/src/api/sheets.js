@@ -33,3 +33,46 @@ export const fetchSheetResources = (campaignId, sheetId, { sinceRev, ...options 
 /** Route #11: where the Quest Board JSON export is (an attachment, so a plain link). */
 export const sheetExportUrl = (campaignId, sheetId) =>
   `${campaignBase(campaignId)}/sheets/${sheetId}/export?format=questboard`;
+
+/** Route #4: make a sheet for a person or a creature's page. 201 → SheetOut; 409 = it has one. */
+export const createSheet = (campaignId, entryId, body = {}, options = {}) =>
+  request(`${campaignBase(campaignId)}/lore/${entryId}/sheet`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...options,
+  });
+
+/**
+ * Route #5: autosave. `body` is `{expected_version, data?, entries?, visibility?,
+ * locks?}`. A 409 carries `{detail, current}` in `error.body`; a 422 about a value
+ * adds `errors: [{path, message}]`; a 403 says which field is locked.
+ */
+export const patchSheet = (campaignId, sheetId, body, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+    ...options,
+  });
+
+/** Route #9: the versions of a sheet, newest first. */
+export const fetchSheetVersions = (campaignId, sheetId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/versions`, { cache: false, ...options });
+
+/** Route #10: put a version back, as a new version on top. */
+export const restoreSheetVersion = (campaignId, sheetId, versionId, expectedVersion, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/versions/${versionId}/restore`, {
+    method: "POST",
+    body: JSON.stringify({ expected_version: expectedVersion }),
+    ...options,
+  });
+
+/** Route #12: the loaded content a field of this sheet could name (a class, a heritage …). */
+export const fetchSheetPicker = (campaignId, sheetId, params = {}, options = {}) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  const qs = q.toString();
+  return request(`${campaignBase(campaignId)}/sheets/${sheetId}/picker${qs ? `?${qs}` : ""}`, {
+    cache: false,
+    ...options,
+  });
+};

@@ -110,6 +110,13 @@ it("reads the sheet in the crumb, and 'Ossian Vale · Sheet · The Amberwake Acc
   expect(titleFor(bar.crumb)).toBe("Ossian Vale · Sheet · The Amberwake Accord · Quest Board");
 });
 
+it("ends the crumb at the page when it has no sheet: there is no Sheet to be on", () => {
+  const { bar } = sheetContents({ ...SHEET, has: false, pages: [] });
+  expect(bar.crumb.map((c) => c.label)).toEqual(["The Amberwake Accord", "People", "Ossian Vale"]);
+  expect(bar.crumb[2].href).toBeUndefined();
+  expect(titleFor(bar.crumb)).toBe("Ossian Vale · The Amberwake Accord · Quest Board");
+});
+
 it("says the count could not be read rather than showing nothing (WK-017)", () => {
   const entry = campaignItems({ wikiWaiting: "failed" }).find((i) => i.id === "suggestions");
   expect(entry.count).toBe("?");

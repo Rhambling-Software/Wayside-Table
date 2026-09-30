@@ -82,7 +82,10 @@ button.audpill {
   cursor: pointer;
 }
 .audmenu__opt input {
-  margin: 0.2rem 0 0;
+  /* A target of 24px (WCAG 2.5.8); the whole row is the label as well. */
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
 }
 .audmenu__opt .qi {
   margin-top: 0.15rem;

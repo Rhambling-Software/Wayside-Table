@@ -54,6 +54,8 @@ describe("the leave guard's callers", () => {
       // rewording of an event still being typed — one guard for the page,
       // because the router consults only one.
       "pages/session/ReviewView.jsx: unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined",
+      // A character's sheet saves itself too (lane 11 PR 10, D40): the same one time it asks.
+      'pages/sheet/useSheetEditor.js: state.save === "failed" || state.save === "conflict", "this sheet"',
       // The wiki's editor (lane 8 PR P3), naming the page being edited.
       'pages/wiki/Editor.jsx: dirty, entry ? displayTitle(entry) : "this page"',
     ]);
