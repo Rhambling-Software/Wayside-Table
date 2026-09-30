@@ -1,10 +1,11 @@
 """Tests for the opt-in stat conversion wizard (#145).
 
 A ``convert_stats`` draft MAPS an NPC/creature entry's EXISTING free-form data
-(body + loose ``sidebar_fields``) into a schema-validated ``stats`` envelope,
-staged in ``LoreEntryDraft.current_stats`` for GM review with per-field
+(body + loose ``sidebar_fields``) into the campaign's creature sheet
+definition's draft fields (lane 11 PR 7), staged in
+``LoreEntryDraft.current_stats`` for GM review with per-field
 confidence/source in ``current_stats_notes``. It never rewrites the prose or the
-loose sidebar rows: on approve it writes ONLY ``LoreEntry.stats`` (append-only),
+loose sidebar rows: on approve it writes ONLY the page's sheet (append-only),
 reusing #142's approval path.
 
 The LLM is mocked at ``audio_service.generate_structured_text`` (same seam the
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
+from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.models.user import User
 from app.providers.llm import LLMConfig
 
@@ -32,19 +34,19 @@ _FAKE_LLM_CFG = LLMConfig(
     provider="",
 )
 
-# What the LLM "maps" out of the source material — a subset of the dnd5e npc
-# schema. Notes carry per-field provenance for review only.
-_MAPPED_VALUES = {"armor_class": 15, "hit_points": 22, "size": "Small"}
+# What the LLM "maps" out of the source material — a few of the 5e creature
+# definition's draft fields. Notes carry per-field provenance for review only.
+_MAPPED_VALUES = {"ac": 15, "hp.max": 22, "size": "Small"}
 _MAPPED_NOTES = [
-    {"key": "armor_class", "confidence": "high", "source": "sidebar: AC 15"},
-    {"key": "hit_points", "confidence": "high", "source": "sidebar: HP 22"},
+    {"key": "ac", "confidence": "high", "source": "sidebar: AC 15"},
+    {"key": "hp.max", "confidence": "high", "source": "sidebar: HP 22"},
     {"key": "size", "confidence": "medium", "source": "described as a small goblin"},
 ]
 _MAP_LLM_JSON = json.dumps({"values": _MAPPED_VALUES, "notes": _MAPPED_NOTES})
 # Well-formed but empty mapping — the source had nothing to convert.
 _EMPTY_LLM_JSON = json.dumps({"values": {}, "notes": []})
-# Fails schema validation (armor_class must be an int).
-_INVALID_LLM_JSON = json.dumps({"values": {"armor_class": "very high"}})
+# Fails validation (ac must be a whole number).
+_INVALID_LLM_JSON = json.dumps({"values": {"ac": "very high"}})
 
 _LOOSE_SIDEBAR = [
     {"label": "AC", "value": "15", "visibility": "gm"},
@@ -146,13 +148,11 @@ async def test_convert_maps_loose_sidebar_into_schema_stats(
     assert draft.status == LoreDraftStatus.ready
     assert draft.last_error is None
 
-    # Server-stamped envelope on current_stats.
-    assert draft.current_stats == {
-        "system": "dnd5e",
-        "schema_version": 1,
-        "values": _MAPPED_VALUES,
-        "visibility": "gm",
-    }
+    # Values staged for the page's sheet, stamped from the definition.
+    assert draft.current_stats["kind"] == "sheet_draft"
+    assert draft.current_stats["system"] == "dnd5e"
+    assert draft.current_stats["values"] == _MAPPED_VALUES
+    assert draft.current_stats["visibility"] == "gm"
     # Per-field confidence/source surfaced for review.
     assert draft.current_stats_notes == _MAPPED_NOTES
 
@@ -173,10 +173,10 @@ async def test_convert_notes_cleaned_of_invented_or_bad_keys(
     entry = await _make_npc(db, dnd5e_campaign, sidebar_fields=_LOOSE_SIDEBAR)
     noisy = json.dumps(
         {
-            "values": {"armor_class": 15},
+            "values": {"ac": 15},
             "notes": [
-                {"key": "armor_class", "confidence": "wat", "source": "  AC line  "},
-                {"key": "hit_points", "confidence": "high", "source": "not mapped"},
+                {"key": "ac", "confidence": "wat", "source": "  AC line  "},
+                {"key": "hp.max", "confidence": "high", "source": "not mapped"},
                 "garbage",
             ],
         }
@@ -185,9 +185,9 @@ async def test_convert_notes_cleaned_of_invented_or_bad_keys(
     draft = await _run_convert_draft(db, dnd5e_campaign, gm_user, llm, entry=entry)
 
     assert draft.status == LoreDraftStatus.ready
-    # Only the armor_class note survives; confidence clamped to None, source trimmed.
+    # Only the ac note survives; confidence clamped to None, source trimmed.
     assert draft.current_stats_notes == [
-        {"key": "armor_class", "confidence": None, "source": "AC line"}
+        {"key": "ac", "confidence": None, "source": "AC line"}
     ]
 
 
@@ -210,13 +210,13 @@ async def test_approve_writes_stats_and_leaves_body_and_sidebar_untouched(
 
     updated = await draft_service.approve_draft(db, draft, editor_id=gm_user.id)
 
-    # ONLY stats is written.
-    assert updated.stats == {
-        "system": "dnd5e",
-        "schema_version": 1,
-        "values": _MAPPED_VALUES,
-        "visibility": "gm",
-    }
+    # ONLY the page's sheet is written; its projection is the page's stats.
+    sheet = await db.scalar(
+        select(CharacterSheet).where(CharacterSheet.lore_entry_id == entry_id)
+    )
+    assert {k: sheet.data[k] for k in _MAPPED_VALUES} == _MAPPED_VALUES
+    assert updated.stats["kind"] == "sheet"
+    assert updated.stats["values"]["ac"] == 15
     # Original free-form prose + loose sidebar rows are byte-for-byte unchanged.
     assert updated.body == original_body
     assert updated.sidebar_fields == original_sidebar
@@ -225,20 +225,25 @@ async def test_approve_writes_stats_and_leaves_body_and_sidebar_untouched(
     gone = await db.scalar(select(LoreEntryDraft).where(LoreEntryDraft.id == draft.id))
     assert gone is None
 
-    # A version snapshot exists (stats changed) capturing the pre-conversion state.
+    # The sheet's own history starts with its creation.
     versions = (
         (
             await db.execute(
-                select(LoreEntryVersion).where(
-                    LoreEntryVersion.lore_entry_id == entry_id
+                select(CharacterSheetVersion).where(
+                    CharacterSheetVersion.sheet_id == sheet.id
                 )
             )
         )
         .scalars()
         .all()
     )
-    assert len(versions) >= 1
-    assert versions[0].stats is None  # snapshot of the entry BEFORE the stats write
+    assert [v.kind for v in versions] == ["creation"]
+    assert not await db.scalar(
+        select(LoreEntryVersion.id).where(
+            LoreEntryVersion.lore_entry_id == entry_id,
+            LoreEntryVersion.stats.is_not(None),
+        )
+    )
 
 
 # ── Failure modes ───────────────────────────────────────────────────────────
@@ -332,7 +337,7 @@ async def test_router_convert_stats_rejected_without_schema(
             json={"mode": "convert_stats"},
         )
     assert resp.status_code == 400
-    assert "schema" in resp.json()["detail"].lower()
+    assert "linked to a game system" in resp.json()["detail"]
 
 
 async def test_router_convert_stats_rejected_for_non_npc_type(
