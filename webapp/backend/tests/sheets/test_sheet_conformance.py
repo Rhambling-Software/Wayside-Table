@@ -52,7 +52,9 @@ def test_expression_case(case, file_context):
             assert caught.value.at == case["at"], caught.value.message
     else:
         got = E.evaluate_in_context(case["expr"], context)
-        assert values_equal(case["expect"], got), f"{case['expr']!r}: expected {case['expect']!r}, got {got!r}"
+        assert values_equal(
+            case["expect"], got
+        ), f"{case['expr']!r}: expected {case['expect']!r}, got {got!r}"
 
 
 def test_the_expression_set_is_big_enough_and_covers_the_language():
@@ -61,10 +63,33 @@ def test_the_expression_set_is_big_enough_and_covers_the_language():
     text = " ".join(c["expr"] for c in cases)
     for name in E.FUNCTIONS:
         assert f"{name}(" in text, f"no case calls {name}()"
-    for op in ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", " and ", " or ", "not "]:
+    for op in [
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        " and ",
+        " or ",
+        "not ",
+    ]:
         assert op in text, f"no case uses {op!r}"
     codes = {c["error"] for c in cases if "error" in c}
-    for code in ("parse", "unknown_function", "arity", "dice_not_allowed", "bad_path", "not_a_rank", "unknown_table"):
+    for code in (
+        "parse",
+        "unknown_function",
+        "arity",
+        "dice_not_allowed",
+        "bad_path",
+        "not_a_rank",
+        "unknown_table",
+    ):
         assert code in codes, f"no case expects {code}"
 
 
@@ -84,7 +109,9 @@ def test_sheet_case_definitions_validate(path):
     report = validate(definition)
     errors = [i.to_dict() for i in report.errors]
     if doc.get("invalid_definition"):
-        assert errors, "a case marked invalid_definition must be refused by the validator"
+        assert (
+            errors
+        ), "a case marked invalid_definition must be refused by the validator"
     else:
         assert errors == []
 

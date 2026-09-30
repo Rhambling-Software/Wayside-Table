@@ -55,7 +55,14 @@ MAX_NESTING = 64
 BUILTIN_DIR = Path(__file__).with_name("builtin")
 NOTICE_LICENCES = ("orc",)
 WARNING_CODES = frozenset(
-    {"unused_modifier", "no_heading", "no_block", "no_reminders", "no_generic_import", "licence_notice"}
+    {
+        "unused_modifier",
+        "no_heading",
+        "no_block",
+        "no_reminders",
+        "no_generic_import",
+        "licence_notice",
+    }
 )
 _DICE_PATH = re.compile(r"@[A-Za-z0-9_$.]+(?:\[\*\][A-Za-z0-9_$.]*)*")
 
@@ -107,7 +114,9 @@ def _depth(document: Any) -> int:
 def _loc(loc: Iterable[Any]) -> str:
     out = ""
     for part in loc:
-        out += f"[{part}]" if isinstance(part, int) else (f".{part}" if out else str(part))
+        out += (
+            f"[{part}]" if isinstance(part, int) else (f".{part}" if out else str(part))
+        )
     return out
 
 
@@ -120,7 +129,14 @@ class _Checker:
 
     # expressions not owned by a field ---------------------------------------
 
-    def expr(self, src: Any, where: str, *, bound: frozenset[str] = frozenset(), paths: bool = True) -> None:
+    def expr(
+        self,
+        src: Any,
+        where: str,
+        *,
+        bound: frozenset[str] = frozenset(),
+        paths: bool = True,
+    ) -> None:
         try:
             compiled = E.compile_expr(src, bound=bound)
         except E.ExprError as exc:
@@ -128,7 +144,12 @@ class _Checker:
             return
         if not paths:
             return
-        for exc in E.check_names(compiled, tables=self.cd.tables, rank_fields=self.rank_fields, scales=self.cd.scales):
+        for exc in E.check_names(
+            compiled,
+            tables=self.cd.tables,
+            rank_fields=self.rank_fields,
+            scales=self.cd.scales,
+        ):
             self.report.error(exc.code, exc.message, where, at=exc.at, path=exc.path)
         for node in compiled.paths():
             _, issue = self.cd.resolve(node)
@@ -187,9 +208,13 @@ def validate(
         return _no_fixtures(report, fixtures)
     size = len(canonical_json(definition).encode("utf-8"))
     if size > MAX_BYTES:
-        report.error("limit", f"the definition is {size:,} bytes; the most is {MAX_BYTES:,}", "")
+        report.error(
+            "limit", f"the definition is {size:,} bytes; the most is {MAX_BYTES:,}", ""
+        )
     if _depth(definition) > MAX_NESTING:
-        report.error("limit", f"the definition is nested more than {MAX_NESTING} deep", "")
+        report.error(
+            "limit", f"the definition is nested more than {MAX_NESTING} deep", ""
+        )
     if report.errors:
         return _no_fixtures(report, fixtures)
     try:
@@ -201,10 +226,16 @@ def validate(
 
     sheet = model.sheet
     if expect_system is not None and sheet.system != expect_system:
-        report.error("mismatch", f"sheet.system is '{sheet.system}', not '{expect_system}'", "sheet.system")
+        report.error(
+            "mismatch",
+            f"sheet.system is '{sheet.system}', not '{expect_system}'",
+            "sheet.system",
+        )
     if expect_kind is not None and sheet.entity_kind != expect_kind:
         report.error(
-            "mismatch", f"sheet.entity_kind is '{sheet.entity_kind}', not '{expect_kind}'", "sheet.entity_kind"
+            "mismatch",
+            f"sheet.entity_kind is '{sheet.entity_kind}', not '{expect_kind}'",
+            "sheet.entity_kind",
         )
     # 8. Versions only go up.
     existing = [v for v in existing_versions if isinstance(v, int)]
@@ -219,7 +250,11 @@ def validate(
     cd = _compile(definition, definition_digest(definition))
     report.field_count = len(cd.fields)
     if len(cd.fields) > MAX_FIELDS:
-        report.error("limit", f"{len(cd.fields):,} fields after repeat expansion; the most is {MAX_FIELDS:,}", "")
+        report.error(
+            "limit",
+            f"{len(cd.fields):,} fields after repeat expansion; the most is {MAX_FIELDS:,}",
+            "",
+        )
     for issue in cd.issues:
         report.add(issue)
 
@@ -243,7 +278,8 @@ def validate(
 def _no_fixtures(report: Report, fixtures: Mapping[str, Any]) -> Report:
     report.fixtures["failed"] = len(fixtures)
     report.fixtures["failures"] = [
-        {"file": name, "path": "", "expected": "a valid definition", "got": None} for name in sorted(fixtures)
+        {"file": name, "path": "", "expected": "a valid definition", "got": None}
+        for name in sorted(fixtures)
     ]
     return report
 
@@ -271,11 +307,17 @@ def _check_fields(check: _Checker, definition: Mapping) -> None:
         # A row's own `when` (rows/entries columns) may use row.* and entry.*.
         for col_name, col in (spec.get("row") or {}).items():
             if isinstance(col, Mapping) and col.get("when") is not None:
-                check.expr(col["when"], f"{f.where}.row.{col_name}.when", bound=E.ALL_LOCALS)
+                check.expr(
+                    col["when"], f"{f.where}.row.{col_name}.when", bound=E.ALL_LOCALS
+                )
     for kind, spec in (definition.get("entries") or {}).items():
         for col_name, col in (spec.get("row") or {}).items():
             if isinstance(col, Mapping) and col.get("when") is not None:
-                check.expr(col["when"], f"entries.{kind}.row.{col_name}.when", bound=E.ALL_LOCALS)
+                check.expr(
+                    col["when"],
+                    f"entries.{kind}.row.{col_name}.when",
+                    bound=E.ALL_LOCALS,
+                )
 
 
 def _check_other_expressions(check: _Checker, model: Definition) -> None:
@@ -300,16 +342,26 @@ def _check_other_expressions(check: _Checker, model: Definition) -> None:
             elif method.kind == "roll":
                 problem = dice.validate(method.expr)
                 if problem is not None:
-                    check.report.error("dice", problem.message, f"{where}.expr", at=problem.at)
+                    check.report.error(
+                        "dice", problem.message, f"{where}.expr", at=problem.at
+                    )
                 for m in _DICE_PATH.finditer(method.expr):
                     check.expr(m.group(0), f"{where}.expr")
             elif method.kind == "point_buy":
                 if method.floor > method.ceil:
                     check.report.error("generator", "floor is above ceil", where)
                 else:
-                    missing = [str(v) for v in range(method.floor, method.ceil + 1) if str(v) not in method.cost]
+                    missing = [
+                        str(v)
+                        for v in range(method.floor, method.ceil + 1)
+                        if str(v) not in method.cost
+                    ]
                     if missing:
-                        check.report.error("generator", f"no cost for {', '.join(missing)}", f"{where}.cost")
+                        check.report.error(
+                            "generator",
+                            f"no cost for {', '.join(missing)}",
+                            f"{where}.cost",
+                        )
 
 
 def _check_references(check: _Checker, model: Definition, definition: Mapping) -> None:
@@ -346,7 +398,9 @@ def _check_references(check: _Checker, model: Definition, definition: Mapping) -
         for j, group in enumerate(page.groups):
             for k, block in enumerate(group.blocks):
                 if block.field is not None:
-                    check.ref(block.field, f"views.sheet[{i}].groups[{j}].blocks[{k}].field")
+                    check.ref(
+                        block.field, f"views.sheet[{i}].groups[{j}].blocks[{k}].field"
+                    )
     for i, item in enumerate(model.views.block):
         if item.field is not None:
             check.ref(item.field, f"views.block[{i}].field")
@@ -378,10 +432,14 @@ def _check_references(check: _Checker, model: Definition, definition: Mapping) -
 def _check_warnings(check: _Checker, model: Definition) -> None:
     sheet = model.sheet
     generic = sheet.system == "generic"
-    if model.views.block and not any(item.type == "heading" for item in model.views.block):
+    if model.views.block and not any(
+        item.type == "heading" for item in model.views.block
+    ):
         check.report.warn("no_heading", "the block view has no heading", "views.block")
     if sheet.entity_kind == "creature" and not model.views.block:
-        check.report.warn("no_block", "a creature definition has no block view", "views")
+        check.report.warn(
+            "no_block", "a creature definition has no block view", "views"
+        )
     if not generic and not model.reminders:
         check.report.warn("no_reminders", "there are no reminders", "reminders")
     if not generic and "generic" not in model.imports:
@@ -394,7 +452,11 @@ def _check_warnings(check: _Checker, model: Definition) -> None:
     if lic is not None and not (lic.notice or "").strip():
         lid = lic.id.lower()
         if lid in NOTICE_LICENCES or lid.startswith("cc-by"):
-            check.report.warn("licence_notice", f"the {lic.id} licence needs a notice", "sheet.licence")
+            check.report.warn(
+                "licence_notice",
+                f"the {lic.id} licence needs a notice",
+                "sheet.licence",
+            )
 
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -411,11 +473,17 @@ def _terms_as_lists(derivation: Mapping[str, Any] | None) -> list[list[Any]] | N
     if derivation is None:
         return None
     return [
-        [t["label"], t["value"]] + ([t["note"]] if "note" in t else []) for t in derivation.get("terms") or []
+        [t["label"], t["value"]] + ([t["note"]] if "note" in t else [])
+        for t in derivation.get("terms") or []
     ]
 
 
-def run_fixture(doc: Mapping[str, Any], definition: Mapping[str, Any] | None = None, *, file: str = "") -> list[dict]:
+def run_fixture(
+    doc: Mapping[str, Any],
+    definition: Mapping[str, Any] | None = None,
+    *,
+    file: str = "",
+) -> list[dict]:
     """Evaluate one sheet fixture; the failures, empty when it passes.
 
     ``expect`` may hold ``values`` (each listed path equals), ``derivations``
@@ -451,12 +519,20 @@ def run_fixture(doc: Mapping[str, Any], definition: Mapping[str, Any] | None = N
             fail(f"derivations.{path}", want, got)
             continue
         for w, g in zip(want, got, strict=True):
-            if w[0] != g[0] or not values_equal(w[1], g[1]) or (len(w) > 2 and (len(g) < 3 or w[2] != g[2])):
+            if (
+                w[0] != g[0]
+                or not values_equal(w[1], g[1])
+                or (len(w) > 2 and (len(g) < 3 or w[2] != g[2]))
+            ):
                 fail(f"derivations.{path}", want, got)
                 break
     for path, want in (expect.get("modifiers") or {}).items():
         d = result["derivations"].get(path)
-        got = [[m["label"], m["value"], m["applied"]] for m in d["modifiers"]] if d else None
+        got = (
+            [[m["label"], m["value"], m["applied"]] for m in d["modifiers"]]
+            if d
+            else None
+        )
         if not values_equal(want, got):
             fail(f"modifiers.{path}", want, got)
     for path, want in (expect.get("overrides") or {}).items():

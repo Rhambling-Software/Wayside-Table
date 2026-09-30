@@ -34,7 +34,9 @@ from app.sheets.definition_model import digest as definition_digest
 HOT_TYPES = frozenset({"resource", "track"})
 LIST_TYPES = frozenset({"rows", "entries", "derived_rows"})
 # Types whose value is never modified: prose, lists, the hot half.
-UNMODIFIED_TYPES = frozenset({"richtext", "rows", "entries", "derived_rows", "resource", "track"})
+UNMODIFIED_TYPES = frozenset(
+    {"richtext", "rows", "entries", "derived_rows", "resource", "track"}
+)
 ENTRY_ROW_KEYS = ("id", "kind", "name", "fields", "entry")
 RESOURCE_SUBPATHS = ("current", "max", "temp")
 MODES = ("add", "multiply", "override", "upgrade", "downgrade", "cap")
@@ -75,7 +77,11 @@ class Issue:
         self.fatal = fatal
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"code": self.code, "message": self.message, "where": self.where}
+        out: dict[str, Any] = {
+            "code": self.code,
+            "message": self.message,
+            "where": self.where,
+        }
         if self.at is not None:
             out["at"] = self.at
         if self.path is not None:
@@ -161,7 +167,9 @@ class CField:
         self.type = spec.get("type")
         self.spec = spec
         self.where = where
-        self.when = self.expr = self.max_expr = self.filter = self.over = self.where_expr = None
+        self.when = self.expr = self.max_expr = self.filter = self.over = (
+            self.where_expr
+        ) = None
         self.columns: list[CColumn] = []
         self.derivation: list[tuple[str, E.Expr | None]] = []
         self.terms: list[tuple[int, E.Node]] = []
@@ -174,7 +182,18 @@ class CMod:
     """A modifier ready to apply: from the definition, an entry, or a
     condition."""
 
-    __slots__ = ("label", "target", "glob", "mode", "value", "when", "stack", "loc", "where", "broken")
+    __slots__ = (
+        "label",
+        "target",
+        "glob",
+        "mode",
+        "value",
+        "when",
+        "stack",
+        "loc",
+        "where",
+        "broken",
+    )
 
     def __init__(self):
         self.label: str = ""
@@ -222,13 +241,23 @@ class CompiledDefinition:
 
     def expr_issue(self, exc: E.ExprError, where: str, fatal: bool = True) -> None:
         self.add_issue(
-            Issue(exc.code, exc.message, where, at=exc.at, path=exc.path, suggestion=None, fatal=fatal)
+            Issue(
+                exc.code,
+                exc.message,
+                where,
+                at=exc.at,
+                path=exc.path,
+                suggestion=None,
+                fatal=fatal,
+            )
         )
 
     # names ------------------------------------------------------------------
 
     def rank_fields(self) -> dict[str, str]:
-        return {p: f.spec.get("scale") for p, f in self.fields.items() if f.type == "rank"}
+        return {
+            p: f.spec.get("scale") for p, f in self.fields.items() if f.type == "rank"
+        }
 
     def path_names(self) -> list[str]:
         out: list[str] = []
@@ -277,11 +306,16 @@ class CompiledDefinition:
             prefix = node.key
             owner = prefix[len("entries.") :] if head == "entries" else prefix
             f = self.fields.get(owner)
-            if f is None or f.type not in LIST_TYPES or (head == "entries" and f.type != "entries"):
+            if (
+                f is None
+                or f.type not in LIST_TYPES
+                or (head == "entries" and f.type != "entries")
+            ):
                 pool = [
                     (f"entries.{p}" if head == "entries" else p)
                     for p, g in self.fields.items()
-                    if g.type in LIST_TYPES and (head != "entries" or g.type == "entries")
+                    if g.type in LIST_TYPES
+                    and (head != "entries" or g.type == "entries")
                 ]
                 hint = did_you_mean(prefix, pool)
                 return None, Issue(
@@ -344,14 +378,19 @@ def _subst_spec(spec: Any, binding: E.RepeatBinding) -> Any:
         if isinstance(out.get(key), str):
             out[key] = E.substitute_text(out[key], binding)
     if isinstance(out.get("selectors"), list):
-        out["selectors"] = [E.substitute_text(s, binding) if isinstance(s, str) else s for s in out["selectors"]]
+        out["selectors"] = [
+            E.substitute_text(s, binding) if isinstance(s, str) else s
+            for s in out["selectors"]
+        ]
     if isinstance(out.get("derivation"), list):
         items = []
         for item in out["derivation"]:
             if isinstance(item, str):
                 items.append(E.substitute_text(item, binding))
             elif isinstance(item, Mapping) and isinstance(item.get("label"), str):
-                items.append({**item, "label": E.substitute_text(item["label"], binding)})
+                items.append(
+                    {**item, "label": E.substitute_text(item["label"], binding)}
+                )
             else:
                 items.append(item)
         out["derivation"] = items
@@ -378,7 +417,11 @@ def _compile_mod(
     dynamic: bool = False,
 ) -> tuple[CMod | None, list[E.ExprError]]:
     problems: list[E.ExprError] = []
-    if not isinstance(spec, Mapping) or not isinstance(spec.get("target"), str) or "value" not in spec:
+    if (
+        not isinstance(spec, Mapping)
+        or not isinstance(spec.get("target"), str)
+        or "value" not in spec
+    ):
         return None, [E.ExprError("parse", "a modifier needs a target and a value", 0)]
     mode = spec.get("mode", "add")
     if mode not in MODES:
@@ -395,7 +438,11 @@ def _compile_mod(
         if src is None:
             continue
         try:
-            compiled = _dynamic_expr(src, bound) if dynamic else E.compile_expr(src, repeat=repeat, bound=bound)
+            compiled = (
+                _dynamic_expr(src, bound)
+                if dynamic
+                else E.compile_expr(src, repeat=repeat, bound=bound)
+            )
         except E.ExprError as exc:
             problems.append(exc)
             m.broken = True
@@ -424,7 +471,9 @@ def _dynamic_expr(src: Any, bound: frozenset[str]) -> E.Expr:
     return found
 
 
-def _compile_field(cd: CompiledDefinition, path: str, spec: Mapping, where: str, binding) -> CField:
+def _compile_field(
+    cd: CompiledDefinition, path: str, spec: Mapping, where: str, binding
+) -> CField:
     f = CField(path, spec, where)
     f.selectors = [s for s in spec.get("selectors") or [] if isinstance(s, str)]
 
@@ -438,7 +487,9 @@ def _compile_field(cd: CompiledDefinition, path: str, spec: Mapping, where: str,
         cd.exprs.append((f"{where}.{key}", compiled, path))
         return compiled
 
-    def derivation(items: Any, key: str, bound: frozenset[str]) -> list[tuple[str, E.Expr | None]]:
+    def derivation(
+        items: Any, key: str, bound: frozenset[str]
+    ) -> list[tuple[str, E.Expr | None]]:
         out: list[tuple[str, E.Expr | None]] = []
         for i, item in enumerate(items or []):
             if isinstance(item, str):
@@ -448,7 +499,9 @@ def _compile_field(cd: CompiledDefinition, path: str, spec: Mapping, where: str,
                 out.append(
                     (
                         str(item.get("label", "")),
-                        cx(note, f"{key}[{i}].note", bound) if note is not None else None,
+                        cx(note, f"{key}[{i}].note", bound)
+                        if note is not None
+                        else None,
                     )
                 )
         return out
@@ -479,7 +532,9 @@ def _compile_field(cd: CompiledDefinition, path: str, spec: Mapping, where: str,
             c = CColumn()
             c.name = name
             c.expr = cx(col.get("expr"), f"columns.{name}.expr", E.ALL_LOCALS)
-            c.derivation = derivation(col.get("derivation"), f"columns.{name}.derivation", E.ALL_LOCALS)
+            c.derivation = derivation(
+                col.get("derivation"), f"columns.{name}.derivation", E.ALL_LOCALS
+            )
             c.terms = c.expr.terms() if c.expr is not None else []
             c.selectors = [s for s in col.get("selectors") or [] if isinstance(s, str)]
             c.round = col.get("round")
@@ -521,7 +576,12 @@ def _compile(defn: Mapping[str, Any], dg: str) -> CompiledDefinition:
             binding = E.RepeatBinding(key, labels.get(key), params.get(key))
             for name, spec in (rg.get("fields") or {}).items():
                 raw.append(
-                    (f"{group}.{key}.{name}", _subst_spec(spec, binding), binding, f'repeat["{group}"].fields["{name}"]')
+                    (
+                        f"{group}.{key}.{name}",
+                        _subst_spec(spec, binding),
+                        binding,
+                        f'repeat["{group}"].fields["{name}"]',
+                    )
                 )
     for path, spec in (defn.get("fields") or {}).items():
         raw.append((path, spec, None, f'fields["{path}"]'))
@@ -530,7 +590,9 @@ def _compile(defn: Mapping[str, Any], dg: str) -> CompiledDefinition:
         if not isinstance(spec, Mapping):
             continue
         if path in cd.fields:
-            cd.add_issue(Issue("duplicate", f"'{path}' is declared twice", where, path=path))
+            cd.add_issue(
+                Issue("duplicate", f"'{path}' is declared twice", where, path=path)
+            )
             continue
         cd.fields[path] = _compile_field(cd, path, spec, where, binding)
 
@@ -565,7 +627,9 @@ def _compile(defn: Mapping[str, Any], dg: str) -> CompiledDefinition:
     # 3. Names, paths, derivations.
     rank_fields = cd.rank_fields()
     for where, compiled, owner in cd.exprs:
-        for exc in E.check_names(compiled, tables=cd.tables, rank_fields=rank_fields, scales=cd.scales):
+        for exc in E.check_names(
+            compiled, tables=cd.tables, rank_fields=rank_fields, scales=cd.scales
+        ):
             cd.expr_issue(exc, where, fatal=False)
         for node in compiled.paths():
             _, issue = cd.resolve(node)
@@ -573,9 +637,17 @@ def _compile(defn: Mapping[str, Any], dg: str) -> CompiledDefinition:
                 issue.where = where
                 cd.add_issue(issue)
     for f in cd.fields.values():
-        _check_derivation(cd, f.where, f.derivation, f.terms, bool(f.expr or f.max_expr))
+        _check_derivation(
+            cd, f.where, f.derivation, f.terms, bool(f.expr or f.max_expr)
+        )
         for c in f.columns:
-            _check_derivation(cd, f"{f.where}.columns.{c.name}", c.derivation, c.terms, c.expr is not None)
+            _check_derivation(
+                cd,
+                f"{f.where}.columns.{c.name}",
+                c.derivation,
+                c.terms,
+                c.expr is not None,
+            )
 
     # 4. The graph, its cycles, and a topological order.
     _graph(cd)
@@ -641,7 +713,11 @@ def _graph(cd: CompiledDefinition) -> None:
                 deps[t] = deps[t] + mdeps
         if not hit:
             cd.add_issue(
-                Issue("unused_modifier", f"modifier target '{m.target}' matches no field", m.where)
+                Issue(
+                    "unused_modifier",
+                    f"modifier target '{m.target}' matches no field",
+                    m.where,
+                )
             )
     cd.deps = deps
 
@@ -674,9 +750,18 @@ def _graph(cd: CompiledDefinition) -> None:
                     if sig not in seen_cycles:
                         seen_cycles.add(sig)
                         cd.cycles.append(cycle)
-                        where = cd.fields[cycle[0]].where if cycle[0] in cd.fields else cycle[0]
+                        where = (
+                            cd.fields[cycle[0]].where
+                            if cycle[0] in cd.fields
+                            else cycle[0]
+                        )
                         cd.add_issue(
-                            Issue("cycle", "a cycle: " + " → ".join(cycle), where, path=cycle[0])
+                            Issue(
+                                "cycle",
+                                "a cycle: " + " → ".join(cycle),
+                                where,
+                                path=cycle[0],
+                            )
                         )
             if not pushed:
                 stack.pop()
@@ -693,7 +778,9 @@ class _Run:
     """One evaluation. Implements the expression environment (``get``,
     ``tables``, ``scales``, ``ext``, ``rank_scale``, ``has``)."""
 
-    def __init__(self, cd: CompiledDefinition, sheet: Mapping, reference: Mapping, ext: Mapping):
+    def __init__(
+        self, cd: CompiledDefinition, sheet: Mapping, reference: Mapping, ext: Mapping
+    ):
         self.cd = cd
         self.fields = cd.fields
         self.tables = cd.tables
@@ -701,8 +788,16 @@ class _Run:
         self.ext = dict(ext or {})
         sheet = sheet or {}
         self.data = sheet.get("data") if isinstance(sheet.get("data"), Mapping) else {}
-        self.resources = sheet.get("resources") if isinstance(sheet.get("resources"), Mapping) else {}
-        self.overrides = sheet.get("overrides") if isinstance(sheet.get("overrides"), Mapping) else {}
+        self.resources = (
+            sheet.get("resources")
+            if isinstance(sheet.get("resources"), Mapping)
+            else {}
+        )
+        self.overrides = (
+            sheet.get("overrides")
+            if isinstance(sheet.get("overrides"), Mapping)
+            else {}
+        )
         self.reference = reference if isinstance(reference, Mapping) else {}
         self.memo: dict[str, Any] = {}
         self.max_memo: dict[str, Any] = {}
@@ -746,12 +841,20 @@ class _Run:
             )
         for slug, cond in condition_items:
             ref = cond.get("ref") if isinstance(cond.get("ref"), Mapping) else {}
-            live = self.reference.get(str(ref.get("entry_id"))) if ref.get("entry_id") else None
+            live = (
+                self.reference.get(str(ref.get("entry_id")))
+                if ref.get("entry_id")
+                else None
+            )
             live = live if isinstance(live, Mapping) else {}
-            fields = live.get("fields") if isinstance(live.get("fields"), Mapping) else {}
+            fields = (
+                live.get("fields") if isinstance(live.get("fields"), Mapping) else {}
+            )
             name = live.get("name") or ref.get("name") or slug
             value = cond.get("value")
-            label = f"{name} {E.format_number(value)}" if E.is_number(value) else str(name)
+            label = (
+                f"{name} {E.format_number(value)}" if E.is_number(value) else str(name)
+            )
             self._add_dynamic_mods(
                 fields.get("modifiers"),
                 f"conditions.{slug}",
@@ -766,7 +869,9 @@ class _Run:
         entry_id = ref.get("entry_id") if ref else None
         live = self.reference.get(str(entry_id)) if entry_id is not None else None
         live = live if isinstance(live, Mapping) else None
-        snapshot = raw.get("snapshot") if isinstance(raw.get("snapshot"), Mapping) else {}
+        snapshot = (
+            raw.get("snapshot") if isinstance(raw.get("snapshot"), Mapping) else {}
+        )
         if live is not None:
             base = live.get("fields")
             kind = raw.get("kind") or live.get("kind")
@@ -787,16 +892,26 @@ class _Run:
             fields.update(owner_field.row_defaults)
         if isinstance(raw.get("fields"), Mapping):
             fields.update(raw["fields"])
-        obj = {"id": raw.get("id"), "kind": kind, "name": name, "fields": fields, "entry": entry}
+        obj = {
+            "id": raw.get("id"),
+            "kind": kind,
+            "name": name,
+            "fields": fields,
+            "entry": entry,
+        }
         self.rows.append((obj, owner))
         if isinstance(kind, str) and isinstance(slug, str):
             self.has_pairs.add((kind, slug))
 
-    def _add_dynamic_mods(self, specs: Any, where: str, loc: dict[str, Any], label: str) -> None:
+    def _add_dynamic_mods(
+        self, specs: Any, where: str, loc: dict[str, Any], label: str
+    ) -> None:
         if not isinstance(specs, list):
             return
         for i, spec in enumerate(specs):
-            m, problems = _compile_mod(None, spec, f"{where}.modifiers[{i}]", bound=E.ALL_LOCALS, dynamic=True)
+            m, problems = _compile_mod(
+                None, spec, f"{where}.modifiers[{i}]", bound=E.ALL_LOCALS, dynamic=True
+            )
             if m is None or problems or m.broken:
                 self.error(f"{where}.modifiers[{i}]")
                 continue
@@ -878,7 +993,11 @@ class _Run:
         if f.when is None:
             ok = True
         else:
-            ok = bool(self._guarded("?" + path, path, lambda: E.truthy(f.when.evaluate(self)), False))
+            ok = bool(
+                self._guarded(
+                    "?" + path, path, lambda: E.truthy(f.when.evaluate(self)), False
+                )
+            )
         self.presence[path] = ok
         if not ok:
             self.absent.add(path)
@@ -908,7 +1027,9 @@ class _Run:
             rows = self.data.get(f.path)
             if not isinstance(rows, list):
                 return []
-            return [{**f.row_defaults, **r} if isinstance(r, Mapping) else r for r in rows]
+            return [
+                {**f.row_defaults, **r} if isinstance(r, Mapping) else r for r in rows
+            ]
         if t == "richtext":
             return None
         if t in HOT_TYPES:
@@ -974,7 +1095,9 @@ class _Run:
     def resource_max(self, path: str) -> Any:
         if path in self.max_memo:
             return self.max_memo[path]
-        value = self._guarded("max:" + path, path + ".max", lambda: self._resource_max(self.fields[path]))
+        value = self._guarded(
+            "max:" + path, path + ".max", lambda: self._resource_max(self.fields[path])
+        )
         self.max_memo[path] = value
         return value
 
@@ -987,7 +1110,11 @@ class _Run:
             value = f.max_expr.evaluate(self)
             terms = self._terms(f.terms, f.derivation, None) if f.derivation else []
         else:
-            value = spec.get("max") if E.is_number(spec.get("max")) else self.data.get(target)
+            value = (
+                spec.get("max")
+                if E.is_number(spec.get("max"))
+                else self.data.get(target)
+            )
             terms = []
         pairs = self._mods_for(target, [])
         listing: list[dict[str, Any]] = []
@@ -1010,7 +1137,9 @@ class _Run:
                 continue
             if kinds and obj["kind"] not in kinds:
                 continue
-            if f.filter is not None and not E.truthy(f.filter.evaluate(self, E.bind_element(obj))):
+            if f.filter is not None and not E.truthy(
+                f.filter.evaluate(self, E.bind_element(obj))
+            ):
                 continue
             out.append(obj)
         return out
@@ -1022,7 +1151,9 @@ class _Run:
         out: list[dict[str, Any]] = []
         for element in items:
             loc = E.bind_element(element)
-            if f.where_expr is not None and not E.truthy(f.where_expr.evaluate(self, loc)):
+            if f.where_expr is not None and not E.truthy(
+                f.where_expr.evaluate(self, loc)
+            ):
                 continue
             index = len(out)
             row: dict[str, Any] = {}
@@ -1073,11 +1204,15 @@ class _Run:
                 out.append((m, value))
         return out
 
-    def _apply(self, base: Any, pairs: list[tuple[CMod, Any]], stack_mode: str) -> tuple[Any, list[dict]]:
+    def _apply(
+        self, base: Any, pairs: list[tuple[CMod, Any]], stack_mode: str
+    ) -> tuple[Any, list[dict]]:
         listing = [
             {
                 "label": m.label,
-                "value": E.normalise(value) if m.mode == "override" else E.normalise(E.to_number(value)),
+                "value": E.normalise(value)
+                if m.mode == "override"
+                else E.normalise(E.to_number(value)),
                 "stack": m.stack,
                 "mode": m.mode,
                 "applied": False,
@@ -1088,7 +1223,11 @@ class _Run:
         value = base
         if numeric and any(m.mode in NUMERIC_MODES for m, _ in pairs):
             x = E.to_number(base)
-            adds = [(i, E.to_number(v), m) for i, (m, v) in enumerate(pairs) if m.mode == "add"]
+            adds = [
+                (i, E.to_number(v), m)
+                for i, (m, v) in enumerate(pairs)
+                if m.mode == "add"
+            ]
             chosen: set[int] = set()
             if stack_mode == "bonus":
                 best: dict[str, tuple[float, int]] = {}
@@ -1118,7 +1257,11 @@ class _Run:
                 ("downgrade", min, lambda a, b: a < b),
                 ("cap", min, lambda a, b: a < b),
             ):
-                cands = [(E.to_number(v), i) for i, (m, v) in enumerate(pairs) if m.mode == mode]
+                cands = [
+                    (E.to_number(v), i)
+                    for i, (m, v) in enumerate(pairs)
+                    if m.mode == mode
+                ]
                 if not cands:
                     continue
                 target = pick(n for n, _ in cands)
@@ -1151,7 +1294,11 @@ def evaluate(
     Never raises on sheet data; a definition that did not compile cleanly
     evaluates what it can.
     """
-    cd = definition if isinstance(definition, CompiledDefinition) else compile_definition(definition)
+    cd = (
+        definition
+        if isinstance(definition, CompiledDefinition)
+        else compile_definition(definition)
+    )
     run = _Run(cd, sheet or {}, reference or {}, ext or {})
     for node in cd.order:
         if node in cd.fields:

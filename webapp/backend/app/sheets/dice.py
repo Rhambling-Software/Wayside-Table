@@ -29,8 +29,12 @@ MAX_DICE = 100
 MAX_SIDES = 1000
 
 _PATH = re.compile(r"@[A-Za-z0-9_$.]+(?:\[\*\][A-Za-z0-9_$.]*)*")
-_TOKEN = re.compile(r"\s*(?:(?P<dice>[0-9]*d[0-9]+(?:(?:kh|kl|dh|dl)[0-9]+)?)|(?P<int>[0-9]+)|(?P<op>[-+*]))")
-_DICE = re.compile(r"(?P<count>[0-9]*)d(?P<sides>[0-9]+)(?:(?P<keep>kh|kl|dh|dl)(?P<n>[0-9]+))?")
+_TOKEN = re.compile(
+    r"\s*(?:(?P<dice>[0-9]*d[0-9]+(?:(?:kh|kl|dh|dl)[0-9]+)?)|(?P<int>[0-9]+)|(?P<op>[-+*]))"
+)
+_DICE = re.compile(
+    r"(?P<count>[0-9]*)d(?P<sides>[0-9]+)(?:(?P<keep>kh|kl|dh|dl)(?P<n>[0-9]+))?"
+)
 
 
 class RNG(Protocol):
@@ -138,12 +142,16 @@ def validate(expr: str) -> DiceError | None:
 def _roll_term(term: tuple, rng: RNG) -> dict[str, Any]:
     _, notation, count, sides, keep, keep_n = term
     values = [rng.randint(1, sides) for _ in range(count)]
-    order = sorted(range(count), key=lambda i: (values[i], i))  # low -> high, earlier first
+    order = sorted(
+        range(count), key=lambda i: (values[i], i)
+    )  # low -> high, earlier first
     dropped: set[int] = set()
     if keep == "kh":
         dropped = set(order[: count - keep_n])
     elif keep == "kl":
-        dropped = set(sorted(range(count), key=lambda i: (-values[i], i))[: count - keep_n])
+        dropped = set(
+            sorted(range(count), key=lambda i: (-values[i], i))[: count - keep_n]
+        )
     elif keep == "dl":
         dropped = set(order[:keep_n])
     elif keep == "dh":

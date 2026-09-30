@@ -71,7 +71,18 @@ FieldType = Literal[
 
 # Keys every field takes.
 COMMON_KEYS = frozenset(
-    {"type", "label", "hint", "group", "when", "audience", "locked", "generator", "selectors", "required"}
+    {
+        "type",
+        "label",
+        "hint",
+        "group",
+        "when",
+        "audience",
+        "locked",
+        "generator",
+        "selectors",
+        "required",
+    }
 )
 # Keys each type takes on top of the common ones.
 TYPE_KEYS: dict[str, frozenset[str]] = {
@@ -231,7 +242,9 @@ class FieldDef(_Strict):
     @model_validator(mode="after")
     def _keys_fit_type(self) -> FieldDef:
         allowed = COMMON_KEYS | TYPE_KEYS[self.type]
-        present = {("from" if name == "from_" else name) for name in self.model_fields_set}
+        present = {
+            ("from" if name == "from_" else name) for name in self.model_fields_set
+        }
         extra = sorted(present - allowed)
         if extra:
             raise ValueError(f"a {self.type} field does not take {', '.join(extra)}")
@@ -431,7 +444,17 @@ class Page(_Strict):
 
 
 class BlockItem(_Strict):
-    type: Literal["heading", "traits", "inline", "property", "table", "saves", "list", "text", "rule"]
+    type: Literal[
+        "heading",
+        "traits",
+        "inline",
+        "property",
+        "table",
+        "saves",
+        "list",
+        "text",
+        "rule",
+    ]
     field: str | None = None
     fields: list[str] | None = None
     label: str | None = None
@@ -485,7 +508,9 @@ class Definition(_Strict):
 
 def canonical_json(document: Any) -> str:
     """Sorted keys, no whitespace — what a definition's digest is taken over."""
-    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(
+        document, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
 
 
 def digest(document: Any) -> str:
@@ -499,7 +524,9 @@ def json_schema() -> dict[str, Any]:
 
 
 def write_schema(path: Path = SCHEMA_PATH) -> None:
-    path.write_text(json.dumps(json_schema(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(json_schema(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover

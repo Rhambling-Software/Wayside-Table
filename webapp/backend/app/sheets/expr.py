@@ -112,7 +112,12 @@ class ExprError(Exception):
         self.path = path
 
     def to_dict(self) -> dict[str, Any]:
-        return {"code": self.code, "message": self.message, "at": self.at, "path": self.path}
+        return {
+            "code": self.code,
+            "message": self.message,
+            "at": self.at,
+            "path": self.path,
+        }
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"ExprError({self.code!r}, {self.message!r}, at={self.at})"
@@ -300,7 +305,11 @@ def bind_element(element: Any) -> dict[str, Any]:
     other object ``row`` is the object and ``entry`` null."""
     if isinstance(element, Mapping):
         if "fields" in element and "entry" in element:
-            return {"it": element, "row": element.get("fields"), "entry": element.get("entry")}
+            return {
+                "it": element,
+                "row": element.get("fields"),
+                "entry": element.get("entry"),
+            }
         return {"it": element, "row": element, "entry": None}
     return {"it": element, "row": None, "entry": None}
 
@@ -324,7 +333,12 @@ class RepeatBinding:
 
     __slots__ = ("key", "label", "params")
 
-    def __init__(self, key: str, label: str | None = None, params: Mapping[str, Any] | None = None):
+    def __init__(
+        self,
+        key: str,
+        label: str | None = None,
+        params: Mapping[str, Any] | None = None,
+    ):
         self.key = key
         self.label = label if label is not None else key
         self.params = dict(params or {})
@@ -382,10 +396,16 @@ def _seg(src: str, start: int, binding: RepeatBinding | None) -> tuple[str, int]
     text = m.group(0)
     if text.startswith("$"):
         if binding is None:
-            raise ExprError("bad_path", f"'{text}' only means something inside a repeat group", start)
+            raise ExprError(
+                "bad_path",
+                f"'{text}' only means something inside a repeat group",
+                start,
+            )
         found = binding.lookup(text[1:])
         if found is None:
-            raise ExprError("bad_path", f"the repeat group has no parameter '{text}'", start)
+            raise ExprError(
+                "bad_path", f"the repeat group has no parameter '{text}'", start
+            )
         return found, m.end()
     return text, m.end()
 
@@ -403,7 +423,9 @@ def tokenize(src: str, repeat: RepeatBinding | None = None) -> list[Token]:
             assert m is not None
             j = m.end()
             if _DICE_TAIL.match(src, j):
-                raise ExprError("dice_not_allowed", "dice are rolled only by generators", i)
+                raise ExprError(
+                    "dice_not_allowed", "dice are rolled only by generators", i
+                )
             tokens.append(Token("NUM", float(m.group(0)), i, j))
             i = j
             continue
@@ -617,10 +639,20 @@ class Logic(Node):
         return (self.left, self.right)
 
     def ev(self, env, loc):
-        left = truthy(self.left.ev(env, loc))
-        if self.op == "and":
-            return left and truthy(self.right.ev(env, loc))
-        return left or truthy(self.right.ev(env, loc))
+        # `a or b or c …` is left-deep; walk the spine iteratively so a long
+        # chain cannot exhaust the stack.
+        spine = []
+        node: Node = self
+        while isinstance(node, Logic):
+            spine.append(node)
+            node = node.left
+        acc = truthy(node.ev(env, loc))
+        for link in reversed(spine):
+            if link.op == "and":
+                acc = acc and truthy(link.right.ev(env, loc))
+            else:
+                acc = acc or truthy(link.right.ev(env, loc))
+        return acc
 
 
 class Binary(Node):
@@ -637,23 +669,33 @@ class Binary(Node):
         return (self.left, self.right)
 
     def ev(self, env, loc):
-        a = self.left.ev(env, loc)
-        b = self.right.ev(env, loc)
-        op = self.op
-        if op in COMPARISONS:
-            return compare(op, a, b)
-        if op == "+" and isinstance(a, str) and isinstance(b, str):
-            return a + b
-        x, y = to_number(a), to_number(b)
-        if op == "+":
-            return finite(x + y)
-        if op == "-":
-            return finite(x - y)
-        if op == "*":
-            return finite(x * y)
-        if op == "/":
-            return 0.0 if y == 0 else finite(x / y)
-        return floored_mod(x, y)
+        # Left-deep chains (`1 + 2 + 3 …`) are folded iteratively.
+        spine = []
+        node: Node = self
+        while isinstance(node, Binary):
+            spine.append(node)
+            node = node.left
+        acc = node.ev(env, loc)
+        for link in reversed(spine):
+            acc = binary_op(link.op, acc, link.right.ev(env, loc))
+        return acc
+
+
+def binary_op(op: str, a: Any, b: Any) -> Any:
+    if op in COMPARISONS:
+        return compare(op, a, b)
+    if op == "+" and isinstance(a, str) and isinstance(b, str):
+        return a + b
+    x, y = to_number(a), to_number(b)
+    if op == "+":
+        return finite(x + y)
+    if op == "-":
+        return finite(x - y)
+    if op == "*":
+        return finite(x * y)
+    if op == "/":
+        return 0.0 if y == 0 else finite(x / y)
+    return floored_mod(x, y)
 
 
 class Call(Node):
@@ -1022,14 +1064,20 @@ class _Parser:
             if self.is_op(self.peek(), "("):
                 return self.parse_call(tok)
             if _DICE_IDENT.fullmatch(word):
-                raise ExprError("dice_not_allowed", "dice are rolled only by generators", tok.at)
-            raise ExprError("parse", f"unknown name '{word}' (paths start with @)", tok.at)
+                raise ExprError(
+                    "dice_not_allowed", "dice are rolled only by generators", tok.at
+                )
+            raise ExprError(
+                "parse", f"unknown name '{word}' (paths start with @)", tok.at
+            )
         if kind == "OP" and tok.value == "(":
             self.enter(tok.at)
             node = self.parse_or()
             close = self.take()
             if not self.is_op(close, ")"):
-                raise ExprError("parse", f"expected ')' but found {close.describe()}", close.at)
+                raise ExprError(
+                    "parse", f"expected ')' but found {close.describe()}", close.at
+                )
             self.leave()
             node.paren = True
             return node
@@ -1040,7 +1088,9 @@ class _Parser:
     def parse_call(self, name_tok: Token) -> Node:
         name = name_tok.value
         if name not in FUNCTIONS:
-            raise ExprError("unknown_function", f"there is no function '{name}'", name_tok.at)
+            raise ExprError(
+                "unknown_function", f"there is no function '{name}'", name_tok.at
+            )
         self.take()  # "("
         self.enter(name_tok.at)
         args: list[Node] = []
@@ -1058,22 +1108,42 @@ class _Parser:
                 break
         close = self.take()
         if not self.is_op(close, ")"):
-            raise ExprError("parse", f"expected ',' or ')' but found {close.describe()}", close.at)
+            raise ExprError(
+                "parse", f"expected ',' or ')' but found {close.describe()}", close.at
+            )
         self.leave()
         low, high = FUNCTIONS[name]
         if len(args) < low or (high is not None and len(args) > high):
-            want = str(low) if low == high else (f"{low} or more" if high is None else f"{low} to {high}")
-            raise ExprError("arity", f"{name}() takes {want} arguments, not {len(args)}", name_tok.at)
+            want = (
+                str(low)
+                if low == high
+                else (f"{low} or more" if high is None else f"{low} to {high}")
+            )
+            raise ExprError(
+                "arity",
+                f"{name}() takes {want} arguments, not {len(args)}",
+                name_tok.at,
+            )
         if name in ("rank", "rank_name"):
             arg = args[0]
             if len(args) == 1 and not (isinstance(arg, Path) and arg.star < 0):
-                raise ExprError("not_a_rank", f"{name}() takes a rank field's path", arg.at)
-            if len(args) == 2 and not (isinstance(args[1], Lit) and isinstance(args[1].value, str)):
-                raise ExprError("not_a_rank", f"{name}()'s second argument names a scale", args[1].at)
+                raise ExprError(
+                    "not_a_rank", f"{name}() takes a rank field's path", arg.at
+                )
+            if len(args) == 2 and not (
+                isinstance(args[1], Lit) and isinstance(args[1].value, str)
+            ):
+                raise ExprError(
+                    "not_a_rank",
+                    f"{name}()'s second argument names a scale",
+                    args[1].at,
+                )
         if name in ("lookup", "step"):
             arg = args[0]
             if not (isinstance(arg, Lit) and isinstance(arg.value, str)):
-                raise ExprError("unknown_table", f"{name}() names its table as a string", arg.at)
+                raise ExprError(
+                    "unknown_table", f"{name}() names its table as a string", arg.at
+                )
         return Call(name, args, name_tok.at)
 
 
@@ -1085,7 +1155,9 @@ def _check_path(path: Path) -> Path:
     if head == "ext" and (len(segs) < 2 or path.star >= 0):
         raise ExprError("bad_path", "an ext path is @ext.<name>", path.at)
     if head == "conditions" and (len(segs) != 3 or segs[2] != "value"):
-        raise ExprError("bad_path", "a condition path is @conditions.<slug>.value", path.at)
+        raise ExprError(
+            "bad_path", "a condition path is @conditions.<slug>.value", path.at
+        )
     if head == "entries" and (path.star == 1 or len(segs) < 2):
         raise ExprError("bad_path", "an entries path is @entries.<field>[*]…", path.at)
     return path
@@ -1119,21 +1191,22 @@ class Expr:
         return [n for n in self.walk() if isinstance(n, Path)]
 
     def calls(self, *names: str) -> list[Call]:
-        return [n for n in self.walk() if isinstance(n, Call) and (not names or n.name in names)]
+        return [
+            n
+            for n in self.walk()
+            if isinstance(n, Call) and (not names or n.name in names)
+        ]
 
     def terms(self) -> list[tuple[int, Node]]:
         """The top-level ``+``/``-`` terms as (sign, node): the terms a
         derivation names. A parenthesised sum is one term."""
         out: list[tuple[int, Node]] = []
-
-        def split(node: Node, sign: int) -> None:
-            if isinstance(node, Binary) and node.op in ("+", "-") and not node.paren:
-                split(node.left, sign)
-                out.append((sign if node.op == "+" else -sign, node.right))
-            else:
-                out.append((sign, node))
-
-        split(self.ast, 1)
+        node = self.ast
+        while isinstance(node, Binary) and node.op in ("+", "-") and not node.paren:
+            out.append((1 if node.op == "+" else -1, node.right))
+            node = node.left
+        out.append((1, node))
+        out.reverse()
         return out
 
 
@@ -1172,18 +1245,34 @@ def check_names(
     names a rank field, ``rank(x, "scale")`` a scale. Pre-order."""
     out: list[ExprError] = []
     for node in expr.walk():
-        if isinstance(node, Path) and node.segs[0] == "tables" and node.segs[1] not in tables:
-            out.append(ExprError("unknown_table", f"there is no table '{node.segs[1]}'", node.at))
+        if (
+            isinstance(node, Path)
+            and node.segs[0] == "tables"
+            and node.segs[1] not in tables
+        ):
+            out.append(
+                ExprError(
+                    "unknown_table", f"there is no table '{node.segs[1]}'", node.at
+                )
+            )
         elif isinstance(node, Call):
             if node.name in ("lookup", "step") and node.args[0].value not in tables:
                 out.append(
-                    ExprError("unknown_table", f"there is no table '{node.args[0].value}'", node.args[0].at)
+                    ExprError(
+                        "unknown_table",
+                        f"there is no table '{node.args[0].value}'",
+                        node.args[0].at,
+                    )
                 )
             elif node.name in ("rank", "rank_name"):
                 if len(node.args) == 2:
                     if node.args[1].value not in scales:
                         out.append(
-                            ExprError("not_a_rank", f"there is no scale '{node.args[1].value}'", node.args[1].at)
+                            ExprError(
+                                "not_a_rank",
+                                f"there is no scale '{node.args[1].value}'",
+                                node.args[1].at,
+                            )
                         )
                 elif node.args[0].key not in rank_fields:
                     out.append(
@@ -1250,7 +1339,9 @@ def evaluate_in_context(src: str, context: Mapping[str, Any] | None = None) -> A
     locals_ = context.get("locals")
     bound = frozenset(k for k in (locals_ or {}) if k in ALL_LOCALS)
     expr = compile_expr(src, repeat=binding, bound=bound)
-    problems = check_names(expr, tables=env.tables, rank_fields=env.rank_fields(), scales=env.scales)
+    problems = check_names(
+        expr, tables=env.tables, rank_fields=env.rank_fields(), scales=env.scales
+    )
     if problems:
         raise problems[0]
     return normalise(expr.evaluate(env, dict(locals_) if locals_ else None))
