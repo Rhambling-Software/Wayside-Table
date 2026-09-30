@@ -301,8 +301,8 @@ async def test_a_campaign_the_player_gms_is_not_asked_about(
     gm_user: User,
     player_user: User,
 ):
-    """The owner's "(GM copy)" of a campaign he plays in: the same night's
-    session in both, and only the seat he played in is asked."""
+    """The owner's "(GM copy)" of a campaign they play in: the same night's
+    session in both, and only the seat they played in is asked."""
     gm_copy = await _second_campaign(db, gm_user, player_user, role="gm")
     played = await _held(db, campaign_with_player, gm_user, hours_ago=16)
     await _held(db, gm_copy, gm_user, hours_ago=16)

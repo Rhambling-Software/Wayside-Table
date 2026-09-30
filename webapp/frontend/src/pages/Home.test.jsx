@@ -920,4 +920,39 @@ describe("Home · one star, one wish", () => {
     expect(await screen.findByText("Your star and wish were not sent.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
+
+  // #980: two campaigns played last night; both are asked at once, each
+  // naming its campaign, and waving one away leaves the other.
+  const TWO = {
+    prompts: [
+      { ...PROMPT.prompt, session_id: "s-rr", session_title: "The Reading Room", campaign_id: "c2", campaign_name: "The Tuesday Tide" },
+      { ...PROMPT.prompt, session_id: "s-tg", session_title: "The Tide-Gate" },
+    ],
+  };
+  TWO.prompt = TWO.prompts[0];
+
+  it("asks about two campaigns at once, each by name", async () => {
+    api.fetchStarWish.mockResolvedValue(TWO);
+    api.dismissStarWish.mockResolvedValue(null);
+    renderAt();
+
+    const tide = await screen.findByRole("group", {
+      name: "The Reading Room in The Tuesday Tide, last night: one star, one wish?",
+    });
+    const amber = screen.getByRole("group", {
+      name: "The Tide-Gate in The Amberwake Accord, last night: one star, one wish?",
+    });
+
+    await userEvent.click(within(tide).getByRole("button", { name: "Not this time" }));
+    await waitFor(() => expect(api.dismissStarWish).toHaveBeenCalledWith("s-rr"));
+    await waitFor(() => expect(tide).not.toBeInTheDocument());
+    expect(amber).toBeInTheDocument();
+    expect(api.fetchStarWish).toHaveBeenCalledTimes(1);
+  });
+
+  it("still reads a server that sends one prompt, without saying the campaign", async () => {
+    api.fetchStarWish.mockResolvedValue(PROMPT);
+    renderAt();
+    expect(await screen.findByRole("group", { name: "Session 13, last night: one star, one wish?" })).toBeInTheDocument();
+  });
 });
