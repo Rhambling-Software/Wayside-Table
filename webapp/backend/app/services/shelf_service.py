@@ -337,9 +337,7 @@ async def _live_reveal_card_ids(
     return cards, pages
 
 
-def _is_revealed(
-    card: ShelfCard, shown: tuple[set[uuid.UUID], set[uuid.UUID]]
-) -> bool:
+def _is_revealed(card: ShelfCard, shown: tuple[set[uuid.UUID], set[uuid.UUID]]) -> bool:
     cards, pages = shown
     return card.id in cards or (
         card.card_kind == SHELF_CARD_KIND_LORE

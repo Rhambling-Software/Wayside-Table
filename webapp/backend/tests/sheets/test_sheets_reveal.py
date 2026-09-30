@@ -323,7 +323,9 @@ async def test_showing_a_block_again_updates_the_showing_it_has(api, world, db):
     assert len(shown.json()) == 1
     # The party is told once, not once per press.
     told = (
-        await db.scalars(select(Notification).where(Notification.kind == "handout_shown"))
+        await db.scalars(
+            select(Notification).where(Notification.kind == "handout_shown")
+        )
     ).all()
     assert len(told) == 3
 
@@ -358,7 +360,9 @@ async def test_a_card_of_a_page_shown_from_the_page_reads_as_shown(api, world, d
     assert mine(gone)["revealed"] is False
 
 
-async def test_the_page_says_whether_it_has_a_draft_so_the_gm_need_not_ask(api, world, db):
+async def test_the_page_says_whether_it_has_a_draft_so_the_gm_need_not_ask(
+    api, world, db
+):
     """GET /draft is a 404 for "none"; the article's own read carries the answer
     for a GM, and nothing for anyone else."""
     sheet = await _odile(api, db, world)
@@ -612,7 +616,9 @@ async def test_a_figure_a_condition_moved_says_so_on_its_line(api, world, db):
         "POST",
         f"{_base(world)}/sheets/{sheet['id']}/resources",
         json={
-            "ops": [{"path": "conditions.frightened", "op": "set", "value": {"value": 2}}]
+            "ops": [
+                {"path": "conditions.frightened", "op": "set", "value": {"value": 2}}
+            ]
         },
     )
     assert r.status_code == 200, r.text
@@ -895,7 +901,7 @@ def test_the_kind_migration_follows_the_house_style():
 
 
 def test_an_action_cost_is_drawn_as_the_glyph_the_sheet_uses():
-    """"one" and 1 are the same one action; the block prints it as ◆, the
+    """ "one" and 1 are the same one action; the block prints it as ◆, the
     way the sheet page and its legend do, never as a bare word or number."""
     from app.services.sheet_projection import cells_text, row_cells
 
@@ -916,7 +922,9 @@ def test_an_action_cost_is_drawn_as_the_glyph_the_sheet_uses():
         0: "◇",
     }
     for raw, glyph in drawn.items():
-        cells = row_cells({"name": "Whisper", "cost": raw, "text": "Odile turns."}, cols)
+        cells = row_cells(
+            {"name": "Whisper", "cost": raw, "text": "Odile turns."}, cols
+        )
         assert cells["cost"] == glyph
         assert cells_text(cells) == f"Whisper {glyph} Odile turns."
     # A cost the glyphs do not cover is left as it is.
