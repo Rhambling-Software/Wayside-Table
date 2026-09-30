@@ -8,6 +8,10 @@ sessions: 1, 3, 6, 8, 14, 19, 22, 23
 ---
 Hollis Fenwright grew up over [[Fenwright's Chandlery]] on the Amberwake quay, selling rope, wax and gossip, and spent three years as a tide-clerk copying orders for the [[Tidewatch Company]] before they walked out and did not say why.
 
+:::for Hollis Fenwright
+Hollis kept the key to the tide-clerks' copying room when they walked out, and has never told anyone at the table. It still turns the lock.
+:::
+
 They were drying the chandlery's ledgers on the stove at [[The Brass Kettle]] the night the courier came in, and they were the one who knew the Company's hand on his page: the sevens crossed the Company way.
 
 ## With the party

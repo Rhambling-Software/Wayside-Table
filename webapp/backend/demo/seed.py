@@ -92,6 +92,10 @@ def _print_report(report, dry_run: bool) -> None:
     print(
         f"  tripwires armed: {len(report.tripwires_armed)}; attempts: {len(report.tripwire_attempts)}"
     )
+    print(
+        f"  files under the media root: {len(report.files)}"
+        + (" (not written: --dry-run)" if dry_run else " written")
+    )
     print("  rows by table:")
     for table, count in report.counts.items():
         print(f"    {table:34} {count}")
@@ -130,6 +134,10 @@ async def _main(argv: list[str]) -> int:
                     await transaction.rollback()
                 else:
                     await transaction.commit()
+                    # Only now: a run that rolled back leaves the disk alone.
+                    from demo.engine import write_media
+
+                    write_media(report.files)
             except BaseException:
                 await transaction.rollback()
                 raise

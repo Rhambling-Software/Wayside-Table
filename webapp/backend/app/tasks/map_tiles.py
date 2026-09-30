@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Iterator
 
 from app.database import task_session
 from app.tasks.celery_app import celery_app
@@ -40,6 +41,39 @@ def failure_words(exc: BaseException) -> str:
     if type(exc).__name__ in {"UnidentifiedImageError", "DecompressionBombError"}:
         return "That picture couldn't be read as an image."
     return "The server couldn't save the map's tiles."
+
+
+def cut_tiles(img) -> Iterator[tuple[int, int, bytes]]:
+    """``(column, row, JPEG bytes)`` for every 256 px tile of *img*, at zoom 0.
+
+    Pure: it touches neither the database nor the disk, so the task below and
+    the dev demo seed (``demo/engine.py``, which may not queue Celery work)
+    cut a map exactly the same way.
+    """
+    import io
+
+    from PIL import Image
+
+    img = img.convert("RGB")
+    width, height = img.size
+    for x0 in range(0, width, TILE_SIZE):
+        for y0 in range(0, height, TILE_SIZE):
+            box = (x0, y0, min(x0 + TILE_SIZE, width), min(y0 + TILE_SIZE, height))
+            tile = img.crop(box)
+            if tile.size != (TILE_SIZE, TILE_SIZE):
+                # A map viewer draws every tile at the full 256 px, so a short
+                # edge tile would be stretched to fill it. Pad it out instead,
+                # in the colour of its own last corner.
+                full = Image.new(
+                    "RGB",
+                    (TILE_SIZE, TILE_SIZE),
+                    tile.getpixel((tile.width - 1, tile.height - 1)),
+                )
+                full.paste(tile, (0, 0))
+                tile = full
+            out = io.BytesIO()
+            tile.save(out, format="JPEG", quality=85)
+            yield x0 // TILE_SIZE, y0 // TILE_SIZE, out.getvalue()
 
 
 @celery_app.task(name="app.tasks.map_tiles.cut_map_tiles")
@@ -70,36 +104,12 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
             tile_dir.mkdir(parents=True, exist_ok=True)
 
             with Image.open(source) as img:
-                img = img.convert("RGB")
-                width, height = img.size
                 tiles_written = 0
-                for x0 in range(0, width, TILE_SIZE):
-                    col = x0 // TILE_SIZE
+                for col, row, data in cut_tiles(img):
                     col_dir = tile_dir / "0" / str(col)
                     col_dir.mkdir(parents=True, exist_ok=True)
-                    for y0 in range(0, height, TILE_SIZE):
-                        row = y0 // TILE_SIZE
-                        box = (
-                            x0,
-                            y0,
-                            min(x0 + TILE_SIZE, width),
-                            min(y0 + TILE_SIZE, height),
-                        )
-                        tile = img.crop(box)
-                        if tile.size != (TILE_SIZE, TILE_SIZE):
-                            # A map viewer draws every tile at the full
-                            # 256 px, so a short edge tile would be
-                            # stretched to fill it. Pad it out instead, in
-                            # the colour of its own last corner.
-                            full = Image.new(
-                                "RGB",
-                                (TILE_SIZE, TILE_SIZE),
-                                tile.getpixel((tile.width - 1, tile.height - 1)),
-                            )
-                            full.paste(tile, (0, 0))
-                            tile = full
-                        tile.save(col_dir / f"{row}.jpg", format="JPEG", quality=85)
-                        tiles_written += 1
+                    (col_dir / f"{row}.jpg").write_bytes(data)
+                    tiles_written += 1
 
             m.tiles_status = "ready"
             m.tiles_failure_reason = None

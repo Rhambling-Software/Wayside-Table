@@ -7,6 +7,10 @@ sessions: 7, 13
 ---
 Pike is a marsh hound that came out of the reeds on the Amber road in Session 7, drove off a second [[Blackfen adder|blackfen adder]] mid-strike, and has not left the party since. [[Keir Ashdown|Keir]] named him; [[Wren Halloway|Wren]] insists he chose her first.
 
+:::for Wren Halloway
+Pike answers to a whistle Wren never taught him: two short notes, the call the Sallow Reach ferrymen use. Someone trained him before Session 7.
+:::
+
 ## Whose dog
 
 Nobody in [[Wendle Cross]] would admit to owning him. The party's best guess is that Pike belonged to the courier who died at [[The Brass Kettle]] in Session 1 — unconfirmed, but the timing lines up too well to ignore.

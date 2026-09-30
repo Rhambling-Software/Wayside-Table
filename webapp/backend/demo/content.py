@@ -333,6 +333,58 @@ def _parse_stats(path: Path, kind: str, lines: list[tuple[int, str]]) -> dict:
     return values
 
 
+def _check_blocks(path: Path, lines: list[tuple[int, str]]) -> None:
+    """Blocks in an article's body (lane 8, #734): ``:::gm``, ``:::for
+    <character>, …`` and ``:::party [party]``, each closed by a line of
+    ``:::``, none inside another. Every name must be a character in the cast
+    and every party one the seed makes, because the renderer fails closed: a
+    name it cannot resolve would quietly make a block the GMs' only."""
+    from app.services import wiki_text
+
+    characters = {wiki_text._key(c.name) for c in (*world.CHARACTERS, world.HESPER)}
+    parties = {wiki_text._key(p.name) for p in world.PARTIES}
+    opened: int | None = None
+    for number, raw in lines:
+        stripped = raw.lstrip(" \t")
+        if not stripped.startswith(":::"):
+            if ":::" in raw:
+                raise _fail(path, number, "':::' may only start a line (a block)")
+            continue
+        header = wiki_text.parse_header(stripped[3:])
+        if header is None:
+            if opened is None:
+                raise _fail(path, number, "':::' closes a block that was never opened")
+            opened = None
+            continue
+        if opened is not None:
+            raise _fail(
+                path, number, f"a block inside the block opened on line {opened}"
+            )
+        if header.kind == wiki_text.KIND_FOR:
+            for name in header.names:
+                if name.startswith("@") or wiki_text._key(name) not in characters:
+                    raise _fail(
+                        path,
+                        number,
+                        f":::for {name!r} is not a character in the cast (BIBLE.md)",
+                    )
+        elif header.kind == wiki_text.KIND_PARTY:
+            for name in header.names:
+                if wiki_text._key(name) not in parties:
+                    raise _fail(
+                        path, number, f":::party {name!r} is not one of the parties"
+                    )
+        elif header.kind != wiki_text.KIND_GM:
+            raise _fail(
+                path,
+                number,
+                "a block opens with ':::gm', ':::for <character>' or ':::party'",
+            )
+        opened = number
+    if opened is not None:
+        raise _fail(path, opened, "the block opened here is never closed with ':::'")
+
+
 def load_wiki_article(path: Path) -> WikiArticle:
     slug = path.stem
     article = world.WIKI_BY_SLUG.get(slug)
@@ -383,14 +435,7 @@ def load_wiki_article(path: Path) -> WikiArticle:
     out.body = _text(main)
     if not out.body:
         raise _fail(path, None, "the article has no body text")
-    for number, raw in main:
-        if ":::" in raw:
-            raise _fail(
-                path,
-                number,
-                "':::' blocks are not built yet (lane 8, #734), so a GM block would "
-                "be shown to players. Put GM-only text under '## GM notes'.",
-            )
+    _check_blocks(path, main)
     links = _TITLES.check_links(path, main)
 
     for key, (heading_line, lines) in sections.items():

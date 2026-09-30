@@ -8,6 +8,10 @@ sessions: 21
 ---
 The Tidewright is a broker of [[The Blackfen]] who trades safe passage for names, and keeps every one they are given. Nobody on the marsh gives a true name near their reach if they can help it — a custom the coast calls [[Name-debts]].
 
+:::gm
+The Tidewright holds Ossian's true name, taken the winter before the campaign began. It will call the debt in when the party reaches the twelfth landing.
+:::
+
 ## The name Ossian gave
 
 In Session 21, with every other way back to [[The sea wall]] blocked by surveyors, [[Ossian Vale]] paid the Tidewright's toll with a name that was not his own. It was accepted without question, and the party has not asked what happens when the Tidewright comes to collect, or from whom.

@@ -80,7 +80,7 @@ async def _user_references(db) -> set[uuid.UUID]:
 
 
 async def test_the_seed_builds_quietly_and_rebuilds_identically(
-    db, game_systems, member
+    db, game_systems, member, tmp_path
 ):
     before = _row(member)
 
@@ -252,6 +252,9 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     await _the_table_is_seeded(db, counts)
     await _prep_is_seeded(db, counts)
     await _admin_surfaces_are_seeded(db, counts)
+    await _the_wiki_is_seeded(db, counts, member)
+    await _bot_tests_are_seeded(db, counts)
+    _the_files_are_written(report, tmp_path)
 
     # Nothing points at anybody else.
     allowed = set(engine.demo_user_ids()) | {member.id}
@@ -676,6 +679,245 @@ async def _admin_surfaces_are_seeded(db, counts: dict[str, int]) -> None:
     assert not rook.is_admin
 
 
+async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
+    """Lane 8's rows (#734): at least five of every feature, across its
+    types and states, read back through the product's own readers."""
+    from app.models.lore_entry import LoreAttachment, LoreEntry, LoreReference
+    from app.models.lore_entry_draft import LoreEntryDraft
+    from app.models.map import Map, MapMarker
+    from app.models.party import DowntimeEntry, LootCustody, PartyMember
+    from app.models.quest import QuestDetails, QuestObjective
+    from app.models.shelf_reveal import ShelfReveal
+    from app.models.wiki_event import WikiEvent
+    from app.services import handout_service, wiki_feed, wiki_text
+    from app.services.audience_service import load_roster
+
+    dana = engine.did("user:dana")
+    marcus = engine.did("user:marcus")
+    roster = await load_roster(db, engine.MAIN_ID)
+    owner, gm, other = (roster.viewer(u) for u in (member.id, dana, marcus))
+
+    # ── Blocks: mid-text GM blocks, :::for (one for the owner's Hollis) ──
+    hollis = await db.get(LoreEntry, engine.did("lore:amberwake:hollis-fenwright"))
+    secret = "copying room when they walked out"
+    assert secret in wiki_text.render_for(hollis.body, owner, roster)
+    assert secret not in wiki_text.render_for(hollis.body, other, roster)
+    bodies = [
+        e.body
+        for e in (
+            await db.execute(
+                select(LoreEntry).where(LoreEntry.campaign_id == engine.MAIN_ID)
+            )
+        ).scalars()
+    ]
+    assert sum(1 for b in bodies if "\n:::gm\n" in b) >= 10  # mid-text, not the top
+    assert sum(1 for b in bodies if ":::for " in b) >= 5
+    assert sum(1 for b in bodies if ":::party\n" in b) >= 2
+
+    # ── Page audiences, pictures ─────────────────────────────────────────
+    pages = list(
+        (
+            await db.execute(
+                select(LoreEntry).where(
+                    LoreEntry.campaign_id == engine.MAIN_ID,
+                    LoreEntry.deleted_at.is_(None),
+                )
+            )
+        ).scalars()
+    )
+    kinds = {p.audience_kind for p in pages}
+    assert kinds == {"table", "party", "chosen", "gm"}
+    assert sum(1 for p in pages if p.audience_kind == "gm") >= 5
+    pictured = [p for p in pages if p.image_url]
+    assert len(pictured) == len(world.PICTURES) >= 5
+    assert all(p.image_url.startswith("/api/campaigns/") for p in pictured)
+    assert {p.audience_kind for p in pictured} >= {"table", "party", "chosen", "gm"}
+    ring = next(p for p in pages if p.player_title)
+    assert ring.identified_at is None
+
+    # ── Parties: two here, one at the Tuesday Tide; every span shape ─────
+    assert counts["parties"] == len(world.PARTIES) + 1 == 3
+    members = list((await db.execute(select(PartyMember))).scalars())
+    assert counts["party_members"] == len(members)  # nothing the seed missed
+    assert {m.left_reason for m in members} >= {"left", "retired", "died", "swapped"}
+    assert {m.role for m in members} >= {"member", "companion", "hireling"}
+    assert counts["reputation_changes"] == len(world.REPUTATION) >= 5
+    assert counts["downtime_entries"] == len(world.DOWNTIME) >= 5
+    hollis_downtime = await db.scalar(
+        select(DowntimeEntry).where(
+            DowntimeEntry.character_id == engine.did("character:hollis")
+        )
+    )
+    assert hollis_downtime.status == "pending"
+    custody = list((await db.execute(select(LootCustody))).scalars())
+    assert len({c.loot_entry_id for c in custody}) >= 5
+    assert {c.to_kind for c in custody} >= {"pool", "character", "npc", "place"}
+    campaigns = dict(
+        (
+            await db.execute(
+                select(Campaign.id, Campaign.wiki_edit_mode).where(
+                    Campaign.id.in_(engine.CAMPAIGN_IDS)
+                )
+            )
+        ).all()
+    )
+    assert campaigns[engine.TUESDAY_ID] == "suggest"
+    assert campaigns[engine.MAIN_ID] != "suggest"
+
+    # ── Quests as pages (#925) ───────────────────────────────────────────
+    assert counts["quest_details"] == len(world.QUESTS) + 2 == counts["plot_threads"]
+    details = list((await db.execute(select(QuestDetails))).scalars())
+    assert sum(1 for d in details if d.main) >= 5
+    assert sum(1 for d in details if d.giver_entry_id) >= 5
+    assert sum(1 for d in details if d.reward) >= 5
+    assert any(d.posted_by_user_id for d in details)  # made from a rumour (D196)
+    objectives = list((await db.execute(select(QuestObjective))).scalars())
+    assert len(objectives) >= 30
+    assert sum(1 for o in objectives if o.audience_kind == "gm") >= 8
+    assert sum(1 for o in objectives if o.done_session_id) >= 5
+    rumours = list(
+        (
+            await db.execute(
+                select(DiscussionThread).where(DiscussionThread.kind == "rumour")
+            )
+        ).scalars()
+    )
+    assert all(t.plot_thread_id is None for t in rumours)  # repointed, as migrated
+    assert any(t.lore_entry_id is None and t.verdict is None for t in rumours)  # W10
+    assert counts["lore_personal_notes"] == len(world.PERSONAL_NOTES) >= 3
+
+    # ── Handouts: six files, seven reveals, one taken back; the owner's ──
+    assert counts["lore_attachments"] == len(world.HANDOUTS) == 6
+    files = list((await db.execute(select(LoreAttachment))).scalars())
+    assert {f.kind for f in files} == {"image", "pdf", "text"}
+    assert any(f.pages == 4 for f in files)
+    assert any(f.created_by == engine.did("user:priya") for f in files)
+    handout_reveals = list(
+        (
+            await db.execute(
+                select(ShelfReveal).where(ShelfReveal.lore_entry_id.is_not(None))
+            )
+        ).scalars()
+    )
+    assert len(handout_reveals) >= 6
+    assert sum(1 for r in handout_reveals if r.revoked_at) == 1
+    assert all(
+        r.targets == [] and r.discord_message_id is None for r in handout_reveals
+    )
+
+    async def await_list(viewer):
+        return await handout_service.list_revealed_to(db, engine.MAIN_ID, viewer)
+
+    mine = {e.title for _r, e in await await_list(owner)}
+    theirs = {e.title for _r, e in await await_list(other)}
+    assert "A note left at the chandlery" in mine - theirs
+    assert "The ferrymen's tally sheet" not in mine  # taken back
+    assert "The torn letter" in theirs  # Marcus plays Wren: both pieces
+    assert not counts.get("shelf_reveal_messages")  # nothing went to Discord
+
+    # ── The map: three atlases, four drawn maps and one that failed ──────
+    assert counts["atlases"] == len(world.ATLASES) == 3
+    maps = list((await db.execute(select(Map))).scalars())
+    assert sorted(m.tiles_status for m in maps) == ["failed", *["ready"] * 4]
+    assert all(m.image_path and m.width for m in maps if m.tiles_status == "ready")
+    markers = list((await db.execute(select(MapMarker))).scalars())
+    for kind in ("place", "quest", "note", "holding", "portal", "danger"):
+        assert sum(1 for m in markers if m.kind == kind) >= 5, kind
+    assert any(
+        m.audience_kind == "mine" and m.created_by == member.id for m in markers
+    )  # "just me and Dana"
+    assert any(m.revealed_at and m.audience_kind != "gm" for m in markers)
+    assert any(m.audience_kind == "gm" for m in markers)
+    assert counts["trail_stops"] == len(world.TRAIL) >= 20
+    assert counts["map_links"] == len(world.MAP_LINKS)
+
+    # ── Suggestions and drafts; links, references, the feed ──────────────
+    drafts = list((await db.execute(select(LoreEntryDraft))).scalars())
+    suggestions = [d for d in drafts if d.suggested_by]
+    assert len(suggestions) == len(world.TUESDAY_SUGGESTIONS) >= 5
+    assert sum(1 for d in suggestions if d.suggested_by == member.id) == 2
+    assert len(drafts) - len(suggestions) >= 5
+    assert counts["lore_links"] >= 400
+    references = list((await db.execute(select(LoreReference))).scalars())
+    assert {r.kind for r in references} == {"url", "post", "session", "rule"}
+    events = list((await db.execute(select(WikiEvent))).scalars())
+    assert {e.kind for e in events} == {"created", "updated", "deleted", "revealed"}
+    assert sum(1 for e in events if e.kind == "deleted") == 2
+    odile = engine.did("lore:amberwake:odile-marsh")
+    gm_only = engine.did("lore-version:odile-marsh:gm-only")
+
+    async def odile_changes(viewer) -> set:
+        rows, _ = await wiki_feed.list_recent(
+            db, engine.MAIN_ID, viewer, roster, limit=50
+        )
+        return {r.id for r in rows if r.lore_entry_id == odile}
+
+    event = engine.did(f"wiki-event:updated:{gm_only}")
+    assert event in await odile_changes(gm)
+    assert event not in await odile_changes(owner)  # "four of five"
+
+
+async def _bot_tests_are_seeded(db, counts: dict[str, int]) -> None:
+    """Lane 10's rows (#736): six finished tests, nothing for the sweep."""
+    from app.models.recording_test import FINISHED_STATUSES, RecordingTest
+    from app.models.session_usage import SessionUsage
+    from app.services import recording_test_service
+
+    tests = list((await db.execute(select(RecordingTest))).scalars())
+    assert counts["recording_tests"] == len(tests) == 6
+    assert {t.campaign_id for t in tests} == {engine.MAIN_ID}
+    assert {t.started_by for t in tests} == {engine.did("user:dana")}
+    assert all(t.status in FINISHED_STATUSES for t in tests)
+    assert all(t.keep and t.audio_deleted_at and t.finished_at for t in tests)
+    assert {t.status for t in tests} == {"done", "failed", "stopped"}
+    assert {t.failed_stage for t in tests} >= {
+        "recording",
+        "transcribing",
+        "summarising",
+    }
+    assert any((t.heard or {}).get("unlinked") for t in tests)
+    swept = await recording_test_service.sweep(db, now=NOW + timedelta(days=40))
+    assert swept["lost"] == swept["stalled"] == swept["forgotten"] == 0
+    assert swept["audio"] == 0
+    usage = list(
+        (
+            await db.execute(select(SessionUsage).where(SessionUsage.purpose == "test"))
+        ).scalars()
+    )
+    assert len(usage) >= 5
+    assert all(u.session_id is None for u in usage)
+    assert sum(1 for u in usage if u.recording_test_id is None) == 1  # D227
+    assert {u.status for u in usage} == {"succeeded", "failed"}
+
+
+def _the_files_are_written(report, root: Path) -> None:
+    """Every file a row names is queued, lands under ``private/``, and is
+    what it says it is; ``write_media`` refuses anything else."""
+    import io
+
+    from PIL import Image
+    from pypdf import PdfReader
+
+    written = engine.write_media(report.files, media_root=str(root))
+    assert written == len(report.files) >= 6 + 6 + 4
+    assert all(rel.startswith("private/campaigns/") for rel, _ in report.files)
+    pdfs = [data for rel, data in report.files if rel.endswith(".pdf")]
+    assert [len(PdfReader(io.BytesIO(d)).pages) for d in pdfs] == [4]
+    tiles = [rel for rel, _ in report.files if "/tiles/0/" in rel]
+    assert len(tiles) == 6 * 4 + 3 * (4 * 3)  # the coast, and three 1024x768 maps
+    for rel, _data in report.files:
+        if rel.endswith((".png", ".jpg")):
+            with Image.open(root / rel) as image:
+                image.verify()
+    with pytest.raises(engine.SeedError):
+        engine.write_media([("private/campaigns/elsewhere/x.png", b"x")], str(root))
+    # A rebuild replaces the lot: nothing from the last run is left behind.
+    stale = root / "private" / "campaigns" / str(engine.MAIN_ID) / "files" / "old.txt"
+    stale.write_bytes(b"old")
+    engine.write_media(report.files, media_root=str(root))
+    assert not stale.exists()
+
+
 async def test_the_tripwires_raise_and_are_removed_afterwards():
     import smtplib
 
@@ -709,6 +951,21 @@ def test_a_bad_content_file_is_refused_by_name(tmp_path):
     )
     with pytest.raises(content.ContentError, match=r"odile-marsh\.md:6: wiki link"):
         content.load(tmp_path)
+
+    # Lane 8's blocks: a name the renderer could not resolve would quietly be
+    # the GMs' only, so the validator names it; and a block must be closed.
+    for block, message in (
+        (":::for Odile Marsh\nA secret.\n:::\n", r":7: :::for 'Odile Marsh'"),
+        (":::gm\nA secret, never closed.\n", r":7: the block opened here"),
+        (":::party The Wednesday Lot\nX\n:::\n", r":7: :::party 'The Wednesday"),
+    ):
+        (wiki / "odile-marsh.md").write_text(
+            "---\ntitle: Odile Marsh\nkind: npc\nsummary: A surveyor.\n---\n"
+            f"She surveys.\n{block}",
+            encoding="utf-8",
+        )
+        with pytest.raises(content.ContentError, match=rf"odile-marsh\.md{message}"):
+            content.load(tmp_path)
 
     sessions = tmp_path / "sessions"
     sessions.mkdir()

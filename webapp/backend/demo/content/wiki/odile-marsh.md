@@ -8,6 +8,10 @@ sessions: 2, 8, 14, 17, 19, 23
 ---
 Odile Marsh is a surveyor for the [[Tidewatch Company]], working the coast road between [[Amberwake]] and [[Fogshore]]. She is polite, thorough, and writes down more than she is asked to: names, cargo, the state of your boots.
 
+:::gm
+Odile reports to Mercy Adlam directly, not through the Survey Office, and her warrant for the five strangers was backdated on Mercy's orders. She knows it will not survive a magistrate.
+:::
+
 ## First meeting
 
 The party met her in Session 2, when she came to [[Lowmoor]] to take Bastian's statement about the charter behind the bar at [[The Drowned Lantern]]. She asked twice whether anyone had been to [[Kettlebridge]], ten minutes apart, in different words.

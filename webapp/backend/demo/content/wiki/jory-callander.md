@@ -8,6 +8,10 @@ sessions: 18
 ---
 Jory Callander captains [[The Gull's Wake]], and conducts every piece of smuggling he does with excellent manners and better bookkeeping than most legitimate captains bother with.
 
+:::gm
+Jory sells survey rods to both the Company and the Signatories, and keeps a copy of every buyer's letter in a tin under his bunk.
+:::
+
 ## The twelfth landing
 
 He ferried the party to the twelfth landing in Session 18 in exchange for their not mentioning [[Gullrock]] to anyone, and delivered them without incident to a tide-gate: iron, older than the Accord, and recently oiled.

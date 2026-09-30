@@ -7,6 +7,10 @@ sessions: 13, 20, 23
 ---
 The Tidewatch Ledger is a leather-bound book, salt-swollen and half-illegible in places, that the party found under a stone at the tideline in [[The Drowned Halls]] in Session 13. Its back board carries [[The wren-and-key seal|the wren-and-key]] pressed into the leather. Inside, in a coastal hand nobody at the table recognised, is [[The ledger's map|a map]] of twelve unmarked landings and pages of shorthand notes that took [[Petronella Vay]] two nights to read.
 
+:::gm
+The ledger's twelfth landing is a decoy. The real twelfth gate is under the Kettlebridge weighhouse, and only the split-key opens it.
+:::
+
 ## What it says
 
 Each of the twelve landings hides a tide-gate: a sluice older than [[The Amberwake Accord]], each requiring [[The brass survey rod|a survey rod]] to open. By Session 20 the ledger's shorthand made clear that four of the twelve had already been opened by the [[Tidewatch Company]]. The last page names no one, but its final line — "the Provost's door, dry side, low tide only" — sent the party under [[The sea wall]] in Session 22.

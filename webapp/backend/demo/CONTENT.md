@@ -60,15 +60,33 @@ Six `##` headings are special. Each is optional, and anything under one of them 
 | `## Timeline` | `- <sN or -> \| <public, gm or private> \| Title \| details (optional)` | The article's timeline. `s13` = Session 13; `-` = no session (history). Title ≤ 120 characters. |
 | `## Relationships` | `- label \| [[Target]] \| inverse label (optional)` | A link between two articles: "works for" / "employs". |
 | `## Stats (gm)` or `## Stats (public)` | `- key: value` | A Pathfinder 2e stat block, `npc` and `creature` articles only. Keys: `creature_level`, `armor_class`, `hit_points`, `perception`, `speed`, `strength`, `dexterity`, `constitution`, `intelligence`, `wisdom`, `charisma`, `size` (Tiny … Gargantuan). |
-| `## GM notes` | free text | GM-only notes. **The only safe place for a secret.** |
+| `## GM notes` | free text | GM-only notes, as a `:::gm` block at the top. For a secret mid-text, use a block (below). |
 | `## Player notes` | free text | `player_character` only: notes only that character's player and the GM see. |
 
 Visibility: `public` = everyone in the campaign; `gm` = GMs only; `private` = the GM and the player who owns
 the page. Inside sidebar and timeline lines the `|` separates fields, so do not use the `[[Title|shown]]` form
 there — use a plain `[[Title]]`.
 
-**No `:::gm` blocks in the body.** Per-paragraph secrets are not built yet (lane 8, #734): a secret in the body
-is shown to every player. The validator refuses `:::`.
+**Blocks in the body (lane 8, #734).** A paragraph only some people read goes in a block, opened on its own
+line and closed by a line of `:::`:
+
+```markdown
+:::gm
+Only the GMs read this.
+:::
+
+:::for Hollis Fenwright
+The GMs, and whoever plays Hollis now. Name characters from the cast, comma-separated.
+:::
+
+:::party
+The GMs and the Lowmoor Irregulars (the main party). `:::party The Tuesday Watch` names the other.
+:::
+```
+
+No block inside another, and every block closed. The validator refuses a name that is not a character in the
+cast or a party the seed makes, because the app reads an unknown name as "the GMs only" without saying so.
+`## GM notes` still works, and becomes a `:::gm` block at the top of the page.
 
 ### Worked example
 

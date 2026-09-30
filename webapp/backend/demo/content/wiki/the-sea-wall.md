@@ -6,6 +6,10 @@ sessions: 12, 22, 23
 ---
 The sea wall is older than [[Amberwake]] itself, a rampart of dressed stone running the length of the harbour, built to keep the tide out of the lower town. Nobody now living cut the first course of it. Sim Ashgrove's mention of "the old sluices under the sea wall" in Session 12 was the party's first hint that it keeps more than water out.
 
+:::gm
+The third course of stone from the bottom is hollow along the whole length of the harbour: a gallery the Company re-bricked in 790, the year of the customs-house fire.
+:::
+
 ## Under the wall
 
 An undercroft stair behind the harbourmaster's steps leads down into [[The Drowned Halls]], and through them to the first of [[The tide-gates]]: an iron sluice sealed since before [[The Amberwake Accord]] was signed. In Session 22 the party found a clerk's slate at the gate, signed by [[Mercy Adlam]], Provost of Tides — the first time anyone at the table had heard her name.
