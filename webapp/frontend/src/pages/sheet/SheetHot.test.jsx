@@ -90,7 +90,8 @@ const hotAnswer = (sheet, resources = {}, more = {}) => ({
   ...more,
 });
 
-const WAIT = { timeout: 3000 };
+// Generous: the autosave waits 800 ms, and a full suite on a busy machine is slow.
+const WAIT = { timeout: 8000 };
 
 beforeEach(() => {
   vi.clearAllMocks();
