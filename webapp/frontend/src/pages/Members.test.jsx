@@ -57,11 +57,18 @@ const invites = vi.hoisted(() => ({
   declineJoinRequest: vi.fn(),
 }));
 
+const sheetsApi = vi.hoisted(() => ({ fetchCreations: vi.fn() }));
+
 const auth = vi.hoisted(() => ({ user: { value: null } }));
 
 vi.mock("../api/campaigns.js", async (importOriginal) => ({
   ...(await importOriginal()),
   ...api,
+}));
+
+vi.mock("../api/sheets.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  ...sheetsApi,
 }));
 
 vi.mock("../api/invites.js", async (importOriginal) => ({
@@ -233,6 +240,7 @@ beforeEach(() => {
   api.fetchOwnershipOffer.mockResolvedValue(null);
   api.fetchUnlinkedMembers.mockResolvedValue([]);
   api.fetchLoreEntries.mockResolvedValue(ENTRIES);
+  sheetsApi.fetchCreations.mockResolvedValue([]);
   api.searchNonMembers.mockResolvedValue([]);
   api.fetchMemberRecordings.mockResolvedValue(REACH);
   invites.listJoinRequests.mockResolvedValue([]);
@@ -1289,5 +1297,71 @@ describe("the words this page computes", () => {
     expect(agoText(ago(30 * HOUR), NOW)).toBe("yesterday");
     expect(agoText(ago(72 * HOUR), NOW)).toBe("3 days ago");
     expect(agoText(null, NOW)).toBeNull();
+  });
+});
+
+/* ── Lane 11 PR 15: the sheet, and starting a character ─────────────────── */
+
+describe("Members · the sheet and starting a character (IS-416, Q7)", () => {
+  const WITH_SHEET = [
+    { ...ENTRIES[0], sheet: { id: "s-ossian", entity_kind: "character", status: "active", can_edit: true } },
+    ENTRIES[1],
+  ];
+
+  it("opens the sheet of a character that has one, and only that one", async () => {
+    api.fetchLoreEntries.mockResolvedValue(WITH_SHEET);
+    renderPage();
+    const link = await screen.findByRole("link", { name: "Open the sheet, Ossian Vale" });
+    expect(link).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/wiki/e-ossian/sheet`);
+    expect(screen.getAllByRole("link", { name: /^Open the sheet/ })).toHaveLength(1);
+  });
+
+  it("does not offer the sheet of a character still being started", async () => {
+    api.fetchLoreEntries.mockResolvedValue([
+      { ...ENTRIES[0], sheet: { id: "s-ossian", entity_kind: "character", status: "creating", can_edit: true } },
+      ENTRIES[1],
+    ]);
+    renderPage();
+    await screen.findByText("Ossian Vale");
+    expect(screen.queryByRole("link", { name: /^Open the sheet/ })).not.toBeInTheDocument();
+  });
+
+  it("offers a GM a start for anyone, and a player one for themselves only", async () => {
+    renderPage();
+    const marcus = await rowFor("Marcus Vane");
+    const start = within(marcus).getByRole("link", { name: "Start a character for Marcus Vane" });
+    expect(start).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/characters/new?for=u-marcus`);
+  });
+
+  it("gives a player their own row's Start a character, and no one else's", async () => {
+    auth.user.value = PRIYA;
+    renderPage();
+    const priya = await rowFor("Priya Raghunathan");
+    expect(within(priya).getByRole("link", { name: "Start a character" })).toHaveAttribute(
+      "href",
+      `/campaigns/${CAMPAIGN}/characters/new`,
+    );
+    const marcus = await rowFor("Marcus Vane");
+    expect(within(marcus).queryByRole("link", { name: /Start a character/ })).not.toBeInTheDocument();
+  });
+
+  it("carries on with a character left half-made, under the person it is for", async () => {
+    sheetsApi.fetchCreations.mockResolvedValue([
+      { sheet_id: "s-tam", name: "Tam Ridley", for_user_id: "u-marcus", for_name: "Marcus Vane" },
+      { sheet_id: "s-new", name: null, for_user_id: "u-ade", for_name: "Ade Bankole" },
+    ]);
+    renderPage();
+    const marcus = await rowFor("Marcus Vane");
+    const carry = await within(marcus).findByRole("link", { name: "Carry on with Tam Ridley" });
+    expect(carry).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/sheets/s-tam/start`);
+    const ade = await rowFor("Ade Bankole");
+    expect(within(ade).getByRole("link", { name: "Carry on with a new character" })).toBeInTheDocument();
+    expect(within(await rowFor("Priya Raghunathan")).queryByRole("link", { name: /^Carry on/ })).not.toBeInTheDocument();
+  });
+
+  it("still draws the page when the waiting list would not load", async () => {
+    sheetsApi.fetchCreations.mockRejectedValue(new Error("no"));
+    renderPage();
+    expect(await screen.findByText("Marcus Vane")).toBeInTheDocument();
   });
 });

@@ -244,9 +244,24 @@ export function stepWhy(step, { definition, model, creation }) {
   return why;
 }
 
-/** StepStrip's steps: the one on screen, the ones done, the rest to do. */
-export function stripSteps(steps, current, doneOf) {
-  return steps.map((s) => ({ id: s.id, label: s.label, state: s.id === current ? "on" : doneOf(s) ? "done" : "todo" }));
+/**
+ * StepStrip's steps: the one on screen, the ones done, the rest to do. A step
+ * with nothing required is "done" from the start, so only the steps up to the
+ * furthest one reached can read as done: the strip never lets anyone skip ahead.
+ */
+export function stripSteps(steps, current, doneOf, reached = -1) {
+  return steps.map((s, i) => ({
+    id: s.id,
+    label: s.label,
+    state: s.id === current ? "on" : i <= reached && doneOf(s) ? "done" : "todo",
+  }));
+}
+
+/** "4d6kh3" in the drawing's words: "each four d6 keeping the best three"; any other expression as it is. */
+export function describeDice(expr) {
+  const m = /^(\d+)d(\d+)kh(\d+)$/.exec(String(expr ?? ""));
+  if (!m) return String(expr ?? "");
+  return `each ${numberWord(Number(m[1])).toLowerCase()} d${m[2]} keeping the best ${numberWord(Number(m[3])).toLowerCase()}`;
 }
 
 /** Where to carry on: the first step not done (the last when all are). */

@@ -323,13 +323,12 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
 /** The heading a step or the end lands on: focus moves to it when *key* changes, not when the page first opens. */
 function useHeadingFocus(key) {
   const ref = useRef(null);
-  const first = useRef(true);
+  const before = useRef(key);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    ref.current?.focus();
+    // Where it opens is not a change of step; only going from one step to another is.
+    const was = before.current;
+    before.current = key;
+    if (was !== null && was !== key) ref.current?.focus();
   }, [key]);
   return ref;
 }
@@ -373,7 +372,7 @@ function Finished({ campaignId, sheet, definition, madePage, label }) {
 
 /* ── The page ─────────────────────────────────────────────────────────────── */
 
-export default function StartCharacter() {
+function StartCharacterPage() {
   const { id: campaignId, sheetId } = useParams();
   const navigate = useNavigate();
 
@@ -406,8 +405,15 @@ export default function StartCharacter() {
   const [adding, setAdding] = useState(null);
   const [choosing, setChoosing] = useState(null);
   const [dropping, setDropping] = useState(false);
-  const here = current ?? (model ? firstOpen(steps, (s) => !whyOf(s)) : null);
+  // Where it opens is worked out once, from what was saved: choosing on a step
+  // must not carry the person off to the next one that is not done.
+  const [start, setStart] = useState(null);
+  if (model && start === null && steps.length) setStart(firstOpen(steps, (s) => !whyOf(s)));
+  const here = current ?? start;
   const index = steps.findIndex((s) => s.id === here);
+  // The furthest step reached: the strip's ticks stop there.
+  const [reached, setReached] = useState(0);
+  if (index > reached) setReached(index);
   const step = steps[index] ?? null;
   const headingRef = useHeadingFocus(here);
 
@@ -508,7 +514,7 @@ export default function StartCharacter() {
       </div>
       <StepStrip
         label="Steps"
-        steps={stripSteps(steps, here, (s) => !whyOf(s))}
+        steps={stripSteps(steps, here, (s) => !whyOf(s), reached)}
         onStep={(id) => setCurrent(id)}
       />
       {editor.state.message && save === "failed" && <InlineError onRetry={editor.retry}>{editor.state.message}</InlineError>}
@@ -545,7 +551,7 @@ export default function StartCharacter() {
             variant="primary"
             busy={finish.busy}
             why={allDone ? undefined : `Still to do: ${unfinished.join(", ")}.`}
-            aria-describedby={finish.failed ? "sc-finish-err" : undefined}
+            {...(finish.failed ? { "aria-describedby": "sc-finish-err" } : {})}
             onClick={() => finish.run()}
           >
             {FINISH_THE_CHARACTER}
@@ -615,4 +621,10 @@ export default function StartCharacter() {
       )}
     </Doc>
   );
+}
+
+/** One character's steps: a different sheet in the address starts them afresh. */
+export default function StartCharacter() {
+  const { sheetId } = useParams();
+  return <StartCharacterPage key={sheetId} />;
 }

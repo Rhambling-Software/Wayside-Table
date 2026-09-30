@@ -28,9 +28,11 @@ import {
   boostCounts,
   boostSources,
   boostWhy,
+  describeDice,
   keyOf,
   methodId,
   methodsOf,
+  numberWord,
   poolOf,
   pointsSpent,
   rollsFor,
@@ -78,7 +80,7 @@ export function BoostGrid({ definition, generator, paths, method, grid, picked, 
     <div className="sc__boosts">
       <p className="muted">
         Every attribute starts at +0. Each source gives boosts; a boost is +1{cap !== null ? `, and none may pass +${cap}` : ""}.
-        {freeLeft > 0 ? ` ${freeLeft === 1 ? "One free boost is" : `${freeLeft} free boosts are`} left to place.` : ""}
+        {freeLeft > 0 ? ` ${freeLeft === 1 ? "One free boost is" : `${numberWord(freeLeft)} free boosts are`} left to place.` : ""}
       </p>
       <div className="boost" role="table" aria-label="Boosts by source">
         <div className="boost__row" role="row">
@@ -301,7 +303,8 @@ export const pointBuyStart = (method, paths) => Object.fromEntries(paths.map((p)
 
 const methodWords = (method) => {
   if (method.kind === "fixed") return "The value is kept with the sheet.";
-  const again = method.reroll === "none" ? "The method allows no re-roll." : method.reroll === "once" ? "The method allows one re-roll." : "";
+  const none = method.times > 1 ? "One roll each: the method allows no re-roll." : "The method allows no re-roll.";
+  const again = method.reroll === "none" ? none : method.reroll === "once" ? "The method allows one re-roll." : "";
   return `The dice are kept with the sheet. ${again}`.trim();
 };
 
@@ -329,7 +332,10 @@ export function RollMethod({ campaignId, definition, generator, paths, method, m
   return (
     <div className="sc__roll">
       <p className="muted">
-        {method.times > 1 ? `${method.times} rolls` : "One roll"} of {method.expr}. {methodWords(method)}
+        {method.kind === "fixed"
+          ? `${method.label ?? "A fixed value"}. `
+          : `${method.times > 1 ? `${numberWord(method.times)} rolls, ${describeDice(method.expr)}. ` : `One roll of ${method.expr}. `}`}
+        {methodWords(method)}
       </p>
       {(!last || again) && (
         <Button variant={last ? "default" : "primary"} busy={roll.busy} onClick={() => roll.run()}>
