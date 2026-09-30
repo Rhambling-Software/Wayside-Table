@@ -3,14 +3,16 @@
  * draws what the definition says a field is and what the server says it holds;
  * none computes anything (`model.js` says which things are looked up).
  *
- * Read-only: no roll buttons anywhere (D85), and none of the controls PR 10 and
- * PR 11 add. Where the drawing has a button (−/+, Cast) the piece draws the
- * figure and leaves the button out.
+ * No roll buttons anywhere (D85). The hot half's controls (−/+ on hit
+ * points, a track's boxes, temp, Refocus) are drawn only when the page passes
+ * `hot` — a reader who may change it at the table (PR 11); without it the
+ * piece draws the figure and leaves the buttons out.
  */
 
 import { Chip, Derivation, RankPips, Resource, Track } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { RankControl, ValueControl, isEditable } from "./EditFields.jsx";
+import { QuickRest, TempInput } from "./HotBits.jsx";
 import {
   bulkText,
   capitalise,
@@ -123,7 +125,10 @@ const scalarOf = (r, ...keys) => {
   return undefined;
 };
 
-export function ResourceLine({ model, path }) {
+/** The table's steps for a pool: −5 / −1 / + for hit points, − / + for a small one. */
+const stepsFor = (max) => (max > 10 ? [-5, -1, 1] : [-1, 1]);
+
+export function ResourceLine({ model, path, hot = null }) {
   const spec = model.spec(path);
   const max = model.value(`${path}.max`) ?? spec.max;
   if (typeof max !== "number") return null;
@@ -139,27 +144,49 @@ export function ResourceLine({ model, path }) {
     return (
       <div className="row-wrap">
         <span className="rem">{spec.label}</span>
-        <Track value={current} size={max} label={spec.label} />
+        <Track
+          value={current}
+          size={max}
+          label={spec.label}
+          onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined}
+        />
       </div>
     );
   }
+  // Hit points take a temporary pool; the table sets it here.
+  const tempy = temp !== undefined || path === "hp";
   return (
     <div className="cs__res">
       <span className="rem">{spec.label}</span>
-      <Resource current={current} max={max} temp={temp} label={spec.label} />
+      <Resource
+        current={current}
+        max={max}
+        temp={hot ? undefined : temp}
+        label={spec.label}
+        steps={stepsFor(max)}
+        busy={hot?.busy}
+        onChange={hot ? (_next, step) => hot.apply([{ path, op: "add", value: step }]) : undefined}
+      />
+      {hot && tempy && <TempInput path={path} label={spec.label} value={temp ?? 0} hot={hot} />}
+      {hot && <QuickRest model={model} path={path} hot={hot} current={current} max={max} />}
       {d && d.terms.length > 0 && <Derivation bare total={max} terms={d.terms} modifiers={d.modifiers} />}
     </div>
   );
 }
 
-export function TrackLine({ model, path }) {
+export function TrackLine({ model, path, hot = null }) {
   const spec = model.spec(path);
   const raw = model.resources[path];
   const value = scalarOf(raw, "value", "current") ?? 0;
   return (
     <div className="row-wrap">
       <span className="rem">{spec.label}</span>
-      <Track value={value} size={spec.size} label={spec.label} />
+      <Track
+        value={value}
+        size={spec.size}
+        label={spec.label}
+        onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined}
+      />
     </div>
   );
 }

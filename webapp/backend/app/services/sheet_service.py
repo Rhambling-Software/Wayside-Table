@@ -799,17 +799,19 @@ def _hot_rows(ctx: Ctx, reader: Reader) -> dict[str, dict[str, dict[str, Any]]]:
         if not reader.sees(path):
             continue
         found: dict[str, dict[str, Any]] = {}
+        cols = row_columns(ctx.definition, spec)
+        default = {c: (cols.get(c) or {}).get("default") for c in columns}
         if spec.get("type") == "entries":
             for row in ctx.sheet.entries or []:
                 if isinstance(row, Mapping) and row.get("field") == path:
                     fields = row.get("fields") or {}
                     found[str(row.get("id"))] = {
-                        c: fields[c] for c in columns if c in fields
+                        c: fields.get(c, default[c]) for c in columns
                     }
         elif spec.get("type") == "rows":
             for i, row in enumerate((ctx.sheet.data or {}).get(path) or []):
                 if isinstance(row, Mapping):
-                    found[str(i)] = {c: row[c] for c in columns if c in row}
+                    found[str(i)] = {c: row.get(c, default[c]) for c in columns}
         out[path] = found
     return out
 
@@ -1920,7 +1922,11 @@ async def picker(
         accepts = sorted(spec.get("kinds") or [])
     else:
         accepts = sorted({k for s in lists.values() for k in s.get("kinds") or []})
-    if kind is not None and accepts and kind not in accepts:
+    if kind == "condition" and field is None:
+        # A condition goes on the hot half (route #7's conditions.<slug>),
+        # not into a list: any sheet takes one.
+        accepts = ["condition"]
+    elif kind is not None and accepts and kind not in accepts:
         raise SheetError(
             "This sheet doesn't take that.",
             422,

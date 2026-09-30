@@ -8,9 +8,13 @@
  * - `server` is the sheet as last read or saved, `base` the `version` the
  *   edits sit on: the one the next PATCH names as `expected_version`.
  * - `draft` is what has been typed and not saved: source values by path
- *   (`null` clears one), an audience by key, a lock by key. A key leaves the
- *   draft when a save that carried it came back and it has not been typed in
- *   since.
+ *   (`null` clears one), an audience by key, a lock by key, and a content
+ *   row's own fields by row id (`entries`: `{id: {qty: 2}}`, or `null` when
+ *   the row is removed). A key leaves the draft when a save that carried it
+ *   came back and it has not been typed in since.
+ * - The hot half (hit points, conditions, slots, an expended spell) is not
+ *   drafted: it is written at once and has no version (`hot` lays the
+ *   server's answer over `server` without touching the version).
  * - `save` is one of `saved`, `saving`, `failed` (the text is still here, and
  *   on this device) and `conflict` (somebody else saved first).
  *
@@ -21,7 +25,7 @@
 
 export const DEBOUNCE = 800;
 
-export const EMPTY_DRAFT = Object.freeze({ data: {}, visibility: {}, locks: {} });
+export const EMPTY_DRAFT = Object.freeze({ data: {}, visibility: {}, locks: {}, entries: {} });
 
 export const initialEditor = {
   server: null,
@@ -55,14 +59,27 @@ export function same(a, b) {
   return ka.every((k) => same(a[k], b[k]));
 }
 
-export const draftSize = (d) => Object.keys(d.data).length + Object.keys(d.visibility).length + Object.keys(d.locks).length;
+export const draftSize = (d) =>
+  Object.keys(d.data).length + Object.keys(d.visibility).length + Object.keys(d.locks).length + Object.keys(d.entries ?? {}).length;
 export const isDirty = (state) => draftSize(state.draft) > 0;
 
 /** The PATCH for the draft, on the version the edits sit on. */
 export function saveBody(state, toWire) {
   const { data, visibility, locks } = state.draft;
+  const entries = state.draft.entries ?? {};
   const body = { expected_version: state.base };
   if (Object.keys(data).length) body.data = data;
+  if (Object.keys(entries).length) {
+    const update = Object.entries(entries)
+      .filter(([, fields]) => fields !== null)
+      .map(([id, fields]) => ({ id, fields }));
+    const remove = Object.entries(entries)
+      .filter(([, fields]) => fields === null)
+      .map(([id]) => id);
+    body.entries = {};
+    if (update.length) body.entries.update = update;
+    if (remove.length) body.entries.remove = remove;
+  }
   if (Object.keys(visibility).length) {
     body.visibility = Object.fromEntries(Object.entries(visibility).map(([k, aud]) => [k, aud ? toWire(aud) : null]));
   }
@@ -78,6 +95,30 @@ function without(draft, sent) {
     data: keep(draft.data, sent.data),
     visibility: keep(draft.visibility, sent.visibility),
     locks: keep(draft.locks, sent.locks),
+    entries: keep(draft.entries ?? {}, sent.entries ?? {}),
+  };
+}
+
+/** The server's sheet with a hot answer laid over it (routes #7, #8, #14). */
+export function withHot(sheet, hot) {
+  if (!sheet || !hot) return sheet;
+  let entries = sheet.entries ?? [];
+  let data = sheet.data ?? {};
+  for (const [field, rows] of Object.entries(hot.rows ?? {})) {
+    entries = entries.map((e) => (e.field === field && rows[e.id] ? { ...e, fields: { ...(e.fields ?? {}), ...rows[e.id] } } : e));
+    if (Array.isArray(data[field])) {
+      data = { ...data, [field]: data[field].map((r, i) => (rows[String(i)] && r && typeof r === "object" ? { ...r, ...rows[String(i)] } : r)) };
+    }
+  }
+  return {
+    ...sheet,
+    entries,
+    data,
+    resources: hot.resources ?? sheet.resources,
+    resources_rev: hot.resources_rev ?? sheet.resources_rev,
+    values: hot.values ?? sheet.values,
+    derivations: hot.derivations ?? sheet.derivations,
+    absent: hot.absent ?? sheet.absent,
   };
 }
 
@@ -115,6 +156,34 @@ export function editorReducer(state, action) {
         save: refused ? "saved" : state.save,
         retryable: refused ? true : state.retryable,
       };
+    }
+
+    // A content row's own field (a quantity, where it is, prepared), or the row gone.
+    case "entry": {
+      const entries = { ...(state.draft.entries ?? {}) };
+      const was = (state.server?.entries ?? []).find((e) => e.id === action.id);
+      if (action.remove) {
+        entries[action.id] = null;
+      } else {
+        const now = { ...(entries[action.id] ?? {}), [action.key]: action.value };
+        if (same(action.value, was?.fields?.[action.key])) delete now[action.key];
+        if (Object.keys(now).length) entries[action.id] = now;
+        else delete entries[action.id];
+      }
+      return {
+        ...state,
+        draft: { ...state.draft, entries },
+        problems: state.problems.filter((p) => !String(p.path).startsWith("entries.")),
+        refusal: null,
+      };
+    }
+
+    // The hot half changed (here, or at the table): the server's answer, laid
+    // over the sheet as it stands. An older answer than the one shown is dropped.
+    case "hot": {
+      const s = state.server;
+      if (!s || (action.hot?.resources_rev ?? 0) < (s.resources_rev ?? 0)) return state;
+      return { ...state, server: withHot(s, action.hot) };
     }
 
     case "audience": {
@@ -212,6 +281,7 @@ export function readDraft(sheetId) {
       data: found.draft.data ?? {},
       visibility: found.draft.visibility ?? {},
       locks: found.draft.locks ?? {},
+      entries: found.draft.entries ?? {},
     };
     return draftSize(draft) ? { base: found.base ?? null, draft } : null;
   } catch {

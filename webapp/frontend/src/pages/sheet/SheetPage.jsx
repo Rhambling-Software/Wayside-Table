@@ -1,7 +1,10 @@
 /**
  * SheetPage — a character's (or a creature's) sheet (lane 11 PR 9, #737;
  * contract §3.9), read, and since PR 10 edited: "Edit" for anyone the server
- * says may (`access.can_edit`), the hot half (hit points at the table) PR 11's.
+ * says may (`access.can_edit`). Since PR 11 the hot half is changed here too —
+ * hit points, tracks, conditions, Cast, Rest… — by whoever the server says may
+ * (`access.can_rest`: the character's player, the GM), with no version, and
+ * the page keeps asking whether it moved elsewhere (`hot.js`).
  *
  * Reached from the article's "Open the sheet": `/campaigns/:id/wiki/:entryId/sheet`,
  * one page of the sheet at a time (`?page=`), each page also a row under the
@@ -23,7 +26,7 @@
  * sheet stands, and there is no Save button.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import {
   Banner,
@@ -31,6 +34,7 @@ import {
   Button,
   Doc,
   InlineError,
+  Icon,
   Menu,
   MenuGroup,
   MenuItem,
@@ -54,6 +58,7 @@ import {
   OPEN_THE_PAGE,
   PRINT_THE_SHEET,
   QUEST_BOARD_JSON,
+  REST,
   SHEET_WOULD_NOT_LOAD,
   VERSIONS,
   WIKI,
@@ -65,6 +70,9 @@ import { Versions } from "./Versions.jsx";
 import { makeEd } from "./ed.js";
 import { grouped, makeModel, rowName, visiblePages } from "./model.js";
 import { useSheetEditor } from "./useSheetEditor.js";
+import { restsOf, useHotHalf } from "./hot.js";
+import { RestDialog } from "./RestDialog.jsx";
+import { AddFromContent } from "./AddFromContent.jsx";
 import "./Sheet.css";
 
 const possessive = (name) => `${name}’s`;
@@ -125,7 +133,7 @@ function download(url) {
   a.remove();
 }
 
-function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEdit, onDone, doneBusy, versionsOpen, onVersions }) {
+function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEdit, onDone, doneBusy, versionsOpen, onVersions, onRest }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="row-wrap cs__acts">
@@ -142,6 +150,11 @@ function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEd
       <Link className="btn btn--ghost btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}`}>
         {OPEN_THE_PAGE}
       </Link>
+      {onRest && (
+        <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={onRest}>
+          {REST}
+        </Button>
+      )}
       {canEdit && (
         <Button variant="ghost" size="sm" aria-expanded={versionsOpen} onClick={onVersions}>
           {VERSIONS}
@@ -240,8 +253,22 @@ export default function SheetPage() {
   const [leaving, setLeaving] = useState(false);
   const [seeing, setSeeing] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
+  const [resting, setResting] = useState(false);
+  const [adding, setAdding] = useState(null);
   const roster = useRoster(editing && canEdit ? campaignId : null, user?.id ?? null);
   const save = editor.state.save;
+
+  // The hot half: written at once, no version; asked after while the page is open.
+  const canRest = Boolean(editor.live?.access?.can_rest);
+  const hotHand = useHotHalf({
+    campaignId,
+    sheetId: editor.sheet?.id ?? null,
+    rev: editor.sheet?.resources_rev ?? 0,
+    onHot: editor.hot,
+    enabled: Boolean(editor.sheet),
+  });
+  const hot = canRest ? hotHand : null;
+  const addFrom = useCallback((field) => setAdding({ field }), [setAdding]);
 
   // Done editing waits for the save it asked for, and stays if that did not land.
   if (leaving && editing) {
@@ -271,11 +298,33 @@ export default function SheetPage() {
             model,
             definition,
             state: editor.state,
-            actions: { edit: editor.edit, setLock: editor.setLock, setAudience: editor.setAudience },
+            actions: {
+              edit: editor.edit,
+              setLock: editor.setLock,
+              setAudience: editor.setAudience,
+              editEntry: editor.editEntry,
+              removeEntry: editor.removeEntry,
+              addFrom,
+            },
             roster,
           })
         : null,
-    [editing, canEdit, model, campaignId, editor.live, definition, editor.state, editor.edit, editor.setLock, editor.setAudience, roster],
+    [
+      editing,
+      canEdit,
+      model,
+      campaignId,
+      editor.live,
+      definition,
+      editor.state,
+      editor.edit,
+      editor.setLock,
+      editor.setAudience,
+      editor.editEntry,
+      editor.removeEntry,
+      addFrom,
+      roster,
+    ],
   );
 
   const title = entry?.title ?? "";
@@ -467,11 +516,21 @@ export default function SheetPage() {
           doneBusy={leaving}
           versionsOpen={showVersions}
           onVersions={() => setShowVersions((v) => !v)}
+          onRest={canRest && restsOf(definition).length > 0 ? () => setResting(true) : null}
         />
       </div>
       {identity && <p className="doc__lead">{identity}</p>}
       <div className="cs">
         {editor.state.refusal && <InlineError>{editor.state.refusal}</InlineError>}
+        {hot?.error && (
+          <InlineError>
+            {hot.error}{" "}
+            <button type="button" className="linkish" onClick={hot.clearError}>
+              <Icon name="close" />
+              <span className="sr-only">Dismiss</span>
+            </button>
+          </InlineError>
+        )}
         {!canEdit && (
           <Banner icon="lock" title={`${possessive(playedBy ?? heading)} sheet`}>
             {sheet.entity_kind === "character"
@@ -528,9 +587,30 @@ export default function SheetPage() {
                 pageEditUrl={pageEditUrl}
                 playedBy={playedBy}
                 ed={ed}
+                hot={hot}
                 identity={current.id === pages[0]?.id}
               />
             )}
+
+        {resting && (
+          <RestDialog campaignId={campaignId} sheet={sheet} heading={heading} onHot={editor.hot} onClose={() => setResting(false)} />
+        )}
+        {adding && canEdit && (
+          <AddFromContent
+            campaignId={campaignId}
+            sheetId={sheet.id}
+            definition={definition}
+            field={adding.field}
+            onBeforeAdd={async () => {
+              const { status } = await editor.flush();
+              if (status === "failed" || status === "conflict") {
+                throw new Error("What you typed is not saved yet. Save it first, then add from the content.");
+              }
+            }}
+            onAdded={editor.adoptKeeping}
+            onClose={() => setAdding(null)}
+          />
+        )}
 
         <Foot definition={definition} notices={sheet.notices} />
       </div>

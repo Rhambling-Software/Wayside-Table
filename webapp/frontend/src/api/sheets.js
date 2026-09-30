@@ -76,3 +76,43 @@ export const fetchSheetPicker = (campaignId, sheetId, params = {}, options = {})
     ...options,
   });
 };
+
+/**
+ * Route #6: one row from the loaded content, appended (no `expected_version`:
+ * an append cannot overwrite anyone). `body` is `{field?, ref: {entry_id},
+ * fields?}`. 201 → SheetOut, a version later.
+ */
+export const addSheetEntry = (campaignId, sheetId, body, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/entries`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...options,
+  });
+
+/**
+ * Route #7: the hot half at the table — `ops: [{path, op: set|add|reset,
+ * value?, part?}]`, a condition as `conditions.<slug>`, one row's hot column
+ * as `{path, row, column}`. No version. → `{resources, resources_rev, values,
+ * derivations, absent, rows}`.
+ */
+export const postSheetResources = (campaignId, sheetId, ops, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/resources`, {
+    method: "POST",
+    body: JSON.stringify({ ops }),
+    ...options,
+  });
+
+/** Route #14's list: each rest, whether it can be taken (and why not), and what it gives back now. */
+export const fetchSheetRests = (campaignId, sheetId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/rests`, { cache: false, ...options });
+
+/**
+ * Route #14: take a rest (`{rest, spend?: {count, rolled}}`), or with
+ * `preview: true` only say what it would do. → the hot half, plus `changes`.
+ */
+export const takeSheetRest = (campaignId, sheetId, body, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/rest`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...options,
+  });

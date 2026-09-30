@@ -51,6 +51,9 @@ export function makeEd({ campaignId, sheet, model, definition, state, actions, r
   return {
     on: true,
     edit: actions.edit,
+    editEntry: actions.editEntry,
+    removeEntry: actions.removeEntry,
+    addFrom: actions.addFrom ?? null,
     setLock: actions.setLock,
     setAudience: actions.setAudience,
     problems: state.problems,

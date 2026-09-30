@@ -206,6 +206,16 @@ export const PUT_BACK = "Put back";
 export const MAKE_A_SHEET = "Make a sheet";
 export const SEE_WHAT_CHANGED = "See what changed";
 
+/** The hot half and the loaded content (lane 11 PR 11; IS-409 to IS-414, IS-459, IS-460). */
+export const ADD_FROM_THE_LOADED_CONTENT = "Add from the loaded content";
+export const ADD_TO_THE_SHEET = "Add to the sheet";
+export const NO_LONGER_LOADED = "no longer in the loaded content";
+export const REST = "Rest…";
+export const CAST = "Cast";
+export const REFOCUS = "Refocus";
+export const ADD_A_CONDITION = "Add a condition";
+export const EXPENDED = "expended";
+
 // ── Things the app produces ───────────────────────────────────────────────────
 
 /**

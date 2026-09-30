@@ -1,0 +1,74 @@
+/**
+ * Two small hot controls that sit inside a resource's line (lane 11 PR 11,
+ * #737): the temporary hit points, and a rest that gives that one pool back
+ * (Refocus beside the focus points). Hot writes: no version, no dice (D85).
+ */
+
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "../../ui/index.js";
+import { quickRestFor } from "./hot.js";
+
+/* ── Temporary hit points ─────────────────────────────────────────────────── */
+
+/** "temp 0", as a number to change: set when it is left or Enter is pressed. */
+export function TempInput({ path, label, value, hot }) {
+  const id = useId();
+  const [text, setText] = useState(String(value ?? 0));
+  const ref = useRef(null);
+  useEffect(() => {
+    if (document.activeElement !== ref.current) setText(String(value ?? 0));
+  }, [value]);
+  const commit = () => {
+    const n = Number(text);
+    if (text === "" || !Number.isFinite(n) || n < 0) {
+      setText(String(value ?? 0));
+      return;
+    }
+    if (n !== (value ?? 0)) hot.apply([{ path, op: "set", part: "temp", value: n }]);
+  };
+  return (
+    <span className="cs__temp">
+      <label className="rem" htmlFor={id}>
+        temp
+      </label>
+      <input
+        ref={ref}
+        id={id}
+        className="field field--sm cs__num"
+        type="number"
+        inputMode="numeric"
+        min={0}
+        value={text}
+        aria-label={`Temporary ${label.toLowerCase()}`}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+        }}
+      />
+    </span>
+  );
+}
+
+/** A rest that gives this one pool back (Refocus beside the focus points), off with a reason when it is full. */
+export function QuickRest({ model, path, hot, current, max }) {
+  const found = quickRestFor(model.definition, path);
+  if (!found) return null;
+  const [key, rest] = found;
+  const label = rest.label ?? key;
+  const full = current >= max;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      busy={hot.busy}
+      why={full ? `${model.label(path)} are full.` : undefined}
+      onClick={() => hot.rest(key)}
+    >
+      {label}
+    </Button>
+  );
+}

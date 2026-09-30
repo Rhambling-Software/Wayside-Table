@@ -258,7 +258,7 @@ async def test_daily_preparations_restore_hp_slots_focus_and_ease_conditions(
     assert res["hero"] == {"current": 2}  # hero points come at session start
     assert res["conditions"] == {"drained": {"value": 1}, "frightened": {"value": 1}}
     assert body["resources_rev"] == 1
-    assert not any(v.get("expended") for v in body["rows"]["spells"].values())
+    assert all(v == {"expended": False} for v in body["rows"]["spells"].values())
     # A rest is the hot half: no version.
     after = await _read(api, "marcus", sheet)
     assert after["version"] == sheet["version"]
