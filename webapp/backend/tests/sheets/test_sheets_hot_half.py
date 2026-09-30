@@ -550,3 +550,58 @@ async def test_a_session_start_skips_a_definition_with_no_session_rest(api, worl
         select(CharacterSheet).where(CharacterSheet.campaign_id == world.campaign.id)
     )
     assert sheet.resources["hp"] == {"current": 5}
+
+
+# ── Add a condition from the loaded content (IS-413) ────────────────────────
+
+
+async def test_a_condition_comes_from_the_loaded_content(api, world, db):
+    sheet = await _ossian(api, db, world)
+    system_id = game_system_service.BUILTIN_SYSTEMS["pf2e"]["id"]
+    pack = ContentPack(
+        scope="instance",
+        system_id=system_id,
+        key=f"conditions-{uuid.uuid4().hex[:6]}",
+        name="Conditions",
+        format="questboard",
+        status="active",
+        licence={"id": "orc", "notice": "ORC."},
+    )
+    db.add(pack)
+    await db.flush()
+    sickened = ReferenceEntry(
+        pack_id=pack.id,
+        system_id=system_id,
+        kind="condition",
+        slug="sickened",
+        name="Sickened",
+        summary="You feel ill.",
+    )
+    db.add(sickened)
+    await db.flush()
+    url = f"{_base(world)}/sheets/{sheet['id']}"
+    r = await api("priya", "GET", f"{url}/picker", params={"kind": "condition"})
+    assert r.status_code == 200, r.text
+    assert r.json()["accepts"] == ["condition"]
+    assert [x["name"] for x in r.json()["results"]] == ["Sickened"]
+    r = await api(
+        "priya",
+        "POST",
+        f"{url}/resources",
+        json={
+            "ops": [
+                {
+                    "path": "conditions.sickened",
+                    "op": "set",
+                    "value": {"value": 1, "ref": {"entry_id": str(sickened.id)}},
+                }
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    cond = r.json()["resources"]["conditions"]["sickened"]
+    assert (cond["value"], cond["ref"]["name"]) == (1, "Sickened")
+    # Every check shows the penalty (the definition's sickened modifier).
+    assert r.json()["values"]["saves.fortitude.total"] == (
+        sheet["values"]["saves.fortitude.total"] - 1
+    )
