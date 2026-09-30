@@ -27,7 +27,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   Banner,
   Busy,
@@ -55,6 +55,7 @@ import {
   EDIT_THE_SHEET,
   EXPORT_THE_SHEET,
   LOADING_THE_SHEET,
+  MAKE_A_BLOCK,
   OPEN_THE_PAGE,
   PRINT_THE_SHEET,
   QUEST_BOARD_JSON,
@@ -73,6 +74,7 @@ import { useSheetEditor } from "./useSheetEditor.js";
 import { restsOf, useHotHalf } from "./hot.js";
 import { RestDialog } from "./RestDialog.jsx";
 import { AddFromContent } from "./AddFromContent.jsx";
+import { ProjectModal } from "./ProjectModal.jsx";
 import "./Sheet.css";
 
 const possessive = (name) => `${name}’s`;
@@ -122,6 +124,20 @@ function playedByOf(members, entryId) {
   return null;
 }
 
+/** "level 6, AC 23, HP 68": what Make a block starts from (IS-421). */
+function blockSummary(model) {
+  if (!model) return "";
+  const first = (...paths) => paths.map((p) => model.value(p)).find((v) => typeof v === "number");
+  const parts = [];
+  const level = first("level");
+  const ac = first("ac", "ac.total");
+  const hp = first("hp.max");
+  if (level !== undefined) parts.push(`level ${level}`);
+  if (ac !== undefined) parts.push(`AC ${ac}`);
+  if (hp !== undefined) parts.push(`HP ${hp}`);
+  return parts.join(", ");
+}
+
 /** Quest Board JSON: the server sends it as an attachment, so this is a click on a link. */
 function download(url) {
   const a = document.createElement("a");
@@ -133,7 +149,7 @@ function download(url) {
   a.remove();
 }
 
-function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEdit, onDone, doneBusy, versionsOpen, onVersions, onRest }) {
+function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEdit, onDone, doneBusy, versionsOpen, onVersions, onRest, onProject }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="row-wrap cs__acts">
@@ -176,6 +192,11 @@ function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEd
           <MenuItem onSelect={onPrint}>{PRINT_THE_SHEET}</MenuItem>
         </MenuGroup>
       </Menu>
+      {onProject && (
+        <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={onProject}>
+          {MAKE_A_BLOCK}
+        </Button>
+      )}
     </span>
   );
 }
@@ -255,6 +276,8 @@ export default function SheetPage() {
   const [showVersions, setShowVersions] = useState(false);
   const [resting, setResting] = useState(false);
   const [adding, setAdding] = useState(null);
+  const [projecting, setProjecting] = useState(false);
+  const navigate = useNavigate();
   const roster = useRoster(editing && canEdit ? campaignId : null, user?.id ?? null);
   const save = editor.state.save;
 
@@ -533,6 +556,7 @@ export default function SheetPage() {
           versionsOpen={showVersions}
           onVersions={() => setShowVersions((v) => !v)}
           onRest={canRest && restsOf(definition).length > 0 ? () => setResting(true) : null}
+          onProject={editor.live?.access?.can_project ? () => setProjecting(true) : null}
         />
       </div>
       {identity && <p className="doc__lead">{identity}</p>}
@@ -608,6 +632,16 @@ export default function SheetPage() {
               />
             )}
 
+        {projecting && (
+          <ProjectModal
+            campaignId={campaignId}
+            sheetId={sheet.id}
+            name={heading}
+            summary={blockSummary(model)}
+            onMade={(answer) => navigate(`/campaigns/${campaignId}/wiki/${answer.lore_entry_id}`)}
+            onClose={() => setProjecting(false)}
+          />
+        )}
         {resting && (
           <RestDialog campaignId={campaignId} sheet={sheet} heading={heading} onHot={editor.hot} onClose={() => setResting(false)} />
         )}

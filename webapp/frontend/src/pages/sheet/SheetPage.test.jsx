@@ -18,7 +18,7 @@ import { makeModel } from "./model.js";
 import { MEMBER, buildSheet, buildSheetOut, loadDefinition } from "./sheetFixtures.js";
 
 const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn() }));
-const sheets = vi.hoisted(() => ({ fetchSheet: vi.fn(), fetchSheetDefinition: vi.fn() }));
+const sheets = vi.hoisted(() => ({ fetchSheet: vi.fn(), fetchSheetDefinition: vi.fn(), projectSheet: vi.fn() }));
 
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheets }));
@@ -868,5 +868,36 @@ describe("the Export menu and the tables", () => {
     expect(screen.getAllByRole("heading", { level: 2, name: /^(Statistics|Abilities & inventory|Notes & actions)$/ })).toHaveLength(3);
     window.dispatchEvent(new Event("afterprint"));
     await waitFor(() => expect(document.body).not.toHaveClass("printing-sheet"));
+  });
+});
+
+/* ── Make a block (lane 11 PR 12, IS-421) ─────────────────────────────────── */
+
+describe("Make a block (IS-421)", () => {
+  it("offers the GM a block made from the character, and opens the page it made", async () => {
+    serve({ with: ossian() });
+    sheets.projectSheet.mockResolvedValue({ lore_entry_id: "entry-new", sheet_id: "sheet-new" });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/campaigns/campaign-1/wiki/entry-1/sheet"]}>
+        <Routes>
+          <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<SheetPage />} />
+          <Route path="/campaigns/:id/wiki/:entryId" element={<p>The new page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Make a block…" }));
+    const dialog = screen.getByRole("dialog", { name: "Make a block from Ossian Vale" });
+    expect(within(dialog).getByText(/level 6, AC 23, HP 68/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Make the block" }));
+    expect(await screen.findByText("The new page")).toBeInTheDocument();
+    expect(sheets.projectSheet).toHaveBeenCalledWith("campaign-1", expect.any(String), "Ossian Vale");
+  });
+
+  it("is the GM's alone", async () => {
+    serve({ with: ossian({ access: MEMBER }) });
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Ossian Vale" });
+    expect(screen.queryByRole("button", { name: "Make a block…" })).not.toBeInTheDocument();
   });
 });

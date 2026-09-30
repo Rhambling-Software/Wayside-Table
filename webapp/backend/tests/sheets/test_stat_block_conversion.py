@@ -252,7 +252,8 @@ def test_this_migration_follows_the_one_before_it():
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
-    assert list(scripts.get_heads()) == ["11c3d4e5f6a7"]
+    # The one-head pin moved on to ``11d4e5f6a7b8`` (lane 11 PR 12,
+    # tests/sheets/test_sheets_reveal.py); the older chain stays pinned here.
     assert scripts.get_revision("11c3d4e5f6a7").down_revision == "11b2c3d4e5f6"
     assert scripts.get_revision("11b2c3d4e5f6").down_revision == "11a1b2c3d4e5"
 

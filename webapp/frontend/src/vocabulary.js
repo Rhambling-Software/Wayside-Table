@@ -216,6 +216,19 @@ export const REFOCUS = "Refocus";
 export const ADD_A_CONDITION = "Add a condition";
 export const EXPENDED = "expended";
 
+/** The block, the reveal, and the table (lane 11 PR 12; IS-419 to IS-422, D206, D207). */
+export const SHOW_THE_TABLE = "Show the table…";
+export const SHOW_IT = "Show it";
+export const TAKE_IT_BACK = "Take it back";
+export const EDIT_THE_BLOCK = "Edit the block";
+export const PUT_ON_THE_SHELF = "Put on the shelf";
+export const MAKE_A_BLOCK = "Make a block…";
+export const MAKE_THE_BLOCK = "Make the block";
+export const GM_ONLY_UNTIL_SHOWN = "GM only until shown";
+export const THE_PARTY_MAY_SEE = "the party may see";
+export const PLAYER_SIDE = "Player side";
+export const GM_SIDE = "GM side";
+
 // ── Things the app produces ───────────────────────────────────────────────────
 
 /**

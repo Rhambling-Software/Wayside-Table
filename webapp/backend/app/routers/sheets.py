@@ -1,5 +1,6 @@
 """Character sheets and stat blocks (lane 11 PR 3, #737; contract §3.8,
-routes #1–12; PR 11 adds #14, the rests).
+routes #1–12; PR 11 adds #14, the rests; PR 12 #15–18, Show the table, Take
+it back and Make a block).
 
 ``router`` is mounted at ``/api/campaigns`` (like ``parties``);
 ``definitions_router`` at ``/api`` for route #1, which names no campaign.
@@ -31,15 +32,18 @@ from app.models.sheet import SheetDefinition
 from app.models.user import User
 from app.schemas.sheets import (
     EntryPost,
+    ProjectIn,
     ResourcesIn,
     RestIn,
     RestoreIn,
+    RevealIn,
     SheetCreate,
     SheetPatch,
+    TakeBackIn,
 )
 from app.reference import pack_sheets
 from app.services import sheet_definitions_service as defs
-from app.services import sheet_rest, sheet_service
+from app.services import sheet_rest, sheet_reveal, sheet_service
 from app.services.sheet_service import SheetChanged, SheetError
 
 router = APIRouter(tags=["sheets"])
@@ -431,3 +435,86 @@ async def sheet_picker(
     except SheetError as exc:
         return _error(exc)
     return _json(out)
+
+
+# ── #15–17 Show the table, Take it back (D206) ───────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/reveal")
+async def read_reveal(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The Show the table dialog: each group, whether the party reads it
+    now, the ones never shown; the targets; the session being played."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        return _json(await sheet_reveal.read(db, ctx))
+    except SheetError as exc:
+        return _error(exc)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/reveal")
+async def show_the_table(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: RevealIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The groups become the party's for good; while a session is being
+    played, the party's lines are shown at the table now as well."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_reveal.show(db, ctx, payload.groups, list(payload.targets))
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/reveal/take-back")
+async def take_it_back(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: TakeBackIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The groups (all when none are named) back to the GMs'; every live
+    showing of the block taken down, as a handout's is (D238)."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_reveal.take_back(db, ctx, payload.groups)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+# ── #18 Make a block (IS-421) ────────────────────────────────────────────────
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/project")
+async def make_a_block(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: ProjectIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """A new NPC page, the GMs' alone, whose block is copied from this
+    character's sheet as it is now."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        out = await sheet_reveal.project(db, ctx, payload.title)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out, status.HTTP_201_CREATED)

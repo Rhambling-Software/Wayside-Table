@@ -11,6 +11,7 @@
 
 import { Chip, Derivation, RankPips, Resource, Track } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
+import { Cost } from "./cost.jsx";
 import { LockedChip, RankControl, ValueControl, isEditable } from "./EditFields.jsx";
 import { QuickRest, TempInput } from "./HotBits.jsx";
 import {
@@ -25,26 +26,6 @@ import {
 } from "./model.js";
 
 /* ── Small things ─────────────────────────────────────────────────────────── */
-
-const COST = {
-  one: ["◆", "one action"],
-  two: ["◆◆", "two actions"],
-  three: ["◆◆◆", "three actions"],
-  free: ["◇", "free action"],
-  reaction: ["↺", "reaction"],
-};
-
-/** An action's cost: the glyph a Pathfinder sheet prints, named for a screen reader. */
-export function Cost({ cost }) {
-  if (cost === null || cost === undefined || cost === "") return null;
-  const known = COST[cost];
-  if (!known) return <span>{capitalise(String(cost).replace(/_/g, " "))}</span>;
-  return (
-    <span role="img" aria-label={known[1]} title={known[1]}>
-      {known[0]}
-    </span>
-  );
-}
 
 /** A number as this field prints it: "+12" for a bonus, "23" for a total. */
 export const figure = (path, spec, raw) =>
@@ -449,34 +430,42 @@ export function RowsTable({ model, path }) {
   }
   const columns = Object.entries(spec.row ?? {});
   return (
-    <table className="rows" aria-label={label}>
-      <thead>
-        <tr>
-          {columns.map(([k, c]) => (
-            <th key={k} scope="col">
-              {c.label ?? k}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i}>
+    // Wider than a phone (a creature's strikes): the region scrolls, not the card.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="scroll-x" tabIndex={0} role="region" aria-label={label}>
+      <table className="rows" aria-label={label}>
+        <thead>
+          <tr>
             {columns.map(([k, c]) => (
-              <td key={k}>{cellText(c, r?.[k])}</td>
+              <th key={k} scope="col">
+                {c.label ?? k}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {columns.map(([k, c]) => (
+                <td key={k}>{cellText(k, c, r?.[k])}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function cellText(colSpec, raw) {
+/** A cell as the sheet prints it elsewhere: a cost as its glyph, a choice as its word, a modifier signed. */
+function cellText(key, colSpec, raw) {
   if (raw === true) return "yes";
   if (raw === false || raw === null || raw === undefined) return "";
+  if (key === "cost") return <Cost cost={raw} />;
   if (Array.isArray(raw)) return raw.map(traitText).join(", ");
-  return typeof raw === "number" ? plain(raw) : String(raw);
+  if (typeof raw === "number") return isSignedSpec(key, colSpec) ? signed(raw) : plain(raw);
+  if (colSpec?.type === "enum") return capitalise(String(raw).replace(/_/g, " "));
+  return String(raw);
 }
 
 /* ── Rows the sheet works out: strikes, attacks ───────────────────────────── */

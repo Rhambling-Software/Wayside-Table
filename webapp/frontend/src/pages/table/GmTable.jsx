@@ -66,6 +66,9 @@ import { TableFrame } from "./TableFrame.jsx";
 import { CopyFromModal, KeysSheet, NoteModal } from "./TableDialogs.jsx";
 import { displayTitle } from "./cardKinds.js";
 import { GmPhone } from "./GmPhone.jsx";
+import { TableHotContext } from "./CardHot.jsx";
+import { RevealByField } from "../sheet/RevealByField.jsx";
+import { isBlock } from "../sheet/Block.jsx";
 import { RecordButton } from "./RecordButton.jsx";
 import { usePhone } from "./usePhone.js";
 import { hereLine, useRecording, useRecordingActions } from "../session/recording.js";
@@ -99,7 +102,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
 
   /* ── What the page knows ─────────────────────────────────────────────── */
 
-  const [cards, setCards] = useState([]);
+  const [shelfCards, setCards] = useState([]);
   const [shelf, setShelf] = useState("loading"); // loading | done | failed
   const [campaign, setCampaign] = useState(null);
   const [scenes, setScenes] = useState([]);
@@ -107,6 +110,24 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const [schema, setSchema] = useState(null);
   const [reveals, setReveals] = useState([]);
   const [revealsFailed, setRevealsFailed] = useState(false);
+  // A card reads as shown when any live showing names it: the card itself, or
+  // the page it is of, shown by its block from the page (Show the table, D206)
+  // — one answer for the card, the stage, the shelf's count and the Shown panel,
+  // wherever the showing was made.
+  const cards = useMemo(
+    () =>
+      shelfCards.map((c) => {
+        const up =
+          c.revealed ||
+          reveals.some(
+            (r) =>
+              r.shelf_card_id === c.id ||
+              (r.kind === "stat_block" && r.lore_entry_id && r.lore_entry_id === c.lore_entry_id),
+          );
+        return up === c.revealed ? c : { ...c, revealed: up };
+      }),
+    [shelfCards, reveals],
+  );
   // How many wait in Table rules & safety (T4(a), lane 7): a number, polled.
   const waiting = useWaitingCount(campaignId);
 
@@ -223,6 +244,28 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
 
   // Reconcile with the server (TB-068, TB-069): on focus, on becoming visible,
   // and every 20 seconds.
+  // Show the table: a card whose page has a block is shown by field (IS-420,
+  // D206); any other card by the text the players see (TB-047).
+  const openReveal = useCallback((card) => {
+    const stats = card?.snapshot?.stats;
+    if (card?.snapshot?.kind === "lore" && isBlock(stats) && stats.sheet_id) {
+      setDialog({ kind: "revealBlock", sheetId: stats.sheet_id, title: displayTitle(card) });
+    } else {
+      setDialog({ kind: "reveal", card });
+    }
+  }, []);
+
+  // The cards' hit points and conditions (IS-414, D207): the hand CardHot writes with.
+  const hotHand = useMemo(
+    () => ({
+      campaignId,
+      sessionId,
+      onCardResources: (cardId, resources) =>
+        setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, resources } : c))),
+    }),
+    [campaignId, sessionId],
+  );
+
   const refresh = useCallback(() => {
     setRefreshes((n) => n + 1);
     fetchShelf(sessionId)
@@ -230,7 +273,11 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
         if (!Array.isArray(data)) return;
         setCards((prev) => {
           const byId = new Map(prev.map((c) => [c.id, c]));
-          return data.map((sc) => byId.get(sc.id) ?? sc);
+          return data.map((sc) => {
+            const had = byId.get(sc.id);
+            // What the server says is shown, from wherever it was shown.
+            return had ? { ...had, revealed: sc.revealed } : sc;
+          });
         });
         setShelf("done");
       })
@@ -670,7 +717,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           setCards={setCards}
           onSavePosition={savePosition}
           onSpotlight={setSpotlightId}
-          onReveal={(card) => setDialog({ kind: "reveal", card })}
+          onReveal={(card) => openReveal(card)}
           onTogglePin={togglePin}
           onFile={file}
           onNewScene={newScene}
@@ -733,6 +780,19 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
 
   const dialogs = (
     <>
+      {dialog?.kind === "revealBlock" && (
+        <RevealByField
+          key={dialog.sheetId}
+          campaignId={campaignId}
+          sheetId={dialog.sheetId}
+          title={dialog.title}
+          onDone={() => {
+            loadReveals();
+            refresh();
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog?.kind === "reveal" && (
         <RevealModal
           key={dialog.card.id}
@@ -761,6 +821,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   // D34: on a phone, the four things a GM does without a desk.
   if (phone) {
     return (
+      <TableHotContext.Provider value={hotHand}>
       <TableFrame bar={bar} title={title}>
         {recProblem}
         {recUnannounced}
@@ -780,7 +841,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           spotlightId={spotlightId}
           onSpotlight={setSpotlightId}
           statLabel={statLabel}
-          onReveal={(card) => setDialog({ kind: "reveal", card })}
+          onReveal={(card) => openReveal(card)}
           record={recordButton({ size: null, block: true })}
           onSweep={() => setDialog({ kind: "sweep" })}
           campaignId={campaignId}
@@ -788,10 +849,12 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
         />
         {dialogs}
       </TableFrame>
+      </TableHotContext.Provider>
     );
   }
 
   return (
+    <TableHotContext.Provider value={hotHand}>
     <TableFrame bar={bar} title={title}>
       {recProblem}
       {recUnannounced}
@@ -828,7 +891,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
                 onPrev={() => step(-1)}
                 onNext={() => step(1)}
                 onClear={() => setSpotlightId(null)}
-                onReveal={(card) => setDialog({ kind: "reveal", card })}
+                onReveal={(card) => openReveal(card)}
                 onSaveNotes={saveNotes}
               />
             </div>
@@ -909,7 +972,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
                 statLabel={statLabel}
                 onAdded={onCardAdded}
                 onStage={pickOnStage}
-                onShowTable={(card) => setDialog({ kind: "reveal", card })}
+                onShowTable={(card) => openReveal(card)}
                 onClose={() => setPreview(null)}
               />
             </SectionBoundary>
@@ -974,5 +1037,6 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
         />
       )}
     </TableFrame>
+    </TableHotContext.Provider>
   );
 }

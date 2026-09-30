@@ -42,6 +42,7 @@ from app.services.audience_service import (
     audience_to_json,
 )
 from app.sheets import expr as E
+from app.sheets.validator import row_columns
 
 PROJECTION_KIND = "sheet"
 #: Everything that isn't said otherwise, by kind.
@@ -226,22 +227,135 @@ def _fmt(value: Any, path: str | None, fields: Mapping[str, Mapping]) -> str:
     if isinstance(value, Mapping):
         return str(value.get("name") or value.get("label") or "")
     if isinstance(value, list):
-        return ", ".join(t for t in (_fmt(v, None, fields) for v in value) if t)
+        # Rows print their columns ("Athletics +9"), not their names alone.
+        cols = row_columns({}, fields.get(path or "") or {})
+        return ", ".join(
+            t
+            for t in (
+                _row_text(v, cols) if isinstance(v, Mapping) else _fmt(v, None, fields)
+                for v in value
+            )
+            if t
+        )
     return str(value)
 
 
-def _row_text(row: Any) -> str:
+#: A block's inline and saves lines name each number the way a printed
+#: stat block does ("Str +3", "Fort +11"); other labels are used as they are.
+_SHORT = {
+    "Strength": "Str",
+    "Dexterity": "Dex",
+    "Constitution": "Con",
+    "Intelligence": "Int",
+    "Wisdom": "Wis",
+    "Charisma": "Cha",
+    "Fortitude": "Fort",
+    "Reflex": "Ref",
+    "Armor Class": "AC",
+}
+#: Paths read as a note on the line, never with a label of their own.
+_NOTE_SUFFIXES = (".note", ".details")
+
+
+#: A Pathfinder action cost as a printed block draws it (the sheet's legend:
+#: "◆ one action · ◆◆ two actions · ◆◆◆ three actions · ◇ free action ·
+#: ↺ reaction"); the stored word, or the number 0–3, for the glyph.
+ACTION_GLYPHS = {
+    "one": "◆",
+    "two": "◆◆",
+    "three": "◆◆◆",
+    "free": "◇",
+    "reaction": "↺",
+    0: "◇",
+    1: "◆",
+    2: "◆◆",
+    3: "◆◆◆",
+}
+
+
+def _cell(value: Any, col: Mapping[str, Any] | None) -> str:
+    """One column of a row, as a block prints it."""
+    if _empty(value) or isinstance(value, Mapping):
+        return ""
+    if (col or {}).get("type") == "action_cost" and not isinstance(value, bool):
+        key = value.strip().lower() if isinstance(value, str) else value
+        if isinstance(key, float) and key.is_integer():
+            key = int(key)
+        glyph = ACTION_GLYPHS.get(key) if isinstance(key, (str, int)) else None
+        if glyph:
+            return glyph
+    if isinstance(value, list):
+        inner = ", ".join(str(x) for x in value if not _empty(x))
+        return f"({inner})" if inner else ""
+    if isinstance(value, bool):
+        return (col or {}).get("label", "") if value else ""
+    if E.is_number(value):
+        text = E.format_number(value)
+        if (col or {}).get("type") == "modifier" and value >= 0:
+            return f"+{text}"
+        return text
+    return str(value)
+
+
+def row_cells(row: Any, cols: Mapping[str, Mapping[str, Any]] | None) -> dict:
+    """A row's printable cells, ``{column: text}``, in the columns' order."""
     if not isinstance(row, Mapping):
-        return str(row)
-    head = row.get("name") or row.get("label") or ""
-    rest = [
-        E.format_number(v) if E.is_number(v) else str(v)
-        for k, v in row.items()
-        if k not in ("name", "label", "id")
-        and v not in (None, "", [])
-        and not isinstance(v, (Mapping, list))
+        return {"name": str(row)}
+    order = [c for c in (cols or {}) if c in row] + [
+        k for k in row if k not in (cols or {})
     ]
-    return " ".join([str(head), *rest]).strip()
+    out: dict[str, str] = {}
+    for key in order:
+        if key == "id":
+            continue
+        text = _cell(row.get(key), (cols or {}).get(key))
+        if text:
+            out[key] = text
+    return out
+
+
+def cells_text(cells: Mapping[str, str]) -> str:
+    """ "Melee Survey rod +9 (agile), 1d6+4 bludgeoning": a ``kind`` leads,
+    the name follows, then the rest in order."""
+    lead = cells.get("kind", "")
+    lead = lead[:1].upper() + lead[1:] if lead else ""
+    head = cells.get("name") or cells.get("label") or ""
+    rest = [v for k, v in cells.items() if k not in ("kind", "name", "label")]
+    return " ".join(x for x in (lead, head, *rest) if x).strip()
+
+
+def _row_text(row: Any, cols: Mapping[str, Mapping[str, Any]] | None = None) -> str:
+    return cells_text(row_cells(row, cols))
+
+
+def _glob(glob: str, path: str) -> bool:
+    g, p = glob.split("."), path.split(".")
+    return len(g) == len(p) and all(a == "*" or a == b for a, b in zip(g, p))
+
+
+def _expand(paths: list[str], fields: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """A block item's paths with each ``*`` segment glob made the fields it
+    names (``abilities.*.mod`` → six paths), in the definition's order."""
+    out: list[str] = []
+    for path in paths:
+        if "*" in path and "[" not in path:
+            out.extend(f for f in fields if _glob(path, f))
+        else:
+            out.append(path)
+    return out
+
+
+def _labelled(vals: list, paths: list[str], fields: Mapping[str, Mapping]) -> list[str]:
+    parts: list[str] = []
+    for v, p in zip(vals, paths, strict=False):
+        if _empty(v):
+            continue
+        text = _fmt(v, p, fields)
+        label = (fields.get(p) or {}).get("label")
+        if label and not p.endswith(_NOTE_SUFFIXES):
+            text = f"{_SHORT.get(str(label), str(label))} {text}"
+        parts.append(text)
+    return parts
 
 
 def _empty(value: Any) -> bool:
@@ -264,8 +378,9 @@ def render_block(
         if not isinstance(item, Mapping):
             continue
         t = item.get("type")
-        paths = list(
-            item.get("fields") or ([item["field"]] if item.get("field") else [])
+        paths = _expand(
+            list(item.get("fields") or ([item["field"]] if item.get("field") else [])),
+            fields,
         )
         vals = [value_of(p) for p in paths]
         if item.get("conditioned") and all(_empty(v) for v in vals):
@@ -287,24 +402,52 @@ def render_block(
                 line["level"] = level
         elif t == "traits":
             out: list[str] = []
-            for v in vals:
+            for v, p in zip(vals, paths, strict=False):
                 if isinstance(v, list):
                     out.extend(_fmt(x, None, fields) for x in v)
-                elif not _empty(v):
-                    out.append(_fmt(v, None, fields))
+                elif _empty(v) or (p == "rarity" and v == "common"):
+                    # A printed block leaves "common" unsaid.
+                    continue
+                else:
+                    text = _fmt(v, p, fields)
+                    if (fields.get(p) or {}).get("type") == "enum":
+                        text = text[:1].upper() + text[1:]
+                    out.append(text)
             line["items"] = [x for x in out if x]
         elif t in ("table", "list"):
             rows: list[str] = []
-            for v in vals:
-                if isinstance(v, list):
-                    rows.extend(_row_text(r) for r in v)
-                elif not _empty(v):
-                    rows.append(_fmt(v, None, fields))
+            kept: list[dict] | None = None
+            if len(paths) == 1 and isinstance(vals[0], list):
+                # A list of rows keeps its cells, so a reader shown only some
+                # columns (a strike's name, not its numbers) reads those.
+                cols = row_columns(definition, fields.get(paths[0]) or {})
+                kept = [row_cells(r, cols) for r in vals[0]]
+                rows = [cells_text(c) for c in kept]
+                line["rows"] = kept
+                line["columns"] = list(
+                    dict.fromkeys(
+                        [c for c in cols if c != "id"]
+                        + [k for cells in kept for k in cells]
+                    )
+                )
+            else:
+                for v, p in zip(vals, paths, strict=False):
+                    if isinstance(v, list):
+                        cols = row_columns(definition, fields.get(p) or {})
+                        rows.extend(_row_text(r, cols) for r in v)
+                    elif not _empty(v):
+                        rows.append(_fmt(v, None, fields))
             line["items"] = [r for r in rows if r]
         elif t == "rule":
             pass
         elif t == "text" and item.get("text"):
             line["text"] = str(item["text"])
+        elif t in ("inline", "saves"):
+            parts = _labelled(vals, paths, fields)
+            if t == "saves" and len(parts) > 1:
+                line["text"] = f"{parts[0]}; " + ", ".join(parts[1:])
+            else:
+                line["text"] = ", ".join(parts)
         else:
             line["text"] = "; ".join(
                 _fmt(v, p, fields)
@@ -374,10 +517,15 @@ def build(
     visibility: Visibility,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """The projection written into ``LoreEntry.stats``."""
+    """The projection written into ``LoreEntry.stats``. A line of rows
+    carries each column's audience too (``strikes[*].name``), so a reader
+    shown only some columns reads those (Show the table's "names only")."""
     keys: set[str] = set(values)
     for line in lines:
         keys.update(line.get("fields") or [])
+        if line.get("rows") is not None and len(line.get("fields") or []) == 1:
+            base = line["fields"][0]
+            keys.update(f"{base}[*].{c}" for c in line.get("columns") or [])
     return {
         "kind": PROJECTION_KIND,
         "system": system_key,
@@ -402,13 +550,56 @@ def _projection_audience(stats: Mapping[str, Any], key: str) -> Audience:
         return GM_ONLY
 
 
+#: A line's own bookkeeping, never sent to a reader who doesn't read it whole.
+_LINE_PRIVATE = ("rows", "columns")
+
+
+def lines_for(stats: Mapping[str, Any], sees) -> list[dict[str, Any]]:
+    """The block's lines a reader reads: a line whose every field *sees*
+    allows; a line of rows, with the columns *sees* allows (none: no line)."""
+    out: list[dict[str, Any]] = []
+    for line in stats.get("block") or []:
+        fields = line.get("fields") or []
+        rows = line.get("rows")
+        clean = {k: v for k, v in line.items() if k not in _LINE_PRIVATE}
+        if rows is not None and len(fields) == 1:
+            base = fields[0]
+            cols = list(line.get("columns") or [])
+            shown = [c for c in cols if sees(f"{base}[*].{c}")]
+            if not shown:
+                continue
+            if len(shown) < len(cols):
+                keep = [
+                    cells_text({c: cells[c] for c in shown if c in cells})
+                    for cells in rows
+                    if isinstance(cells, Mapping)
+                ]
+                clean["items"] = [t for t in keep if t]
+                clean["fields"] = [f"{base}[*].{c}" for c in shown]
+                if not clean["items"]:
+                    continue
+            out.append(clean)
+        elif all(sees(p) for p in fields):
+            out.append(clean)
+    # A rule divides what a reader reads: never first, last, or twice.
+    kept: list[dict[str, Any]] = []
+    for line in out:
+        if line.get("type") == "rule" and (not kept or kept[-1].get("type") == "rule"):
+            continue
+        kept.append(line)
+    while kept and kept[-1].get("type") == "rule":
+        kept.pop()
+    return kept
+
+
 def for_viewer(
     stats: Mapping[str, Any] | None, viewer: Viewer, *, is_owner: bool = False
 ) -> dict[str, Any] | None:
     """*stats* (a projection) as *viewer* may read it: the lines whose every
-    field they can see, the values they can see, and a summary made of those.
-    The GMs and a character's own player read it whole. None if nothing is
-    left. The caller has already checked the reader may see the page."""
+    field they can see (a line of rows, the columns they can see), the values
+    they can see, and a summary made of those. The GMs and a character's own
+    player read it whole. None if nothing is left. The caller has already
+    checked the reader may see the page."""
     if not is_projection(stats):
         return None
     if not viewer.is_member:
@@ -419,43 +610,68 @@ def for_viewer(
     def sees(key: str) -> bool:
         return viewer.can_see(_projection_audience(stats, key))
 
-    lines = [
-        line
-        for line in stats.get("block") or []
-        if all(sees(p) for p in line.get("fields") or [])
-    ]
+    lines = lines_for(stats, sees)
     values = {k: v for k, v in (stats.get("values") or {}).items() if sees(k)}
     # A rule or a fixed text line reads no field; alone, it would only say
     # that a block the reader can't see exists (D205: a GM-only block stays
     # unseen, as the old envelope was).
     if not any(line.get("fields") for line in lines) and not values:
         return None
-    # ``legacy`` is the old editor's copy of the block (GMs only, until PR 13).
+    # ``legacy`` is the old editor's copy of the block (GMs only, until PR
+    # 13); ``hot`` is the table card's hit points and conditions (the GMs').
     out = {
         k: v
         for k, v in stats.items()
-        if k not in ("block", "values", "visibility", "summary", "legacy")
+        if k not in ("block", "values", "visibility", "summary", "legacy", "hot")
     }
     out.update(block=lines, values=values, summary=summary_of(lines))
     return out
 
 
+def _public(stats: Mapping[str, Any], key: str) -> bool:
+    return _projection_audience(stats, key).kind in (AUDIENCE_TABLE, AUDIENCE_PARTY)
+
+
 def table_lines(stats: Mapping[str, Any] | None) -> list[dict[str, Any]]:
-    """The lines everyone at the table reads — for search and a model's
-    table-facing prompt: a line whose every field is the ``table``'s or a
-    ``party``'s."""
+    """The lines everyone at the table reads — for search, a model's
+    table-facing prompt, and what Show the table shows (D206): a line whose
+    every field is the ``table``'s or a ``party``'s (of a line of rows, the
+    columns that are)."""
     if not is_projection(stats):
         return []
+    return lines_for(stats, lambda key: _public(stats, key))
 
-    def public(key: str) -> bool:
-        a = _projection_audience(stats, key)
-        return a.kind in (AUDIENCE_TABLE, AUDIENCE_PARTY)
 
-    return [
-        line
-        for line in stats.get("block") or []
-        if all(public(p) for p in line.get("fields") or [])
-    ]
+def lines_text(lines: Iterable[Mapping[str, Any]]) -> str:
+    """Lines as plain text, one to a line — what the players are shown at
+    the table and on Discord: "Unique · Medium · Human · Creature 4", then
+    "Perception +11; low-light vision", "Strikes Survey rod, Hand crossbow".
+    The heading's name is the reveal's title, so it is not repeated."""
+    out: list[str] = []
+    level = ""
+    traits: list[str] = []
+    for line in lines:
+        t = line.get("type")
+        if t == "heading":
+            level = str(line.get("level") or "")
+        elif t == "traits":
+            traits.extend(str(x) for x in line.get("items") or [] if x)
+    first = " · ".join([*traits, *([level] if level else [])])
+    if first:
+        out.append(first)
+    for line in lines:
+        t = line.get("type")
+        label = str(line.get("label") or "")
+        if t in ("heading", "traits", "rule"):
+            continue
+        if t in ("table", "list"):
+            body = ", ".join(str(x) for x in line.get("items") or [] if x)
+        else:
+            body = str(line.get("text") or "")
+        if not body:
+            continue
+        out.append(f"{label} {body}" if label else body)
+    return "\n".join(out)
 
 
 __all__ = [
@@ -465,10 +681,14 @@ __all__ = [
     "Visibility",
     "audience_to_json",
     "build",
+    "cells_text",
     "for_viewer",
     "group_specs",
     "is_projection",
+    "lines_for",
+    "lines_text",
     "render_block",
+    "row_cells",
     "summary_of",
     "table_lines",
 ]

@@ -363,6 +363,9 @@ class LoreArticleResponse(BaseModel):
     mentioned_in: list[dict] = Field(default_factory=list)
     links: list[dict] = Field(default_factory=list)
     references: list[dict] = Field(default_factory=list)
+    # A GM's: whether the page has a draft waiting. It is what lets the page
+    # skip asking (GET /draft is a 404 for "none"); null for anyone else.
+    has_draft: bool | None = None
 
 
 class LoreOwnerAssignment(BaseModel):
@@ -5263,8 +5266,16 @@ async def get_lore_entry(
         entry_out.can_edit_relationships = False
         entry_out.edit_as = None
     names = await wiki_links.load_names(db, campaign_id)
+    from app.services import draft_service
+
+    has_draft = (
+        await draft_service.get_draft_for_entry(db, entry_id) is not None
+        if reader.is_gm and not reader.as_name
+        else None
+    )
     return LoreArticleResponse(
         entry=entry_out,
+        has_draft=has_draft,
         relationships=rel_stubs,
         sessions=session_stubs,
         viewing_as=(

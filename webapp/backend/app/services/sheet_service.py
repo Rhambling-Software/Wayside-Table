@@ -591,6 +591,19 @@ def _columns(reader: Reader, path: str, value: Any) -> Any:
     return out
 
 
+def _readable(reader: Reader, path: str, value: Any) -> tuple[bool, Any]:
+    """Whether *reader* reads *path*, and what of it: a list of rows hidden
+    as a whole still shows the columns shown on their own (Show the table's
+    "Strikes: names only", D206)."""
+    if reader.sees(path):
+        return True, _columns(reader, path, value)
+    if isinstance(value, list) and value and all(isinstance(r, Mapping) for r in value):
+        rows = _columns(reader, path, value)
+        if any(rows):
+            return True, rows
+    return False, None
+
+
 def filter_for(
     reader: Reader,
     *,
@@ -605,9 +618,11 @@ def filter_for(
     overrides, derived values, derivations, derived rows' columns."""
     out: dict[str, Any] = {}
     if data is not None:
-        out["data"] = {
-            k: _columns(reader, k, v) for k, v in data.items() if reader.sees(k)
-        }
+        out["data"] = {}
+        for k, v in data.items():
+            ok, shown = _readable(reader, k, v)
+            if ok:
+                out["data"][k] = shown
     if entries is not None:
         out["entries"] = [
             r
@@ -624,11 +639,11 @@ def filter_for(
     if overrides is not None:
         out["overrides"] = {k: v for k, v in overrides.items() if reader.sees(k)}
     if evaluation is not None:
-        out["values"] = {
-            k: _columns(reader, k, v)
-            for k, v in (evaluation.get("values") or {}).items()
-            if reader.sees(k)
-        }
+        out["values"] = {}
+        for k, v in (evaluation.get("values") or {}).items():
+            ok, shown = _readable(reader, k, v)
+            if ok:
+                out["values"][k] = shown
         out["derivations"] = {
             k: v
             for k, v in (evaluation.get("derivations") or {}).items()
@@ -876,11 +891,58 @@ def _value_reader(ctx: Ctx, state: Mapping[str, Any], evaluation: Mapping[str, A
     return value_of
 
 
+def _condition_labels(definition: Mapping[str, Any]) -> list[str]:
+    """The labels of the definition's modifiers that a condition switches on
+    (``when`` reads ``@conditions.…``), lower-cased."""
+    return [
+        str(m["label"]).strip().lower()
+        for m in definition.get("modifiers") or []
+        if isinstance(m, Mapping)
+        and m.get("label")
+        and "@conditions." in str(m.get("when") or "")
+    ]
+
+
+def _adjusted(
+    definition: Mapping[str, Any],
+    lines: list[dict[str, Any]],
+    evaluation: Mapping[str, Any],
+) -> None:
+    """Say on each line which of its figures a condition has moved (lane 11
+    PR 12): ``line["adjusted"] = [{"field", "by", "because"}]`` — "AC 19
+    (frightened −2)" — from the evaluator's own derivation of the figure.
+    Only what a condition did; the condition itself is on the card."""
+    labels = _condition_labels(definition)
+    if not labels:
+        return
+    derivations = evaluation.get("derivations") or {}
+    for line in lines:
+        found: list[dict[str, Any]] = []
+        for path in line.get("fields") or []:
+            for mod in (derivations.get(path) or {}).get("modifiers") or []:
+                name = str(mod.get("label") or "").strip().lower()
+                by = mod.get("value")
+                if (
+                    not mod.get("applied")
+                    or not sheet_values._number(by)
+                    or not by
+                    or not any(name.startswith(label) for label in labels)
+                ):
+                    continue
+                # "frightened 2" is "frightened": the number is the condition's
+                # level, and the change is the `by`.
+                because = name.rstrip("0123456789 ").strip() or name
+                found.append({"field": path, "by": by, "because": because})
+        if found:
+            line["adjusted"] = found
+
+
 def projection(
     ctx: Ctx, state: Mapping[str, Any], evaluation: Mapping[str, Any]
 ) -> dict[str, Any]:
     value_of = _value_reader(ctx, state, evaluation)
     lines = sheet_projection.render_block(ctx.definition, ctx.fields, value_of)
+    _adjusted(ctx.definition, lines, evaluation)
     values: dict[str, Any] = {}
     for line in lines:
         for path in line.get("fields") or []:
@@ -900,9 +962,63 @@ def projection(
         values=values,
         visibility=ctx.visibility(),
     )
+    out["definition_id"] = str(ctx.ref.id)
+    out["definition_name"] = ctx.ref.name
+    hot = _hot_member(ctx, state, value_of)
+    if hot:
+        out["hot"] = hot
     found = _legacy_member(ctx, state)
     if found is not None:
         out["legacy"] = found
+    return out
+
+
+def condition_name(definition: Mapping[str, Any], slug: str, kept: Any) -> str:
+    """A condition as a sheet names it: its content's name, the definition's
+    ``tables.conditions`` name, else the slug made a word ("off_guard" →
+    "Off-guard")."""
+    if isinstance(kept, Mapping) and isinstance(kept.get("ref"), Mapping):
+        if kept["ref"].get("name"):
+            return str(kept["ref"]["name"])
+    table = ((definition.get("tables") or {}).get("conditions")) or {}
+    for key in (slug, slug.replace("_", "-")):
+        found = table.get(key)
+        if isinstance(found, Mapping) and found.get("name"):
+            return str(found["name"])
+    word = slug.replace("_", "-")
+    return word[:1].upper() + word[1:]
+
+
+def _hot_member(ctx: Ctx, state: Mapping[str, Any], value_of) -> dict[str, Any]:
+    """The table card's hit points and conditions (lane 11 PR 12, IS-414,
+    IS-422): ``{hp: {path, current, max, temp}, conditions: [{slug, name,
+    value, until}]}``. The GMs' only — ``for_viewer`` drops it for anyone
+    else, as the card is the GM's side of the table."""
+    out: dict[str, Any] = {}
+    spec = ctx.fields.get("hp") or {}
+    if spec.get("type") == "resource" and value_of("hp.max") is not None:
+        out["hp"] = {
+            "path": "hp",
+            "label": spec.get("label") or "HP",
+            "current": value_of("hp.current"),
+            "max": value_of("hp.max"),
+            "temp": value_of("hp.temp") or 0,
+        }
+    conditions = []
+    for slug, kept in sorted((state["resources"].get("conditions") or {}).items()):
+        cond = kept if isinstance(kept, Mapping) else {"value": kept}
+        item: dict[str, Any] = {
+            "slug": slug,
+            "name": condition_name(ctx.definition, slug, cond),
+            "value": cond.get("value")
+            if sheet_values._number(cond.get("value"))
+            else None,
+        }
+        if isinstance(cond.get("until"), str):
+            item["until"] = cond["until"]
+        conditions.append(item)
+    if conditions or out:
+        out["conditions"] = conditions
     return out
 
 

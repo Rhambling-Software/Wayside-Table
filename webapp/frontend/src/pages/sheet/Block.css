@@ -1,0 +1,231 @@
+/* The block (lane 11 PR 12): the kit's `.qbw-sb`, `.legend` and `.gmline`
+   (prototype/shared/kit.css, lane9.html), in the app's tokens. */
+
+.sb {
+  max-width: 42rem;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  font: var(--step-0) / 1.45 var(--sans);
+}
+.sb--compact {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--step--1);
+}
+.sb__bar {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding-bottom: var(--sp-1);
+  margin-bottom: var(--sp-2);
+  border-bottom: 2px solid var(--ink);
+}
+.sb__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 700 var(--step-1) / 1.2 var(--serif);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.sb--compact .sb__name {
+  font-size: var(--step-0);
+}
+/* The level sits at the bar's right edge, before the party mark, however the name wraps. */
+.sb__end {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.sb__lvl {
+  font: 700 var(--step-0) / 1 var(--serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.sb__traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: var(--sp-2);
+  align-items: center;
+}
+.sb__trait {
+  padding: 0.2rem 0.4rem;
+  font: 700 0.6875rem / 1.2 var(--sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--paper-raised);
+  background: var(--ink-soft);
+  border-radius: 2px;
+}
+.sb__line {
+  margin: 0 0 0.2rem;
+  padding-left: 1rem;
+  text-indent: -1rem;
+  overflow-wrap: anywhere;
+}
+.sb__rule {
+  border: 0;
+  border-top: 1px solid var(--ink-faint);
+  margin: var(--sp-2) 0;
+}
+.sb__mark {
+  margin-left: 0.3rem;
+  color: var(--good);
+  font-size: 0.85em;
+}
+.sb__gm {
+  color: var(--gm);
+  text-decoration: underline dotted var(--gm);
+  text-underline-offset: 0.2em;
+}
+/* A line the party does not read: the GM's rule down its side (with words
+   for a screen reader — never the colour alone). */
+.sb .gmline {
+  border-left: 3px solid var(--gm);
+  padding-left: calc(var(--sp-2) + 1rem);
+  background: var(--gm-hatch);
+}
+.sb .sb__bar.gmline,
+.sb .sb__glance.gmline,
+.sb .sb__traits.gmline {
+  padding-left: var(--sp-2);
+}
+
+.sb-legend {
+  display: flex;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+  align-items: center;
+}
+
+/* The block on its page (IS-419): its actions, what it is, the legend. */
+.blk {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-4);
+}
+.blk__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.blk__acts > .btn {
+  justify-content: center;
+  text-align: center;
+}
+/* On a phone the one action that matters takes the first row; the others
+   follow it from the left at their own widths, wrapping as a row of buttons
+   does, never stretched or centred on a row of their own. */
+@media (max-width: 34rem) {
+  .blk__acts > .blk__primary {
+    flex: 1 0 100%;
+  }
+}
+
+/* Show the table (IS-420): a checklist by group; "never" in the GM's colour. */
+.reveal-groups {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.reveal-groups .check--gm {
+  color: var(--gm);
+}
+
+/* The table card's hit points and conditions (IS-414, IS-422). */
+.card-hot {
+  display: grid;
+  gap: var(--sp-1);
+}
+.card-hot__hp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.card-hot__conds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* A GM-only line's non-colour mark: the crossed eye, with its words for a
+   screen reader (WCAG 1.4.1), and the legend draws the same one. */
+.sb__gmtag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.3rem;
+  color: var(--gm);
+  vertical-align: middle;
+}
+.sb-legend .sb__gmtag {
+  margin-left: 0;
+}
+/* What a condition did to a figure: "AC 19 (frightened −2)". */
+.sb__adj {
+  color: var(--ink-soft);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+/* The card's block: level and traits on one wrapped row; the lines behind Show more. */
+.sb__glance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--sp-2);
+}
+
+/* The card's controls are pressed all evening, often on a tablet: the hit
+   point buttons are the Resource's own (44px), and the condition's −/+ and
+   Add a condition are the same size. The sheet's rules for them are scoped to
+   the sheet page, so the card draws its own. */
+.card-hot {
+  gap: var(--sp-2);
+}
+.card-hot .cs__conds {
+  display: grid;
+  gap: var(--sp-1);
+}
+.card-hot .cs__condrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+}
+.card-hot .cs__condunit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  white-space: nowrap;
+}
+.card-hot .cs__stepper {
+  display: inline-flex;
+}
+.card-hot .cs__condbtn,
+.card-hot .cs__addcond {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 var(--sp-2);
+  font-weight: 700;
+}
+.card-hot .cs__addcond {
+  font-weight: 600;
+}
