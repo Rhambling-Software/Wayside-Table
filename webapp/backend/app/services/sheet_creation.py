@@ -492,9 +492,7 @@ async def start(
             raise S.SheetError("Character not found.", 404)
         if body.get("for_user_id") is None:
             for_user = character.user_id
-        if character.user_id != for_user or (
-            for_user != user.id and not viewer.is_gm
-        ):
+        if character.user_id != for_user or (for_user != user.id and not viewer.is_gm):
             raise S.SheetError("That character isn't theirs.", 403)
     entry_id = body.get("lore_entry_id") or (character and character.lore_entry_id)
     entry = None
@@ -649,9 +647,7 @@ def _resolver(ctx: S.Ctx, values: Mapping[str, Any]):
     return resolve
 
 
-async def roll(
-    db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]
-) -> dict[str, Any]:
+async def roll(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict[str, Any]:
     """Route #23: roll a generator's method on the server, keep it in
     ``rolls_log`` (every die, the dropped ones marked), and say whether
     another is allowed. D85: only while the character is being started, or
@@ -799,9 +795,7 @@ def _page_body(ctx: S.Ctx) -> str:
     return "\n".join(f"## {s}\n" for s in seen)
 
 
-async def finish(
-    db: AsyncSession, ctx: S.Ctx, expected_version: int
-) -> dict[str, Any]:
+async def finish(db: AsyncSession, ctx: S.Ctx, expected_version: int) -> dict[str, Any]:
     """Route #24: the page (made now if there is none, D202), the character
     (linked, or made), status active, and the sheet's first version."""
     S._editor(ctx)

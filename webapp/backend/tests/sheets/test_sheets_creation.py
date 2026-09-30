@@ -165,7 +165,9 @@ async def test_pf2e_start_by_boosts_to_finished(api, world, db):
         data={"ancestry": "Human", "background": "Sailor", "class": "Rogue"},
         creation={
             "boosts": {ABILITIES: partial},
-            "picked": {"ancestry": {"entry_id": ids["ancestry/human"], "name": "Human"}},
+            "picked": {
+                "ancestry": {"entry_id": ids["ancestry/human"], "name": "Human"}
+            },
         },
     )
     assert _step(sheet, "class")["done"] is True
@@ -271,9 +273,7 @@ async def test_a_gm_starts_a_5e_character_for_a_player_by_the_standard_array(
     )
     assert _step(sheet, "abilities")["blocking"] == "Place the last number first."
     sheet = await _patch(api, "dana", sheet, data={"abilities.cha.score": 15})
-    assert (
-        _step(sheet, "abilities")["blocking"] == "Use each number of the array once."
-    )
+    assert _step(sheet, "abilities")["blocking"] == "Use each number of the array once."
     # Marcus, whose character it is, carries on.
     r = await api("marcus", "GET", f"{_base(world)}/sheets/{sheet['id']}/creation")
     assert r.status_code == 200, r.text
@@ -325,7 +325,9 @@ async def test_4d6_drops_the_lowest_is_kept_and_allows_one_roll(api, world, db, 
     await _system(db, world, "dnd5e")
     sheet = (await _start(api, "priya", name="Brin Ashdown"))["sheet"]
     rng([6, 4, 4, 1, 5, 3, 3, 2, 6, 6, 2, 2, 4, 3, 2, 1, 5, 5, 4, 3, 3, 3, 3, 1])
-    r = await _roll(api, "priya", sheet, generator=SCORES, method="roll", step="abilities")
+    r = await _roll(
+        api, "priya", sheet, generator=SCORES, method="roll", step="abilities"
+    )
     assert r.status_code == 200, r.text
     answer = r.json()
     assert answer["reroll_allowed"] is False
@@ -497,7 +499,9 @@ async def test_delete_only_while_being_started(api, world, db):
         sheet,
         data={"class": "Rogue"},
         creation={
-            "boosts": {ABILITIES: {**DRAWN_BOOSTS, "free": ["dex", "con", "wis", "int"]}}
+            "boosts": {
+                ABILITIES: {**DRAWN_BOOSTS, "free": ["dex", "con", "wis", "int"]}
+            }
         },
     )
     r = await _finish(api, "priya", sheet)
@@ -564,7 +568,9 @@ async def test_starting_on_a_page_with_an_empty_sheet(api, world, db):
         sheet,
         data={"class": "Druid"},
         creation={
-            "boosts": {ABILITIES: {**DRAWN_BOOSTS, "free": ["dex", "con", "wis", "int"]}}
+            "boosts": {
+                ABILITIES: {**DRAWN_BOOSTS, "free": ["dex", "con", "wis", "int"]}
+            }
         },
     )
     r = await _finish(api, "marcus", sheet)

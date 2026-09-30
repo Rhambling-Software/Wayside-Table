@@ -242,9 +242,8 @@ def _plays(
         return False
     if entry is not None and roster.plays_page(user_id, entry.id):
         return True
-    return (
-        sheet.status == "creating"
-        and creation_of(sheet).get("for_user_id") == str(user_id)
+    return sheet.status == "creating" and creation_of(sheet).get("for_user_id") == str(
+        user_id
     )
 
 
