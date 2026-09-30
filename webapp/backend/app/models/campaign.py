@@ -48,6 +48,11 @@ RECORDING_START_WINDOW_MAX_MINUTES = 1440
 WIKI_EDIT_MODES: tuple[str, ...] = ("gm_only", "own_pages", "everyone", "suggest")
 WIKI_EDIT_MODE_DEFAULT = "own_pages"
 
+#: How characters level (D204, lane 11): by the XP ledger or by milestone
+#: (Settings → General, lane 11 PR 16). TEXT + CHECK; a test compares this
+#: with the migration's CHECK.
+ADVANCEMENT_MODES: tuple[str, ...] = ("xp", "milestone")
+
 
 class MemberRole(str, enum.Enum):
     """Role a user holds within a campaign."""
@@ -82,6 +87,10 @@ class Campaign(Base):
         CheckConstraint(
             _in_list("wiki_edit_mode", WIKI_EDIT_MODES),
             name="ck_campaigns_wiki_edit_mode",
+        ),
+        CheckConstraint(
+            _in_list("advancement", ADVANCEMENT_MODES),
+            name="ck_campaigns_advancement",
         ),
     )
 
@@ -197,6 +206,10 @@ class Campaign(Base):
         server_default=WIKI_EDIT_MODE_DEFAULT,
     )
     narrative_style: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How characters level (D204, lane 11); see ADVANCEMENT_MODES.
+    advancement: Mapped[str] = mapped_column(
+        Text, nullable=False, default="xp", server_default="xp"
+    )
     # Quote board / session highlights (#116). Max quotes the extraction LLM may
     # keep per session, and whether the approved top quote is echoed to Discord.
     highlights_max_quotes: Mapped[int] = mapped_column(

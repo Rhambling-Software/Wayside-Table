@@ -88,6 +88,12 @@ class ShelfCard(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+    # A rules-monster card's own HP and conditions (D207, lane 11): ``{"hp":
+    # {"current", "max"}, "conditions": {...}}``. NULL until first written;
+    # a wiki page's card reads its sheet's instead.
+    resources: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text(), none_as_null=True), nullable=True
+    )
     # The GM's board placement; never auto-reflowed.
     position: Mapped[dict] = mapped_column(
         JSONB(astext_type=Text()),

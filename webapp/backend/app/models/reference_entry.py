@@ -93,6 +93,16 @@ class ReferenceEntry(Base):
     #: NULL when the kind has no schema or the numbers failed validation (in
     #: which case they are kept verbatim in ``extra``).
     stats: Mapped[dict | None] = mapped_column(JSONB(astext_type=Text()), nullable=True)
+    #: Structured per kind (lane 11, contract §3.3): an item's price and bulk,
+    #: a class's levels, a condition's modifiers… A creature's is a
+    #: creature-definition ``data`` document. What an adapter cannot map stays
+    #: in ``extra``.
+    fields: Mapped[dict] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
     extra: Mapped[dict] = mapped_column(
         JSONB(astext_type=Text()),
         nullable=False,
