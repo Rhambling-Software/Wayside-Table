@@ -1380,7 +1380,7 @@ describe("Members · Carry on sits under the character it is for", () => {
 });
 
 describe("Members · Start a character on an existing character", () => {
-  it("carries the character's id, for a GM on someone else's and for a player on their own", async () => {
+  it("carries the character's id, and whose it is when the GM starts it for someone else", async () => {
     renderPage();
     const marcus = await rowFor("Marcus Vane");
     const link = within(marcus).getByRole("link", { name: "Start a character for Wren Halloway" });
