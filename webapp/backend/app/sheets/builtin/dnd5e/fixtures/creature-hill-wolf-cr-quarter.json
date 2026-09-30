@@ -39,8 +39,8 @@
     },
     "overrides": { "xp": { "value": 75, "computed": 50, "reason": "Fought in its den" } },
     "modifiers": {
-      "abilities.dex.save": [["Exhaustion", -2, true]],
-      "skills.stealth.total": [["Exhaustion", -2, true]],
+      "abilities.dex.save": [["Exhaustion 1", -2, true]],
+      "skills.stealth.total": [["Exhaustion 1", -2, true]],
       "passive_perception": []
     },
     "absent": ["skills.athletics.total"]
