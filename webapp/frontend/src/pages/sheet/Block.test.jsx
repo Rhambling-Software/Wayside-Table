@@ -330,9 +330,17 @@ describe("ProjectModal (IS-421)", () => {
     expect(screen.getByRole("dialog", { name: "Make a block from Ossian Vale" })).toBeInTheDocument();
     expect(screen.getByText(/level 6, AC 23, HP 68/)).toBeInTheDocument();
     expect(screen.getByText(/It is a copy/)).toBeInTheDocument();
+    const title = screen.getByRole("textbox", { name: /The new page's title/ });
+    expect(title).toHaveValue("Ossian Vale");
+    expect(title).toHaveAttribute("maxlength", "200");
+    await user.clear(title);
+    expect(screen.getByRole("button", { name: /Make the block/ })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("A page needs a title.")).toBeInTheDocument();
+    expect(title).toHaveAttribute("aria-invalid", "true");
+    await user.type(title, "Ossian, the turncoat");
     await user.click(screen.getByRole("button", { name: "Make the block" }));
     await waitFor(() => expect(onMade).toHaveBeenCalledWith({ lore_entry_id: "entry-new", sheet_id: "sheet-new" }));
-    expect(projectSheet).toHaveBeenCalledWith("camp1", "sheet-ossian");
+    expect(projectSheet).toHaveBeenCalledWith("camp1", "sheet-ossian", "Ossian, the turncoat");
   });
 
   it("says when it was not made", async () => {

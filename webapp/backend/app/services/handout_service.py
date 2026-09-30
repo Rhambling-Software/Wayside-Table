@@ -24,7 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.lore_entry import LoreAttachment, LoreEntry
-from app.models.shelf_reveal import ShelfReveal, ShelfRevealAudiencePerson
+from app.models.shelf_reveal import (
+    REVEAL_KIND_HANDOUT,
+    REVEAL_KIND_STAT_BLOCK,
+    ShelfReveal,
+    ShelfRevealAudiencePerson,
+)
 from app.services import files_service, wiki_audience
 from app.services.audience_service import Audience, PeopleTable, Viewer, audience_of
 
@@ -37,17 +42,18 @@ class HandoutError(ValueError):
     """A handout action that cannot be done as asked (422)."""
 
 
-#: The piece a stat block's live showing names (lane 11 PR 12, D206). A page
-#: shown this way is shown as its block's party lines, frozen in the reveal's
-#: ``player_text``: the reveal opens **nothing else** — not the page, not its
-#: files, not the "shown to me" list — so a GM-only NPC's page stays the GMs'.
+#: The words a stat block's live showing is listed with (lane 11 PR 12,
+#: D206) — display only; what it *is* is ``kind``.
 STAT_BLOCK_PIECE = "Stat block"
 
 
 def _opens_the_page():
     """The reveals that open their page to their audience: all but a stat
-    block's showing."""
-    return ShelfReveal.piece_label.is_distinct_from(STAT_BLOCK_PIECE)
+    block's showing (``kind == 'stat_block'``), which is its block's party
+    lines, frozen in ``player_text``, and opens **nothing else** — not the
+    page, not its files, not the "shown to me" list — so a GM-only NPC's page
+    stays the GMs'."""
+    return ShelfReveal.kind != REVEAL_KIND_STAT_BLOCK
 
 
 async def add_attachment(
@@ -147,6 +153,7 @@ async def create_reveal(
     revealed_by: uuid.UUID,
     session_id: uuid.UUID | None = None,
     piece_label: str | None = None,
+    kind: str = REVEAL_KIND_HANDOUT,
 ) -> ShelfReveal:
     """Show *entry* (or one piece of it, IS-098) to *audience* (W8).
 
@@ -160,6 +167,7 @@ async def create_reveal(
         session_id=session_id,
         lore_entry_id=entry.id,
         piece_label=piece_label,
+        kind=kind,
         title=entry.title,
         player_text="",
         targets=[],

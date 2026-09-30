@@ -891,7 +891,7 @@ describe("Make a block (IS-421)", () => {
     expect(within(dialog).getByText(/level 6, AC 23, HP 68/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Make the block" }));
     expect(await screen.findByText("The new page")).toBeInTheDocument();
-    expect(sheets.projectSheet).toHaveBeenCalledWith("campaign-1", expect.any(String));
+    expect(sheets.projectSheet).toHaveBeenCalledWith("campaign-1", expect.any(String), "Ossian Vale");
   });
 
   it("is the GM's alone", async () => {

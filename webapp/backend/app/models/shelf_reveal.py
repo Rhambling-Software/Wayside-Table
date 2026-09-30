@@ -58,6 +58,14 @@ REVEAL_TARGET_DISCORD = "discord"
 REVEAL_TARGET_PLAYERS = "players"
 REVEAL_TARGETS = (REVEAL_TARGET_DISCORD, REVEAL_TARGET_PLAYERS)
 
+#: What a reveal is (lane 11 PR 12, ``11d4e5f6a7b8``): a handout's or a shelf
+#: card's showing, or a stat block's (Show the table, D206), which opens
+#: nothing else on its page. ``piece_label`` is only the words shown.
+REVEAL_KIND_HANDOUT = "handout"
+REVEAL_KIND_STAT_BLOCK = "stat_block"
+REVEAL_KINDS = (REVEAL_KIND_HANDOUT, REVEAL_KIND_STAT_BLOCK)
+REVEAL_KIND_CHECK_SQL = "kind IN ('handout', 'stat_block')"
+
 #: ``shelf_reveals.audience_kind``'s CHECK (the migration spells the same list).
 REVEAL_AUDIENCE_CHECK_SQL = "audience_kind IN ({})".format(
     ", ".join(f"'{k}'" for k in AUDIENCE_KINDS)
@@ -88,6 +96,13 @@ class ShelfReveal(Base):
         nullable=True,
     )
     piece_label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kind: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default=REVEAL_KIND_HANDOUT,
+        server_default=REVEAL_KIND_HANDOUT,
+    )
+    """``handout`` or ``stat_block`` (lane 11 PR 12): see ``REVEAL_KINDS``."""
     audience_kind: Mapped[str] = mapped_column(
         Text, nullable=False, default=AUDIENCE_TABLE, server_default=AUDIENCE_TABLE
     )
@@ -160,6 +175,7 @@ class ShelfReveal(Base):
         CheckConstraint(
             REVEAL_AUDIENCE_CHECK_SQL, name="ck_shelf_reveals_audience_kind"
         ),
+        CheckConstraint(REVEAL_KIND_CHECK_SQL, name="ck_shelf_reveals_kind"),
     )
 
 

@@ -10,6 +10,7 @@ Pathfinder 2e creature block, the GMs' until Dana shows it.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from sqlalchemy import select
@@ -61,6 +62,7 @@ ODILE = {
     "gm_notes": "Owes the Survey Office a favour.",
 }
 SHOWN = ["identity", "perception", "languages", "strikes_names"]
+BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def _base(world) -> str:
@@ -716,3 +718,71 @@ async def test_find_says_which_pages_have_a_block(api, world, db):
     r = await api("priya", "GET", f"{_base(world)}/search-all?q=odile&kinds=wiki")
     [hit] = [i for i in r.json()["items"] if i["title"] == "Odile Marsh"]
     assert "has a block" not in hit["line"]
+
+
+# ── What a reveal is: ``shelf_reveals.kind`` (11d4e5f6a7b8) ──────────────────
+
+
+async def test_a_handout_piece_called_stat_block_still_opens_its_page(api, world, db):
+    """Only ``kind`` says a reveal is a stat block's: a GM may call a real
+    handout's piece anything, "Stat block" included."""
+    page = LoreEntry(
+        campaign_id=world.campaign.id,
+        entry_type=LoreType.document,
+        title="The surveyor's notebook",
+        body="Odile's figures, in her hand.",
+        audience_kind="gm",
+    )
+    db.add(page)
+    await db.flush()
+    assert (
+        await api("priya", "GET", f"{_base(world)}/lore/{page.id}")
+    ).status_code == 403
+    r = await api(
+        "dana",
+        "POST",
+        f"{_base(world)}/lore/{page.id}/reveals",
+        json={"audience": {"kind": "party"}, "piece_label": "Stat block"},
+    )
+    assert r.status_code == 201, r.text
+    reveal = await db.get(ShelfReveal, uuid.UUID(r.json()["id"]))
+    assert reveal.kind == "handout"
+    assert (
+        await api("priya", "GET", f"{_base(world)}/lore/{page.id}")
+    ).status_code == 200
+    mine = (await api("priya", "GET", f"{_base(world)}/handouts")).json()
+    assert [h["lore_entry_id"] for g in mine for h in g["handouts"]] == [str(page.id)]
+
+
+async def test_a_stat_blocks_showing_is_marked_as_one(api, world, db):
+    sheet = await _odile(api, db, world)
+    await _playing(db, world)
+    r = await _reveal(api, "dana", sheet, groups=["identity"])
+    reveal = await db.get(ShelfReveal, uuid.UUID(r.json()["reveal_id"]))
+    assert reveal.kind == "stat_block"
+    assert reveal.piece_label == "Stat block"  # the words, only
+
+
+def test_this_migration_follows_the_one_before_it():
+    """The "one head" pin, moved here from ``test_stat_block_conversion``
+    with ``11d4e5f6a7b8`` (lane 11 PR 12, ``shelf_reveals.kind``)."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    scripts = ScriptDirectory.from_config(config)
+    assert list(scripts.get_heads()) == ["11d4e5f6a7b8"]
+    assert scripts.get_revision("11d4e5f6a7b8").down_revision == "11c3d4e5f6a7"
+
+
+def test_the_kind_migration_follows_the_house_style():
+    import re
+
+    source = (
+        BACKEND_ROOT / "alembic" / "versions" / "11d4e5f6a7b8_shelf_reveal_kind.py"
+    ).read_text(encoding="utf-8")
+    assert not re.search(r"^\s*(from|import) app\b", source, re.M)  # frozen
+    assert "op.add_column(" not in source
+    assert "CHECK (kind IN ('handout', 'stat_block'))" in source
+    assert "DROP COLUMN kind" in source

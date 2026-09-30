@@ -43,6 +43,7 @@ from app.models.lore_entry import LoreType
 from app.models.notification import NotificationKind
 from app.models.session import Session, SessionStatus
 from app.models.shelf_reveal import (
+    REVEAL_KIND_STAT_BLOCK,
     REVEAL_TARGET_DISCORD,
     REVEAL_TARGET_PLAYERS,
     ShelfReveal,
@@ -174,7 +175,7 @@ async def _live(db: AsyncSession, ctx: Ctx) -> list[ShelfReveal]:
         .options(selectinload(ShelfReveal.audience_people))
         .where(
             ShelfReveal.lore_entry_id == ctx.entry.id,
-            ShelfReveal.piece_label == handout_service.STAT_BLOCK_PIECE,
+            ShelfReveal.kind == REVEAL_KIND_STAT_BLOCK,
             ShelfReveal.revoked_at.is_(None),
         )
         .order_by(ShelfReveal.revealed_at)
@@ -297,6 +298,7 @@ async def show(
         revealed_by=ctx.user.id,
         session_id=session.id,
         piece_label=handout_service.STAT_BLOCK_PIECE,
+        kind=REVEAL_KIND_STAT_BLOCK,
     )
     reveal.title = wiki_audience.table_title(ctx.entry)
     reveal.player_text = text
