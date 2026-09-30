@@ -25,7 +25,14 @@
 
 export const DEBOUNCE = 800;
 
-export const EMPTY_DRAFT = Object.freeze({ data: {}, visibility: {}, locks: {}, entries: {} });
+export const EMPTY_DRAFT = Object.freeze({ data: {}, visibility: {}, locks: {}, entries: {}, creation: {} });
+
+/**
+ * A character being started (lane 11 PR 15) also keeps what its steps chose
+ * (route #5's `creation`): `{methods: {generator: id}, boosts: {generator:
+ * grid}, picked: {path: entry}}`, each part a map sent as it stands.
+ */
+const creationSize = (c) => Object.values(c ?? {}).reduce((n, part) => n + Object.keys(part ?? {}).length, 0);
 
 export const initialEditor = {
   server: null,
@@ -60,7 +67,11 @@ export function same(a, b) {
 }
 
 export const draftSize = (d) =>
-  Object.keys(d.data).length + Object.keys(d.visibility).length + Object.keys(d.locks).length + Object.keys(d.entries ?? {}).length;
+  Object.keys(d.data).length +
+  Object.keys(d.visibility).length +
+  Object.keys(d.locks).length +
+  Object.keys(d.entries ?? {}).length +
+  creationSize(d.creation);
 export const isDirty = (state) => draftSize(state.draft) > 0;
 
 /** The PATCH for the draft, on the version the edits sit on. */
@@ -84,6 +95,9 @@ export function saveBody(state, toWire) {
     body.visibility = Object.fromEntries(Object.entries(visibility).map(([k, aud]) => [k, aud ? toWire(aud) : null]));
   }
   if (Object.keys(locks).length) body.locks = locks;
+  if (creationSize(state.draft.creation)) {
+    body.creation = Object.fromEntries(Object.entries(state.draft.creation).filter(([, part]) => Object.keys(part ?? {}).length));
+  }
   return body;
 }
 
@@ -96,6 +110,9 @@ function without(draft, sent) {
     visibility: keep(draft.visibility, sent.visibility),
     locks: keep(draft.locks, sent.locks),
     entries: keep(draft.entries ?? {}, sent.entries ?? {}),
+    creation: Object.fromEntries(
+      Object.entries(draft.creation ?? {}).map(([part, now]) => [part, keep(now ?? {}, sent.creation?.[part] ?? {})]),
+    ),
   };
 }
 
@@ -195,6 +212,24 @@ export function editorReducer(state, action) {
     case "hotRefused":
       return { ...state, refusal: action.message };
 
+    // A step's own choice while a character is being started: a method, the boosts, content named.
+    case "creation": {
+      const part = { ...(state.draft.creation?.[action.part] ?? {}), [action.key]: action.value };
+      return {
+        ...state,
+        draft: { ...state.draft, creation: { ...(state.draft.creation ?? {}), [action.part]: part } },
+        problems: state.problems.filter((p) => !String(p.path).startsWith(`creation.${action.part}.${action.key}`)),
+        refusal: null,
+      };
+    }
+
+    // A roll the server made and kept (route #23): not a version, so only the log moves.
+    case "rolled": {
+      const s = state.server;
+      if (!s) return state;
+      return { ...state, server: { ...s, rolls_log: [...(s.rolls_log ?? []), action.roll] } };
+    }
+
     case "audience": {
       const visibility = { ...state.draft.visibility, [action.key]: action.audience };
       return { ...state, draft: { ...state.draft, visibility }, problems: state.problems.filter((p) => p.path !== `visibility.${action.key}`) };
@@ -291,6 +326,7 @@ export function readDraft(sheetId) {
       visibility: found.draft.visibility ?? {},
       locks: found.draft.locks ?? {},
       entries: found.draft.entries ?? {},
+      creation: found.draft.creation ?? {},
     };
     return draftSize(draft) ? { base: found.base ?? null, draft } : null;
   } catch {

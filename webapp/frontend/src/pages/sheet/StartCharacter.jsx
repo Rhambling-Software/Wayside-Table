@@ -1,0 +1,591 @@
+/**
+ * Start a character (lane 11 PR 15, #737; WIKI-19; IS-403, IS-416, IS-417;
+ * contract §3.8 routes #22–25, §3.9; lane9.html's "Start a character").
+ *
+ * `/campaigns/:id/characters/new` starts one (route #22: for yourself, or a GM
+ * for a player with `?for=`; for a character already on Members with
+ * `?character=`) and goes on to `/campaigns/:id/sheets/:sheetId/start`, which
+ * is also where Members' "Carry on with …" goes (owner answer Q7).
+ *
+ * The system's own steps, in its order (`definition.steps`), one at a time
+ * under a StepStrip. Each step draws its fields from the definition: a
+ * generator its method (boosts, the standard array, point buy, a roll, a fixed
+ * value — `Generators.jsx`), content it names through the loaded content (an
+ * ancestry, a class; typed by hand when none is loaded, Q8), the rest as the
+ * sheet's own inputs. It saves itself as the sheet does (`useSheetEditor`,
+ * D40); nothing is a version until it is finished.
+ *
+ * Next is there when the step is done, and says why when it is not (the
+ * server's `blocking`, worked out here as it is chosen: `creation.js`).
+ * Finish is route #24: the page is made then (D202), and the character is
+ * linked to it or made; the Finished screen opens the sheet or the page.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  Chip,
+  Doc,
+  InlineError,
+  KV,
+  Modal,
+  Picker,
+  SaveState,
+  StepStrip,
+  useAsync,
+} from "../../ui/index.js";
+import {
+  deleteStartedCharacter,
+  fetchCreation,
+  fetchSheetDefinition,
+  fetchSheetPicker,
+  finishCharacter,
+  startCharacter,
+} from "../../api/sheets.js";
+import {
+  ADD_FROM_THE_LOADED_CONTENT,
+  CHOOSE_FROM_THE_LOADED_CONTENT,
+  FINISH_THE_CHARACTER,
+  MEMBERS,
+  NEW_CHARACTER,
+  OPEN_THE_SHEET,
+  START_A_CHARACTER,
+  THROW_IT_AWAY,
+  WRITE_THE_PAGE,
+} from "../../vocabulary.js";
+import { AddFromContent, cardLines } from "./AddFromContent.jsx";
+import { RowsEditor, SourceField, isEditable } from "./EditFields.jsx";
+import { BoostGrid, FixedMethod, MethodChoice, PointBuy, RollMethod, StandardArray, pointBuyStart } from "./Generators.jsx";
+import {
+  chooseText,
+  creationOf,
+  fieldForKind,
+  finishedLines,
+  firstOpen,
+  generatorOfStep,
+  methodId,
+  methodOf,
+  pageSections,
+  stepWhy,
+  stepsOf,
+  stripSteps,
+  valuesFromContent,
+} from "./creation.js";
+import { makeEd } from "./ed.js";
+import { capitalise, makeModel, rowName } from "./model.js";
+import { useSheetEditor } from "./useSheetEditor.js";
+import "./Sheet.css";
+
+const shell = "qb charsheet sc";
+
+/* ── /characters/new: start one, then carry on with it ───────────────────── */
+
+export function NewCharacter() {
+  const { id: campaignId } = useParams();
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const body = useMemo(() => {
+    const out = {};
+    if (search.get("for")) out.for_user_id = search.get("for");
+    if (search.get("character")) out.character_id = search.get("character");
+    if (search.get("page")) out.lore_entry_id = search.get("page");
+    if (search.get("name")) out.name = search.get("name");
+    return out;
+  }, [search]);
+  const start = useAsync(() => startCharacter(campaignId, body));
+  const { run } = start;
+  useEffect(() => {
+    let live = true;
+    run().then((found) => {
+      if (live && found?.sheet?.id) navigate(`/campaigns/${campaignId}/sheets/${found.sheet.id}/start`, { replace: true });
+    });
+    return () => {
+      live = false;
+    };
+  }, [run, campaignId, navigate]);
+
+  return (
+    <Doc className={shell} label={`${MEMBERS} · ${NEW_CHARACTER}`} title={START_A_CHARACTER}>
+      {start.failed ? (
+        <Banner kind="warn" title="The character was not started" actions={<Button onClick={start.retry}>Try again</Button>}>
+          {start.error?.message ?? "Try again in a moment."}
+        </Banner>
+      ) : (
+        <Busy>Starting a character…</Busy>
+      )}
+      <Link className="btn btn--ghost btn--sm" to={`/campaigns/${campaignId}/members`}>
+        Back to {MEMBERS}
+      </Link>
+    </Doc>
+  );
+}
+
+/* ── Content a step names (an ancestry, a class, a background) ───────────── */
+
+function ChooseContent({ campaignId, sheetId, field, label, onChosen, onClose }) {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(null);
+  const search = useAsync((q) => fetchSheetPicker(campaignId, sheetId, { q, field, limit: 30 }));
+  const { run } = search;
+  useEffect(() => {
+    const t = setTimeout(() => run(query.trim()), query ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [run, query]);
+  const found = search.result?.results ?? [];
+  const results = found.map((r) => ({ id: r.entry_id, name: r.name, kind: capitalise(r.kind), note: r.source?.pack_name ?? undefined }));
+  const chosen = found.find((r) => r.entry_id === selected) ?? null;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`${label}: ${CHOOSE_FROM_THE_LOADED_CONTENT.toLowerCase()}`}
+      className="cs__addmodal"
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            why={chosen ? undefined : "Choose one from the list first."}
+            onClick={() => {
+              onChosen(chosen);
+              onClose();
+            }}
+          >
+            {chosen ? `Choose ${chosen.name}` : "Choose it"}
+          </Button>
+        </>
+      }
+    >
+      <Picker
+        label="Search the loaded content"
+        query={query}
+        onQuery={setQuery}
+        results={results}
+        selected={selected}
+        onSelect={setSelected}
+        renderCard={(r) => {
+          const full = found.find((x) => x.entry_id === r.id);
+          return (
+            <>
+              <h4>
+                {r.name} <Chip>{r.kind}</Chip>
+              </h4>
+              <KV rows={full ? cardLines(full) : []} />
+              {full?.summary ? <p className="rem cs__cardsum">{full.summary}</p> : null}
+            </>
+          );
+        }}
+      />
+      {search.failed && <InlineError onRetry={search.retry}>{search.error?.message ?? "The search did not answer."}</InlineError>}
+    </Modal>
+  );
+}
+
+/** A choice from the loaded content (an `enum` with `from`): the field, typed or chosen. */
+function ContentField({ model, path, ed, onChoose }) {
+  const spec = model.spec(path);
+  return (
+    <div className="sc__content">
+      <SourceField model={model} path={path} ed={ed} />
+      <Button size="sm" variant="ghost" onClick={() => onChoose(path, spec.label ?? path)}>
+        {CHOOSE_FROM_THE_LOADED_CONTENT}
+      </Button>
+    </div>
+  );
+}
+
+/** Rows from the loaded content on the sheet (a 5e class, feats, gear): their names, remove, add. */
+function EntriesField({ model, path, ed }) {
+  const spec = model.spec(path);
+  const rows = model.entriesOf(path);
+  return (
+    <div className="csf sc__entries">
+      <div className="csf__head">
+        <span className="csf__l">{spec.label ?? path}</span>
+      </div>
+      {rows.length > 0 ? (
+        <ul className="sc__rows">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <span>{rowName(r)}</span>
+              <Button size="sm" variant="ghost" aria-label={`Remove ${rowName(r)}`} onClick={() => ed.removeEntry(r.id)}>
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="faint sc__none">None yet.</p>
+      )}
+      <Button size="sm" variant="ghost" onClick={() => ed.addFrom(path)}>
+        {ADD_FROM_THE_LOADED_CONTENT}
+      </Button>
+    </div>
+  );
+}
+
+/* ── One step ─────────────────────────────────────────────────────────────── */
+
+function GeneratorStep({ campaignId, step, definition, model, creation, editor }) {
+  const found = generatorOfStep(step, definition, model);
+  if (!found) return null;
+  const { generator, paths } = found;
+  const chosen = creation.methods?.[generator] ?? null;
+  const method = methodOf(definition, generator, chosen);
+  const choose = (id) => {
+    editor.choose("methods", generator, id);
+    const next = methodOf(definition, generator, id);
+    // Point buy starts every score at its floor, so the table is there to change.
+    if (next?.kind === "point_buy" && paths.some((p) => model.sheet?.data?.[p] == null)) {
+      for (const [p, v] of Object.entries(pointBuyStart(next, paths))) editor.edit(p, v);
+    }
+  };
+  const props = {
+    campaignId,
+    definition,
+    generator,
+    paths,
+    method,
+    model,
+    stepId: step.id,
+    onScore: editor.edit,
+    onRolled: editor.rolled,
+  };
+  return (
+    <div className="sc__gen">
+      <MethodChoice definition={definition} generator={generator} value={method ? methodId(method) : null} onChange={choose} />
+      {method?.kind === "boosts" && (
+        <BoostGrid
+          {...props}
+          grid={creation.boosts?.[generator] ?? {}}
+          picked={creation.picked ?? {}}
+          onGrid={(grid) => editor.choose("boosts", generator, grid)}
+        />
+      )}
+      {method?.kind === "array" && <StandardArray {...props} />}
+      {method?.kind === "point_buy" && <PointBuy {...props} />}
+      {method?.kind === "roll" && <RollMethod {...props} />}
+      {method?.kind === "fixed" && <FixedMethod {...props} />}
+    </div>
+  );
+}
+
+function StepBody({ campaignId, step, definition, model, creation, editor, ed, onChoose }) {
+  const gen = generatorOfStep(step, definition, model);
+  const genPaths = new Set(gen?.paths ?? []);
+  const paths = (step.fields ?? []).flatMap((pattern) => model.expand(pattern)).filter((p) => !genPaths.has(p));
+  return (
+    <div className="sc__body">
+      {step.hint && <p className="muted">{step.hint}</p>}
+      {gen && <GeneratorStep campaignId={campaignId} step={step} definition={definition} model={model} creation={creation} editor={editor} />}
+      <div className="sc__fields">
+        {paths.map((p) => {
+          const spec = model.spec(p);
+          if (!spec || model.absent.has(p)) return null;
+          if (spec.type === "entries") return <EntriesField key={p} model={model} path={p} ed={ed} />;
+          if (spec.type === "rows") return <RowsEditor key={p} model={model} path={p} ed={ed} />;
+          if (spec.type === "enum" && typeof spec.from === "string") return <ContentField key={p} model={model} path={p} ed={ed} onChoose={onChoose} />;
+          if (!isEditable(spec)) return null;
+          return <SourceField key={p} model={model} path={p} ed={ed} />;
+        })}
+      </div>
+      {(step.choose ?? []).map((c, i) => {
+        const text = chooseText(c, model);
+        const field = c.from && typeof c.from === "object" ? fieldForKind(model, c.from.kind) : null;
+        if (!text) return null;
+        return (
+          <div key={i} className="row-wrap sc__choose">
+            <span>
+              {text}
+              {typeof c.chosen === "number" ? <span className="rem"> · {c.chosen} on the sheet</span> : null}
+            </span>
+            {field && (
+              <Button size="sm" variant="ghost" onClick={() => ed.addFrom(field)}>
+                {ADD_FROM_THE_LOADED_CONTENT}
+              </Button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ── Finished ─────────────────────────────────────────────────────────────── */
+
+function Finished({ campaignId, sheet, definition, madePage }) {
+  const values = sheet.values ?? {};
+  const data = sheet.data ?? {};
+  const name = String(data.name ?? values.name ?? "The character");
+  const goldPath = Object.keys(definition?.fields ?? {}).find((p) => /(^|\.)gp$/.test(p));
+  const gold = goldPath ? (values[goldPath] ?? data[goldPath]) : null;
+  const level = values.level ?? data.level;
+  const { title, lines } = finishedLines({ name, sections: pageSections(definition), level, gold, madePage });
+  const page = `/campaigns/${campaignId}/wiki/${sheet.lore_entry_id}`;
+  return (
+    <div className="quiet sc__done" role="status">
+      <h2>{title}</h2>
+      {lines.map((l) => (
+        <p key={l}>{l}</p>
+      ))}
+      <div className="row-wrap">
+        <Link className="btn btn--primary" to={`${page}/sheet`}>
+          {OPEN_THE_SHEET}
+        </Link>
+        <Link className="btn btn--ghost" to={`${page}/edit`}>
+          {WRITE_THE_PAGE}
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+export default function StartCharacter() {
+  const { id: campaignId, sheetId } = useParams();
+  const navigate = useNavigate();
+
+  const load = useAsync(async () => {
+    const { sheet } = await fetchCreation(campaignId, sheetId);
+    const found = await fetchSheetDefinition(sheet.definition.id, sheet.definition.digest);
+    return { sheet, definition: found.definition };
+  });
+  const { run } = load;
+  useEffect(() => {
+    run();
+  }, [run, campaignId, sheetId]);
+
+  const loaded = load.status === "done" ? load.result : null;
+  const definition = loaded?.definition ?? null;
+  const reread = useCallback(async () => (await fetchCreation(campaignId, sheetId)).sheet, [campaignId, sheetId]);
+  const [done, setDone] = useState(null);
+  const editor = useSheetEditor({ campaignId, entryId: null, result: loaded, reread, enabled: !done });
+  const model = useMemo(
+    () => (editor.live && definition ? makeModel(editor.live, definition) : null),
+    [editor.live, definition],
+  );
+  const creation = useMemo(() => creationOf(editor.live, editor.state.draft.creation), [editor.live, editor.state.draft.creation]);
+  const steps = useMemo(() => stepsOf(definition), [definition]);
+  const whyOf = useCallback(
+    (step) => (model ? stepWhy(step, { definition, model, creation }) : null),
+    [model, definition, creation],
+  );
+  const [current, setCurrent] = useState(null);
+  const [adding, setAdding] = useState(null);
+  const [choosing, setChoosing] = useState(null);
+  const [dropping, setDropping] = useState(false);
+  const here = current ?? (model ? firstOpen(steps, (s) => !whyOf(s)) : null);
+  const index = steps.findIndex((s) => s.id === here);
+  const step = steps[index] ?? null;
+
+  const ed = useMemo(
+    () =>
+      model
+        ? makeEd({
+            campaignId,
+            sheet: editor.live,
+            model,
+            definition,
+            state: editor.state,
+            actions: {
+              edit: editor.edit,
+              setLock: editor.setLock,
+              setAudience: editor.setAudience,
+              editEntry: editor.editEntry,
+              removeEntry: editor.removeEntry,
+              addFrom: (field) => setAdding({ field }),
+            },
+            roster: null,
+          })
+        : null,
+    [model, campaignId, editor.live, definition, editor.state, editor.edit, editor.setLock, editor.setAudience, editor.editEntry, editor.removeEntry],
+  );
+
+  const finish = useAsync(async () => {
+    const { status, version } = await editor.flush();
+    if (status === "failed" || status === "conflict") throw new Error("What you chose is not saved yet. Save it first, then finish.");
+    const sheet = await finishCharacter(campaignId, sheetId, version);
+    setDone({ sheet, madePage: !loaded?.sheet?.lore_entry_id });
+    return sheet;
+  });
+  const drop = useAsync(async () => {
+    await deleteStartedCharacter(campaignId, sheetId);
+    navigate(`/campaigns/${campaignId}/members`);
+  });
+
+  const members = `/campaigns/${campaignId}/members`;
+  const name = model?.value("name");
+  const label = `${MEMBERS} · ${typeof name === "string" && name ? name : NEW_CHARACTER}`;
+
+  if (done) {
+    return (
+      <Doc className={shell} label={label}>
+        <Finished campaignId={campaignId} sheet={done.sheet} definition={definition} madePage={done.madePage} />
+      </Doc>
+    );
+  }
+
+  if (load.status === "idle" || load.busy) {
+    return (
+      <Doc className={shell} label={label} title={START_A_CHARACTER}>
+        <Busy>Loading the character…</Busy>
+      </Doc>
+    );
+  }
+
+  if (load.failed || !model) {
+    const status = load.error?.status;
+    const gone = status === 404;
+    const finished = status === 409;
+    return (
+      <Doc className={shell} label={label} title={START_A_CHARACTER}>
+        {gone ? (
+          <p className="muted">This character isn’t here. It may have been finished, thrown away, or cleared after 30 days untouched.</p>
+        ) : finished ? (
+          <p className="muted">This character is already finished. Its sheet is on its page.</p>
+        ) : (
+          <Banner kind="warn" title="The character would not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+            Try again in a moment.
+          </Banner>
+        )}
+        <Link className="btn btn--ghost btn--sm" to={members}>
+          Back to {MEMBERS}
+        </Link>
+      </Doc>
+    );
+  }
+
+  const why = step ? whyOf(step) : null;
+  const next = steps[index + 1] ?? null;
+  const last = !next;
+  const allDone = steps.every((s) => !whyOf(s));
+  const unfinished = steps.filter((s) => whyOf(s)).map((s) => s.label);
+  const save = editor.state.save;
+
+  return (
+    <Doc className={shell} label={label}>
+      <div className="cs__titlerow">
+        <h1>{step?.label ?? START_A_CHARACTER}</h1>
+        <SaveState
+          blank
+          state={editor.state.refusal ? "failed" : save}
+          at={editor.state.savedAt ?? undefined}
+          onRetry={editor.retry}
+        />
+      </div>
+      <StepStrip
+        label="Steps"
+        steps={stripSteps(steps, here, (s) => !whyOf(s))}
+        onStep={(id) => setCurrent(id)}
+      />
+      {editor.state.message && save === "failed" && <InlineError onRetry={editor.retry}>{editor.state.message}</InlineError>}
+      {save === "conflict" && (
+        <Banner kind="warn" title="Somebody else changed this character" actions={<Button onClick={editor.takeTheirs}>Take theirs</Button>}>
+          <Button variant="ghost" onClick={editor.keepMine}>
+            Keep mine
+          </Button>
+        </Banner>
+      )}
+      {step && (
+        <section className="sc__step" aria-labelledby="sc-step-h">
+          <h2 id="sc-step-h" className="sr-only">
+            {step.label}
+          </h2>
+          <StepBody
+            campaignId={campaignId}
+            step={step}
+            definition={definition}
+            model={model}
+            creation={creation}
+            editor={editor}
+            ed={ed}
+            onChoose={(path, fieldLabel) => setChoosing({ path, label: fieldLabel })}
+          />
+        </section>
+      )}
+      <div className="row-wrap sc__nav">
+        {index > 0 && <Button onClick={() => setCurrent(steps[index - 1].id)}>Back</Button>}
+        {next && (
+          <Button variant="primary" why={why ?? undefined} onClick={() => setCurrent(next.id)}>
+            Next: {next.label.toLowerCase()}
+          </Button>
+        )}
+        {last && (
+          <Button
+            variant="primary"
+            busy={finish.busy}
+            why={allDone ? undefined : `Still to do: ${unfinished.join(", ")}.`}
+            onClick={() => finish.run()}
+          >
+            {FINISH_THE_CHARACTER}
+          </Button>
+        )}
+      </div>
+      {finish.failed && (
+        <InlineError onRetry={finish.retry}>
+          {finish.error?.message ?? "It was not finished."}
+          {Array.isArray(finish.error?.body?.errors)
+            ? ` ${finish.error.body.errors.map((e) => e.message).join(" ")}`
+            : ""}
+        </InlineError>
+      )}
+      <p className="sc__drop">
+        <Button size="sm" variant="ghost" onClick={() => setDropping(true)}>
+          {THROW_IT_AWAY}
+        </Button>
+      </p>
+      {dropping && (
+        <Modal
+          open
+          tier="confirm"
+          title={`${THROW_IT_AWAY}?`}
+          consequence="Everything chosen for this character so far goes, and the rolls with it."
+          confirmLabel={THROW_IT_AWAY}
+          confirmVariant="danger"
+          busy={drop.busy}
+          onConfirm={() => drop.run()}
+          onClose={() => setDropping(false)}
+        >
+          {drop.failed && <InlineError>{drop.error?.message ?? "It was not thrown away."}</InlineError>}
+        </Modal>
+      )}
+      {adding && (
+        <AddFromContent
+          campaignId={campaignId}
+          sheetId={sheetId}
+          definition={definition}
+          field={adding.field}
+          onBeforeAdd={async () => {
+            await editor.flush();
+          }}
+          onAdded={(sheet) => editor.adoptKeeping(sheet)}
+          onClose={() => setAdding(null)}
+        />
+      )}
+      {choosing && (
+        <ChooseContent
+          campaignId={campaignId}
+          sheetId={sheetId}
+          field={choosing.path}
+          label={choosing.label}
+          onChosen={(result) => {
+            if (!result) return;
+            editor.edit(choosing.path, result.name);
+            for (const [p, v] of Object.entries(valuesFromContent(choosing.path, result, model))) editor.edit(p, v);
+            editor.choose("picked", choosing.path, {
+              entry_id: result.entry_id,
+              name: result.name,
+              kind: result.kind,
+              fields: { boosts: result.fields?.boosts, flaws: result.fields?.flaws, key_attribute: result.fields?.key_attribute },
+            });
+          }}
+          onClose={() => setChoosing(null)}
+        />
+      )}
+    </Doc>
+  );
+}

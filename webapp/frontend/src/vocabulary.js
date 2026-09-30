@@ -216,6 +216,15 @@ export const REFOCUS = "Refocus";
 export const ADD_A_CONDITION = "Add a condition";
 export const EXPENDED = "expended";
 
+/** Start a character (lane 11 PR 15; IS-403, IS-416, IS-417; Q7). */
+export const START_A_CHARACTER = "Start a character";
+export const NEW_CHARACTER = "New character";
+export const CARRY_ON_WITH = "Carry on with";
+export const CHOOSE_FROM_THE_LOADED_CONTENT = "Choose from the loaded content";
+export const FINISH_THE_CHARACTER = "Finish";
+export const THROW_IT_AWAY = "Throw this character away";
+export const WRITE_THE_PAGE = "Write the page";
+
 // ── Things the app produces ───────────────────────────────────────────────────
 
 /**
