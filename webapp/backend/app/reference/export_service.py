@@ -37,9 +37,11 @@ from app.models.reference_entry import ReferenceEntry
 from app.reference.adapters.questboard import (
     MANIFEST_FORMAT,
     MANIFEST_FORMAT_VERSION,
+    MANIFEST_FORMAT_VERSION_SHEETS,
     MANIFEST_NAME,
     RECORDS_NAME,
 )
+from app.reference import pack_sheets
 from app.version import APP_VERSION
 
 WITHHELD_NO_LICENCE = (
@@ -180,6 +182,29 @@ async def export_pack(db: AsyncSession, pack: ContentPack) -> tuple[bytes, dict]
         select(GameSystem.key).where(GameSystem.id == pack.system_id)
     )
 
+    # Pack format v2: the definitions (and their fixtures) go back into
+    # sheets/. They follow the pack's licence like its records do: a native
+    # pack whose manifest says it may be shared carries them, anything else
+    # withholds them.
+    definitions, fixtures = await pack_sheets.for_export(db, pack)
+    if definitions:
+        if pack.format == "questboard" and _redistributable(pack.licence) is True:
+            manifest["format_version"] = MANIFEST_FORMAT_VERSION_SHEETS
+            manifest["sheet_definitions"] = sorted(definitions)
+        else:
+            for path, document in definitions.items():
+                manifest["withheld"].append(
+                    {
+                        "kind": "sheet_definition",
+                        "slug": path,
+                        "name": (document.get("sheet") or {}).get("name", path),
+                        "reason": WITHHELD_NOT_REDISTRIBUTABLE
+                        if _redistributable(pack.licence) is False
+                        else WITHHELD_UNKNOWN,
+                    }
+                )
+            definitions, fixtures = {}, {}
+
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
@@ -192,4 +217,6 @@ async def export_pack(db: AsyncSession, pack: ContentPack) -> tuple[bytes, dict]
                 for entry in included
             ),
         )
+        for path, document in {**definitions, **fixtures}.items():
+            archive.writestr(path, json.dumps(document, indent=2, ensure_ascii=False))
     return buffer.getvalue(), manifest

@@ -1167,6 +1167,25 @@ def _the_files_are_written(report, root: Path) -> None:
     assert not stale.exists()
 
 
+async def test_every_seeded_session_loads_for_the_gm_and_a_player(
+    db, game_systems, member
+):
+    """Every seeded session builds the page's response, as its GM and as a
+    player: a value the schema refuses (bare names in ``canonical_names``, once)
+    is a session that "could not be loaded" on dev."""
+    from app.services import session_service
+
+    await run_seed(db, member_user_id=member.id, now=NOW)
+    ids = (await db.execute(select(Session.id))).scalars().all()
+    assert ids
+    for session_id in ids:
+        session = await session_service.get_session_with_slots(db, session_id)
+        for is_gm in (True, False):
+            await session_service.build_session_response(
+                session, is_gm=is_gm, viewer_id=member.id
+            )
+
+
 async def test_the_tripwires_raise_and_are_removed_afterwards():
     import smtplib
 

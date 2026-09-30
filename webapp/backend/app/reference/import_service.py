@@ -57,6 +57,7 @@ from app.models.user import User
 from app.reference import adapters as adapter_registry
 from app.reference import affirmation as affirmation_module
 from app.reference import fields as reference_fields
+from app.reference import pack_sheets
 from app.reference import sanitize
 from app.reference.adapters.base import (
     KINDS,
@@ -723,6 +724,7 @@ async def persist(
     )
     existing.counts = normalised.counts
     existing.status = "active"
+    _adopt(db, system, existing)
     await write_records(db, existing, normalised.rows)
 
     await audit_service.log_event(
@@ -823,7 +825,14 @@ async def import_from_path(
         user=user,
         pack=pack,
     )
-    return written, normalised.warnings
+    # Pack format v2: validate and activate the definitions. A refused one
+    # never stops the content above from importing.
+    sheet_report, sheet_warnings = await pack_sheets.apply(
+        db, written, system, meta.extra, scope=scope
+    )
+    if sheet_report:
+        written.counts = {**(written.counts or {}), "sheet_definitions": sheet_report}
+    return written, normalised.warnings + sheet_warnings
 
 
 async def import_pack(
@@ -924,6 +933,7 @@ async def import_pack(
         pack.status = "importing"
         pack.status_detail = "Reading the pack…"
         await db.flush()
+        _adopt(db, system, pack)
     except Exception:
         unstage(staged)
         raise
@@ -981,14 +991,15 @@ async def _apply_system_json(
 ) -> list[str]:
     """Create the game system a ``.qbpack``'s ``system.json`` describes (§7).
 
-    Admin scope only, and **create only**: an uploaded file may bring a system
-    Quest Board has never heard of, but it may not rewrite the definition of
-    one that already exists. The spec says "create or update"; updating is the
-    part left out, because the stat schema of a built-in system is shared by
-    every campaign on the instance and every wiki stat block already validated
-    against it, and letting a file the importer merely affirmed they may *use*
-    silently redefine that is a far larger authority than the import flow asks
-    for. An existing key is left alone, with a warning that says so.
+    Admin scope only. An uploaded file may bring a system Quest Board has never
+    heard of, and — from pack format v2 — may **update** one *that same pack*
+    introduced (``game_systems.created_by_pack_id``, spec 4.5). It may not
+    rewrite any other: the stat schema of a built-in or hand-made system is
+    shared by every campaign on the instance and every wiki stat block already
+    validated against it, and a file the importer merely affirmed they may
+    *use* silently redefining that is a far larger authority than the import
+    flow asks for. Any other existing key is left alone, with a warning that
+    says so.
     """
     declared = (meta.extra or {}).get("system")
     if not isinstance(declared, dict):
@@ -1007,6 +1018,13 @@ async def _apply_system_json(
         await db.execute(select(GameSystem).where(GameSystem.key == key))
     ).scalar_one_or_none()
     if existing is not None:
+        owner = await find_pack(db, scope="instance", campaign_id=None, key=meta.key)
+        if (
+            owner is not None
+            and existing.created_by_pack_id is not None
+            and existing.created_by_pack_id == owner.id
+        ):
+            return await _update_system(db, existing, declared)
         return [
             f"The game system {key!r} already exists; the pack's own definition "
             "of it was not applied."
@@ -1025,6 +1043,9 @@ async def _apply_system_json(
     )
     db.add(system)
     await db.flush()
+    # The pack row may not exist yet; whoever writes it (``persist``, or the
+    # queued path) records it as this system's introducer.
+    db.info.setdefault(_ADOPT_KEY, set()).add(system.id)
 
     warnings = [f"Added the game system {key!r} from this pack's system.json."]
     schema = declared.get("schema")
@@ -1044,3 +1065,79 @@ async def _apply_system_json(
 
         await sheet_definitions_service.ensure_generated(db, system.id)
     return warnings
+
+
+async def _update_system(
+    db: AsyncSession, system: GameSystem, declared: dict
+) -> list[str]:
+    """Apply a re-imported ``system.json`` to a system its own pack introduced.
+
+    Only the pack that introduced a system (``created_by_pack_id``) may do
+    this — the character-sheets spec's "create or update" (4.5), and no wider.
+    The name, short name, publisher and aliases follow the file; a stat
+    schema that differs from the active one is added as the next version and
+    the old one is deprecated, never edited in place, because stat blocks
+    already validated against it.
+    """
+    if declared.get("name"):
+        system.name = str(declared["name"])
+    if declared.get("short_name") or declared.get("name"):
+        system.short_name = str(declared.get("short_name") or declared["name"])
+    if "publisher" in declared:
+        system.publisher = (
+            str(declared["publisher"]) if declared.get("publisher") else None
+        )
+    aliases = declared.get("aliases")
+    if isinstance(aliases, list):
+        system.aliases = [str(alias) for alias in aliases]
+    warnings = [f"Updated the game system {system.key!r} from this pack's system.json."]
+
+    schema = declared.get("schema")
+    if isinstance(schema, dict) and schema:
+        from app.models.game_system_schema import GameSystemSchema
+
+        rows = list(
+            (
+                await db.execute(
+                    select(GameSystemSchema).where(
+                        GameSystemSchema.system_id == system.id
+                    )
+                )
+            ).scalars()
+        )
+        active = max(
+            (r for r in rows if r.status == "active"),
+            key=lambda r: r.version,
+            default=None,
+        )
+        if active is None or active.definition != schema:
+            for row in rows:
+                if row.status == "active":
+                    row.status = "deprecated"
+            db.add(
+                GameSystemSchema(
+                    system_id=system.id,
+                    version=max((r.version for r in rows), default=0) + 1,
+                    status="active",
+                    definition=schema,
+                )
+            )
+            warnings.append(
+                f"Added a new version of the stat schema for {system.key!r}."
+            )
+    await db.flush()
+    return warnings
+
+
+#: ``AsyncSession.info`` key: ids of systems this import just created and whose
+#: introducing pack row is not written yet. On the session rather than on the
+#: ORM object because the identity map only holds clean objects weakly.
+_ADOPT_KEY = "qb_adopt_pack_systems"
+
+
+def _adopt(db: AsyncSession, system: GameSystem, pack: ContentPack) -> None:
+    """Record *pack* as the introducer of a system this import just created."""
+    pending = db.info.get(_ADOPT_KEY)
+    if pending and system.id in pending:
+        pending.discard(system.id)
+        system.created_by_pack_id = pack.id

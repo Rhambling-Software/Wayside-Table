@@ -245,13 +245,15 @@ async def _sheet(db, page) -> CharacterSheet | None:
 # ── The migration's shape ────────────────────────────────────────────────────
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (it moved here from
-    ``test_sheets_migration`` with ``11b2c3d4e5f6``)."""
+def test_this_migration_follows_the_one_before_it():
+    """The "one head" pin follows the newest migration: it moved here from
+    ``test_sheets_migration`` with ``11b2c3d4e5f6``, and on to
+    ``11c3d4e5f6a7`` (lane 11 PR 8, a system's ``created_by_pack``)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
-    assert list(scripts.get_heads()) == ["11b2c3d4e5f6"]
+    assert list(scripts.get_heads()) == ["11c3d4e5f6a7"]
+    assert scripts.get_revision("11c3d4e5f6a7").down_revision == "11b2c3d4e5f6"
     assert scripts.get_revision("11b2c3d4e5f6").down_revision == "11a1b2c3d4e5"
 
 

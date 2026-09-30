@@ -433,8 +433,72 @@ def _check_references(check: _Checker, model: Definition, definition: Mapping) -
             check.ref(path, f"project_from.{kind}")
     for rkey, rest in model.rests.items():
         for i, op in enumerate(rest.ops):
-            if op.path is not None:
-                check.ref(op.path, f"rests.{rkey}.ops[{i}].path")
+            _check_rest_op(check, op, f"rests.{rkey}.ops[{i}]")
+
+
+def row_columns(definition: Mapping, spec: Mapping) -> dict[str, Mapping]:
+    """The columns a list field's rows keep: a ``rows`` field's ``row``; an
+    ``entries`` field's own ``row`` and each of its kinds' (``entries.<kind>.row``)."""
+    out: dict[str, Mapping] = {}
+    if spec.get("type") == "entries":
+        kinds = definition.get("entries") or {}
+        for kind in spec.get("kinds") or []:
+            out.update(((kinds.get(kind) or {}).get("row")) or {})
+    out.update(spec.get("row") or {})
+    return out
+
+
+def _check_rest_op(check: _Checker, op: Any, where: str) -> None:
+    """A rest's op (lane 11 PR 11): its paths name fields of the right type,
+    its expressions parse and resolve (``where`` over ``row.*``)."""
+    fields = check.cd.fields
+
+    def typed(path: str, types: tuple[str, ...], at: str) -> None:
+        if "*" in path:
+            glob = tuple(path.split("."))
+            found = [f for p, f in fields.items() if glob_match(glob, p)]
+        else:
+            f = fields.get(path)
+            found = [f] if f is not None else []
+        if not found:
+            check.ref(path, at)
+            return
+        if any(f.type not in types for f in found):
+            check.report.error(
+                "rest_op",
+                f"'{path}' is not a {' or '.join(types)}",
+                at,
+                path=path,
+            )
+
+    if op.op == "restore":
+        typed(op.path, ("resource",), f"{where}.path")
+    elif op.op == "set":
+        base, _, last = op.path.rpartition(".")
+        if last == "temp" and fields.get(base) is not None:
+            typed(base, ("resource",), f"{where}.path")
+        else:
+            typed(op.path, ("resource", "track"), f"{where}.path")
+    elif op.op == "rows":
+        typed(op.path, ("entries", "rows"), f"{where}.path")
+        f = fields.get(op.path)
+        cols = row_columns(check.cd.definition, f.spec) if f is not None else None
+        if cols is not None and op.column not in cols:
+            check.report.error(
+                "rest_op",
+                f"'{op.path}' has no column '{op.column}'",
+                f"{where}.column",
+                suggestion=did_you_mean(str(op.column), cols),
+            )
+    elif op.op == "spend":
+        typed(op.path, ("resource",), f"{where}.path")
+        typed(op.into, ("resource",), f"{where}.into")
+    for key in ("value", "die", "each", "note"):
+        src = getattr(op, key)
+        if src is not None and not isinstance(src, bool):
+            check.expr(src, f"{where}.{key}")
+    if op.where is not None:
+        check.expr(op.where, f"{where}.where", bound=frozenset({"row"}))
 
 
 def _check_warnings(check: _Checker, model: Definition) -> None:
