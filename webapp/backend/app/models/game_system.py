@@ -62,6 +62,20 @@ class GameSystem(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # The content pack whose ``system.json`` introduced this system (lane 11,
+    # pack format v2): only that pack may update it. NULL for built-ins and for
+    # systems made by hand. ``use_alter``: content_packs points back at
+    # game_systems, so the table order has a cycle.
+    created_by_pack_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "content_packs.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_game_systems_created_by_pack",
+        ),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
