@@ -1,8 +1,19 @@
-/* From lane9.html's `.picker`. The rows are buttons filling the drawing's
-   bordered `li`; one column under the shell's phone query. */
+/* From lane9.html's `.picker`, with the search row lifted above both columns.
+   The rows are buttons filling the drawing's bordered `li`, name over kind;
+   one column under the shell's phone query. */
 .picker {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+.picker__q {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: end;
+}
+.picker__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: var(--sp-3);
 }
 .picker__find,
@@ -10,12 +21,6 @@
   display: grid;
   gap: var(--sp-2);
   align-content: start;
-}
-.picker__q {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--sp-2);
-  align-items: end;
 }
 .picker .list {
   list-style: none;
@@ -35,12 +40,11 @@
   background: var(--accent-soft);
 }
 .picker__row {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--sp-2);
+  display: grid;
+  gap: 0.1rem;
   width: 100%;
   min-height: var(--touch);
-  align-items: center;
+  align-content: center;
   padding: 0.35rem 0.5rem;
   background: none;
   border: 0;
@@ -55,8 +59,15 @@
 .picker__none {
   margin: 0;
 }
+.picker__empty {
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px dashed var(--rule);
+  border-radius: var(--r-2);
+  font-size: var(--step--1);
+}
 @container app (max-width: 640px) {
-  .picker {
+  .picker__body {
     grid-template-columns: minmax(0, 1fr);
   }
 }

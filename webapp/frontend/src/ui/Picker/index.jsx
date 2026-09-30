@@ -33,11 +33,12 @@ export function Picker({
   const n = results.length;
   return (
     <div className={cx("picker", className)} {...rest}>
+      <div className="picker__q">
+        <Field label={label} type="search" value={query} onChange={(e) => onQuery?.(e.target.value)} />
+        {kinds && <Select label="Kind" value={kind} onChange={(e) => onKind?.(e.target.value)} options={kinds} />}
+      </div>
+      <div className="picker__body">
       <div className="picker__find">
-        <div className="picker__q">
-          <Field label={label} type="search" value={query} onChange={(e) => onQuery?.(e.target.value)} />
-          {kinds && <Select label="Kind" value={kind} onChange={(e) => onKind?.(e.target.value)} options={kinds} />}
-        </div>
         <p className="sr-only" role="status">
           {n === 0 ? "Nothing matches" : `${n} ${n === 1 ? "result" : "results"}`}
         </p>
@@ -57,8 +58,13 @@ export function Picker({
         )}
       </div>
       <div className="picker__side">
-        {chosen && renderCard ? <div className="picker__card">{renderCard(chosen)}</div> : null}
+        {chosen && renderCard ? (
+          <div className="picker__card">{renderCard(chosen)}</div>
+        ) : renderCard ? (
+          <p className="picker__empty faint">Choose one to see it here</p>
+        ) : null}
         {footer ? <div className="picker__foot">{footer}</div> : null}
+      </div>
       </div>
     </div>
   );
