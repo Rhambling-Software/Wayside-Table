@@ -107,8 +107,16 @@ def test_the_drawings_statistics_still_is_pinned():
     frightened = _fixture("ossian-vale-frightened-off-guard.json")["expect"]
     assert frightened["values"]["saves.reflex.total"] == 15
     assert frightened["modifiers"]["ac"] == [
-        ["Frightened", -1, True],
+        ["Frightened 1", -1, True],
         ["Off-guard", -2, True],
+    ]
+    # The varying attribute term reads as drawn ("Dex 4"), HP reads by level.
+    derivations = expect["derivations"]
+    assert derivations["class_dc.total"][1] == ["Dex", 4]
+    assert derivations["strikes[0].attack"][0] == ["Dex", 4]
+    assert derivations["hp.max"] == [
+        ["Ancestry", 8],
+        ["6 levels", 60, "Class 8 + Con 2 each"],
     ]
 
 
