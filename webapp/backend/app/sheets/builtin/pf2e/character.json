@@ -181,7 +181,7 @@
           "type": "computed",
           "label": "$label",
           "expr": "@abilities.$attr.mod + (rank(@saves.$.rank) + if(rank(@saves.$.rank) > 0, @level, 0))",
-          "derivation": ["$short", {"label": "Prof", "note": "rank_name(@saves.$.rank)"}],
+          "derivation": ["$short", {"label": "Prof", "note_expr": "rank_name(@saves.$.rank)"}],
           "selectors": ["all", "save", "defense", "attr.$attr", "$mental"],
           "stack": "bonus",
           "overridable": true,
@@ -250,7 +250,7 @@
           "type": "computed",
           "label": "$label",
           "expr": "@abilities.$attr.mod + (rank(@skills.$.rank) + if(rank(@skills.$.rank) > 0, @level, 0))",
-          "derivation": ["$short", {"label": "Prof", "note": "rank_name(@skills.$.rank)"}],
+          "derivation": ["$short", {"label": "Prof", "note_expr": "rank_name(@skills.$.rank)"}],
           "selectors": ["all", "skill", "attr.$attr", "$mental", "$acp"],
           "stack": "bonus",
           "overridable": true,
@@ -438,7 +438,7 @@
       "derivation": [
         "10",
         "Dex",
-        {"label": "Prof", "note": "concat(rank_name(@armor.rank, \"pf2e\"), \", \", @armor.category)"},
+        {"label": "Prof", "note_expr": "concat(rank_name(@armor.rank, \"pf2e\"), \", \", @armor.category)"},
         "Item"
       ],
       "selectors": ["all", "dc", "defense", "attr.dex"],
@@ -453,8 +453,9 @@
       "derivation": [
         "Ancestry",
         {
-          "label": "(Class + Con) × level",
-          "note": "concat(\"(\", @class.hp, \" + \", @abilities.con.mod, \") × \", @level)"
+          "label": "Levels",
+          "label_expr": "if(@level == 1, \"1 level\", concat(@level, \" levels\"))",
+          "note_expr": "concat(\"Class \", @class.hp, \" + Con \", @abilities.con.mod, \" each\")"
         }
       ],
       "min": 0,
@@ -470,7 +471,7 @@
       "type": "computed",
       "label": "Perception",
       "expr": "@abilities.wis.mod + (rank(@perception.rank) + if(rank(@perception.rank) > 0, @level, 0))",
-      "derivation": ["Wis", {"label": "Prof", "note": "rank_name(@perception.rank)"}],
+      "derivation": ["Wis", {"label": "Prof", "note_expr": "rank_name(@perception.rank)"}],
       "selectors": ["all", "perception", "attr.wis", "attr.mental"],
       "stack": "bonus",
       "overridable": true,
@@ -489,8 +490,8 @@
       "expr": "10 + @class.key_mod + (rank(@class_dc.rank) + if(rank(@class_dc.rank) > 0, @level, 0))",
       "derivation": [
         "10",
-        {"label": "Attribute", "note": "lookup(\"attribute_short\", @class.key_attribute)"},
-        {"label": "Prof", "note": "rank_name(@class_dc.rank)"}
+        {"label": "Attribute", "label_expr": "lookup(\"attribute_short\", @class.key_attribute)"},
+        {"label": "Prof", "note_expr": "rank_name(@class_dc.rank)"}
       ],
       "selectors": ["all", "dc"],
       "stack": "bonus",
@@ -533,7 +534,7 @@
         "value": {
           "expr": "@abilities.int.mod + (rank(row.rank, \"pf2e\") + if(rank(row.rank, \"pf2e\") > 0, @level, 0))",
           "label": "Modifier",
-          "derivation": ["Int", {"label": "Prof", "note": "rank_name(row.rank, \"pf2e\")"}],
+          "derivation": ["Int", {"label": "Prof", "note_expr": "rank_name(row.rank, \"pf2e\")"}],
           "selectors": ["all", "skill", "attr.int", "attr.mental"],
           "stack": "bonus"
         }
@@ -568,14 +569,17 @@
           "derivation": [
             {
               "label": "Attribute",
-              "note": "if((entry.weapon.range > 0 or (any(entry.weapon.traits, it == \"finesse\") and @abilities.dex.mod > @abilities.str.mod)), \"Dex\", \"Str\")"
+              "label_expr": "if((entry.weapon.range > 0 or (any(entry.weapon.traits, it == \"finesse\") and @abilities.dex.mod > @abilities.str.mod)), \"Dex\", \"Str\")"
             },
             {
               "label": "Prof",
-              "note": "rank_name(if(entry.weapon.category == \"simple\", @proficiency.simple.rank, if(entry.weapon.category == \"martial\", @proficiency.martial.rank, if(entry.weapon.category == \"advanced\", @proficiency.advanced.rank, if(entry.weapon.category == \"unarmed\", @proficiency.unarmed.rank, 0)))), \"pf2e\")"
+              "note_expr": "rank_name(if(entry.weapon.category == \"simple\", @proficiency.simple.rank, if(entry.weapon.category == \"martial\", @proficiency.martial.rank, if(entry.weapon.category == \"advanced\", @proficiency.advanced.rank, if(entry.weapon.category == \"unarmed\", @proficiency.unarmed.rank, 0)))), \"pf2e\")"
             },
             "Item",
-            "Clumsy or enfeebled"
+            {
+              "label": "Clumsy or enfeebled",
+              "label_expr": "if((entry.weapon.range > 0 or (any(entry.weapon.traits, it == \"finesse\") and @abilities.dex.mod > @abilities.str.mod)), \"Clumsy\", \"Enfeebled\")"
+            }
           ],
           "selectors": ["all", "attack"],
           "stack": "bonus"
@@ -734,8 +738,8 @@
       "expr": "10 + @spellcasting.attribute_mod + (rank(@spellcasting.rank) + if(rank(@spellcasting.rank) > 0, @level, 0))",
       "derivation": [
         "10",
-        {"label": "Attribute", "note": "lookup(\"attribute_short\", @spellcasting.attribute)"},
-        {"label": "Prof", "note": "rank_name(@spellcasting.rank)"}
+        {"label": "Attribute", "label_expr": "lookup(\"attribute_short\", @spellcasting.attribute)"},
+        {"label": "Prof", "note_expr": "rank_name(@spellcasting.rank)"}
       ],
       "selectors": ["all", "dc", "spell", "attr.mental"],
       "stack": "bonus",
@@ -748,8 +752,8 @@
       "label": "Spell attack",
       "expr": "@spellcasting.attribute_mod + (rank(@spellcasting.rank) + if(rank(@spellcasting.rank) > 0, @level, 0))",
       "derivation": [
-        {"label": "Attribute", "note": "lookup(\"attribute_short\", @spellcasting.attribute)"},
-        {"label": "Prof", "note": "rank_name(@spellcasting.rank)"}
+        {"label": "Attribute", "label_expr": "lookup(\"attribute_short\", @spellcasting.attribute)"},
+        {"label": "Prof", "note_expr": "rank_name(@spellcasting.rank)"}
       ],
       "selectors": ["all", "attack", "spell", "attr.mental"],
       "stack": "bonus",
@@ -849,6 +853,7 @@
     {
       "id": "frightened",
       "label": "Frightened",
+      "label_expr": "concat(\"Frightened \", @conditions.frightened.value)",
       "target": "all",
       "mode": "add",
       "value": "-@conditions.frightened.value",
@@ -858,6 +863,7 @@
     {
       "id": "sickened",
       "label": "Sickened",
+      "label_expr": "concat(\"Sickened \", @conditions.sickened.value)",
       "target": "all",
       "mode": "add",
       "value": "-@conditions.sickened.value",
@@ -867,6 +873,7 @@
     {
       "id": "clumsy",
       "label": "Clumsy",
+      "label_expr": "concat(\"Clumsy \", @conditions.clumsy.value)",
       "target": "attr.dex",
       "mode": "add",
       "value": "-@conditions.clumsy.value",
@@ -876,6 +883,7 @@
     {
       "id": "clumsy-class-dc",
       "label": "Clumsy",
+      "label_expr": "concat(\"Clumsy \", @conditions.clumsy.value)",
       "target": "class_dc.total",
       "mode": "add",
       "value": "-@conditions.clumsy.value",
@@ -885,6 +893,7 @@
     {
       "id": "enfeebled",
       "label": "Enfeebled",
+      "label_expr": "concat(\"Enfeebled \", @conditions.enfeebled.value)",
       "target": "attr.str",
       "mode": "add",
       "value": "-@conditions.enfeebled.value",
@@ -894,6 +903,7 @@
     {
       "id": "enfeebled-class-dc",
       "label": "Enfeebled",
+      "label_expr": "concat(\"Enfeebled \", @conditions.enfeebled.value)",
       "target": "class_dc.total",
       "mode": "add",
       "value": "-@conditions.enfeebled.value",
@@ -903,6 +913,7 @@
     {
       "id": "drained",
       "label": "Drained",
+      "label_expr": "concat(\"Drained \", @conditions.drained.value)",
       "target": "attr.con",
       "mode": "add",
       "value": "-@conditions.drained.value",
@@ -912,6 +923,7 @@
     {
       "id": "drained-class-dc",
       "label": "Drained",
+      "label_expr": "concat(\"Drained \", @conditions.drained.value)",
       "target": "class_dc.total",
       "mode": "add",
       "value": "-@conditions.drained.value",
@@ -921,6 +933,7 @@
     {
       "id": "drained-hp",
       "label": "Drained",
+      "label_expr": "concat(\"Drained \", @conditions.drained.value)",
       "target": "hp.max",
       "mode": "add",
       "value": "-@conditions.drained.value * @level",
@@ -930,6 +943,7 @@
     {
       "id": "stupefied",
       "label": "Stupefied",
+      "label_expr": "concat(\"Stupefied \", @conditions.stupefied.value)",
       "target": "attr.mental",
       "mode": "add",
       "value": "-@conditions.stupefied.value",
@@ -939,6 +953,7 @@
     {
       "id": "stupefied-class-dc",
       "label": "Stupefied",
+      "label_expr": "concat(\"Stupefied \", @conditions.stupefied.value)",
       "target": "class_dc.total",
       "mode": "add",
       "value": "-@conditions.stupefied.value",
