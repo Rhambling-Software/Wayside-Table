@@ -190,6 +190,12 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    # Test the bot (J4b): after a test it writes the run's WAVs into
+    # `tests/{id}/` here and hands them over, as the real bot does. The named
+    # volume, never a host path; the files are generated at run time and
+    # `down -v` takes them away.
+    volumes:
+      - audio_temp:/tmp/questboard-audio
     command: python /e2e/fakes/fake_bot.py
     ports:
       # Inspection only — `curl localhost:8098/__e2e/requests` while debugging.
@@ -295,6 +301,9 @@ services:
       E2E_FAKEBOT_ORIGIN: http://fakebot:8080
       E2E_FAKE_AI_ORIGIN: http://fake-ai:9100
       E2E_MAILPIT_ORIGIN: http://mailpit:8025
+      # `.env.e2e`'s, which holds nothing secret: J2 reacts ❔ as the bot does,
+      # through `/api/bot/…`, and a spec must never carry the key itself.
+      E2E_BOT_API_KEY: ${BOT_API_KEY:-}
       CI: ${CI:-}
       QB_E2E_STRICT_A11Y: ${QB_E2E_STRICT_A11Y:-}
     depends_on:

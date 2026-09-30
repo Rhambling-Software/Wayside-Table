@@ -43,15 +43,30 @@ Discord links.
 Deliberately *not* modelled: Discord itself. ``/test-channel`` always says the
 channel is fine and a recording always starts, because their failure modes
 belong to Discord and a journey that needs one should ask for it explicitly —
-see ``POST /__e2e/next-response`` for how. And no audio: a stop hands nothing
-to the backend. The audio handoff is J5's, and the seed plays it.
+see ``POST /__e2e/next-response`` for how. And no session audio: a session's
+stop hands nothing to the backend. That handoff is J5's, and the seed plays it.
 
 **Test the bot (D124).** ``/record/test`` records a test the same way: its
 status carries ``test_id`` and no ``session_id``, as the real bot's does, and it
 stops by itself after its ``seconds`` or on ``/record/stop`` with its
-``test_id``. It hands nothing over either, so a test started here stays at
-"Handing over" until the backend's sweep calls it lost — a journey that wants
-results posts the handoff itself.
+``test_id``. Then it **hands the test over, as the real bot's
+``_process_test`` does** (J4b, lane 10): one WAV per voice and a
+``speakers.json`` in ``{audio_temp}/tests/{test_id}/``, then ``POST
+/api/bot/recording-tests/{id}/audio``. The WAVs are written here, at run time,
+by the stdlib ``wave`` module: no audio is committed and none of it is a voice
+(repo ``CLAUDE.md``). They are *nearly* silence — a tone far below speech
+level — because the backend drops a track with no audible sample in it (#348),
+and a test of pure silence could only ever end "Nobody was heard". The fake
+transcriber never listens to them; it answers from the file's name. A handoff
+the backend refuses with a 404 (the GM closed the test while it recorded) has
+its folder deleted, as the real bot deletes it (D150).
+
+**The announcement (D171).** A start answers ``announced_in`` — ``"channel"``
+with a campaign channel, ``"voice_chat"`` without — and the live status carries
+it too, as the real bot's does. ``POST /__e2e/announce-fails`` makes the *next*
+start one whose announcement landed nowhere: the real bot records anyway and
+says ``announced_in: null``, which is what the recording panel warns the GM
+about.
 
 **The D226 pickers.** ``GET /discord/guilds`` and ``GET /discord/channels``
 answer from a small fixed table, keyed by Discord user id
@@ -60,7 +75,7 @@ membership to compute here, so the fake just holds the answer the real bot
 would compute. A guild the fixture does not list for that user 404s, the same
 as the real bot's re-check of actual guild membership.
 
-``POST /__e2e/reset`` stops every recording. The three Playwright projects share
+``POST /__e2e/reset`` stops every recording, handing no test over. The three Playwright projects share
 one stack, so a project that died mid-recording would otherwise leave the next
 one's Start refused; J4 calls it before it begins.
 
@@ -74,13 +89,18 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import os
 import secrets
+import shutil
+import struct
 import time
+import wave
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import httpx
 import redis.asyncio as aioredis
 import uvicorn
 from fastapi import FastAPI, Request
@@ -115,6 +135,21 @@ _queued: dict[str, list[dict[str, Any]]] = {}
 #: (``bot/questboard_bot/services/redis_bus.py``, ``cogs/recording.py``).
 RECORDING_STATUS_TTL_SECONDS = 15
 RECORDING_PUBLISH_EVERY_SECONDS = 2.0
+
+#: Where the backend reads a test's audio, and how to reach the backend: the
+#: shared ``audio_temp`` volume and the backend's service name (``.env.e2e``).
+AUDIO_ROOT = Path(os.environ.get("AUDIO_TEMP_DIR", "/tmp/questboard-audio"))
+BACKEND = os.environ.get("QUESTBOARD_API_URL", "http://backend:8000").rstrip("/")
+#: What the bot writes: 16 kHz, mono, 16-bit (repo CLAUDE.md).
+SAMPLE_RATE = 16_000
+#: One cycle of a 400 Hz tone at an amplitude of 200 in 32767 — about -44 dBFS,
+#: far below speech and still above the backend's silent-track floor (#348).
+_NEAR_SILENCE = b"".join(
+    struct.pack("<h", int(200 * math.sin(2 * math.pi * i / 40))) for i in range(40)
+)
+
+#: One-shot: the next start's announcement lands nowhere (D171).
+_announce_fails = False
 
 #: The fiction the issuer and the seed read, for who is in the voice channel.
 IDENTITIES_PATH = Path(os.environ.get("E2E_IDENTITIES_PATH", "/e2e/identities.json"))
@@ -170,6 +205,9 @@ class _Recording:
     campaign_name: str | None = None
     seconds: int | None = None
     ender: asyncio.Task | None = None
+    # "channel", "voice_chat", or None when the announcement landed nowhere
+    # and the bot recorded anyway (D171).
+    announced_in: str | None = None
 
     def __post_init__(self) -> None:
         if not self.voices:
@@ -190,7 +228,7 @@ class _Recording:
                 "elapsed_seconds": elapsed,
                 "speakers": self._speakers(elapsed),
                 "uncaptured_members": [],
-                "announced_in": "channel" if self.channel_id else "voice_chat",
+                "announced_in": self.announced_in,
             }
         return {
             "active": True,
@@ -202,6 +240,7 @@ class _Recording:
             "elapsed_seconds": elapsed,
             "speakers": self._speakers(elapsed),
             "uncaptured_members": [],
+            "announced_in": self.announced_in,
         }
 
     def _speakers(self, elapsed: int) -> list[dict[str, Any]]:
@@ -242,8 +281,23 @@ async def _keep_publishing(rec: _Recording) -> None:
         await asyncio.sleep(RECORDING_PUBLISH_EVERY_SECONDS)
 
 
+def _announce(channel_id: str) -> str | None:
+    """Where the real bot's announcement landed: the campaign's channel, else
+    the voice channel's own chat — or nowhere, once, if a spec asked (D171)."""
+    global _announce_fails
+    if _announce_fails:
+        _announce_fails = False
+        return None
+    return "channel" if channel_id else "voice_chat"
+
+
 async def _start(session_id: str, guild_id: str, channel_id: str) -> _Recording:
-    rec = _Recording(session_id=session_id, guild_id=guild_id, channel_id=channel_id)
+    rec = _Recording(
+        session_id=session_id,
+        guild_id=guild_id,
+        channel_id=channel_id,
+        announced_in=_announce(channel_id),
+    )
     _recordings[guild_id] = rec
     # Published before the answer goes back, not two seconds after it: the
     # backend moves the session on (D116) the moment Start returns, and the
@@ -270,6 +324,7 @@ async def _start_test(
         started_by=started_by,
         campaign_name=campaign_name,
         seconds=seconds,
+        announced_in=_announce(channel_id),
     )
     _recordings[guild_id] = rec
     await _publish(guild_id, rec.status())
@@ -286,7 +341,11 @@ async def _end_test_after(rec: _Recording) -> None:
         await _stop(rec.guild_id)
 
 
-async def _stop(guild_id: str) -> _Recording | None:
+#: Handoffs in flight, held so the event loop cannot drop one half way.
+_handoffs: set[asyncio.Task] = set()
+
+
+async def _stop(guild_id: str, *, hand_over: bool = True) -> _Recording | None:
     rec = _recordings.pop(guild_id, None)
     if rec is None:
         return None
@@ -297,7 +356,82 @@ async def _stop(guild_id: str) -> _Recording | None:
         with contextlib.suppress(asyncio.CancelledError):
             await rec.publisher
     await _publish(guild_id, {"active": False})
+    if rec.test_id is not None and hand_over:
+        task = asyncio.create_task(_hand_over_test(rec))
+        _handoffs.add(task)
+        task.add_done_callback(_handoffs.discard)
     return rec
+
+
+def _write_track(path: Path, seconds: int) -> None:
+    """One voice's track: generated near-silence, *seconds* long."""
+    count = SAMPLE_RATE * max(1, seconds)
+    frames = (_NEAR_SILENCE * (count // 40 + 1))[: count * 2]
+    with wave.open(str(path), "wb") as track:
+        track.setnchannels(1)
+        track.setsampwidth(2)
+        track.setframerate(SAMPLE_RATE)
+        track.writeframes(frames)
+
+
+def _write_test_audio(rec: _Recording, seconds: int) -> Path:
+    """The folder the real bot's ``_process_test`` leaves: a WAV per voice,
+    named by Discord id, and ``speakers.json``. Blocking, so on a thread."""
+    folder = AUDIO_ROOT / "tests" / str(rec.test_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    names: dict[str, str] = {}
+    for voice in rec.voices:
+        _write_track(folder / f"{voice['user_id']}.wav", seconds)
+        names[voice["user_id"]] = voice["display_name"]
+    (folder / "speakers.json").write_text(json.dumps(names), encoding="utf-8")
+    return folder
+
+
+async def _hand_over_test(rec: _Recording) -> None:
+    """``post_recording_test_audio``, as the real bot calls it after a test."""
+    seconds = max(1, int(time.monotonic() - rec.started_at))
+    try:
+        folder = await asyncio.to_thread(_write_test_audio, rec, seconds)
+    except OSError as exc:
+        log.warning("could not write test %s's audio: %s", rec.test_id, exc)
+        return
+    body = {
+        "path": str(folder),
+        "guild_id": rec.guild_id,
+        "duration_seconds": seconds,
+        "stopped_early": seconds < (rec.seconds or 0) - 1,
+        "heard": {
+            "speakers": [
+                {
+                    "discord_user_id": voice["user_id"],
+                    "name": voice["display_name"],
+                    "seconds": float(seconds),
+                }
+                for voice in rec.voices
+            ],
+            "silent": [],
+        },
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.post(
+                f"{BACKEND}/api/bot/recording-tests/{rec.test_id}/audio",
+                json=body,
+                headers={"X-Bot-Key": BOT_API_KEY},
+            )
+    except httpx.HTTPError as exc:
+        log.warning("could not hand test %s over: %s", rec.test_id, exc)
+        return
+    # In the log beside everything the backend asked, so a spec can see the
+    # handoff happened and what the backend said to it.
+    _record_event(
+        "handoff:/api/bot/recording-tests/audio",
+        {"test_id": rec.test_id, "answered": response.status_code, **body},
+    )
+    if response.status_code == 404:
+        # The GM closed it while it recorded: the real bot deletes what it
+        # captured rather than keep it for nothing (D150).
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 @contextlib.asynccontextmanager
@@ -487,13 +621,13 @@ async def record_start(request: Request) -> Any:
             {"detail": "A recording is already in progress for this server."},
             status_code=409,
         )
-    await _start(session_id, guild_id, channel_id)
+    rec = await _start(session_id, guild_id, channel_id)
     return {
         "started": True,
         # What `start_from_api` adds: the channel it joined. The fake's is
         # invented, like its guild.
         "voice_channel": "The Lantern Room",
-        "announced_in": "channel" if channel_id else "voice_chat",
+        "announced_in": rec.announced_in,
         "session_id": session_id,
         "guild_id": guild_id,
         "channel_id": channel_id,
@@ -619,7 +753,7 @@ async def record_test(request: Request) -> Any:
             else "A recording is already in progress for this server."
         )
         return JSONResponse({"detail": detail}, status_code=409)
-    await _start_test(
+    rec = await _start_test(
         test_id,
         guild_id,
         channel_id,
@@ -630,7 +764,7 @@ async def record_test(request: Request) -> Any:
     return {
         "started": True,
         "voice_channel": "The Lantern Room",
-        "announced_in": "channel" if channel_id else "voice_chat",
+        "announced_in": rec.announced_in,
     }
 
 
@@ -697,9 +831,26 @@ async def reset() -> dict:
     ``{"active": false}``, so a page that was watching sees the recording end
     rather than hearing it go quiet.
     """
-    stopped = [guild for guild in list(_recordings) if await _stop(guild)]
+    global _announce_fails
+    stopped = [
+        guild for guild in list(_recordings) if await _stop(guild, hand_over=False)
+    ]
     _queued.clear()
+    _announce_fails = False
     return {"stopped": stopped}
+
+
+@app.post("/__e2e/announce-fails")
+async def announce_fails() -> dict:
+    """Make the next start's announcement land nowhere (D171).
+
+    The real bot then records anyway and reports ``announced_in: null``, in
+    its answer and in its status, for the page to warn the GM. One start
+    only; ``/__e2e/reset`` disarms it.
+    """
+    global _announce_fails
+    _announce_fails = True
+    return {"armed": True}
 
 
 # ── The durable path: the Redis bot-event stream ──────────────────────────────

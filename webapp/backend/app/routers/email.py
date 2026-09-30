@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -150,6 +151,35 @@ async def undo_stop_email(
     user, what = await _stop_user(db, body.t)
     await _set_stop(db, user, what, True)
     return StopResponse(what=_label(what))
+
+
+@router.post("/api/email/stop/one-click", response_model=StopResponse)
+@limiter.limit("10/minute")
+async def stop_email_one_click(
+    request: Request, t: str, db: AsyncSession = Depends(get_db, scope="function")
+) -> StopResponse:
+    """A mail app's own Unsubscribe button (RFC 8058, D154).
+
+    The ``List-Unsubscribe`` header names this address with the token in it,
+    and ``List-Unsubscribe-Post`` tells the mail app to POST
+    ``List-Unsubscribe=One-Click`` here, form-encoded. The body says nothing
+    the token does not, so it is not read. A POST, never a GET — see the
+    module docstring — and the same stop as the page's button.
+    """
+    user, what = await _stop_user(db, t)
+    await _set_stop(db, user, what, False)
+    return StopResponse(what=_label(what))
+
+
+@router.get("/api/email/stop/one-click", include_in_schema=False)
+async def one_click_opened(t: str) -> RedirectResponse:
+    """A mail client that *opens* the header's address instead of POSTing to
+    it gets the page, which asks before it stops anything."""
+    base = settings.app_url.rstrip("/")
+    return RedirectResponse(
+        f"{base}/email/stop?{urlencode({'t': t})}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
 
 
 # ── Answering "Are you in?" from an email (D155, O8) ────────────────────────

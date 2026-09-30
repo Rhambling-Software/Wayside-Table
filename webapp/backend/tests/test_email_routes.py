@@ -67,6 +67,66 @@ async def test_stopping_writes_the_grid_cell_off(
     )
 
 
+async def test_a_mail_apps_one_click_unsubscribe_stops_it(
+    anon_client: AsyncClient, db: AsyncSession, player_user: User
+):
+    """RFC 8058: the mail app POSTs ``List-Unsubscribe=One-Click``, form-encoded,
+    to the address in ``List-Unsubscribe`` — the token in the query, no JSON.
+    That address was the page's, which nginx answers with a 405 (#736)."""
+    from app.notifications.templates import unsubscribe_headers
+
+    await notification_settings_service.set_channel(
+        db, player_user, "sessions", "email", True
+    )
+    await db.commit()
+    token = email_tokens.make_stop_token(
+        player_user.id, email_tokens.stop_what("sessions")
+    )
+    header = unsubscribe_headers(
+        f"https://example.test/email/stop?t={token}", "noreply@example.test"
+    )["List-Unsubscribe"]
+    address = header.split(">", 1)[0].lstrip("<")
+    path = address.removeprefix("https://example.test")
+    assert path.startswith("/api/")
+
+    resp = await anon_client.post(
+        path,
+        content="List-Unsubscribe=One-Click",
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+
+    assert resp.status_code == 200
+    assert (
+        await notification_settings_service.channel_enabled(
+            db, player_user.id, "sessions", "email"
+        )
+        is False
+    )
+
+
+async def test_opening_the_one_click_address_shows_the_page_and_stops_nothing(
+    anon_client: AsyncClient, db: AsyncSession, player_user: User
+):
+    await notification_settings_service.set_channel(
+        db, player_user, "sessions", "email", True
+    )
+    await db.commit()
+    token = email_tokens.make_stop_token(
+        player_user.id, email_tokens.stop_what("sessions")
+    )
+
+    resp = await anon_client.get(f"{STOP}/one-click", params={"t": token})
+
+    assert resp.status_code == 303
+    assert resp.headers["location"].endswith(f"/email/stop?t={token}")
+    assert (
+        await notification_settings_service.channel_enabled(
+            db, player_user.id, "sessions", "email"
+        )
+        is True
+    )
+
+
 async def test_undo_puts_it_back(
     anon_client: AsyncClient, db: AsyncSession, player_user: User
 ):
