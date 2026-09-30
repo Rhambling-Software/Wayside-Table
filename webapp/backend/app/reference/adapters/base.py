@@ -76,6 +76,11 @@ class NormalizedRecord:
     licence: Licence | None = (
         None  # a per-record licence when the source carries one (Foundry does)
     )
+    #: Structured per kind (lane 11, contract §3.3): what the sheet
+    #: definitions read — an item's bulk and weapon damage, a class's hit
+    #: die… Validated by the pipeline (``app/reference/fields.py``); a record
+    #: whose fields do not fit keeps them in ``extra`` with a warning.
+    fields: dict = field(default_factory=dict)
 
 
 class AdapterError(ValueError):
