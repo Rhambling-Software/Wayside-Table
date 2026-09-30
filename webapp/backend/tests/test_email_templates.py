@@ -124,6 +124,26 @@ def test_notification_email_offers_answer_buttons_when_given_them():
     assert "Open it in Quest Board" not in html
 
 
+def test_notification_email_says_quest_board_once_in_the_brand_line():
+    # EX-040's drawing: the brand line, then the body. A heading repeating
+    # "Quest Board" under the brand said it twice (#945's review).
+    html, text = build_notification_email(
+        line="Session 14 is on", url="https://example.test/sessions/14"
+    )
+
+    assert "<h2" not in html
+    assert text.startswith("Session 14 is on")
+
+
+def test_render_leaves_the_heading_out_when_given_none():
+    html, text = render(
+        heading=None, body_html="<p>Monday at 8:00 PM</p>", footer_html="Sent."
+    )
+
+    assert "<h2" not in html
+    assert text.startswith("Monday at 8:00 PM")
+
+
 # ── The recap (EX-039) ───────────────────────────────────────────────────────
 
 

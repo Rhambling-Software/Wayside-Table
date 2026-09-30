@@ -2073,7 +2073,9 @@ async def session_record_start(
     # The campaign's channel, only if it has one (#839). This used to send "0"
     # for none, which the bot looked up, did not find, and then recorded with
     # no announcement. The bot now announces before it records — here, or in
-    # the voice channel's chat — and refuses when it can do neither.
+    # the voice channel's chat — and when it can do neither it records anyway
+    # and says so: ``announced_in`` comes back null and the GM is told to tell
+    # the table (D171).
     payload = {"session_id": str(session_id), "guild_id": campaign.guild_id}
     if campaign.notification_channel_id:
         payload["channel_id"] = campaign.notification_channel_id

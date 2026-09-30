@@ -8,12 +8,17 @@ called here is pure — ``series_service.iter_series_occurrences`` and
 for the transcript text — and the tripwires in :mod:`demo.tripwires` prove the
 run stays quiet anyway.
 
-Scope is two campaigns and the invented people in them:
+Scope is five campaigns and the invented people in them:
 
 * **The Amberwake Accord** — the big one, owned and run by Dana, where the
   owner's account (``--member-user-id``) is an ordinary player;
+* **The Amberwake Accord (GM copy)** — the same campaign again, written by the
+  same code under its own ids (:class:`Variant`, #951), with the seats
+  swapped: the owner's account owns and runs it, and Dana plays the owner's
+  character — so every GM-only surface can be reviewed on the same data;
 * **The Tuesday Tide** — a small one the owner's account *owns* and plays in
-  (D93), with Dana as its GM.
+  (D93), with Dana as its GM;
+* **The Salt Crown** and **Brinewatch** — two thin ones for Admin's pages.
 
 Nothing else is read or written, with two exceptions that are read-only: the
 member's own ``users`` row (to check it exists; it is never modified), and the
@@ -115,11 +120,50 @@ from demo.engine_wiki import WikiMixin
 from demo.filler import Segment, expand
 from demo.ids import DEMO_ISSUER, did, rng
 
-MAIN_ID = did(f"campaign:{world.CAMPAIGN_KEY}")
+
+@dataclass(frozen=True)
+class Variant:
+    """Which Amberwake Accord a :class:`Builder` is writing (#951).
+
+    The seed writes The Amberwake Accord twice from the same code: once as
+    itself, and once as **the GM copy**, a full mirror in which the owner's
+    account sits in Dana's GM seat and Dana sits in the owner's player seat,
+    so the owner can review every GM-only surface against the same data.
+
+    * ``salt`` — ``None`` for the original. For a mirror, every id key but a
+      person's (``user:…``) is prefixed with it before hashing, so every row
+      the mirror writes has its own id and none collides with the original's.
+      The invented people are shared: the same user rows, other memberships.
+    * ``swap_seats`` — the owner takes the GM's seat (and everything the GM
+      did); Dana takes the owner's seat (and their character, and everything
+      they did).
+    """
+
+    salt: str | None
+    name: str
+    swap_seats: bool
+
+    def did(self, key: str) -> uuid.UUID:
+        if self.salt is None or key.startswith("user:"):
+            return did(key)
+        return did(f"{self.salt}:{key}")
+
+    @property
+    def campaign_id(self) -> uuid.UUID:
+        return self.did(f"campaign:{world.CAMPAIGN_KEY}")
+
+
+AMBERWAKE = Variant(salt=None, name="The Amberwake Accord", swap_seats=False)
+GM_COPY = Variant(
+    salt="gm-copy", name="The Amberwake Accord (GM copy)", swap_seats=True
+)
+
+MAIN_ID = AMBERWAKE.campaign_id
 TUESDAY_ID = did(f"campaign:{world.TUESDAY_KEY}")
 SALT_CROWN_ID = did(f"campaign:{world.SALT_CROWN_KEY}")
 BRINEWATCH_ID = did(f"campaign:{world.BRINEWATCH_KEY}")
-CAMPAIGN_IDS = (MAIN_ID, TUESDAY_ID, SALT_CROWN_ID, BRINEWATCH_ID)
+GM_COPY_ID = GM_COPY.campaign_id
+CAMPAIGN_IDS = (MAIN_ID, TUESDAY_ID, SALT_CROWN_ID, BRINEWATCH_ID, GM_COPY_ID)
 
 #: `content_notices` has no foreign key to a campaign at all (a notice must
 #: outlive whatever it names — see the model's own docstring), so unlike
@@ -151,10 +195,6 @@ REMINDER_OFFSETS = (1440, 60)
 
 class SeedError(RuntimeError):
     """The seed refused to run (a missing member, a guard that failed)."""
-
-
-def user_id_for(key: str, member_id: uuid.UUID) -> uuid.UUID:
-    return member_id if key == world.MEMBER else did(f"user:{key}")
 
 
 def demo_user_ids() -> list[uuid.UUID]:
@@ -192,7 +232,7 @@ async def demo_exists(db: AsyncSession) -> bool:
 
 
 async def delete_demo(db: AsyncSession) -> None:
-    """Delete both demo campaigns, everything under them, and the invented people.
+    """Delete every demo campaign, everything under it, and the invented people.
 
     Refuses if an invented person has been added to some other campaign since
     the last run: deleting them would reach into that campaign, which the seed
@@ -275,16 +315,38 @@ def write_media(files: list[tuple[str, bytes]], media_root: str | None = None) -
 
 class Builder(WikiMixin):
     def __init__(
-        self, db: AsyncSession, member: User, now: datetime, content: Content
+        self,
+        db: AsyncSession,
+        member: User,
+        now: datetime,
+        content: Content,
+        variant: Variant = AMBERWAKE,
+        report: SeedReport | None = None,
     ) -> None:
         self.db = db
         self.member = member
-        self.member_id = member.id
+        self.variant = variant
+        #: The Amberwake campaign this builder writes: the original, or the GM
+        #: copy. Everything below keys off it, never off ``MAIN_ID``.
+        self.main_id = variant.campaign_id
         self.now = now.astimezone(timezone.utc)
         self.content = content
-        self.report = SeedReport()
+        self.report = report if report is not None else SeedReport()
         self.tz = ZoneInfo(world.CAMPAIGN_TZ)
-        self.dana = did("user:dana")
+        # The two seats (#951). ``gm`` is whoever sits in the GM's chair and
+        # is credited with everything the GM did; ``member_id`` whoever sits
+        # in the owner's player chair (``world.MEMBER``), with its character.
+        dana = did("user:dana")
+        if variant.swap_seats:
+            self.gm, self.member_id = member.id, dana
+            self.gm_name = member.effective_display_name
+            self.member_name = world.GM.name
+        else:
+            self.gm, self.member_id = dana, member.id
+            self.gm_name = world.GM.name
+            self.member_name = member.effective_display_name
+        #: How the GM signs an edit note ("Edited by Dana: …").
+        self.gm_short = self.gm_name.split()[0] if self.gm_name.strip() else "the GM"
         self.pf2e: GameSystem | None = None
         self.lore_ids: dict[str, uuid.UUID] = {}  # slug -> id, present articles only
         self.last_date = self._last_session_date()
@@ -323,11 +385,21 @@ class Builder(WikiMixin):
             await self.db.flush()
         await self.db.flush()
 
+    def did(self, key: str) -> uuid.UUID:
+        """The id for *key* in this builder's campaign (see :class:`Variant`)."""
+        return self.variant.did(key)
+
     def uid(self, key: str) -> uuid.UUID:
-        return user_id_for(key, self.member_id)
+        """The account in *key*'s seat: the member's and Dana's swap in the
+        GM copy; everybody else is themselves."""
+        if key == world.MEMBER:
+            return self.member_id
+        if key == world.GM.key:
+            return self.gm
+        return did(f"user:{key}")
 
     def sid(self, number: int, campaign: str = world.CAMPAIGN_KEY) -> uuid.UUID:
-        return did(f"session:{campaign}:{number}")
+        return self.did(f"session:{campaign}:{number}")
 
     # — time —
 
@@ -367,9 +439,45 @@ class Builder(WikiMixin):
     # — entry point —
 
     async def build(self) -> SeedReport:
+        """Every demo campaign: the original Amberwake and the rest, then the
+        GM copy (#951) from the same code with the seats swapped."""
+        if self.variant is not AMBERWAKE:
+            raise SeedError("build() writes the original; a mirror is mirror()'s")
         self.pf2e = await self.db.scalar(
             select(GameSystem).where(GameSystem.key == "pf2e")
         )
+        await self._build_original()
+        mirror = Builder(
+            self.db,
+            self.member,
+            self.now,
+            self.content,
+            variant=GM_COPY,
+            report=self.report,
+        )
+        await mirror.mirror(self.pf2e)
+        self.report.missing_articles = self.content.missing_articles
+        self.report.missing_scripts = self.content.missing_scripts
+        self.report.articles_written = len(self.content.articles)
+        self.report.scripts_written = len(self.content.scripts)
+        return self.report
+
+    async def mirror(self, pf2e: GameSystem | None) -> None:
+        """The Amberwake Accord again, as this builder's :class:`Variant`: the
+        same steps as the original's, minus the people (shared) and the other
+        campaigns (not mirrored). Run after the original is complete."""
+        self.pf2e = pf2e
+        await self.main_campaign()
+        await self.flush()
+        await self.prep_and_planning()
+        await self.flush()
+        await self.lane8()
+        from app.services.party_service import ensure_main_party
+
+        await ensure_main_party(self.db, self.main_id)
+        await self.flush()
+
+    async def _build_original(self) -> None:
         await self.people()
         await self.main_campaign()
         await self.tuesday_campaign()
@@ -387,21 +495,16 @@ class Builder(WikiMixin):
         # would add a party or a member only if the seed had missed one.
         from app.services.party_service import ensure_main_party
 
-        for campaign_id in (MAIN_ID, TUESDAY_ID):
+        for campaign_id in (self.main_id, TUESDAY_ID):
             await ensure_main_party(self.db, campaign_id)
         await self.flush()
-        self.report.missing_articles = self.content.missing_articles
-        self.report.missing_scripts = self.content.missing_scripts
-        self.report.articles_written = len(self.content.articles)
-        self.report.scripts_written = len(self.content.scripts)
-        return self.report
 
     # ── People ────────────────────────────────────────────────────────────────
 
     async def people(self) -> None:
         start = self.start_of(1) - timedelta(days=30)
         for person in world.ALL_PEOPLE:
-            user_id = did(f"user:{person.key}")
+            user_id = self.did(f"user:{person.key}")
             self.add(
                 User(
                     id=user_id,
@@ -428,7 +531,7 @@ class Builder(WikiMixin):
             for weekday, begin, end in person.free:
                 self.add(
                     UserWeeklyAvailability(
-                        id=did(f"free:{person.key}:{weekday}"),
+                        id=self.did(f"free:{person.key}:{weekday}"),
                         user_id=user_id,
                         weekday=weekday,
                         start_time=time.fromisoformat(begin),
@@ -439,7 +542,7 @@ class Builder(WikiMixin):
                 first = self.last_date + timedelta(days=days)
                 self.add(
                     UserAbsence(
-                        id=did(f"away:{person.key}:{days}"),
+                        id=self.did(f"away:{person.key}:{days}"),
                         user_id=user_id,
                         start_date=first,
                         end_date=first + timedelta(days=length - 1),
@@ -470,9 +573,9 @@ class Builder(WikiMixin):
         created = self.start_of(1) - timedelta(days=14)
         self.add(
             Campaign(
-                id=MAIN_ID,
-                name="The Amberwake Accord",
-                owner_id=self.dana,
+                id=self.main_id,
+                name=self.variant.name,
+                owner_id=self.gm,
                 game_system="Pathfinder 2e",
                 game_system_id=self.pf2e.id if self.pf2e else None,
                 description="A chartered company, a drowned road, and nine people who should not have opened that ledger.",
@@ -517,8 +620,8 @@ class Builder(WikiMixin):
         await self.flush()
         self.add(
             CampaignMember(
-                campaign_id=MAIN_ID,
-                user_id=self.dana,
+                campaign_id=self.main_id,
+                user_id=self.gm,
                 role=MemberRole.gm,
                 joined_at=created,
             )
@@ -526,15 +629,15 @@ class Builder(WikiMixin):
         for index, person in enumerate(world.PLAYERS):
             self.add(
                 CampaignMember(
-                    campaign_id=MAIN_ID,
-                    user_id=did(f"user:{person.key}"),
+                    campaign_id=self.main_id,
+                    user_id=self.did(f"user:{person.key}"),
                     role=MemberRole.player,
                     joined_at=created + timedelta(days=1 + index),
                 )
             )
         self.add(
             CampaignMember(
-                campaign_id=MAIN_ID,
+                campaign_id=self.main_id,
                 user_id=self.member_id,
                 role=MemberRole.player,
                 joined_at=created + timedelta(days=5),
@@ -561,7 +664,7 @@ class Builder(WikiMixin):
         await self.notifications()
         await self.audit()
         # Lane 10 (D124, D227): Dana's bot tests, and what they spent.
-        await self.recording_tests(MAIN_ID)
+        await self.recording_tests(self.main_id)
 
     # — sessions —
 
@@ -569,8 +672,8 @@ class Builder(WikiMixin):
         first = self.session_date(world.SERIES_FIRST)
         self.add(
             SessionSeries(
-                id=did("series:amberwake"),
-                campaign_id=MAIN_ID,
+                id=self.did("series:amberwake"),
+                campaign_id=self.main_id,
                 cadence=SeriesCadence.weekly,
                 weekday=first.weekday(),
                 time_of_day=time(world.SESSION_HOUR),
@@ -578,7 +681,7 @@ class Builder(WikiMixin):
                 count=world.SERIES_COUNT,
                 default_duration_minutes=world.SESSION_MINUTES,
                 title_template=None,
-                created_by=self.dana,
+                created_by=self.gm,
                 active=True,
                 created_at=self.start_of(world.SERIES_FIRST) - timedelta(days=9),
             )
@@ -589,7 +692,7 @@ class Builder(WikiMixin):
         if not is_series:
             return {}
         return {
-            "series_id": did("series:amberwake"),
+            "series_id": self.did("series:amberwake"),
             "series_occurrence_date": self.session_date(number)
             if number <= world.LAST_PLAYED
             else self.last_date + timedelta(days=7 * (number - world.LAST_PLAYED)),
@@ -601,19 +704,19 @@ class Builder(WikiMixin):
             self.add(
                 Session(
                     id=self.sid(cancelled.number),
-                    campaign_id=MAIN_ID,
+                    campaign_id=self.main_id,
                     number=cancelled.number,
                     title=cancelled.title,
                     scheduling_mode=SchedulingMode.direct,
                     status=SessionStatus.cancelled,
                     confirmed_time=start,
                     end_time=end,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=start - timedelta(days=10),
                     updated_at=start - timedelta(days=2),
                     cancel_reason=cancelled.reason,
                     cancelled_at=start - timedelta(days=2),
-                    cancelled_by_id=self.dana,
+                    cancelled_by_id=self.gm,
                 )
             )
             self._slot(cancelled.number, start)
@@ -627,7 +730,7 @@ class Builder(WikiMixin):
         index: int = 0,
         campaign: str = world.CAMPAIGN_KEY,
     ) -> uuid.UUID:
-        slot_id = did(f"slot:{campaign}:{number}:{index}")
+        slot_id = self.did(f"slot:{campaign}:{number}:{index}")
         self.add(
             TimeSlot(
                 id=slot_id,
@@ -648,10 +751,10 @@ class Builder(WikiMixin):
             transcript_updated_at=processed,
             audio_processing_status=AudioProcessingStatus.approved,
             audio_trashed_at=approved_at,
-            audio_trashed_by_id=self.dana,
+            audio_trashed_by_id=self.gm,
             audio_deleted_at=approved_at,
             content_approved_at=approved_at,
-            content_approved_by_id=self.dana,
+            content_approved_by_id=self.gm,
             post_session_tasks={
                 "campaign_storyline": {
                     "status": "succeeded",
@@ -704,7 +807,7 @@ class Builder(WikiMixin):
             fields["erasure_notes"] = [
                 {
                     "note": f"Contributions from a former member were removed on {(self.start_of(7) + timedelta(days=2)).date().isoformat()}",
-                    "member_user_id": str(did("user:jun")),
+                    "member_user_id": str(self.did("user:jun")),
                     "erased_at": (self.start_of(7) + timedelta(days=2)).isoformat(),
                 }
             ]
@@ -715,7 +818,7 @@ class Builder(WikiMixin):
         ]
         session = Session(
             id=self.sid(played.number),
-            campaign_id=MAIN_ID,
+            campaign_id=self.main_id,
             number=played.number,
             title=played.title,
             description=played.line,
@@ -723,7 +826,7 @@ class Builder(WikiMixin):
             status=SessionStatus.completed,
             confirmed_time=start,
             end_time=end,
-            created_by=self.dana,
+            created_by=self.gm,
             created_at=start - timedelta(days=10),
             updated_at=processed,
             canonical_names=present,
@@ -741,11 +844,11 @@ class Builder(WikiMixin):
             start, end = self.times(day)
             base = dict(
                 id=self.sid(upcoming.number),
-                campaign_id=MAIN_ID,
+                campaign_id=self.main_id,
                 number=upcoming.number,
                 title=upcoming.title,
                 description=upcoming.line or None,
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=self.now - timedelta(days=6 - upcoming.weeks % 3),
                 updated_at=self.now - timedelta(days=1),
                 **self._series_fields(upcoming.number, upcoming.series),
@@ -758,7 +861,7 @@ class Builder(WikiMixin):
                     extra = dict(
                         cancel_reason=world.SESSION_24_UNCANCELLED_REASON,
                         cancelled_at=self.now - timedelta(days=4),
-                        cancelled_by_id=self.dana,
+                        cancelled_by_id=self.gm,
                         uncancelled_at=self.now - timedelta(days=3),
                     )
                 self.add(
@@ -777,7 +880,7 @@ class Builder(WikiMixin):
                     # about a demo session (it may fall back to a real webhook).
                     self.add(
                         SessionReminderSent(
-                            id=did(f"reminder:{upcoming.number}:{offset}"),
+                            id=self.did(f"reminder:{upcoming.number}:{offset}"),
                             session_id=self.sid(upcoming.number),
                             offset_minutes=offset,
                             sent_at=self.now,
@@ -786,7 +889,7 @@ class Builder(WikiMixin):
                 if upcoming.state == "at_risk":
                     self.add(
                         SessionAtRiskNotified(
-                            id=did(f"at-risk:{upcoming.number}"),
+                            id=self.did(f"at-risk:{upcoming.number}"),
                             session_id=self.sid(upcoming.number),
                             confirmed_time=start,
                             notified_at=self.now - timedelta(hours=5),
@@ -827,7 +930,7 @@ class Builder(WikiMixin):
                         end_time=end,
                         cancel_reason=world.SESSION_28_CANCEL_REASON,
                         cancelled_at=self.now - timedelta(days=1),
-                        cancelled_by_id=self.dana,
+                        cancelled_by_id=self.gm,
                         **base,
                     )
                 )
@@ -868,7 +971,7 @@ class Builder(WikiMixin):
                     continue
                 self.add(
                     SessionAttendance(
-                        id=did(f"attendance:amberwake:{number}:{key}"),
+                        id=self.did(f"attendance:amberwake:{number}:{key}"),
                         session_id=self.sid(number),
                         user_id=self.uid(key),
                         attended=False,
@@ -894,8 +997,8 @@ class Builder(WikiMixin):
             for index, letter in enumerate(row):
                 self.add(
                     Vote(
-                        id=did(f"vote:26:{key}:{index}"),
-                        time_slot_id=did(f"slot:{world.CAMPAIGN_KEY}:26:{index}"),
+                        id=self.did(f"vote:26:{key}:{index}"),
+                        time_slot_id=self.did(f"slot:{world.CAMPAIGN_KEY}:26:{index}"),
                         user_id=self.uid(key),
                         availability=letters[letter],
                         updated_at=self.now - timedelta(days=1, hours=len(key)),
@@ -906,7 +1009,7 @@ class Builder(WikiMixin):
 
     async def wiki(self) -> None:
         for slug, article in self.content.articles.items():
-            self.lore_ids[slug] = did(f"lore:amberwake:{slug}")
+            self.lore_ids[slug] = self.did(f"lore:amberwake:{slug}")
         appearances: dict[str, set[int]] = defaultdict(set)
         for played in world.PLAYED:
             for slug in played.wiki:
@@ -914,7 +1017,7 @@ class Builder(WikiMixin):
         for slug, article in self.content.articles.items():
             sessions = sorted(appearances[slug] | set(article.sessions))
             self._article(article, sessions)
-        self.lore_ids[world.RING[0]] = self.ring_page(MAIN_ID)
+        self.lore_ids[world.RING[0]] = self.ring_page(self.main_id)
         await self.flush()
         # The rest of the article's rows, now every entry exists.
         for slug, article in self.content.articles.items():
@@ -929,7 +1032,7 @@ class Builder(WikiMixin):
     def _private_header(self, article: WikiArticle) -> str:
         """Who a character page's private notes are for: its character, when
         a player owns the page (the migration's rule), else the GMs."""
-        if article.kind == "player_character" and self._author(article) != self.dana:
+        if article.kind == "player_character" and self._author(article) != self.gm:
             character = next(
                 (c for c in world.CHARACTERS if c.slug == article.slug), None
             )
@@ -949,12 +1052,12 @@ class Builder(WikiMixin):
             )
             if character is not None:
                 return self.uid(character.player)
-        return self.dana
+        return self.gm
 
     def _structured(self, article: WikiArticle) -> tuple[list[dict], list[dict]]:
         sidebar = [
             {
-                "id": str(did(f"sidebar:{article.slug}:{i}")),
+                "id": str(self.did(f"sidebar:{article.slug}:{i}")),
                 "label": f.label,
                 "value": f.value,
                 "visibility": f.visibility,
@@ -966,7 +1069,7 @@ class Builder(WikiMixin):
         ]
         timeline = [
             {
-                "id": str(did(f"event:{article.slug}:{i}")),
+                "id": str(self.did(f"event:{article.slug}:{i}")),
                 "title": e.title,
                 "details": e.details,
                 "visibility": e.visibility,
@@ -999,7 +1102,7 @@ class Builder(WikiMixin):
         self.add(
             LoreEntry(
                 id=self.lore_ids[article.slug],
-                campaign_id=MAIN_ID,
+                campaign_id=self.main_id,
                 entry_type=LoreType(article.kind),
                 title=article.title,
                 pronouns=article.pronouns,
@@ -1009,8 +1112,8 @@ class Builder(WikiMixin):
                 body=self._article_body(article),
                 # Who sees the page (D166), and its private picture (#894).
                 **self._page_audience(article.slug),
-                image_url=self._picture_url(MAIN_ID, article.slug),
-                version_id=did(f"version-id:{world.CAMPAIGN_KEY}:{article.slug}"),
+                image_url=self._picture_url(self.main_id, article.slug),
+                version_id=self.did(f"version-id:{world.CAMPAIGN_KEY}:{article.slug}"),
                 summary=article.summary,
                 linked_session_id=self.sid(first) if first else None,
                 created_by=self._author(article),
@@ -1041,7 +1144,7 @@ class Builder(WikiMixin):
         for alias in article.aliases:
             self.add(
                 LoreEntryAlias(
-                    id=did(f"alias:{article.slug}:{alias}"),
+                    id=self.did(f"alias:{article.slug}:{alias}"),
                     lore_entry_id=entry_id,
                     alias=alias,
                 )
@@ -1058,18 +1161,18 @@ class Builder(WikiMixin):
                 continue  # the target's article is not written yet
             self.add(
                 LoreRelationship(
-                    id=did(f"relationship:{article.slug}:{index}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"relationship:{article.slug}:{index}"),
+                    campaign_id=self.main_id,
                     from_entry_id=entry_id,
                     to_entry_id=target,
                     relation_label=rel.label,
                     inverse_label=rel.inverse,
-                    created_by=self.dana,
+                    created_by=self.gm,
                 )
             )
         if article.kind == "player_character":
             player = self._author(article)
-            if player != self.dana:
+            if player != self.gm:
                 self.add(
                     LoreEntryOwner(
                         lore_entry_id=entry_id,
@@ -1081,7 +1184,7 @@ class Builder(WikiMixin):
         # time, going back. How a wiki page actually grows.
         paragraphs = [p for p in article.body.split("\n\n") if p.strip()]
         versions = 1 + (int(did(article.slug).hex[:4], 16) % 3)
-        editors = [self.dana, self.uid("priya"), self.uid("marcus"), self.dana]
+        editors = [self.gm, self.uid("priya"), self.uid("marcus"), self.gm]
         for step in range(versions):
             keep = max(1, len(paragraphs) - (versions - step))
             anchor = (
@@ -1091,7 +1194,7 @@ class Builder(WikiMixin):
             )
             self.add(
                 LoreEntryVersion(
-                    id=did(f"lore-version:{article.slug}:{step}"),
+                    id=self.did(f"lore-version:{article.slug}:{step}"),
                     lore_entry_id=entry_id,
                     entry_type=article.kind,
                     title=article.title,
@@ -1110,15 +1213,15 @@ class Builder(WikiMixin):
     def _trashed_entry(self) -> None:
         self.add(
             LoreEntry(
-                id=did("lore:amberwake:trashed-quill-duplicate"),
-                campaign_id=MAIN_ID,
+                id=self.did("lore:amberwake:trashed-quill-duplicate"),
+                campaign_id=self.main_id,
                 entry_type=LoreType.npc,
                 title="Quill (duplicate)",
                 body="Made twice by accident after Session 14. The real page is Sister Quill.",
                 created_by=self.uid("ade"),
                 created_at=self.start_of(14) + timedelta(days=1),
                 deleted_at=self.start_of(15),
-                deleted_by_id=self.dana,
+                deleted_by_id=self.gm,
             )
         )
         # Lane 8: a second one, going soon — two days inside the default
@@ -1126,15 +1229,15 @@ class Builder(WikiMixin):
         # it for real if the seed is not re-run; ``--reset`` writes it back.
         self.add(
             LoreEntry(
-                id=did("lore:amberwake:trashed-old-tally"),
-                campaign_id=MAIN_ID,
+                id=self.did("lore:amberwake:trashed-old-tally"),
+                campaign_id=self.main_id,
                 entry_type=LoreType.document,
                 title="Ferry tally (old draft)",
                 body="Superseded by the ferrymen's tally sheet.",
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=self.start_of(11),
                 deleted_at=self.now - timedelta(days=28),
-                deleted_by_id=self.dana,
+                deleted_by_id=self.gm,
             )
         )
 
@@ -1146,8 +1249,8 @@ class Builder(WikiMixin):
                 continue  # proposes an update to an article not written yet
             self.add(
                 LoreEntry(
-                    id=did(f"proposal:amberwake:{key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"proposal:amberwake:{key}"),
+                    campaign_id=self.main_id,
                     entry_type=LoreType(kind),
                     title=title,
                     body=body,
@@ -1167,7 +1270,7 @@ class Builder(WikiMixin):
             body = f"{article.body}\n\n{added}".strip() if added else article.body
             self.add(
                 LoreEntryDraft(
-                    id=did(f"draft:{slug}"),
+                    id=self.did(f"draft:{slug}"),
                     lore_entry_id=self.lore_ids[slug],
                     status=LoreDraftStatus(status),
                     mode=LoreDraftMode(mode),
@@ -1179,7 +1282,7 @@ class Builder(WikiMixin):
                     last_error="The model did not answer in time."
                     if status == "failed"
                     else None,
-                    requested_by=self.dana,
+                    requested_by=self.gm,
                     requested_at=self.now - timedelta(days=1),
                 )
             )
@@ -1193,8 +1296,8 @@ class Builder(WikiMixin):
             by_player[character.player] += 1
             self.add(
                 CampaignCharacter(
-                    id=did(f"character:{character.key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"character:{character.key}"),
+                    campaign_id=self.main_id,
                     user_id=self.uid(character.player),
                     name=character.name,
                     pronouns=character.pronouns,
@@ -1215,7 +1318,7 @@ class Builder(WikiMixin):
                     SessionCharacterOverride(
                         session_id=self.sid(played.number),
                         user_id=self.uid("yusuf"),
-                        character_id=did("character:aldous"),
+                        character_id=self.did("character:aldous"),
                         created_at=self.start_of(16),
                     )
                 )
@@ -1247,7 +1350,7 @@ class Builder(WikiMixin):
             attended = character.key not in played.absent
             self.add(
                 SessionAttendance(
-                    id=did(f"attendance:amberwake:{played.number}:{person_key}"),
+                    id=self.did(f"attendance:amberwake:{played.number}:{person_key}"),
                     session_id=self.sid(played.number),
                     user_id=self.uid(person_key),
                     attended=attended,
@@ -1259,9 +1362,9 @@ class Builder(WikiMixin):
         if played.number <= world.HESPER.last:
             self.add(
                 SessionAttendance(
-                    id=did(f"attendance:amberwake:{played.number}:jun"),
+                    id=self.did(f"attendance:amberwake:{played.number}:jun"),
                     session_id=self.sid(played.number),
-                    user_id=did("user:jun"),
+                    user_id=self.did("user:jun"),
                     attended=True,
                     rsvp_status=RsvpStatus.yes,
                     rsvp_at=start - timedelta(days=3),
@@ -1277,7 +1380,9 @@ class Builder(WikiMixin):
                 )
                 self.add(
                     AttendanceProposal(
-                        id=did(f"attendance-proposal:{played.number}:{character.key}"),
+                        id=self.did(
+                            f"attendance-proposal:{played.number}:{character.key}"
+                        ),
                         session_id=self.sid(played.number),
                         user_id=self.uid(character.player),
                         source=source,
@@ -1303,7 +1408,7 @@ class Builder(WikiMixin):
         rows: list[tuple[Segment, TranscriptSegment]] = []
         for seq, segment in enumerate(segments):
             row = TranscriptSegment(
-                id=did(f"segment:amberwake:{played.number}:{seq:04d}"),
+                id=self.did(f"segment:amberwake:{played.number}:{seq:04d}"),
                 session_id=self.sid(played.number),
                 seq=seq,
                 track_owner_id=self._track(segment.speaker),
@@ -1327,7 +1432,7 @@ class Builder(WikiMixin):
                 "owner_id": TRACKS["dana"],
                 "label": "GM",
                 "role": "gm",
-                "display_name": "Dana Whitlock",
+                "display_name": self.gm_name,
                 "characters": [],
             }
         ]
@@ -1338,9 +1443,7 @@ class Builder(WikiMixin):
                     "owner_id": TRACKS[character.player],
                     "label": character.name,
                     "role": "player",
-                    "display_name": person.name
-                    if person
-                    else self.member.effective_display_name,
+                    "display_name": person.name if person else self.member_name,
                     "characters": [character.name],
                 }
             )
@@ -1358,7 +1461,7 @@ class Builder(WikiMixin):
             # No script yet: the bible's outline stands in for the recap.
             self.add(
                 SessionSummaryVersion(
-                    id=did(f"summary-version:{number}:0"),
+                    id=self.did(f"summary-version:{number}:0"),
                     session_id=session.id,
                     text=final,
                     source="legacy",
@@ -1366,14 +1469,14 @@ class Builder(WikiMixin):
                 )
             )
             return
-        run_id = did(f"run:{number}:0")
+        run_id = self.did(f"run:{number}:0")
         beats = self._run(played, rows, run_id, end + timedelta(minutes=20))
         if played.after == world.AFTER_REWRITTEN:
             self._rewrite(played, script, run_id, beats, end)
             return
         self.add(
             SessionSummaryVersion(
-                id=did(f"summary-version:{number}:0"),
+                id=self.did(f"summary-version:{number}:0"),
                 session_id=session.id,
                 run_id=run_id,
                 text=final,
@@ -1385,20 +1488,18 @@ class Builder(WikiMixin):
             self._pending_corrections(played, run_id, beats)
         elif number % 2:
             # The GM tidied the draft before approving it.
+            tidied = f"{final}\n\n(Edited by {self.gm_short}: names checked against the wiki.)"
             self.add(
                 SessionSummaryVersion(
-                    id=did(f"summary-version:{number}:1"),
+                    id=self.did(f"summary-version:{number}:1"),
                     session_id=session.id,
-                    text=final
-                    + "\n\n(Edited by Dana: names checked against the wiki.)",
+                    text=tidied,
                     source="gm_edit",
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=end + timedelta(days=1),
                 )
             )
-            session.summary = (
-                final + "\n\n(Edited by Dana: names checked against the wiki.)"
-            )
+            session.summary = tidied
 
     def _run(
         self, played: world.Played, rows, run_id: uuid.UUID, at: datetime
@@ -1424,7 +1525,7 @@ class Builder(WikiMixin):
                     problems = []
                     evidence = [int(row.start_seconds)]
                 beat = SessionBeat(
-                    id=did(f"beat:{number}:{row.seq}:{index}"),
+                    id=self.did(f"beat:{number}:{row.seq}:{index}"),
                     run_id=run_id,
                     t_start=row.start_seconds,
                     t_end=row.end_seconds,
@@ -1474,9 +1575,9 @@ class Builder(WikiMixin):
         present = len(self._present(played.number)) + 1
         self.add(
             SessionUsage(
-                id=did(f"usage:{played.number}"),
+                id=self.did(f"usage:{played.number}"),
                 session_id=self.sid(played.number),
-                campaign_id=MAIN_ID,
+                campaign_id=self.main_id,
                 started_at=at - timedelta(minutes=17),
                 finished_at=at,
                 wall_clock_seconds=1020.0,
@@ -1516,7 +1617,7 @@ class Builder(WikiMixin):
         edited = draft.replace(
             f"{absent[0]} kept watch at the door all night.", "Nobody kept watch."
         )
-        run2 = did(f"run:{number}:1")
+        run2 = self.did(f"run:{number}:1")
         rewritten_at = end + timedelta(days=1, hours=2)
         self.add(
             SummarisationRun(
@@ -1528,7 +1629,7 @@ class Builder(WikiMixin):
                 beats_valid=sum(1 for b in beats if not b.problems),
                 used_beats=True,
                 recomposed_from_run_id=run_id,
-                corrected_by_id=self.dana,
+                corrected_by_id=self.gm,
                 previous_summary=edited,
                 created_at=rewritten_at,
             )
@@ -1536,7 +1637,7 @@ class Builder(WikiMixin):
         story = [b for b in beats if b.kind != "table_admin" and not b.problems]
         for index, beat in enumerate(beats):
             copy = SessionBeat(
-                id=did(f"beat:{number}:recomposed:{index}"),
+                id=self.did(f"beat:{number}:recomposed:{index}"),
                 run_id=run2,
                 t_start=beat.t_start,
                 t_end=beat.t_end,
@@ -1551,7 +1652,9 @@ class Builder(WikiMixin):
             if story and beat is story[0]:
                 copy.gm_action = "rewritten"
                 copy.gm_original_summary = beat.summary
-                copy.summary = beat.summary.rstrip(".") + ", as Dana tells it."
+                copy.summary = (
+                    beat.summary.rstrip(".") + f", as {self.gm_short} tells it."
+                )
             elif len(story) > 1 and beat is story[1]:
                 copy.gm_action = "struck"
                 copy.gm_original_summary = beat.summary
@@ -1564,13 +1667,13 @@ class Builder(WikiMixin):
             self.add(copy)
         versions = [
             ("pipeline", draft, run_id, None, None, end + timedelta(minutes=24)),
-            ("gm_edit", edited, None, self.dana, None, end + timedelta(days=1)),
-            ("rewrite", script.recap, run2, self.dana, 2, rewritten_at),
+            ("gm_edit", edited, None, self.gm, None, end + timedelta(days=1)),
+            ("rewrite", script.recap, run2, self.gm, 2, rewritten_at),
         ]
         for index, (source, text, run, author, corrections, at) in enumerate(versions):
             self.add(
                 SessionSummaryVersion(
-                    id=did(f"summary-version:{number}:{index}"),
+                    id=self.did(f"summary-version:{number}:{index}"),
                     session_id=session.id,
                     run_id=run,
                     correction_count=corrections,
@@ -1593,7 +1696,7 @@ class Builder(WikiMixin):
             ("strike", None, None),
             (
                 "rewrite",
-                "Rewritten by Dana: the timing was Nix's, not the ledger's.",
+                f"Rewritten by {self.gm_short}: the timing was Nix's, not the ledger's.",
                 None,
             ),
             ("relabel", None, "decision"),
@@ -1601,14 +1704,14 @@ class Builder(WikiMixin):
         for (action, summary, kind), beat in zip(plan, story[1:4]):
             self.add(
                 SessionPendingCorrection(
-                    id=did(f"correction:{played.number}:{action}"),
+                    id=self.did(f"correction:{played.number}:{action}"),
                     session_id=self.sid(played.number),
                     base_run_id=run_id,
                     beat_id=beat.id,
                     action=action,
                     summary=summary,
                     kind=kind,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(hours=3),
                     updated_at=self.now - timedelta(hours=3),
                 )
@@ -1644,12 +1747,12 @@ class Builder(WikiMixin):
             f"Prep for next time: {played.line} Who shone: "
             f"{', '.join(world.CHAR_BY_KEY[k].short for k in played.shines)}."
         )
-        gm_versions = [(gm_text, self.dana, start - timedelta(days=2))]
+        gm_versions = [(gm_text, self.gm, start - timedelta(days=2))]
         if number % 3 == 0:
             gm_versions.append(
                 (
                     gm_text + " Remember the tideline clause.",
-                    self.dana,
+                    self.gm,
                     start + timedelta(hours=2),
                 )
             )
@@ -1661,11 +1764,11 @@ class Builder(WikiMixin):
             gm_versions.append(
                 (
                     gm_versions[-1][0] + "\n\n" + "\n".join(world.QUICK_NOTE_LINES),
-                    self.dana,
+                    self.gm,
                     start + timedelta(hours=1, minutes=4),
                 )
             )
-        self._shared_note(number, "gm", self.dana, gm_versions, sources=sources)
+        self._shared_note(number, "gm", self.gm, gm_versions, sources=sources)
         private = dict(script.private_notes) if script else {}
         if not private:
             pick = rng(f"private-notes:{number}")
@@ -1683,7 +1786,7 @@ class Builder(WikiMixin):
             author = self.uid(world.CHAR_BY_KEY[key].player)
             self.add(
                 SessionNote(
-                    id=did(f"note:{number}:mine:{key}"),
+                    id=self.did(f"note:{number}:mine:{key}"),
                     session_id=self.sid(number),
                     user_id=author,
                     content=text,
@@ -1705,7 +1808,7 @@ class Builder(WikiMixin):
     ) -> None:
         """A shared note and its versions. ``sources`` names the versions that
         were not a plain save, by index (``quick_note``)."""
-        note_id = did(f"note:{campaign}:{number}:{audience}")
+        note_id = self.did(f"note:{campaign}:{number}:{audience}")
         last_text, last_author, last_at = versions[-1]
         self.add(
             SessionNote(
@@ -1722,7 +1825,7 @@ class Builder(WikiMixin):
         for index, (text, author, at) in enumerate(versions):
             self.add(
                 SessionNoteVersion(
-                    id=did(f"note-version:{campaign}:{number}:{audience}:{index}"),
+                    id=self.did(f"note-version:{campaign}:{number}:{audience}:{index}"),
                     note_id=note_id,
                     text=text,
                     source=(sources or {}).get(index, "edit"),
@@ -1752,9 +1855,9 @@ class Builder(WikiMixin):
             if line.quote:
                 self.add(
                     SessionHighlight(
-                        id=did(f"highlight:{number}:{index}:quote"),
+                        id=self.did(f"highlight:{number}:{index}:quote"),
                         session_id=self.sid(number),
-                        campaign_id=MAIN_ID,
+                        campaign_id=self.main_id,
                         kind=HighlightKind.quote,
                         speaker=self._label(line.character),
                         text=line.text,
@@ -1767,14 +1870,14 @@ class Builder(WikiMixin):
             if line.moment:
                 self.add(
                     SessionHighlight(
-                        id=did(f"highlight:{number}:{index}:moment"),
+                        id=self.did(f"highlight:{number}:{index}:moment"),
                         session_id=self.sid(number),
-                        campaign_id=MAIN_ID,
+                        campaign_id=self.main_id,
                         kind=HighlightKind.moment,
                         text=line.moment,
                         timestamp_ref=stamp,
                         approved=approved,
-                        edited_by_id=self.dana if approved else None,
+                        edited_by_id=self.gm if approved else None,
                         created_at=self.start_of(number)
                         + timedelta(hours=1, minutes=30),
                     )
@@ -1797,7 +1900,7 @@ class Builder(WikiMixin):
                 continue  # the owner's prompt stays open for them to answer
             self.add(
                 SessionFeedback(
-                    id=did(f"feedback:{number}:{key}"),
+                    id=self.did(f"feedback:{number}:{key}"),
                     session_id=self.sid(number),
                     user_id=self.uid(world.CHAR_BY_KEY[key].player),
                     star=star,
@@ -1824,7 +1927,7 @@ class Builder(WikiMixin):
             for index, character in enumerate(people[:5]):
                 self.add(
                     TranscriptFeedback(
-                        id=did(f"transcript-feedback:{number}:{character.key}"),
+                        id=self.did(f"transcript-feedback:{number}:{character.key}"),
                         session_id=self.sid(number),
                         user_id=self.uid(character.player),
                         rating=ratings[(index + number) % len(ratings)],
@@ -1850,13 +1953,13 @@ class Builder(WikiMixin):
                     holder_kind=held_by[0]
                     if held_by
                     else ("character" if item.holder else "pool"),
-                    holder_character_id=did(f"character:{item.holder}")
+                    holder_character_id=self.did(f"character:{item.holder}")
                     if item.holder
                     else None,
                     holder_entry_id=self.lore_ids[held_by[1]] if held_by else None,
                     lore_entry_id=self.lore_ids.get(page) if page else None,
-                    id=did(f"loot:{item.key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"loot:{item.key}"),
+                    campaign_id=self.main_id,
                     session_id=self.sid(item.session),
                     name=item.name,
                     qty=item.qty,
@@ -1864,7 +1967,7 @@ class Builder(WikiMixin):
                     currency=item.currency if item.value else None,
                     holder_user_id=holder,
                     notes=item.notes,
-                    created_by_id=holder or self.dana,
+                    created_by_id=holder or self.gm,
                     created_at=at,
                     updated_at=at,
                     deleted_at=at + timedelta(days=1) if item.deleted else None,
@@ -1876,14 +1979,14 @@ class Builder(WikiMixin):
         at = self.start_of(found) + timedelta(minutes=50)
         self.add(
             LootEntry(
-                id=did("loot:ring"),
-                campaign_id=MAIN_ID,
+                id=self.did("loot:ring"),
+                campaign_id=self.main_id,
                 session_id=self.sid(found),
                 name=player_title,
                 holder_kind="pool",
                 lore_entry_id=self.lore_ids[slug],
                 notes="Unidentified. On the drowned sexton's hand.",
-                created_by_id=self.dana,
+                created_by_id=self.gm,
                 created_at=at,
                 updated_at=at,
             )
@@ -1894,17 +1997,17 @@ class Builder(WikiMixin):
             )
             self.add(
                 GoldLedgerEntry(
-                    character_id=did(f"character:{gold.holder}")
+                    character_id=self.did(f"character:{gold.holder}")
                     if gold.holder
                     else None,
-                    id=did(f"gold:{index}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"gold:{index}"),
+                    campaign_id=self.main_id,
                     session_id=self.sid(gold.session),
                     amount=Decimal(gold.amount),
                     currency=gold.currency,
                     description=gold.description,
                     member_user_id=member,
-                    created_by_id=member or self.dana,
+                    created_by_id=member or self.gm,
                     created_at=self.start_of(gold.session)
                     + timedelta(minutes=55, seconds=index),
                 )
@@ -1912,28 +2015,28 @@ class Builder(WikiMixin):
         for played in world.PLAYED:
             self.add(
                 XpAward(
-                    id=did(f"xp:party:{played.number}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"xp:party:{played.number}"),
+                    campaign_id=self.main_id,
                     session_id=self.sid(played.number),
                     amount=played.xp,
                     scope=XpAwardScope.party,
                     note=f"{played.title}",
-                    created_by_id=self.dana,
+                    created_by_id=self.gm,
                     created_at=self.start_of(played.number) + timedelta(hours=1),
                 )
             )
         for index, bonus in enumerate(world.XP_BONUSES):
             self.add(
                 XpAward(
-                    id=did(f"xp:member:{index}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"xp:member:{index}"),
+                    campaign_id=self.main_id,
                     session_id=self.sid(bonus.session),
                     amount=bonus.amount,
                     scope=XpAwardScope.member,
                     member_user_id=self.uid(world.CHAR_BY_KEY[bonus.character].player),
-                    character_id=did(f"character:{bonus.character}"),
+                    character_id=self.did(f"character:{bonus.character}"),
                     note=bonus.note,
-                    created_by_id=self.dana,
+                    created_by_id=self.gm,
                     created_at=self.start_of(bonus.session)
                     + timedelta(hours=1, minutes=1),
                 )
@@ -1964,8 +2067,8 @@ class Builder(WikiMixin):
             )
             self.add(
                 PlotThread(
-                    id=did(f"quest:{quest.key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"quest:{quest.key}"),
+                    campaign_id=self.main_id,
                     title=quest.title,
                     notes=quest.notes or None,
                     status=QuestStatus(quest.status),
@@ -1986,16 +2089,16 @@ class Builder(WikiMixin):
             for key in played.npcs:
                 appearances[key].append(played.number)
         for card in world.NPC_CARDS:
-            npc_id = did(f"npc:{card.key}")
+            npc_id = self.did(f"npc:{card.key}")
             self.add(
                 NPC(
                     id=npc_id,
-                    campaign_id=MAIN_ID,
+                    campaign_id=self.main_id,
                     name=card.name,
                     pronouns=card.pronouns,
                     description=card.description,
                     tags=list(card.tags),
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.start_of(1) - timedelta(days=5),
                     updated_at=self.start_of(world.LAST_PLAYED),
                 )
@@ -2005,7 +2108,7 @@ class Builder(WikiMixin):
             for number in appearances.get(card.key, []):
                 self.add(
                     NPCAppearance(
-                        npc_id=did(f"npc:{card.key}"),
+                        npc_id=self.did(f"npc:{card.key}"),
                         session_id=self.sid(number),
                         created_at=self.start_of(number),
                     )
@@ -2013,12 +2116,12 @@ class Builder(WikiMixin):
         for milestone in world.MILESTONES:
             self.add(
                 Milestone(
-                    id=did(f"milestone:{milestone.key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"milestone:{milestone.key}"),
+                    campaign_id=self.main_id,
                     title=milestone.title,
                     description=milestone.description,
                     session_id=self.sid(milestone.session),
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.start_of(milestone.session) + timedelta(days=1),
                     milestone_date=self.start_of(milestone.session),
                     icon=milestone.icon,
@@ -2033,8 +2136,8 @@ class Builder(WikiMixin):
             made = self.start_of(1) + timedelta(days=7 * index)
             self.add(
                 CampaignArc(
-                    id=did(f"arc:{arc.key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"arc:{arc.key}"),
+                    campaign_id=self.main_id,
                     title=arc.title,
                     status=ArcStatus(arc.status),
                     sort_order=len(world.ARC_ORDER)
@@ -2048,8 +2151,8 @@ class Builder(WikiMixin):
             )
         self.add(
             CampaignStoryline(
-                id=did("storyline:amberwake"),
-                campaign_id=MAIN_ID,
+                id=self.did("storyline:amberwake"),
+                campaign_id=self.main_id,
                 body="\n\n".join(world.STORYLINE_CHAPTERS),
                 last_updated_session_id=self.sid(world.LAST_PLAYED - 1),
                 generated_at=self.start_of(world.LAST_PLAYED - 1) + timedelta(hours=2),
@@ -2058,7 +2161,7 @@ class Builder(WikiMixin):
         await self.flush()
         # Lane 8 (#925): every thread above is also a quest page, as the
         # migration would have made it, with details and objectives.
-        self.quest_pages(MAIN_ID, opened, closed)
+        self.quest_pages(self.main_id, opened, closed)
         await self.flush()
         self.quest_objectives()
         await self.flush()
@@ -2069,8 +2172,8 @@ class Builder(WikiMixin):
         for key, tool, params, output, _kept, session in world.GENERATIONS:
             self.add(
                 GenerationResult(
-                    id=did(f"generation:{key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"generation:{key}"),
+                    campaign_id=self.main_id,
                     tool_id=tool,
                     params=params,
                     output=output,
@@ -2079,7 +2182,7 @@ class Builder(WikiMixin):
                     # kept by its item (``prep_and_planning``), as P4(a)'s
                     # migration leaves it.
                     session_id=self.sid(session) if session else None,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(days=2, hours=len(key)),
                 )
             )
@@ -2089,11 +2192,11 @@ class Builder(WikiMixin):
         # a card still filed in it (it reads as Unfiled until an undo).
         scene_ids: dict[str, uuid.UUID] = {}
         for sort, (name, state) in enumerate(world.SCENES):
-            scene_ids[name] = did(f"scene:{name}")
+            scene_ids[name] = self.did(f"scene:{name}")
             self.add(
                 Scene(
                     id=scene_ids[name],
-                    campaign_id=MAIN_ID,
+                    campaign_id=self.main_id,
                     name=name,
                     sort=sort,
                     deleted_at=self.now - timedelta(days=1)
@@ -2103,7 +2206,7 @@ class Builder(WikiMixin):
                     session_id=self.sid(world.SCENE_MADE_FOR[name])
                     if name in world.SCENE_MADE_FOR
                     else None,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(days=2, minutes=sort),
                 )
             )
@@ -2113,11 +2216,11 @@ class Builder(WikiMixin):
             lore_id = self.lore_ids.get(slug) if slug else None
             if slug and lore_id is None:
                 continue
-            pin_id = did(f"pin:{key}")
+            pin_id = self.did(f"pin:{key}")
             self.add(
                 ShelfPin(
                     id=pin_id,
-                    campaign_id=MAIN_ID,
+                    campaign_id=self.main_id,
                     card_kind="lore" if slug else "note",
                     lore_entry_id=lore_id,
                     snapshot=self._lore_snapshot(slug)
@@ -2130,7 +2233,7 @@ class Builder(WikiMixin):
                     # (lane 6, P3).
                     shelf_start_session_id=self.sid(start),
                     end_session_id=self.sid(end) if end else None,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.start_of(start) - timedelta(days=1),
                 )
             )
@@ -2169,10 +2272,10 @@ class Builder(WikiMixin):
                 snapshot = {"kind": "note", "title": "Slack water", "summary": tonight}
             self.add(
                 ShelfCard(
-                    id=did(f"card:24:{key}"),
+                    id=self.did(f"card:24:{key}"),
                     session_id=self.sid(24),
                     card_kind=kind,
-                    generation_result_id=did(f"generation:{generation}")
+                    generation_result_id=self.did(f"generation:{generation}")
                     if generation
                     else None,
                     lore_entry_id=lore_id,
@@ -2182,7 +2285,7 @@ class Builder(WikiMixin):
                     scene_id=scene_ids.get(scene),
                     player_text=player_text or None,
                     pin_id=open_pins.get(slug) if slug else None,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(days=1, minutes=index),
                 )
             )
@@ -2196,13 +2299,13 @@ class Builder(WikiMixin):
             snapshot["summary"] = text
             self.add(
                 ShelfCard(
-                    id=did(f"card:24:{key}"),
+                    id=self.did(f"card:24:{key}"),
                     session_id=self.sid(24),
                     card_kind="note",
                     snapshot=snapshot,
                     position=self._position(key),
                     scene_id=scene_ids.get(scene),
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(hours=20, minutes=index),
                 )
             )
@@ -2211,19 +2314,19 @@ class Builder(WikiMixin):
         key, title, text = world.SHELF_REMOVED_NOTE
         self.add(
             ShelfCard(
-                id=did(f"card:24:{key}"),
+                id=self.did(f"card:24:{key}"),
                 session_id=self.sid(24),
                 card_kind="note",
                 snapshot={"kind": "note", "title": title, "summary": text},
                 position={},
                 removed_at=self.now - timedelta(hours=3),
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=self.now - timedelta(days=1, hours=2),
             )
         )
         # What the table was shown, each from a card on that night's shelf.
         for key, number, title, text, targets in world.SHELF_REVEALS:
-            card_id = did(f"card:{number}:{key}")
+            card_id = self.did(f"card:{number}:{key}")
             at = self.start_of(number) + timedelta(minutes=20)
             self.add(
                 ShelfCard(
@@ -2234,7 +2337,7 @@ class Builder(WikiMixin):
                     position={},
                     scene_id=scene_ids.get(world.SHELF_REVEAL_SCENES.get(key, "")),
                     player_text=text,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=at - timedelta(days=1),
                 )
             )
@@ -2243,13 +2346,13 @@ class Builder(WikiMixin):
             at = self.start_of(number) + timedelta(minutes=20)
             self.add(
                 ShelfReveal(
-                    id=did(f"reveal:{key}"),
+                    id=self.did(f"reveal:{key}"),
                     session_id=self.sid(number),
-                    shelf_card_id=did(f"card:{number}:{key}"),
+                    shelf_card_id=self.did(f"card:{number}:{key}"),
                     title=title,
                     player_text=text,
                     targets=list(targets),
-                    revealed_by=self.dana,
+                    revealed_by=self.gm,
                     revealed_at=at,
                     revoked_at=at + timedelta(minutes=2) if key == "revoked" else None,
                 )
@@ -2275,7 +2378,7 @@ class Builder(WikiMixin):
         for index, (key, name, scene, player_text) in enumerate(world.SHELF_RULE_CARDS):
             self.add(
                 ShelfCard(
-                    id=did(f"card:24:{key}"),
+                    id=self.did(f"card:24:{key}"),
                     session_id=self.sid(24),
                     card_kind="rule",
                     reference_entry_id=self._rule_id(name),
@@ -2283,15 +2386,14 @@ class Builder(WikiMixin):
                     position=self._position(key),
                     scene_id=scene_ids.get(scene),
                     player_text=player_text or None,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(hours=22, minutes=index),
                 )
             )
 
-    @staticmethod
-    def _rule_id(name: str) -> uuid.UUID:
+    def _rule_id(self, name: str) -> uuid.UUID:
         """A house rule's reference entry, by its name."""
-        return did(f"reference:{name.lower().replace(' ', '-')}")
+        return self.did(f"reference:{name.lower().replace(' ', '-')}")
 
     def _rule_snapshot(self, name: str) -> dict:
         """A house rule as ``shelf_service._rule_snapshot`` keeps it: what a
@@ -2308,7 +2410,7 @@ class Builder(WikiMixin):
             "stats": None,
             "system": self.pf2e.short_name,
             "source": "Amberwake house rules",
-            "pack_id": str(did("pack:amberwake-house-rules")),
+            "pack_id": str(self.did("pack:amberwake-house-rules")),
             "slug": slug,
         }
 
@@ -2361,10 +2463,10 @@ class Builder(WikiMixin):
             start = at(end + timedelta(minutes=thread.minutes))
             stamps = [at(start + timedelta(minutes=p.minutes)) for p in thread.posts]
             last = max(stamps)
-            thread_id = did(f"thread:{thread.key}")
+            thread_id = self.did(f"thread:{thread.key}")
             row = DiscussionThread(
                 id=thread_id,
-                campaign_id=MAIN_ID,
+                campaign_id=self.main_id,
                 kind=thread.kind,
                 title=thread.title,
                 started_by=self.uid(thread.by),
@@ -2383,10 +2485,10 @@ class Builder(WikiMixin):
                     self.uid(thread.by) if thread.audience == "mine" else None
                 ),
                 verdict=thread.verdict,
-                verdict_by=self.dana if thread.verdict else None,
+                verdict_by=self.gm if thread.verdict else None,
                 verdict_at=last if thread.verdict else None,
                 locked_at=at(last + timedelta(minutes=2)) if thread.locked else None,
-                locked_by=self.dana if thread.locked else None,
+                locked_by=self.gm if thread.locked else None,
                 deleted_at=at(last + timedelta(days=1)) if thread.deleted else None,
                 created_at=start,
                 last_post_at=last,
@@ -2396,14 +2498,14 @@ class Builder(WikiMixin):
             for who in thread.people:
                 self.add(
                     DiscussionAudiencePerson(
-                        id=did(f"thread-person:{thread.key}:{who}"),
+                        id=self.did(f"thread-person:{thread.key}:{who}"),
                         thread_id=thread_id,
                         user_id=self.uid(who),
                     )
                 )
             posts[thread.key] = []
             for index, (post, stamp) in enumerate(zip(thread.posts, stamps)):
-                post_id = did(f"post:{thread.key}:{index}")
+                post_id = self.did(f"post:{thread.key}:{index}")
                 canon = thread.canon if index == thread.answer else None
                 row_post = DiscussionPost(
                     id=post_id,
@@ -2412,14 +2514,14 @@ class Builder(WikiMixin):
                     body=post.body,
                     audience_kind=post.note,
                     hidden_at=at(stamp + timedelta(minutes=5)) if post.hidden else None,
-                    hidden_by=self.dana if post.hidden else None,
+                    hidden_by=self.gm if post.hidden else None,
                     edited_at=(
                         at(stamp + timedelta(minutes=10)) if post.edited_by else None
                     ),
                     edited_by=self.uid(post.edited_by) if post.edited_by else None,
                     canon_lore_entry_id=self.lore_ids.get(canon) if canon else None,
                     canon_at=at(stamp + timedelta(days=1)) if canon else None,
-                    canon_by=self.dana if canon else None,
+                    canon_by=self.gm if canon else None,
                     created_at=stamp,
                 )
                 self.add(row_post)
@@ -2427,7 +2529,7 @@ class Builder(WikiMixin):
                 for who in post.people:
                     self.add(
                         DiscussionAudiencePerson(
-                            id=did(f"post-person:{thread.key}:{index}:{who}"),
+                            id=self.did(f"post-person:{thread.key}:{index}:{who}"),
                             post_id=post_id,
                             user_id=self.uid(who),
                         )
@@ -2474,7 +2576,7 @@ class Builder(WikiMixin):
                 continue
             self.add(
                 DiscussionRead(
-                    user_id=self.dana,
+                    user_id=self.gm,
                     thread_id=threads[thread.key].id,
                     read_at=threads[thread.key].last_post_at,
                 )
@@ -2510,9 +2612,9 @@ class Builder(WikiMixin):
                 stamp = subject.verdict_at
             self.add(
                 Notification(
-                    id=did(f"notification:talk:{index}"),
+                    id=self.did(f"notification:talk:{index}"),
                     user_id=self.uid(who),
-                    campaign_id=MAIN_ID,
+                    campaign_id=self.main_id,
                     kind=kind,
                     subject_type=subject_type,
                     subject_id=subject.id,
@@ -2532,24 +2634,24 @@ class Builder(WikiMixin):
             for index, text in enumerate(texts):
                 self.add(
                     SafetyEntry(
-                        id=did(f"safety:{kind}:{index}"),
-                        campaign_id=MAIN_ID,
+                        id=self.did(f"safety:{kind}:{index}"),
+                        campaign_id=self.main_id,
                         kind=kind,
                         text=text,
                         sort=index,
-                        created_by=self.dana,
+                        created_by=self.gm,
                         created_at=agreed,
                         updated_at=agreed,
                     )
                 )
         self.add(
             SafetyEntry(
-                id=did("safety:line:removed"),
-                campaign_id=MAIN_ID,
+                id=self.did("safety:line:removed"),
+                campaign_id=self.main_id,
                 kind="line",
                 text=world.REMOVED_LINE,
                 sort=len(world.LINES),
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=agreed,
                 updated_at=self.start_of(10),
                 removed_at=self.start_of(10),
@@ -2562,8 +2664,8 @@ class Builder(WikiMixin):
             newest = day if newest is None or day > newest else newest
             self.add(
                 SafetySubmission(
-                    id=did(f"safety:submission:{index}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"safety:submission:{index}"),
+                    campaign_id=self.main_id,
                     kind=kind,
                     text=text,
                     session_id=self.sid(session) if session else None,
@@ -2574,12 +2676,12 @@ class Builder(WikiMixin):
         # rather than the moment, as the queue itself is.
         self.add(
             Notification(
-                id=did("notification:safety-waiting"),
-                user_id=self.dana,
-                campaign_id=MAIN_ID,
+                id=self.did("notification:safety-waiting"),
+                user_id=self.gm,
+                campaign_id=self.main_id,
                 kind="safety_waiting",
                 subject_type="campaign",
-                subject_id=MAIN_ID,
+                subject_id=self.main_id,
                 created_at=datetime.combine(newest, time(0), tzinfo=self.tz),
                 read_at=None,
             )
@@ -2647,7 +2749,7 @@ class Builder(WikiMixin):
         for part, index in on_shelf:
             entry = plan[part][index]
             text = entry.get("text") or entry.get("name")
-            card_id = did(f"card:{number}:plan-{part}-{index}")
+            card_id = self.did(f"card:{number}:plan-{part}-{index}")
             self.add(
                 ShelfCard(
                     id=card_id,
@@ -2659,7 +2761,7 @@ class Builder(WikiMixin):
                         "summary": text,
                     },
                     position={},
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=at + timedelta(minutes=10 + index),
                 )
             )
@@ -2672,7 +2774,7 @@ class Builder(WikiMixin):
         if kind == "generation":
             tool, output = self._workbench_run(source)
             return {
-                "generation_result_id": did(f"generation:{source}"),
+                "generation_result_id": self.did(f"generation:{source}"),
                 "snapshot": self._generation_snapshot(tool, output or {}),
             }
         if kind == "lore":
@@ -2696,15 +2798,15 @@ class Builder(WikiMixin):
         for key, tool, params, output, status, error, session, days in world.PREP_RUNS:
             self.add(
                 GenerationResult(
-                    id=did(f"generation:{key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"generation:{key}"),
+                    campaign_id=self.main_id,
                     tool_id=tool,
                     params=params,
                     output=output,
                     status=status,
                     error=error,
                     session_id=self.sid(session) if session else None,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(days=days),
                 )
             )
@@ -2721,6 +2823,8 @@ class Builder(WikiMixin):
             parts,
         ) in world.PREP_SHEETS:
             main = campaign == world.CAMPAIGN_KEY
+            if not main and self.variant is not AMBERWAKE:
+                continue  # the Tuesday Tide's sheet: not mirrored
             played = main and number <= world.LAST_PLAYED
             # A played session's sheet was written the week before it; an
             # upcoming one's this week.
@@ -2744,12 +2848,14 @@ class Builder(WikiMixin):
             ]
             self.add(
                 PrepSheet(
-                    id=did(f"prep-sheet:{campaign}:{number}"),
-                    campaign_id=MAIN_ID if main else TUESDAY_ID,
+                    id=self.did(f"prep-sheet:{campaign}:{number}"),
+                    campaign_id=self.main_id if main else TUESDAY_ID,
                     session_id=self.sid(number, campaign),
                     want=want or None,
                     plan=plan,
-                    plan_result_id=did(f"generation:{plan_key}") if plan_key else None,
+                    plan_result_id=self.did(f"generation:{plan_key}")
+                    if plan_key
+                    else None,
                     plan_drafted_at=drafted_at,
                     inputs_changed_at=self.now - timedelta(days=changed)
                     if changed
@@ -2757,7 +2863,7 @@ class Builder(WikiMixin):
                     # Each save the GM made moved it (D40); a blank sheet was
                     # saved once, emptied.
                     version=3 if want else 1,
-                    updated_by=self.dana,
+                    updated_by=self.gm,
                     created_at=made,
                     updated_at=max([made, *touched]),
                 )
@@ -2773,18 +2879,18 @@ class Builder(WikiMixin):
             found = self._item_source(kind, source)
             if found is None:
                 continue
-            pin_ids[key] = did(f"pin:prep:{key}")
+            pin_ids[key] = self.did(f"pin:prep:{key}")
             self.add(
                 ShelfPin(
                     id=pin_ids[key],
-                    campaign_id=MAIN_ID,
+                    campaign_id=self.main_id,
                     card_kind=kind,
                     start_session_id=self.sid(start),
                     shelf_start_session_id=self.sid(shelf_start)
                     if shelf_start
                     else None,
                     end_session_id=self.sid(end) if end else None,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.start_of(start) - timedelta(days=3),
                     **found,
                 )
@@ -2801,12 +2907,12 @@ class Builder(WikiMixin):
             found = self._item_source(kind, source)
             self.add(
                 ShelfCard(
-                    id=did(f"card:{shelf_start}:pin-{key}"),
+                    id=self.did(f"card:{shelf_start}:pin-{key}"),
                     session_id=self.sid(shelf_start),
                     card_kind=kind,
                     position={},
                     pin_id=pin_ids[key],
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(days=2),
                     **found,
                 )
@@ -2829,15 +2935,15 @@ class Builder(WikiMixin):
                 continue
             self.add(
                 PrepItem(
-                    id=did(f"prep-item:{key}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"prep-item:{key}"),
+                    campaign_id=self.main_id,
                     session_id=self.sid(number) if number else None,
                     section=section,
                     kind=kind,
                     pin_id=pin_ids.get(pin_key) if pin_key else None,
                     sort=sort[(number, section)],
                     removed_at=self.now - timedelta(hours=20) if removed else None,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.now - timedelta(days=days),
                     **found,
                 )
@@ -2852,7 +2958,7 @@ class Builder(WikiMixin):
             return  # no pf2e system on this instance; nothing to attach a pack to
         from app.reference import affirmation
 
-        pack_id = did("pack:amberwake-house-rules")
+        pack_id = self.did("pack:amberwake-house-rules")
         imported = self.start_of(12)
         by_kind: dict[str, int] = defaultdict(int)
         for kind, *_ in world.HOUSE_RULES:
@@ -2861,12 +2967,12 @@ class Builder(WikiMixin):
             ContentPack(
                 id=pack_id,
                 scope="campaign",
-                campaign_id=MAIN_ID,
+                campaign_id=self.main_id,
                 system_id=self.pf2e.id,
                 key="amberwake-house-rules",
                 name="Amberwake house rules",
                 version="3",
-                publisher="Dana Whitlock",
+                publisher=self.gm_name,
                 description="Tide-gates, name-debts and the rules the table made up along the way.",
                 language="en",
                 format="questboard",
@@ -2879,7 +2985,7 @@ class Builder(WikiMixin):
                     "id": "custom",
                     "name": "Table use only",
                     "url": None,
-                    "notice": "Written by Dana Whitlock for this table.",
+                    "notice": f"Written by {self.gm_name} for this table.",
                     "redistributable": False,
                 },
                 counts={
@@ -2892,10 +2998,10 @@ class Builder(WikiMixin):
                 affirmation={
                     "version": affirmation.AFFIRMATION_VERSION,
                     "accepted_at": imported.isoformat(),
-                    "user_id": str(self.dana),
+                    "user_id": str(self.gm),
                     "text_sha256": affirmation.AFFIRMATION_TEXT_SHA256,
                 },
-                imported_by=self.dana,
+                imported_by=self.gm,
                 imported_at=imported,
                 created_at=imported,
                 updated_at=imported,
@@ -2906,7 +3012,7 @@ class Builder(WikiMixin):
             slug = name.lower().replace(" ", "-")
             self.add(
                 ReferenceEntry(
-                    id=did(f"reference:{slug}"),
+                    id=self.did(f"reference:{slug}"),
                     pack_id=pack_id,
                     system_id=self.pf2e.id,
                     kind=kind,
@@ -2945,11 +3051,11 @@ class Builder(WikiMixin):
             }[state]
             self.add(
                 CampaignInvite(
-                    id=did(f"invite:{key}"),
-                    campaign_id=MAIN_ID,
-                    code="demo-" + did(f"invite-code:{key}").hex[:12],
+                    id=self.did(f"invite:{key}"),
+                    campaign_id=self.main_id,
+                    code="demo-" + self.did(f"invite-code:{key}").hex[:12],
                     label=label,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=at,
                     expires_at=expires,
                     max_uses=max_uses,
@@ -2963,10 +3069,10 @@ class Builder(WikiMixin):
         for person, invite, outcome in world.REDEMPTIONS:
             self.add(
                 InviteRedemption(
-                    id=did(f"redemption:{person}"),
-                    invite_id=did(f"invite:{invite}"),
-                    user_id=did(f"user:{person}"),
-                    campaign_id=MAIN_ID,
+                    id=self.did(f"redemption:{person}"),
+                    invite_id=self.did(f"invite:{invite}"),
+                    user_id=self.uid(person),
+                    campaign_id=self.main_id,
                     redeemed_at=created + timedelta(days=3, hours=len(person)),
                     outcome=outcome,
                 )
@@ -2974,10 +3080,10 @@ class Builder(WikiMixin):
             if outcome == "requested":
                 self.add(
                     CampaignJoinRequest(
-                        id=did(f"join-request:{person}"),
-                        campaign_id=MAIN_ID,
-                        user_id=did(f"user:{person}"),
-                        invite_id=did(f"invite:{invite}"),
+                        id=self.did(f"join-request:{person}"),
+                        campaign_id=self.main_id,
+                        user_id=self.uid(person),
+                        invite_id=self.did(f"invite:{invite}"),
                         created_at=self.now - timedelta(days=1, hours=len(person)),
                     )
                 )
@@ -2991,10 +3097,10 @@ class Builder(WikiMixin):
                 resolved = at + timedelta(days=1)
             self.add(
                 CampaignOwnershipOffer(
-                    id=did(f"offer:{key}"),
-                    campaign_id=MAIN_ID,
-                    from_user_id=did(f"user:{sender}"),
-                    to_user_id=did(f"user:{recipient}"),
+                    id=self.did(f"offer:{key}"),
+                    campaign_id=self.main_id,
+                    from_user_id=self.uid(sender),
+                    to_user_id=self.uid(recipient),
                     created_at=at,
                     expires_at=expires,
                     resolved_at=resolved,
@@ -3037,12 +3143,12 @@ class Builder(WikiMixin):
                 0.1,
                 False,
             ),
-            ("dana", "member_joined", "membership", did("user:meilin"), 150, True),
+            ("dana", "member_joined", "membership", self.did("user:meilin"), 150, True),
             (
                 "dana",
                 "ownership_answered",
                 "ownership_offer",
-                did("offer:marcus-1"),
+                self.did("offer:marcus-1"),
                 59,
                 True,
             ),
@@ -3059,7 +3165,7 @@ class Builder(WikiMixin):
                 "marcus",
                 "ownership_offer",
                 "ownership_offer",
-                did("offer:marcus-2"),
+                self.did("offer:marcus-2"),
                 2,
                 False,
             ),
@@ -3074,13 +3180,40 @@ class Builder(WikiMixin):
                 False,
             ),
         ]
+        if self.variant.swap_seats:
+            # The GM copy (#951) is for reviewing the GM's side, so its GM
+            # also has the two GM-only warnings the original's bell has no
+            # row for (D151), both drawn from sessions already in this state:
+            # the one short of players, and the recording in the bin.
+            short = next(u for u in world.UPCOMING if u.state == "at_risk")
+            binned = next(
+                p for p in world.PLAYED if p.after == world.AFTER_AUDIO_IN_BIN
+            )
+            rows += [
+                (
+                    "dana",
+                    "session_at_risk",
+                    "session",
+                    self.sid(short.number),
+                    0.2,
+                    False,
+                ),
+                (
+                    "dana",
+                    "audio_deletion_pending",
+                    "session",
+                    self.sid(binned.number),
+                    0.4,
+                    False,
+                ),
+            ]
         for index, (who, kind, subject_type, subject_id, days, read) in enumerate(rows):
             at = self.now - timedelta(days=days)
             self.add(
                 Notification(
-                    id=did(f"notification:{index}"),
+                    id=self.did(f"notification:{index}"),
                     user_id=self.uid(who),
-                    campaign_id=MAIN_ID,
+                    campaign_id=self.main_id,
                     kind=kind,
                     subject_type=subject_type,
                     subject_id=subject_id,
@@ -3094,9 +3227,9 @@ class Builder(WikiMixin):
             (
                 "campaign.ownership.transferred",
                 "ines",
-                "Ownership moved to Dana Whitlock",
+                f"Ownership moved to {self.gm_name}",
                 "campaign",
-                MAIN_ID,
+                self.main_id,
                 169,
             ),
             (
@@ -3104,7 +3237,7 @@ class Builder(WikiMixin):
                 "dana",
                 "Invite link created: The table's standing link",
                 "invite",
-                did("invite:table"),
+                self.did("invite:table"),
                 150,
             ),
             (
@@ -3112,7 +3245,7 @@ class Builder(WikiMixin):
                 "dana",
                 "Invite link revoked: Old link from the first poster",
                 "invite",
-                did("invite:old"),
+                self.did("invite:old"),
                 148,
             ),
             (
@@ -3120,7 +3253,7 @@ class Builder(WikiMixin):
                 "marcus",
                 "Marcus Vane declined ownership",
                 "offer",
-                did("offer:marcus-1"),
+                self.did("offer:marcus-1"),
                 59,
             ),
             (
@@ -3128,7 +3261,7 @@ class Builder(WikiMixin):
                 "dana",
                 "Ownership offer to Tomás Ferreira withdrawn",
                 "offer",
-                did("offer:tomas"),
+                self.did("offer:tomas"),
                 44,
             ),
             (
@@ -3136,7 +3269,7 @@ class Builder(WikiMixin):
                 "dana",
                 "Wiki entry moved to the bin: Quill (duplicate)",
                 "lore_entry",
-                did("lore:amberwake:trashed-quill-duplicate"),
+                self.did("lore:amberwake:trashed-quill-duplicate"),
                 60,
             ),
             (
@@ -3144,20 +3277,20 @@ class Builder(WikiMixin):
                 "dana",
                 "Ownership offered to Marcus Vane",
                 "offer",
-                did("offer:marcus-2"),
+                self.did("offer:marcus-2"),
                 2,
             ),
         ]
         for index, (event, actor, text, target_type, target, days) in enumerate(events):
             self.add(
                 AuditLog(
-                    id=did(f"audit:{index}"),
+                    id=self.did(f"audit:{index}"),
                     created_at=self.now - timedelta(days=days),
-                    actor_id=did(f"user:{actor}"),
+                    actor_id=self.uid(actor),
                     event=event,
                     description=text,
                     context={"demo_seed": True},
-                    campaign_id=MAIN_ID,
+                    campaign_id=self.main_id,
                     target_type=target_type,
                     target_id=str(target),
                 )
@@ -3194,7 +3327,7 @@ class Builder(WikiMixin):
         self.add(
             CampaignMember(
                 campaign_id=TUESDAY_ID,
-                user_id=self.dana,
+                user_id=self.gm,
                 role=MemberRole.gm,
                 joined_at=created,
             )
@@ -3211,7 +3344,7 @@ class Builder(WikiMixin):
             self.add(
                 CampaignMember(
                     campaign_id=TUESDAY_ID,
-                    user_id=did(f"user:{person}"),
+                    user_id=self.did(f"user:{person}"),
                     role=MemberRole.player,
                     joined_at=created + timedelta(days=1),
                 )
@@ -3219,7 +3352,7 @@ class Builder(WikiMixin):
         await self.flush()
         lore: dict[str, uuid.UUID] = {}
         for slug, title, kind, body in world.TUESDAY_WIKI:
-            lore[slug] = did(f"lore:{key}:{slug}")
+            lore[slug] = self.did(f"lore:{key}:{slug}")
             self.add(
                 LoreEntry(
                     id=lore[slug],
@@ -3228,9 +3361,9 @@ class Builder(WikiMixin):
                     title=title,
                     body=body,
                     summary=body.split(". ")[0] + ".",
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=created + timedelta(days=2),
-                    version_id=did(f"version-id:{key}:{slug}"),
+                    version_id=self.did(f"version-id:{key}:{slug}"),
                 )
             )
         await self.flush()
@@ -3238,7 +3371,7 @@ class Builder(WikiMixin):
             slug = name.lower().replace(" ", "-")
             self.add(
                 CampaignCharacter(
-                    id=did(f"character:{key}:{char_key}"),
+                    id=self.did(f"character:{key}:{char_key}"),
                     campaign_id=TUESDAY_ID,
                     user_id=self.uid(player),
                     name=name,
@@ -3276,7 +3409,7 @@ class Builder(WikiMixin):
                 scheduling_mode=SchedulingMode.direct,
                 confirmed_time=start,
                 end_time=end,
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=start - timedelta(days=7),
                 updated_at=start - timedelta(days=1),
             )
@@ -3290,7 +3423,7 @@ class Builder(WikiMixin):
                         audio_processed_at=end + timedelta(minutes=20),
                         audio_deleted_at=end + timedelta(days=1),
                         content_approved_at=end + timedelta(days=1),
-                        content_approved_by_id=self.dana,
+                        content_approved_by_id=self.gm,
                         **common,
                     )
                 )
@@ -3311,7 +3444,7 @@ class Builder(WikiMixin):
             if session.played:
                 self.add(
                     SessionSummaryVersion(
-                        id=did(f"summary-version:{key}:{session.number}"),
+                        id=self.did(f"summary-version:{key}:{session.number}"),
                         session_id=sid,
                         text=session.summary,
                         source="legacy",
@@ -3321,7 +3454,7 @@ class Builder(WikiMixin):
                 for person in ("member", "jun", "ines"):
                     self.add(
                         SessionAttendance(
-                            id=did(f"attendance:{key}:{session.number}:{person}"),
+                            id=self.did(f"attendance:{key}:{session.number}:{person}"),
                             session_id=sid,
                             user_id=self.uid(person),
                             attended=not (person == "ines" and session.number == 2),
@@ -3347,7 +3480,7 @@ class Builder(WikiMixin):
                 for offset in REMINDER_OFFSETS:
                     self.add(
                         SessionReminderSent(
-                            id=did(f"reminder:{key}:{session.number}:{offset}"),
+                            id=self.did(f"reminder:{key}:{session.number}:{offset}"),
                             session_id=sid,
                             offset_minutes=offset,
                             sent_at=self.now,
@@ -3355,9 +3488,9 @@ class Builder(WikiMixin):
                     )
                 self.add(
                     SessionAttendance(
-                        id=did(f"attendance:{key}:{session.number}:jun"),
+                        id=self.did(f"attendance:{key}:{session.number}:jun"),
                         session_id=sid,
-                        user_id=did("user:jun"),
+                        user_id=self.did("user:jun"),
                         rsvp_status=RsvpStatus.yes,
                         rsvp_at=self.now - timedelta(days=1),
                         noted_at=self.now - timedelta(days=1),
@@ -3365,7 +3498,7 @@ class Builder(WikiMixin):
                 )
                 self.add(
                     Notification(
-                        id=did(f"notification:{key}:{session.number}"),
+                        id=self.did(f"notification:{key}:{session.number}"),
                         user_id=self.member_id,
                         campaign_id=TUESDAY_ID,
                         kind="session_confirmed",
@@ -3394,17 +3527,17 @@ class Builder(WikiMixin):
                 "Archive stair key",
                 3,
                 "Treasure · iron, heavy, warm",
-                did("user:jun"),
+                self.did("user:jun"),
             ),
         )
         played_by = {
-            self.uid(player): did(f"character:{key}:{char_key}")
+            self.uid(player): self.did(f"character:{key}:{char_key}")
             for char_key, _name, _pronouns, player, _cls in world.TUESDAY_CAST
         }
         for loot_key, name, number, notes, holder in loot:
             self.add(
                 LootEntry(
-                    id=did(f"loot:{loot_key}"),
+                    id=self.did(f"loot:{loot_key}"),
                     campaign_id=TUESDAY_ID,
                     session_id=self.sid(number, key),
                     name=name,
@@ -3412,7 +3545,7 @@ class Builder(WikiMixin):
                     holder_user_id=holder,
                     holder_kind="character" if holder in played_by else "pool",
                     holder_character_id=played_by.get(holder),
-                    created_by_id=self.dana,
+                    created_by_id=self.gm,
                 )
             )
         for quest_key, title, status, intro, resolved in (
@@ -3421,7 +3554,7 @@ class Builder(WikiMixin):
         ):
             self.add(
                 PlotThread(
-                    id=did(f"quest:{quest_key}"),
+                    id=self.did(f"quest:{quest_key}"),
                     campaign_id=TUESDAY_ID,
                     title=title,
                     status=QuestStatus(status),
@@ -3434,7 +3567,7 @@ class Builder(WikiMixin):
             self.tuesday_quest(quest_key, title, status, intro, resolved, created)
         self.add(
             CampaignMute(
-                user_id=did("user:ines"),
+                user_id=self.did("user:ines"),
                 campaign_id=TUESDAY_ID,
                 muted_at=created + timedelta(days=3),
             )
@@ -3444,7 +3577,7 @@ class Builder(WikiMixin):
         self.add(
             CampaignMember(
                 campaign_id=TUESDAY_ID,
-                user_id=did("user:priya"),
+                user_id=self.did("user:priya"),
                 role=MemberRole.gm,
                 joined_at=created + timedelta(days=35),
             )
@@ -3495,7 +3628,7 @@ class Builder(WikiMixin):
             )
             self.add(
                 SessionUsage(
-                    id=did(f"usage:admin:{key}:{session.number}"),
+                    id=self.did(f"usage:admin:{key}:{session.number}"),
                     session_id=sid,
                     campaign_id=campaign_id,
                     started_at=start + timedelta(minutes=5),
@@ -3531,7 +3664,7 @@ class Builder(WikiMixin):
         )
         self.add(
             SessionSummaryVersion(
-                id=did(f"summary-version:admin:{key}:{session.number}"),
+                id=self.did(f"summary-version:admin:{key}:{session.number}"),
                 session_id=sid,
                 text=session.summary,
                 source="legacy",
@@ -3544,7 +3677,7 @@ class Builder(WikiMixin):
         if session.number == len(world.SALT_CROWN_SESSIONS) - 1:
             self.add(
                 SessionUsage(
-                    id=did(f"usage:admin:{key}:{session.number}:hosted"),
+                    id=self.did(f"usage:admin:{key}:{session.number}:hosted"),
                     session_id=sid,
                     campaign_id=campaign_id,
                     started_at=processed - timedelta(minutes=15),
@@ -3573,7 +3706,7 @@ class Builder(WikiMixin):
 
     async def salt_crown_campaign(self) -> None:
         key = world.SALT_CROWN_KEY
-        rook = did("user:rook")
+        rook = self.did("user:rook")
         created = self.now - timedelta(
             weeks=world.SALT_CROWN_SESSIONS[0].weeks_ago, days=7
         )
@@ -3619,7 +3752,7 @@ class Builder(WikiMixin):
             self.add(
                 CampaignMember(
                     campaign_id=SALT_CROWN_ID,
-                    user_id=did(f"user:{person}"),
+                    user_id=self.did(f"user:{person}"),
                     role=MemberRole.player,
                     joined_at=created + timedelta(days=1),
                 )
@@ -3636,7 +3769,7 @@ class Builder(WikiMixin):
         disable/enable pair have something real to name (#879, D145)."""
         from app.reference import affirmation
 
-        pack_id = did("pack:salt-crown-marginalia")
+        pack_id = self.did("pack:salt-crown-marginalia")
         imported = self.now - timedelta(weeks=world.SALT_CROWN_SESSIONS[0].weeks_ago)
         self.add(
             ContentPack(
@@ -3654,7 +3787,7 @@ class Builder(WikiMixin):
                 source={
                     "filename": "salt-crown-marginalia.json",
                     "bytes": 980,
-                    "sha256": did("pack-bytes:salt-crown").hex * 2,
+                    "sha256": self.did("pack-bytes:salt-crown").hex * 2,
                 },
                 licence={
                     "id": "custom",
@@ -3689,7 +3822,7 @@ class Builder(WikiMixin):
         )
         self.add(
             ReferenceEntry(
-                id=did("reference:salt-crown:tide-locked-hatch"),
+                id=self.did("reference:salt-crown:tide-locked-hatch"),
                 pack_id=pack_id,
                 system_id=self.pf2e.id,
                 kind="hazard",
@@ -3710,7 +3843,7 @@ class Builder(WikiMixin):
         )
         self.add(
             ReferenceEntry(
-                id=did("reference:salt-crown:signatory-seal"),
+                id=self.did("reference:salt-crown:signatory-seal"),
                 pack_id=pack_id,
                 system_id=self.pf2e.id,
                 kind="item",
@@ -3732,7 +3865,7 @@ class Builder(WikiMixin):
 
     async def brinewatch_campaign(self) -> None:
         key = world.BRINEWATCH_KEY
-        rook = did("user:rook")
+        rook = self.did("user:rook")
         session = world.BRINEWATCH_SESSION
         when = self.now - timedelta(weeks=session.weeks_ago)
         start, _ = self.times(when.astimezone(self.tz).date())
@@ -3770,7 +3903,7 @@ class Builder(WikiMixin):
             self.add(
                 CampaignMember(
                     campaign_id=BRINEWATCH_ID,
-                    user_id=did(f"user:{person}"),
+                    user_id=self.did(f"user:{person}"),
                     role=MemberRole.player,
                     joined_at=created,
                 )
@@ -3781,7 +3914,7 @@ class Builder(WikiMixin):
     def _admin_audit(self) -> None:
         """Eight more audit-log events, all about the two campaigns above or
         the people in them — none touches Amberwake or the Tuesday Tide."""
-        rook = did("user:rook")
+        rook = self.did("user:rook")
         events = [
             (
                 "campaign.archived",
@@ -3803,7 +3936,7 @@ class Builder(WikiMixin):
             ),
             (
                 "campaign.owner.reassigned",
-                did("user:yusuf"),
+                self.did("user:yusuf"),
                 "Ownership of Brinewatch moved to Rook Tallis",
                 BRINEWATCH_ID,
                 "user",
@@ -3816,7 +3949,7 @@ class Builder(WikiMixin):
                 "Ade Bankole left the Salt Crown",
                 SALT_CROWN_ID,
                 "user",
-                did("user:ade"),
+                self.did("user:ade"),
                 90,
             ),
             (
@@ -3825,16 +3958,16 @@ class Builder(WikiMixin):
                 "Disabled content pack 'Salt Crown marginalia': a rightsholder notice named it",
                 SALT_CROWN_ID,
                 "content_pack",
-                did("pack:salt-crown-marginalia"),
+                self.did("pack:salt-crown-marginalia"),
                 14,
             ),
             (
                 "content_pack.enable",
                 None,
                 "Re-enabled content pack 'Amberwake house rules' after review",
-                MAIN_ID,
+                self.main_id,
                 "content_pack",
-                did("pack:amberwake-house-rules"),
+                self.did("pack:amberwake-house-rules"),
                 200,
             ),
             (
@@ -3843,16 +3976,16 @@ class Builder(WikiMixin):
                 "Rightsholder notice filed against 'Salt Crown marginalia'",
                 SALT_CROWN_ID,
                 "content_notice",
-                did("notice:salt-crown-marginalia"),
+                self.did("notice:salt-crown-marginalia"),
                 16,
             ),
             (
                 "content_notice.update",
                 None,
                 "Notice against 'Amberwake house rules' moved to reviewing",
-                MAIN_ID,
+                self.main_id,
                 "content_notice",
-                did("notice:house-rules-reviewing"),
+                self.did("notice:house-rules-reviewing"),
                 9,
             ),
             (
@@ -3876,7 +4009,7 @@ class Builder(WikiMixin):
         ) in enumerate(events):
             self.add(
                 AuditLog(
-                    id=did(f"audit:admin:{index}"),
+                    id=self.did(f"audit:admin:{index}"),
                     created_at=self.now - timedelta(days=days),
                     actor_id=actor,
                     event=event,
@@ -3892,13 +4025,13 @@ class Builder(WikiMixin):
         """Four notices, all about the seed's own campaign packs — never an
         instance pack, which would appear in a friend's real campaign's
         look-ups (#879, D145)."""
-        house_rules = did("pack:amberwake-house-rules")
-        marginalia = did("pack:salt-crown-marginalia")
-        rook = did("user:rook")
-        dana = did("user:dana")
+        house_rules = self.did("pack:amberwake-house-rules")
+        marginalia = self.did("pack:salt-crown-marginalia")
+        rook = self.did("user:rook")
+        dana = self.did("user:dana")
         self.add(
             ContentNotice(
-                id=did("notice:house-rules-received"),
+                id=self.did("notice:house-rules-received"),
                 reporter_name="Aldric Voss",
                 reporter_organisation="Voss Tabletop Licensing",
                 reporter_contact="legal@voss-licensing.demo.invalid",
@@ -3916,7 +4049,7 @@ class Builder(WikiMixin):
         )
         self.add(
             ContentNotice(
-                id=did("notice:house-rules-reviewing"),
+                id=self.did("notice:house-rules-reviewing"),
                 reporter_name="Wynn Caskett",
                 reporter_contact="wcaskett@demo.invalid",
                 claim="A second claim against the same pack's name-debt rule.",
@@ -3934,7 +4067,7 @@ class Builder(WikiMixin):
         )
         self.add(
             ContentNotice(
-                id=did("notice:salt-crown-marginalia"),
+                id=self.did("notice:salt-crown-marginalia"),
                 reporter_name="Aldric Voss",
                 reporter_organisation="Voss Tabletop Licensing",
                 reporter_contact="legal@voss-licensing.demo.invalid",
@@ -3962,7 +4095,7 @@ class Builder(WikiMixin):
         )
         self.add(
             ContentNotice(
-                id=did("notice:house-rules-rejected"),
+                id=self.did("notice:house-rules-rejected"),
                 reporter_name="Unaffiliated reporter",
                 reporter_contact="anon@demo.invalid",
                 claim="Says the whole pack should come down; names no specific record.",
