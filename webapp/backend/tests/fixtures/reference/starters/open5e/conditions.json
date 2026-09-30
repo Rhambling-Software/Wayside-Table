@@ -1,0 +1,47 @@
+{
+  "count": 2,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "key": "mired",
+      "name": "Mired",
+      "document": {
+        "key": "core",
+        "name": "Core"
+      },
+      "descriptions": [
+        {
+          "desc": "Another ruleset's mud.",
+          "document": "a5e-ag",
+          "gamesystem": "a5e"
+        },
+        {
+          "desc": "The older SRD's mud.",
+          "document": "srd-2014",
+          "gamesystem": "5e-2014"
+        },
+        {
+          "desc": "Your Speed is halved while you stand in deep mud.",
+          "document": "srd-2024",
+          "gamesystem": "5e-2024"
+        }
+      ]
+    },
+    {
+      "key": "dazzleblind",
+      "name": "Dazzleblind",
+      "document": {
+        "key": "core",
+        "name": "Core"
+      },
+      "descriptions": [
+        {
+          "desc": "Only another ruleset has this.",
+          "document": "a5e-ag",
+          "gamesystem": "a5e"
+        }
+      ]
+    }
+  ]
+}
