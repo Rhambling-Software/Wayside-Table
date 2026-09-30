@@ -56,6 +56,7 @@ from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
 from app.reference import adapters as adapter_registry
 from app.reference import affirmation as affirmation_module
+from app.reference import fields as reference_fields
 from app.reference import pack_sheets
 from app.reference import sanitize
 from app.reference.adapters.base import (
@@ -461,6 +462,17 @@ async def normalise(
             )
             _warn(outcome, f"{record.name}: {stats_warning}")
 
+        fields, fields_problem = reference_fields.check(
+            kind, getattr(record, "fields", None)
+        )
+        if fields_problem:
+            extra["unvalidated_fields"] = record.fields
+            _warn(
+                outcome,
+                f"{record.name}: {fields_problem}, so its fields were kept "
+                "as data only",
+            )
+
         visibility = "gm" if record.visibility == "gm" else default_visibility
 
         outcome.rows.append(
@@ -479,6 +491,7 @@ async def normalise(
                 "summary": sanitize.sanitize_summary(record.summary),
                 "body_md": body,
                 "stats": stats,
+                "fields": fields,
                 "extra": extra,
                 "visibility": visibility,
                 "source_ref": record.source_ref or {},

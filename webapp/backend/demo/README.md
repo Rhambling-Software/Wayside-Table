@@ -290,6 +290,12 @@ if asked). The seed does not import them.
 
 The seed's own campaign pack (Amberwake house rules) has a different key, so importing these never collides with it.
 
+**Character content for sheets** (lane 11, #737) is not copied here: the two mini character packs — Pathfinder 2e
+(ORC, 68 entries) and D&D 5e SRD 5.2.1 (CC-BY-4.0, 63 entries), mechanics only, each entry with the structured
+`fields` the sheet definitions read — live once, in `webapp/backend/tests/fixtures/packs/<name>/` (`manifest.json` +
+`records.jsonl`), and the seed and the journeys read them from there. To import one by hand, zip the two files into a
+`.qbpack` and upload it through **Admin → Content packs**.
+
 ## How a lane extends the seed
 
 A lane that adds or changes a feature extends this seed **in the same PR series**, and updates the coverage

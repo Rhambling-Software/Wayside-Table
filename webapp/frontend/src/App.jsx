@@ -143,6 +143,8 @@ const WikiGroupPage = lazy(() => import("./pages/wiki/Group.jsx"));
 // (WIKI-3, WIKI-5, WIKI-17, WIKI-18, lane 8 PR P2, #734).
 const WikiArticlePage = lazy(() => import("./pages/wiki/Article.jsx"));
 const WikiHistoryPage = lazy(() => import("./pages/wiki/History.jsx"));
+// A character's or a creature's sheet, read (lane 11 PR 9, #737, WIKI-19).
+const SheetPage = lazy(() => import("./pages/sheet/SheetPage.jsx"));
 const WikiRecentPage = lazy(() => import("./pages/wiki/Recent.jsx"));
 const WikiDeletedPage = lazy(() => import("./pages/wiki/Deleted.jsx"));
 // The party and the quest log (WIKI-12, WIKI-13, lane 8 PR P5, #734),
@@ -472,6 +474,7 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiEditorPage key="edit" />} />
       <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftPage />} />
       <Route path="/campaigns/:id/wiki/:entryId/history" element={<WikiHistoryPage />} />
+      <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<SheetPage />} />
       <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticlePage />} />
       {/* An article's Talk tab (WIKI-4, T8(a)), beside its edit and draft. */}
       <Route path="/campaigns/:id/wiki/:entryId/talk" element={<ArticleTalk />} />

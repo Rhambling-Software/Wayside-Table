@@ -56,9 +56,9 @@ const ENTRY = {
 const GM_TEXT = "Odile surveys the coast.\n\n:::gm\nShe is secretly loyal to the Tidewatch.\n:::";
 const PLAYER_TEXT = "Odile surveys the coast.";
 
-function mockArticle({ text, viewingAs = null } = {}) {
+function mockArticle({ text, viewingAs = null, entry = {} } = {}) {
   api.fetchLoreEntry.mockResolvedValue({
-    entry: { ...ENTRY, text },
+    entry: { ...ENTRY, text, ...entry },
     relationships: [],
     sessions: [],
     viewing_as: viewingAs,
@@ -226,5 +226,37 @@ describe("Article — W3, a page outside the reader's audience", () => {
 
     expect(await screen.findByText("This page isn't shared with you")).toBeInTheDocument();
     expect(screen.queryByText("Odile Marsh")).not.toBeInTheDocument();
+  });
+});
+
+describe("Article — Open the sheet (lane 11, D202)", () => {
+  const SHEET = { id: "sheet-1", entity_kind: "creature", system_short_name: "Pathfinder 2e", status: "active", can_edit: true };
+
+  function openArticle(entry) {
+    api.fetchCampaigns.mockResolvedValue([GM_ROLE]);
+    api.fetchMembers.mockResolvedValue([]);
+    api.fetchLoreDraft.mockRejectedValue(Object.assign(new Error("No draft"), { status: 404 }));
+    api.fetchLoreEntryCustody.mockResolvedValue([]);
+    sessionsApi.fetchSessions.mockResolvedValue([]);
+    discussionsApi.fetchTalkCounts.mockResolvedValue({ about: { open: 0 } });
+    mockArticle({ text: PLAYER_TEXT, entry });
+    return render(
+      <MemoryRouter>
+        <Article />
+      </MemoryRouter>,
+    );
+  }
+
+  it("links a page that has a sheet to it", async () => {
+    openArticle({ sheet: SHEET });
+    const link = await screen.findByRole("link", { name: "Open the sheet" });
+    expect(link).toHaveAttribute("href", "/campaigns/campaign-1/wiki/entry-1/sheet");
+  });
+
+  it("shows nothing extra on a page with no sheet", async () => {
+    openArticle({ sheet: null });
+    await screen.findByRole("heading", { name: "Odile Marsh" });
+    expect(screen.queryByRole("link", { name: /open the sheet/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /make a sheet/i })).not.toBeInTheDocument();
   });
 });

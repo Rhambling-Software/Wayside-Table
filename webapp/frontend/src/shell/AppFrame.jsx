@@ -48,7 +48,7 @@ import {
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useTheme } from "../hooks/useTheme.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
-import { useActiveCampaignId, useActiveSession } from "../components/CampaignContext.jsx";
+import { useActiveCampaignId, useActiveSession, useActiveSheet } from "../components/CampaignContext.jsx";
 import {
   changesCampaignList,
   countLoreProposals,
@@ -565,6 +565,9 @@ export default function AppFrame() {
   // The session a session page declared (#760): what the crumb and the
   // Contents name it by. Null everywhere else.
   const activeSession = useActiveSession();
+  // The character sheet a sheet page declared (lane 11 PR 9): its pages hang
+  // under the wiki group in the Contents, and it is a step of the crumb.
+  const activeSheet = useActiveSheet();
   const campaigns = useCampaigns(pathname);
   const needs = useNeedsCount(pathname);
   const talk = useTalkCounts(campaignId, pathname);
@@ -650,6 +653,7 @@ export default function AppFrame() {
     billing: hosted,
     section,
     session: activeSession,
+    sheet: activeSheet,
     talk,
     wikiWaiting,
   });

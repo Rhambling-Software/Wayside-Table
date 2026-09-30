@@ -61,7 +61,7 @@ import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
 import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
-import { WIKI } from "../../vocabulary.js";
+import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
 import { ArticleMore, DeletedBanner } from "./ArticleMore.jsx";
 import { ArticleHandout } from "./ArticleHandout.jsx";
 import "./Article.css";
@@ -476,6 +476,14 @@ export default function Article() {
               navigate={navigate}
               onDeleted={() => setDeletedFor(articleKey)}
             />
+          )}
+          {/* A page with a sheet (lane 11, D202): the numbers are on the sheet,
+              which is not this page's text. Not while seeing it as someone:
+              the sheet answers for the signed-in reader, not the preview. */}
+          {entry.sheet && !viewingAs && (
+            <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}/sheet`}>
+              {OPEN_THE_SHEET}
+            </Link>
           )}
           {(entry.can_edit || entry.edit_as === "suggest") && !viewingAs && (
             <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}/edit`}>

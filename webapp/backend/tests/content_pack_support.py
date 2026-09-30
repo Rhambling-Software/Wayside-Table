@@ -17,6 +17,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from pathlib import Path
 
 from app.reference.affirmation import AFFIRMATION_VERSION
 
@@ -168,3 +169,32 @@ def csv_bytes(rows: list[dict] | None = None) -> bytes:
 def upload_files(data: bytes, filename: str) -> dict:
     """The ``files=`` argument for an httpx multipart upload."""
     return {"file": (filename, data, "application/octet-stream")}
+
+
+# ── The mini character packs (lane 11, #737) ──────────────────────────────────
+#
+# One source per system under `tests/fixtures/packs/<name>/` (`manifest.json`
+# + `records.jsonl`, reviewed as code). The demo seed and the journeys' seed
+# read the same files rather than keeping copies; this zips one into the
+# `.qbpack` an admin would upload.
+
+MINI_PACKS = Path(__file__).parent / "fixtures" / "packs"
+
+#: game system key -> the pack's directory name.
+MINI_PACK_FOR = {"pf2e": "pf2e-characters", "dnd5e": "dnd5e-characters"}
+
+
+def mini_pack_records(system_key: str) -> list[dict]:
+    folder = MINI_PACKS / MINI_PACK_FOR[system_key]
+    lines = (folder / "records.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def mini_pack_bytes(system_key: str) -> tuple[bytes, str]:
+    """``(zip bytes, filename)`` for the system's mini character pack."""
+    folder = MINI_PACKS / MINI_PACK_FOR[system_key]
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for member in ("manifest.json", "records.jsonl"):
+            archive.writestr(member, (folder / member).read_bytes())
+    return buffer.getvalue(), f"{folder.name}.qbpack"

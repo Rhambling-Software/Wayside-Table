@@ -157,6 +157,10 @@ def _record_from_dict(raw: dict, *, index: int, path: str) -> NormalizedRecord:
             else {"format": FORMAT_ID, "id": raw.get("slug") or name, "path": path}
         ),
         licence=_licence_from(licence) if isinstance(licence, dict) else None,
+        # Lane 11 (contract §3.3): passed through as written; the pipeline
+        # checks its shape per kind and demotes it to `extra` if it does not
+        # fit, so a non-object is handed on for that check to name.
+        fields=raw["fields"] if raw.get("fields") is not None else {},
     )
 
 
