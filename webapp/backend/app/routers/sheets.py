@@ -191,6 +191,24 @@ async def create_page_sheet(
     return _json(out, status.HTTP_201_CREATED)
 
 
+# ── #13 Sheets this reader may add to (IS-433) ───────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/editable")
+async def editable_sheets(
+    campaign_id: uuid.UUID,
+    kind: str | None = Query(default=None, max_length=40),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The characters and blocks the reader may edit that have a list taking
+    a record of ``kind`` — a rules result's "Add to a sheet ▾" menu. Each
+    names those lists (``fields: [{path, label}]``); adding is route #6."""
+    rows = await sheet_service.editable_sheets(db, campaign_id, user, kind=kind)
+    await db.commit()
+    return _json(rows)
+
+
 # ── #5 Autosave ──────────────────────────────────────────────────────────────
 
 
