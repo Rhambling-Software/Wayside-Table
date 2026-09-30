@@ -2,7 +2,7 @@
 routes #1–12; PR 11 adds #14, the rests; PR 12 #15–18, Show the table, Take
 it back and Make a block; PR 15 #22–25, Start a character, with two additive
 reads: the characters still being started (Members' "Carry on with …") and
-one of them).
+one of them); PR 16 #26–28, Level up.
 
 ``router`` is mounted at ``/api/campaigns`` (like ``parties``);
 ``definitions_router`` at ``/api`` for route #1, which names no campaign.
@@ -36,6 +36,8 @@ from app.schemas.sheets import (
     CreationStart,
     EntryPost,
     FinishIn,
+    LevelApplyIn,
+    LevelUpIn,
     ProjectIn,
     ResourcesIn,
     RestIn,
@@ -48,7 +50,13 @@ from app.schemas.sheets import (
 )
 from app.reference import pack_sheets
 from app.services import sheet_definitions_service as defs
-from app.services import sheet_creation, sheet_rest, sheet_reveal, sheet_service
+from app.services import (
+    sheet_creation,
+    sheet_levelup,
+    sheet_rest,
+    sheet_reveal,
+    sheet_service,
+)
 from app.services.sheet_service import SheetChanged, SheetError
 
 router = APIRouter(tags=["sheets"])
@@ -642,3 +650,74 @@ async def delete_creation(
         return _error(exc)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ── #26–28 Level up (wave B, PR 16) ──────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/options")
+async def level_options(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    kind: str | None = Query(default=None, max_length=40),
+    category: str | None = Query(default=None, max_length=60),
+    level: int | None = Query(default=None, ge=1, le=30),
+    step: str | None = Query(default=None, max_length=60),
+    q: str | None = Query(default=None, max_length=200),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #26: the feats a level's step may take, each ``eligible`` or
+    with ``why`` not (its level, its prerequisites, already taken)."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        out = await sheet_levelup.options(
+            db, ctx, kind=kind, category=category, level=level, step=step, q=q
+        )
+    except SheetError as exc:
+        return _error(exc)
+    return _json(out)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/level-up/preview")
+async def level_up_preview(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: LevelUpIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #27: the level's steps, what is chosen, and What changes.
+    Changes nothing."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        out = await sheet_levelup.preview(db, ctx, payload.model_dump())
+    except SheetError as exc:
+        return _error(exc)
+    return _json(out)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/level-up/apply")
+async def level_up_apply(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: LevelApplyIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #28, Reach level n: a ``level_before`` version, the level, a
+    ``level_up`` version and a milestone on the last played session (D210).
+    409 with ``current`` when the sheet moved on."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        try:
+            out = await sheet_levelup.apply(db, ctx, payload.model_dump())
+        except SheetChanged as exc:
+            current = await sheet_service.sheet_out(db, ctx)
+            return _json({"detail": exc.detail, "current": current}, 409)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)

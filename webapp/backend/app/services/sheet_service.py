@@ -39,7 +39,7 @@ import copy
 import json
 import uuid
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -182,6 +182,9 @@ class Ctx:
     access: Access
     ref: defs.DefinitionRef
     cd: CompiledDefinition
+    #: ``@ext.*`` (D204, lane 11 PR 16): the XP the ledger has awarded since
+    #: the sheet was made, and whether the campaign levels by milestones.
+    ext: dict[str, Any] = field(default_factory=dict)
 
     @property
     def fields(self) -> dict[str, Mapping[str, Any]]:
@@ -260,7 +263,7 @@ async def _ctx(
     is_owner = _plays(roster, user.id, entry, sheet)
     ref = await defs.get_ref(db, sheet.definition_id)
     cd = await defs.compiled(db, ref)
-    return Ctx(
+    ctx = Ctx(
         sheet=sheet,
         entry=entry,
         campaign=campaign,
@@ -272,6 +275,15 @@ async def _ctx(
         ref=ref,
         cd=cd,
     )
+    return await with_ext(db, ctx)
+
+
+async def with_ext(db: AsyncSession, ctx: Ctx) -> Ctx:
+    """*ctx* with its ``@ext.*`` loaded (lane 11 PR 16)."""
+    from app.services import sheet_levelup
+
+    ctx.ext = await sheet_levelup.load_ext(db, ctx)
+    return ctx
 
 
 async def _readable_page(
@@ -592,10 +604,11 @@ def _state(sheet: CharacterSheet) -> dict[str, Any]:
 
 
 def ext_for(ctx: Ctx) -> dict[str, Any]:
-    """The evaluator's server-injected values (``@ext.*``) for this sheet.
-    None yet: ``xp_awarded``, ``milestone`` and ``level_waiting`` arrive
-    with level up (PR 16, D204)."""
-    return {}
+    """The evaluator's server-injected values (``@ext.*``) for this sheet:
+    ``xp_awarded`` and ``milestone`` (lane 11 PR 16, D204), loaded with the
+    context (:func:`with_ext`). ``level_waiting`` is worked out from the
+    evaluated XP, so it is on ``advancement``, not an input."""
+    return dict(getattr(ctx, "ext", None) or {})
 
 
 def run(ctx: Ctx, state: Mapping[str, Any], resolved: Resolved) -> dict[str, Any]:
@@ -806,8 +819,8 @@ async def sheet_out(
         "locked_paths": list(sheet.locked_paths or []) if editor else None,
         "rolls_log": list(sheet.rolls_log or []) if editor else None,
         "prose": _prose(ctx, reader),
-        "advancement": _advancement(ctx, part["values"], reader),
-        "access": ctx.access.out(),
+        "advancement": _advancement(ctx, evaluation.get("values") or {}, reader),
+        "access": _access_out(ctx, evaluation.get("values") or {}),
         "version": sheet.version,
         "resources_rev": sheet.resources_rev,
         "updated_at": sheet.updated_at,
@@ -826,19 +839,41 @@ def _creation_out(ctx: Ctx, values: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _advancement(ctx: Ctx, values: Mapping[str, Any], reader: Reader) -> dict | None:
+    """``advancement`` (§3.8): where the character stands, and whether Level
+    n is waiting (D204, lane 11 PR 16). *values* are unfiltered; XP shows
+    only to a reader who reads it."""
+    from app.services import sheet_levelup
+
     adv = ctx.definition.get("advancement")
-    if not isinstance(adv, Mapping) or not reader.sees(
-        str(adv.get("level") or "level")
-    ):
+    level_at = str((adv or {}).get("level") or "level")
+    if not isinstance(adv, Mapping) or not reader.sees(level_at):
         return None
+    current, nxt = adv.get("current"), adv.get("next")
+    mode = getattr(ctx.campaign, "advancement", "xp")
+    level = values.get(level_at)
+    top = sheet_levelup.max_level(ctx)
     return {
-        "mode": ctx.campaign.advancement,
-        "xp_current": values.get(adv.get("current")) if adv.get("current") else None,
-        "xp_next": values.get(adv.get("next")) if adv.get("next") else None,
-        "level": values.get(adv.get("level") or "level"),
-        # Level up is wave B (PR 16), with the XP ledger (D204).
-        "level_waiting": False,
+        "mode": mode,
+        "xp_current": values.get(current) if current and reader.sees(current) else None,
+        "xp_next": values.get(nxt) if nxt and reader.sees(nxt) else None,
+        "level": level,
+        "next_level": level + 1
+        if isinstance(level, int) and not isinstance(level, bool) and level < top
+        else None,
+        "max_level": top,
+        "level_waiting": sheet_levelup.waiting(ctx, values),
     }
+
+
+def _access_out(ctx: Ctx, values: Mapping[str, Any]) -> dict[str, Any]:
+    """``access``, with ``can_level`` for now: a GM always (a character), the
+    player when Level n is waiting and the GM hasn't locked the level."""
+    from app.services import sheet_levelup
+
+    out = ctx.access.out()
+    if out.get("can_level"):
+        out["can_level"] = sheet_levelup.can_level(ctx, values)
+    return out
 
 
 def rests_of(definition: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -2284,7 +2319,7 @@ async def _system_ctx(
     """A context with no reader, for the projection alone (nobody reads
     through it: every reader of the projection is filtered later)."""
     ref = ref or await defs.get_ref(db, sheet.definition_id)
-    return Ctx(
+    ctx = Ctx(
         sheet=sheet,
         entry=entry,
         campaign=campaign or await db.get(Campaign, sheet.campaign_id),
@@ -2296,6 +2331,7 @@ async def _system_ctx(
         ref=ref,
         cd=await defs.compiled(db, ref),
     )
+    return await with_ext(db, ctx)
 
 
 async def rebuild_projection(
