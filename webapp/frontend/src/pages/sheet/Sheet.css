@@ -1017,3 +1017,49 @@
     min-width: 0;
   }
 }
+
+/* ── Start a character: second render-check ───────────────────────────────── */
+
+/* The button's box meets the field's edge (its own padding is inside the box). */
+.charsheet.sc .sc__content > .btn,
+.charsheet.sc .sc__entries > .btn,
+.charsheet.sc .sc__choose > .btn {
+  margin-inline-start: 0;
+}
+.charsheet.sc .sc__choose > span:first-child {
+  font-size: inherit;
+  color: inherit;
+}
+/* A field in a row of its own is as wide as every other text field. */
+.charsheet.sc .sc__content > .csf,
+.charsheet.sc .sc__entries > .csf {
+  justify-self: stretch;
+  width: 100%;
+}
+.charsheet.sc .sc__content {
+  justify-items: stretch;
+}
+.charsheet.sc .sc__content > .btn {
+  justify-self: start;
+}
+
+/* Boosts: seven columns of 44 px targets are wider than a phone, so the grid
+   scrolls inside its own box rather than shrinking the targets. */
+.charsheet.sc .boost-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.charsheet.sc .boost {
+  min-width: calc(4.5rem + 6 * var(--touch));
+}
+.charsheet.sc .boost__row {
+  grid-template-columns: 4.5rem repeat(6, minmax(var(--touch), 1fr));
+}
+@container app (max-width: 640px) {
+  .charsheet.sc .boost__row {
+    grid-template-columns: 4.5rem repeat(6, minmax(var(--touch), 1fr));
+  }
+  .charsheet.sc .boost__t {
+    min-width: var(--touch);
+  }
+}

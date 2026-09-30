@@ -947,7 +947,11 @@ export default function Members() {
     const chars = characterLines(member);
     // Q7: what was begun for this person; a begun character that names one of their lines sits under it.
     const begun = waiting.filter((w) => w.for_user_id === member.user_id);
-    const namesLine = (w, c) => (w.character_id && w.character_id === c.id) || (w.lore_entry_id && w.lore_entry_id === c.lore_entry_id);
+    // Linked by the character or its page; a creation started with neither is matched by the name it carries.
+    const namesLine = (w, c) =>
+      Boolean(w.character_id && w.character_id === c.id) ||
+      Boolean(w.lore_entry_id && w.lore_entry_id === c.lore_entry_id) ||
+      Boolean(w.name && c.name && w.name.trim().toLowerCase() === c.name.trim().toLowerCase());
     const waitingFor = (c) => begun.filter((w) => namesLine(w, c));
     const loose = begun.filter((w) => !chars.some((c) => namesLine(w, c)));
     const carryOn = (w) => (

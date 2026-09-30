@@ -79,12 +79,20 @@ export function BoostGrid({ definition, generator, paths, method, grid, picked, 
   // What cannot be pressed now, said once in words (a source that has given all its boosts, an attribute at the cap).
   const unavailable = [
     ...new Set(
-      sources.flatMap((source) =>
-        keys
-          .filter((k) => source.options.includes(k) && !(grid?.[source.id] ?? []).includes(k))
-          .map((k) => boostWhy(source, grid, k, counts, cap))
-          .filter(Boolean),
-      ),
+      sources.flatMap((source) => {
+        const out = [];
+        // A source that can only boost some attributes: the others are greyed, and this says which it does.
+        const can = keys.filter((k) => source.options.includes(k));
+        if (can.length > 0 && can.length < keys.length) {
+          out.push(`${source.label} boosts only ${can.map((k) => ABILITY_WORDS[k] ?? k).join(" or ")}`);
+        }
+        for (const k of can) {
+          if ((grid?.[source.id] ?? []).includes(k)) continue;
+          const why = boostWhy(source, grid, k, counts, cap);
+          if (why) out.push(why);
+        }
+        return out;
+      }),
     ),
   ];
   return (
@@ -93,6 +101,7 @@ export function BoostGrid({ definition, generator, paths, method, grid, picked, 
         Every attribute starts at +0. Each source gives boosts; a boost is +1{cap !== null ? `, and none may pass +${cap}` : ""}.
         {freeLeft > 0 ? ` ${freeLeft === 1 ? "One free boost is" : `${numberWord(freeLeft)} free boosts are`} left to place.` : ""}
       </p>
+      <div className="boost-scroll">
       <div className="boost" role="table" aria-label="Boosts by source">
         <div className="boost__row" role="row">
           <span role="columnheader" className="boost__src">
@@ -154,6 +163,7 @@ export function BoostGrid({ definition, generator, paths, method, grid, picked, 
             </span>
           ))}
         </div>
+      </div>
       </div>
       {sentences.length > 0 && <p className="form__hint">{sentences.join(" ")}</p>}
       {unavailable.length > 0 && <p className="form__hint sc__unavailable">Not available now: {unavailable.join(". ")}.</p>}

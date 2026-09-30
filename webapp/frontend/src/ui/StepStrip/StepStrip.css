@@ -53,3 +53,10 @@
   padding: 0.2rem 0.6rem;
   border-radius: 999px;
 }
+
+/* After the 24 px rule above, so it is the one that applies on a phone. */
+@media (pointer: coarse) {
+  .wiz__btn {
+    min-height: var(--touch);
+  }
+}

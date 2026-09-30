@@ -343,11 +343,13 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
         const field = c.from && typeof c.from === "object" ? fieldForKind(model, c.from.kind) : null;
         if (!text) return null;
         return (
-          <div key={i} className="row-wrap sc__choose">
-            <span>
-              {text}
-              {typeof c.chosen === "number" ? <span className="rem"> · {c.chosen} on the sheet</span> : null}
-            </span>
+          <div key={i} className="csf sc__choose">
+            <div className="csf__head">
+              <span className="csf__l">
+                {text}
+                {typeof c.chosen === "number" ? <span className="rem"> · {c.chosen} on the sheet</span> : null}
+              </span>
+            </div>
             {field && (
               <Button size="sm" variant="ghost" onClick={() => ed.addFrom(field)}>
                 {CHOOSE_FROM_THE_LOADED_CONTENT}

@@ -313,6 +313,15 @@ describe("Pathfinder 2e attributes", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Skills" })).toBeInTheDocument();
   });
 
+  it("says in words which toggles are greyed when a source can boost only some attributes", async () => {
+    const picked = { class: { name: "Fighter", fields: { key_attribute: ["str", "dex"] } } };
+    serve(pf2e({ data: PF2E_READY, at: 4, creation: { picked } }));
+    open();
+    await screen.findByRole("table", { name: "Boosts by source" });
+    expect(screen.getByText(/Not available now: Class: Fighter boosts only Strength or Dexterity/)).toBeVisible();
+    expect(boost("Class: Fighter", "Constitution")).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("works partial boosts out the way the server does", () => {
     const method = { steps: ["ancestry", "background", "class", "free"], cap: 4, partial_above: 4 };
     const keys = ["str", "dex"];

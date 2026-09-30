@@ -258,3 +258,11 @@
   align-items: center;
   gap: var(--sp-1) var(--sp-4);
 }
+
+/* On a phone every one of these is a 44 px target. */
+@media (pointer: coarse) {
+  .qb-mem .btn.qb-mem__flush,
+  .qb-mem .char__carry .btn {
+    min-height: var(--touch);
+  }
+}

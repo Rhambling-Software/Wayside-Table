@@ -1378,3 +1378,15 @@ describe("Members · Carry on sits under the character it is for", () => {
     expect(within(block).queryByText("Hessa Dunn")).not.toBeInTheDocument();
   });
 });
+
+describe("Members · Carry on, when the creation names no character", () => {
+  it("is matched to the person's character of the same name", async () => {
+    sheetsApi.fetchCreations.mockResolvedValue([
+      { sheet_id: "s-hessa", name: "hessa dunn", for_user_id: "u-marcus", character_id: null, lore_entry_id: null },
+    ]);
+    renderPage();
+    const carry = await screen.findByRole("link", { name: "Carry on with hessa dunn" });
+    const block = carry.closest(".chars > div");
+    expect(within(block).getByText("Hessa Dunn", { selector: ".char__name" })).toBeInTheDocument();
+  });
+});
