@@ -1,0 +1,1 @@
+- **[webapp] Session emails no longer repeat "Quest Board" as a heading** under the brand line; they open with the news itself, as drawn (EX-040).

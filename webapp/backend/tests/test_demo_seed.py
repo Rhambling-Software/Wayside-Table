@@ -6,6 +6,8 @@ against the test database (built with ``create_all``) and checks:
 
 * it completes with every tripwire armed, and nothing tried to leave;
 * the counts, for whatever content is written so far;
+* the GM copy (#951) mirrors The Amberwake Accord row for row, under its own
+  ids, with the owner and Dana in each other's seats;
 * ``--reset`` twice writes exactly the same row ids, a month apart;
 * no row references a user other than the invented people and the member;
 * the member's own row is untouched;
@@ -32,6 +34,7 @@ from app.models.safety import SafetyEntry, SafetySubmission
 from app.models.session import Session, SessionStatus
 from app.models.session_feedback import SessionFeedback
 from app.models.transcript_feedback import TranscriptFeedback
+from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.models.vote import Vote
 from app.services import attention_service, discussion_service, notification_service
@@ -39,6 +42,9 @@ from demo import content, engine, tripwires, world
 from demo.seed import run_seed
 
 NOW = datetime(2026, 9, 25, 15, 0, tzinfo=timezone.utc)
+#: The Amberwake Accord is written twice: itself, and its GM copy (#951). A
+#: count of rows across the database holds each of its rows twice.
+AMBERWAKES = 2
 PACKS = Path(__file__).resolve().parents[1] / "demo" / "packs"
 
 
@@ -92,12 +98,11 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     counts = report.counts
     played = len(world.PLAYED)
     assert played >= 20
-    assert counts["campaigns"] == 4  # + The Salt Crown, Brinewatch (#879, D145)
+    # + The Salt Crown, Brinewatch (#879, D145), and the GM copy (#951)
+    assert counts["campaigns"] == 5
     assert (
         counts["sessions"]
-        == played
-        + len(world.CANCELLED_PAST)
-        + len(world.UPCOMING)
+        == AMBERWAKES * (played + len(world.CANCELLED_PAST) + len(world.UPCOMING))
         + len(world.TUESDAY_SESSIONS)
         + len(world.SALT_CROWN_SESSIONS)
         + 1
@@ -109,9 +114,10 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     assert counts["plot_threads"] >= 20
     assert counts["npcs"] >= 5
     assert counts["milestones"] >= 5
-    assert counts["campaign_arcs"] == len(world.ARCS) + 1 == 6  # one soft-deleted
+    assert len(world.ARCS) + 1 == 6  # one soft-deleted
+    assert counts["campaign_arcs"] == AMBERWAKES * (len(world.ARCS) + 1)
     assert counts["notifications"] >= 10
-    assert counts["campaign_invites"] == 5
+    assert counts["campaign_invites"] == AMBERWAKES * 5
     assert counts["session_notes"] >= played * 2
     assert counts["session_note_versions"] > counts["session_notes"] // 2
     assert (
@@ -128,7 +134,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
         assert counts["session_highlights"] >= 3 * report.scripts_written
 
     # The owner's account: a player here, the owner of the Tuesday campaign,
-    # with things waiting on it.
+    # with things waiting on it; and the GM (and owner) of the GM copy.
     roles = dict(
         (
             await db.execute(
@@ -141,6 +147,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     assert roles == {
         engine.MAIN_ID: MemberRole.player,
         engine.TUESDAY_ID: MemberRole.player,
+        engine.GM_COPY_ID: MemberRole.gm,
     }
     owners = dict(
         (
@@ -153,8 +160,13 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     )
     assert owners[engine.MAIN_ID] != member.id
     assert owners[engine.TUESDAY_ID] == member.id
+    assert owners[engine.GM_COPY_ID] == member.id
     assert not await db.scalar(
-        select(func.count()).select_from(Vote).where(Vote.user_id == member.id)
+        select(func.count())
+        .select_from(Vote)
+        .join(TimeSlot, TimeSlot.id == Vote.time_slot_id)
+        .join(Session, Session.id == TimeSlot.session_id)
+        .where(Vote.user_id == member.id, Session.campaign_id == engine.MAIN_ID)
     )
     last = await db.scalar(
         select(Session).where(
@@ -172,7 +184,8 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
 
     # Talking (lane 7): every kind, state and audience, on the Amberwake
     # Accord only; the Tuesday Tide is left empty so both empty states show.
-    assert counts["discussion_threads"] == len(world.THREADS) >= 14
+    assert len(world.THREADS) >= 14
+    assert counts["discussion_threads"] == AMBERWAKES * len(world.THREADS)
     assert counts["discussion_posts"] >= 50
     assert {t.kind for t in world.THREADS} == {"question", "discussion", "rumour"}
     assert {t.audience for t in world.THREADS} == {
@@ -184,10 +197,12 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     }
     assert {t.verdict for t in world.THREADS} >= {"confirmed", "denied", None}
     assert counts["discussion_audience_people"] >= 3
-    assert counts["discussion_follows"] == len(world.MEMBER_FOLLOWS)
+    assert counts["discussion_follows"] == AMBERWAKES * len(world.MEMBER_FOLLOWS)
     assert counts["discussion_reads"] >= 10
-    assert counts["safety_entries"] == len(world.LINES) + len(world.VEILS) + 1
-    assert counts["safety_submissions"] == 3
+    assert counts["safety_entries"] == AMBERWAKES * (
+        len(world.LINES) + len(world.VEILS) + 1
+    )
+    assert counts["safety_submissions"] == AMBERWAKES * 3
     for model in (DiscussionThread, SafetyEntry, SafetySubmission):
         assert not await db.scalar(
             select(func.count())
@@ -254,6 +269,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     await _admin_surfaces_are_seeded(db, counts)
     await _the_wiki_is_seeded(db, counts, member)
     await _bot_tests_are_seeded(db, counts)
+    await _the_gm_copy_mirrors_amberwake(db, member)
     _the_files_are_written(report, tmp_path)
 
     # Nothing points at anybody else.
@@ -271,6 +287,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     assert again.ids == report.ids
     assert later.ids == report.ids
     assert later.tripwire_attempts == []
+    assert (await db.get(Campaign, engine.GM_COPY_ID)).owner_id == member.id
 
     refreshed = await db.scalar(select(User).where(User.id == member.id))
     assert _row(refreshed) == before
@@ -284,7 +301,7 @@ async def _the_table_is_seeded(db, counts: dict[str, int]) -> None:
     from app.models.shelf_pin import ShelfPin
 
     # Scenes: used, one reused across two sessions, one empty, one deleted.
-    assert counts["scenes"] == len(world.SCENES) >= 6
+    assert counts["scenes"] == AMBERWAKES * len(world.SCENES) >= 6
     scenes = {
         s.name: s
         for s in (
@@ -298,7 +315,9 @@ async def _the_table_is_seeded(db, counts: dict[str, int]) -> None:
     cards = list(
         (
             await db.execute(
-                select(ShelfCard).join(Session, Session.id == ShelfCard.session_id)
+                select(ShelfCard)
+                .join(Session, Session.id == ShelfCard.session_id)
+                .where(Session.campaign_id == engine.MAIN_ID)
             )
         ).scalars()
     )
@@ -309,7 +328,13 @@ async def _the_table_is_seeded(db, counts: dict[str, int]) -> None:
         c.session_id for c in cards if c.scene_id == scenes["The Provost's Door"].id
     }
     assert len(provost) == 2  # a scene is the campaign's, not a night's
-    pins = list((await db.execute(select(ShelfPin))).scalars())
+    pins = list(
+        (
+            await db.execute(
+                select(ShelfPin).where(ShelfPin.campaign_id == engine.MAIN_ID)
+            )
+        ).scalars()
+    )
     assert sum(1 for p in pins if p.scene_id) == len(world.SHELF_PIN_SCENES)
 
     # The shelf's cards: rules (one with player text, one without), notes
@@ -400,7 +425,9 @@ async def _prep_is_seeded(db, counts: dict[str, int]) -> None:
         return engine.did(f"session:{campaign}:{number}")
 
     # ── The sheets: at least five, across their states ───────────────────
-    assert counts["prep_sheets"] == len(world.PREP_SHEETS) >= 5
+    assert len(world.PREP_SHEETS) >= 5
+    amberwake_sheets = sum(1 for s in world.PREP_SHEETS if s[0] == world.CAMPAIGN_KEY)
+    assert counts["prep_sheets"] == len(world.PREP_SHEETS) + amberwake_sheets
     sheets = {s.session_id: s for s in (await db.execute(select(PrepSheet))).scalars()}
     complete = sheets[session_id(24)]
     assert complete.want and complete.plan and complete.plan_drafted_at
@@ -436,8 +463,15 @@ async def _prep_is_seeded(db, counts: dict[str, int]) -> None:
     assert planning_service.beat_count(beats) == 2
 
     # ── What they keep: generated, rules and wiki; For later; one removed ─
-    items = list((await db.execute(select(PrepItem))).scalars())
-    assert counts["prep_items"] == len(items) >= 8
+    items = list(
+        (
+            await db.execute(
+                select(PrepItem).where(PrepItem.campaign_id == engine.MAIN_ID)
+            )
+        ).scalars()
+    )
+    assert counts["prep_items"] == AMBERWAKES * len(items)
+    assert len(items) >= 8
     kept = [i for i in items if i.removed_at is None]
     assert {i.section for i in kept} == {"generated", "rules", "wiki"}
     later = [i for i in kept if i.session_id is None]
@@ -482,7 +516,7 @@ async def _prep_is_seeded(db, counts: dict[str, int]) -> None:
             )
         ).scalars()
     )
-    assert counts["generation_results"] == len(runs)
+    assert counts["generation_results"] == AMBERWAKES * len(runs)
     assert len(world.PREP_RUNS) >= 6
     assert len(runs) == len(world.GENERATIONS) + len(world.PREP_RUNS)
     assert not any(r.status == "pending" for r in runs)
@@ -525,7 +559,10 @@ async def _prep_is_seeded(db, counts: dict[str, int]) -> None:
         a.id for a in sorted(live_arcs, key=lambda a: a.created_at)
     ]
     made = await db.scalar(
-        select(Scene).where(Scene.name == "The sluice-keeper's stair")
+        select(Scene).where(
+            Scene.name == "The sluice-keeper's stair",
+            Scene.campaign_id == engine.MAIN_ID,
+        )
     )
     assert made.session_id == session_id(24)
 
@@ -736,13 +773,15 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     assert ring.identified_at is None
 
     # ── Parties: two here, one at the Tuesday Tide; every span shape ─────
-    assert counts["parties"] == len(world.PARTIES) + 1 == 3
+    assert len(world.PARTIES) == 2
+    assert counts["parties"] == AMBERWAKES * len(world.PARTIES) + 1
     members = list((await db.execute(select(PartyMember))).scalars())
     assert counts["party_members"] == len(members)  # nothing the seed missed
     assert {m.left_reason for m in members} >= {"left", "retired", "died", "swapped"}
     assert {m.role for m in members} >= {"member", "companion", "hireling"}
-    assert counts["reputation_changes"] == len(world.REPUTATION) >= 5
-    assert counts["downtime_entries"] == len(world.DOWNTIME) >= 5
+    assert len(world.REPUTATION) >= 5 and len(world.DOWNTIME) >= 5
+    assert counts["reputation_changes"] == AMBERWAKES * len(world.REPUTATION)
+    assert counts["downtime_entries"] == AMBERWAKES * len(world.DOWNTIME)
     hollis_downtime = await db.scalar(
         select(DowntimeEntry).where(
             DowntimeEntry.character_id == engine.did("character:hollis")
@@ -765,7 +804,11 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     assert campaigns[engine.MAIN_ID] != "suggest"
 
     # ── Quests as pages (#925) ───────────────────────────────────────────
-    assert counts["quest_details"] == len(world.QUESTS) + 2 == counts["plot_threads"]
+    assert (
+        counts["quest_details"]
+        == AMBERWAKES * len(world.QUESTS) + 2
+        == counts["plot_threads"]
+    )
     details = list((await db.execute(select(QuestDetails))).scalars())
     assert sum(1 for d in details if d.main) >= 5
     assert sum(1 for d in details if d.giver_entry_id) >= 5
@@ -784,10 +827,12 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     )
     assert all(t.plot_thread_id is None for t in rumours)  # repointed, as migrated
     assert any(t.lore_entry_id is None and t.verdict is None for t in rumours)  # W10
-    assert counts["lore_personal_notes"] == len(world.PERSONAL_NOTES) >= 3
+    assert len(world.PERSONAL_NOTES) >= 3
+    assert counts["lore_personal_notes"] == AMBERWAKES * len(world.PERSONAL_NOTES)
 
     # ── Handouts: six files, seven reveals, one taken back; the owner's ──
-    assert counts["lore_attachments"] == len(world.HANDOUTS) == 6
+    assert len(world.HANDOUTS) == 6
+    assert counts["lore_attachments"] == AMBERWAKES * len(world.HANDOUTS)
     files = list((await db.execute(select(LoreAttachment))).scalars())
     assert {f.kind for f in files} == {"image", "pdf", "text"}
     assert any(f.pages == 4 for f in files)
@@ -795,7 +840,9 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     handout_reveals = list(
         (
             await db.execute(
-                select(ShelfReveal).where(ShelfReveal.lore_entry_id.is_not(None))
+                select(ShelfReveal)
+                .join(LoreEntry, LoreEntry.id == ShelfReveal.lore_entry_id)
+                .where(LoreEntry.campaign_id == engine.MAIN_ID)
             )
         ).scalars()
     )
@@ -816,8 +863,13 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     assert not counts.get("shelf_reveal_messages")  # nothing went to Discord
 
     # ── The map: three atlases, four drawn maps and one that failed ──────
-    assert counts["atlases"] == len(world.ATLASES) == 3
-    maps = list((await db.execute(select(Map))).scalars())
+    assert len(world.ATLASES) == 3
+    assert counts["atlases"] == AMBERWAKES * len(world.ATLASES)
+    maps = list(
+        (
+            await db.execute(select(Map).where(Map.campaign_id == engine.MAIN_ID))
+        ).scalars()
+    )
     assert sorted(m.tiles_status for m in maps) == ["failed", *["ready"] * 4]
     assert all(m.image_path and m.width for m in maps if m.tiles_status == "ready")
     markers = list((await db.execute(select(MapMarker))).scalars())
@@ -828,8 +880,9 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     )  # "just me and Dana"
     assert any(m.revealed_at and m.audience_kind != "gm" for m in markers)
     assert any(m.audience_kind == "gm" for m in markers)
-    assert counts["trail_stops"] == len(world.TRAIL) >= 20
-    assert counts["map_links"] == len(world.MAP_LINKS)
+    assert len(world.TRAIL) >= 20
+    assert counts["trail_stops"] == AMBERWAKES * len(world.TRAIL)
+    assert counts["map_links"] == AMBERWAKES * len(world.MAP_LINKS)
 
     # ── Suggestions and drafts; links, references, the feed ──────────────
     drafts = list((await db.execute(select(LoreEntryDraft))).scalars())
@@ -840,7 +893,13 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     assert counts["lore_links"] >= 400
     references = list((await db.execute(select(LoreReference))).scalars())
     assert {r.kind for r in references} == {"url", "post", "session", "rule"}
-    events = list((await db.execute(select(WikiEvent))).scalars())
+    events = list(
+        (
+            await db.execute(
+                select(WikiEvent).where(WikiEvent.campaign_id == engine.MAIN_ID)
+            )
+        ).scalars()
+    )
     assert {e.kind for e in events} == {"created", "updated", "deleted", "revealed"}
     assert sum(1 for e in events if e.kind == "deleted") == 2
     odile = engine.did("lore:amberwake:odile-marsh")
@@ -863,8 +922,15 @@ async def _bot_tests_are_seeded(db, counts: dict[str, int]) -> None:
     from app.models.session_usage import SessionUsage
     from app.services import recording_test_service
 
-    tests = list((await db.execute(select(RecordingTest))).scalars())
-    assert counts["recording_tests"] == len(tests) == 6
+    tests = list(
+        (
+            await db.execute(
+                select(RecordingTest).where(RecordingTest.campaign_id == engine.MAIN_ID)
+            )
+        ).scalars()
+    )
+    assert len(tests) == 6
+    assert counts["recording_tests"] == AMBERWAKES * len(tests)
     assert {t.campaign_id for t in tests} == {engine.MAIN_ID}
     assert {t.started_by for t in tests} == {engine.did("user:dana")}
     assert all(t.status in FINISHED_STATUSES for t in tests)
@@ -881,13 +947,180 @@ async def _bot_tests_are_seeded(db, counts: dict[str, int]) -> None:
     assert swept["audio"] == 0
     usage = list(
         (
-            await db.execute(select(SessionUsage).where(SessionUsage.purpose == "test"))
+            await db.execute(
+                select(SessionUsage).where(
+                    SessionUsage.purpose == "test",
+                    SessionUsage.campaign_id == engine.MAIN_ID,
+                )
+            )
         ).scalars()
     )
     assert len(usage) >= 5
     assert all(u.session_id is None for u in usage)
     assert sum(1 for u in usage if u.recording_test_id is None) == 1  # D227
     assert {u.status for u in usage} == {"succeeded", "failed"}
+
+
+async def _the_gm_copy_mirrors_amberwake(db, member: User) -> None:
+    """#951: The Amberwake Accord again, under its own ids, with the owner's
+    account in Dana's GM seat and Dana in the owner's player seat."""
+    from app.models.campaign_character import CampaignCharacter
+    from app.models.discussion import DiscussionFollow
+    from app.models.lore_entry import LoreEntry
+    from app.models.prep_sheet import PrepSheet
+    from app.models.recording_test import RecordingTest
+    from app.models.shelf_reveal import ShelfReveal
+    from app.services import wiki_text
+    from app.services.audience_service import load_roster
+
+    main, copy_id = engine.MAIN_ID, engine.GM_COPY_ID
+    copy_did = engine.GM_COPY.did
+    dana = engine.did("user:dana")
+    original = await db.get(Campaign, main)
+    copy = await db.get(Campaign, copy_id)
+    assert copy.name == "The Amberwake Accord (GM copy)"
+    assert (original.owner_id, copy.owner_id) == (dana, member.id)
+    assert (
+        copy.recording_start_window_minutes == original.recording_start_window_minutes
+    )
+
+    # ── The seats: swapped, and nobody else's changed ────────────────────
+    async def seats(campaign_id) -> dict:
+        return dict(
+            (
+                await db.execute(
+                    select(CampaignMember.user_id, CampaignMember.role).where(
+                        CampaignMember.campaign_id == campaign_id
+                    )
+                )
+            ).all()
+        )
+
+    before, after = await seats(main), await seats(copy_id)
+    assert (before[dana], before[member.id]) == (MemberRole.gm, MemberRole.player)
+    assert (after[member.id], after[dana]) == (MemberRole.gm, MemberRole.player)
+    assert sum(1 for role in after.values() if role == MemberRole.gm) == 1
+    rest = {dana, member.id}
+    assert {u: r for u, r in before.items() if u not in rest} == {
+        u: r for u, r in after.items() if u not in rest
+    }
+
+    # ── Row for row: every table, the original's count and the copy's ────
+    # (except: the copy's GM has two more bell rows, the GM-only warnings
+    # (D151); and two of Admin's audit events name the original's house rules
+    # pack, which are about Admin's pages, not the campaign's history).
+    # Every id is the copy's own — a shared one would have failed the insert.
+    mirrored = 0
+    for table in Base.metadata.sorted_tables:
+        if "campaign_id" in table.c:
+            column = table.c.campaign_id
+            query = select(func.count()).select_from(table)
+        elif "session_id" in table.c:
+            column = Session.campaign_id
+            query = (
+                select(func.count())
+                .select_from(table)
+                .join(Session, Session.id == table.c.session_id)
+            )
+        else:
+            continue
+        found = [
+            await db.scalar(query.where(column == campaign_id))
+            for campaign_id in (main, copy_id)
+        ]
+        extra = {"notifications": 2, "audit_logs": -2}.get(table.name, 0)
+        assert found[1] == found[0] + extra, (table.name, found)
+        mirrored += bool(found[0])
+    assert mirrored >= 55  # 59 tables when written
+
+    # ── The owner's seat is Dana's: their character and what they did ───
+    theirs = [c for c in world.CHARACTERS if c.player == world.MEMBER]
+    assert theirs
+    for character in theirs:
+        pair = {
+            c.campaign_id: c.user_id
+            for c in (
+                await db.execute(
+                    select(CampaignCharacter).where(
+                        CampaignCharacter.name == character.name,
+                        CampaignCharacter.campaign_id.in_((main, copy_id)),
+                    )
+                )
+            ).scalars()
+        }
+        assert pair == {main: member.id, copy_id: dana}
+    follows = (
+        await db.execute(
+            select(DiscussionFollow.user_id)
+            .join(DiscussionThread, DiscussionThread.id == DiscussionFollow.thread_id)
+            .where(DiscussionThread.campaign_id == copy_id)
+        )
+    ).scalars()
+    assert list(follows) == [dana] * len(world.MEMBER_FOLLOWS)
+
+    # ── What the GM did is the owner's: a sample, each checked both ways ─
+    approved = next(
+        p.number for p in world.PLAYED if p.after != world.AFTER_AWAITING_REVIEW
+    )
+    reveal = world.SHELF_REVEALS[0][0]
+    for did_, gm in ((engine.did, dana), (copy_did, member.id)):
+        sheet = await db.get(PrepSheet, did_(f"prep-sheet:{world.CAMPAIGN_KEY}:24"))
+        assert sheet.updated_by == gm
+        session = await db.get(
+            Session, did_(f"session:{world.CAMPAIGN_KEY}:{approved}")
+        )
+        assert session.content_approved_by_id == gm and session.created_by == gm
+        assert (await db.get(ShelfReveal, did_(f"reveal:{reveal}"))).revealed_by == gm
+    tests = (
+        await db.execute(
+            select(RecordingTest.started_by).where(RecordingTest.campaign_id == copy_id)
+        )
+    ).scalars()
+    assert set(tests) == {member.id}
+
+    # ── The :::for block for the owner's character reads for Dana now ────
+    roster = await load_roster(db, copy_id)
+    hollis = await db.get(LoreEntry, copy_did("lore:amberwake:hollis-fenwright"))
+    secret = "copying room when they walked out"
+    for who, sees in (
+        (dana, True),
+        (member.id, True),
+        (engine.did("user:marcus"), False),
+    ):
+        text = wiki_text.render_for(hollis.body, roster.viewer(who), roster)
+        assert (secret in text) is sees, who
+
+    # ── The GM's queue is the owner's, and it renders ────────────────────
+    bell = list(
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.user_id == member.id,
+                    Notification.campaign_id == copy_id,
+                )
+            )
+        ).scalars()
+    )
+    kinds = {n.kind for n in bell}
+    assert {
+        "transcript_ready",
+        "transcript_failed",
+        "wiki_suggestions",
+        "member_joined",
+        "safety_waiting",
+        "session_at_risk",
+        "audio_deletion_pending",
+        "thread_started",
+    } <= kinds
+    assert not kinds & {"rsvp_requested", "vote_opened", "summary_ready"}
+    for line in await notification_service.render_many(db, bell, member):
+        assert not line.unavailable and line.href, line
+    talk = await discussion_service.talk_counts(db, copy_id, member.id)
+    assert talk["safety_waiting"] == 3
+    needs = await attention_service.get_attention_items(db, member.id)
+    assert any(
+        i.kind == "rumours_to_decide" and i.campaign_id == copy_id for i in needs
+    )
 
 
 def _the_files_are_written(report, root: Path) -> None:
@@ -902,9 +1135,25 @@ def _the_files_are_written(report, root: Path) -> None:
     assert written == len(report.files) >= 6 + 6 + 4
     assert all(rel.startswith("private/campaigns/") for rel, _ in report.files)
     pdfs = [data for rel, data in report.files if rel.endswith(".pdf")]
-    assert [len(PdfReader(io.BytesIO(d)).pages) for d in pdfs] == [4]
+    assert [len(PdfReader(io.BytesIO(d)).pages) for d in pdfs] == [4] * AMBERWAKES
     tiles = [rel for rel, _ in report.files if "/tiles/0/" in rel]
-    assert len(tiles) == 6 * 4 + 3 * (4 * 3)  # the coast, and three 1024x768 maps
+    # The coast, and three 1024x768 maps; for each Amberwake.
+    assert len(tiles) == AMBERWAKES * (6 * 4 + 3 * (4 * 3))
+    # The GM copy's files are its own, in its own folder (#951): as many as
+    # the original's, the same pictures (a PDF carries its own timestamp), and
+    # nothing outside the demo's own campaigns' folders.
+    folders: dict[str, dict[str, bytes]] = {}
+    for rel, data in report.files:
+        _private, _campaigns, folder, rest = rel.split("/", 3)
+        folders.setdefault(folder, {})[rest] = data
+    assert set(folders) <= {str(cid) for cid in engine.CAMPAIGN_IDS}
+    original, copy = folders[str(engine.MAIN_ID)], folders[str(engine.GM_COPY_ID)]
+    assert len(copy) == len(original)
+
+    def pictures(files: dict[str, bytes]) -> list[bytes]:
+        return sorted(d for r, d in files.items() if r.endswith((".png", ".jpg")))
+
+    assert pictures(copy) == pictures(original)
     for rel, _data in report.files:
         if rel.endswith((".png", ".jpg")):
             with Image.open(root / rel) as image:

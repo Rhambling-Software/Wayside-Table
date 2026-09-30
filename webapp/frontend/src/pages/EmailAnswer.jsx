@@ -13,20 +13,22 @@
  * session instead of this page (D155) — nothing here handles that case.
  *
  * **Never reveals more than the token names.** `describeAnswer` returns the
- * session's number, title and time and the reader's current answer; nothing
- * about the campaign beyond its session, and no session id — the lookup has
- * none to give (see the departure note below), so this page has no link back
- * into Quest Board to offer and does not invent one.
+ * session's number, title, time and campaign name, the reader's current
+ * answer, and the session's state; nothing else about the campaign. It also
+ * gives the session's id, so the page can link into Quest Board; that link
+ * needs a sign-in, which the page does not ask for.
  *
- * **Every failure reads as "this link has run out."** The backend collapses
- * a bad token, an expired token, and a session that has already started into
- * the same 404 (`app/routers/email.py`'s `_answer_context`), so there is one
- * dead-link state here, not the three the drawing shows for "gone",
- * "started" and "cancelled" — the API does not say which.
+ * **Three states, not one dead link.** A token that is bad, old, or no longer
+ * a member's is a 404 and reads "This link has run out". A session that has
+ * *started* or been *cancelled* is still a real link to a real session, so the
+ * lookup says which and the page draws it: "Session N has started" with a way
+ * into the session, or "Session N was cancelled" with who cancelled it and
+ * why. A Confirm that meets one of those (a 409, nothing recorded) reloads the
+ * lookup so the page flips into it rather than showing a generic error.
  */
 
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Banner, Busy, Button, Segmented, Stop, useAsync } from "../ui/index.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
@@ -57,7 +59,19 @@ export default function EmailAnswer() {
   const [confirmedAs, setConfirmedAs] = useState(null);
 
   const load = useAsync(() => describeAnswer(t), { immediate: true });
-  const confirm = useAsync(() => answerEmail(t, selected));
+  const confirm = useAsync(async () => {
+    try {
+      return await answerEmail(t, selected);
+    } catch (error) {
+      // 409: the session started or was cancelled since the page loaded, and
+      // nothing was recorded. Ask again; the page draws whichever it is now.
+      if (error?.status === 409) {
+        load.run();
+        return undefined;
+      }
+      throw error;
+    }
+  });
 
   useDocumentTitle(pageTitle("Are you in?", null));
 
@@ -80,7 +94,40 @@ export default function EmailAnswer() {
   const session = load.result;
   const current = confirmedAs ?? session.current_answer;
   const pick = selected ?? current ?? null;
-  const label = `Session ${session.session_number} · ${session.title}`;
+  const number = session.session_number;
+  const label = `Session ${number} · ${session.campaign_name}`;
+  const sessionPath = `/sessions/${session.session_id}`;
+
+  if (session.state === "started") {
+    return (
+      <PublicPage head={TITLE}>
+        <span className="label">{label}</span>
+        <h1>Session {number} has started</h1>
+        <p>So this link doesn’t work any more. What happened is in Quest Board.</p>
+        <div className="row-wrap">
+          <Link className="btn btn--primary" to={sessionPath}>
+            Open Session {number}
+          </Link>
+        </div>
+      </PublicPage>
+    );
+  }
+
+  if (session.state === "cancelled") {
+    const who = session.cancelled_by;
+    // The GM's own words, closed with a full stop if they left it off, so
+    // the sentence after the quote doesn't run on from it.
+    const reason = session.cancel_reason?.trim();
+    const why = reason && !/[.!?…]$/.test(reason) ? `${reason}.` : reason;
+    const said = who ? `${who} cancelled it` : "It was cancelled";
+    return (
+      <PublicPage head={TITLE}>
+        <span className="label">{label}</span>
+        <h1>Session {number} was cancelled</h1>
+        <p>{`${said}${why ? `: “${why}”` : "."} There’s nothing to answer.`}</p>
+      </PublicPage>
+    );
+  }
 
   const onConfirm = () => {
     if (!pick) return;
@@ -117,6 +164,7 @@ export default function EmailAnswer() {
         >
           Confirm
         </Button>
+        {confirmedAs && <Link to={sessionPath}>Open Session {number} in Quest Board</Link>}
       </div>
 
       {confirm.failed && (

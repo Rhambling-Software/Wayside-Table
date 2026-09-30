@@ -301,13 +301,14 @@ export function NotificationsSection({ state }) {
           exists at all; this is about a column that does but isn't working
           right now). */}
       {discord?.warning && (
-        <Banner kind="warn" title="Discord can't reach you">
+        <Banner kind="warn" title="Discord can’t reach you">
           {discord.warning}
         </Banner>
       )}
       <NotifyGrid
         email={mail}
         dm={dm}
+        dmWarning={Boolean(discord?.warning)}
         dmHint={dmWhy}
         rows={rows}
         onEmail={onEmail}

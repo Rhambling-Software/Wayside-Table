@@ -365,26 +365,63 @@ async def test_a_status_that_is_not_one_of_the_three_is_refused(
     assert response.status_code == 422
 
 
-async def test_the_column_stays_and_says_discord_could_not_deliver(
+@pytest.mark.parametrize(
+    "reason, kind, sentence",
+    [
+        ("closed", "closed", notification_settings_service.DM_CLOSED_WARNING),
+        (
+            "no_shared_server",
+            "no_shared_server",
+            notification_settings_service.DM_NO_SERVER_WARNING,
+        ),
+        (None, "unknown", notification_settings_service.DM_FAILED_WARNING),
+        ("something_new", "unknown", notification_settings_service.DM_FAILED_WARNING),
+    ],
+)
+async def test_the_column_stays_and_says_which_refusal_it_was(
     db: AsyncSession,
     player_client: AsyncClient,
     discord_link: PlatformLink,
     bot_can_dm,
+    reason,
+    kind,
+    sentence,
 ):
     await _bot(db)
-    discord_link.dm_failed_at = datetime.now(timezone.utc)
-    discord_link.dm_failed_reason = "closed"
+    failed_at = datetime.now(timezone.utc)
+    discord_link.dm_failed_at = failed_at
+    discord_link.dm_failed_reason = reason
     await db.flush()
 
     channels = {
         c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
     }
     assert channels["discord_dm"]["available"] is True
-    assert channels["discord_dm"]["warning"] == (
-        "Discord couldn't deliver your last message: allow DMs from the "
-        "server's members, or rejoin it."
-    )
+    assert channels["discord_dm"]["warning"] == sentence
+    assert channels["discord_dm"]["warning_kind"] == kind
+    assert datetime.fromisoformat(channels["discord_dm"]["warning_at"]) == failed_at
     assert channels["email"]["warning"] is None
+    assert channels["email"]["warning_kind"] is None
+    assert channels["email"]["warning_at"] is None
+
+
+async def test_the_dm_column_has_no_warning_once_a_dm_lands(
+    db: AsyncSession,
+    player_client: AsyncClient,
+    discord_link: PlatformLink,
+    bot_can_dm,
+):
+    await _bot(db)
+    discord_link.dm_failed_at = None
+    discord_link.dm_failed_reason = None
+    await db.flush()
+
+    channels = {
+        c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
+    }
+    assert channels["discord_dm"]["warning"] is None
+    assert channels["discord_dm"]["warning_kind"] is None
+    assert channels["discord_dm"]["warning_at"] is None
 
 
 # ── Who counts as reachable (D151) ────────────────────────────────────────────

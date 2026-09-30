@@ -190,6 +190,11 @@ async def test_describing_an_answer_token(
     assert body["session_number"] == confirmed_session.number
     assert body["title"] == confirmed_session.title
     assert body["current_answer"] is None
+    assert body["session_id"] == str(confirmed_session.id)
+    assert body["campaign_name"] == campaign_with_player.name
+    assert body["state"] == "open"
+    assert body["cancelled_by"] is None
+    assert body["cancel_reason"] is None
 
 
 async def test_answering_records_the_rsvp_through_the_same_writer_as_the_web(
@@ -229,23 +234,133 @@ async def test_an_invalid_rsvp_value_is_refused(
     assert resp.status_code == 400
 
 
-async def test_an_answer_token_for_a_session_that_has_started_runs_out(
+async def _started_session(
+    db: AsyncSession, campaign: Campaign, creator: User
+) -> Session:
+    session = Session(
+        campaign_id=campaign.id,
+        title="Already Started",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.in_progress,
+        confirmed_time=datetime.now(timezone.utc) - timedelta(hours=1),
+        created_by=creator.id,
+    )
+    db.add(session)
+    await db.flush()
+    return session
+
+
+async def test_an_answer_token_for_a_session_that_has_started_says_so(
     anon_client: AsyncClient,
     db: AsyncSession,
     campaign_with_player: Campaign,
     player_user: User,
 ):
-    session = Session(
-        campaign_id=campaign_with_player.id,
-        title="Already Started",
-        scheduling_mode=SchedulingMode.direct,
-        status=SessionStatus.in_progress,
-        confirmed_time=datetime.now(timezone.utc) - timedelta(hours=1),
-        created_by=player_user.id,
-    )
-    db.add(session)
-    await db.flush()
+    session = await _started_session(db, campaign_with_player, player_user)
     token = email_tokens.make_answer_token(player_user.id, session.id)
+
+    resp = await anon_client.get(ANSWER, params={"t": token})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["state"] == "started"
+    assert body["session_id"] == str(session.id)
+    assert body["cancelled_by"] is None
+
+
+async def test_answering_a_session_that_has_started_is_a_409_and_records_nothing(
+    anon_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    player_user: User,
+):
+    session = await _started_session(db, campaign_with_player, player_user)
+    token = email_tokens.make_answer_token(player_user.id, session.id)
+
+    resp = await anon_client.post(ANSWER, json={"t": token, "rsvp": "yes"})
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == f"Session {session.number} has started"
+    row = await db.scalar(
+        select(SessionAttendance).where(SessionAttendance.session_id == session.id)
+    )
+    assert row is None
+
+
+async def test_a_cancelled_session_says_who_and_why(
+    anon_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    player_user: User,
+    confirmed_session: Session,
+):
+    confirmed_session.status = SessionStatus.cancelled
+    confirmed_session.cancel_reason = "The GM is ill"
+    confirmed_session.cancelled_by_id = player_user.id
+    await db.flush()
+    token = email_tokens.make_answer_token(player_user.id, confirmed_session.id)
+
+    resp = await anon_client.get(ANSWER, params={"t": token})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["state"] == "cancelled"
+    assert body["cancelled_by"] == player_user.effective_display_name
+    assert body["cancel_reason"] == "The GM is ill"
+    assert body["campaign_name"] == campaign_with_player.name
+
+
+async def test_answering_a_cancelled_session_is_a_409_and_records_nothing(
+    anon_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    player_user: User,
+    confirmed_session: Session,
+):
+    confirmed_session.status = SessionStatus.cancelled
+    await db.flush()
+    token = email_tokens.make_answer_token(player_user.id, confirmed_session.id)
+
+    resp = await anon_client.post(ANSWER, json={"t": token, "rsvp": "no"})
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == f"Session {confirmed_session.number} was cancelled"
+    row = await db.scalar(
+        select(SessionAttendance).where(
+            SessionAttendance.session_id == confirmed_session.id
+        )
+    )
+    assert row is None
+
+
+async def test_a_session_with_no_time_and_not_cancelled_runs_out(
+    anon_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    player_user: User,
+    confirmed_session: Session,
+):
+    confirmed_session.status = SessionStatus.proposed
+    confirmed_session.confirmed_time = None
+    await db.flush()
+    token = email_tokens.make_answer_token(player_user.id, confirmed_session.id)
+
+    resp = await anon_client.get(ANSWER, params={"t": token})
+
+    assert resp.status_code == 404
+    assert RUN_OUT in resp.json()["detail"]
+
+
+async def test_a_lapsed_member_learns_nothing_of_a_cancelled_session(
+    anon_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    player_user: User,
+    confirmed_session: Session,
+):
+    confirmed_session.status = SessionStatus.cancelled
+    await db.flush()
+    token = email_tokens.make_answer_token(player_user.id, confirmed_session.id)
 
     resp = await anon_client.get(ANSWER, params={"t": token})
 
