@@ -20,7 +20,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { Banner, Busy, Button, Doc, Menu, MenuItem, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Doc, Menu, MenuGroup, MenuItem, useAsync } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchLoreEntry, fetchMembers } from "../../api/campaigns.js";
@@ -119,8 +119,10 @@ function Actions({ campaignId, entryId, sheetId, onPrint }) {
           </button>
         )}
       >
-        <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>{QUEST_BOARD_JSON}</MenuItem>
-        <MenuItem onSelect={onPrint}>{PRINT_THE_SHEET}</MenuItem>
+        <MenuGroup last>
+          <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>{QUEST_BOARD_JSON}</MenuItem>
+          <MenuItem onSelect={onPrint}>{PRINT_THE_SHEET}</MenuItem>
+        </MenuGroup>
       </Menu>
     </span>
   );
@@ -204,13 +206,15 @@ export default function SheetPage() {
   useDeclareCampaign(
     campaignId,
     null,
-    entry && current
+    entry
       ? {
           entryId,
           title: heading,
           group,
-          page: current.id,
-          pages: pages.map((p) => ({ id: p.id, label: p.page })),
+          page: current?.id ?? "",
+          // One page is no list to choose from; and before the sheet is here there
+          // is none yet, but the crumb and the rail already know where this is.
+          pages: pages.length > 1 ? pages.map((p) => ({ id: p.id, label: p.page })) : [],
         }
       : null,
   );
@@ -231,8 +235,8 @@ export default function SheetPage() {
     };
   }, [printing]);
 
-  const label = group ? `${WIKI} · ${group} · Sheet` : WIKI;
-  const shell = "qb qb-wiki sheet";
+  const label = group ? `The wiki · ${group} · ${heading} · Sheet` : WIKI;
+  const shell = "qb qb-wiki charsheet";
 
   if (entryLoad.status === "idle" || entryLoad.busy) {
     return (
@@ -279,11 +283,11 @@ export default function SheetPage() {
   if (!entry.sheet && !SHEET_KINDS.has(entry.entry_type)) {
     const kind = (ENTRY_TYPE_LABELS[entry.entry_type] ?? entry.entry_type).toLowerCase();
     return (
-      <Doc className={shell} label={`${WIKI} · ${group} · ${title}`} title={title}>
+      <Doc className={shell} label={`The wiki · ${group} · ${title}`} title={title}>
         <p className="muted">
           {/^[aeiou]/.test(kind) ? "An" : "A"} {kind} has no sheet: a person or a creature does. Its numbers are facts in the margin.
         </p>
-        <Link className="btn btn--ghost btn--sm" to={pageUrl}>
+        <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
           {OPEN_THE_PAGE}
         </Link>
       </Doc>
@@ -295,7 +299,7 @@ export default function SheetPage() {
     return (
       <Doc className={shell} label={label} title={title}>
         <p className="muted">This page has no sheet yet.</p>
-        <Link className="btn btn--ghost btn--sm" to={pageUrl}>
+        <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
           {OPEN_THE_PAGE}
         </Link>
       </Doc>
@@ -316,7 +320,7 @@ export default function SheetPage() {
         <Banner kind="warn" title={SHEET_WOULD_NOT_LOAD} actions={<Button onClick={sheetLoad.retry}>Try again</Button>}>
           The page is still here. Try again in a moment.
         </Banner>
-        <Link className="btn btn--ghost btn--sm" to={pageUrl}>
+        <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
           {OPEN_THE_PAGE}
         </Link>
       </Doc>
@@ -329,19 +333,13 @@ export default function SheetPage() {
   const identity = identityLine(model, playedBy);
 
   return (
-    <Doc
-      className={shell}
-      label={label}
-      title={heading}
-      lead={identity || undefined}
-      meta={
-        <div className="cs__bar">
-          {/* The save state goes here in PR 10; a sheet that cannot be changed has none. */}
-          <span className="cs__save" />
-          <Actions campaignId={campaignId} entryId={entryId} sheetId={sheet.id} onPrint={() => setPrinting(true)} />
-        </div>
-      }
-    >
+    <Doc className={shell} label={label}>
+      <div className="cs__titlerow">
+        <h1>{heading}</h1>
+        {/* The save state goes here in PR 10; a sheet that cannot be changed has none. */}
+        <Actions campaignId={campaignId} entryId={entryId} sheetId={sheet.id} onPrint={() => setPrinting(true)} />
+      </div>
+      {identity && <p className="doc__lead">{identity}</p>}
       <div className="cs">
         {!canEdit && (
           <Banner icon="lock" title={`${possessive(playedBy ?? heading)} sheet`}>
@@ -367,9 +365,9 @@ export default function SheetPage() {
 
         {printing
           ? pages.map((p) => (
-              <SheetPageBody key={p.id} model={model} page={p} me={user?.id ?? null} pageEditUrl={null} headed />
+              <SheetPageBody key={p.id} model={model} page={p} me={user?.id ?? null} pageEditUrl={null} playedBy={playedBy} headed />
             ))
-          : current && <SheetPageBody model={model} page={current} me={user?.id ?? null} pageEditUrl={pageEditUrl} />}
+          : current && <SheetPageBody model={model} page={current} me={user?.id ?? null} pageEditUrl={pageEditUrl} playedBy={playedBy} />}
 
         <Foot definition={definition} notices={sheet.notices} />
       </div>

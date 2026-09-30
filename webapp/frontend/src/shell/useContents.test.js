@@ -115,3 +115,12 @@ it("says the count could not be read rather than showing nothing (WK-017)", () =
   expect(entry.count).toBe("?");
   expect(entry.countTitle).toMatch(/Couldn’t count the suggestions/);
 });
+
+it("draws no list of pages for a sheet that has one (the generic sheet)", () => {
+  const people = sheetContents({ ...SHEET, page: "sheet", pages: [{ id: "sheet", label: "Sheet" }] })
+    .contents.groups.flatMap((g) => g.items)
+    .find((i) => i.id === "w-People");
+  expect(people).toMatchObject({ current: true });
+  expect(people.sub).toBeUndefined();
+  expect(people.subHead).toBeUndefined();
+});

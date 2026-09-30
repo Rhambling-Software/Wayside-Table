@@ -507,7 +507,8 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
     },
   ];
 
-  if (onSheet) {
+  // A sheet with one page (the generic one) has no list of pages to draw.
+  if (onSheet && sheet.pages.length > 1) {
     for (const g of defs) {
       for (const item of g.items) {
         if (item.id !== sheetGroup) continue;

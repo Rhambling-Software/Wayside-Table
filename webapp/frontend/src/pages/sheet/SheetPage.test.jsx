@@ -392,7 +392,8 @@ describe("Tam Ridley, D&D 5e", () => {
 
   it("names them from the entries the sheet holds", async () => {
     open();
-    expect(await screen.findByRole("heading", { level: 1, name: "Tam Ridley" })).toBeInTheDocument();
+    await screen.findByRole("group", { name: "Strength" });
+    expect(screen.getByRole("heading", { level: 1, name: "Tam Ridley" })).toBeInTheDocument();
     expect(
       await screen.findByText("Fighter (Champion) · Human · Soldier · Level 3, 900/2,700 XP · Medium · Neutral Good · played by Tomás"),
     ).toBeInTheDocument();
@@ -687,5 +688,129 @@ describe("identityLine", () => {
     const line = identityLine(makeModel(sheet, loadDefinition("pf2e/character")), null);
     expect(line).toMatch(/^Fighter/);
     expect(line).not.toMatch(/played by/);
+  });
+});
+
+/* ── Render-check fixes ───────────────────────────────────────────────────── */
+
+describe("the page's own frame", () => {
+  it("does not carry `sheet`, the phone Contents' bottom-sheet class, and is not laid over the chrome", async () => {
+    serve({ with: ossian() });
+    const { container } = open();
+    await screen.findByRole("heading", { name: "Defenses" });
+    const root = container.querySelector(".doc");
+    expect(root).not.toHaveClass("sheet");
+    expect(root).toHaveClass("charsheet");
+    expect(container.querySelector(".sheet")).toBeNull();
+  });
+
+  it("labels the page 'The wiki · People · Ossian Vale · Sheet', and puts the actions on the title's row", async () => {
+    serve({ with: ossian() });
+    const { container } = open();
+    await screen.findByRole("heading", { name: "Defenses" });
+    const h1 = screen.getByRole("heading", { level: 1, name: "Ossian Vale" });
+    expect(container.querySelector(".doc > .label")).toHaveTextContent("The wiki · People · Ossian Vale · Sheet");
+    expect(within(h1.parentElement).getByRole("link", { name: "Open the page" })).toBeInTheDocument();
+    expect(within(h1.parentElement).getByRole("button", { name: "Export…" })).toBeInTheDocument();
+  });
+
+  it("tells the frame where it is before the sheet has arrived", async () => {
+    serve({ with: ossian() });
+    sheets.fetchSheet.mockReturnValue(new Promise(() => {}));
+    function Probe() {
+      const place = useActiveSheet();
+      return <output data-testid="place">{place ? `${place.group}|${place.title}|${place.pages.length}` : "none"}</output>;
+    }
+    render(
+      <CampaignProvider>
+        <MemoryRouter initialEntries={["/campaigns/campaign-1/wiki/entry-1/sheet"]}>
+          <Routes>
+            <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<><SheetPage /><Probe /></>} />
+          </Routes>
+        </MemoryRouter>
+      </CampaignProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("place")).toHaveTextContent("People|Ossian Vale|0"));
+    expect(screen.getByText("Loading the sheet…")).toBeInTheDocument();
+  });
+});
+
+describe("a private group's pill", () => {
+  const mine = (role) =>
+    ossian({
+      data: { ...ossian().sheet.data, "notes.private": "Owes the Survey Office 30 gp." },
+      access: { ...MEMBER, role, can_edit: true, can_edit_visibility: true },
+    });
+
+  it("says 'Just you and the GM' to its owner, and says the label once", async () => {
+    serve({ with: mine("owner") });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const priv = await cardOf("Private notes");
+    expect(priv).toHaveClass("csg--gm");
+    expect(priv).toHaveTextContent("Who can see it: Just you and the GM");
+    expect(priv.textContent.match(/Private notes/g)).toHaveLength(1);
+    expect(priv).toHaveTextContent("Owes the Survey Office 30 gp.");
+  });
+
+  it("says 'Just Priya and the GM' to the GM, never naming a GM", async () => {
+    serve({ with: mine("gm") });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const priv = await cardOf("Private notes");
+    expect(priv).toHaveTextContent("Just Priya and the GM");
+    expect(priv).not.toHaveTextContent(/Dana/);
+  });
+});
+
+describe("Actions with none of the character's own", () => {
+  it("draws no table, keeps the basic actions fold, and no empty band", async () => {
+    const base = ossian();
+    serve({
+      with: ossian({
+        values: { ...base.sheet.values, "actions_from.feats": [], "actions_from.items": [], "actions_from.features": [] },
+      }),
+    });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
+    const actions = await cardOf("Actions");
+    expect(within(actions).queryByRole("table", { name: "Actions" })).toBeNull();
+    expect(within(actions).getByText("Basic actions", { selector: "summary" })).toBeInTheDocument();
+  });
+});
+
+describe("the Export menu and the tables", () => {
+  beforeEach(() => serve({ with: ossian() }));
+
+  it("uses the library's menu list, so the items have padding, hover and focus", async () => {
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    const item = screen.getByRole("menuitem", { name: "Quest Board JSON" });
+    expect(item.closest("ul.menu__list")).not.toBeNull();
+  });
+
+  it("makes each table that scrolls sideways a focusable, named region", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    const region = await screen.findByRole("region", { name: "Inventory" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveClass("scroll-x");
+  });
+
+  it("leaves the parts that are nothing out of a derivation", async () => {
+    open();
+    const table = await screen.findByRole("table", { name: "Strikes" });
+    const shortbow = within(table).getByText("Shortbow").closest("tr");
+    expect(shortbow).toHaveTextContent("Prof 8 (Trained)");
+    expect(shortbow).not.toHaveTextContent(/Item 0|Clumsy or enfeebled 0/);
+  });
+
+  it("hangs Print off the Export menu: the class, every page, and the chrome's own rules", async () => {
+    const print = vi.fn();
+    window.print = print;
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Print the sheet" }));
+    await waitFor(() => expect(print).toHaveBeenCalled());
+    expect(document.body).toHaveClass("printing-sheet");
+    expect(screen.getAllByRole("heading", { level: 2, name: /^(Statistics|Abilities & inventory|Notes & actions)$/ })).toHaveLength(3);
+    window.dispatchEvent(new Event("afterprint"));
+    await waitFor(() => expect(document.body).not.toHaveClass("printing-sheet"));
   });
 });

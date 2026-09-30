@@ -74,7 +74,11 @@ export function isSignedSpec(path, spec) {
 /** A derivation from the server, as `Derivation`'s props. */
 export function derivationProps(d) {
   if (!d || typeof d !== "object") return null;
-  const terms = (Array.isArray(d.terms) ? d.terms : []).map((t) => ({
+  const all = Array.isArray(d.terms) ? d.terms : [];
+  // A sheet prints the parts that count: "Item 0" and "Clumsy or enfeebled 0"
+  // are left out whenever another term is there to say something.
+  const shown = all.some((t) => t.value !== 0) ? all.filter((t) => t.value !== 0) : all;
+  const terms = shown.map((t) => ({
     // "10 10" reads as one figure: a term whose label is its own number is unnamed.
     label: String(t.label) === String(t.value) ? "" : t.label,
     value: t.value,

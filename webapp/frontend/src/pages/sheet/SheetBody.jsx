@@ -20,7 +20,7 @@
  */
 
 import { Link } from "react-router";
-import { AudiencePill, Chip, Fold, cx } from "../../ui/index.js";
+import { AUDIENCE_ICONS, AudiencePill, Chip, Fold, Icon, cx } from "../../ui/index.js";
 import {
   AbilitiesGrid,
   ActionsTable,
@@ -325,7 +325,7 @@ function audienceOf(ctx, group) {
 }
 
 /** Lines of one kind that sit next to each other are one paragraph. */
-function paragraphs(items) {
+function paragraphs(items, title) {
   const out = [];
   for (const it of items) {
     const prev = out[out.length - 1];
@@ -341,7 +341,8 @@ function paragraphs(items) {
           {it.lines.map((l, i) => (
             <span key={l.key}>
               {i > 0 ? " " : ""}
-              <b>{l.label}.</b> {l.text}
+              {l.label.toLowerCase() === String(title).toLowerCase() ? null : <b>{l.label}. </b>}
+              {l.text}
             </span>
           ))}
         </p>
@@ -359,12 +360,37 @@ function paragraphs(items) {
   });
 }
 
+/**
+ * Who can see a group, as a pill: what the server says when it says (an editor
+ * has the map), else what the definition and the kind of sheet make it. Never
+ * a GM by name (D174): "Just you and the GM", "Just Priya and the GM".
+ */
+function GroupPill({ ctx, said, kind }) {
+  if (said) return <AudiencePill audience={said} me={ctx.me} />;
+  const sheet = ctx.model.sheet;
+  let k = kind ?? (sheet.entity_kind === "character" ? "party" : "gm");
+  let text;
+  if (k === "table") text = "Everyone at the table";
+  else if (k === "party") text = "The party";
+  else if (sheet.entity_kind === "character") {
+    k = "mine";
+    text = sheet.access?.role === "owner" ? "Just you and the GM" : `Just ${ctx.playedBy ?? "the player"} and the GM`;
+  } else text = "GMs only";
+  return (
+    <span className={cx("audpill", `audpill--${k}`, "audpill--label")}>
+      <Icon name={AUDIENCE_ICONS[k]} />
+      <span className="sr-only">Who can see it: </span>
+      <span>{text}</span>
+    </span>
+  );
+}
+
 export function renderGroup(ctx, group, gi) {
   const { model } = ctx;
   const atoms = group.blocks.flatMap((b) => atomsOf(model, b));
   const foot = atoms.some(isFoot) ? footOf(model) : { hint: null, foot: "", encumbered: false };
   const rest = atoms.filter((a) => !isFoot(a));
-  const items = paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)));
+  const items = paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)), group.title);
   const inline = items.filter((it) => it.t === "inline");
   const cards = items.filter((it) => it.t === "card");
   const out = [];
@@ -373,7 +399,7 @@ export function renderGroup(ctx, group, gi) {
     const { said, kind } = audienceOf(ctx, group);
     const gm = kind !== null && NARROW.has(kind);
     const wide = inline.some((it) => it.wide);
-    const pill = group.audience_group && said ? <AudiencePill audience={said} me={ctx.me} /> : null;
+    const pill = group.audience_group ? <GroupPill ctx={ctx} said={said} kind={kind} /> : null;
     const hasProse = inline.some((it) => it.prose);
     out.push(
       <div key={`g-${gi}`} className={cx("csg", gm && "csg--gm", wide && "csg--wide", inline.some((it) => it.actions) && "csg--actions")}>
@@ -422,7 +448,7 @@ export function renderGroup(ctx, group, gi) {
  * needs to know about its neighbours (whether slots are drawn with the spells
  * that use them, where "Edit on the page" goes, who the reader is).
  */
-export function pageContext(model, page, { me, pageEditUrl }) {
+export function pageContext(model, page, { me, pageEditUrl, playedBy }) {
   const slotRanks = () => {
     const found = [];
     for (const path of model.specs.keys()) {
@@ -456,11 +482,11 @@ export function pageContext(model, page, { me, pageEditUrl }) {
       );
     }),
   );
-  return { model, me, pageEditUrl, slotRanks, slotFor, spellsShown };
+  return { model, me, pageEditUrl, playedBy, slotRanks, slotFor, spellsShown };
 }
 
-export function SheetPageBody({ model, page, me, pageEditUrl, headed = false }) {
-  const ctx = pageContext(model, page, { me, pageEditUrl });
+export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false }) {
+  const ctx = pageContext(model, page, { me, pageEditUrl, playedBy });
   const cards = page.groups.flatMap((g, i) => renderGroup(ctx, g, i));
   return (
     <section className="cs__page" aria-label={page.page}>

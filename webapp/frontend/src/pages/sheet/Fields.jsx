@@ -399,7 +399,9 @@ export function DerivedTable({ model, path, withFrom = false }) {
   const from = withFrom ? rows.map((r) => fromOf(model, r)) : [];
   const showFrom = from.some(Boolean);
   return (
-    <div className="scroll-x">
+    // A table that scrolls sideways is a region a keyboard can reach and scroll (axe: scrollable-region-focusable).
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="scroll-x" tabIndex={0} role="region" aria-label={spec.label}>
       <table className="rows" aria-label={spec.label}>
         <thead>
           <tr>
@@ -473,7 +475,9 @@ export function ActionsTable({ model, paths }) {
   });
   if (!rows.length) return null;
   return (
-    <div className="scroll-x">
+    // A table that scrolls sideways is a region a keyboard can reach and scroll (axe: scrollable-region-focusable).
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="scroll-x" tabIndex={0} role="region" aria-label="Actions">
       <table className="rows" aria-label="Actions">
         <thead>
           <tr>
@@ -536,7 +540,9 @@ export function InventoryTable({ model, rows, kind }) {
   const heavy = !bulky && rows.some((r) => typeof r.entry?.fields?.weight_lb === "number");
   const showFrom = rows.some((r) => r.gone);
   return (
-    <div className="scroll-x">
+    // A table that scrolls sideways is a region a keyboard can reach and scroll (axe: scrollable-region-focusable).
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="scroll-x" tabIndex={0} role="region" aria-label={model.label(rows[0]?.field ?? "inventory")}>
       <table className="rows" aria-label={model.label(rows[0]?.field ?? "inventory")}>
         <thead>
           <tr>
