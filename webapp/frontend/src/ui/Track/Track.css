@@ -1,0 +1,43 @@
+/* From lane9.html's `.track`. The interactive boxes are buttons whose hit area
+   is --touch; the visible dot is the drawing's size. */
+.track {
+  display: inline-flex;
+  gap: 3px;
+  vertical-align: middle;
+}
+.track__box {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+}
+.track__box i {
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 1px solid var(--ink-soft);
+  border-radius: 50%;
+}
+.track__box i.on {
+  background: var(--live);
+  border-color: var(--live);
+}
+.track--segment .track__box i {
+  border-radius: 2px;
+  width: 1.1rem;
+}
+.track__lbl {
+  font-size: var(--step--2);
+  color: var(--ink-soft);
+}
+.track__box--btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  justify-content: center;
+}
+.track__box--btn:hover i {
+  border-color: var(--ink);
+}

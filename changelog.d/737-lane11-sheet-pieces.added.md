@@ -1,0 +1,1 @@
+- **[webapp] The design system gains the character sheet's pieces: Derivation, RankPips, Track, Resource, Dice, StepStrip, WhatChanges and Picker, each with its states on `/design` (#737, #364).**
