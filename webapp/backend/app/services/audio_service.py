@@ -324,11 +324,13 @@ _STATBLOCK_SCHEMA_SYSTEM_PROMPT = (
     "Respond with JSON ONLY (no prose, no markdown fences), matching this schema:\n"
     '{"values": {"<field_key>": <value>, ...}}\n'
     "Rules:\n"
-    "- Use ONLY the field keys listed below. Never invent new keys or nest objects.\n"
-    "- Each value MUST match its field's type: 'int' -> a bare JSON number within any "
-    "stated min/max (never a quoted string); 'str'/'text' -> a JSON string; 'bool' -> "
-    "true or false; 'enum' -> exactly one of the listed choices, verbatim; "
-    "'list[str]'/'list[text]' -> a JSON array of strings.\n"
+    "- Use ONLY the field keys listed below. Never invent new keys.\n"
+    "- Each value MUST match the type written beside its field: a whole number or "
+    "number is a bare JSON number within any stated bounds (never a quoted string); "
+    "a text is a JSON string; true or false is a JSON boolean; 'exactly one of' is one "
+    "of the listed choices (the enum), verbatim; a JSON array of short texts is an "
+    "array of strings; a JSON array of objects is an array whose objects use exactly "
+    "the keys listed for it.\n"
     "- Choose values that fit the character's backstory and the game system. Invent "
     "reasonable, system-appropriate values where the backstory is silent, but never "
     "contradict it.\n"
@@ -356,11 +358,13 @@ _CONVERT_STATS_SYSTEM_PROMPT = (
     "prose or the sidebar facts) actually states it or clearly and directly implies "
     "it. If the source is silent on a field, OMIT that field — never guess, never fill "
     "it with a system-typical default, never invent numbers.\n"
-    "- Use ONLY the field keys listed below. Never invent new keys or nest objects.\n"
-    "- Each value MUST match its field's type: 'int' -> a bare JSON number within any "
-    "stated min/max (never a quoted string); 'str'/'text' -> a JSON string; 'bool' -> "
-    "true or false; 'enum' -> exactly one of the listed choices, verbatim; "
-    "'list[str]'/'list[text]' -> a JSON array of strings.\n"
+    "- Use ONLY the field keys listed below. Never invent new keys.\n"
+    "- Each value MUST match the type written beside its field: a whole number or "
+    "number is a bare JSON number within any stated bounds (never a quoted string); "
+    "a text is a JSON string; true or false is a JSON boolean; 'exactly one of' is one "
+    "of the listed choices (the enum), verbatim; a JSON array of short texts is an "
+    "array of strings; a JSON array of objects is an array whose objects use exactly "
+    "the keys listed for it.\n"
     "- For EVERY field you emit a value for, add one matching entry to 'notes' with a "
     "'confidence' of 'high', 'medium', or 'low' (how directly the source supported it) "
     "and a short 'source' quoting or naming where in the source material it came from.\n"
@@ -5683,131 +5687,35 @@ async def generate_lore_entry_statblock(
     return {"markdown": markdown.strip(), "sidebar_fields": rows}
 
 
-def _render_stat_value(value) -> str:
-    """Render a validated stat value as a display string for markdown / infobox."""
-    if isinstance(value, bool):
-        return "Yes" if value else "No"
-    if isinstance(value, list):
-        return ", ".join(str(item) for item in value)
-    return str(value)
-
-
-def _describe_schema_fields(section: dict) -> str:
-    """Render a schema section's fields into a prompt-friendly bullet list.
-
-    Emits one line per field — ``key — Label [type] (constraints)`` — grouped
-    under each group's label, so the model knows exactly which keys, types, and
-    constraints are allowed.
-    """
-    lines: list[str] = []
-    for group in section.get("groups", []):
-        group_label = group.get("label") or group.get("key") or ""
-        if group_label:
-            lines.append(f"{group_label}:")
-        for field in group.get("fields", []):
-            key = field.get("key")
-            if not key:
-                continue
-            label = field.get("label") or key
-            ftype = field.get("type") or "str"
-            constraints: list[str] = []
-            if ftype == "int":
-                if field.get("min") is not None:
-                    constraints.append(f"min {field['min']}")
-                if field.get("max") is not None:
-                    constraints.append(f"max {field['max']}")
-            elif ftype == "enum":
-                choices = field.get("choices") or []
-                if choices:
-                    constraints.append("one of: " + ", ".join(str(c) for c in choices))
-            suffix = f" ({'; '.join(constraints)})" if constraints else ""
-            lines.append(f"  - {key} — {label} [{ftype}]{suffix}")
-    return "\n".join(lines)
-
-
-def _sidebar_rows_from_values(section: dict, values: dict) -> list[dict]:
-    """Derive human-readable {label, value} infobox rows from validated values.
-
-    Walks the schema section in declared field order so the infobox reads
-    naturally, using the schema's own labels. Skips omitted/None fields. This is
-    the single source that keeps the infobox coherent with the structured
-    ``values`` (the caller stamps per-row visibility).
-    """
-    rows: list[dict] = []
-    for group in section.get("groups", []):
-        for field in group.get("fields", []):
-            key = field.get("key")
-            if key not in values or values[key] is None:
-                continue
-            rows.append(
-                {
-                    "label": field.get("label") or key,
-                    "value": _render_stat_value(values[key]),
-                }
-            )
-    return rows
-
-
-def _markdown_statblock_from_values(section: dict, values: dict) -> str:
-    """Render a deterministic markdown stat block from validated values.
-
-    Groups rows under their schema group labels. Derived from the same validated
-    ``values`` as the infobox rows, so the body and the structured data agree.
-    """
-    parts: list[str] = ["## Stat Block"]
-    for group in section.get("groups", []):
-        rendered: list[str] = []
-        for field in group.get("fields", []):
-            key = field.get("key")
-            if key not in values or values[key] is None:
-                continue
-            label = field.get("label") or key
-            rendered.append(f"- **{label}:** {_render_stat_value(values[key])}")
-        if not rendered:
-            continue
-        parts.append(f"### {group.get('label') or group.get('key') or 'Stats'}")
-        parts.extend(rendered)
-    return "\n".join(parts)
-
-
 async def generate_lore_entry_statblock_targeted(
     current_body: str,
     title: str,
     entry_type: str,
-    definition: dict,
+    fields,
     system_context: str | None,
     directives: str | None,
     target: LLMConfig,
 ) -> dict:
-    """Schema-targeted stat-block generation (#142).
+    """Sheet-targeted stat-block generation (#142; lane 11 PR 7, IS-432).
 
-    Given the linked game system's schema ``definition`` (which must cover
-    ``entry_type``), ask the LLM for a JSON ``values`` object keyed by the
-    schema's field keys, validate it against the schema, and retry ONCE with the
-    validation error appended as guidance. On persistent failure — validation
-    still fails after the retry, an unparseable response, or a transport error —
-    fall back to #130's free-form :func:`generate_lore_entry_statblock`
-    unchanged.
+    *fields* is the campaign's creature definition's draft fields
+    (``sheet_drafts.DraftTarget``): ask the LLM for a JSON ``values`` object
+    keyed by their paths, check it by the sheet's own rules, and retry ONCE
+    with the problems appended as guidance. On persistent failure —
+    validation still fails after the retry, an unparseable response, or a
+    transport error — fall back to #130's free-form
+    :func:`generate_lore_entry_statblock` unchanged.
 
     Returns one of:
 
-    * schema-targeted success::
-
-        {"values": {...}, "sidebar_fields": [{"label", "value"}, ...], "markdown": str}
-
-      where ``sidebar_fields`` and ``markdown`` are DERIVED from the validated
-      ``values`` (using the schema's labels), so the infobox, the body, and the
-      structured envelope all agree.
-
+    * targeted success: ``{"values": {...}}`` — the caller stages them for
+      the page's sheet; approving the draft writes the sheet. Nothing is
+      appended to the page's text: the block lives on the sheet.
     * fallback (free-form, #130): ``{"markdown": str, "sidebar_fields": [...]}``
-      with NO ``values`` key — the caller uses the presence of ``values`` to
-      decide whether to stage a structured ``stats`` envelope.
+      with NO ``values`` key.
     """
-    from app.services import game_system_service
-
-    section = definition.get(entry_type) if isinstance(definition, dict) else None
-    if section is None:
-        # Caller should have confirmed coverage; be defensive and fall back.
+    if fields is None:
+        # Caller should have confirmed a target; be defensive and fall back.
         return await generate_lore_entry_statblock(
             current_body,
             title,
@@ -5828,8 +5736,7 @@ async def generate_lore_entry_statblock_targeted(
         )
     base_lines.append(f"Current backstory / body:\n{current_body or '(empty)'}")
     base_lines.append(
-        "Stat fields to fill (use these keys exactly):\n"
-        + _describe_schema_fields(section)
+        "Stat fields to fill (use these keys exactly):\n" + fields.describe()
     )
     base_prompt = "\n\n".join(base_lines)
 
@@ -5857,7 +5764,9 @@ async def generate_lore_entry_statblock_targeted(
             if not isinstance(candidate, dict) or not candidate:
                 raise ValueError("Response must contain a non-empty 'values' object")
             # Raises ValueError on any type/constraint/unknown-field violation.
-            game_system_service.validate_stats_values(definition, entry_type, candidate)
+            candidate = fields.validate(candidate)
+            if not candidate:
+                raise ValueError("Response must contain a non-empty 'values' object")
         except ValueError as exc:
             # Bad shape / failed validation / unparseable JSON — retry once with
             # the error as guidance, then fall through to the free-form fallback.
@@ -5887,11 +5796,7 @@ async def generate_lore_entry_statblock_targeted(
             target,
         )
 
-    return {
-        "values": values,
-        "sidebar_fields": _sidebar_rows_from_values(section, values),
-        "markdown": _markdown_statblock_from_values(section, values),
-    }
+    return {"values": values}
 
 
 def _describe_existing_sidebar_fields(rows: list[dict] | None) -> str:
@@ -5939,32 +5844,31 @@ async def convert_lore_entry_stats(
     sidebar_fields: list[dict] | None,
     title: str,
     entry_type: str,
-    definition: dict,
+    fields,
     system_context: str | None,
     directives: str | None,
     target: LLMConfig,
 ) -> dict:
-    """MAP an entry's existing free-form data into schema-valid stat ``values`` (#145).
+    """MAP an entry's existing free-form data into sheet ``values`` (#145;
+    lane 11 PR 7: the creature definition's draft fields, *fields* a
+    ``sheet_drafts.DraftTarget``).
 
     Unlike :func:`generate_lore_entry_statblock_targeted`, this never invents a
     character and never falls back to free-form generation — it translates only
     what is already present in *current_body* + *sidebar_fields* into the target
-    schema's fields, validates against the schema, and retries ONCE with the
-    validation error as guidance. On a persistent bad shape / validation failure
+    fields, checks them by the sheet's rules, and retries ONCE with the
+    problems as guidance. On a persistent bad shape / validation failure
     it raises ``ValueError`` (the caller fails the draft); transport errors from
     the LLM propagate unchanged (also failing the draft).
 
     Returns ``{"values": {...}, "notes": [{"key", "confidence", "source"}, ...]}``
     where ``notes`` is review-only per-field provenance. Raises ``ValueError`` if
-    *definition* does not cover *entry_type* or nothing in the source maps to any
-    schema field.
+    there is no target or nothing in the source maps to any field.
     """
-    from app.services import game_system_service
-
-    section = definition.get(entry_type) if isinstance(definition, dict) else None
-    if section is None:
+    if fields is None:
         raise ValueError(
-            f"The linked stat schema has no fields for '{entry_type}' entries"
+            f"The linked game system has no stat block fields for '{entry_type}' "
+            "entries"
         )
 
     base_lines = [
@@ -5981,7 +5885,7 @@ async def convert_lore_entry_stats(
     )
     base_lines.append(
         "Target stat fields — fill these ONLY from the source above (use these keys "
-        "exactly):\n" + _describe_schema_fields(section)
+        "exactly):\n" + fields.describe()
     )
     base_prompt = "\n\n".join(base_lines)
 
@@ -6013,7 +5917,7 @@ async def convert_lore_entry_stats(
             if not isinstance(candidate, dict):
                 raise ValueError("Response must contain a 'values' object")
             # Raises ValueError on any type/constraint/unknown-field violation.
-            game_system_service.validate_stats_values(definition, entry_type, candidate)
+            candidate = fields.validate(candidate)
         except ValueError as exc:
             guidance = str(exc)
             values = None

@@ -13,7 +13,9 @@ their whole sheet; GM secrets about a character go on the page's GM block).
 
 **The projection** is what ``LoreEntry.stats`` holds for a page with a sheet:
 the definition's block view rendered to lines, the values those lines read,
-and each path's resolved audience. It is written by ``sheet_service`` on every
+and each path's resolved audience. A creature's also carries ``legacy`` — the
+block in the old editor's keys (``armor_class``…), for the GMs only, until PR
+13 retires that editor. It is written by ``sheet_service`` on every
 save and hot write, and **every reader goes through** :func:`for_viewer`, which
 drops the lines and values the reader cannot see — so search, a model's
 prompt, the bot and the table's card read only what their reader could. A
@@ -423,12 +425,16 @@ def for_viewer(
         if all(sees(p) for p in line.get("fields") or [])
     ]
     values = {k: v for k, v in (stats.get("values") or {}).items() if sees(k)}
-    if not lines and not values:
+    # A rule or a fixed text line reads no field; alone, it would only say
+    # that a block the reader can't see exists (D205: a GM-only block stays
+    # unseen, as the old envelope was).
+    if not any(line.get("fields") for line in lines) and not values:
         return None
+    # ``legacy`` is the old editor's copy of the block (GMs only, until PR 13).
     out = {
         k: v
         for k, v in stats.items()
-        if k not in ("block", "values", "visibility", "summary")
+        if k not in ("block", "values", "visibility", "summary", "legacy")
     }
     out.update(block=lines, values=values, summary=summary_of(lines))
     return out

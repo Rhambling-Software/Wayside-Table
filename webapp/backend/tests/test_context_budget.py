@@ -333,14 +333,22 @@ async def test_context_tokens_survives_into_the_statblock_fallback_call():
         "response": '{"markdown": "a statblock", "sidebar_fields": []}',
         "done_reason": "stop",
     }
-    definition = {"npc": {"groups": []}}
+
+    class _Fields:
+        """The draft fields a creature definition names (lane 11 PR 7)."""
+
+        def describe(self) -> str:
+            return "  - ac — AC: a whole number"
+
+        def validate(self, values):
+            return dict(values)
 
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         result = await audio_service.generate_lore_entry_statblock_targeted(
             "current body",
             "Some NPC",
             "npc",
-            definition,
+            _Fields(),
             "D&D 5e",
             None,
             _target(_OLLAMA_URL, model="llama3", context_tokens=131_072),

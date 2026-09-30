@@ -28,6 +28,7 @@ class EntryAdd(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     kind: str | None = Field(default=None, max_length=40)
     fields: dict[str, Any] | None = None
+    overrides: dict[str, Any] | None = None
 
 
 class EntryUpdate(BaseModel):

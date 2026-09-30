@@ -404,8 +404,9 @@ async def normalise(
     creature because one of its fields was odd is a worse outcome than
     importing it with a note.
     """
+    creature = await _creature_fields(db, system)
     schema = await game_system_service.get_active_schema(db, system.id)
-    definition = (schema.definition or {}) if schema is not None else {}
+    schema_version = schema.version if schema is not None else 1
 
     outcome = NormalisedPack(meta=meta)
     seen: set[tuple[str, str]] = set()
@@ -446,7 +447,11 @@ async def normalise(
             _warn(outcome, f"{record.name}: description shortened to fit.")
 
         stats, stats_warning = _validate_stats(
-            record, kind=kind, system=system, schema=schema, definition=definition
+            record,
+            kind=kind,
+            system=system,
+            creature=creature,
+            schema_version=schema_version,
         )
         extra = dict(record.extra or {})
         if stats_warning:
@@ -519,6 +524,24 @@ def _collect_adapter_warnings(outcome: NormalisedPack, meta: PackMeta) -> None:
         _warn(outcome, text)
 
 
+async def _creature_fields(
+    db: AsyncSession, system: GameSystem
+) -> tuple[dict, dict] | None:
+    """``(fields, legacy_map)`` of *system*'s own creature sheet definition,
+    or None when it has none with a ``legacy_map`` (it reads the generic
+    one, which has nowhere to put a stat block's numbers)."""
+    from app.services import sheet_definitions_service
+
+    ref = await sheet_definitions_service.active_definition(db, system.id, "creature")
+    if ref.system_id != system.id:
+        return None
+    cd = await sheet_definitions_service.compiled(db, ref)
+    legacy_map = cd.definition.get("legacy_map") or {}
+    if not legacy_map:
+        return None
+    return {path: f.spec for path, f in cd.fields.items()}, dict(legacy_map)
+
+
 def _warn(outcome: NormalisedPack, message: str) -> None:
     outcome.warning_count += 1
     if len(outcome.warnings) < MAX_WARNINGS:
@@ -530,27 +553,53 @@ def _validate_stats(
     *,
     kind: str,
     system: GameSystem,
-    schema,
-    definition: dict,
+    creature: tuple[dict, dict] | None,
+    schema_version: int = 1,
 ) -> tuple[dict | None, str | None]:
-    """Return ``(envelope, warning)``. A failure is never a rejection (§2)."""
+    """Return ``(envelope, warning)``. A failure is never a rejection (§2).
+
+    Lane 11 PR 7: a creature's numbers are checked against the system's
+    **creature sheet definition** (``creature`` is the one record kind with a
+    stat block), each through the definition's ``legacy_map`` to the field it
+    becomes — so what imports is what a page's sheet could hold. *creature*
+    is ``(fields, legacy_map)`` of that definition, or None when the system
+    has no stat block of its own (it reads the generic one)."""
+    from app.services.sheet_values import check
+    from app.sheets import legacy
+
     if not isinstance(record.stats, dict):
         return None, None
-    if schema is None or kind not in definition:
+    if creature is None or kind != "creature":
         return None, (
-            f"the {system.key} stat schema has no fields for '{kind}' entries, "
+            f"the {system.key} stat block has no fields for '{kind}' entries, "
             "so its numbers were kept as data only"
         )
+    fields, legacy_map = creature
     values = record.stats.get("values")
     if not isinstance(values, dict):
         values = record.stats
-    try:
-        game_system_service.validate_stats_values(definition, kind, values)
-    except ValueError as exc:
-        return None, f"{exc}; its numbers were kept as data only"
+    for key, value in values.items():
+        path = legacy_map.get(key)
+        spec = legacy.spec_for(fields, path) if path else None
+        if spec is None:
+            return (
+                None,
+                f"Unknown stat field '{key}'; its numbers were kept as data only",
+            )
+        if value is None:
+            continue
+        fits, clean = legacy.coerce(spec, value)
+        problems = check(spec, clean, key)[1] if fits else [(key, "doesn't fit")]
+        if isinstance(value, bool) and spec.get("type") != "bool":
+            problems = [(key, "doesn't fit")]
+        if problems:
+            label = spec.get("label") or key
+            return None, (
+                f"'{label}' {problems[0][1]}; its numbers were kept as data only"
+            )
     return {
         "system": system.key,
-        "schema_version": schema.version,
+        "schema_version": schema_version,
         "values": values,
     }, None
 
@@ -976,4 +1025,9 @@ async def _apply_system_json(
         )
         await db.flush()
         warnings.append(f"Added a v1 stat schema for {key!r}.")
+        # Lane 11 PR 7 (D205): its creature stat block is a sheet definition
+        # now — exploded from the schema, as the upgrade did for older ones.
+        from app.services import sheet_definitions_service
+
+        await sheet_definitions_service.ensure_generated(db, system.id)
     return warnings

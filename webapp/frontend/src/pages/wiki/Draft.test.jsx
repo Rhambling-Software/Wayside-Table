@@ -420,6 +420,28 @@ describe("stat drafts", () => {
     expect(screen.getByText("ac")).toBeInTheDocument();
   });
 
+  it("names a block staged for the page's sheet by the sheet's own labels (lane 11 PR 7)", async () => {
+    schemaApi.fetchGameSystemSchema.mockResolvedValue(SCHEMA);
+    api.fetchLoreDraft.mockResolvedValue(
+      draftOf({
+        mode: "generate_statblock",
+        current_stats: {
+          kind: "sheet_draft",
+          system: "pf2e",
+          values: { ac: 21, strikes: [{ name: "Cutlass", attack: 13, damage: "1d8+6" }] },
+          labels: { ac: "AC", strikes: "Strikes" },
+          visibility: "gm",
+        },
+      }),
+    );
+    renderAt();
+    expect(await screen.findByText("Strikes")).toBeInTheDocument();
+    expect(screen.getByText("Cutlass 13 1d8+6")).toBeInTheDocument();
+    expect(screen.getByText("21")).toBeInTheDocument();
+    // The old schema's form isn't offered for it, so nothing is patched back.
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+  });
+
   it("edits a loose stat block row by row, with who sees each (WK-175)", async () => {
     api.fetchLoreDraft.mockResolvedValue(
       draftOf({ mode: "generate_statblock", current_sidebar_fields: [{ label: "AC", value: "20", visibility: "gm" }] }),

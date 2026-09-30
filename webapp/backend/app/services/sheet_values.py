@@ -203,15 +203,25 @@ def check(
             return None, problems
         return value, problems
     if t == "rank":
+        # The evaluator's ``rank()`` reads an ordinal or a name on the field's
+        # scale (conformance README, "ranks"), so both are stored as given.
         names = ((scales or {}).get(spec.get("scale")) or {}).get("names") or []
-        if (
-            not _number(value)
-            or float(value) != math.floor(value)
-            or not 0 <= value < max(len(names), 1)
+        if isinstance(value, str):
+            if value in names:
+                return value, problems
+        elif (
+            _number(value)
+            and float(value) == math.floor(value)
+            and 0 <= value < max(len(names), 1)
         ):
-            problems.append((where, f"is a rank from 0 to {max(len(names) - 1, 0)}"))
-            return None, problems
-        return int(value), problems
+            return int(value), problems
+        top = max(len(names) - 1, 0)
+        problems.append(
+            (where, f"is a rank: 0–{top} or one of {', '.join(names)}")
+            if names
+            else (where, f"is a rank from 0 to {top}")
+        )
+        return None, problems
     if t == "action_cost":
         if isinstance(value, str) and value in ACTION_COSTS:
             return value, problems

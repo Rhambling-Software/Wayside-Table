@@ -1,4 +1,10 @@
-"""Tests for versioned stat schemas, the stats envelope, and validation (#139)."""
+"""Tests for versioned stat schemas, the stats envelope, and validation (#139).
+
+Since lane 11 PR 7 (D205) the page's ``stats`` input is a compatibility shim:
+it is checked against the creature sheet definition and written into the
+page's **sheet**; ``stats`` in the response is the sheet's projection, whose
+``legacy`` member (the GMs' only) is the block in the old editor's keys.
+"""
 
 import uuid
 
@@ -169,10 +175,16 @@ async def test_create_lore_entry_with_stats_stamps_envelope(
     )
     assert resp.status_code == 201, resp.text
     stats = resp.json()["stats"]
+    assert stats["kind"] == "sheet"
     assert stats["system"] == "dnd5e"
-    assert stats["schema_version"] == 1
-    assert stats["visibility"] == "gm"
-    assert stats["values"] == {"armor_class": 15, "strength": 12}
+    assert stats["values"]["ac"] == 15
+    assert stats["legacy"] == {
+        "system": "dnd5e",
+        "schema_version": 1,
+        "visibility": "gm",
+        "values": {"armor_class": 15, "strength": 12},
+    }
+    assert resp.json()["sheet"]["entity_kind"] == "creature"
 
 
 async def test_create_lore_entry_with_invalid_stats_rejected(
@@ -267,16 +279,17 @@ async def test_update_lore_entry_sets_and_clears_stats(
     assert patched.status_code == 200, patched.text
     stats = patched.json()["stats"]
     assert stats["system"] == "dnd5e"
-    assert stats["schema_version"] == 1
-    assert stats["values"] == {"hit_points": 59, "size": "Large"}
+    assert stats["legacy"]["schema_version"] == 1
+    assert stats["legacy"]["values"] == {"hit_points": 59, "size": "Large"}
 
-    # Clear stats with explicit null.
+    # Clear stats with explicit null: the sheet (all the old editor's) goes.
     cleared = await gm_client.patch(
         f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry_id}",
         json={"stats": None},
     )
     assert cleared.status_code == 200
     assert cleared.json()["stats"] is None
+    assert cleared.json()["sheet"] is None
 
 
 async def test_update_lore_entry_absent_stats_preserved(
@@ -299,7 +312,7 @@ async def test_update_lore_entry_absent_stats_preserved(
         json={"body": "Small and sneaky."},
     )
     assert patched.status_code == 200
-    assert patched.json()["stats"]["values"] == {"armor_class": 12}
+    assert patched.json()["stats"]["legacy"]["values"] == {"armor_class": 12}
 
 
 async def test_edit_snapshots_stats_into_version(
@@ -335,11 +348,10 @@ async def test_edit_snapshots_stats_into_version(
         .all()
     )
     assert len(versions) == 1
-    assert versions[0].stats == {
-        "system": "dnd5e",
-        "schema_version": 1,
-        "values": {"armor_class": 12, "hit_points": 11},
-        "visibility": "gm",
+    assert versions[0].stats["kind"] == "sheet"
+    assert versions[0].stats["legacy"]["values"] == {
+        "armor_class": 12,
+        "hit_points": 11,
     }
 
 
