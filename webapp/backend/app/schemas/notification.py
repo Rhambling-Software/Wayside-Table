@@ -65,6 +65,10 @@ class ChannelInfo(BaseModel):
     # Usable, but something went wrong last time (#736): Discord refused the
     # last DM. The column stays; this sentence goes beside it.
     warning: str | None = None
+    # Which refusal it was ("closed", "no_shared_server", or "unknown" for a
+    # legacy row with no recorded reason), and when Discord said so (ISO 8601).
+    warning_kind: str | None = None
+    warning_at: str | None = None
 
 
 class MutedCampaign(BaseModel):

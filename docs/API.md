@@ -558,8 +558,8 @@ badge does not count.
 {
   "categories": ["sessions", "recaps", "discussions", "wiki", "gm_tasks"],
   "channels": [
-    { "id": "email", "available": true, "why": null, "warning": null },
-    { "id": "discord_dm", "available": false, "why": "Link your Discord under Connected accounts", "warning": null }
+    { "id": "email", "available": true, "why": null, "warning": null, "warning_kind": null, "warning_at": null },
+    { "id": "discord_dm", "available": false, "why": "Link your Discord under Connected accounts", "warning": null, "warning_kind": null, "warning_at": null }
   ],
   "grid": {
     "sessions": { "email": true, "discord_dm": false },
@@ -633,9 +633,12 @@ unavailable, and `PUT` refuses to switch a cell on with the same sentence. A
 client should read `available` and `why` rather than assuming either shape.
 
 `warning` is set on an **available** channel that went wrong last time: for
-`discord_dm`, `"Discord couldn't deliver your last message: allow DMs from the
-server's members, or rejoin it."` — the bot reported that Discord refused a DM.
-The next DM that lands clears it.
+`discord_dm`, a sentence for the refusal the bot reported. `warning_kind` says
+which (`"closed"`: DMs closed to the server’s members; `"no_shared_server"`: no
+server shared with the bot; `"unknown"`: a failure with no recorded reason, which
+gets the generic "Discord couldn't deliver your last message" sentence), and
+`warning_at` is when, as ISO 8601. All three are `null` when there is nothing to
+say, and on every other channel. The next DM that lands clears them.
 
 Two defaults are not "off" (#736): `(gm_tasks, discord_dm)` is on (D151), so a
 GM who links Discord gets their warnings privately; and for a campaign with no
@@ -692,6 +695,40 @@ Muting is not unsubscribing.
 
 Un-mute. **Response `204`.** Deliberately not membership-gated: somebody who has
 left a campaign can still tidy up the setting they left behind.
+
+### `GET /api/email/answer?t=<token>` and `POST /api/email/answer`
+
+Public (no session): the "Are you in?" buttons in a session email. The token
+names a reader and a session; a `GET` only describes and never records.
+
+**`GET` response `200`:**
+```json
+{
+  "session_id": "uuid",
+  "session_number": 14,
+  "title": "The Amberwake Council",
+  "campaign_name": "The Amberwake Accord",
+  "when": "Mon 21 Sep, 8:00 PM BST",
+  "state": "open",
+  "cancelled_by": null,
+  "cancel_reason": null,
+  "current_answer": null
+}
+```
+
+`state` is `open` (the time is still ahead), `started` (it has passed) or
+`cancelled`. `cancelled_by` (a display name) and `cancel_reason` are set only
+when cancelled. `when` is `null` for a session with no time set.
+
+`404` (`"This link has run out. ..."`) is kept for a link that cannot be
+trusted: a bad or old token, a missing user or session, a reader who is no
+longer a member of the campaign (checked before any state is revealed), or a
+session with no time that is not cancelled.
+
+**`POST` body** `{"t": "<token>", "rsvp": "yes|maybe|no"}` records the answer
+only while `state` is `open` (`200`, `{"session_number", "rsvp"}`). A started or
+cancelled session answers `409` (`"Session 14 has started"` / `"Session 14 was
+cancelled"`) and records nothing. `400` for an unknown `rsvp`.
 
 ---
 

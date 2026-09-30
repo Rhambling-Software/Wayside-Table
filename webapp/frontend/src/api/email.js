@@ -38,7 +38,7 @@ export const undoStopEmail = (t, options = {}) =>
     body: JSON.stringify({ t }),
   });
 
-/** `{ session_number, title, when, current_answer }` — what this token names. */
+/** What this token names: the session (id, number, title, campaign, when, state, and who cancelled it and why), and the reader's current answer. */
 export const describeAnswer = (t, options = {}) =>
   request(`/api/email/answer?t=${encodeURIComponent(t)}`, { ...options, ...OPTS });
 

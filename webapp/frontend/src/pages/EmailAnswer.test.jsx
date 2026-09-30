@@ -26,10 +26,15 @@ function renderAt(url) {
 }
 
 const lookup = (overrides = {}) => ({
+  session_id: "abc-123",
   session_number: 14,
   title: "The Amberwake Council",
+  campaign_name: "The Amberwake Accord",
   when: "Mon 22 Sep, 8:00 PM Central",
   current_answer: null,
+  state: "open",
+  cancelled_by: null,
+  cancel_reason: null,
   ...overrides,
 });
 
@@ -74,11 +79,101 @@ describe("EmailAnswer", () => {
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
   });
 
-  it("does not link anywhere the API gives no id for (departure: no session_id)", async () => {
+  it("labels the page with the session and its campaign, and links nowhere until answered", async () => {
     emailApi.describeAnswer.mockResolvedValue(lookup());
     renderAt("/email/answer?t=good&a=yes");
 
     await screen.findByRole("heading", { name: "Are you in for Session 14?" });
+    expect(screen.getByText("Session 14 · The Amberwake Accord")).toBeInTheDocument();
     expect(within(screen.getByRole("main")).queryByRole("link")).toBeNull();
+  });
+
+  it("links to the session beside the disabled Confirm once answered", async () => {
+    emailApi.describeAnswer.mockResolvedValue(lookup());
+    emailApi.answerEmail.mockResolvedValue({ session_number: 14, rsvp: "yes" });
+    const user = userEvent.setup();
+    renderAt("/email/answer?t=good&a=yes");
+
+    await user.click(await screen.findByRole("button", { name: "Confirm" }));
+    const link = await screen.findByRole("link", { name: "Open Session 14 in Quest Board" });
+    expect(link).toHaveAttribute("href", "/sessions/abc-123");
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+  });
+
+  it("says a started session has started, and opens it", async () => {
+    emailApi.describeAnswer.mockResolvedValue(lookup({ state: "started" }));
+    renderAt("/email/answer?t=good&a=yes");
+
+    expect(await screen.findByRole("heading", { name: "Session 14 has started" })).toBeInTheDocument();
+    expect(screen.getByText("Session 14 · The Amberwake Accord")).toBeInTheDocument();
+    expect(
+      screen.getByText("So this link doesn’t work any more. What happened is in Quest Board."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Session 14" })).toHaveAttribute(
+      "href",
+      "/sessions/abc-123",
+    );
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+  });
+
+  it("says who cancelled a session, and why", async () => {
+    emailApi.describeAnswer.mockResolvedValue(
+      lookup({
+        state: "cancelled",
+        cancelled_by: "Dana",
+        cancel_reason: "Half of us are ill. Next week instead.",
+      }),
+    );
+    renderAt("/email/answer?t=good");
+
+    expect(await screen.findByRole("heading", { name: "Session 14 was cancelled" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Dana cancelled it: “Half of us are ill. Next week instead.” There’s nothing to answer.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByRole("link")).toBeNull();
+  });
+
+  it("closes a reason given without a full stop, so the next sentence doesn't run on", async () => {
+    emailApi.describeAnswer.mockResolvedValue(
+      lookup({ state: "cancelled", cancelled_by: "Dana", cancel_reason: "The GM has the flu " }),
+    );
+    renderAt("/email/answer?t=good");
+
+    expect(
+      await screen.findByText("Dana cancelled it: “The GM has the flu.” There’s nothing to answer."),
+    ).toBeInTheDocument();
+  });
+
+  it("copes with a cancellation that gave no reason, or no name", async () => {
+    emailApi.describeAnswer.mockResolvedValue(
+      lookup({ state: "cancelled", cancelled_by: "Dana" }),
+    );
+    const first = renderAt("/email/answer?t=good");
+    expect(
+      await screen.findByText("Dana cancelled it. There’s nothing to answer."),
+    ).toBeInTheDocument();
+    first.unmount();
+
+    emailApi.describeAnswer.mockResolvedValue(lookup({ state: "cancelled" }));
+    renderAt("/email/answer?t=good");
+    expect(await screen.findByText("It was cancelled. There’s nothing to answer.")).toBeInTheDocument();
+  });
+
+  it("reloads into the started state when Confirm meets a 409", async () => {
+    emailApi.describeAnswer
+      .mockResolvedValueOnce(lookup())
+      .mockResolvedValueOnce(lookup({ state: "started" }));
+    emailApi.answerEmail.mockRejectedValue(
+      Object.assign(new Error("Session 14 has started"), { status: 409 }),
+    );
+    const user = userEvent.setup();
+    renderAt("/email/answer?t=good&a=yes");
+
+    await user.click(await screen.findByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("heading", { name: "Session 14 has started" })).toBeInTheDocument();
+    expect(emailApi.describeAnswer).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/didn.t go through/)).toBeNull();
   });
 });
