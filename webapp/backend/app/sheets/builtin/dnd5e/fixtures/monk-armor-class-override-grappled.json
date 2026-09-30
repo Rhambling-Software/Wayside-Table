@@ -1,0 +1,35 @@
+{
+  "name": "Unarmored Defense by override, and Grappled holding Speed at 0",
+  "description": "Armor Class is overridable: a Monk's Unarmored Defense (10 + Dex + Wis = 15) is typed over the computed 13 with a reason, and the sheet keeps both. Grappled (like Restrained, Paralyzed, Petrified and Unconscious) caps Speed at 0 whatever the base (40 with Unarmored Movement). A Monk is trained with martial weapons that have the Light property, so the shortsword is proficient.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Ren Ashby",
+    "level": 2,
+    "abilities.dex.score": 16,
+    "abilities.wis.score": 14,
+    "abilities.str.save_prof": true,
+    "abilities.dex.save_prof": true,
+    "speed.base": 40,
+    "weapon_training": ["simple", "martial_light"]
+  },
+  "entries": [
+    { "id": "c1", "field": "class", "kind": "class", "ref": null, "name": "Monk", "overrides": { "hit_die": 8 } },
+    { "id": "i1", "field": "inventory", "kind": "item", "ref": null, "name": "Shortsword",
+      "overrides": { "category": "weapon", "weapon": { "category": "martial_melee", "damage": { "dice": "1d6", "type": "Piercing" }, "properties": ["finesse", "light"] } } }
+  ],
+  "overrides": { "ac": { "value": 15, "reason": "Unarmored Defense: 10 + Dex + Wis" } },
+  "resources": { "conditions": { "grappled": {} } },
+  "expect": {
+    "values": {
+      "ac": 15,
+      "ac.dex": 3,
+      "speed": 0,
+      "attacks": [ { "name": "Shortsword", "attack": 5, "damage": "1d6+3 Piercing" } ]
+    },
+    "derivations": {
+      "ac": [["Armor", 10, "unarmored"], ["Dex", 3], ["Shield", 0]]
+    },
+    "overrides": { "ac": { "value": 15, "computed": 13, "reason": "Unarmored Defense: 10 + Dex + Wis" } },
+    "modifiers": { "speed": [["Grappled", 0, true]] }
+  }
+}

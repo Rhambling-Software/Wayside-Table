@@ -1,0 +1,72 @@
+{
+  "name": "A block projected from Tam Ridley's sheet",
+  "description": "project_from.character applied to the Tam Ridley fixture (a test recomputes it and compares): the numbers carry over as source values, the PB comes across as the fixed value because a character has no CR, and the weapon attacks become Actions rows with their attack and damage. The block then derives the same saves, skills, initiative and Passive Perception the sheet shows.",
+  "definition": "dnd5e/creature",
+  "data": {
+    "name": "Tam Ridley",
+    "size": "Medium",
+    "creature_type": "Humanoid",
+    "alignment": "Neutral Good",
+    "ac": 18,
+    "hp.max": 31,
+    "speed": "30 ft.",
+    "proficiency_bonus.fixed": 2,
+    "languages": ["Common", "Dwarvish", "Halfling"],
+    "actions": [
+      {"name": "Longsword", "attack": 5, "damage": "1d8+3 Slashing"},
+      {"name": "Javelin", "attack": 5, "damage": "1d6+3 Piercing"}
+    ],
+    "abilities.str.score": 16,
+    "abilities.str.save_prof": true,
+    "abilities.dex.score": 13,
+    "abilities.dex.save_prof": false,
+    "abilities.con.score": 14,
+    "abilities.con.save_prof": true,
+    "abilities.int.score": 10,
+    "abilities.int.save_prof": false,
+    "abilities.wis.score": 12,
+    "abilities.wis.save_prof": false,
+    "abilities.cha.score": 8,
+    "abilities.cha.save_prof": false,
+    "skills.acrobatics.prof": "none",
+    "skills.animal_handling.prof": "none",
+    "skills.arcana.prof": "none",
+    "skills.athletics.prof": "proficient",
+    "skills.deception.prof": "none",
+    "skills.history.prof": "none",
+    "skills.insight.prof": "none",
+    "skills.intimidation.prof": "proficient",
+    "skills.investigation.prof": "none",
+    "skills.medicine.prof": "none",
+    "skills.nature.prof": "none",
+    "skills.perception.prof": "none",
+    "skills.performance.prof": "none",
+    "skills.persuasion.prof": "none",
+    "skills.religion.prof": "none",
+    "skills.sleight_of_hand.prof": "none",
+    "skills.stealth.prof": "none",
+    "skills.survival.prof": "proficient"
+  },
+  "expect": {
+    "values": {
+      "ac": 18,
+      "hp.max": 31,
+      "speed": "30 ft.",
+      "proficiency_bonus": 2,
+      "abilities.str.save": 5,
+      "abilities.con.save": 4,
+      "abilities.dex.save": 1,
+      "skills.athletics.total": 5,
+      "skills.intimidation.total": 1,
+      "skills.survival.total": 3,
+      "passive_perception": 11,
+      "initiative.bonus": 1,
+      "xp": null,
+      "actions": [
+        {"name": "Longsword", "attack": 5, "damage": "1d8+3 Slashing"},
+        {"name": "Javelin", "attack": 5, "damage": "1d6+3 Piercing"}
+      ]
+    },
+    "absent": ["skills.perception.total", "skills.stealth.total"]
+  }
+}

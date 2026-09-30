@@ -1,0 +1,119 @@
+{
+  "name": "Tam Ridley, Fighter 3 (the drawing)",
+  "description": "The lane 9 drawing's 5e sheet: scores and modifiers with Str and Con save proficiency, AC 18 from chain mail 16 (heavy: no Dex) and a shield 2, HP max 31 = d10 at level 1 + the later levels' dice + Con 2 × 3, 3 Hit Point Dice, proficiency bonus +2, Athletics +5, Intimidation +1, Survival +3, Perception +1 with passive 11, 900 of 2,700 XP from the ledger. The drawing's HP derivation reads '2 × (d10 → 6, 5)', which sums to 27, not the 31 it (and the Rest and level-4 stills) show; the kept rolls here are 8 and 7, which make 31. Not a caster, so every spellcasting field is absent.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Tam Ridley",
+    "level": 3,
+    "alignment": "Neutral Good",
+    "abilities.str.score": 16,
+    "abilities.dex.score": 13,
+    "abilities.con.score": 14,
+    "abilities.int.score": 10,
+    "abilities.wis.score": 12,
+    "abilities.cha.score": 8,
+    "abilities.str.save_prof": true,
+    "abilities.con.save_prof": true,
+    "skills.athletics.prof": "proficient",
+    "skills.intimidation.prof": "proficient",
+    "skills.survival.prof": "proficient",
+    "hp_levels": [
+      { "level": 2, "method": "roll", "value": 8 },
+      { "level": 3, "method": "roll", "value": 7 }
+    ],
+    "weapon_training": ["simple", "martial"],
+    "armor_training": ["light", "medium", "heavy", "shields"],
+    "languages": ["Common", "Dwarvish", "Halfling"]
+  },
+  "entries": [
+    { "id": "c1", "field": "class", "kind": "class", "ref": { "entry_id": "srd-fighter", "slug": "fighter", "name": "Fighter", "kind": "class" }, "fields": { "subclass": "Champion" } },
+    { "id": "s1", "field": "species", "kind": "ancestry", "ref": { "entry_id": "srd-human", "slug": "human", "name": "Human", "kind": "ancestry" } },
+    { "id": "b1", "field": "background", "kind": "background", "ref": { "entry_id": "srd-soldier", "slug": "soldier", "name": "Soldier", "kind": "background" } },
+    { "id": "i1", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-chain-mail", "slug": "chain-mail", "name": "Chain mail", "kind": "item" }, "fields": { "equipped": true } },
+    { "id": "i2", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-shield", "slug": "shield", "name": "Shield", "kind": "item" }, "fields": { "equipped": true } },
+    { "id": "i3", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-longsword", "slug": "longsword", "name": "Longsword", "kind": "item" }, "fields": { "equipped": true } },
+    { "id": "i4", "field": "inventory", "kind": "item", "ref": { "entry_id": "srd-javelin", "slug": "javelin", "name": "Javelin", "kind": "item" }, "fields": { "qty": 4 } }
+  ],
+  "reference": {
+    "srd-fighter": { "kind": "class", "slug": "fighter", "name": "Fighter",
+      "fields": { "hit_die": 10, "primary_ability": ["str", "dex"], "saves": ["str", "con"],
+                  "skill_choices": { "choose": 2, "from": ["acrobatics", "animal_handling", "athletics", "history", "insight", "intimidation", "perception", "persuasion", "survival"] } } },
+    "srd-human": { "kind": "ancestry", "slug": "human", "name": "Human", "fields": { "size": "Medium", "speed": 30 } },
+    "srd-soldier": { "kind": "background", "slug": "soldier", "name": "Soldier",
+      "fields": { "ability_scores": ["str", "dex", "con"], "feat": "savage-attacker", "skills": ["athletics", "intimidation"] } },
+    "srd-chain-mail": { "kind": "item", "slug": "chain-mail", "name": "Chain mail",
+      "fields": { "category": "armor", "cost_cp": 7500, "weight_lb": 55,
+                  "armor": { "category": "heavy", "base_ac": 16, "dex_cap": 0, "str_min": 13, "stealth_disadvantage": true } } },
+    "srd-shield": { "kind": "item", "slug": "shield", "name": "Shield",
+      "fields": { "category": "armor", "cost_cp": 1000, "weight_lb": 6, "armor": { "category": "shield", "base_ac": 2 } } },
+    "srd-longsword": { "kind": "item", "slug": "longsword", "name": "Longsword",
+      "fields": { "category": "weapon", "cost_cp": 1500, "weight_lb": 3,
+                  "weapon": { "category": "martial_melee", "damage": { "dice": "1d8", "type": "Slashing" }, "properties": ["versatile"] } } },
+    "srd-javelin": { "kind": "item", "slug": "javelin", "name": "Javelin",
+      "fields": { "category": "weapon", "cost_cp": 50, "weight_lb": 2,
+                  "weapon": { "category": "simple_melee", "damage": { "dice": "1d6", "type": "Piercing" }, "properties": ["thrown"], "range": "30/120" } } }
+  },
+  "resources": {
+    "hp": { "current": 24 },
+    "hit_dice": { "current": 2 },
+    "death_saves.successes": 0,
+    "death_saves.failures": 0
+  },
+  "ext": { "xp_awarded": 900 },
+  "expect": {
+    "values": {
+      "abilities.str.score": 16, "abilities.str.mod": 3, "abilities.str.save": 5,
+      "abilities.dex.score": 13, "abilities.dex.mod": 1, "abilities.dex.save": 1,
+      "abilities.con.score": 14, "abilities.con.mod": 2, "abilities.con.save": 4,
+      "abilities.int.score": 10, "abilities.int.mod": 0, "abilities.int.save": 0,
+      "abilities.wis.score": 12, "abilities.wis.mod": 1, "abilities.wis.save": 1,
+      "abilities.cha.score": 8, "abilities.cha.mod": -1, "abilities.cha.save": -1,
+      "abilities.str.save_prof": true, "abilities.dex.save_prof": false,
+      "proficiency_bonus": 2,
+      "ac": 18, "ac.armor": 16, "ac.dex": 0, "ac.shield": 2,
+      "hit_die": 10, "hit_die.name": "d10",
+      "hp.max": 31,
+      "hit_dice.max": 3,
+      "initiative": 1,
+      "speed": 30,
+      "skills.athletics.total": 5,
+      "skills.intimidation.total": 1,
+      "skills.perception.total": 1,
+      "skills.survival.total": 3,
+      "skills.stealth.total": 1,
+      "passive_perception": 11,
+      "xp.current": 900,
+      "xp.next": 2700,
+      "armor_worn": [ { "name": "Chain mail", "base": 16, "dex_cap": 0, "str_min": 13 } ],
+      "attacks": [
+        { "name": "Longsword", "attack": 5, "damage": "1d8+3 Slashing" },
+        { "name": "Javelin", "attack": 5, "damage": "1d6+3 Piercing" }
+      ],
+      "carrying.weight": 72,
+      "carrying.capacity": 240,
+      "heroic_inspiration": false
+    },
+    "derivations": {
+      "proficiency_bonus": [["2", 2], ["Level", 0, "⌊(3 − 1) / 4⌋"]],
+      "ac": [["Armor", 16, ""], ["Dex", 0], ["Shield", 2]],
+      "hp.max": [["Level 1", 10, "d10"], ["Later levels", 15, "2 × d10"], ["Con", 6, "+2 × 3"]],
+      "abilities.str.save": [["Str", 3], ["Prof", 2]],
+      "abilities.dex.save": [["Dex", 1], ["Prof", 0]],
+      "skills.athletics.total": [["Str", 3], ["Prof", 2, "proficient"]],
+      "skills.perception.total": [["Wis", 1], ["Prof", 0, "none"]],
+      "passive_perception": [["10", 10], ["Perception", 1]],
+      "attacks[0].attack": [["Ability", 3, "Str"], ["Prof", 2], ["Item", 0]],
+      "xp.current": [["Before", 0], ["Awarded", 900]]
+    },
+    "modifiers": {
+      "speed": [],
+      "abilities.str.save": []
+    },
+    "absent": [
+      "spellcasting.progression", "spellcasting.mod", "spellcasting.save_dc", "spellcasting.attack",
+      "spellcasting.caster_level", "spell_slots.1", "spell_slots.9", "pact_slots", "pact_slot_level",
+      "cantrips", "spells"
+    ],
+    "present": ["spellcasting.ability", "hp", "hit_dice", "death_saves.successes", "attacks"]
+  }
+}
