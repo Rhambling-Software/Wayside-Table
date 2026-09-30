@@ -1,0 +1,84 @@
+{
+  "name": "Labels from expressions (\"Dex 4\", \"Frightened 1\", \"d10 → 8\")",
+  "description": "A derivation term may carry label_expr: when it gives a non-null value its text replaces label (the term's value is unchanged); null keeps label. note_expr (or its older spelling note) gives the term's note, left off when null. A modifier's label_expr is evaluated where its value is, and its text replaces label in the listing; null keeps label. In a derived_rows column, label_expr sees it/row/entry. first/last/join take one string out of a list.",
+  "definition": {
+    "sheet": { "id": "test-labels", "system": "test", "entity_kind": "character", "version": 1, "name": "Labels" },
+    "scales": { "prof": { "names": ["untrained", "trained", "expert", "master", "legendary"], "bonus": [0, 2, 4, 6, 8] } },
+    "fields": {
+      "level": { "type": "int" },
+      "dex": { "type": "modifier" },
+      "str": { "type": "modifier" },
+      "con": { "type": "modifier" },
+      "key": { "type": "str" },
+      "item": { "type": "int", "default": 0 },
+      "item_name": { "type": "str" },
+      "item_note": { "type": "str" },
+      "guard_label": { "type": "str" },
+      "armor.rank": { "type": "rank", "scale": "prof" },
+      "attr": { "type": "computed", "expr": "if(@key == \"dex\", @dex, @str)" },
+      "prof_bonus": { "type": "computed", "expr": "rank(@armor.rank) + @level" },
+      "class_dc": {
+        "type": "computed",
+        "expr": "10 + @attr + @prof_bonus + @item",
+        "derivation": [
+          "10",
+          { "label": "Attribute", "label_expr": "concat(if(@key == \"dex\", \"Dex\", \"Str\"), \" \", @attr)" },
+          { "label": "Prof", "note_expr": "rank_name(@armor.rank)" },
+          { "label": "Item", "label_expr": "@item_name", "note_expr": "@item_note" }
+        ],
+        "stack": "bonus"
+      },
+      "ac": { "type": "computed", "expr": "10 + @dex", "derivation": ["10", { "label": "Dex", "note": "\"older spelling\"" }] },
+      "rolls": { "type": "rows", "row": { "roll": { "type": "int" } } },
+      "armor_rows": { "type": "rows", "row": { "name": { "type": "str" }, "ac": { "type": "int" } } },
+      "nothing": { "type": "rows", "row": { "x": { "type": "int" } } },
+      "hp_rows": {
+        "type": "derived_rows",
+        "over": "@rolls[*]",
+        "columns": {
+          "total": {
+            "expr": "it.roll + @con",
+            "derivation": [ { "label": "Roll", "label_expr": "concat(\"d10 → \", it.roll)" }, "Con" ]
+          }
+        }
+      },
+      "hp_text": { "type": "computed", "expr": "concat(\"d10 → \", join(@rolls[*].roll))" },
+      "armor_text": { "type": "computed", "expr": "concat(first(@armor_rows[*].name), \" \", first(@armor_rows[*].ac))" },
+      "nothing_text": { "type": "computed", "expr": "join(@nothing[*].x)" },
+      "last_roll": { "type": "computed", "expr": "last(@rolls[*].roll)" }
+    },
+    "modifiers": [
+      { "label": "Frightened", "label_expr": "concat(\"Frightened \", @conditions.frightened.value)",
+        "target": "class_dc", "value": "-@conditions.frightened.value", "when": "@conditions.frightened.value", "stack": "status" },
+      { "label": "Off-guard", "label_expr": "@guard_label", "target": "class_dc", "value": "-2", "stack": "circumstance" }
+    ]
+  },
+  "data": {
+    "level": 5, "dex": 4, "str": 1, "con": 2, "key": "dex", "armor.rank": 1,
+    "rolls": [ { "roll": 8 }, { "roll": 7 } ],
+    "armor_rows": [ { "name": "Chain mail", "ac": 16 } ]
+  },
+  "resources": { "conditions": { "frightened": { "value": 1 } } },
+  "expect": {
+    "values": {
+      "attr": 4,
+      "prof_bonus": 7,
+      "class_dc": 18,
+      "ac": 14,
+      "hp_rows": [ { "total": 10 }, { "total": 9 } ],
+      "hp_text": "d10 → 8, 7",
+      "armor_text": "Chain mail 16",
+      "nothing_text": "",
+      "last_roll": 7
+    },
+    "derivations": {
+      "class_dc": [["10", 10], ["Dex 4", 4], ["Prof", 7, "trained"], ["Item", 0]],
+      "ac": [["10", 10], ["Dex", 4, "older spelling"]],
+      "hp_rows[0].total": [["d10 → 8", 8], ["Con", 2]],
+      "hp_rows[1].total": [["d10 → 7", 7], ["Con", 2]]
+    },
+    "modifiers": {
+      "class_dc": [["Frightened 1", -1, true], ["Off-guard", -2, true]]
+    }
+  }
+}

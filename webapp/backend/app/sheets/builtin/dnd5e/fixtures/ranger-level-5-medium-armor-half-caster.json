@@ -62,10 +62,10 @@
       ]
     },
     "derivations": {
-      "ac": [["Armor", 14, ""], ["Dex", 2], ["Shield", 2]],
-      "hp.max": [["Level 1", 10, "d10"], ["Later levels", 24, "4 × d10"], ["Con", 10, "+2 × 5"]],
-      "spellcasting.save_dc": [["8", 8], ["Prof", 3], ["Ability", 2, "Wis"]],
-      "attacks[1].attack": [["Ability", 3, "Dex"], ["Prof", 3], ["Item", 0]]
+      "ac": [["Breastplate 14", 14], ["Dex 2", 2], ["Shield 2", 2]],
+      "hp.max": [["10", 10], ["4 × (d10 → 6, 6, 6, 6)", 24], ["Con 2 × 5", 10]],
+      "spellcasting.save_dc": [["8", 8], ["Prof 3", 3], ["Wis 2", 2]],
+      "attacks[1].attack": [["Dex 3", 3], ["Prof 3", 3], ["Item 0", 0]]
     },
     "absent": ["spell_slots.3", "spell_slots.9", "pact_slots"],
     "present": ["spellcasting.progression", "spell_slots.1", "spell_slots.2", "cantrips", "spells"]

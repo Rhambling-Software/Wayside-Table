@@ -1,6 +1,6 @@
 {
   "name": "Tam Ridley, Fighter 3 (the drawing)",
-  "description": "The lane 9 drawing's 5e sheet: scores and modifiers with Str and Con save proficiency, AC 18 from chain mail 16 (heavy: no Dex) and a shield 2, HP max 31 = d10 at level 1 + the later levels' dice + Con 2 × 3, 3 Hit Point Dice, proficiency bonus +2, Athletics +5, Intimidation +1, Survival +3, Perception +1 with passive 11, 900 of 2,700 XP from the ledger. The drawing's HP derivation reads '2 × (d10 → 6, 5)', which sums to 27, not the 31 it (and the Rest and level-4 stills) show; the kept rolls here are 8 and 7, which make 31. Not a caster, so every spellcasting field is absent.",
+  "description": "The lane 9 drawing's 5e sheet: scores and modifiers with Str and Con save proficiency, AC 18 from chain mail 16 (heavy: no Dex) and a shield 2, HP max 31 = d10 at level 1 + the later levels' dice + Con 2 × 3, 3 Hit Point Dice, proficiency bonus +2, Athletics +5, Intimidation +1, Survival +3, Perception +1 with passive 11, 900 of 2,700 XP from the ledger. Every term reads as drawn (\"Chain mail 16\", \"Shield 2\", \"10\", \"Con 2 × 3\", \"Str 3\"), except that the drawing's '2 × (d10 → 6, 5)' sums to 27, not the 31 it (and the Rest and level-4 stills) show; the kept rolls here are 8 and 7, so the term reads '2 × (d10 → 8, 7)'. Not a caster, so every spellcasting field is absent.",
   "definition": "dnd5e/character",
   "data": {
     "name": "Tam Ridley",
@@ -94,16 +94,16 @@
       "heroic_inspiration": false
     },
     "derivations": {
-      "proficiency_bonus": [["2", 2], ["Level", 0, "⌊(3 − 1) / 4⌋"]],
-      "ac": [["Armor", 16, ""], ["Dex", 0], ["Shield", 2]],
-      "hp.max": [["Level 1", 10, "d10"], ["Later levels", 15, "2 × d10"], ["Con", 6, "+2 × 3"]],
-      "abilities.str.save": [["Str", 3], ["Prof", 2]],
-      "abilities.dex.save": [["Dex", 1], ["Prof", 0]],
-      "skills.athletics.total": [["Str", 3], ["Prof", 2, "proficient"]],
-      "skills.perception.total": [["Wis", 1], ["Prof", 0, "none"]],
-      "passive_perception": [["10", 10], ["Perception", 1]],
-      "attacks[0].attack": [["Ability", 3, "Str"], ["Prof", 2], ["Item", 0]],
-      "xp.current": [["Before", 0], ["Awarded", 900]]
+      "proficiency_bonus": [["2", 2], ["⌊(3 − 1) / 4⌋", 0]],
+      "ac": [["Chain mail 16", 16], ["Dex 0", 0], ["Shield 2", 2]],
+      "hp.max": [["10", 10], ["2 × (d10 → 8, 7)", 15], ["Con 2 × 3", 6]],
+      "abilities.str.save": [["Str 3", 3], ["Prof 2", 2]],
+      "abilities.dex.save": [["Dex 1", 1], ["Prof 0", 0]],
+      "skills.athletics.total": [["Str 3", 3], ["Prof 2", 2, "proficient"]],
+      "skills.perception.total": [["Wis 1", 1], ["Prof 0", 0, "none"]],
+      "passive_perception": [["10", 10], ["Perception 1", 1]],
+      "attacks[0].attack": [["Str 3", 3], ["Prof 2", 2], ["Item 0", 0]],
+      "xp.current": [["Before 0", 0], ["Awarded 900", 900]]
     },
     "modifiers": {
       "speed": [],
