@@ -1,0 +1,507 @@
+"""The sheet definition document, as Pydantic models (lane 11, contract §3.2).
+
+A definition is data: every key below is read, nothing is executed.
+``definition.schema.json`` beside this file is generated from ``Definition``
+(``python -m app.sheets.definition_model``) and a test fails when it is stale.
+
+Structure only — what Pydantic can say about one key at a time. The
+cross-references (every ``@path`` resolves, no cycles, views name real
+fields…) are ``validator.py``'s.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+SCHEMA_PATH = Path(__file__).with_name("definition.schema.json")
+
+FIELD_TYPES = (
+    "int",
+    "number",
+    "modifier",
+    "str",
+    "text",
+    "richtext",
+    "bool",
+    "enum",
+    "tags",
+    "quantity",
+    "die",
+    "percentile",
+    "dice_expr",
+    "resource",
+    "track",
+    "rank",
+    "dots",
+    "action_cost",
+    "rows",
+    "entries",
+    "computed",
+    "derived_rows",
+)
+FieldType = Literal[
+    "int",
+    "number",
+    "modifier",
+    "str",
+    "text",
+    "richtext",
+    "bool",
+    "enum",
+    "tags",
+    "quantity",
+    "die",
+    "percentile",
+    "dice_expr",
+    "resource",
+    "track",
+    "rank",
+    "dots",
+    "action_cost",
+    "rows",
+    "entries",
+    "computed",
+    "derived_rows",
+]
+
+# Keys every field takes.
+COMMON_KEYS = frozenset(
+    {"type", "label", "hint", "group", "when", "audience", "locked", "generator", "selectors", "required"}
+)
+# Keys each type takes on top of the common ones.
+TYPE_KEYS: dict[str, frozenset[str]] = {
+    "int": frozenset({"min", "max", "step", "default", "stack"}),
+    "number": frozenset({"min", "max", "step", "default", "stack"}),
+    "modifier": frozenset({"min", "max", "default", "stack"}),
+    "str": frozenset({"max_length", "default"}),
+    "text": frozenset({"max_length", "default"}),
+    "richtext": frozenset({"wiki_section"}),
+    "bool": frozenset({"default"}),
+    "enum": frozenset({"choices", "from", "free", "default"}),
+    "tags": frozenset({"choices", "from", "free", "default"}),
+    "quantity": frozenset({"unit", "min", "max", "default", "stack"}),
+    "die": frozenset({"steps", "default"}),
+    "percentile": frozenset({"derive", "default"}),
+    "dice_expr": frozenset({"default"}),
+    "resource": frozenset({"max_expr", "max", "min", "reset", "derivation", "stack"}),
+    "track": frozenset({"size", "labels", "segments"}),
+    "rank": frozenset({"scale", "default"}),
+    "dots": frozenset({"max", "default"}),
+    "action_cost": frozenset({"default"}),
+    "rows": frozenset({"row", "min", "max", "sort"}),
+    "entries": frozenset({"kinds", "row", "filter"}),
+    "computed": frozenset({"expr", "round", "overridable", "derivation", "stack"}),
+    "derived_rows": frozenset({"over", "where", "columns"}),
+}
+REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
+    "computed": ("expr",),
+    "rank": ("scale",),
+    "rows": ("row",),
+    "derived_rows": ("over", "columns"),
+    "richtext": ("wiki_section",),
+}
+# Types a row inside a ``rows``/``entries`` field may have: plain source values.
+ROW_TYPES = frozenset(
+    {
+        "int",
+        "number",
+        "modifier",
+        "str",
+        "text",
+        "bool",
+        "enum",
+        "tags",
+        "quantity",
+        "die",
+        "percentile",
+        "dice_expr",
+        "rank",
+        "dots",
+        "action_cost",
+    }
+)
+
+Scalar = int | float | str | bool | None
+ExprText = Annotated[str | int | float, Field(description="An expression (§3.4)")]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class Licence(_Strict):
+    id: str
+    name: str | None = None
+    url: str | None = None
+    notice: str | None = None
+
+
+class SheetMeta(_Strict):
+    id: str = Field(min_length=1, max_length=100)
+    system: str = Field(min_length=1, max_length=100)
+    entity_kind: Literal["character", "creature", "group"]
+    version: int = Field(ge=1)
+    name: str = Field(min_length=1, max_length=200)
+    licence: Licence | None = None
+
+
+class Scale(_Strict):
+    names: list[str] = Field(min_length=1)
+    bonus: list[int | float]
+
+    @model_validator(mode="after")
+    def _same_length(self) -> Scale:
+        if len(self.bonus) != len(self.names):
+            raise ValueError("a scale has one bonus per name")
+        return self
+
+
+class DerivationNote(_Strict):
+    label: str
+    note: ExprText
+
+
+DerivationItem = str | DerivationNote
+
+
+class Column(_Strict):
+    expr: ExprText
+    label: str | None = None
+    derivation: list[DerivationItem] | None = None
+    selectors: list[str] | None = None
+    round: Literal["down", "up", "nearest"] | None = None
+    stack: Literal["bonus", "flat"] | None = None
+
+
+class FieldDef(_Strict):
+    """One field. Which keys apply depends on ``type`` (``TYPE_KEYS``)."""
+
+    type: FieldType
+    label: str | None = None
+    hint: str | None = None
+    group: str | None = None
+    when: ExprText | None = None
+    audience: Literal["table", "party", "gm"] | None = None
+    locked: bool | None = None
+    generator: str | None = None
+    selectors: list[str] | None = None
+    required: bool | None = None
+    # numbers
+    min: int | float | None = None
+    max: int | float | None = None
+    step: int | float | None = None
+    default: Any = None
+    stack: Literal["bonus", "flat"] | None = None
+    # text
+    max_length: int | None = Field(default=None, ge=1)
+    wiki_section: str | None = None
+    # choices
+    choices: list[str] | None = None
+    from_: str | None = Field(default=None, alias="from")
+    free: bool | None = None
+    # misc types
+    unit: str | None = None
+    steps: list[str] | None = None
+    derive: list[Literal["half", "fifth"]] | None = None
+    max_expr: ExprText | None = None
+    reset: list[str] | str | None = None
+    size: int | None = Field(default=None, ge=1)
+    labels: list[str] | None = None
+    segments: int | None = Field(default=None, ge=1)
+    scale: str | None = None
+    # lists
+    row: dict[str, FieldDef] | None = None
+    sort: str | None = None
+    kinds: list[str] | None = None
+    filter: ExprText | None = None
+    over: ExprText | None = None
+    where: ExprText | None = None
+    columns: dict[str, Column] | None = None
+    # computed
+    expr: ExprText | None = None
+    round: Literal["down", "up", "nearest"] | None = None
+    overridable: bool | None = None
+    derivation: list[DerivationItem] | None = None
+
+    @model_validator(mode="after")
+    def _keys_fit_type(self) -> FieldDef:
+        allowed = COMMON_KEYS | TYPE_KEYS[self.type]
+        present = {("from" if name == "from_" else name) for name in self.model_fields_set}
+        extra = sorted(present - allowed)
+        if extra:
+            raise ValueError(f"a {self.type} field does not take {', '.join(extra)}")
+        missing = [k for k in REQUIRED_KEYS.get(self.type, ()) if k not in present]
+        if missing:
+            raise ValueError(f"a {self.type} field needs {', '.join(missing)}")
+        if self.type == "resource" and "max_expr" in present and "max" in present:
+            raise ValueError("a resource takes max_expr or max, not both")
+        if self.row is not None:
+            for name, spec in self.row.items():
+                if spec.type not in ROW_TYPES:
+                    raise ValueError(f"row column '{name}' cannot be a {spec.type}")
+        return self
+
+
+class RepeatGroup(_Strict):
+    keys: list[str] = Field(min_length=1)
+    labels: dict[str, str] = Field(default_factory=dict)
+    params: dict[str, dict[str, Scalar]] = Field(default_factory=dict)
+    fields: dict[str, FieldDef] = Field(min_length=1)
+
+
+class EntryKind(_Strict):
+    row: dict[str, FieldDef] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _row_types(self) -> EntryKind:
+        for name, spec in self.row.items():
+            if spec.type not in ROW_TYPES:
+                raise ValueError(f"row field '{name}' cannot be a {spec.type}")
+        return self
+
+
+class Modifier(_Strict):
+    id: str | None = None
+    label: str | None = None
+    target: str = Field(min_length=1)
+    mode: Literal["add", "multiply", "override", "upgrade", "downgrade", "cap"] = "add"
+    value: ExprText
+    when: ExprText | None = None
+    stack: str = "untyped"
+    source: str | None = None
+
+
+class _Method(_Strict):
+    id: str | None = None
+    label: str | None = None
+    hint: str | None = None
+
+
+class ArrayMethod(_Method):
+    kind: Literal["array"]
+    values: list[int] = Field(min_length=1)
+    assign: Literal["free"] = "free"
+
+
+class PointBuyMethod(_Method):
+    kind: Literal["point_buy"]
+    budget: int = Field(ge=0)
+    floor: int
+    ceil: int
+    cost: dict[str, int]
+
+
+class RollMethod(_Method):
+    kind: Literal["roll"]
+    expr: str
+    times: int = Field(default=1, ge=1, le=20)
+    assign: Literal["free", "in_order"] | None = None
+    reroll: Literal["none", "once", "any"] = "none"
+    per_level: bool | None = None
+
+
+class BoostsMethod(_Method):
+    kind: Literal["boosts"]
+    steps: list[str] = Field(min_length=1)
+    free: int = Field(default=0, ge=0)
+    cap: int | None = None
+    partial_above: int | None = None
+
+
+class FixedMethod(_Method):
+    kind: Literal["fixed"]
+    expr: ExprText
+
+
+Method = Annotated[
+    ArrayMethod | PointBuyMethod | RollMethod | BoostsMethod | FixedMethod,
+    Field(discriminator="kind"),
+]
+
+
+class Generator(_Strict):
+    methods: list[Method] = Field(min_length=1)
+
+
+class ChooseFrom(_Strict):
+    kind: str
+    category: str | None = None
+    level_max: int | None = None
+
+
+class Choose(_Strict):
+    choose: int = Field(ge=1)
+    from_: str | ChooseFrom = Field(alias="from")
+
+
+class Step(_Strict):
+    id: str
+    label: str
+    hint: str | None = None
+    fields: list[str] = Field(default_factory=list)
+    choose: list[Choose] = Field(default_factory=list)
+
+
+class OnLevelOp(_Strict):
+    op: Literal["add", "set"]
+    path: str
+    value: ExprText
+
+
+class Advancement(_Strict):
+    kind: Literal["xp", "milestone"]
+    mode: Literal["reset", "cumulative"] | None = None
+    current: str | None = None
+    next: str | None = None
+    level: str | None = None
+    thresholds: str | None = None
+    or_gm: bool | None = None
+    on_level: list[OnLevelOp] = Field(default_factory=list)
+
+
+class LevelChoice(_Strict):
+    kind: Literal["feat", "skill_increase", "asi_or_feat", "spell", "boost"]
+    category: str | None = None
+    max_rank: str | None = None
+    count: int | None = Field(default=None, ge=1)
+
+
+class HpGenerator(_Strict):
+    generator: str
+
+
+class Level(_Strict):
+    hp: ExprText | HpGenerator | None = None
+    grants: list[str] = Field(default_factory=list)
+    boosts: int | None = Field(default=None, ge=0)
+    choose: list[LevelChoice] = Field(default_factory=list)
+
+
+class ResourceOp(BaseModel):
+    """A rest's operation. Its full vocabulary is the hot half's (PR 11), so
+    beyond ``op`` and ``path`` the keys are passed through for now."""
+
+    model_config = ConfigDict(extra="allow")
+    op: str
+    path: str | None = None
+
+
+class Rest(_Strict):
+    label: str | None = None
+    ops: list[ResourceOp] = Field(default_factory=list)
+
+
+class Action(_Strict):
+    name: str
+    cost: str | None = None
+    text: str | None = None
+    traits: list[str] | None = None
+
+
+class SheetBlock(_Strict):
+    field: str | None = None
+    text: str | None = None
+    layout: Literal["row", "column"] | None = None
+    label: str | None = None
+
+    @model_validator(mode="after")
+    def _one_of(self) -> SheetBlock:
+        if (self.field is None) == (self.text is None):
+            raise ValueError("a block has a field or a text, not both")
+        return self
+
+
+class SheetGroup(_Strict):
+    title: str | None = None
+    columns: int | None = Field(default=None, ge=1, le=4)
+    audience_group: bool | None = None
+    blocks: list[SheetBlock] = Field(default_factory=list)
+
+
+class Page(_Strict):
+    page: str
+    id: str | None = None
+    when: ExprText | None = None
+    groups: list[SheetGroup] = Field(default_factory=list)
+
+
+class BlockItem(_Strict):
+    type: Literal["heading", "traits", "inline", "property", "table", "saves", "list", "text", "rule"]
+    field: str | None = None
+    fields: list[str] | None = None
+    label: str | None = None
+    text: str | None = None
+    conditioned: bool | None = None
+    group: str | None = None
+
+
+class Views(_Strict):
+    sheet: list[Page] = Field(default_factory=list)
+    block: list[BlockItem] = Field(default_factory=list)
+
+
+class Reveal(_Strict):
+    id: str
+    label: str
+    fields: list[str] = Field(min_length=1)
+
+
+class Reminder(_Strict):
+    title: str
+    text: str
+
+
+class Definition(_Strict):
+    """A sheet definition document (contract §3.2)."""
+
+    sheet: SheetMeta
+    scales: dict[str, Scale] = Field(default_factory=dict)
+    tables: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    repeat: dict[str, RepeatGroup] = Field(default_factory=dict)
+    fields: dict[str, FieldDef] = Field(default_factory=dict)
+    entries: dict[str, EntryKind] = Field(default_factory=dict)
+    modifiers: list[Modifier] = Field(default_factory=list)
+    generators: dict[str, Generator] = Field(default_factory=dict)
+    steps: list[Step] = Field(default_factory=list)
+    advancement: Advancement | None = None
+    levels: dict[str, Level] = Field(default_factory=dict)
+    rests: dict[str, Rest] = Field(default_factory=dict)
+    actions: dict[str, list[Action]] = Field(default_factory=dict)
+    views: Views = Field(default_factory=Views)
+    reveal: list[Reveal] = Field(default_factory=list)
+    reminders: list[Reminder] = Field(default_factory=list)
+    project_from: dict[str, dict[str, ExprText]] = Field(default_factory=dict)
+    legacy_map: dict[str, str] = Field(default_factory=dict)
+    draft_fields: list[str] = Field(default_factory=list)
+    imports: dict[str, Any] = Field(default_factory=dict)
+    exports: dict[str, Any] = Field(default_factory=dict)
+    migrations: list[Any] = Field(default_factory=list)
+
+
+def canonical_json(document: Any) -> str:
+    """Sorted keys, no whitespace — what a definition's digest is taken over."""
+    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def digest(document: Any) -> str:
+    return hashlib.sha256(canonical_json(document).encode("utf-8")).hexdigest()
+
+
+def json_schema() -> dict[str, Any]:
+    schema = Definition.model_json_schema()
+    schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+    return schema
+
+
+def write_schema(path: Path = SCHEMA_PATH) -> None:
+    path.write_text(json.dumps(json_schema(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":  # pragma: no cover
+    write_schema()
+    print(f"wrote {SCHEMA_PATH}")

@@ -1,0 +1,63 @@
+{
+  "name": "List paths, aggregates and bindings",
+  "description": "@x[*] reads the list stored under the flat key x, then each further .seg reads that key of every element (null when it is not there). sum/count/any/all take a list (null is an empty list, a single value a one-element list); their second argument runs once per element with it = the element, and for an entries row (an object with both fields and entry) row = its fields and entry = its entry; for any other object row = the object and entry = null. An inner binding shadows an outer one. count with no condition counts elements; all over an empty list is true, any is false, sum is 0, min/max are null.",
+  "context": {
+    "data": {
+      "entries.inventory": [
+        { "id": "r1", "kind": "item", "name": "Rope", "fields": { "qty": 2, "equipped": false }, "entry": { "bulk": 0.1 } },
+        { "id": "r2", "kind": "item", "name": "Rapier", "fields": { "qty": 1, "equipped": true }, "entry": { "bulk": 1 } },
+        { "id": "r3", "kind": "item", "name": "Torch", "fields": { "qty": 5, "equipped": false }, "entry": { "bulk": 0.1 } }
+      ],
+      "lores": [ { "name": "Sailing", "rank": 1 }, { "name": "Underworld", "rank": 2 } ],
+      "empty": [],
+      "nums": [3, null, 4],
+      "grid": [[1, 2], [3], 4]
+    },
+    "scales": { "pf2e": { "names": ["untrained", "trained", "expert", "master", "legendary"], "bonus": [0, 2, 4, 6, 8] } }
+  },
+  "cases": [
+    { "expr": "sum(@entries.inventory[*].fields.qty)", "expect": 8 },
+    { "expr": "sum(@entries.inventory[*], row.qty * entry.bulk)", "expect": 1.7 },
+    { "expr": "sum(@entries.inventory[*], it.fields.qty)", "expect": 8 },
+    { "expr": "count(@entries.inventory[*])", "expect": 3 },
+    { "expr": "count(@entries.inventory[*], row.equipped)", "expect": 1 },
+    { "expr": "any(@entries.inventory[*], it.name == \"Rapier\")", "expect": true },
+    { "expr": "all(@entries.inventory[*], row.qty > 0)", "expect": true },
+    { "expr": "all(@entries.inventory[*], row.equipped)", "expect": false },
+    { "expr": "@entries.inventory[*].name", "expect": ["Rope", "Rapier", "Torch"] },
+    { "expr": "@entries.inventory[*].entry.bulk", "expect": [0.1, 1, 0.1] },
+    { "expr": "@lores", "expect": [ { "name": "Sailing", "rank": 1 }, { "name": "Underworld", "rank": 2 } ] },
+    { "expr": "@lores[*].rank", "expect": [1, 2] },
+    { "expr": "@lores[*].nope", "expect": [null, null] },
+    { "expr": "max(@lores[*].rank)", "expect": 2 },
+    { "expr": "min(@lores[*].rank)", "expect": 1 },
+    { "expr": "sum(@lores[*], rank(it.rank, \"pf2e\"))", "expect": 6 },
+    { "expr": "sum(@lores[*], row.rank)", "expect": 3, "note": "a plain object row binds row to itself" },
+    { "expr": "sum(@lores[*], entry)", "expect": 0, "note": "entry is null outside entries rows" },
+    { "expr": "sum(@lores[*].rank, it * 10)", "expect": 30 },
+    { "expr": "sum(@lores[*], count(@entries.inventory[*], row.qty > it.rank))", "expect": 0, "note": "the inner it is the inventory row, whose .rank is null" },
+    { "expr": "sum(@empty[*])", "expect": 0 },
+    { "expr": "count(@empty[*])", "expect": 0 },
+    { "expr": "any(@empty[*], it > 0)", "expect": false },
+    { "expr": "all(@empty[*], it > 0)", "expect": true },
+    { "expr": "max(@empty[*])", "expect": null },
+    { "expr": "min(@empty[*])", "expect": null },
+    { "expr": "@missing[*]", "expect": null },
+    { "expr": "sum(@missing[*])", "expect": 0 },
+    { "expr": "count(@missing)", "expect": 0 },
+    { "expr": "@nums[*]", "expect": [3, null, 4] },
+    { "expr": "sum(@nums[*])", "expect": 7 },
+    { "expr": "count(@nums[*])", "expect": 3, "note": "nulls are elements too" },
+    { "expr": "count(@nums[*], it)", "expect": 2 },
+    { "expr": "max(@nums[*])", "expect": 4 },
+    { "expr": "min(@nums[*], 1)", "expect": 1, "note": "list arguments flatten alongside scalars" },
+    { "expr": "sum(5)", "expect": 5 },
+    { "expr": "count(5)", "expect": 1 },
+    { "expr": "@grid[*][*]", "expect": [1, 2, 3], "note": "a second [*] flattens lists and drops non-lists" },
+    { "expr": "row.qty * entry.bulk", "context": { "locals": { "row": { "qty": 3 }, "entry": { "bulk": 2 } } }, "expect": 6 },
+    { "expr": "it + 1", "context": { "locals": { "it": 5 } }, "expect": 6 },
+    { "expr": "row.missing", "context": { "locals": { "row": {} } }, "expect": null },
+    { "expr": "entry.damage.dice", "context": { "locals": { "entry": { "damage": { "dice": 2 } } } }, "expect": 2, "note": "locals do walk into objects" },
+    { "expr": "it.0", "context": { "locals": { "it": [7, 8] } }, "expect": 7 }
+  ]
+}

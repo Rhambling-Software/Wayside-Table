@@ -1,0 +1,28 @@
+{
+  "name": "Generic character: rows keep what was typed and fill their defaults",
+  "description": "Source values pass through; a row missing a column with a default gets it (qty 1, a track's size 4); richtext is on the page, not in values.",
+  "definition": "generic/character",
+  "data": {
+    "name": "Mara Venn",
+    "concept": "A lighthouse keeper who reads the weather",
+    "attributes": [ { "label": "Grit", "value": "d8" } ],
+    "resources": [ { "label": "Luck", "current": 2, "max": 3 } ],
+    "tracks": [ { "label": "Stress", "filled": 1 } ],
+    "saves_skills": ["Notice", "Sail"],
+    "inventory": [ { "name": "Oilskin coat" }, { "name": "Lantern", "qty": 2, "notes": "one cracked" } ],
+    "formulas": [ { "label": "Harpoon", "formula": "2d6+1" } ]
+  },
+  "expect": {
+    "values": {
+      "name": "Mara Venn",
+      "concept": "A lighthouse keeper who reads the weather",
+      "attributes": [ { "label": "Grit", "value": "d8" } ],
+      "resources": [ { "label": "Luck", "current": 2, "max": 3 } ],
+      "tracks": [ { "label": "Stress", "size": 4, "filled": 1 } ],
+      "saves_skills": ["Notice", "Sail"],
+      "inventory": [ { "name": "Oilskin coat", "qty": 1 }, { "name": "Lantern", "qty": 2, "notes": "one cracked" } ],
+      "formulas": [ { "label": "Harpoon", "formula": "2d6+1" } ],
+      "notes": null
+    }
+  }
+}

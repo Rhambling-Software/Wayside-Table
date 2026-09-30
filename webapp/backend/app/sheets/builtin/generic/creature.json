@@ -1,0 +1,95 @@
+{
+  "sheet": {
+    "id": "generic-creature",
+    "system": "generic",
+    "entity_kind": "creature",
+    "version": 1,
+    "name": "Stat block"
+  },
+  "fields": {
+    "name": { "type": "str", "label": "Name", "max_length": 200, "required": true, "audience": "gm" },
+    "concept": { "type": "text", "label": "Concept", "max_length": 2000, "audience": "gm" },
+    "attributes": {
+      "type": "rows",
+      "label": "Attributes",
+      "audience": "gm",
+      "row": {
+        "label": { "type": "str", "label": "Attribute", "max_length": 100 },
+        "value": { "type": "str", "label": "Value", "max_length": 200 }
+      }
+    },
+    "resources": {
+      "type": "rows",
+      "label": "Resources",
+      "audience": "gm",
+      "row": {
+        "label": { "type": "str", "label": "Resource", "max_length": 100 },
+        "current": { "type": "int", "label": "Current" },
+        "max": { "type": "int", "label": "Max" }
+      }
+    },
+    "tracks": {
+      "type": "rows",
+      "label": "Tracks",
+      "audience": "gm",
+      "row": {
+        "label": { "type": "str", "label": "Track", "max_length": 100 },
+        "size": { "type": "int", "label": "Boxes", "min": 1, "max": 20, "default": 4 },
+        "filled": { "type": "int", "label": "Filled", "min": 0, "max": 20, "default": 0 }
+      }
+    },
+    "saves_skills": { "type": "tags", "label": "Saves and skills", "free": true, "audience": "gm" },
+    "inventory": {
+      "type": "rows",
+      "label": "Inventory",
+      "audience": "gm",
+      "row": {
+        "name": { "type": "str", "label": "Item", "max_length": 200 },
+        "qty": { "type": "int", "label": "Qty", "min": 0, "default": 1 },
+        "notes": { "type": "text", "label": "Notes", "max_length": 2000 }
+      }
+    },
+    "formulas": {
+      "type": "rows",
+      "label": "Formulas",
+      "audience": "gm",
+      "row": {
+        "label": { "type": "str", "label": "Formula", "max_length": 100 },
+        "formula": { "type": "dice_expr", "label": "Dice" }
+      }
+    },
+    "notes": { "type": "richtext", "label": "Notes", "wiki_section": "Notes", "audience": "gm" }
+  },
+  "views": {
+    "sheet": [
+      {
+        "page": "Sheet",
+        "id": "sheet",
+        "groups": [
+          { "title": "Creature", "blocks": [ { "field": "name" }, { "field": "concept" } ] },
+          { "title": "Attributes", "blocks": [ { "field": "attributes" } ] },
+          { "title": "Resources and tracks", "columns": 2, "blocks": [ { "field": "resources" }, { "field": "tracks" } ] },
+          { "title": "Saves and skills", "blocks": [ { "field": "saves_skills" } ] },
+          { "title": "Inventory", "blocks": [ { "field": "inventory" } ] },
+          { "title": "Formulas", "blocks": [ { "field": "formulas" } ] },
+          { "title": "Notes", "blocks": [ { "field": "notes" } ] }
+        ]
+      }
+    ],
+    "block": [
+      { "type": "heading", "field": "name", "group": "identity" },
+      { "type": "text", "field": "concept", "conditioned": true, "group": "identity" },
+      { "type": "table", "field": "attributes", "conditioned": true, "group": "numbers" },
+      { "type": "table", "field": "resources", "conditioned": true, "group": "numbers" },
+      { "type": "table", "field": "tracks", "conditioned": true, "group": "numbers" },
+      { "type": "traits", "field": "saves_skills", "label": "Saves and skills", "conditioned": true, "group": "numbers" },
+      { "type": "list", "field": "inventory", "label": "Items", "conditioned": true, "group": "gear" },
+      { "type": "list", "field": "formulas", "label": "Formulas", "conditioned": true, "group": "numbers" }
+    ]
+  },
+  "reveal": [
+    { "id": "identity", "label": "Name and concept", "fields": ["name", "concept"] },
+    { "id": "numbers", "label": "Attributes, resources and tracks", "fields": ["attributes", "resources", "tracks", "saves_skills", "formulas"] },
+    { "id": "gear", "label": "Items", "fields": ["inventory"] }
+  ]
+}

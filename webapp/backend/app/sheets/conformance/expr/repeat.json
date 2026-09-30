@@ -1,0 +1,25 @@
+{
+  "name": "Repeat templates ($ expansion)",
+  "description": "Inside a repeat group's template, a path segment $ is the key, $label the key's label, $<param> that key's parameter (numbers as digits). Substitution happens at compile time and only in path segments, never inside strings. Outside a repeat group (no context.repeat) a $ segment is a bad_path.",
+  "context": {
+    "repeat": { "key": "dex", "label": "Dexterity", "params": { "short": "Dex", "index": 1 } },
+    "data": {
+      "abilities.dex.mod": 4,
+      "abilities.dex.score": 18,
+      "saves.1.x": 7,
+      "x.Dexterity": 1,
+      "x.Dex": 2
+    }
+  },
+  "cases": [
+    { "expr": "@abilities.$.mod", "expect": 4 },
+    { "expr": "@abilities.$.score", "expect": 18 },
+    { "expr": "floor((@abilities.$.score - 10) / 2)", "expect": 4 },
+    { "expr": "@saves.$index.x", "expect": 7 },
+    { "expr": "@x.$label", "expect": 1 },
+    { "expr": "@x.$short", "expect": 2 },
+    { "expr": "\"$label\"", "expect": "$label", "note": "strings are never substituted" },
+    { "expr": "@abilities.$nope.mod", "error": "bad_path", "at": 11 },
+    { "expr": "@abilities.$.mod", "context": { "data": {} }, "error": "bad_path", "at": 11, "note": "no repeat group" }
+  ]
+}
