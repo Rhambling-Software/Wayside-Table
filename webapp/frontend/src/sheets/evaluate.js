@@ -91,8 +91,21 @@ const asArray = (value) => (Array.isArray(value) ? value : []);
 const asObject = (value) => (isObject(value) ? value : {});
 
 /** `*` matches exactly one dotted segment; other segments literally. */
+// Paths split once: modifiers are matched against every field on every
+// evaluation, and a sheet is re-evaluated on every keystroke.
+const SEGS = new Map();
+function segsOf(path) {
+  let segs = SEGS.get(path);
+  if (segs === undefined) {
+    if (SEGS.size >= 20000) SEGS.clear();
+    segs = path.split(".");
+    SEGS.set(path, segs);
+  }
+  return segs;
+}
+
 export function globMatch(glob, path) {
-  const segs = path.split(".");
+  const segs = segsOf(path);
   if (segs.length !== glob.length) return false;
   for (let k = 0; k < segs.length; k += 1) {
     if (glob[k] !== "*" && glob[k] !== segs[k]) return false;
@@ -521,8 +534,6 @@ export function compileDefinition(definition, { digest = null } = {}) {
 
 // ── Evaluate ────────────────────────────────────────────────────────────────
 
-const GUARD_FAILED = Symbol("guard");
-
 /** One evaluation. Implements the expression environment (`get`, `tables`,
  * `scales`, `ext`, `rankScale`, `has`). */
 class Run {
@@ -546,7 +557,6 @@ class Run {
     this.errorPaths = new Set();
     this.derivations = {};
     this.modState = new Map();
-    this.splitCache = new Map();
 
     this.hasPairs = new Set();
     this.conditions = new Map();

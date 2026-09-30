@@ -1,5 +1,3 @@
-// @vitest-environment node
-//
 // The shared conformance fixtures (lane 11, #737; contract §3.5), run in the
 // browser's engine. The server runs the very same files in
 // `webapp/backend/tests/sheets/test_sheet_conformance.py`; the format is in
@@ -13,13 +11,16 @@
 // is never a skip.
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ExprError, evaluateInContext } from "./expr.js";
 import { compileDefinition, evaluate, valuesEqual } from "./evaluate.js";
 
-const SHEETS = fileURLToPath(new URL("../../../backend/app/sheets/", import.meta.url));
+// Resolved with node:path, not `new URL(rel, import.meta.url)`: under the
+// jsdom environment `URL` is jsdom's, which resolves against its page
+// (http://localhost:3000/…) instead of the file URL.
+const SHEETS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend/app/sheets");
 const CONFORMANCE = join(SHEETS, "conformance");
 const BUILTIN = join(SHEETS, "builtin");
 

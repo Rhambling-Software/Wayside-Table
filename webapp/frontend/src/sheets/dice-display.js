@@ -113,8 +113,10 @@ export function describeRoll(record) {
 
 /**
  * Parse a generator's dice expression for display — what will be rolled,
- * not a roll. `@paths` are shown as they are unless `resolve(path)` gives a
- * number (the server substitutes them the same way before rolling).
+ * not a roll. Each `@path` becomes `resolve(path)` rounded half away from
+ * zero (a non-number is 0), as the server substitutes before rolling; with
+ * no `resolve` every path is 1, which is how the server's `validate` checks
+ * a generator (so `1d@class.hit_die` is well-formed).
  *
  * Returns `{ok: true, terms: [{op, kind: "dice", notation, count, sides,
  * keep, keepN} | {op, kind: "number", value}]}` or `{ok: false, message,
@@ -124,7 +126,7 @@ export function describeRoll(record) {
 export function parseDice(expr, resolve = null) {
   if (typeof expr !== "string") return { ok: false, message: "empty dice expression", at: 0 };
   const text = expr.replace(PATH, (m) => {
-    let value = resolve ? resolve(m.slice(1)) : null;
+    let value = resolve ? resolve(m.slice(1)) : 1;
     if (value === true) value = 1;
     if (typeof value !== "number" || !Number.isFinite(value)) value = 0;
     const r = Math.sign(value) * Math.floor(Math.abs(value) + 0.5);

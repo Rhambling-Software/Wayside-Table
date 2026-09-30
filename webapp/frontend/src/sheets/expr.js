@@ -193,9 +193,10 @@ export function formatNumber(x) {
   const n = normalise(typeof x === "number" ? x : toNumber(x));
   if (n === null) return "";
   if (Number.isInteger(n)) {
-    // Past 1e21 String() switches to exponents; BigInt prints the exact
-    // integer the double holds, which is what Python's int() prints.
-    return Math.abs(n) < 1e21 ? String(n) : BigInt(n).toString();
+    // Past 2^53 String() prints the shortest round-trip digits (and past
+    // 1e21 an exponent); BigInt prints the exact integer the double holds,
+    // which is what Python's str(int(x)) prints.
+    return Number.isSafeInteger(n) ? String(n) : BigInt(n).toString();
   }
   return n.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
 }
