@@ -96,3 +96,12 @@ export const revokeSessionReveal = (sessionId, revealId) =>
   request(`/api/sessions/${sessionId}/revealed/${revealId}/revoke`, {
     method: "POST",
   });
+
+// A rules card's own hit points and conditions (D207; lane 11 route #19): the
+// ops a sheet's hot half takes — `{path: "hp", op, value, part?}` and
+// `{path: "conditions.<slug>", op, value}`. → `{resources, hp_max}`.
+export const postShelfCardResources = (sessionId, cardId, ops) =>
+  request(`/api/sessions/${sessionId}/shelf/${cardId}/resources`, {
+    method: "POST",
+    body: JSON.stringify({ ops }),
+  });

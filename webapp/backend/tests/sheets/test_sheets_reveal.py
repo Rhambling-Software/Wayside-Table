@@ -704,3 +704,15 @@ def test_the_player_text_reads_like_the_drawing():
         "Perception +11; low-light vision\n"
         "Strikes Survey rod, Hand crossbow"
     )
+
+
+async def test_find_says_which_pages_have_a_block(api, world, db):
+    """IS-422: "NPC · has a block", for the GMs."""
+    await _odile(api, db, world, audience_kind="table")
+    r = await api("dana", "GET", f"{_base(world)}/search-all?q=odile&kinds=wiki")
+    assert r.status_code == 200, r.text
+    [hit] = [i for i in r.json()["items"] if i["title"] == "Odile Marsh"]
+    assert hit["line"].startswith("npc · has a block")
+    r = await api("priya", "GET", f"{_base(world)}/search-all?q=odile&kinds=wiki")
+    [hit] = [i for i in r.json()["items"] if i["title"] == "Odile Marsh"]
+    assert "has a block" not in hit["line"]

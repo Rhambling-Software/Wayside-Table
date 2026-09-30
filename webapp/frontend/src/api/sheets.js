@@ -116,3 +116,34 @@ export const takeSheetRest = (campaignId, sheetId, body, options = {}) =>
     body: JSON.stringify(body),
     ...options,
   });
+
+/** Route #15: the Show the table dialog — `{groups: [{id, label, shown, gm_only}], targets, playing_session_id, live_reveal_ids}`. GM only. */
+export const fetchSheetReveal = (campaignId, sheetId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/reveal`, { cache: false, ...options });
+
+/**
+ * Route #16: Show the table (D206) — the groups become the party's for good;
+ * while a session is played, shown at the table now as well. → `{shown_groups, reveal_id}`.
+ */
+export const showSheetToTable = (campaignId, sheetId, { groups, targets }, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/reveal`, {
+    method: "POST",
+    body: JSON.stringify({ groups, targets }),
+    ...options,
+  });
+
+/** Route #17: Take it back — the groups (all when none are named) back to the GM's, live showings down. */
+export const takeSheetBack = (campaignId, sheetId, groups = null, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/reveal/take-back`, {
+    method: "POST",
+    body: JSON.stringify(groups ? { groups } : {}),
+    ...options,
+  });
+
+/** Route #18: Make a block (IS-421) — a new GM-only NPC page with a copy of this character. 201 → `{lore_entry_id, sheet_id, skipped}`. */
+export const projectSheet = (campaignId, sheetId, title = null, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/project`, {
+    method: "POST",
+    body: JSON.stringify(title ? { title } : {}),
+    ...options,
+  });
