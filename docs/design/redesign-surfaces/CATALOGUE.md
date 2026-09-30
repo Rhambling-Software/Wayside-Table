@@ -358,7 +358,7 @@ All twelve are recorded here with the rest.
 | [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 4 | 10 |
 | [CAMP-7](#camp-7) | Analytics | 11 | 0 | 0 | 0 |
 | [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 9 | 3 |
-| [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 4 |
+| [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 4 | 4 |
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
 | [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 8 |
 | [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 3 | 5 |
@@ -404,7 +404,7 @@ All twelve are recorded here with the rest.
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 38 | 0 |
+| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 41 | 1 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
@@ -1724,13 +1724,14 @@ _Today:_ CampaignDetail edit form
 | CA-216 | `GameSystemSelect`: registry dropdown defaulting to "Free text / Other", with a "Linked" indicator when a registry system is chosen | GM | `GameSystemSelect.jsx:21-62` | loading state; "No registry systems available — use free text." |
 | CA-217 | `GameSystemSelect` free-text input, shown only while "Free text / Other" is selected | GM | `GameSystemSelect.jsx:63-71` |  |
 
-**Planned** (3)
+**Planned** (4)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-199 | Settings divided into labelled sections, each stating who can see it (member/GM/owner) | member/GM/owner | #656 | — · also: CAMP-17 |
 | IS-215 | Campaign setting: feedback attribution, attributed vs anonymous | GM/owner | #122 | — |
 | IS-310 | Each settings section has its own address — listed under Settings in the Contents, reachable from the index, and linkable on its own — so Back works and one section can be sent to someone. It also makes SH-036's unsaved-changes prompt fire, which only triggers on a change of *pathname*: nine sections as tabs of one page would silently lose an edit (open question: a Contents sub-list, a back bar, or both) | GM/owner | #656 `IS-199` stops at "labelled sections"; #659 lane 2b scoping | sub-list in the Contents / back bar / both; phone, where there is no rail at all · also: SH-3 |
+| IS-461 | "Levels by XP" or "by milestone" in Settings → General: an XP campaign takes each character's XP from the campaign's XP ledger and offers Level up when it reaches the threshold; a milestone campaign has no XP and the GM says when (D204) | GM | lane 11 PR 0 (D204); built in lane 11 PR 16 | by XP; by milestone; changed after characters have XP · also: WIKI-19 |
 
 **Also shown or reached here** (4): CA-011 (CAMP-1), CA-062 (CAMP-3), CA-063 (CAMP-3), IS-355 (CAMP-1)
 
@@ -3970,7 +3971,7 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 - **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
 - **Decided (D74 to D85, 2026-09-21):** lane 9 drawn from the research: a sheet is its own document with source values, entries with provenance and hot resources, computed from a **definition that is data in a pack** — two per system, character and creature — with per-field visibility, the system's own creation steps and generators, declarative modifiers, prose left on the page, Foundry both ways and Pathbuilder in, versioned definitions and the block as the card's face at the table (`IS-404` to `IS-436`). The shape is `docs/design/character-sheets-spec.md`. **Reviewed by the owner the same day** ("Looks great"): Q11 to Q14 yes; levelling up added to the sheet (`IS-437`, D78); every derivation shown once with its components beneath; rolling during play is Foundry's, not Quest Board's (D85 amended).
 
-**Planned** (38)
+**Planned** (41)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4012,6 +4013,11 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 | IS-435 | Versions: every save is a version of the sheet and any version can be put back, as a page's can; resource changes are not versions | GM, char-owner | #659 lane 9 (D74, D69), `docs/design/character-sheets-spec.md` §4.1 | an import as a version |
 | IS-436 | A group or party sheet (a Blades crew, a Fate ship, a Cypher band) as a third definition kind | GM | #659 lane 9, `docs/design/character-sheets-spec.md` §7 phase 3 | deferred: the vocabulary allows it; nothing drawn |
 | IS-437 | Level up on the sheet: when XP reaches the threshold, or the GM says so in a milestone campaign, the header offers Level up and the sheet walks the definition's levels table for the new level in order — hit points, the class's own features, feats and choices from the loaded content, skill increases, boosts — then shows What changes (every value before and after, with why) before Reach level n; a version is kept first so it can be put back | GM, char-owner | #659 owner review 2026-09-21 (D78 amended), `docs/design/character-sheets-spec.md` §5.5 | waiting in the header; a step with nothing to choose; an option outside the rank rules, disabled; Back at every step; 5e's improvement or feat |
+| IS-459 | Actions on the sheet's Notes & actions page: the character's actions and activities, from feats, class features and the rules' basic actions, each with its action cost (one, two, three, reaction, free) and its full text; a basic-actions fold; no roll buttons (D85) and no explanatory lines (D208) | GM, char-owner | lane 11 PR 0 (D209, D85, D208) | Ossian's, PF2e; the basic actions fold closed and open; on a phone |
+| IS-460 | "Rest…" in the sheet header's menu: 5e's short rest and long rest, PF2e's daily preparations and Refocus; a small dialog says what the rest restores (hit dice, spell slots, focus, and what else the game's rules name) before Rest is pressed; it is a quick change with no version; hero points refill when a session starts, not by a rest | GM, char-owner | lane 11 PR 0 (D209) | PF2e: daily preparations; Refocus; 5e: short rest; long rest |
+| IS-462 | Reaching a level adds a milestone ("Ossian Vale reached level 7") tied to the campaign's last played session and shown on the campaign's history as milestones are today; the recap is not promised to say it (D210) | member | lane 11 PR 0 (D210); built in lane 11 PR 16 | a level reached; no session played yet |
+
+**Also shown or reached here** (1): IS-461 (CAMP-9)
 
 ## ADMIN — the instance (via the account menu)
 
@@ -4977,12 +4983,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 458 | 458 |
+| IS | 462 | 462 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1727** | **1727** |
+| **Total** | **1731** | **1731** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
