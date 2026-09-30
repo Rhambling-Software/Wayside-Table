@@ -28,16 +28,13 @@ def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (see
-    test_notifications). It moved here from
-    ``tests/test_quest_objectives_fk_migration`` with ``11a1b2c3d4e5``."""
+def test_this_migration_follows_the_one_before_it():
+    """The "one head" pin moved on with ``11b2c3d4e5f6`` (lane 11 PR 7, see
+    ``test_stat_block_conversion``)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["11c3d4e5f6a7"]
-    assert scripts.get_revision("11c3d4e5f6a7").down_revision == "11a1b2c3d4e5"
     assert scripts.get_revision("11a1b2c3d4e5").down_revision == "a9430d1e2f3b"
 
 

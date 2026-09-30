@@ -11,7 +11,7 @@ cannot be told apart from one an administrator made, and updating the wrong
 one would be worse than not updating.
 
 Revision ID: 11c3d4e5f6a7
-Revises: 11a1b2c3d4e5
+Revises: 11b2c3d4e5f6
 Create Date: 2026-09-30
 
 """
@@ -20,7 +20,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "11c3d4e5f6a7"
-down_revision = "11a1b2c3d4e5"
+down_revision = "11b2c3d4e5f6"
 branch_labels = None
 depends_on = None
 

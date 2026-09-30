@@ -84,6 +84,6 @@
       "saves.reflex.value": 11,
       "saves.will.value": 12
     },
-    "modifiers": {"ac": [["Frightened", -1, true]], "saves.will.value": [["Frightened", -1, true]]}
+    "modifiers": {"ac": [["Frightened 1", -1, true]], "saves.will.value": [["Frightened 1", -1, true]]}
   }
 }

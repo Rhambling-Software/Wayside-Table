@@ -180,14 +180,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS ck_campaigns_advancement")
+    op.execute(
+        "ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS ck_campaigns_advancement"
+    )
     op.execute("ALTER TABLE campaigns DROP COLUMN IF EXISTS advancement")
 
     op.execute("ALTER TABLE shelf_cards DROP COLUMN IF EXISTS resources")
 
-    op.execute(
-        "DELETE FROM reference_entries WHERE kind IN ('ancestry', 'heritage')"
-    )
+    op.execute("DELETE FROM reference_entries WHERE kind IN ('ancestry', 'heritage')")
     op.execute(
         "ALTER TABLE reference_entries DROP CONSTRAINT IF EXISTS ck_reference_entries_kind"
     )

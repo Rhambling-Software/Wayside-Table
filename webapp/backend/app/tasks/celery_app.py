@@ -42,6 +42,7 @@ celery_app = Celery(
         "app.tasks.content_pack_tasks",
         "app.tasks.notifications",
         "app.tasks.map_tiles",
+        "app.tasks.sheet_tasks",
     ],
 )
 
