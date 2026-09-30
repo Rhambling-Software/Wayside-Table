@@ -114,7 +114,13 @@ ORC = {"license": "ORC", "remaster": True, "title": "Pathfinder Player Core"}
 
 def _doc(name: str, type_: str, system: dict, **extra) -> dict:
     system = {"publication": ORC, **system}
-    return {"_id": f"id{name[:10]}", "name": name, "type": type_, "system": system, **extra}
+    return {
+        "_id": f"id{name[:10]}",
+        "name": name,
+        "type": type_,
+        "system": system,
+        **extra,
+    }
 
 
 def _pf2e_record(doc: dict):
@@ -266,7 +272,9 @@ def test_a_foundry_feat_carries_its_cost_traits_and_text():
             "level": {"value": 1},
             "prerequisites": {"value": [{"value": "trained in Acrobatics"}]},
             "traits": {"rarity": "common", "value": ["rogue"]},
-            "description": {"value": "<p><strong>Trigger</strong> You are attacked.</p>"},
+            "description": {
+                "value": "<p><strong>Trigger</strong> You are attacked.</p>"
+            },
             "rules": [{"key": "FlatModifier", "selector": "ac", "value": 2}],
         },
     )
@@ -285,7 +293,11 @@ def test_a_foundry_feat_carries_its_cost_traits_and_text():
     passive = _doc(
         "Toughness",
         "feat",
-        {"actionType": {"value": "passive"}, "category": "general", "level": {"value": 1}},
+        {
+            "actionType": {"value": "passive"},
+            "category": "general",
+            "level": {"value": 1},
+        },
     )
     assert "actions" not in _pf2e_record(passive).fields
     two = _doc(
@@ -487,10 +499,20 @@ def test_a_foundry_condition_becomes_modifiers():
         {
             "value": {"isValued": False},
             "rules": [
-                {"key": "FlatModifier", "selector": "ac", "type": "circumstance", "value": -2},
+                {
+                    "key": "FlatModifier",
+                    "selector": "ac",
+                    "type": "circumstance",
+                    "value": -2,
+                },
                 # Predicated, or aimed at something the definition has no
                 # target for: left in `extra`, not guessed at.
-                {"key": "FlatModifier", "selector": "ac", "predicate": ["x"], "value": -1},
+                {
+                    "key": "FlatModifier",
+                    "selector": "ac",
+                    "predicate": ["x"],
+                    "value": -1,
+                },
                 {"key": "FlatModifier", "selector": "stealth", "value": -1},
             ],
         },
@@ -708,11 +730,32 @@ def test_an_open5e_class_reads_its_core_traits_table():
             # The API's own list disagrees with the book; the table wins.
             "saving_throws": [{"name": "Dexterity"}, {"name": "Strength"}],
             "features": [
-                {"name": "Core Fighter Traits", "feature_type": "CORE_TRAITS_TABLE", "desc": table, "gained_at": []},
-                {"name": "Second Wind", "feature_type": "CLASS_LEVEL_FEATURE", "gained_at": [{"level": 1}]},
-                {"name": "Fighter Subclass", "feature_type": "CLASS_LEVEL_FEATURE", "gained_at": [{"level": 3}]},
-                {"name": "Ability Score Improvement", "feature_type": "CLASS_LEVEL_FEATURE", "gained_at": [{"level": 8}, {"level": 4}]},
-                {"name": "Proficiency Bonus", "feature_type": "PROFICIENCY_BONUS", "gained_at": []},
+                {
+                    "name": "Core Fighter Traits",
+                    "feature_type": "CORE_TRAITS_TABLE",
+                    "desc": table,
+                    "gained_at": [],
+                },
+                {
+                    "name": "Second Wind",
+                    "feature_type": "CLASS_LEVEL_FEATURE",
+                    "gained_at": [{"level": 1}],
+                },
+                {
+                    "name": "Fighter Subclass",
+                    "feature_type": "CLASS_LEVEL_FEATURE",
+                    "gained_at": [{"level": 3}],
+                },
+                {
+                    "name": "Ability Score Improvement",
+                    "feature_type": "CLASS_LEVEL_FEATURE",
+                    "gained_at": [{"level": 8}, {"level": 4}],
+                },
+                {
+                    "name": "Proficiency Bonus",
+                    "feature_type": "PROFICIENCY_BONUS",
+                    "gained_at": [],
+                },
             ],
         }
     )
@@ -747,7 +790,11 @@ def test_an_open5e_species_is_an_ancestry():
             "is_subspecies": False,
             "subspecies_of": None,
             "traits": [
-                {"name": "Size", "type": "SIZE", "desc": "Medium (about 4–7 feet tall) or Small (about 2–4 feet tall)"},
+                {
+                    "name": "Size",
+                    "type": "SIZE",
+                    "desc": "Medium (about 4–7 feet tall) or Small (about 2–4 feet tall)",
+                },
                 {"name": "Speed", "type": "SPEED", "desc": "30 feet"},
                 {"name": "Resourceful", "type": None, "desc": "…"},
                 {"name": "Skillful", "type": None, "desc": "…"},
@@ -770,10 +817,26 @@ def test_an_open5e_background_feat_spell_and_condition():
             "name": "Soldier",
             "desc": "",
             "benefits": [
-                {"name": "Ability Scores", "type": "ability_score", "desc": "Strength, Dexterity, Constitution"},
-                {"name": "Feat", "type": "feat", "desc": "Savage Attacker (see \"Feats\")"},
-                {"name": "Skill Proficiencies", "type": "skill_proficiency", "desc": "Athletics and Intimidation"},
-                {"name": "Tool Proficiency", "type": "tool_proficiency", "desc": "Choose one kind of Gaming Set"},
+                {
+                    "name": "Ability Scores",
+                    "type": "ability_score",
+                    "desc": "Strength, Dexterity, Constitution",
+                },
+                {
+                    "name": "Feat",
+                    "type": "feat",
+                    "desc": 'Savage Attacker (see "Feats")',
+                },
+                {
+                    "name": "Skill Proficiencies",
+                    "type": "skill_proficiency",
+                    "desc": "Athletics and Intimidation",
+                },
+                {
+                    "name": "Tool Proficiency",
+                    "type": "tool_proficiency",
+                    "desc": "Choose one kind of Gaming Set",
+                },
             ],
         }
     )
@@ -868,7 +931,11 @@ async def test_the_pipeline_keeps_good_fields_and_demotes_bad_ones(
     meta, records = _native(
         tmp_path,
         [
-            {"kind": "item", "name": "Hook", "fields": {"category": "gear", "bulk": 0.1}},
+            {
+                "kind": "item",
+                "name": "Hook",
+                "fields": {"category": "gear", "bulk": 0.1},
+            },
             {"kind": "class", "name": "Oddity", "fields": {"hit_die": "d10"}},
             {"kind": "item", "name": "Odder", "fields": "not an object"},
         ],
@@ -915,7 +982,10 @@ async def test_fields_round_trip_through_export(db, game_systems):
         }
     ]
     pack = await _import_bytes(
-        db, "pf2e", qbpack_bytes(records, pack_manifest=manifest(system_key="pf2e")), "hooks.qbpack"
+        db,
+        "pf2e",
+        qbpack_bytes(records, pack_manifest=manifest(system_key="pf2e")),
+        "hooks.qbpack",
     )
     data, _manifest = await export_pack(db, pack)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -926,7 +996,16 @@ async def test_fields_round_trip_through_export(db, game_systems):
 # ── The mini character packs ──────────────────────────────────────────────────
 
 #: Kinds whose every record in a mini pack must carry fields.
-FIELDED = ("item", "feat", "spell", "class", "ancestry", "heritage", "background", "condition")
+FIELDED = (
+    "item",
+    "feat",
+    "spell",
+    "class",
+    "ancestry",
+    "heritage",
+    "background",
+    "condition",
+)
 
 
 @pytest.mark.parametrize("system", sorted(MINI_PACK_FOR))
@@ -934,7 +1013,15 @@ def test_every_mini_pack_record_fits_its_kind(system):
     records = mini_pack_records(system)
     assert 55 <= len(records) <= 75
     kinds = {record["kind"] for record in records}
-    assert {"class", "ancestry", "background", "feat", "item", "spell", "condition"} <= kinds
+    assert {
+        "class",
+        "ancestry",
+        "background",
+        "feat",
+        "item",
+        "spell",
+        "condition",
+    } <= kinds
     for record in records:
         assert record["kind"] in KINDS
         if record["kind"] in FIELDED:
@@ -949,10 +1036,26 @@ def test_a_mini_pack_names_no_setting(system):
     5e pack keeps to the SRD 5.2.1's. A few that would be easy to let in."""
     blob = json.dumps(mini_pack_records(system)).lower()
     for noun in (
-        "golarion", "absalom", "varisia", "cheliax", "iomedae", "sarenrae",
-        "desna", "pharasma", "gorum", "abadar", "inner sea", "pathfinder society",
-        "faerûn", "faerun", "greyhawk", "waterdeep", "baldur", "mordenkainen",
-        "tasha", "bigby",
+        "golarion",
+        "absalom",
+        "varisia",
+        "cheliax",
+        "iomedae",
+        "sarenrae",
+        "desna",
+        "pharasma",
+        "gorum",
+        "abadar",
+        "inner sea",
+        "pathfinder society",
+        "faerûn",
+        "faerun",
+        "greyhawk",
+        "waterdeep",
+        "baldur",
+        "mordenkainen",
+        "tasha",
+        "bigby",
     ):
         assert noun not in blob, noun
 
@@ -961,8 +1064,14 @@ async def _import_mini(db, system: str) -> dict[tuple[str, str], ReferenceEntry]
     data, filename = mini_pack_bytes(system)
     pack = await _import_bytes(db, system, data, filename)
     rows = (
-        await db.execute(select(ReferenceEntry).where(ReferenceEntry.pack_id == pack.id))
-    ).scalars().all()
+        (
+            await db.execute(
+                select(ReferenceEntry).where(ReferenceEntry.pack_id == pack.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
     assert len(rows) == len(mini_pack_records(system))
     for row in rows:
         assert "unvalidated_fields" not in (row.extra or {})
@@ -970,7 +1079,9 @@ async def _import_mini(db, system: str) -> dict[tuple[str, str], ReferenceEntry]
     return {(row.kind, row.slug): row for row in rows}
 
 
-def _with_pack_reference(fixture: dict, rows: dict[tuple[str, str], ReferenceEntry]) -> dict:
+def _with_pack_reference(
+    fixture: dict, rows: dict[tuple[str, str], ReferenceEntry]
+) -> dict:
     """The fixture, with every reference record it names by slug replaced by
     the imported pack's own fields."""
     doc = copy.deepcopy(fixture)
@@ -1018,7 +1129,11 @@ async def test_the_pf2e_mini_pack_makes_ossians_numbers(db, game_systems):
         for key in ("name", "kind", "attack", "map2", "map3", "damage", "traits"):
             assert got[key] == want[key], (want["name"], key)
     potion = values["actions_from.items"][0]
-    assert (potion["name"], potion["cost"], potion["qty"]) == ("Healing potion (minor)", "one", 2)
+    assert (potion["name"], potion["cost"], potion["qty"]) == (
+        "Healing potion (minor)",
+        "one",
+        2,
+    )
 
 
 async def test_the_5e_mini_pack_makes_tams_numbers(db, game_systems):

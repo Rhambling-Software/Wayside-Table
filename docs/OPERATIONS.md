@@ -1018,6 +1018,56 @@ land before the tag**, or the release body comes out empty.
 5. **Confirm the release published** with the changelog body, then deploy —
    dev first, then production (see below).
 
+### Building the starter packs
+
+Admin → Content packs lists the **starter packs** — the Pathfinder 2e core
+(ORC) and the D&D 5e SRD 5.2.1 (CC-BY-4.0) — from `STARTERS` in
+`webapp/backend/app/routers/content_packs.py`. It is empty until a release
+publishes them (owner answer L1): nothing is bundled in the image, and the
+repository commits only the scripts and a ~60-entry mechanics-only sample per
+system (`webapp/backend/tests/fixtures/packs/`, for tests, the journeys and the
+demo). The starters carry the character content the sheets read — classes,
+ancestries/species, heritages, backgrounds, feats and equipment (D203) — with
+each record's structured `fields` filled by the same adapters an admin's own
+import goes through.
+
+When a release should ship (or refresh) them:
+
+1. **Pin the upstreams.** Pathfinder: a tag or commit of
+   [foundryvtt/pf2e](https://github.com/foundryvtt/pf2e) (its compendia are at
+   `packs/pf2e/<pack>`). 5e: the date you crawl the
+   [Open5e API](https://api.open5e.com/v2/), or a saved copy of its pages.
+
+2. **Build**, from the repo root, in the backend's environment (the scripts
+   import the adapters; `make` is not needed):
+
+   ```bash
+   python scripts/content/build_pf2e_starter.py \
+       --source ~/src/pf2e --pin <tag-or-sha> --out dist/pf2e-orc.qbpack
+   python scripts/content/build_5e_starter.py \
+       --source https://api.open5e.com/v2/ --pin <yyyy-mm-dd> \
+       --out dist/open5e-srd.qbpack
+   ```
+
+   Each writes the `.qbpack` and a `SOURCES.md` beside it. **Read
+   `SOURCES.md` before publishing**: the Pathfinder build keeps only ORC
+   records, only the Player Core books' character options, and strips setting
+   prose (ancestry, heritage, background and class descriptions always; any
+   other description that names a term in `RESERVED_TERMS`); the 5e build keeps
+   only the `srd-2024` document. The "Withheld" table says how many records
+   each rule removed — a sudden jump means upstream changed shape. `--dry-run`
+   prints the counts without writing.
+
+3. **Import each into a dev instance** (Admin → Content packs → upload) and
+   check that it reports no warnings and that a PF2e and a 5e sheet can add a
+   weapon and an armour from it with the numbers you expect.
+
+4. **Publish** both `.qbpack` files as assets on the release, then add one
+   entry per pack to `STARTERS` — `key`, `name`, `system_key`, `licence` (the
+   manifest's `licence` object), the asset's `url`, and a one-line
+   `description` — in the release PR. The ORC Notice and the CC-BY
+   attribution travel inside each pack's manifest; do not shorten them.
+
 ---
 
 ## Updating Production

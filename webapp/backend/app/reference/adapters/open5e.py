@@ -1007,7 +1007,11 @@ def _properties(weapon: dict) -> tuple[list[str], str | None, str | None, str | 
         if isinstance(entry, str):
             name, kind, detail = entry, None, None
         elif isinstance(entry, dict):
-            prop = entry.get("property") if isinstance(entry.get("property"), dict) else entry
+            prop = (
+                entry.get("property")
+                if isinstance(entry.get("property"), dict)
+                else entry
+            )
             name = prop.get("name")
             kind = prop.get("type")
             detail = entry.get("detail")
@@ -1055,15 +1059,16 @@ def _weapon_fields(weapon: dict, *, name: str) -> dict:
     if weapon.get("is_martial") is True:
         tier = "martial"
     ranged = (
-        "ammunition" in properties
-        or name.strip().lower() in _RANGED_WITHOUT_AMMUNITION
+        "ammunition" in properties or name.strip().lower() in _RANGED_WITHOUT_AMMUNITION
     )
     damage_type = _name_of(weapon.get("damage_type"))
     dice = weapon.get("damage_dice")
     out: dict[str, Any] = {
         "category": f"{tier}_{'ranged' if ranged else 'melee'}",
         "damage": {
-            "dice": dice.strip().lower() if isinstance(dice, str) and dice.strip() else None,
+            "dice": dice.strip().lower()
+            if isinstance(dice, str) and dice.strip()
+            else None,
             "type": damage_type.capitalize() if damage_type else None,
         },
         "properties": properties,
@@ -1110,9 +1115,11 @@ def _item_fields(record: dict, slug: str) -> dict:
         weapon = record
     if armour is None and "ac_base" in record:
         armour = record
-    category_key = _key_of(record.get("category")) if isinstance(
-        record.get("category"), dict
-    ) else None
+    category_key = (
+        _key_of(record.get("category"))
+        if isinstance(record.get("category"), dict)
+        else None
+    )
     if weapon is not None:
         out["category"] = "weapon"
         out["weapon"] = _weapon_fields(weapon, name=name)
@@ -1251,7 +1258,9 @@ def _class_fields(record: dict) -> dict:
         if not name:
             continue
         for gained in feature.get("gained_at") or []:
-            level_number = _as_int(gained.get("level") if isinstance(gained, dict) else gained)
+            level_number = _as_int(
+                gained.get("level") if isinstance(gained, dict) else gained
+            )
             if level_number is None or not 1 <= level_number <= 20:
                 continue
             entry = levels.setdefault(str(level_number), {"grants": []})

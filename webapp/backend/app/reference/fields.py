@@ -123,7 +123,7 @@ def _dice_count_or_formula(value: Any) -> str | None:
 
 def _hit_die(value: Any) -> str | None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 2:
-        return "is the die's sides as a number (10, not \"d10\")"
+        return 'is the die\'s sides as a number (10, not "d10")'
     return None
 
 

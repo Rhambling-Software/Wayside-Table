@@ -100,9 +100,20 @@ async def test_ossians_armour_and_dagger_from_the_pf2e_pack(api, world, db):
     sheet = await _character_sheet(api, world, db, "pf2e", fixture["data"])
     assert sheet["system"]["key"] == "pf2e"
 
-    await _add(api, world, sheet, "inventory", ids["item/leather-armor"], {"qty": 1, "where": "worn", "invested": True})
-    await _add(api, world, sheet, "inventory", ids["item/rapier"], {"qty": 1, "where": "held"})
-    body = await _add(api, world, sheet, "inventory", ids["item/dagger"], {"qty": 1, "where": "held"})
+    await _add(
+        api,
+        world,
+        sheet,
+        "inventory",
+        ids["item/leather-armor"],
+        {"qty": 1, "where": "worn", "invested": True},
+    )
+    await _add(
+        api, world, sheet, "inventory", ids["item/rapier"], {"qty": 1, "where": "held"}
+    )
+    body = await _add(
+        api, world, sheet, "inventory", ids["item/dagger"], {"qty": 1, "where": "held"}
+    )
 
     values = body["values"]
     expect = fixture["expect"]["values"]
@@ -111,7 +122,11 @@ async def test_ossians_armour_and_dagger_from_the_pf2e_pack(api, world, db):
     rapier, dagger = values["strikes"]
     # No runes on the pack's rapier (the fixture's are a row override):
     # Dex 4 + Trained 8 = 12, 1d6+4 with finesse Dex damage.
-    assert (rapier["name"], rapier["attack"], rapier["damage"]) == ("Rapier", 12, "1d6+4 P")
+    assert (rapier["name"], rapier["attack"], rapier["damage"]) == (
+        "Rapier",
+        12,
+        "1d6+4 P",
+    )
     want = expect["strikes"][2]
     for key in ("attack", "map2", "map3", "damage", "traits", "kind"):
         assert dagger[key] == want[key], key
@@ -140,10 +155,16 @@ async def test_tams_armour_and_longsword_from_the_5e_pack(api, world, db):
     sheet = await _character_sheet(api, world, db, "dnd5e", data)
     assert sheet["system"]["key"] == "dnd5e"
 
-    await _add(api, world, sheet, "class", ids["class/fighter"], {"subclass": "Champion"})
-    await _add(api, world, sheet, "inventory", ids["item/chain-mail"], {"equipped": True})
+    await _add(
+        api, world, sheet, "class", ids["class/fighter"], {"subclass": "Champion"}
+    )
+    await _add(
+        api, world, sheet, "inventory", ids["item/chain-mail"], {"equipped": True}
+    )
     await _add(api, world, sheet, "inventory", ids["item/shield"], {"equipped": True})
-    body = await _add(api, world, sheet, "inventory", ids["item/longsword"], {"equipped": True})
+    body = await _add(
+        api, world, sheet, "inventory", ids["item/longsword"], {"equipped": True}
+    )
 
     values = body["values"]
     expect = fixture["expect"]["values"]
