@@ -1287,7 +1287,14 @@ def _species_fields(record: dict) -> dict:
         kind = str(trait.get("type") or "").upper()
         desc = str(trait.get("desc") or "")
         if kind == "SIZE":
-            sizes = [size for size in _SIZES if re.search(rf"\b{size}\b", desc)]
+            # In the order the text gives them: "Medium … or Small …" is a
+            # Medium species that may choose to be Small.
+            found = sorted(
+                (match.start(), size)
+                for size in _SIZES
+                if (match := re.search(rf"\b{size}\b", desc))
+            )
+            sizes = [size for _index, size in found]
             if sizes:
                 out["size"] = sizes[0]
                 if len(sizes) > 1:
