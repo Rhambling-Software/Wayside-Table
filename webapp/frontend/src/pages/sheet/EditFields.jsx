@@ -405,12 +405,17 @@ export function RowsEditor({ model, path, ed }) {
   const problems = problemsFor(ed.problems, path);
   const set = (next) => ed.edit(path, next);
   return (
-    <fieldset className={cx("csf", "csf--rows", locked && "csf--locked")} aria-describedby={problems.length ? `${id}-e` : undefined}>
-      <legend className="csf__l">
-        {spec.label}
+    <div
+      role="group"
+      aria-labelledby={`${id}-l`}
+      className={cx("csf", "csf--rows", locked && "csf--locked")}
+      aria-describedby={problems.length ? `${id}-e` : undefined}
+    >
+      <div className="csf__l">
+        <span id={`${id}-l`}>{spec.label}</span>
         {locked && <LockedChip />}
         <LockButton ed={ed} lockKey={path} label={spec.label} />
-      </legend>
+      </div>
       {rows.length > 0 && (
         <ul className="cs__rowsedit">
           {rows.map((row, i) => (
@@ -463,7 +468,7 @@ export function RowsEditor({ model, path, ed }) {
         </div>
       )}
       <Problems id={problems.length ? `${id}-e` : undefined} problems={problems.filter((p) => !/\]\./.test(p.path))} />
-    </fieldset>
+    </div>
   );
 }
 

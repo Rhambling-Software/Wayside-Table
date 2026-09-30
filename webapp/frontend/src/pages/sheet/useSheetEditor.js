@@ -30,7 +30,7 @@ const canSave = (s) => Boolean(s.server) && s.save !== "saving" && s.save !== "c
 
 const isLockRefusal = (error) => error?.status === 403 && /locked by the GM/i.test(error.message ?? "");
 
-export function useSheetEditor({ campaignId, entryId, result, enabled }) {
+export function useSheetEditor({ campaignId, entryId, result, enabled = true }) {
   const incoming = result?.sheet ?? null;
   const definition = result?.definition ?? null;
   const [state, dispatch] = useReducer(editorReducer, initialEditor);
