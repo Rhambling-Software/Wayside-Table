@@ -1,0 +1,1481 @@
+{
+  "sheet": {
+    "id": "pf2e-character",
+    "system": "pf2e",
+    "entity_kind": "character",
+    "version": 1,
+    "name": "Pathfinder 2e character (Remaster)",
+    "licence": {
+      "id": "orc",
+      "name": "ORC License",
+      "url": "https://www.azoralaw.com/orclicense",
+      "notice": "This product is licensed under the ORC License held in the Library of Congress at TX 9-307-067 and available online at various locations including www.azoralaw.com/orclicense, www.gencon.com/orclicense and others. All warranties are disclaimed as set forth therein. Attribution: this product is based on the following Licensed Material: Pathfinder Player Core, © 2023 Paizo Inc.; Pathfinder GM Core, © 2023 Paizo Inc. Reserved Material: none. Expressly Designated Licensed Material: this sheet definition, which contains no Reserved Material."
+    }
+  },
+  "scales": {"pf2e": {"names": ["Untrained", "Trained", "Expert", "Master", "Legendary"], "bonus": [0, 2, 4, 6, 8]}},
+  "tables": {
+    "advancement": {"xp_per_level": 1000},
+    "attribute_short": {"str": "Str", "dex": "Dex", "con": "Con", "int": "Int", "wis": "Wis", "cha": "Cha"},
+    "skill_names": {
+      "acrobatics": "Acrobatics",
+      "arcana": "Arcana",
+      "athletics": "Athletics",
+      "crafting": "Crafting",
+      "deception": "Deception",
+      "diplomacy": "Diplomacy",
+      "intimidation": "Intimidation",
+      "medicine": "Medicine",
+      "nature": "Nature",
+      "occultism": "Occultism",
+      "performance": "Performance",
+      "religion": "Religion",
+      "society": "Society",
+      "stealth": "Stealth",
+      "survival": "Survival",
+      "thievery": "Thievery"
+    },
+    "lists": {
+      "skills": [
+        "acrobatics",
+        "arcana",
+        "athletics",
+        "crafting",
+        "deception",
+        "diplomacy",
+        "intimidation",
+        "medicine",
+        "nature",
+        "occultism",
+        "performance",
+        "religion",
+        "society",
+        "stealth",
+        "survival",
+        "thievery"
+      ]
+    },
+    "skill_rank_max": {"1": 1, "3": 2, "7": 3, "15": 4},
+    "damage_types": {
+      "bludgeoning": "B",
+      "piercing": "P",
+      "slashing": "S",
+      "acid": "acid",
+      "cold": "cold",
+      "electricity": "electricity",
+      "fire": "fire",
+      "sonic": "sonic",
+      "force": "force",
+      "vitality": "vitality",
+      "void": "void",
+      "mental": "mental",
+      "poison": "poison",
+      "bleed": "bleed",
+      "spirit": "spirit"
+    },
+    "conditions": {
+      "blinded": {"name": "Blinded", "valued": false},
+      "clumsy": {"name": "Clumsy", "valued": true},
+      "concealed": {"name": "Concealed", "valued": false},
+      "confused": {"name": "Confused", "valued": false},
+      "controlled": {"name": "Controlled", "valued": false},
+      "dazzled": {"name": "Dazzled", "valued": false},
+      "deafened": {"name": "Deafened", "valued": false},
+      "doomed": {"name": "Doomed", "valued": true},
+      "drained": {"name": "Drained", "valued": true},
+      "encumbered": {"name": "Encumbered", "valued": false},
+      "enfeebled": {"name": "Enfeebled", "valued": true},
+      "fascinated": {"name": "Fascinated", "valued": false},
+      "fatigued": {"name": "Fatigued", "valued": false},
+      "fleeing": {"name": "Fleeing", "valued": false},
+      "frightened": {"name": "Frightened", "valued": true},
+      "grabbed": {"name": "Grabbed", "valued": false},
+      "hidden": {"name": "Hidden", "valued": false},
+      "immobilized": {"name": "Immobilized", "valued": false},
+      "invisible": {"name": "Invisible", "valued": false},
+      "off-guard": {"name": "Off-guard", "valued": false},
+      "paralyzed": {"name": "Paralyzed", "valued": false},
+      "persistent-damage": {"name": "Persistent damage", "valued": true},
+      "petrified": {"name": "Petrified", "valued": false},
+      "prone": {"name": "Prone", "valued": false},
+      "quickened": {"name": "Quickened", "valued": false},
+      "restrained": {"name": "Restrained", "valued": false},
+      "sickened": {"name": "Sickened", "valued": true},
+      "slowed": {"name": "Slowed", "valued": true},
+      "stunned": {"name": "Stunned", "valued": true},
+      "stupefied": {"name": "Stupefied", "valued": true},
+      "unconscious": {"name": "Unconscious", "valued": false},
+      "undetected": {"name": "Undetected", "valued": false}
+    }
+  },
+  "repeat": {
+    "abilities": {
+      "keys": ["str", "dex", "con", "int", "wis", "cha"],
+      "labels": {
+        "str": "Strength",
+        "dex": "Dexterity",
+        "con": "Constitution",
+        "int": "Intelligence",
+        "wis": "Wisdom",
+        "cha": "Charisma"
+      },
+      "params": {
+        "str": {"short": "Str"},
+        "dex": {"short": "Dex"},
+        "con": {"short": "Con"},
+        "int": {"short": "Int"},
+        "wis": {"short": "Wis"},
+        "cha": {"short": "Cha"}
+      },
+      "fields": {
+        "mod": {
+          "type": "modifier",
+          "label": "$label",
+          "min": -5,
+          "max": 7,
+          "default": 0,
+          "generator": "abilities.*.mod",
+          "group": "attributes"
+        },
+        "partial": {
+          "type": "bool",
+          "label": "$label: partial boost",
+          "default": false,
+          "when": "@abilities.$.mod >= 4",
+          "group": "attributes"
+        }
+      }
+    },
+    "proficiency": {
+      "keys": ["unarmored", "light", "medium", "heavy", "unarmed", "simple", "martial", "advanced"],
+      "labels": {
+        "unarmored": "Unarmored defense",
+        "light": "Light armor",
+        "medium": "Medium armor",
+        "heavy": "Heavy armor",
+        "unarmed": "Unarmed attacks",
+        "simple": "Simple weapons",
+        "martial": "Martial weapons",
+        "advanced": "Advanced weapons"
+      },
+      "fields": {
+        "rank": {"type": "rank", "scale": "pf2e", "label": "$label", "default": 0, "group": "proficiency"},
+        "bonus": {
+          "type": "computed",
+          "label": "$label bonus",
+          "expr": "(rank(@proficiency.$.rank) + if(rank(@proficiency.$.rank) > 0, @level, 0))",
+          "group": "proficiency"
+        }
+      }
+    },
+    "saves": {
+      "keys": ["fortitude", "reflex", "will"],
+      "labels": {"fortitude": "Fortitude", "reflex": "Reflex", "will": "Will"},
+      "params": {
+        "fortitude": {"attr": "con", "short": "Con", "mental": "attr.none"},
+        "reflex": {"attr": "dex", "short": "Dex", "mental": "attr.none"},
+        "will": {"attr": "wis", "short": "Wis", "mental": "attr.mental"}
+      },
+      "fields": {
+        "rank": {"type": "rank", "scale": "pf2e", "label": "$label proficiency", "default": 0, "group": "defenses"},
+        "total": {
+          "type": "computed",
+          "label": "$label",
+          "expr": "@abilities.$attr.mod + (rank(@saves.$.rank) + if(rank(@saves.$.rank) > 0, @level, 0))",
+          "derivation": ["$short", {"label": "Prof", "note": "rank_name(@saves.$.rank)"}],
+          "selectors": ["all", "save", "defense", "attr.$attr", "$mental"],
+          "stack": "bonus",
+          "overridable": true,
+          "group": "defenses"
+        }
+      }
+    },
+    "skills": {
+      "keys": [
+        "acrobatics",
+        "arcana",
+        "athletics",
+        "crafting",
+        "deception",
+        "diplomacy",
+        "intimidation",
+        "medicine",
+        "nature",
+        "occultism",
+        "performance",
+        "religion",
+        "society",
+        "stealth",
+        "survival",
+        "thievery"
+      ],
+      "labels": {
+        "acrobatics": "Acrobatics",
+        "arcana": "Arcana",
+        "athletics": "Athletics",
+        "crafting": "Crafting",
+        "deception": "Deception",
+        "diplomacy": "Diplomacy",
+        "intimidation": "Intimidation",
+        "medicine": "Medicine",
+        "nature": "Nature",
+        "occultism": "Occultism",
+        "performance": "Performance",
+        "religion": "Religion",
+        "society": "Society",
+        "stealth": "Stealth",
+        "survival": "Survival",
+        "thievery": "Thievery"
+      },
+      "params": {
+        "acrobatics": {"attr": "dex", "short": "Dex", "mental": "attr.none", "acp": "armor_check"},
+        "arcana": {"attr": "int", "short": "Int", "mental": "attr.mental", "acp": "no_armor_check"},
+        "athletics": {"attr": "str", "short": "Str", "mental": "attr.none", "acp": "armor_check"},
+        "crafting": {"attr": "int", "short": "Int", "mental": "attr.mental", "acp": "no_armor_check"},
+        "deception": {"attr": "cha", "short": "Cha", "mental": "attr.mental", "acp": "no_armor_check"},
+        "diplomacy": {"attr": "cha", "short": "Cha", "mental": "attr.mental", "acp": "no_armor_check"},
+        "intimidation": {"attr": "cha", "short": "Cha", "mental": "attr.mental", "acp": "no_armor_check"},
+        "medicine": {"attr": "wis", "short": "Wis", "mental": "attr.mental", "acp": "no_armor_check"},
+        "nature": {"attr": "wis", "short": "Wis", "mental": "attr.mental", "acp": "no_armor_check"},
+        "occultism": {"attr": "int", "short": "Int", "mental": "attr.mental", "acp": "no_armor_check"},
+        "performance": {"attr": "cha", "short": "Cha", "mental": "attr.mental", "acp": "no_armor_check"},
+        "religion": {"attr": "wis", "short": "Wis", "mental": "attr.mental", "acp": "no_armor_check"},
+        "society": {"attr": "int", "short": "Int", "mental": "attr.mental", "acp": "no_armor_check"},
+        "stealth": {"attr": "dex", "short": "Dex", "mental": "attr.none", "acp": "armor_check"},
+        "survival": {"attr": "wis", "short": "Wis", "mental": "attr.mental", "acp": "no_armor_check"},
+        "thievery": {"attr": "dex", "short": "Dex", "mental": "attr.none", "acp": "armor_check"}
+      },
+      "fields": {
+        "rank": {"type": "rank", "scale": "pf2e", "label": "$label proficiency", "default": 0, "group": "skills"},
+        "total": {
+          "type": "computed",
+          "label": "$label",
+          "expr": "@abilities.$attr.mod + (rank(@skills.$.rank) + if(rank(@skills.$.rank) > 0, @level, 0))",
+          "derivation": ["$short", {"label": "Prof", "note": "rank_name(@skills.$.rank)"}],
+          "selectors": ["all", "skill", "attr.$attr", "$mental", "$acp"],
+          "stack": "bonus",
+          "overridable": true,
+          "group": "skills"
+        }
+      }
+    },
+    "slots": {
+      "keys": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+      "labels": {
+        "1": "Rank 1",
+        "2": "Rank 2",
+        "3": "Rank 3",
+        "4": "Rank 4",
+        "5": "Rank 5",
+        "6": "Rank 6",
+        "7": "Rank 7",
+        "8": "Rank 8",
+        "9": "Rank 9",
+        "10": "Rank 10"
+      },
+      "fields": {
+        "count": {
+          "type": "int",
+          "label": "$label slots per day",
+          "min": 0,
+          "max": 9,
+          "default": 0,
+          "when": "@spellcasting.tradition",
+          "group": "spells"
+        },
+        "left": {
+          "type": "resource",
+          "label": "$label slots",
+          "max_expr": "@slots.$.count",
+          "min": 0,
+          "reset": ["daily"],
+          "when": "@spellcasting.tradition and @slots.$.count > 0",
+          "group": "spells"
+        }
+      }
+    }
+  },
+  "fields": {
+    "name": {"type": "str", "label": "Name", "max_length": 200, "required": true, "group": "identity"},
+    "ancestry": {"type": "enum", "label": "Ancestry", "from": "ancestry", "free": true, "group": "identity"},
+    "ancestry.hp": {"type": "int", "label": "Ancestry Hit Points", "min": 0, "max": 20, "group": "identity"},
+    "heritage": {"type": "enum", "label": "Heritage", "from": "heritage", "free": true, "group": "identity"},
+    "background": {"type": "enum", "label": "Background", "from": "background", "free": true, "group": "identity"},
+    "class": {"type": "enum", "label": "Class", "from": "class", "free": true, "required": true, "group": "identity"},
+    "class.subclass": {"type": "str", "label": "Subclass", "max_length": 100, "group": "identity"},
+    "class.key_attribute": {
+      "type": "enum",
+      "label": "Key attribute",
+      "choices": ["str", "dex", "con", "int", "wis", "cha"],
+      "group": "identity"
+    },
+    "class.hp": {"type": "int", "label": "Class Hit Points per level", "min": 0, "max": 20, "group": "identity"},
+    "level": {
+      "type": "int",
+      "label": "Level",
+      "min": 1,
+      "max": 20,
+      "default": 1,
+      "required": true,
+      "group": "identity"
+    },
+    "xp.spent": {"type": "int", "label": "XP spent on levels", "min": 0, "default": 0, "group": "identity"},
+    "xp.current": {
+      "type": "computed",
+      "label": "Experience points",
+      "expr": "max(@ext.xp_awarded - @xp.spent, 0)",
+      "overridable": true,
+      "group": "identity"
+    },
+    "xp.next": {
+      "type": "computed",
+      "label": "XP for the next level",
+      "expr": "@tables.advancement.xp_per_level",
+      "group": "identity"
+    },
+    "xp.ready": {
+      "type": "computed",
+      "label": "Next level reached",
+      "expr": "@xp.current >= @xp.next and @level < 20",
+      "group": "identity"
+    },
+    "size": {
+      "type": "enum",
+      "label": "Size",
+      "choices": ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"],
+      "default": "Medium",
+      "group": "identity"
+    },
+    "traits": {"type": "tags", "label": "Traits", "free": true, "group": "identity"},
+    "deity": {"type": "str", "label": "Deity", "max_length": 100, "group": "identity"},
+    "languages": {"type": "tags", "label": "Languages", "free": true, "group": "perception"},
+    "senses": {"type": "tags", "label": "Senses", "free": true, "group": "perception"},
+    "speed.base": {
+      "type": "quantity",
+      "label": "Speed (base)",
+      "unit": "feet",
+      "min": 0,
+      "default": 25,
+      "group": "perception"
+    },
+    "speed.total": {
+      "type": "computed",
+      "label": "Speed",
+      "expr": "@speed.base + @armor.speed_penalty",
+      "derivation": ["Base", "Armor"],
+      "selectors": ["speed"],
+      "stack": "bonus",
+      "group": "perception"
+    },
+    "options.finesse_dex_damage": {
+      "type": "bool",
+      "label": "Dexterity to damage with finesse melee weapons",
+      "default": false,
+      "group": "strikes"
+    },
+    "armor.worn": {
+      "type": "derived_rows",
+      "label": "Armor worn",
+      "over": "@entries.inventory[*]",
+      "where": "entry.category == \"armor\" and row.where == \"worn\"",
+      "columns": {
+        "name": {"expr": "it.name", "label": "Armor"},
+        "category": {"expr": "entry.armor.category", "label": "Category"},
+        "item": {"expr": "max(entry.armor.ac_bonus, 0) + max(entry.runes.potency, 0)", "label": "AC bonus"},
+        "dex_cap": {"expr": "entry.armor.dex_cap", "label": "Dex cap"},
+        "check_penalty": {
+          "expr": "if(@abilities.str.mod >= entry.armor.strength, 0, min(entry.armor.check_penalty, 0))",
+          "label": "Check penalty"
+        },
+        "speed_penalty": {
+          "expr": "if(@abilities.str.mod >= entry.armor.strength, min(entry.armor.speed_penalty + 5, 0), min(entry.armor.speed_penalty, 0))",
+          "label": "Speed penalty"
+        },
+        "resilient": {"expr": "max(entry.runes.resilient, 0)", "label": "Resilient"}
+      },
+      "group": "defenses"
+    },
+    "armor.category": {
+      "type": "computed",
+      "label": "Armor category",
+      "expr": "if(any(@armor.worn[*], it.category == \"heavy\"), \"heavy\", if(any(@armor.worn[*], it.category == \"medium\"), \"medium\", if(any(@armor.worn[*], it.category == \"light\"), \"light\", \"unarmored\")))",
+      "group": "defenses"
+    },
+    "armor.rank": {
+      "type": "computed",
+      "label": "Armor proficiency",
+      "expr": "if(@armor.category == \"heavy\", @proficiency.heavy.rank, if(@armor.category == \"medium\", @proficiency.medium.rank, if(@armor.category == \"light\", @proficiency.light.rank, @proficiency.unarmored.rank)))",
+      "group": "defenses"
+    },
+    "armor.item": {
+      "type": "computed",
+      "label": "Armor item bonus",
+      "expr": "max(@armor.worn[*].item, 0)",
+      "group": "defenses"
+    },
+    "armor.dex_cap": {"type": "computed", "label": "Dex cap", "expr": "min(@armor.worn[*].dex_cap)", "group": "defenses"},
+    "armor.check_penalty": {
+      "type": "computed",
+      "label": "Armor check penalty",
+      "expr": "min(@armor.worn[*].check_penalty, 0)",
+      "group": "defenses"
+    },
+    "armor.speed_penalty": {
+      "type": "computed",
+      "label": "Armor speed penalty",
+      "expr": "min(@armor.worn[*].speed_penalty, 0)",
+      "group": "defenses"
+    },
+    "armor.resilient": {
+      "type": "computed",
+      "label": "Resilient rune",
+      "expr": "max(@armor.worn[*].resilient, 0)",
+      "group": "defenses"
+    },
+    "ac": {
+      "type": "computed",
+      "label": "Armor Class",
+      "expr": "10 + min(@abilities.dex.mod, @armor.dex_cap) + (rank(@armor.rank, \"pf2e\") + if(rank(@armor.rank, \"pf2e\") > 0, @level, 0)) + @armor.item",
+      "derivation": [
+        "10",
+        "Dex",
+        {"label": "Prof", "note": "concat(rank_name(@armor.rank, \"pf2e\"), \", \", @armor.category)"},
+        "Item"
+      ],
+      "selectors": ["all", "dc", "defense", "attr.dex"],
+      "stack": "bonus",
+      "overridable": true,
+      "group": "defenses"
+    },
+    "hp": {
+      "type": "resource",
+      "label": "Hit Points",
+      "max_expr": "@ancestry.hp + (@class.hp + @abilities.con.mod) * @level",
+      "derivation": [
+        "Ancestry",
+        {
+          "label": "(Class + Con) × level",
+          "note": "concat(\"(\", @class.hp, \" + \", @abilities.con.mod, \") × \", @level)"
+        }
+      ],
+      "min": 0,
+      "stack": "bonus",
+      "group": "hp"
+    },
+    "dying": {"type": "track", "label": "Dying", "size": 4, "labels": ["1", "2", "3", "4"], "group": "hp"},
+    "dying.limit": {"type": "computed", "label": "Dies at", "expr": "max(4 - @conditions.doomed.value, 0)", "group": "hp"},
+    "wounded": {"type": "track", "label": "Wounded", "size": 3, "labels": ["1", "2", "3"], "group": "hp"},
+    "hero": {"type": "resource", "label": "Hero Points", "max": 3, "min": 0, "group": "hp"},
+    "perception.rank": {"type": "rank", "scale": "pf2e", "label": "Perception proficiency", "default": 0, "group": "perception"},
+    "perception.total": {
+      "type": "computed",
+      "label": "Perception",
+      "expr": "@abilities.wis.mod + (rank(@perception.rank) + if(rank(@perception.rank) > 0, @level, 0))",
+      "derivation": ["Wis", {"label": "Prof", "note": "rank_name(@perception.rank)"}],
+      "selectors": ["all", "perception", "attr.wis", "attr.mental"],
+      "stack": "bonus",
+      "overridable": true,
+      "group": "perception"
+    },
+    "class.key_mod": {
+      "type": "computed",
+      "label": "Key attribute modifier",
+      "expr": "if(@class.key_attribute == \"str\", @abilities.str.mod, if(@class.key_attribute == \"dex\", @abilities.dex.mod, if(@class.key_attribute == \"con\", @abilities.con.mod, if(@class.key_attribute == \"int\", @abilities.int.mod, if(@class.key_attribute == \"wis\", @abilities.wis.mod, if(@class.key_attribute == \"cha\", @abilities.cha.mod, 0))))))",
+      "group": "perception"
+    },
+    "class_dc.rank": {"type": "rank", "scale": "pf2e", "label": "Class DC proficiency", "default": 1, "group": "perception"},
+    "class_dc.total": {
+      "type": "computed",
+      "label": "Class DC",
+      "expr": "10 + @class.key_mod + (rank(@class_dc.rank) + if(rank(@class_dc.rank) > 0, @level, 0))",
+      "derivation": [
+        "10",
+        {"label": "Attribute", "note": "lookup(\"attribute_short\", @class.key_attribute)"},
+        {"label": "Prof", "note": "rank_name(@class_dc.rank)"}
+      ],
+      "selectors": ["all", "dc"],
+      "stack": "bonus",
+      "overridable": true,
+      "group": "perception"
+    },
+    "penalty.general": {
+      "type": "computed",
+      "label": "Status penalty to every check",
+      "expr": "min(0, -@conditions.frightened.value, -@conditions.sickened.value)",
+      "group": "conditions"
+    },
+    "penalty.dex": {
+      "type": "computed",
+      "label": "Status penalty to Dex-based checks",
+      "expr": "min(0, -@conditions.clumsy.value, if(@bulk.encumbered, -1, 0))",
+      "group": "conditions"
+    },
+    "penalty.str": {
+      "type": "computed",
+      "label": "Status penalty to Str-based checks",
+      "expr": "min(0, -@conditions.enfeebled.value)",
+      "group": "conditions"
+    },
+    "lores": {
+      "type": "rows",
+      "label": "Lore skills",
+      "row": {
+        "name": {"type": "str", "label": "Lore", "max_length": 100},
+        "rank": {"type": "rank", "scale": "pf2e", "label": "Proficiency", "default": 1}
+      },
+      "group": "skills"
+    },
+    "lore_list": {
+      "type": "derived_rows",
+      "label": "Lore",
+      "over": "@lores[*]",
+      "columns": {
+        "name": {"expr": "concat(row.name, \" Lore\")", "label": "Lore"},
+        "value": {
+          "expr": "@abilities.int.mod + (rank(row.rank, \"pf2e\") + if(rank(row.rank, \"pf2e\") > 0, @level, 0))",
+          "label": "Modifier",
+          "derivation": ["Int", {"label": "Prof", "note": "rank_name(row.rank, \"pf2e\")"}],
+          "selectors": ["all", "skill", "attr.int", "attr.mental"],
+          "stack": "bonus"
+        }
+      },
+      "group": "skills"
+    },
+    "skill_list": {
+      "type": "derived_rows",
+      "label": "Trained skills",
+      "over": "@tables.lists.skills",
+      "where": "if(it == \"acrobatics\", rank(@skills.acrobatics.rank), if(it == \"arcana\", rank(@skills.arcana.rank), if(it == \"athletics\", rank(@skills.athletics.rank), if(it == \"crafting\", rank(@skills.crafting.rank), if(it == \"deception\", rank(@skills.deception.rank), if(it == \"diplomacy\", rank(@skills.diplomacy.rank), if(it == \"intimidation\", rank(@skills.intimidation.rank), if(it == \"medicine\", rank(@skills.medicine.rank), if(it == \"nature\", rank(@skills.nature.rank), if(it == \"occultism\", rank(@skills.occultism.rank), if(it == \"performance\", rank(@skills.performance.rank), if(it == \"religion\", rank(@skills.religion.rank), if(it == \"society\", rank(@skills.society.rank), if(it == \"stealth\", rank(@skills.stealth.rank), if(it == \"survival\", rank(@skills.survival.rank), if(it == \"thievery\", rank(@skills.thievery.rank), 0)))))))))))))))) > 0",
+      "columns": {
+        "name": {"expr": "lookup(\"skill_names\", it)", "label": "Skill"},
+        "value": {
+          "expr": "if(it == \"acrobatics\", @skills.acrobatics.total, if(it == \"arcana\", @skills.arcana.total, if(it == \"athletics\", @skills.athletics.total, if(it == \"crafting\", @skills.crafting.total, if(it == \"deception\", @skills.deception.total, if(it == \"diplomacy\", @skills.diplomacy.total, if(it == \"intimidation\", @skills.intimidation.total, if(it == \"medicine\", @skills.medicine.total, if(it == \"nature\", @skills.nature.total, if(it == \"occultism\", @skills.occultism.total, if(it == \"performance\", @skills.performance.total, if(it == \"religion\", @skills.religion.total, if(it == \"society\", @skills.society.total, if(it == \"stealth\", @skills.stealth.total, if(it == \"survival\", @skills.survival.total, if(it == \"thievery\", @skills.thievery.total, 0))))))))))))))))",
+          "label": "Modifier"
+        }
+      },
+      "group": "skills"
+    },
+    "strikes": {
+      "type": "derived_rows",
+      "label": "Strikes",
+      "over": "@entries.inventory[*]",
+      "where": "entry.category == \"weapon\" and (row.where == \"held\" or row.where == \"worn\")",
+      "columns": {
+        "name": {"expr": "it.name", "label": "Weapon"},
+        "kind": {"expr": "if(entry.weapon.range > 0, \"ranged\", \"melee\")", "label": "Melee or ranged"},
+        "attack": {
+          "expr": "if(entry.weapon.range > 0, @abilities.dex.mod, if(any(entry.weapon.traits, it == \"finesse\"), max(@abilities.str.mod, @abilities.dex.mod), @abilities.str.mod)) + if(entry.weapon.category == \"simple\", @proficiency.simple.bonus, if(entry.weapon.category == \"martial\", @proficiency.martial.bonus, if(entry.weapon.category == \"advanced\", @proficiency.advanced.bonus, if(entry.weapon.category == \"unarmed\", @proficiency.unarmed.bonus, 0)))) + max(entry.runes.potency, 0) + min(0, if((entry.weapon.range > 0 or (any(entry.weapon.traits, it == \"finesse\") and @abilities.dex.mod > @abilities.str.mod)), @penalty.dex, @penalty.str) - @penalty.general)",
+          "label": "Attack",
+          "derivation": [
+            {
+              "label": "Attribute",
+              "note": "if((entry.weapon.range > 0 or (any(entry.weapon.traits, it == \"finesse\") and @abilities.dex.mod > @abilities.str.mod)), \"Dex\", \"Str\")"
+            },
+            {
+              "label": "Prof",
+              "note": "rank_name(if(entry.weapon.category == \"simple\", @proficiency.simple.rank, if(entry.weapon.category == \"martial\", @proficiency.martial.rank, if(entry.weapon.category == \"advanced\", @proficiency.advanced.rank, if(entry.weapon.category == \"unarmed\", @proficiency.unarmed.rank, 0)))), \"pf2e\")"
+            },
+            "Item",
+            "Clumsy or enfeebled"
+          ],
+          "selectors": ["all", "attack"],
+          "stack": "bonus"
+        },
+        "map2": {
+          "expr": "if(entry.weapon.range > 0, @abilities.dex.mod, if(any(entry.weapon.traits, it == \"finesse\"), max(@abilities.str.mod, @abilities.dex.mod), @abilities.str.mod)) + if(entry.weapon.category == \"simple\", @proficiency.simple.bonus, if(entry.weapon.category == \"martial\", @proficiency.martial.bonus, if(entry.weapon.category == \"advanced\", @proficiency.advanced.bonus, if(entry.weapon.category == \"unarmed\", @proficiency.unarmed.bonus, 0)))) + max(entry.runes.potency, 0) + min(0, if((entry.weapon.range > 0 or (any(entry.weapon.traits, it == \"finesse\") and @abilities.dex.mod > @abilities.str.mod)), @penalty.dex, @penalty.str) - @penalty.general) - if(any(entry.weapon.traits, it == \"agile\"), 4, 5)",
+          "label": "Second attack",
+          "selectors": ["all", "attack"],
+          "stack": "bonus"
+        },
+        "map3": {
+          "expr": "if(entry.weapon.range > 0, @abilities.dex.mod, if(any(entry.weapon.traits, it == \"finesse\"), max(@abilities.str.mod, @abilities.dex.mod), @abilities.str.mod)) + if(entry.weapon.category == \"simple\", @proficiency.simple.bonus, if(entry.weapon.category == \"martial\", @proficiency.martial.bonus, if(entry.weapon.category == \"advanced\", @proficiency.advanced.bonus, if(entry.weapon.category == \"unarmed\", @proficiency.unarmed.bonus, 0)))) + max(entry.runes.potency, 0) + min(0, if((entry.weapon.range > 0 or (any(entry.weapon.traits, it == \"finesse\") and @abilities.dex.mod > @abilities.str.mod)), @penalty.dex, @penalty.str) - @penalty.general) - if(any(entry.weapon.traits, it == \"agile\"), 8, 10)",
+          "label": "Third attack",
+          "selectors": ["all", "attack"],
+          "stack": "bonus"
+        },
+        "damage": {
+          "expr": "concat(max(entry.weapon.damage.dice, 1) + max(entry.runes.striking, 0), entry.weapon.damage.die, if(if(entry.weapon.range > 0, if(any(entry.weapon.traits, it == \"propulsive\"), if(@abilities.str.mod > 0, floor(@abilities.str.mod / 2), @abilities.str.mod), 0), if(@options.finesse_dex_damage and any(entry.weapon.traits, it == \"finesse\"), max(@abilities.str.mod, @abilities.dex.mod), @abilities.str.mod)) == 0, \"\", signed(if(entry.weapon.range > 0, if(any(entry.weapon.traits, it == \"propulsive\"), if(@abilities.str.mod > 0, floor(@abilities.str.mod / 2), @abilities.str.mod), 0), if(@options.finesse_dex_damage and any(entry.weapon.traits, it == \"finesse\"), max(@abilities.str.mod, @abilities.dex.mod), @abilities.str.mod)))), \" \", lookup(\"damage_types\", entry.weapon.damage.type, entry.weapon.damage.type), if(any(entry.weapon.traits, it == \"versatile-p\"), \"/P\", \"\"), if(any(entry.weapon.traits, it == \"versatile-b\"), \"/B\", \"\"), if(any(entry.weapon.traits, it == \"versatile-s\"), \"/S\", \"\"))",
+          "label": "Damage"
+        },
+        "traits": {"expr": "entry.weapon.traits", "label": "Traits"}
+      },
+      "group": "strikes"
+    },
+    "feats": {"type": "entries", "label": "Feats", "kinds": ["feat"], "group": "feats"},
+    "class_features": {"type": "entries", "label": "Class features", "kinds": ["feat"], "group": "feats"},
+    "actions_from.feats": {
+      "type": "derived_rows",
+      "label": "Actions from feats",
+      "over": "@entries.feats[*]",
+      "where": "entry.actions",
+      "columns": {
+        "name": {"expr": "it.name", "label": "Action"},
+        "cost": {"expr": "entry.actions", "label": "Cost"},
+        "traits": {"expr": "entry.traits", "label": "Traits"},
+        "text": {"expr": "entry.description", "label": "What it does"},
+        "level": {"expr": "row.level", "label": "Level"}
+      },
+      "group": "actions"
+    },
+    "actions_from.features": {
+      "type": "derived_rows",
+      "label": "Actions from class features",
+      "over": "@entries.class_features[*]",
+      "where": "entry.actions",
+      "columns": {
+        "name": {"expr": "it.name", "label": "Action"},
+        "cost": {"expr": "entry.actions", "label": "Cost"},
+        "traits": {"expr": "entry.traits", "label": "Traits"},
+        "text": {"expr": "entry.description", "label": "What it does"}
+      },
+      "group": "actions"
+    },
+    "actions_from.items": {
+      "type": "derived_rows",
+      "label": "Actions from items",
+      "over": "@entries.inventory[*]",
+      "where": "entry.actions",
+      "columns": {
+        "name": {"expr": "it.name", "label": "Action"},
+        "cost": {"expr": "entry.actions", "label": "Cost"},
+        "traits": {"expr": "entry.traits", "label": "Traits"},
+        "text": {"expr": "entry.description", "label": "What it does"},
+        "qty": {"expr": "row.qty", "label": "Left"}
+      },
+      "group": "actions"
+    },
+    "features_list": {
+      "type": "derived_rows",
+      "label": "Class features",
+      "over": "@entries.class_features[*]",
+      "columns": {
+        "name": {"expr": "it.name", "label": "Action"},
+        "cost": {"expr": "entry.actions", "label": "Cost"},
+        "traits": {"expr": "entry.traits", "label": "Traits"},
+        "text": {"expr": "entry.description", "label": "What it does"}
+      },
+      "group": "feats"
+    },
+    "inventory": {"type": "entries", "label": "Inventory", "kinds": ["item"], "group": "inventory"},
+    "bulk.total": {
+      "type": "computed",
+      "label": "Bulk",
+      "expr": "sum(@entries.inventory[*], entry.bulk * row.qty / max(entry.bulk_per, 1))",
+      "group": "inventory"
+    },
+    "bulk.encumbered_at": {
+      "type": "computed",
+      "label": "Encumbered above",
+      "expr": "5 + @abilities.str.mod",
+      "derivation": ["5", "Str"],
+      "group": "inventory"
+    },
+    "bulk.max": {
+      "type": "computed",
+      "label": "Most you can carry",
+      "expr": "10 + @abilities.str.mod",
+      "derivation": ["10", "Str"],
+      "group": "inventory"
+    },
+    "bulk.encumbered": {
+      "type": "computed",
+      "label": "Encumbered",
+      "expr": "@bulk.total > @bulk.encumbered_at",
+      "group": "inventory"
+    },
+    "invested.count": {
+      "type": "computed",
+      "label": "Invested",
+      "expr": "count(@entries.inventory[*], row.invested)",
+      "group": "inventory"
+    },
+    "invested.max": {"type": "computed", "label": "Invested at most", "expr": "10", "group": "inventory"},
+    "wealth.pp": {"type": "int", "label": "Platinum pieces", "min": 0, "default": 0, "group": "inventory"},
+    "wealth.gp": {"type": "int", "label": "Gold pieces", "min": 0, "default": 0, "group": "inventory"},
+    "wealth.sp": {"type": "int", "label": "Silver pieces", "min": 0, "default": 0, "group": "inventory"},
+    "wealth.cp": {"type": "int", "label": "Copper pieces", "min": 0, "default": 0, "group": "inventory"},
+    "spellcasting.tradition": {
+      "type": "enum",
+      "label": "Tradition",
+      "choices": ["arcane", "divine", "occult", "primal"],
+      "group": "spells"
+    },
+    "spellcasting.type": {
+      "type": "enum",
+      "label": "Casting",
+      "choices": ["prepared", "spontaneous"],
+      "when": "@spellcasting.tradition",
+      "group": "spells"
+    },
+    "spellcasting.attribute": {
+      "type": "enum",
+      "label": "Spellcasting attribute",
+      "choices": ["str", "dex", "con", "int", "wis", "cha"],
+      "when": "@spellcasting.tradition",
+      "group": "spells"
+    },
+    "spellcasting.rank": {
+      "type": "rank",
+      "scale": "pf2e",
+      "label": "Spellcasting proficiency",
+      "default": 1,
+      "when": "@spellcasting.tradition",
+      "group": "spells"
+    },
+    "spellcasting.attribute_mod": {
+      "type": "computed",
+      "label": "Spellcasting attribute modifier",
+      "expr": "if(@spellcasting.attribute == \"str\", @abilities.str.mod, if(@spellcasting.attribute == \"dex\", @abilities.dex.mod, if(@spellcasting.attribute == \"con\", @abilities.con.mod, if(@spellcasting.attribute == \"int\", @abilities.int.mod, if(@spellcasting.attribute == \"wis\", @abilities.wis.mod, if(@spellcasting.attribute == \"cha\", @abilities.cha.mod, 0))))))",
+      "when": "@spellcasting.tradition",
+      "group": "spells"
+    },
+    "spellcasting.dc": {
+      "type": "computed",
+      "label": "Spell DC",
+      "expr": "10 + @spellcasting.attribute_mod + (rank(@spellcasting.rank) + if(rank(@spellcasting.rank) > 0, @level, 0))",
+      "derivation": [
+        "10",
+        {"label": "Attribute", "note": "lookup(\"attribute_short\", @spellcasting.attribute)"},
+        {"label": "Prof", "note": "rank_name(@spellcasting.rank)"}
+      ],
+      "selectors": ["all", "dc", "spell", "attr.mental"],
+      "stack": "bonus",
+      "overridable": true,
+      "when": "@spellcasting.tradition",
+      "group": "spells"
+    },
+    "spellcasting.attack": {
+      "type": "computed",
+      "label": "Spell attack",
+      "expr": "@spellcasting.attribute_mod + (rank(@spellcasting.rank) + if(rank(@spellcasting.rank) > 0, @level, 0))",
+      "derivation": [
+        {"label": "Attribute", "note": "lookup(\"attribute_short\", @spellcasting.attribute)"},
+        {"label": "Prof", "note": "rank_name(@spellcasting.rank)"}
+      ],
+      "selectors": ["all", "attack", "spell", "attr.mental"],
+      "stack": "bonus",
+      "overridable": true,
+      "when": "@spellcasting.tradition",
+      "group": "spells"
+    },
+    "spellcasting.cantrip_rank": {
+      "type": "computed",
+      "label": "Cantrip rank",
+      "expr": "ceil(@level / 2)",
+      "when": "@spellcasting.tradition or @focus.max_points > 0",
+      "group": "spells"
+    },
+    "spells": {
+      "type": "entries",
+      "label": "Spells",
+      "kinds": ["spell"],
+      "when": "@spellcasting.tradition",
+      "group": "spells"
+    },
+    "cantrips": {
+      "type": "entries",
+      "label": "Cantrips",
+      "kinds": ["spell"],
+      "when": "@spellcasting.tradition",
+      "group": "spells"
+    },
+    "focus.max_points": {"type": "int", "label": "Focus pool", "min": 0, "max": 3, "default": 0, "group": "spells"},
+    "focus": {
+      "type": "resource",
+      "label": "Focus Points",
+      "max_expr": "@focus.max_points",
+      "min": 0,
+      "reset": ["daily", "refocus"],
+      "when": "@focus.max_points > 0",
+      "group": "spells"
+    },
+    "focus_spells": {
+      "type": "entries",
+      "label": "Focus spells",
+      "kinds": ["spell"],
+      "when": "@focus.max_points > 0",
+      "group": "spells"
+    },
+    "appearance": {"type": "richtext", "label": "Appearance", "wiki_section": "Appearance", "group": "notes"},
+    "backstory": {"type": "richtext", "label": "Backstory", "wiki_section": "Backstory", "group": "notes"},
+    "personality.edicts": {"type": "text", "label": "Edicts", "max_length": 2000, "group": "personality"},
+    "personality.anathema": {"type": "text", "label": "Anathema", "max_length": 2000, "group": "personality"},
+    "personality.likes": {"type": "text", "label": "Likes", "max_length": 2000, "group": "personality"},
+    "personality.dislikes": {"type": "text", "label": "Dislikes", "max_length": 2000, "group": "personality"},
+    "personality.catchphrases": {"type": "text", "label": "Catchphrases", "max_length": 2000, "group": "personality"},
+    "campaign.allies": {"type": "text", "label": "Allies", "max_length": 2000, "group": "campaign_notes"},
+    "campaign.enemies": {"type": "text", "label": "Enemies", "max_length": 2000, "group": "campaign_notes"},
+    "campaign.organizations": {"type": "text", "label": "Organizations", "max_length": 2000, "group": "campaign_notes"},
+    "notes.private": {"type": "text", "label": "Private notes", "max_length": 5000, "audience": "gm", "group": "private_notes"},
+    "skill_rank_max": {
+      "type": "computed",
+      "label": "Highest skill rank at this level",
+      "expr": "step(\"skill_rank_max\", @level)",
+      "group": "skills"
+    }
+  },
+  "entries": {
+    "item": {
+      "row": {
+        "qty": {"type": "int", "label": "Qty", "min": 0, "default": 1},
+        "where": {
+          "type": "enum",
+          "label": "Where",
+          "choices": ["held", "worn", "stowed", "dropped"],
+          "default": "worn"
+        },
+        "invested": {"type": "bool", "label": "Invested", "default": false},
+        "notes": {"type": "text", "label": "Notes", "max_length": 2000}
+      }
+    },
+    "feat": {
+      "row": {
+        "level": {"type": "int", "label": "Level", "min": 1, "max": 20},
+        "slot": {
+          "type": "enum",
+          "label": "Slot",
+          "choices": ["ancestry", "class", "skill", "general", "background", "archetype", "bonus", "feature"]
+        }
+      }
+    },
+    "spell": {
+      "row": {
+        "rank": {"type": "int", "label": "Rank", "min": 1, "max": 10},
+        "prepared": {"type": "bool", "label": "Prepared", "default": false},
+        "expended": {"type": "bool", "label": "Expended", "default": false}
+      }
+    }
+  },
+  "modifiers": [
+    {
+      "id": "frightened",
+      "label": "Frightened",
+      "target": "all",
+      "mode": "add",
+      "value": "-@conditions.frightened.value",
+      "when": "@conditions.frightened.value",
+      "stack": "status"
+    },
+    {
+      "id": "sickened",
+      "label": "Sickened",
+      "target": "all",
+      "mode": "add",
+      "value": "-@conditions.sickened.value",
+      "when": "@conditions.sickened.value",
+      "stack": "status"
+    },
+    {
+      "id": "clumsy",
+      "label": "Clumsy",
+      "target": "attr.dex",
+      "mode": "add",
+      "value": "-@conditions.clumsy.value",
+      "when": "@conditions.clumsy.value",
+      "stack": "status"
+    },
+    {
+      "id": "clumsy-class-dc",
+      "label": "Clumsy",
+      "target": "class_dc.total",
+      "mode": "add",
+      "value": "-@conditions.clumsy.value",
+      "when": "@conditions.clumsy.value and (@class.key_attribute == \"dex\")",
+      "stack": "status"
+    },
+    {
+      "id": "enfeebled",
+      "label": "Enfeebled",
+      "target": "attr.str",
+      "mode": "add",
+      "value": "-@conditions.enfeebled.value",
+      "when": "@conditions.enfeebled.value",
+      "stack": "status"
+    },
+    {
+      "id": "enfeebled-class-dc",
+      "label": "Enfeebled",
+      "target": "class_dc.total",
+      "mode": "add",
+      "value": "-@conditions.enfeebled.value",
+      "when": "@conditions.enfeebled.value and (@class.key_attribute == \"str\")",
+      "stack": "status"
+    },
+    {
+      "id": "drained",
+      "label": "Drained",
+      "target": "attr.con",
+      "mode": "add",
+      "value": "-@conditions.drained.value",
+      "when": "@conditions.drained.value",
+      "stack": "status"
+    },
+    {
+      "id": "drained-class-dc",
+      "label": "Drained",
+      "target": "class_dc.total",
+      "mode": "add",
+      "value": "-@conditions.drained.value",
+      "when": "@conditions.drained.value and (@class.key_attribute == \"con\")",
+      "stack": "status"
+    },
+    {
+      "id": "drained-hp",
+      "label": "Drained",
+      "target": "hp.max",
+      "mode": "add",
+      "value": "-@conditions.drained.value * @level",
+      "when": "@conditions.drained.value",
+      "stack": "untyped"
+    },
+    {
+      "id": "stupefied",
+      "label": "Stupefied",
+      "target": "attr.mental",
+      "mode": "add",
+      "value": "-@conditions.stupefied.value",
+      "when": "@conditions.stupefied.value",
+      "stack": "status"
+    },
+    {
+      "id": "stupefied-class-dc",
+      "label": "Stupefied",
+      "target": "class_dc.total",
+      "mode": "add",
+      "value": "-@conditions.stupefied.value",
+      "when": "@conditions.stupefied.value and (@class.key_attribute == \"int\" or @class.key_attribute == \"wis\" or @class.key_attribute == \"cha\")",
+      "stack": "status"
+    },
+    {
+      "id": "fatigued",
+      "label": "Fatigued",
+      "target": "defense",
+      "mode": "add",
+      "value": "-1",
+      "when": "@conditions.fatigued.value",
+      "stack": "status"
+    },
+    {
+      "id": "off-guard",
+      "label": "Off-guard",
+      "target": "ac",
+      "mode": "add",
+      "value": "-2",
+      "when": "@conditions.off_guard.value or @conditions.prone.value or @conditions.grabbed.value or @conditions.restrained.value or @conditions.paralyzed.value or @conditions.unconscious.value",
+      "stack": "circumstance"
+    },
+    {
+      "id": "prone-attack",
+      "label": "Prone",
+      "target": "attack",
+      "mode": "add",
+      "value": "-2",
+      "when": "@conditions.prone.value",
+      "stack": "circumstance"
+    },
+    {
+      "id": "unconscious-ac",
+      "label": "Unconscious",
+      "target": "ac",
+      "mode": "add",
+      "value": "-4",
+      "when": "@conditions.unconscious.value",
+      "stack": "status"
+    },
+    {
+      "id": "unconscious-perception",
+      "label": "Unconscious",
+      "target": "perception.total",
+      "mode": "add",
+      "value": "-4",
+      "when": "@conditions.unconscious.value",
+      "stack": "status"
+    },
+    {
+      "id": "unconscious-reflex",
+      "label": "Unconscious",
+      "target": "saves.reflex.total",
+      "mode": "add",
+      "value": "-4",
+      "when": "@conditions.unconscious.value",
+      "stack": "status"
+    },
+    {
+      "id": "encumbered",
+      "label": "Encumbered",
+      "target": "attr.dex",
+      "mode": "add",
+      "value": "-1",
+      "when": "@bulk.encumbered",
+      "stack": "status"
+    },
+    {
+      "id": "encumbered-class-dc",
+      "label": "Encumbered",
+      "target": "class_dc.total",
+      "mode": "add",
+      "value": "-1",
+      "when": "@bulk.encumbered and (@class.key_attribute == \"dex\")",
+      "stack": "status"
+    },
+    {
+      "id": "encumbered-speed",
+      "label": "Encumbered",
+      "target": "speed",
+      "mode": "add",
+      "value": "-10",
+      "when": "@bulk.encumbered",
+      "stack": "untyped"
+    },
+    {
+      "id": "armor-check-penalty",
+      "label": "Armor check penalty",
+      "target": "armor_check",
+      "mode": "add",
+      "value": "@armor.check_penalty",
+      "when": "@armor.check_penalty",
+      "stack": "untyped"
+    },
+    {
+      "id": "resilient",
+      "label": "Resilient rune",
+      "target": "save",
+      "mode": "add",
+      "value": "@armor.resilient",
+      "when": "@armor.resilient",
+      "stack": "item"
+    }
+  ],
+  "generators": {
+    "abilities.*.mod": {
+      "methods": [
+        {
+          "id": "boosts",
+          "kind": "boosts",
+          "label": "Boosts",
+          "steps": ["ancestry", "background", "class", "free"],
+          "free": 4,
+          "cap": 4,
+          "partial_above": 4
+        }
+      ]
+    }
+  },
+  "steps": [
+    {"id": "concept", "label": "Concept", "fields": ["name", "deity"]},
+    {
+      "id": "ancestry",
+      "label": "Ancestry",
+      "fields": ["ancestry", "heritage", "ancestry.hp", "size", "speed.base", "languages", "senses", "traits"],
+      "choose": [{"choose": 1, "from": {"kind": "feat", "category": "ancestry", "level_max": 1}}]
+    },
+    {"id": "background", "label": "Background", "fields": ["background"]},
+    {
+      "id": "class",
+      "label": "Class",
+      "fields": ["class", "class.subclass", "class.key_attribute", "class.hp"]
+    },
+    {"id": "attributes", "label": "Attributes", "fields": ["abilities.*.mod"]},
+    {"id": "skills", "label": "Skills", "fields": ["skills.*.rank", "lores"]},
+    {
+      "id": "equipment",
+      "label": "Equipment",
+      "fields": ["inventory", "wealth.pp", "wealth.gp", "wealth.sp", "wealth.cp"]
+    },
+    {
+      "id": "details",
+      "label": "Details",
+      "fields": ["personality.edicts", "personality.anathema", "personality.likes", "personality.dislikes"]
+    }
+  ],
+  "advancement": {
+    "kind": "xp",
+    "mode": "reset",
+    "current": "xp.current",
+    "next": "xp.next",
+    "level": "level",
+    "or_gm": true,
+    "on_level": [{"op": "add", "path": "xp.spent", "value": "@xp.next"}]
+  },
+  "levels": {
+    "1": {
+      "hp": "@ancestry.hp + @class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "ancestry"}]
+    },
+    "2": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}]
+    },
+    "3": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "general"}, {"kind": "skill_increase", "max_rank": "Expert"}]
+    },
+    "4": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}]
+    },
+    "5": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "ancestry"}, {"kind": "skill_increase", "max_rank": "Expert"}],
+      "boosts": 4
+    },
+    "6": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}]
+    },
+    "7": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "general"}, {"kind": "skill_increase", "max_rank": "Master"}]
+    },
+    "8": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}]
+    },
+    "9": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "ancestry"}, {"kind": "skill_increase", "max_rank": "Master"}]
+    },
+    "10": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}],
+      "boosts": 4
+    },
+    "11": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "general"}, {"kind": "skill_increase", "max_rank": "Master"}]
+    },
+    "12": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}]
+    },
+    "13": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "ancestry"}, {"kind": "skill_increase", "max_rank": "Master"}]
+    },
+    "14": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}]
+    },
+    "15": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "general"}, {"kind": "skill_increase", "max_rank": "Legendary"}],
+      "boosts": 4
+    },
+    "16": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}]
+    },
+    "17": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "ancestry"}, {"kind": "skill_increase", "max_rank": "Legendary"}]
+    },
+    "18": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}]
+    },
+    "19": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "general"}, {"kind": "skill_increase", "max_rank": "Legendary"}]
+    },
+    "20": {
+      "hp": "@class.hp + @abilities.con.mod",
+      "choose": [{"kind": "feat", "category": "class"}, {"kind": "feat", "category": "skill"}],
+      "boosts": 4
+    }
+  },
+  "rests": {
+    "daily": {
+      "label": "Daily preparations",
+      "ops": [
+        {"op": "restore", "path": "hp", "value": "max(@abilities.con.mod, 1) * @level"},
+        {"op": "refill", "path": "slots.*.left"},
+        {"op": "refill", "path": "focus"},
+        {"op": "clear", "path": "spells", "column": "expended"},
+        {"op": "condition", "slug": "fatigued", "change": "remove"},
+        {"op": "condition", "slug": "doomed", "change": -1},
+        {"op": "condition", "slug": "drained", "change": -1}
+      ]
+    },
+    "refocus": {"label": "Refocus", "ops": [{"op": "restore", "path": "focus", "value": "1"}]},
+    "session": {"label": "Session start", "ops": [{"op": "set", "path": "hero", "value": "1"}]}
+  },
+  "actions": {
+    "basic": [
+      {"name": "Stride", "cost": "one", "text": "Move up to your Speed."},
+      {"name": "Step", "cost": "one", "text": "Move 5 feet, without triggering reactions to your movement."},
+      {"name": "Strike", "cost": "one", "text": "Attack with a weapon or an unarmed attack."},
+      {"name": "Interact", "cost": "one", "text": "Grab, open, draw or pick something up."},
+      {"name": "Seek", "cost": "one", "text": "Look or listen for creatures and things nearby."},
+      {
+        "name": "Hide",
+        "cost": "one",
+        "text": "Try to be unobserved by creatures that cannot see you clearly."
+      },
+      {"name": "Sneak", "cost": "one", "text": "Move up to half your Speed, staying hidden."},
+      {"name": "Take Cover", "cost": "one", "text": "Press against a wall or object for cover."},
+      {"name": "Escape", "cost": "one", "text": "Get free of being grabbed, restrained or held."},
+      {
+        "name": "Ready",
+        "cost": "two",
+        "text": "Pick an action and a trigger; use the action as a reaction when it happens."
+      },
+      {"name": "Aid", "cost": "reaction", "text": "Help an ally with a check, once you have prepared."},
+      {"name": "Crawl", "cost": "one", "text": "While prone, move 5 feet."},
+      {"name": "Drop Prone", "cost": "one", "text": "Fall prone."},
+      {"name": "Stand", "cost": "one", "text": "Stand up from prone."},
+      {
+        "name": "Leap",
+        "cost": "one",
+        "text": "Jump 10 feet horizontally, or 15 with a Speed of 30 feet or more."
+      },
+      {
+        "name": "Raise a Shield",
+        "cost": "one",
+        "text": "With a shield in hand, gain its circumstance bonus to AC until your next turn."
+      },
+      {"name": "Release", "cost": "free", "text": "Let go of something you are holding."},
+      {"name": "Point Out", "cost": "one", "text": "Show allies where a creature you can sense is."},
+      {"name": "Sense Motive", "cost": "one", "text": "Look for a lie, a disguise or an odd mood."},
+      {"name": "Avert Gaze", "cost": "one", "text": "Look away, for a bonus against visual effects."},
+      {"name": "Delay", "cost": "free", "text": "Wait, and take your turn later in the round."},
+      {"name": "Arrest a Fall", "cost": "reaction", "text": "When you fall, catch a surface to stop."},
+      {"name": "Grab an Edge", "cost": "reaction", "text": "When you fall past a handhold, catch it."},
+      {"name": "Mount", "cost": "one", "text": "Get onto a willing creature to ride it."}
+    ]
+  },
+  "views": {
+    "sheet": [
+      {
+        "page": "Statistics",
+        "id": "stats",
+        "groups": [
+          {
+            "title": "Character",
+            "blocks": [
+              {"field": "name"},
+              {"field": "class"},
+              {"field": "class.subclass"},
+              {"field": "ancestry"},
+              {"field": "heritage"},
+              {"field": "background"},
+              {"field": "level"},
+              {"field": "xp.current"},
+              {"field": "xp.next"},
+              {"field": "size"},
+              {"field": "traits"},
+              {"field": "deity"}
+            ]
+          },
+          {
+            "title": "Attributes",
+            "blocks": [
+              {"field": "abilities.*.mod", "layout": "row"},
+              {"text": "A modifier each; boosts above +4 are partial."}
+            ]
+          },
+          {
+            "title": "Defenses",
+            "blocks": [{"field": "ac"}, {"field": "saves.*.total", "layout": "row"}, {"field": "armor.worn"}]
+          },
+          {
+            "title": "Hit points",
+            "blocks": [
+              {"field": "hp"},
+              {"field": "dying"},
+              {"field": "wounded"},
+              {"field": "hero"},
+              {"text": "1 Hero Point at the start of each session; spend all to avoid death."}
+            ]
+          },
+          {
+            "title": "Perception & senses",
+            "blocks": [
+              {"field": "perception.total"},
+              {"field": "senses"},
+              {"field": "speed.total"},
+              {"field": "languages"},
+              {"field": "class_dc.total"}
+            ]
+          },
+          {
+            "title": "Skills",
+            "blocks": [{"field": "skills.*.total", "layout": "row"}, {"field": "lore_list"}]
+          },
+          {"title": "Strikes", "blocks": [{"field": "strikes"}]}
+        ]
+      },
+      {
+        "page": "Abilities & inventory",
+        "id": "abilities",
+        "groups": [
+          {"title": "Feats", "blocks": [{"field": "feats"}, {"field": "class_features"}]},
+          {
+            "title": "Inventory",
+            "blocks": [
+              {"field": "inventory"},
+              {"field": "bulk.total"},
+              {"field": "bulk.encumbered_at"},
+              {"field": "bulk.max"},
+              {"field": "invested.count"},
+              {"field": "invested.max"},
+              {"field": "wealth.pp"},
+              {"field": "wealth.gp"},
+              {"field": "wealth.sp"},
+              {"field": "wealth.cp"}
+            ]
+          }
+        ]
+      },
+      {
+        "page": "Notes & actions",
+        "id": "notes",
+        "groups": [
+          {"title": "From the page", "blocks": [{"field": "appearance"}, {"field": "backstory"}]},
+          {
+            "title": "Personality",
+            "blocks": [
+              {"field": "personality.edicts"},
+              {"field": "personality.anathema"},
+              {"field": "personality.likes"},
+              {"field": "personality.dislikes"},
+              {"field": "personality.catchphrases"}
+            ]
+          },
+          {
+            "title": "Campaign notes",
+            "audience_group": true,
+            "blocks": [{"field": "campaign.allies"}, {"field": "campaign.enemies"}, {"field": "campaign.organizations"}]
+          },
+          {"title": "Private notes", "audience_group": true, "blocks": [{"field": "notes.private"}]},
+          {
+            "title": "Actions",
+            "blocks": [
+              {"field": "actions_from.feats"},
+              {"field": "actions_from.features"},
+              {"field": "actions_from.items"}
+            ]
+          }
+        ]
+      },
+      {
+        "page": "Spells",
+        "id": "spells",
+        "when": "@spellcasting.tradition or @focus.max_points > 0",
+        "groups": [
+          {
+            "title": "Spellcasting",
+            "blocks": [
+              {"field": "spellcasting.tradition"},
+              {"field": "spellcasting.type"},
+              {"field": "spellcasting.attribute"},
+              {"field": "spellcasting.dc"},
+              {"field": "spellcasting.attack"}
+            ]
+          },
+          {"title": "Slots", "blocks": [{"field": "slots.*.left", "layout": "row"}]},
+          {"title": "Spells", "blocks": [{"field": "spells"}]},
+          {"title": "Cantrips", "blocks": [{"field": "spellcasting.cantrip_rank"}, {"field": "cantrips"}]},
+          {"title": "Focus", "blocks": [{"field": "focus"}, {"field": "focus_spells"}]}
+        ]
+      }
+    ],
+    "block": [
+      {"type": "heading", "fields": ["name", "level"], "group": "identity"},
+      {"type": "traits", "fields": ["size", "traits"], "group": "identity"},
+      {
+        "type": "property",
+        "label": "Perception",
+        "fields": ["perception.total", "senses"],
+        "group": "perception"
+      },
+      {
+        "type": "property",
+        "label": "Languages",
+        "field": "languages",
+        "conditioned": true,
+        "group": "languages"
+      },
+      {
+        "type": "property",
+        "label": "Skills",
+        "fields": ["skill_list", "lore_list"],
+        "conditioned": true,
+        "group": "skills"
+      },
+      {"type": "inline", "field": "abilities.*.mod", "group": "attributes"},
+      {"type": "property", "label": "Items", "field": "inventory", "conditioned": true, "group": "items"},
+      {"type": "rule"},
+      {
+        "type": "saves",
+        "fields": ["ac", "saves.fortitude.total", "saves.reflex.total", "saves.will.total"],
+        "group": "defenses"
+      },
+      {"type": "property", "label": "HP", "field": "hp.max", "group": "defenses"},
+      {"type": "rule"},
+      {"type": "property", "label": "Speed", "field": "speed.total", "group": "speed"},
+      {"type": "table", "label": "Strikes", "field": "strikes", "group": "strikes_names"},
+      {
+        "type": "property",
+        "label": "Spells",
+        "fields": ["spellcasting.dc", "spellcasting.attack"],
+        "conditioned": true,
+        "group": "spells"
+      },
+      {
+        "type": "list",
+        "label": "Abilities",
+        "field": "features_list",
+        "conditioned": true,
+        "group": "abilities"
+      }
+    ]
+  },
+  "reveal": [
+    {"id": "identity", "label": "Name, level and traits", "fields": ["name", "level", "size", "traits"]},
+    {"id": "perception", "label": "Perception and senses", "fields": ["perception.total", "senses"]},
+    {"id": "languages", "label": "Languages", "fields": ["languages"]},
+    {"id": "skills", "label": "Skills", "fields": ["skill_list", "lore_list", "skills.*.total"]},
+    {"id": "attributes", "label": "Attributes", "fields": ["abilities.*.mod"]},
+    {"id": "items", "label": "Items", "fields": ["inventory"]},
+    {"id": "defenses", "label": "AC, saves and HP", "fields": ["ac", "saves.*.total", "hp.max"]},
+    {"id": "speed", "label": "Speed", "fields": ["speed.total"]},
+    {"id": "strikes_names", "label": "Strikes: names only", "fields": ["strikes[*].name"]},
+    {
+      "id": "strikes_numbers",
+      "label": "Strikes: attack and damage",
+      "fields": ["strikes[*].attack", "strikes[*].map2", "strikes[*].map3", "strikes[*].damage", "strikes[*].traits"]
+    },
+    {"id": "abilities", "label": "Abilities", "fields": ["features_list"]},
+    {"id": "spells", "label": "Spells", "fields": ["spellcasting.dc", "spellcasting.attack"]}
+  ],
+  "reminders": [
+    {
+      "title": "Proficiency",
+      "text": "Untrained +0 · Trained 2 + level · Expert 4 + level · Master 6 + level · Legendary 8 + level"
+    },
+    {
+      "title": "Actions",
+      "text": "◆ one action · ◆◆ two actions · ◆◆◆ three actions · ◇ free action · ↺ reaction"
+    },
+    {
+      "title": "Multiple attack penalty",
+      "text": "Your second attack in a turn takes −5, the third and later −10; with an agile weapon, −4 and −8."
+    },
+    {
+      "title": "Degrees of success",
+      "text": "Beat the DC by 10 or more for a critical success; miss it by 10 or more for a critical failure. A natural 20 or 1 moves the result one step."
+    },
+    {
+      "title": "Hero Points",
+      "text": "You start each session with 1, and can hold 3. Spend 1 to reroll a check and use the second result. While dying, spend all of them to stabilize at 0 Hit Points without becoming wounded."
+    },
+    {
+      "title": "Dying",
+      "text": "Dying 4 is death, and doomed lowers that number. Losing the dying condition adds 1 to wounded."
+    },
+    {
+      "title": "Bulk",
+      "text": "Ten light (L) items make 1 Bulk. You are encumbered above 5 + Str, and cannot carry more than 10 + Str."
+    }
+  ],
+  "imports": {"generic": {"map": {"name": "name"}}}
+}

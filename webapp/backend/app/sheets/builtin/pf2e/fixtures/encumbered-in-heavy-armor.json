@@ -1,0 +1,140 @@
+{
+  "name": "Encumbered, in armor too heavy for them",
+  "description": "Bulk 7 is over 5 + Str 1, so encumbered: clumsy 1 (a −1 status penalty to Dex-based checks and DCs: AC, Reflex, Acrobatics, Stealth, a Dex-key class DC, a bow's attack) and −10 feet of Speed. Scale mail needs Str +2, so its −2 check penalty applies to Acrobatics, Athletics, Stealth and Thievery and its −5 Speed penalty stays.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Hale Brindle",
+    "level": 2,
+    "ancestry": "Human",
+    "ancestry.hp": 8,
+    "class": "Ranger",
+    "class.key_attribute": "dex",
+    "class.hp": 10,
+    "speed.base": 25,
+    "abilities.str.mod": 1,
+    "abilities.dex.mod": 3,
+    "abilities.con.mod": 1,
+    "abilities.int.mod": 0,
+    "abilities.wis.mod": 1,
+    "abilities.cha.mod": 0,
+    "proficiency.unarmored.rank": 1,
+    "proficiency.light.rank": 1,
+    "proficiency.medium.rank": 1,
+    "proficiency.unarmed.rank": 1,
+    "proficiency.simple.rank": 1,
+    "proficiency.martial.rank": 1,
+    "saves.fortitude.rank": 2,
+    "saves.reflex.rank": 2,
+    "saves.will.rank": 1,
+    "perception.rank": 2,
+    "class_dc.rank": 1,
+    "skills.acrobatics.rank": 1,
+    "skills.athletics.rank": 1,
+    "skills.stealth.rank": 1,
+    "skills.survival.rank": 1,
+    "skills.nature.rank": 1
+  },
+  "entries": [
+    {
+      "id": "inv-scale",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Scale mail",
+      "fields": {"where": "worn"},
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "armor",
+          "bulk": 2,
+          "armor": {
+            "category": "medium",
+            "ac_bonus": 3,
+            "dex_cap": 2,
+            "check_penalty": -2,
+            "speed_penalty": -5,
+            "strength": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-bow",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Shortbow",
+      "fields": {"where": "held"},
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 1,
+          "weapon": {
+            "category": "martial",
+            "damage": {"dice": 1, "die": "d6", "type": "piercing"},
+            "traits": ["deadly-d10"],
+            "range": 60
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-ore",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Crate of ore samples",
+      "fields": {"where": "stowed"},
+      "ref": null,
+      "snapshot": {"fields": {"category": "gear", "bulk": 4}}
+    }
+  ],
+  "resources": {},
+  "expect": {
+    "values": {
+      "bulk.total": 7,
+      "bulk.encumbered_at": 6,
+      "bulk.max": 11,
+      "bulk.encumbered": true,
+      "ac": 18,
+      "saves.reflex.total": 8,
+      "saves.fortitude.total": 7,
+      "saves.will.total": 5,
+      "perception.total": 7,
+      "class_dc.total": 16,
+      "hp.max": 30,
+      "skills.acrobatics.total": 4,
+      "skills.athletics.total": 3,
+      "skills.stealth.total": 4,
+      "skills.survival.total": 5,
+      "skills.thievery.total": 0,
+      "speed.total": 10,
+      "armor.check_penalty": -2,
+      "armor.speed_penalty": -5,
+      "armor.dex_cap": 2,
+      "penalty.dex": -1,
+      "strikes": [
+        {
+          "name": "Shortbow",
+          "kind": "ranged",
+          "attack": 6,
+          "map2": 1,
+          "map3": -4,
+          "damage": "1d6 P",
+          "traits": ["deadly-d10"]
+        }
+      ]
+    },
+    "derivations": {
+      "ac": [["10", 10], ["Dex", 2], ["Prof", 4, "Trained, medium"], ["Item", 3]],
+      "speed.total": [["Base", 25], ["Armor", -5]],
+      "strikes[0].attack": [["Attribute", 3, "Dex"], ["Prof", 4, "Trained"], ["Item", 0], ["Clumsy or enfeebled", -1]]
+    },
+    "modifiers": {
+      "ac": [["Encumbered", -1, true]],
+      "saves.reflex.total": [["Encumbered", -1, true]],
+      "skills.acrobatics.total": [["Encumbered", -1, true], ["Armor check penalty", -2, true]],
+      "skills.athletics.total": [["Armor check penalty", -2, true]],
+      "class_dc.total": [["Encumbered", -1, true]],
+      "speed.total": [["Encumbered", -10, true]]
+    }
+  }
+}
