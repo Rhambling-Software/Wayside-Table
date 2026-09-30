@@ -21,7 +21,7 @@
  * linked to it or made; the Finished screen opens the sheet or the page.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   Banner,
@@ -96,21 +96,25 @@ export function NewCharacter() {
     return out;
   }, [search]);
   const start = useAsync(() => startCharacter(campaignId, body));
-  const { run } = start;
+  const { run, retry } = start;
+  const go = useCallback(
+    (found) => {
+      if (found?.sheet?.id) navigate(`/campaigns/${campaignId}/sheets/${found.sheet.id}/start`, { replace: true });
+    },
+    [campaignId, navigate],
+  );
+  // Once: a second POST (a remount in development) would start a second character.
+  const asked = useRef(false);
   useEffect(() => {
-    let live = true;
-    run().then((found) => {
-      if (live && found?.sheet?.id) navigate(`/campaigns/${campaignId}/sheets/${found.sheet.id}/start`, { replace: true });
-    });
-    return () => {
-      live = false;
-    };
-  }, [run, campaignId, navigate]);
+    if (asked.current) return;
+    asked.current = true;
+    run().then(go);
+  }, [run, go]);
 
   return (
     <Doc className={shell} label={`${MEMBERS} · ${NEW_CHARACTER}`} title={START_A_CHARACTER}>
       {start.failed ? (
-        <Banner kind="warn" title="The character was not started" actions={<Button onClick={start.retry}>Try again</Button>}>
+        <Banner kind="warn" title="The character was not started" actions={<Button onClick={() => retry().then(go)}>Try again</Button>}>
           {start.error?.message ?? "Try again in a moment."}
         </Banner>
       ) : (
@@ -316,7 +320,25 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
 
 /* ── Finished ─────────────────────────────────────────────────────────────── */
 
-function Finished({ campaignId, sheet, definition, madePage }) {
+/** The heading a step or the end lands on: focus moves to it when *key* changes, not when the page first opens. */
+function useHeadingFocus(key) {
+  const ref = useRef(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    ref.current?.focus();
+  }, [key]);
+  return ref;
+}
+
+function Finished({ campaignId, sheet, definition, madePage, label }) {
+  const headingRef = useRef(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
   const values = sheet.values ?? {};
   const data = sheet.data ?? {};
   const name = String(data.name ?? values.name ?? "The character");
@@ -326,20 +348,26 @@ function Finished({ campaignId, sheet, definition, madePage }) {
   const { title, lines } = finishedLines({ name, sections: pageSections(definition), level, gold, madePage });
   const page = `/campaigns/${campaignId}/wiki/${sheet.lore_entry_id}`;
   return (
-    <div className="quiet sc__done" role="status">
-      <h2>{title}</h2>
-      {lines.map((l) => (
-        <p key={l}>{l}</p>
-      ))}
-      <div className="row-wrap">
-        <Link className="btn btn--primary" to={`${page}/sheet`}>
-          {OPEN_THE_SHEET}
-        </Link>
-        <Link className="btn btn--ghost" to={`${page}/edit`}>
-          {WRITE_THE_PAGE}
-        </Link>
+    <Doc className={shell} label={label}>
+      <div className="sc__done">
+        <h1 ref={headingRef} tabIndex={-1}>
+          {title}
+        </h1>
+        {lines.map((l) => (
+          <p key={l} className="muted">
+            {l}
+          </p>
+        ))}
+        <div className="row-wrap">
+          <Link className="btn btn--primary" to={`${page}/sheet`}>
+            {OPEN_THE_SHEET}
+          </Link>
+          <Link className="btn btn--ghost" to={`${page}/edit`}>
+            {WRITE_THE_PAGE}
+          </Link>
+        </div>
       </div>
-    </div>
+    </Doc>
   );
 }
 
@@ -381,13 +409,15 @@ export default function StartCharacter() {
   const here = current ?? (model ? firstOpen(steps, (s) => !whyOf(s)) : null);
   const index = steps.findIndex((s) => s.id === here);
   const step = steps[index] ?? null;
+  const headingRef = useHeadingFocus(here);
 
   const ed = useMemo(
     () =>
       model
         ? makeEd({
             campaignId,
-            sheet: editor.live,
+            // A character being started has no GM's locks or audiences to set.
+            sheet: { ...editor.live, access: { ...editor.live.access, can_lock: false } },
             model,
             definition,
             state: editor.state,
@@ -408,6 +438,7 @@ export default function StartCharacter() {
   const finish = useAsync(async () => {
     const { status, version } = await editor.flush();
     if (status === "failed" || status === "conflict") throw new Error("What you chose is not saved yet. Save it first, then finish.");
+    if (status === "saving") throw new Error("What you chose is still being saved. Try again in a moment.");
     const sheet = await finishCharacter(campaignId, sheetId, version);
     setDone({ sheet, madePage: !loaded?.sheet?.lore_entry_id });
     return sheet;
@@ -422,11 +453,7 @@ export default function StartCharacter() {
   const label = `${MEMBERS} · ${typeof name === "string" && name ? name : NEW_CHARACTER}`;
 
   if (done) {
-    return (
-      <Doc className={shell} label={label}>
-        <Finished campaignId={campaignId} sheet={done.sheet} definition={definition} madePage={done.madePage} />
-      </Doc>
-    );
+    return <Finished campaignId={campaignId} sheet={done.sheet} definition={definition} madePage={done.madePage} label={label} />;
   }
 
   if (load.status === "idle" || load.busy) {
@@ -469,7 +496,9 @@ export default function StartCharacter() {
   return (
     <Doc className={shell} label={label}>
       <div className="cs__titlerow">
-        <h1>{step?.label ?? START_A_CHARACTER}</h1>
+        <h1 id="sc-step-h" ref={headingRef} tabIndex={-1}>
+          {step?.label ?? START_A_CHARACTER}
+        </h1>
         <SaveState
           blank
           state={editor.state.refusal ? "failed" : save}
@@ -492,9 +521,6 @@ export default function StartCharacter() {
       )}
       {step && (
         <section className="sc__step" aria-labelledby="sc-step-h">
-          <h2 id="sc-step-h" className="sr-only">
-            {step.label}
-          </h2>
           <StepBody
             campaignId={campaignId}
             step={step}
@@ -519,6 +545,7 @@ export default function StartCharacter() {
             variant="primary"
             busy={finish.busy}
             why={allDone ? undefined : `Still to do: ${unfinished.join(", ")}.`}
+            aria-describedby={finish.failed ? "sc-finish-err" : undefined}
             onClick={() => finish.run()}
           >
             {FINISH_THE_CHARACTER}
@@ -526,7 +553,7 @@ export default function StartCharacter() {
         )}
       </div>
       {finish.failed && (
-        <InlineError onRetry={finish.retry}>
+        <InlineError id="sc-finish-err" onRetry={finish.retry}>
           {finish.error?.message ?? "It was not finished."}
           {Array.isArray(finish.error?.body?.errors)
             ? ` ${finish.error.body.errors.map((e) => e.message).join(" ")}`

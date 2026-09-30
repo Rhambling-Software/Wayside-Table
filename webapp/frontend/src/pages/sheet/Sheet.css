@@ -685,3 +685,224 @@
   align-items: center;
   gap: var(--sp-1) var(--sp-2);
 }
+
+/* ── Start a character (lane 11 PR 15, #737; lane9.html's "Start a character") ──
+   The steps hold one column at any width, so a phone (390 px) needs nothing
+   special beyond the wide tables scrolling inside their own box and the tap
+   targets being 44 px. */
+.charsheet.sc .sc__step,
+.charsheet.sc .sc__body,
+.charsheet.sc .sc__gen,
+.charsheet.sc .sc__fields {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.charsheet.sc .sc__step {
+  margin-top: var(--sp-3);
+}
+.charsheet.sc .sc__body > p,
+.charsheet.sc .sc__gen p {
+  margin: 0;
+}
+/* The heading takes focus when the step changes; it is not a control, so it
+   needs no ring of its own beyond the focus one. */
+.charsheet.sc h1:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.charsheet.sc .sc__nav {
+  margin-top: var(--sp-4);
+  align-items: center;
+}
+.charsheet.sc .sc__drop {
+  margin: var(--sp-5) 0 0;
+}
+.charsheet.sc .sc__scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.charsheet.sc .sc__content,
+.charsheet.sc .sc__choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--sp-2) var(--sp-3);
+}
+.charsheet.sc .sc__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+.charsheet.sc .sc__rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.charsheet.sc .sc__none {
+  margin: 0;
+}
+.charsheet.sc .sc__done {
+  display: grid;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper-raised);
+}
+.charsheet.sc .sc__done > * {
+  margin: 0;
+}
+
+/* Boosts: a row per source, a column per attribute, the modifier under each. */
+.charsheet.sc .boost {
+  display: grid;
+  gap: 0.2rem 0;
+  font-size: var(--step--1);
+}
+.charsheet.sc .boost__row {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, 9rem) repeat(6, minmax(0, 1fr));
+  align-items: center;
+  gap: 0 var(--sp-1);
+}
+.charsheet.sc .boost__h,
+.charsheet.sc .boost__b,
+.charsheet.sc .boost__tot {
+  text-align: center;
+  justify-self: center;
+}
+.charsheet.sc .boost__h,
+.charsheet.sc .boost__src {
+  color: var(--ink-soft);
+}
+.charsheet.sc .boost__h abbr {
+  text-decoration: none;
+}
+.charsheet.sc .boost__tot {
+  font: 700 var(--step-0) / 1 var(--serif);
+}
+.charsheet.sc .boost__row--tot {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--sp-1);
+}
+.charsheet.sc .boost__t {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.charsheet.sc .boost__t i {
+  display: block;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1px solid var(--ink-soft);
+  border-radius: 3px;
+  background: var(--paper);
+}
+.charsheet.sc .boost__t.is-on i {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.charsheet.sc .boost__t[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.charsheet.sc .boost__t:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* A phone has 390 px for a label and six columns: the label narrows, and the
+   toggles take the 44 px the touch rule asks for. */
+@container app (max-width: 640px) {
+  .charsheet.sc .boost__row {
+    grid-template-columns: minmax(4.5rem, 6rem) repeat(6, minmax(0, 1fr));
+    gap: 0;
+  }
+  .charsheet.sc .boost__t {
+    min-width: 100%;
+    min-height: var(--touch);
+  }
+}
+
+/* The standard array: the numbers left, then a slot per ability. Every piece is a button. */
+.charsheet.sc .sc__pool,
+.charsheet.sc .sc__slots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.charsheet.sc .sc__num {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  justify-content: center;
+  cursor: grab;
+  font: 700 var(--step-0) / 1 var(--serif);
+}
+.charsheet.sc .sc__num.is-on,
+.charsheet.sc .sc__slot.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.charsheet.sc .sc__slot {
+  display: grid;
+  gap: 0.1rem;
+  align-content: center;
+  min-width: max(4.5rem, var(--touch));
+  min-height: var(--touch);
+  padding: var(--sp-2);
+  text-align: center;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border: 1px dashed var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper);
+}
+.charsheet.sc .sc__slot.is-set {
+  border-style: solid;
+}
+.charsheet.sc .sc__slot b {
+  font: 700 var(--step-1) / 1 var(--serif);
+}
+.charsheet.sc .sc__slot small {
+  color: var(--ink-soft);
+}
+@container app (max-width: 640px) {
+  /* Six abilities in two rows of three. */
+  .charsheet.sc .sc__slots .sc__slot {
+    flex: 1 1 calc(33% - var(--sp-2));
+  }
+}
+
+/* Point buy and the roll's table. */
+.charsheet.sc .pbuy th,
+.charsheet.sc .pbuy td {
+  text-align: center;
+}
+.charsheet.sc .pbuy th:first-child,
+.charsheet.sc .pbuy td:first-child {
+  text-align: left;
+}
+.charsheet.sc .sc__score {
+  width: 4.5rem;
+  min-height: var(--touch);
+  text-align: center;
+}
+.charsheet.sc .sc__roll .rows select {
+  min-height: var(--touch);
+}
+.charsheet.sc .sc__roll .rows td {
+  vertical-align: middle;
+}

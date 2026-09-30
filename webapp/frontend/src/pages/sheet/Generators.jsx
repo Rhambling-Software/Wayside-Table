@@ -174,7 +174,7 @@ export function StandardArray({ definition, generator, paths, method, model, onS
   return (
     <div className="sc__array">
       <p className="muted">Drag a number to an ability, or tap both.</p>
-      <div className="pool" aria-label="Left to place" role="group">
+      <div className="sc__pool" aria-label="Left to place" role="group">
         {pool.map((v, i) => (
           <button
             key={`${v}-${i}`}
@@ -194,7 +194,7 @@ export function StandardArray({ definition, generator, paths, method, model, onS
         ))}
         <span className="rem">{pool.length ? "left to place" : "all placed"}</span>
       </div>
-      <div className="slots sc__slots" role="group" aria-label="Abilities">
+      <div className="sc__slots" role="group" aria-label="Abilities">
         {keys.map((k) => {
           const v = scores[k];
           const on = picked?.slot === k;
@@ -202,7 +202,7 @@ export function StandardArray({ definition, generator, paths, method, model, onS
             <button
               key={k}
               type="button"
-              className={`slot${v != null ? " is-set" : ""}${on ? " is-on" : ""}`}
+              className={`sc__slot${v != null ? " is-set" : ""}${on ? " is-on" : ""}`}
               aria-pressed={on}
               aria-label={`${ABILITY_WORDS[k] ?? k}, ${v != null ? v : "empty"}`}
               onDragOver={(e) => e.preventDefault()}
