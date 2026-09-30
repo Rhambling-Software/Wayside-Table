@@ -13,7 +13,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
 from app.services import game_system_service
@@ -153,11 +153,13 @@ def test_validate_stats_values_allows_partial(dnd5e_definition: dict):
     validate_stats_values(dnd5e_definition, "npc", {"armor_class": 15})
 
 
-# ── Lore CRUD stats path ────────────────────────────────────────────────────
+# ── Lore CRUD: the stat block is the sheet's (lane 11 PR 13) ────────────────
+
+SHEET_ONLY = {"detail": "Stats are edited on the sheet."}
 
 
-async def test_create_lore_entry_with_stats_stamps_envelope(
-    gm_client: AsyncClient, dnd5e_campaign: Campaign
+async def test_create_lore_entry_with_stats_is_refused(
+    gm_client: AsyncClient, dnd5e_campaign: Campaign, db: AsyncSession
 ):
     resp = await gm_client.post(
         f"/api/campaigns/{dnd5e_campaign.id}/lore",
@@ -165,103 +167,20 @@ async def test_create_lore_entry_with_stats_stamps_envelope(
             "entry_type": "npc",
             "title": "Goblin Boss",
             "body": "A cunning goblin.",
-            "stats": {
-                # Client-supplied system/schema_version must be ignored/overridden.
-                "system": "pf2e",
-                "schema_version": 99,
-                "values": {"armor_class": 15, "strength": 12},
-            },
+            "stats": {"values": {"armor_class": 15, "strength": 12}},
         },
     )
-    assert resp.status_code == 201, resp.text
-    stats = resp.json()["stats"]
-    assert stats["kind"] == "sheet"
-    assert stats["system"] == "dnd5e"
-    assert stats["values"]["ac"] == 15
-    assert stats["legacy"] == {
-        "system": "dnd5e",
-        "schema_version": 1,
-        "visibility": "gm",
-        "values": {"armor_class": 15, "strength": 12},
-    }
-    assert resp.json()["sheet"]["entity_kind"] == "creature"
+    assert resp.status_code == 422, resp.text
+    assert resp.json() == SHEET_ONLY
+    # Nothing was made.
+    found = await db.execute(
+        select(LoreEntry).where(LoreEntry.campaign_id == dnd5e_campaign.id, LoreEntry.title == "Goblin Boss")
+    )
+    assert found.scalars().first() is None
 
 
-async def test_create_lore_entry_with_invalid_stats_rejected(
+async def test_update_lore_entry_with_stats_is_refused_and_changes_nothing(
     gm_client: AsyncClient, dnd5e_campaign: Campaign
-):
-    resp = await gm_client.post(
-        f"/api/campaigns/{dnd5e_campaign.id}/lore",
-        json={
-            "entry_type": "npc",
-            "title": "Bad Goblin",
-            "body": "Broken stats.",
-            "stats": {"values": {"armor_class": "not-a-number"}},
-        },
-    )
-    assert resp.status_code == 400
-
-
-async def test_create_lore_entry_stats_on_unlinked_campaign_rejected(
-    gm_client: AsyncClient, campaign: Campaign
-):
-    # `campaign` fixture has no linked game_system_id.
-    resp = await gm_client.post(
-        f"/api/campaigns/{campaign.id}/lore",
-        json={
-            "entry_type": "npc",
-            "title": "Orphan NPC",
-            "body": "No system linked.",
-            "stats": {"values": {"armor_class": 15}},
-        },
-    )
-    assert resp.status_code == 400
-
-
-async def test_create_lore_entry_stats_on_generic_system_rejected(
-    gm_client: AsyncClient, db: AsyncSession, gm_user
-):
-    await game_system_service.ensure_builtin_systems(db)
-    c = Campaign(
-        name="Generic Campaign",
-        owner_id=gm_user.id,
-        game_system_id=game_system_service.GENERIC_SYSTEM_ID,
-    )
-    db.add(c)
-    await db.flush()
-    db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
-    await db.flush()
-
-    resp = await gm_client.post(
-        f"/api/campaigns/{c.id}/lore",
-        json={
-            "entry_type": "npc",
-            "title": "Generic NPC",
-            "body": "Generic system has no schema.",
-            "stats": {"values": {"armor_class": 15}},
-        },
-    )
-    assert resp.status_code == 400
-
-
-async def test_create_lore_entry_stats_wrong_entry_type_rejected(
-    gm_client: AsyncClient, dnd5e_campaign: Campaign
-):
-    # v1 schema has no "settlement" section.
-    resp = await gm_client.post(
-        f"/api/campaigns/{dnd5e_campaign.id}/lore",
-        json={
-            "entry_type": "settlement",
-            "title": "Waterdeep",
-            "body": "A big city.",
-            "stats": {"values": {"armor_class": 15}},
-        },
-    )
-    assert resp.status_code == 400
-
-
-async def test_update_lore_entry_sets_and_clears_stats(
-    gm_client: AsyncClient, dnd5e_campaign: Campaign, db: AsyncSession
 ):
     create = await gm_client.post(
         f"/api/campaigns/{dnd5e_campaign.id}/lore",
@@ -269,90 +188,34 @@ async def test_update_lore_entry_sets_and_clears_stats(
     )
     assert create.status_code == 201
     entry_id = create.json()["id"]
-    assert create.json()["stats"] is None
 
-    # Set stats.
     patched = await gm_client.patch(
         f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry_id}",
-        json={"stats": {"values": {"hit_points": 59, "size": "Large"}}},
+        json={"body": "Changed.", "stats": {"values": {"hit_points": 59, "size": "Large"}}},
     )
-    assert patched.status_code == 200, patched.text
-    stats = patched.json()["stats"]
-    assert stats["system"] == "dnd5e"
-    assert stats["legacy"]["schema_version"] == 1
-    assert stats["legacy"]["values"] == {"hit_points": 59, "size": "Large"}
+    assert patched.status_code == 422, patched.text
+    assert patched.json() == SHEET_ONLY
 
-    # Clear stats with explicit null: the sheet (all the old editor's) goes.
-    cleared = await gm_client.patch(
-        f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry_id}",
-        json={"stats": None},
-    )
-    assert cleared.status_code == 200
-    assert cleared.json()["stats"] is None
-    assert cleared.json()["sheet"] is None
+    after = await gm_client.get(f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry_id}")
+    assert after.status_code == 200
+    assert after.json()["body"] == "Grr."
+    assert after.json()["stats"] is None
 
 
-async def test_update_lore_entry_absent_stats_preserved(
+async def test_update_lore_entry_without_stats_still_saves(
     gm_client: AsyncClient, dnd5e_campaign: Campaign
 ):
     create = await gm_client.post(
         f"/api/campaigns/{dnd5e_campaign.id}/lore",
-        json={
-            "entry_type": "npc",
-            "title": "Kobold",
-            "body": "Small.",
-            "stats": {"values": {"armor_class": 12}},
-        },
+        json={"entry_type": "npc", "title": "Kobold", "body": "Small."},
     )
     entry_id = create.json()["id"]
-
-    # A patch that does not mention stats leaves them unchanged.
     patched = await gm_client.patch(
         f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry_id}",
-        json={"body": "Small and sneaky."},
+        json={"body": "Small and sneaky.", "stats": None},
     )
-    assert patched.status_code == 200
-    assert patched.json()["stats"]["legacy"]["values"] == {"armor_class": 12}
-
-
-async def test_edit_snapshots_stats_into_version(
-    gm_client: AsyncClient, dnd5e_campaign: Campaign, db: AsyncSession
-):
-    create = await gm_client.post(
-        f"/api/campaigns/{dnd5e_campaign.id}/lore",
-        json={
-            "entry_type": "npc",
-            "title": "Bandit",
-            "body": "A common bandit.",
-            "stats": {"values": {"armor_class": 12, "hit_points": 11}},
-        },
-    )
-    entry_id = uuid.UUID(create.json()["id"])
-
-    # An edit to the body snapshots the current (pre-edit) content, including stats.
-    edit = await gm_client.patch(
-        f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry_id}",
-        json={"body": "A veteran bandit."},
-    )
-    assert edit.status_code == 200
-
-    versions = (
-        (
-            await db.execute(
-                select(LoreEntryVersion).where(
-                    LoreEntryVersion.lore_entry_id == entry_id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(versions) == 1
-    assert versions[0].stats["kind"] == "sheet"
-    assert versions[0].stats["legacy"]["values"] == {
-        "armor_class": 12,
-        "hit_points": 11,
-    }
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["body"] == "Small and sneaky."
 
 
 # ── Schema endpoint ─────────────────────────────────────────────────────────

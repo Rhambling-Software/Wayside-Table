@@ -58,7 +58,6 @@ import { useRoster } from "../discussions/useTalk.js";
 import { usePhone } from "../table/usePhone.js";
 import {
   createLoreEntry,
-  fetchCampaign,
   fetchLoreEntries,
   fetchLoreEntry,
   fetchLoreOwners,
@@ -68,8 +67,7 @@ import {
   fetchWikiTemplates,
   updateLoreEntry,
 } from "../../api/campaigns.js";
-import { fetchGameSystemSchema } from "../../api/gameSystems.js";
-import StatBlockEditor from "../../components/StatBlockEditor.jsx";
+import { MakeSheetButton } from "../sheet/MakeSheet.jsx";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { WIKI_GROUPS, typesInGroup } from "../../wiki/entryGroups.js";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
@@ -81,7 +79,7 @@ import {
   rowsOnWire,
   savePayload,
 } from "../../wiki/editorText.js";
-import { WIKI } from "../../vocabulary.js";
+import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
 import EditorPane from "./EditorPane.jsx";
 import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
 import "./Editor.css";
@@ -245,8 +243,6 @@ export default function Editor() {
   const [owners, setOwners] = useState([]);
   const [templates, setTemplates] = useState(null);
   const [mayCreate, setMayCreate] = useState(undefined); // "edit" | "suggest" | null
-  const [campaign, setCampaign] = useState(null);
-  const [schema, setSchema] = useState(null);
 
   const [saveState, setSaveState] = useState("idle"); // idle | saving | failed | conflict
   const [saveDetail, setSaveDetail] = useState(null);
@@ -342,21 +338,8 @@ export default function Editor() {
     return () => ctrl.abort();
   }, [ownersApply, campaignId, entryId]);
 
-  // The stat block (WK-110 to WK-118): a GM's, on an NPC or a creature.
+  // The stat block is edited on the sheet (lane 11 PR 13, WIKI-7): a GM's, on an NPC or a creature.
   const statsApply = !isNew && isGm && (entry?.entry_type === "npc" || entry?.entry_type === "creature");
-  useEffect(() => {
-    if (!statsApply) return undefined;
-    const ctrl = new AbortController();
-    fetchCampaign(campaignId, { signal: ctrl.signal })
-      .then((c) => {
-        setCampaign(c);
-        const systemId = c?.game_system_ref?.id;
-        if (!systemId) return null;
-        return fetchGameSystemSchema(systemId, { signal: ctrl.signal }).then(setSchema);
-      })
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, [statsApply, campaignId]);
 
   /* ── What changed ──────────────────────────────────────────────────────── */
 
@@ -959,30 +942,21 @@ export default function Editor() {
 
       {!isNew && !section && (
         <>
-          {/* Only where there is a stat block to show or a system to write one in. */}
-          {statsApply && (schema || entry.stats) && (
+          {/* The stat block is edited on the sheet (lane 11 PR 13): open it, or make one. */}
+          {statsApply && (
             <Section title="Stat block">
-              <StatBlockEditor
-                campaignId={campaignId}
-                entryId={entryId}
-                entry={entry}
-                campaign={campaign}
-                schema={schema}
-                onSaved={(updated) => {
-                  // A stat block saves on its own and moves the page on a
-                  // version. Take the new version only if nothing else on
-                  // the page changed with it; otherwise the next Save says
-                  // someone else saved, rather than going over them.
-                  setEntry((e) => {
-                    const same =
-                      updated.text === e.text &&
-                      updated.title === e.title &&
-                      JSON.stringify(updated.sidebar_fields) === JSON.stringify(e.sidebar_fields) &&
-                      JSON.stringify(updated.timeline_events) === JSON.stringify(e.timeline_events);
-                    return { ...e, stats: updated.stats, version_id: same ? updated.version_id : e.version_id };
-                  });
-                }}
-              />
+              {entry.sheet ? (
+                <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}/sheet`}>
+                  {OPEN_THE_SHEET}
+                </Link>
+              ) : (
+                <MakeSheetButton
+                  campaignId={campaignId}
+                  entryId={entryId}
+                  size="sm"
+                  onMade={() => navigate(`/campaigns/${campaignId}/wiki/${entryId}/sheet`)}
+                />
+              )}
             </Section>
           )}
           {entry.can_edit && (

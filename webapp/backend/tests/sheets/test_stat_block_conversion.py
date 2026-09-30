@@ -476,20 +476,18 @@ async def test_the_downgrade_removes_only_what_it_made(api, world, db):
     other = await _page(db, world, "Made Later")
     r = await api("dana", "POST", f"{_base(world)}/lore/{other.id}/sheet", json={})
     assert r.status_code == 201, r.text
-    # Odile is read (projection rebuilt) and edited through the old editor.
+    # Odile is read (projection rebuilt) and edited on her sheet.
+    url = f"{_base(world)}/lore/{pages['public'].id}"
+    r = await api("dana", "GET", url)
+    assert r.status_code == 200, r.text
+    sheet = await _sheet(db, pages["public"])
     r = await api(
         "dana",
         "PATCH",
-        f"{_base(world)}/lore/{pages['public'].id}",
-        json={
-            "stats": {
-                "values": {**PF2E_VALUES, "armor_class": 22},
-                "visibility": "public",
-            }
-        },
+        f"{_base(world)}/sheets/{sheet.id}",
+        json={"expected_version": sheet.version, "data": {"ac": 22}},
     )
     assert r.status_code == 200, r.text
-    assert r.json()["stats"]["kind"] == "sheet"
 
     await _run(db, MIG.run_downgrade)
 
@@ -610,58 +608,26 @@ async def test_fifty_blocks_rebuild_in_well_under_a_second_each(api, world, db):
     assert rebuilt_ms < 20_000
 
 
-# ── The compat shim (until PR 13) ────────────────────────────────────────────
+# ── A page save with stats is refused (lane 11 PR 13) ─────────────────────────
+
+SHEET_ONLY = {"detail": "Stats are edited on the sheet."}
 
 
-async def test_the_old_editor_writes_the_pages_sheet(api, world, db):
+async def test_a_page_save_with_stats_is_a_422_and_changes_nothing(api, world, db):
     await _pf2e(db, world)
     page = await _page(db, world, "Kettle Warden")
     url = f"{_base(world)}/lore/{page.id}"
-    r = await api(
-        "dana",
-        "PATCH",
-        url,
-        json={"stats": {"values": PF2E_VALUES, "visibility": "gm"}},
-    )
-    assert r.status_code == 200, r.text
-    stats = r.json()["stats"]
-    assert stats["kind"] == "sheet" and stats["values"]["ac"] == 21
-    assert stats["legacy"] == envelope("pf2e", PF2E_VALUES, "gm") | {
-        "values": {**PF2E_VALUES, "speed": 25}
-    }
-    sheet = await _sheet(db, page)
-    assert sheet.data["hp.max"] == 58 and sheet.source_ref == {}
-    assert (await api("priya", "GET", url)).json()["entry"]["stats"] is None
+    for who in ("dana", "priya"):
+        r = await api(
+            who,
+            "PATCH",
+            url,
+            json={"stats": {"values": PF2E_VALUES, "visibility": "gm"}},
+        )
+        assert r.status_code == 422, (who, r.text)
+        assert r.json() == SHEET_ONLY
+    assert await _sheet(db, page) is None
 
-    # A changed value, a cleared one, and the block shown to the table.
-    values = {k: v for k, v in PF2E_VALUES.items() if k != "size"} | {"armor_class": 23}
-    r = await api(
-        "dana", "PATCH", url, json={"stats": {"values": values, "visibility": "public"}}
-    )
-    assert r.status_code == 200, r.text
-    sheet = await _sheet(db, page)
-    assert sheet.data["ac"] == 23 and "size" not in sheet.data
-    assert sheet.field_visibility["*"] == {"kind": "table"}
-    assert sheet.version == 2
-    seen = (await api("priya", "GET", url)).json()["entry"]["stats"]
-    assert seen["values"]["ac"] == 23 and "legacy" not in seen
-
-    # A value that doesn't fit is the old editor's 400, and nothing changes.
-    r = await api(
-        "dana", "PATCH", url, json={"stats": {"values": {"armor_class": "high"}}}
-    )
-    assert r.status_code == 400
-    r = await api("dana", "PATCH", url, json={"stats": {"values": {"armor_class": 99}}})
-    assert r.status_code == 400 and "at most 70" in r.json()["detail"]
-    assert (await _sheet(db, page)).data["ac"] == 23
-
-    # A player can't write it at all.
-    r = await api("priya", "PATCH", url, json={"stats": {"values": {"armor_class": 1}}})
-    assert r.status_code == 403
-
-
-async def test_the_old_editor_makes_a_block_on_a_new_page(api, world, db):
-    await _pf2e(db, world)
     r = await api(
         "dana",
         "POST",
@@ -673,43 +639,12 @@ async def test_the_old_editor_makes_a_block_on_a_new_page(api, world, db):
             "stats": {"values": {"hit_points": 30}},
         },
     )
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["stats"]["values"]["hp.max"] == 30
-    assert body["sheet"]["entity_kind"] == "creature"
+    assert r.status_code == 422, r.text
+    assert r.json() == SHEET_ONLY
 
-
-async def test_deleting_the_old_block_deletes_a_sheet_only_it_could_see(api, world, db):
-    await _pf2e(db, world)
-    page = await _page(db, world, "Gull")
-    url = f"{_base(world)}/lore/{page.id}"
-    r = await api("dana", "PATCH", url, json={"stats": {"values": {"armor_class": 14}}})
-    assert r.status_code == 200
-    sheet = await _sheet(db, page)
-    # More on the sheet than the old editor shows: refused.
-    r = await api(
-        "dana",
-        "PATCH",
-        f"{_base(world)}/sheets/{sheet.id}",
-        json={"expected_version": sheet.version, "data": {"senses": ["darkvision"]}},
-    )
+    # A null is not a stat block: the save goes through.
+    r = await api("dana", "PATCH", url, json={"body": "Keeps the kettle.", "stats": None})
     assert r.status_code == 200, r.text
-    r = await api("dana", "PATCH", url, json={"stats": None})
-    assert r.status_code == 409
-    assert await _sheet(db, page) is not None
-    # Only the old editor's fields: the block, and its sheet, go.
-    sheet = await _sheet(db, page)
-    r = await api(
-        "dana",
-        "PATCH",
-        f"{_base(world)}/sheets/{sheet.id}",
-        json={"expected_version": sheet.version, "data": {"senses": None}},
-    )
-    assert r.status_code == 200, r.text
-    r = await api("dana", "PATCH", url, json={"stats": None})
-    assert r.status_code == 200, r.text
-    assert r.json()["stats"] is None and r.json()["sheet"] is None
-    assert await _sheet(db, page) is None
 
 
 async def test_a_pack_system_gets_its_generated_definition_on_first_use(api, world, db):
@@ -718,14 +653,8 @@ async def test_a_pack_system_gets_its_generated_definition_on_first_use(api, wor
     world.campaign.game_system_id = starfall.id
     await db.flush()
     page = await _page(db, world, "Void Skiff", LoreType.creature)
-    r = await api(
-        "dana",
-        "PATCH",
-        f"{_base(world)}/lore/{page.id}",
-        json={"stats": {"values": {"Hull Points": 12, "class": "B"}}},
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()["stats"]["legacy"]["values"] == {"Hull Points": 12, "class": "B"}
+    r = await api("dana", "POST", f"{_base(world)}/lore/{page.id}/sheet", json={})
+    assert r.status_code == 201, r.text
     ref = await sheet_definitions_service.active_definition(db, starfall.id, "creature")
     assert ref.source == "generated" and ref.system_id == starfall.id
 

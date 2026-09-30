@@ -67,7 +67,7 @@ import {
 } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchGameSystemSchema } from "../../api/gameSystems.js";
-import { buildValuesPayload, formatStatValue, statFieldLabel } from "../../components/StatBlockEditor.jsx";
+import { buildValuesPayload, formatStatValue, statFieldLabel } from "../../wiki/statSchema.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
 import { HAS_PRONOUNS } from "../../wiki/editorText.js";
