@@ -350,7 +350,10 @@ export function AudienceControl({
     [openProp, onClose, onDone],
   );
 
-  useOnClickOutside(anchorRef, () => close(false), open);
+  // On the click, not the press: the panel can sit in a dialog whose layout
+  // moves when it closes, and the press would move the reader's target out
+  // from under the release (#918).
+  useOnClickOutside(anchorRef, () => close(false), open, { on: "click" });
 
   // Focus goes in on the false → true edge only, as Menu's does: to the
   // current choice, where the arrows will move it.

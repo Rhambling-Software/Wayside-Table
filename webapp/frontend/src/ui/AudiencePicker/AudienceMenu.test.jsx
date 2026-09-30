@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { AudienceControl, AudienceMenu, AudiencePill } from "./AudienceMenu.jsx";
@@ -141,9 +141,26 @@ describe("AudienceControl", () => {
       <form onSubmit={(e) => e.preventDefault()}>
         <button type="button">Before</button>
         <AudienceControl value={v} onChange={setV} onDone={onDone} roster={roster(me)} gm={gm} />
+        <label>
+          <input type="checkbox" /> Send it to them on Discord
+        </label>
       </form>
     );
   }
+
+  it("closes on the click past it, not the press, so the click still lands (#918)", async () => {
+    render(<Host />);
+    await userEvent.click(screen.getByRole("button", { name: /Who can see this/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /Chosen people/ }));
+    const discord = screen.getByRole("checkbox", { name: "Send it to them on Discord" });
+    // A press alone leaves it open: closing here is what moved a dialog's
+    // layout out from under the release.
+    fireEvent.mouseDown(discord);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await userEvent.click(discord);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(discord).toBeChecked();
+  });
 
   it("is a button that says it opens a dialog, and what it chooses", () => {
     render(<Host />);
