@@ -508,7 +508,10 @@ describe("the Shelf section (D43)", () => {
     ]);
     prepApi.fetchPrepSheet.mockResolvedValue(sheet({ carried: [PIKE] }));
     renderAt();
-    const shelf = (await screen.findByRole("heading", { name: "Shelf" })).closest("section");
+    await screen.findByRole("heading", { name: "Shelf" });
+    // The heading can be found in a loading render, before it sits in its
+    // section (#955), so the section is looked up inside the wait too.
+    let shelf = null;
     // The shelf and the scenes are their own reads, after the sheet: waited for.
     // All in one wait: under a loaded runner the groups can land a render
     // after the count (a flake seen once in the full suite). No `timeout`
@@ -516,6 +519,8 @@ describe("the Shelf section (D43)", () => {
     // asyncUtilTimeout (src/test/setup.js), and it failed again with two
     // vitest workers on a 2-CPU runner (#939).
     await waitFor(() => {
+      shelf = screen.getByRole("heading", { name: "Shelf" }).closest("section");
+      expect(shelf).not.toBeNull();
       expect(within(shelf).getByText("2 cards")).toBeInTheDocument();
       expect(within(shelf).getByText("Kettlebridge")).toBeInTheDocument();
       expect(within(shelf).getByText("Nothing in it yet.")).toBeInTheDocument();
