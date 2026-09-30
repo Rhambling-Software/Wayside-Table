@@ -59,7 +59,7 @@ def build_notification_email(
     if when:
         body_html += f"<p>When: {html.escape(when)}</p>"
     return render(
-        heading="Quest Board",
+        heading=None,
         body_html=body_html,
         button=None if answer else EmailButton("Open it in Quest Board", url_safe),
         buttons=answer,
