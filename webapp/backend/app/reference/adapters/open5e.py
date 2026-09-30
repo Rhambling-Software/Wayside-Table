@@ -337,8 +337,9 @@ RESOURCE_KINDS = {
     "weapons": "item",
     "armor": "item",
     "feats": "feat",
-    "species": "other",
-    "races": "other",
+    # Lane 11 (contract §3.3): a 5e species is an ``ancestry``.
+    "species": "ancestry",
+    "races": "ancestry",
     "classes": "class",
     "backgrounds": "background",
 }
@@ -380,7 +381,10 @@ def detect_resource(record: dict) -> str | None:
         for field in ("caster_type", "subclass_of", "hit_points_at_1st_level")
     ):
         return "classes"
-    if "is_subrace" in record or "subrace_of" in record:
+    if any(
+        field in record
+        for field in ("is_subrace", "subrace_of", "is_subspecies", "subspecies_of")
+    ):
         return "species"
     if "prerequisite" in record:
         return "feats"
@@ -388,7 +392,7 @@ def detect_resource(record: dict) -> str | None:
         return "backgrounds"
     if "category" in record or "damage" in record or "damage_dice" in record:
         return "items"
-    if "desc" in record and "level" not in record:
+    if ("desc" in record or "descriptions" in record) and "level" not in record:
         return "conditions"
     return None
 
@@ -715,10 +719,31 @@ _PROSE_CONSUMED = {
     "ruleset",
     "initialHeaderLevel",
     "initial_header_level",
+    "descriptions",
 }
 
 
+#: Which of a v2 condition's per-document descriptions to show, best first.
+#: The API files the SRD conditions under its own "core" document with one
+#: description per ruleset.
+_PREFERRED_DESCRIPTIONS = ("srd-2024", "srd-2014")
+
+
+def _versioned_description(value: Any) -> str:
+    if not isinstance(value, list):
+        return ""
+    options = [item for item in value if isinstance(item, dict) and item.get("desc")]
+    for document in _PREFERRED_DESCRIPTIONS:
+        for item in options:
+            if item.get("document") == document:
+                return _markdown(item["desc"])
+    return _markdown(options[0]["desc"]) if options else ""
+
+
 def _description(record: dict) -> str:
+    versioned = _versioned_description(record.get("descriptions"))
+    if versioned:
+        return versioned
     for field in ("desc", "description", "benefits"):
         value = record.get(field)
         if isinstance(value, str):
@@ -789,6 +814,8 @@ def map_record(record: dict, *, path: str = "") -> NormalizedRecord | None:
         extra = dict(extra)
         extra["document_key"] = document
 
+    fields = record_fields(record, resource, slug) if resource != "creatures" else {}
+
     return NormalizedRecord(
         kind=kind,
         slug=slug,
@@ -806,7 +833,525 @@ def map_record(record: dict, *, path: str = "") -> NormalizedRecord | None:
             "path": path,
         },
         licence=licence_for_document(document),
+        fields=fields,
     )
+
+
+# ── Structured fields (lane 11, contract §3.3) ────────────────────────────────
+#
+# What the 5e sheet definition reads from a rules record
+# (``app/sheets/builtin/dnd5e/README.md``), built from the Open5e v2 shapes of
+# the SRD 5.2.1 document (``srd-2024``): a class's ``hit_die`` as the die's
+# sides (``10``), armour's ``armor {category, base_ac, dex_cap, str_min}``, a
+# weapon's ``weapon {category: "martial_melee", damage {dice, type},
+# properties}`` with the properties lower-case, and ``weight_lb``.
+#
+# The v2 API is the same shape for every document, so a record from another
+# document still gets its fields; the SRD 5.2.1 is the one the definition is
+# written against, and the one the starter build keeps (D203).
+
+_ABILITY_WORDS = {name: name[:3] for name in _ABILITIES}
+
+_SKILLS = (
+    "acrobatics",
+    "animal_handling",
+    "arcana",
+    "athletics",
+    "deception",
+    "history",
+    "insight",
+    "intimidation",
+    "investigation",
+    "medicine",
+    "nature",
+    "perception",
+    "performance",
+    "persuasion",
+    "religion",
+    "sleight_of_hand",
+    "stealth",
+    "survival",
+)
+
+#: Simple and martial weapons with no Ammunition property that are
+#: nevertheless *ranged* weapons in the SRD 5.2.1 weapon table. Nothing in the
+#: Open5e record says so — the Thrown property is shared with melee weapons
+#: like the dagger — so the one such weapon is named.
+_RANGED_WITHOUT_AMMUNITION = frozenset({"dart"})
+
+#: Open5e item category key → the ``category`` the definitions match on.
+_ITEM_CATEGORIES = {
+    "weapon": "weapon",
+    "armor": "armor",
+    "shield": "armor",
+    "adventuring-gear": "gear",
+    "ammunition": "gear",
+    "equipment-pack": "gear",
+    "tools": "tool",
+    "tool": "tool",
+    "mount": "mount",
+    "vehicle": "vehicle",
+    "trade-good": "gear",
+    "potion": "consumable",
+    "scroll": "consumable",
+    "poison": "consumable",
+    "ring": "wondrous",
+    "rod": "wondrous",
+    "staff": "wondrous",
+    "wand": "wondrous",
+    "wondrous-item": "wondrous",
+}
+
+#: A 5e feat's ``type`` as the definition's feat categories.
+_FEAT_CATEGORIES = {
+    "origin": "origin",
+    "general": "general",
+    "fighting style": "fighting_style",
+    "fighting_style": "fighting_style",
+    "epic boon": "epic_boon",
+    "epic_boon": "epic_boon",
+}
+
+
+def _plain_number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _whole(value: float) -> int | float:
+    return int(value) if float(value).is_integer() else round(value, 3)
+
+
+def _key_of(value: Any) -> str | None:
+    """An Open5e reference's key (``{"name", "key"}`` or a URL) in lower case."""
+    if isinstance(value, dict):
+        key = value.get("key") or value.get("name")
+        return key.strip().lower() if isinstance(key, str) and key.strip() else None
+    text = _text_of(value)
+    return text.lower() if text else None
+
+
+def _name_of(value: Any) -> str | None:
+    if isinstance(value, dict):
+        name = value.get("name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return _text_of(value)
+
+
+def _slug_part(key: str | None) -> str | None:
+    """``srd-2024_savage-attacker`` → ``savage-attacker``."""
+    if not key:
+        return None
+    return slugify(key.split("_", 1)[-1] if "_" in key else key, fallback="") or None
+
+
+def _abilities_in(text: str) -> list[str]:
+    """``"Strength, Dexterity, Constitution"`` → ``["str", "dex", "con"]``."""
+    found: list[tuple[int, str]] = []
+    lowered = text.lower()
+    for word, short in _ABILITY_WORDS.items():
+        index = lowered.find(word)
+        if index >= 0:
+            found.append((index, short))
+    return [short for _index, short in sorted(found)]
+
+
+def _skills_in(text: str) -> list[str]:
+    lowered = text.lower().replace("’", "'")
+    found: list[tuple[int, str]] = []
+    for skill in _SKILLS:
+        index = lowered.find(skill.replace("_", " "))
+        if index >= 0:
+            found.append((index, skill))
+    return [skill for _index, skill in sorted(found)]
+
+
+def _cost_cp(value: Any) -> int | None:
+    """Open5e ``cost`` is gold pieces as a decimal string (``"15.00"``)."""
+    number = _plain_number(value)
+    return None if number is None else int(round(number * 100))
+
+
+def _weight_lb(record: dict) -> int | float | None:
+    number = _plain_number(record.get("weight"))
+    if number is None:
+        return None
+    unit = str(record.get("weight_unit") or "lb").strip().lower()
+    if unit in ("kg", "kilogram", "kilograms"):
+        number *= 2.2046
+    return _whole(number)
+
+
+def _properties(weapon: dict) -> tuple[list[str], str | None, str | None, str | None]:
+    """``(properties, mastery, range, versatile)`` from a v2 weapon.
+
+    Mastery properties are the SRD 5.2.1's Weapon Mastery and are kept apart
+    from the weapon's properties, which is what the definition matches
+    (``finesse``, ``light``…). The range is read from the property detail
+    (``"Range 80/320; Arrow"``) when the record has no range numbers.
+    """
+    names: list[str] = []
+    mastery = None
+    range_text = None
+    versatile = None
+    for entry in weapon.get("properties") or []:
+        if isinstance(entry, str):
+            name, kind, detail = entry, None, None
+        elif isinstance(entry, dict):
+            prop = entry.get("property") if isinstance(entry.get("property"), dict) else entry
+            name = prop.get("name")
+            kind = prop.get("type")
+            detail = entry.get("detail")
+        else:
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+        label = name.strip().lower()
+        if isinstance(kind, str) and kind.strip().lower() == "mastery":
+            mastery = mastery or label
+            continue
+        if label not in names:
+            names.append(label)
+        if isinstance(detail, str):
+            match = re.search(r"range\s+(\d+)\s*/\s*(\d+)", detail, re.IGNORECASE)
+            if match and range_text is None:
+                range_text = f"{match.group(1)}/{match.group(2)}"
+            if label == "versatile" and re.match(r"^\s*\d+d\d+\s*$", detail):
+                versatile = detail.strip()
+    # The older v2 shape carried booleans instead of a list.
+    for flag, label in (
+        ("is_finesse", "finesse"),
+        ("is_light", "light"),
+        ("is_heavy", "heavy"),
+        ("is_thrown", "thrown"),
+        ("is_two_handed", "two-handed"),
+        ("is_versatile", "versatile"),
+        ("is_reach", "reach"),
+        ("is_loading", "loading"),
+        ("requires_ammunition", "ammunition"),
+        ("requires_loading", "loading"),
+    ):
+        if weapon.get(flag) is True and label not in names:
+            names.append(label)
+    return names, mastery, range_text, versatile
+
+
+def _weapon_fields(weapon: dict, *, name: str) -> dict:
+    properties, mastery, range_text, versatile = _properties(weapon)
+    near = _as_int(weapon.get("range"))
+    far = _as_int(weapon.get("long_range"))
+    if near and far:
+        range_text = f"{near}/{far}"
+    tier = "simple" if weapon.get("is_simple") is True else "martial"
+    if weapon.get("is_martial") is True:
+        tier = "martial"
+    ranged = (
+        "ammunition" in properties
+        or name.strip().lower() in _RANGED_WITHOUT_AMMUNITION
+    )
+    damage_type = _name_of(weapon.get("damage_type"))
+    dice = weapon.get("damage_dice")
+    out: dict[str, Any] = {
+        "category": f"{tier}_{'ranged' if ranged else 'melee'}",
+        "damage": {
+            "dice": dice.strip().lower() if isinstance(dice, str) and dice.strip() else None,
+            "type": damage_type.capitalize() if damage_type else None,
+        },
+        "properties": properties,
+    }
+    if range_text:
+        out["range"] = range_text
+    if mastery:
+        out["mastery"] = mastery
+    if versatile:
+        out["versatile"] = versatile.lower()
+    return out
+
+
+def _armour_fields(armour: dict, *, name: str, slug: str) -> dict:
+    category = str(armour.get("category") or "").strip().lower()
+    # Open5e files the SRD 5.2.1 Shield under "heavy"; it is a shield.
+    if "shield" in slug or name.strip().lower() == "shield" or category == "shield":
+        category = "shield"
+    out: dict[str, Any] = {
+        "category": category or None,
+        "base_ac": _as_int(armour.get("ac_base")),
+    }
+    if category == "shield":
+        return out
+    if armour.get("ac_add_dexmod") is False:
+        out["dex_cap"] = 0
+    elif armour.get("ac_cap_dexmod") is not None:
+        out["dex_cap"] = _as_int(armour.get("ac_cap_dexmod"))
+    strength = _as_int(armour.get("strength_score_required"))
+    if strength:
+        out["str_min"] = strength
+    if armour.get("grants_stealth_disadvantage") is True:
+        out["stealth_disadvantage"] = True
+    return out
+
+
+def _item_fields(record: dict, slug: str) -> dict:
+    name = str(record.get("name") or "")
+    out: dict[str, Any] = {}
+    weapon = record.get("weapon") if isinstance(record.get("weapon"), dict) else None
+    armour = record.get("armor") if isinstance(record.get("armor"), dict) else None
+    # The /weapons/ and /armor/ resources are the weapon or armour itself.
+    if weapon is None and "damage_dice" in record:
+        weapon = record
+    if armour is None and "ac_base" in record:
+        armour = record
+    category_key = _key_of(record.get("category")) if isinstance(
+        record.get("category"), dict
+    ) else None
+    if weapon is not None:
+        out["category"] = "weapon"
+        out["weapon"] = _weapon_fields(weapon, name=name)
+    elif armour is not None:
+        out["category"] = "armor"
+        out["armor"] = _armour_fields(armour, name=name, slug=slug)
+    else:
+        out["category"] = _ITEM_CATEGORIES.get(category_key or "", "gear")
+    cost = _cost_cp(record.get("cost"))
+    if cost is not None:
+        out["cost_cp"] = cost
+    weight = _weight_lb(record)
+    if weight is not None:
+        out["weight_lb"] = weight
+    rarity = _key_of(record.get("rarity"))
+    if rarity:
+        out["rarity"] = rarity
+    if record.get("requires_attunement") is True:
+        out["attunement"] = True
+    return out
+
+
+def _spell_fields(record: dict) -> dict:
+    components = [
+        letter
+        for flag, letter in (("verbal", "V"), ("somatic", "S"), ("material", "M"))
+        if record.get(flag) is True
+    ]
+    classes: list[str] = []
+    for item in record.get("classes") or []:
+        name = _name_of(item)
+        if name and name.lower() not in classes:
+            classes.append(name.lower())
+    out: dict[str, Any] = {
+        "level": _as_int(record.get("level")),
+        "school": _key_of(record.get("school")),
+        "casting_time": _text_of(record.get("casting_time")),
+        "range": _text_of(record.get("range_text")) or _text_of(record.get("range")),
+        "components": components,
+        "material": _text_of(record.get("material_specified")),
+        "duration": _text_of(record.get("duration")),
+        "concentration": record.get("concentration") is True,
+        "ritual": record.get("ritual") is True,
+        "classes": classes,
+    }
+    return {key: value for key, value in out.items() if value is not None}
+
+
+def _feat_fields(record: dict) -> dict:
+    kind = str(record.get("type") or "").strip().lower()
+    out: dict[str, Any] = {}
+    category = _FEAT_CATEGORIES.get(kind)
+    if category:
+        out["category"] = category
+    prerequisite = record.get("prerequisite")
+    out["prerequisites"] = (
+        [prerequisite.strip()]
+        if isinstance(prerequisite, str) and prerequisite.strip()
+        else []
+    )
+    return out
+
+
+def _core_traits(record: dict) -> dict[str, str]:
+    """The class's "Core <Class> Traits" table, as ``{row label: text}``."""
+    for feature in record.get("features") or []:
+        if not isinstance(feature, dict):
+            continue
+        if str(feature.get("feature_type") or "").upper() != "CORE_TRAITS_TABLE":
+            continue
+        rows: dict[str, str] = {}
+        for line in str(feature.get("desc") or "").splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) >= 2 and cells[0] and not set(cells[0]) <= {"-", ":"}:
+                rows[cells[0].lower()] = cells[1]
+        return rows
+    return {}
+
+
+def _class_fields(record: dict) -> dict:
+    out: dict[str, Any] = {}
+    hit_dice = str(
+        record.get("hit_dice") or dig_text(record, "hit_points", "hit_dice") or ""
+    )
+    match = re.search(r"d\s*(\d+)", hit_dice, re.IGNORECASE)
+    if match:
+        out["hit_die"] = int(match.group(1))
+    traits = _core_traits(record)
+    primary = traits.get("primary ability")
+    if primary:
+        out["primary_ability"] = _abilities_in(primary)
+    saves_text = traits.get("saving throw proficiencies")
+    # The table is the book; the API's own `saving_throws` list has been seen
+    # to disagree with it (Fighter: Dexterity and Strength), so it is only the
+    # fallback.
+    saves = _abilities_in(saves_text) if saves_text else []
+    if not saves:
+        for item in record.get("saving_throws") or []:
+            short = _ABILITY_WORDS.get((_name_of(item) or "").lower())
+            if short and short not in saves:
+                saves.append(short)
+    if saves:
+        out["saves"] = saves
+    skills_text = traits.get("skill proficiencies")
+    if skills_text:
+        choose = re.search(r"choose\s+(\d+)", skills_text, re.IGNORECASE)
+        choices = _skills_in(skills_text)
+        if choices:
+            out["skill_choices"] = {
+                "choose": int(choose.group(1)) if choose else len(choices),
+                "from": choices,
+            }
+    weapons = (traits.get("weapon proficiencies") or "").lower()
+    training = [tag for tag in ("simple", "martial") if tag in weapons]
+    if "martial" not in training:
+        if "finesse" in weapons:
+            training.append("martial_finesse")
+        if "light" in weapons:
+            training.append("martial_light")
+    if training:
+        out["weapon_training"] = training
+    armour = (traits.get("armor training") or "").lower()
+    armour_tags = [tag for tag in ("light", "medium", "heavy") if tag in armour]
+    if "shield" in armour:
+        armour_tags.append("shields")
+    if armour_tags:
+        out["armor_training"] = armour_tags
+    levels: dict[str, dict] = {}
+    subclass_level = None
+    for feature in record.get("features") or []:
+        if not isinstance(feature, dict):
+            continue
+        if str(feature.get("feature_type") or "").upper() != "CLASS_LEVEL_FEATURE":
+            continue
+        name = _text_of(feature.get("name"))
+        if not name:
+            continue
+        for gained in feature.get("gained_at") or []:
+            level_number = _as_int(gained.get("level") if isinstance(gained, dict) else gained)
+            if level_number is None or not 1 <= level_number <= 20:
+                continue
+            entry = levels.setdefault(str(level_number), {"grants": []})
+            if name not in entry["grants"]:
+                entry["grants"].append(name)
+            if name.lower().endswith("subclass") and subclass_level is None:
+                subclass_level = level_number
+    if levels:
+        out["levels"] = dict(sorted(levels.items(), key=lambda pair: int(pair[0])))
+    if subclass_level is not None:
+        out["subclass_level"] = subclass_level
+    parent = record.get("subclass_of")
+    if parent:
+        out["subclass_of"] = _slug_part(_key_of(parent))
+    return out
+
+
+def dig_text(record: dict, *keys: str) -> str | None:
+    current: Any = record
+    for key in keys:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current if isinstance(current, str) else None
+
+
+def _species_fields(record: dict) -> dict:
+    out: dict[str, Any] = {}
+    grants: list[str] = []
+    for trait in record.get("traits") or []:
+        if not isinstance(trait, dict):
+            continue
+        kind = str(trait.get("type") or "").upper()
+        desc = str(trait.get("desc") or "")
+        if kind == "SIZE":
+            sizes = [size for size in _SIZES if re.search(rf"\b{size}\b", desc)]
+            if sizes:
+                out["size"] = sizes[0]
+                if len(sizes) > 1:
+                    out["size_choices"] = sizes
+        elif kind == "SPEED":
+            speed = _as_int(desc)
+            if speed is not None:
+                out["speed"] = speed
+        else:
+            name = _text_of(trait.get("name"))
+            if name:
+                grants.append(name)
+    out["traits"] = grants
+    parent = record.get("subspecies_of") or record.get("subrace_of")
+    if parent:
+        out["ancestry"] = _slug_part(_key_of(parent))
+    return out
+
+
+def _background_fields(record: dict) -> dict:
+    out: dict[str, Any] = {}
+    for benefit in record.get("benefits") or []:
+        if not isinstance(benefit, dict):
+            continue
+        kind = str(benefit.get("type") or "").strip().lower()
+        desc = str(benefit.get("desc") or "").strip()
+        if kind == "ability_score":
+            out["ability_scores"] = _abilities_in(desc)
+        elif kind == "feat":
+            name = re.split(r"\s*[\(\[]", desc, maxsplit=1)[0].strip()
+            if name:
+                out["feat"] = slugify(name, fallback="") or None
+        elif kind == "skill_proficiency":
+            out["skills"] = _skills_in(desc)
+        elif kind == "tool_proficiency":
+            out["tool"] = desc
+        elif kind == "equipment":
+            out["equipment"] = desc
+    return {key: value for key, value in out.items() if value is not None}
+
+
+def _condition_fields(record: dict) -> dict:
+    """Exhaustion is the SRD 5.2.1's one condition with levels."""
+    slug = _record_slug(record)
+    return {"value": slug.endswith("exhaustion")}
+
+
+def record_fields(record: dict, resource: str | None, slug: str) -> dict:
+    """The ``fields`` for one Open5e record, or ``{}`` for a kind with none."""
+    if resource == "items":
+        return _item_fields(record, slug)
+    if resource == "spells":
+        return _spell_fields(record)
+    if resource == "feats":
+        return _feat_fields(record)
+    if resource == "classes":
+        return _class_fields(record)
+    if resource in ("species", "races"):
+        return _species_fields(record)
+    if resource == "backgrounds":
+        return _background_fields(record)
+    if resource == "conditions":
+        return _condition_fields(record)
+    return {}
 
 
 # ── Reading ───────────────────────────────────────────────────────────────────

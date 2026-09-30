@@ -727,6 +727,12 @@ def _document_record(
             "values": values,
         }
 
+    # Lane 11 (contract §3.3): a map that knows its system's shapes fills the
+    # structured fields the sheet definitions read; the others leave them
+    # empty and the record imports exactly as before.
+    fields_for = getattr(mapping, "fields", None)
+    fields = fields_for(doc, kind, description=intro) if fields_for else {}
+
     extra = mapping.extra(doc, kind)
     image = as_text(doc.get("img"))
     if image:
@@ -744,6 +750,7 @@ def _document_record(
         extra=extra,
         source_ref={"format": "foundry", "id": doc_id, "path": label},
         licence=_licence_from_block(mapping.licence_block(doc)),
+        fields=fields,
     )
 
 
