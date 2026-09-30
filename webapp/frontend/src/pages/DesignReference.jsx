@@ -54,7 +54,7 @@ export default function DesignReference() {
           <h1>Every component, every state</h1>
           <p className="muted">
             {SPECS.length} components, {SPECS.reduce((n, s) => n + s.states.length, 0)} states. The
-            prototype is the drawing; this is the build. Dev only.
+            prototype is the drawing; this is the build.
           </p>
         </div>
         <div className="row-wrap" role="group" aria-label="Theme">

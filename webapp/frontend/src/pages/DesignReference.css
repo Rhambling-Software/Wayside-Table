@@ -60,6 +60,9 @@
   border-radius: var(--r-3);
   background: var(--paper-raised);
   padding: var(--sp-4);
+  /* A phone-width frame (390 px) is wider than this box on a phone; it
+     scrolls here rather than widening the page. */
+  overflow-x: auto;
 }
 /* A fold drawn first in a box has nothing above it to rule off (the kit's
    `.doc > .fold:first-child` rule, for the reference boxes). */
