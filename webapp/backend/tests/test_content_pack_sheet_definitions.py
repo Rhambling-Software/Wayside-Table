@@ -74,9 +74,7 @@ def pack(
     listed: list | None = None,
 ) -> bytes:
     documents = (
-        documents
-        if documents is not None
-        else {"sheets/character.json": definition()}
+        documents if documents is not None else {"sheets/character.json": definition()}
     )
     files = dict(documents)
     files.update({f"sheets/fixtures/{n}": d for n, d in (fixtures or {}).items()})
@@ -165,7 +163,9 @@ async def test_a_broken_definition_is_not_activated_but_the_content_imports(
 ):
     broken = definition()
     broken["fields"]["ac"]["expr"] = "10 + @dxe"  # a typo for @dex
-    resp = await _upload(admin_client, pack(documents={"sheets/character.json": broken}))
+    resp = await _upload(
+        admin_client, pack(documents={"sheets/character.json": broken})
+    )
     assert resp.status_code == 201, resp.text
     body = resp.json()
     (report,) = body["sheet_definitions"]
@@ -207,7 +207,12 @@ async def test_a_failing_fixture_refuses_the_definition(
 ):
     resp = await _upload(
         admin_client,
-        pack(fixtures={"character-good.json": GOOD_FIXTURE, "character-bad.json": BAD_FIXTURE}),
+        pack(
+            fixtures={
+                "character-good.json": GOOD_FIXTURE,
+                "character-bad.json": BAD_FIXTURE,
+            }
+        ),
     )
     (report,) = resp.json()["sheet_definitions"]
     assert report["status"] == "refused"
@@ -247,13 +252,17 @@ async def test_a_lower_or_equal_version_is_refused_the_same_version_again_is_not
     again = await _upload(admin_client, pack())
     (report,) = again.json()["sheet_definitions"]
     assert report["status"] == "activated"
-    assert report["definition_id"] == first.json()["sheet_definitions"][0]["definition_id"]
+    assert (
+        report["definition_id"] == first.json()["sheet_definitions"][0]["definition_id"]
+    )
     assert len(await _rows(db)) == 1
 
     # A different document at the same version is not a newer version.
     changed = definition()
     changed["sheet"]["name"] = "Renamed but not versioned"
-    resp = await _upload(admin_client, pack(documents={"sheets/character.json": changed}))
+    resp = await _upload(
+        admin_client, pack(documents={"sheets/character.json": changed})
+    )
     (report,) = resp.json()["sheet_definitions"]
     assert report["status"] == "refused"
     assert [e["code"] for e in report["errors"]] == ["version"]
@@ -355,6 +364,7 @@ async def _import_and_sheet(admin_client, db, owner):
 
 async def _campaign(db, system, owner):
     from app.models.campaign import Campaign
+
     campaign = Campaign(name="Marsh", owner_id=owner.id, game_system_id=system.id)
     db.add(campaign)
     await db.flush()
@@ -518,19 +528,27 @@ async def test_system_json_updates_a_system_its_own_pack_introduced(
         .scalars()
         .all()
     )
-    assert [(s.version, s.status) for s in schemas] == [(1, "deprecated"), (2, "active")]
+    assert [(s.version, s.status) for s in schemas] == [
+        (1, "deprecated"),
+        (2, "active"),
+    ]
 
     # The same file again changes nothing more.
     resp = await _upload(admin_client, pack(system_json=second))
-    assert len(
-        (
-            await db.execute(
-                select(GameSystemSchema).where(GameSystemSchema.system_id == system.id)
+    assert (
+        len(
+            (
+                await db.execute(
+                    select(GameSystemSchema).where(
+                        GameSystemSchema.system_id == system.id
+                    )
+                )
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    ) == 2
+        == 2
+    )
 
 
 async def test_system_json_from_another_pack_may_not_update_it(
@@ -570,9 +588,7 @@ async def test_system_json_may_not_update_a_built_in_system(
 # ── Route #21 ─────────────────────────────────────────────────────────────────
 
 
-async def test_the_admin_definitions_list(
-    admin_client: AsyncClient, game_systems, db
-):
+async def test_the_admin_definitions_list(admin_client: AsyncClient, game_systems, db):
     resp = await _upload(
         admin_client, pack(fixtures={"character-ac.json": GOOD_FIXTURE})
     )
