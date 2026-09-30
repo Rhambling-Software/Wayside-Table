@@ -398,16 +398,25 @@ async def validate_entry_stats(
     entry_type,
     stats: dict | None,
 ) -> dict | None:
-    """Validate + normalize a lore entry's stat envelope for persistence.
+    """Check a page's old-style stat block (``{values, visibility}`` in the
+    legacy keys) — the compatibility shim's first half (lane 11 PR 7, D205;
+    until PR 13 retires the old editor).
 
-    Returns None when *stats* is None (nothing to store). Otherwise resolves the
-    campaign's linked game system and its active schema, validates the values,
-    and returns a normalized envelope with the server-stamped ``system`` and
-    ``schema_version`` (any client-supplied values are ignored to prevent
-    spoofing). Raises ValueError — which the router translates to HTTP 400 — if
-    the campaign has no linked system, the linked system has no active schema,
-    or the entry type is not covered by that schema.
+    Returns None when *stats* is None. Otherwise checks each value against
+    the field it becomes on the campaign's **creature sheet definition**
+    (through its ``legacy_map``; a pack's system gets its generated one), and
+    returns the envelope with the server-stamped ``system`` and
+    ``schema_version`` (client values are ignored). The caller writes it into
+    the page's sheet (``sheet_service.write_legacy_stats``), never raw into
+    ``stats``. Raises ValueError — the router's 400 — if the campaign has no
+    linked system, the system has no stat block of its own (it reads the
+    generic one), the page is not a person or a creature, or a value doesn't
+    fit.
     """
+    from app.services import sheet_definitions_service
+    from app.services.sheet_values import check
+    from app.sheets import legacy
+
     if stats is None:
         return None
 
@@ -418,15 +427,8 @@ async def validate_entry_stats(
             "validated"
         )
 
-    schema = await get_active_schema(db, system_id)
-    if schema is None:
-        raise ValueError("The linked game system has no stat schema")
-
-    # Resolve the system key for the stamped envelope. Prefer the eager-loaded
-    # relationship; fall back to a direct fetch (the row must exist — the schema
-    # FKs it).
     linked = getattr(campaign, "game_system_ref", None)
-    if linked is not None:
+    if linked is not None and linked.id == system_id:
         system_key = linked.key
     else:
         system = await db.get(GameSystem, system_id)
@@ -435,23 +437,51 @@ async def validate_entry_stats(
     entry_type_str = (
         entry_type.value if hasattr(entry_type, "value") else str(entry_type)
     )
-    definition = schema.definition or {}
-    if entry_type_str not in definition:
+    if sheet_definitions_service.PAGE_KINDS.get(entry_type_str) != "creature":
         raise ValueError(
-            f"The {system_key or 'linked'} stat schema has no fields for "
+            f"The {system_key or 'linked'} stat block has no fields for "
             f"'{entry_type_str}' entries"
         )
 
+    ref = await sheet_definitions_service.active_definition(db, system_id, "creature")
+    if ref.system_id != system_id:
+        raise ValueError("The linked game system has no stat schema")
+    cd = await sheet_definitions_service.compiled(db, ref)
+    legacy_map = cd.definition.get("legacy_map") or {}
+    if not legacy_map:
+        raise ValueError("The linked game system has no stat schema")
+    fields = {path: f.spec for path, f in cd.fields.items()}
+
     values = stats.get("values") or {}
-    validate_stats_values(definition, entry_type_str, values)
+    if not isinstance(values, dict):
+        raise ValueError("stats values must be an object")
+    for key, value in values.items():
+        path = legacy_map.get(key)
+        spec = legacy.spec_for(fields, path) if path else None
+        if spec is None:
+            raise ValueError(f"Unknown stat field '{key}'")
+        if value is None:
+            continue
+        label = spec.get("label") or key
+        fits, clean = legacy.coerce(spec, value)
+        if isinstance(value, bool) and spec.get("type") != "bool":
+            fits = False
+        if not fits:
+            _, problems = check(spec, value, key, scales=cd.scales)
+            why = problems[0][1] if problems else "doesn't fit"
+            raise ValueError(f"'{label}' {why}")
+        _, problems = check(spec, clean, key, scales=cd.scales)
+        if problems:
+            raise ValueError(f"'{label}' {problems[0][1]}")
 
     visibility = stats.get("visibility") or "gm"
     if visibility not in _STATS_VISIBILITIES:
         raise ValueError("stats visibility must be public, gm, or player_private")
 
+    schema = await get_active_schema(db, system_id)
     return {
         "system": system_key,
-        "schema_version": schema.version,
+        "schema_version": schema.version if schema is not None else ref.version,
         "values": values,
         "visibility": visibility,
     }

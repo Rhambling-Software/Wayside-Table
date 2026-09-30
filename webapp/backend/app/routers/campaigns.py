@@ -108,6 +108,7 @@ from app.services import (
     session_note_service,
     session_service,
     settings_service,
+    sheet_definitions_service,
     sheet_projection,
     sheet_service,
     this_week_service,
@@ -963,6 +964,30 @@ def _stats_for(entry, reader: _PageReader, owner_role: str | None) -> dict | Non
             is_owner=reader.roster.plays_page(reader.viewer.user_id, entry.id),
         )
     return _filter_stats(stats, reader.is_gm, owner_role)
+
+
+def _sheet_refusal(exc: "sheet_service.SheetError") -> HTTPException:
+    """A sheet's refusal as the old stat-block editor knew them: a 400 with
+    one line (#139), other statuses as they are."""
+    detail = exc.detail
+    if exc.errors:
+        first = exc.errors[0]
+        detail = f"'{first['path']}' {first['message']}"
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST if exc.status == 422 else exc.status,
+        detail=detail,
+    )
+
+
+async def _write_legacy_stats(
+    db: AsyncSession, campaign, entry, user, envelope
+) -> None:
+    """``LoreEntryCreate/Update.stats``, the compat shim (D205, until PR 13):
+    written into the page's creature sheet, never raw into ``stats``."""
+    try:
+        await sheet_service.write_legacy_stats(db, campaign, entry, user, envelope)
+    except sheet_service.SheetError as exc:
+        raise _sheet_refusal(exc) from None
 
 
 async def _with_sheets(
@@ -3909,6 +3934,9 @@ async def list_lore_entries(
     )
     response.headers["X-Total-Count"] = str(len(entries))
     entries = entries[page.offset : page.offset + page.limit]
+    # A converted block still holding its old envelope gets its projection
+    # now, before anyone reads it (D205, lazy rebuild).
+    await sheet_service.refresh_projections(db, entries)
     outs = [_lore_response(e, reader=reader) for e in entries]
     await _with_sheets(db, outs, reader)
     return outs
@@ -4027,7 +4055,7 @@ async def create_lore_entry(
         await wiki_links.index_page(db, proposal)
         await db.commit()
         return _suggested(entry_id=proposal.id).response
-    stats_envelope = None
+    stats_envelope = campaign_obj = None
     if data.stats is not None:
         campaign_obj = await campaign_service.get_campaign(db, campaign_id)
         try:
@@ -4050,10 +4078,12 @@ async def create_lore_entry(
         player_private_notes=data.player_private_notes,
         sidebar_fields=sidebar_fields,
         timeline_events=timeline_events,
-        stats=stats_envelope,
         linked_session_id=data.linked_session_id,
         audience=audience,
     )
+    if stats_envelope is not None:
+        # The compat shim (D205, until PR 13): a stat block is a sheet.
+        await _write_legacy_stats(db, campaign_obj, entry, current_user, stats_envelope)
     if other is not None and other_title:
         # D72: the other page carries its kind too, and its bare name is an
         # alias of neither — it opens the disambiguation page.
@@ -4069,7 +4099,9 @@ async def create_lore_entry(
             db, entry.id, data.session_appearance_ids
         )
     entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
-    return _lore_response(entry, reader=reader)
+    out = _lore_response(entry, reader=reader)
+    await _with_sheets(db, [out], reader)
+    return out
 
 
 # ── Lore relationships (literal paths — must precede /{entry_id}) ──────────────
@@ -5222,6 +5254,7 @@ async def get_lore_entry(
             for s in sessions_result.scalars().all()
         ]
 
+    await sheet_service.refresh_projections(db, [entry])
     entry_out = _lore_response(entry, reader=reader)
     await _with_sheets(db, [entry_out], reader)
     if not wiki_audience.can_see_page(reader.viewer, entry):
@@ -5737,17 +5770,27 @@ async def update_lore_entry(
                 )
             except _JSONAnswer as exc:
                 return exc.response
+    # The stat block is a sheet now (D205): the old editor's ``stats`` goes
+    # through the compat shim into the page's sheet, after the page's own
+    # save, never raw into ``stats`` (until PR 13).
+    stats_envelope = campaign_obj = None
+    clear_sheet_stats = False
     if "stats" in updates:
+        campaign_obj = await campaign_service.get_campaign(db, campaign_id)
         if data.stats is None:
-            # Explicit null clears the stat block.
-            updates["stats"] = None
+            # Explicit null clears the stat block — its sheet, if it has one.
+            updates.pop("stats")
+            if await sheet_service.page_sheets(db, [entry.id]):
+                clear_sheet_stats = True
+            else:
+                updates["stats"] = None
         else:
-            campaign_obj = await campaign_service.get_campaign(db, campaign_id)
+            updates.pop("stats")
             # Validate against the entry's effective type — the new type if it
             # is being changed in this same request, else the current type.
             entry_type_for_stats = updates.get("entry_type", entry.entry_type)
             try:
-                updates["stats"] = await game_system_service.validate_entry_stats(
+                stats_envelope = await game_system_service.validate_entry_stats(
                     db, campaign_obj, entry_type_for_stats, data.stats.model_dump()
                 )
             except ValueError as exc:
@@ -5776,6 +5819,15 @@ async def update_lore_entry(
         entry = await lore_service.update_lore_entry(
             db, entry, updates, editor_id=current_user.id
         )
+    if stats_envelope is not None:
+        await _write_legacy_stats(db, campaign_obj, entry, current_user, stats_envelope)
+    elif clear_sheet_stats:
+        try:
+            await sheet_service.clear_legacy_stats(
+                db, campaign_obj, entry, current_user
+            )
+        except sheet_service.SheetError as exc:
+            raise _sheet_refusal(exc) from None
     if other is not None and other_title:
         # D72: the other page carries its kind too; its bare name is an
         # alias of neither, and opens the disambiguation page.
@@ -5793,6 +5845,7 @@ async def update_lore_entry(
         await lore_service.set_session_appearances(db, entry.id, session_appearance_ids)
     db.expire(entry, ["audience_people"])
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
+    await sheet_service.refresh_projections(db, [entry])
     out = _lore_response(entry, reader=reader)
     await _with_sheets(db, [out], reader)
     out.links_rewritten = rewritten
@@ -6832,24 +6885,21 @@ async def list_convert_stats_queue(
 ) -> list[ConvertStatsQueueItem]:
     """List NPC/creature entries eligible for LLM stat conversion (GM only, #145).
 
-    An entry is eligible when: the campaign links a game system whose active
-    schema covers the entry type, and the entry has no ``stats`` yet (not already
+    An entry is eligible when: the campaign's creature sheet definition names
+    draft fields (lane 11 PR 7: a linked system with a stat block of its own),
+    and the entry has no block yet — no ``stats`` and no sheet (not already
     converted). Pending bot proposals are excluded. Returns a light list
-    (id, title, entry_type) ordered by title. Returns [] when the campaign has no
-    linked system / schema (nothing is eligible).
+    (id, title, entry_type) ordered by title. Returns [] when there is nothing
+    to convert into.
     """
     from app.models.lore_entry import LoreEntry, LoreType
+    from app.models.sheet import CharacterSheet
+    from app.services import sheet_drafts
 
     campaign = await db.get(Campaign, campaign_id)
-    if campaign is None or campaign.game_system_id is None:
+    if await sheet_drafts.for_campaign(db, campaign) is None:
         return []
-    schema = await game_system_service.get_active_schema(db, campaign.game_system_id)
-    definition = schema.definition if schema is not None else None
-    if not isinstance(definition, dict):
-        return []
-    covered = [t for t in ("npc", "creature") if t in definition]
-    if not covered:
-        return []
+    covered = ["npc", "creature"]
 
     result = await db.execute(
         sel(LoreEntry)
@@ -6858,6 +6908,9 @@ async def list_convert_stats_queue(
             LoreEntry.entry_type.in_([LoreType(t) for t in covered]),
             LoreEntry.stats.is_(None),
             LoreEntry.proposed_by_bot.is_(False),
+            ~sel(CharacterSheet.id)
+            .where(CharacterSheet.lore_entry_id == LoreEntry.id)
+            .exists(),
         )
         .order_by(LoreEntry.title)
     )
@@ -6928,23 +6981,17 @@ async def create_lore_draft(
                     requested_by=current_user.id,
                 )
             elif payload.mode == "convert_stats":
-                # The conversion wizard maps INTO a schema, so the campaign must
-                # link a system whose active schema covers this entry type.
+                # The conversion wizard maps INTO the campaign's creature sheet
+                # (lane 11 PR 7), so its definition must name draft fields.
+                from app.services import sheet_drafts
+
                 campaign = await db.get(Campaign, campaign_id)
-                schema = (
-                    await game_system_service.get_active_schema(
-                        db, campaign.game_system_id
-                    )
-                    if campaign is not None and campaign.game_system_id is not None
-                    else None
-                )
-                definition = schema.definition if schema is not None else None
-                if not (isinstance(definition, dict) and entry_type_str in definition):
+                if await sheet_drafts.for_campaign(db, campaign) is None:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=(
                             "Stat conversion requires this campaign to be linked "
-                            "to a game system whose stat schema covers "
+                            "to a game system whose stat block covers "
                             f"'{entry_type_str}' entries."
                         ),
                     )
@@ -6990,6 +7037,63 @@ async def create_lore_draft(
     except draft_service.DraftAlreadyExistsError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
+    return _draft_response(draft)
+
+
+class SheetDraftCreate(BaseModel):
+    """Route #20's body (lane 11, §3.8)."""
+
+    mode: Literal["generate_statblock"] = "generate_statblock"
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/sheet/draft",
+    response_model=LoreDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_sheet_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: SheetDraftCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LoreDraftResponse:
+    """Route #20 (IS-432; lane 11 PR 7): draft a person's or a creature's
+    stat block with the campaign's model. The existing draft pipeline: the
+    draft fills the creature definition's ``draft_fields``, waits in
+    Suggested wiki updates, and approving it writes the page's **sheet**.
+    422 for a page that has no creature sheet, or a campaign whose game has
+    no stat block to draft (no linked system, or the generic sheet); 409 if
+    the page already has a draft."""
+    from app.services import draft_service, sheet_drafts
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None or entry.proposed_by_bot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    entry_type = str(getattr(entry.entry_type, "value", entry.entry_type))
+    if sheet_definitions_service.PAGE_KINDS.get(entry_type) != "creature":
+        label = entry_type.replace("_", " ")
+        article = "An" if label[:1] in "aeiou" else "A"
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{article} {label}'s stat block isn't drafted: "
+            "a person or a creature's is.",
+        )
+    campaign = await db.get(Campaign, campaign_id)
+    if await sheet_drafts.for_campaign(db, campaign) is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="This campaign's game has no stat block to draft.",
+        )
+    try:
+        draft = await draft_service.start_generate_statblock_draft(
+            db, entry, directives=payload.note, requested_by=current_user.id
+        )
+    except draft_service.DraftAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     return _draft_response(draft)
 
 

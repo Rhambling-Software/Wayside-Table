@@ -44,7 +44,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import and_, select, update
+from sqlalchemy import Text, and_, select, update
+from sqlalchemy import cast as sa_cast
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -838,7 +839,7 @@ def projection(
                 current = value_of(path[: -len(".max")] + ".current")
                 if current is not None:
                     values[path[: -len(".max")] + ".current"] = current
-    return sheet_projection.build(
+    out = sheet_projection.build(
         sheet_id=str(ctx.sheet.id),
         system_key=ctx.ref.system_key,
         entity_kind=ctx.sheet.entity_kind,
@@ -847,6 +848,38 @@ def projection(
         values=values,
         visibility=ctx.visibility(),
     )
+    found = _legacy_member(ctx, state)
+    if found is not None:
+        out["legacy"] = found
+    return out
+
+
+def _legacy_member(ctx: Ctx, state: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The block in the old editor's keys, so ``StatBlockEditor`` keeps
+    working on a converted block until PR 13 retires it (GMs only: every
+    other reader goes through ``sheet_projection.for_viewer``, which drops
+    it). A block that fell back to the generic creature shows its old
+    envelope, read-only (it is not the campaign's system). The values are
+    what was typed (``data``), not defaults the evaluator fills in."""
+    if ctx.sheet.entity_kind != "creature":
+        return None
+    kept = (ctx.sheet.source_ref or {}).get("legacy")
+    kept = kept if isinstance(kept, Mapping) else {}
+    legacy_map = ctx.definition.get("legacy_map") or {}
+    if legacy_map:
+        values = legacy.legacy_values(legacy_map, state["data"].get)
+        system = ctx.ref.system_key
+    elif kept:
+        values = dict(kept.get("values") or {})
+        system = kept.get("system")
+    else:
+        return None
+    return {
+        "system": system,
+        "schema_version": kept.get("schema_version") or 1,
+        "values": values,
+        "visibility": legacy.visibility_of(ctx.sheet.field_visibility),
+    }
 
 
 async def write_projection(
@@ -1903,6 +1936,470 @@ async def picker(
     }
 
 
+# ── Today's stat blocks (D205, lane 11 PR 7) ─────────────────────────────────
+#
+# A page's old stat envelope becomes a creature sheet (the data migration
+# ``11b2c3d4e5f6`` does it once; :func:`rebuild_projections` does it for any
+# envelope that arrives later, from a campaign import). Its projection is
+# rebuilt lazily (:func:`refresh_projections`, on read), by the CLI
+# (``python -m app.sheets.rebuild_projections``) and once at worker start.
+# Until PR 13 the old editor still posts ``stats``: :func:`write_legacy_stats`
+# writes it into the sheet.
+
+LEGACY_MORE_ON_SHEET = (
+    "This stat block has more on its sheet than the old editor shows. "
+    "Remove it from the sheet instead."
+)
+
+
+async def _system_ctx(
+    db: AsyncSession,
+    entry: LoreEntry,
+    sheet: CharacterSheet,
+    *,
+    campaign: Campaign | None = None,
+    ref: defs.DefinitionRef | None = None,
+) -> Ctx:
+    """A context with no reader, for the projection alone (nobody reads
+    through it: every reader of the projection is filtered later)."""
+    ref = ref or await defs.get_ref(db, sheet.definition_id)
+    return Ctx(
+        sheet=sheet,
+        entry=entry,
+        campaign=campaign or await db.get(Campaign, sheet.campaign_id),
+        roster=None,  # type: ignore[arg-type]
+        viewer=None,  # type: ignore[arg-type]
+        user=None,  # type: ignore[arg-type]
+        is_owner=False,
+        access=Access(role="none"),
+        ref=ref,
+        cd=await defs.compiled(db, ref),
+    )
+
+
+async def rebuild_projection(
+    db: AsyncSession, entry: LoreEntry, sheet: CharacterSheet
+) -> dict[str, Any]:
+    """Evaluate *sheet* and write its page's projection."""
+    ctx = await _system_ctx(db, entry, sheet)
+    resolved = await resolve_entries(db, sheet.campaign_id, sheet.entries or [])
+    state = _state(sheet)
+    return await write_projection(db, ctx, state, run(ctx, state, resolved))
+
+
+def _page_kind(entry: LoreEntry) -> str | None:
+    entry_type = getattr(entry.entry_type, "value", entry.entry_type)
+    return defs.PAGE_KINDS.get(str(entry_type))
+
+
+def _stale(stats: Any, sheet_id: uuid.UUID) -> bool:
+    return not sheet_projection.is_projection(stats) or stats.get("sheet_id") != str(
+        sheet_id
+    )
+
+
+async def refresh_projections(db: AsyncSession, entries: list) -> int:
+    """Lazy rebuild on read: a page with a sheet whose ``stats`` is not that
+    sheet's projection (a converted block still holding its old envelope)
+    gets it rebuilt now, before anyone reads it — and a creature page still
+    holding an old envelope with no sheet at all (one a campaign import
+    brought after the upgrade) is converted first (D205). One query when
+    there is nothing to do. Returns how many pages it changed."""
+    candidates = {
+        e.id: e
+        for e in entries
+        if _page_kind(e) is not None
+        and not sheet_projection.is_projection(getattr(e, "stats", None))
+    }
+    if not candidates:
+        return 0
+    sheets = (
+        await db.scalars(
+            select(CharacterSheet).where(
+                CharacterSheet.lore_entry_id.in_(list(candidates))
+            )
+        )
+    ).all()
+    changed = 0
+    for sheet in sheets:
+        if sheet.status == "active":
+            await rebuild_projection(db, candidates[sheet.lore_entry_id], sheet)
+            changed += 1
+    have = {s.lore_entry_id for s in sheets}
+    for page_id, entry in candidates.items():
+        if page_id not in have and legacy.is_envelope(entry.stats):
+            if await convert_legacy_page(db, entry) is not None:
+                changed += 1
+    return changed
+
+
+def legacy_data(
+    cd: CompiledDefinition,
+    values: Mapping[str, Any],
+    labels: Mapping[str, str] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``(data, unmapped)``: legacy *values* for a sheet under *cd* —
+    through its ``legacy_map``, else (the generic creature) as rows of its
+    ``attributes``, else nothing mapped at all."""
+    fields = fields_of(cd)
+    legacy_map = cd.definition.get("legacy_map") or {}
+    if legacy_map:
+        return legacy.convert(fields, legacy_map, values)
+    if (fields.get("attributes") or {}).get("type") == "rows":
+        return legacy.generic_data(values, labels), {}
+    return {}, dict(values or {})
+
+
+def _named(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
+    spec = ctx.fields.get("name")
+    if spec is not None and spec.get("type") == "str" and not data.get("name"):
+        limit = spec.get("max_length") or sheet_values.STR_MAX
+        data = {"name": wiki_audience.table_title(ctx.entry)[:limit], **data}
+    return data
+
+
+async def make_sheet(
+    db: AsyncSession,
+    entry: LoreEntry,
+    ref: defs.DefinitionRef,
+    *,
+    data: Mapping[str, Any],
+    field_visibility: Mapping[str, Any],
+    source_ref: Mapping[str, Any] | None = None,
+    author_id: uuid.UUID | None = None,
+    kind: str = "creation",
+    summary: str = "Made the sheet",
+) -> CharacterSheet:
+    """A creature sheet for *entry* made by the server (a conversion, the old
+    editor, an approved draft): stored, versioned, projected."""
+    now = utcnow()
+    sheet = CharacterSheet(
+        id=uuid.uuid4(),
+        campaign_id=entry.campaign_id,
+        lore_entry_id=entry.id,
+        definition_id=ref.id,
+        system_id=ref.system_id,
+        entity_kind="creature",
+        definition_version=ref.version,
+        status="active",
+        data={},
+        entries=[],
+        resources={},
+        overrides={},
+        field_visibility=dict(field_visibility),
+        locked_paths=[],
+        rolls_log=[],
+        source_ref=dict(source_ref or {}),
+        version=1,
+        resources_rev=0,
+        created_by=author_id,
+        updated_by=author_id,
+        created_at=now,
+        updated_at=now,
+    )
+    ctx = await _system_ctx(db, entry, sheet, ref=ref)
+    sheet.data = _named(ctx, dict(data))
+    try:
+        async with db.begin_nested():
+            db.add(sheet)
+            await db.flush()
+    except IntegrityError:
+        raise SheetError("This page already has a sheet.", 409) from None
+    await record_version(db, sheet, kind, author_id, summary, now=now)
+    await db.flush()
+    state = _state(sheet)
+    await write_projection(db, ctx, state, run(ctx, state, Resolved({}, {}, {})))
+    return sheet
+
+
+async def convert_legacy_page(
+    db: AsyncSession, entry: LoreEntry
+) -> CharacterSheet | None:
+    """D205 at run time, as ``11b2c3d4e5f6`` does it: *entry*'s old envelope
+    becomes a creature sheet under the definition of the system the block
+    was written for (else the generic creature), keeping who could see it;
+    the envelope is kept in ``source_ref.legacy``, and anything that did not
+    fit in ``source_ref.legacy_unmapped``. None if it isn't one to convert."""
+    from app.models.game_system_schema import GameSystemSchema
+
+    stats = entry.stats
+    if _page_kind(entry) != "creature" or not legacy.is_envelope(stats):
+        return None
+    if await db.scalar(
+        select(CharacterSheet.id).where(CharacterSheet.lore_entry_id == entry.id)
+    ):
+        return None
+    system_id = None
+    if stats.get("system"):
+        system_id = await db.scalar(
+            select(GameSystem.id).where(GameSystem.key == str(stats["system"]))
+        )
+    ref = await defs.active_definition(db, system_id, "creature")
+    cd = await defs.compiled(db, ref)
+    labels = {}
+    if system_id is not None:
+        labels = legacy.schema_labels(
+            await db.scalar(
+                select(GameSystemSchema.definition)
+                .where(GameSystemSchema.system_id == system_id)
+                .order_by(GameSystemSchema.version.desc())
+                .limit(1)
+            )
+        )
+    data, unmapped = legacy_data(cd, stats.get("values") or {}, labels)
+    source_ref: dict[str, Any] = {"legacy": dict(stats)}
+    if unmapped:
+        source_ref["legacy_unmapped"] = unmapped
+    return await make_sheet(
+        db,
+        entry,
+        ref,
+        data=data,
+        field_visibility=legacy.field_visibility(
+            stats.get("visibility"), cd.definition, fields_of(cd)
+        ),
+        source_ref=source_ref,
+        kind="conversion",
+        summary="Made from the page's stat block",
+    )
+
+
+async def rebuild_projections(
+    db: AsyncSession,
+    *,
+    campaign_id: uuid.UUID | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """The CLI's and the worker's pass (idempotent; two queries when there is
+    nothing to do): every creature page still holding an old envelope and no
+    sheet is converted (an envelope that arrived after the migration — a
+    campaign import), then every page whose ``stats`` is not its sheet's
+    projection has it rebuilt. ``dry_run`` only counts. Flushes; the caller
+    commits."""
+    from sqlalchemy import or_
+
+    kinds = [t for t, k in defs.PAGE_KINDS.items() if k == "creature"]
+    has_sheet = select(CharacterSheet.id).where(
+        CharacterSheet.lore_entry_id == LoreEntry.id
+    )
+    q = select(LoreEntry).where(
+        LoreEntry.stats.is_not(None),
+        LoreEntry.entry_type.in_(kinds),
+        LoreEntry.stats.has_key("schema_version"),
+        ~has_sheet.exists(),
+    )
+    if campaign_id is not None:
+        q = q.where(LoreEntry.campaign_id == campaign_id)
+    to_convert = [e for e in (await db.scalars(q)).all() if legacy.is_envelope(e.stats)]
+
+    stale = (
+        select(LoreEntry, CharacterSheet)
+        .join(CharacterSheet, CharacterSheet.lore_entry_id == LoreEntry.id)
+        .where(
+            CharacterSheet.status == "active",
+            or_(
+                LoreEntry.stats.is_(None),
+                LoreEntry.stats["kind"].astext.is_distinct_from("sheet"),
+                LoreEntry.stats["sheet_id"].astext.is_distinct_from(
+                    sa_cast(CharacterSheet.id, Text)
+                ),
+            ),
+        )
+    )
+    if campaign_id is not None:
+        stale = stale.where(LoreEntry.campaign_id == campaign_id)
+    to_rebuild = (await db.execute(stale)).all()
+
+    converted = rebuilt = 0
+    if not dry_run:
+        for entry in to_convert:
+            if await convert_legacy_page(db, entry) is not None:
+                converted += 1
+        for entry, sheet in to_rebuild:
+            await rebuild_projection(db, entry, sheet)
+            rebuilt += 1
+    return {
+        "to_convert": len(to_convert),
+        "to_rebuild": len(to_rebuild),
+        "converted": converted,
+        "rebuilt": rebuilt,
+        "pages": sorted(
+            {str(e.id) for e in to_convert} | {str(e.id) for e, _s in to_rebuild}
+        ),
+    }
+
+
+async def write_legacy_stats(
+    db: AsyncSession,
+    campaign: Campaign,
+    entry: LoreEntry,
+    user: User,
+    envelope: Mapping[str, Any],
+) -> None:
+    """The compat shim (until PR 13): the old editor's ``stats`` —
+    ``{values, visibility}`` in the legacy keys, already checked by
+    ``game_system_service.validate_entry_stats`` — written into the page's
+    creature sheet (made if there is none), not the raw envelope. The old
+    editor always sends the whole block, so a legacy key it leaves out is
+    cleared; the sheet's other fields are left alone. Its one visibility
+    covers the whole block only when it changes."""
+    sheet = await _sheet(db, CharacterSheet.lore_entry_id == entry.id, for_update=True)
+    values = dict(envelope.get("values") or {})
+    visibility = envelope.get("visibility") or "gm"
+    if sheet is None:
+        ref = await defs.for_campaign(db, campaign, "creature")
+        cd = await defs.compiled(db, ref)
+        data, unmapped = legacy_data(cd, values)
+        if unmapped:
+            raise SheetError(
+                "Some of that doesn't fit the stat block.",
+                422,
+                [{"path": k, "message": "doesn't fit"} for k in unmapped],
+            )
+        await make_sheet(
+            db,
+            entry,
+            ref,
+            data=data,
+            field_visibility=legacy.field_visibility(
+                visibility, cd.definition, fields_of(cd)
+            ),
+            author_id=user.id,
+            summary="Made from the stat block",
+        )
+        return
+    roster = await load_roster(db, campaign.id)
+    ctx = await _ctx(db, campaign, entry, sheet, roster, user)
+    _editor(ctx)
+    legacy_map = ctx.definition.get("legacy_map") or {}
+    if not legacy_map:
+        raise SheetError("This stat block is edited on its sheet.", 409)
+    wanted: dict[str, Any] = {}
+    problems: list[tuple[str, str]] = []
+    for key in values:
+        if key not in legacy_map:
+            problems.append((key, "is not a field of this stat block"))
+    for key, path in legacy_map.items():
+        raw = values.get(key)
+        if raw is None or raw == "" or raw == []:
+            if path in (sheet.data or {}):
+                wanted[path] = None
+            continue
+        spec = legacy.spec_for(ctx.fields, path)
+        fits, clean = legacy.coerce(spec, raw) if spec else (False, None)
+        if not fits:
+            problems.append((key, "doesn't fit"))
+            continue
+        wanted[path] = clean
+    if problems:
+        raise SheetError(
+            "Some of that doesn't fit the stat block.", 422, _problems(problems)
+        )
+    change = Change(ctx)
+    change.set_data(wanted)
+    if visibility != legacy.visibility_of(sheet.field_visibility):
+        change.visibility = legacy.field_visibility(
+            visibility, ctx.definition, ctx.fields
+        )
+        change.changed = True
+        change.summary.append("who sees it")
+    change.raise_problems()
+    if change.changed:
+        await _save(
+            db,
+            ctx,
+            change,
+            kind="save",
+            summary="; ".join(change.summary) or "Stat block",
+        )
+
+
+async def clear_legacy_stats(
+    db: AsyncSession, campaign: Campaign, entry: LoreEntry, user: User
+) -> bool:
+    """The old editor's "Delete this stat block" on a page with a sheet:
+    the sheet goes too, but only if the old editor could see all of it
+    (a sheet with more on it answers 409 — it is removed from the sheet).
+    False if the page has no sheet (the caller clears the envelope)."""
+    sheet = await _sheet(db, CharacterSheet.lore_entry_id == entry.id, for_update=True)
+    if sheet is None:
+        return False
+    roster = await load_roster(db, campaign.id)
+    ctx = await _ctx(db, campaign, entry, sheet, roster, user)
+    _editor(ctx)
+    shown = set((ctx.definition.get("legacy_map") or {}).values()) | {"name"}
+    if set(sheet.data or {}) - shown or sheet.entries or sheet.overrides:
+        raise SheetError(LEGACY_MORE_ON_SHEET, 409)
+    from sqlalchemy import delete
+
+    await db.execute(delete(CharacterSheet).where(CharacterSheet.id == sheet.id))
+    await db.execute(
+        update(LoreEntry)
+        .where(LoreEntry.id == entry.id)
+        .values(stats=None, updated_at=LoreEntry.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    set_committed_value(entry, "stats", None)
+    return True
+
+
+async def write_draft_values(
+    db: AsyncSession,
+    campaign: Campaign,
+    entry: LoreEntry,
+    user: User,
+    values: Mapping[str, Any],
+    *,
+    visibility: str = "gm",
+) -> CharacterSheet:
+    """An approved stat-block draft (route #20, ``generate_statblock``,
+    ``convert_stats``): its values, by definition path, written into the
+    page's creature sheet — made under the campaign's creature definition,
+    with the draft's visibility, if there is none; else saved over the
+    fields the draft fills (the sheet's audiences stay as they are). Raises
+    :class:`SheetError` (422 with ``errors``) if they no longer fit."""
+    sheet = await _sheet(db, CharacterSheet.lore_entry_id == entry.id, for_update=True)
+    if sheet is None:
+        ref = await defs.for_campaign(db, campaign, "creature")
+        cd = await defs.compiled(db, ref)
+        fields = fields_of(cd)
+        data: dict[str, Any] = {}
+        problems: list[tuple[str, str]] = []
+        for path, value in (values or {}).items():
+            spec = legacy.spec_for(fields, path)
+            if spec is None:
+                problems.append((path, "is not a field of this sheet"))
+                continue
+            if value is None:
+                continue
+            clean, found = sheet_values.check(spec, value, path, scales=cd.scales)
+            problems.extend(found)
+            if not found:
+                data[path] = clean
+        if problems:
+            raise SheetError(
+                "Some of that doesn't fit the sheet.", 422, _problems(problems)
+            )
+        return await make_sheet(
+            db,
+            entry,
+            ref,
+            data=data,
+            field_visibility=legacy.field_visibility(visibility, cd.definition, fields),
+            author_id=user.id,
+            summary="Made from a drafted stat block",
+        )
+    roster = await load_roster(db, campaign.id)
+    ctx = await _ctx(db, campaign, entry, sheet, roster, user)
+    _editor(ctx)
+    change = Change(ctx)
+    change.set_data({k: v for k, v in (values or {}).items() if v is not None})
+    change.raise_problems()
+    if change.changed:
+        await _save(db, ctx, change, kind="save", summary="Drafted stat block")
+    return sheet
+
+
 # ── The page's summary of its sheet (LoreEntryResponse.sheet) ────────────────
 
 
@@ -1957,6 +2454,10 @@ __all__ = [
     "SheetError",
     "access",
     "add_entry",
+    "clear_legacy_stats",
+    "convert_legacy_page",
+    "legacy_data",
+    "make_sheet",
     "apply_resources",
     "create_sheet",
     "export",
@@ -1970,9 +2471,14 @@ __all__ = [
     "picker",
     "projection",
     "read_resources",
+    "rebuild_projection",
+    "rebuild_projections",
     "record_version",
+    "refresh_projections",
     "resolve_entries",
     "restore",
     "sheet_out",
+    "write_draft_values",
+    "write_legacy_stats",
     "write_projection",
 ]

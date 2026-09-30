@@ -225,15 +225,82 @@ async def _active(
     return _ref(row) if row else None
 
 
+async def ensure_generated(db: AsyncSession, system_id: uuid.UUID) -> bool:
+    """Explode a **non-builtin** system's legacy stat schema (a pack's
+    ``system.json``) into its ``generated`` creature definition (D205, §3.1),
+    if it has a schema and no creature definition yet. The data migration
+    does this once for every system there was; this covers a system added
+    since (the importer calls it) and the test harness. True if it wrote."""
+    from app.models.game_system_schema import GameSystemSchema
+    from app.sheets import legacy
+
+    if system_id in {s["id"] for s in game_system_service.BUILTIN_SYSTEMS.values()}:
+        return False
+    if await db.scalar(
+        select(SheetDefinition.id)
+        .where(
+            SheetDefinition.system_id == system_id,
+            SheetDefinition.entity_kind == "creature",
+        )
+        .limit(1)
+    ):
+        return False
+    system = await db.get(GameSystem, system_id)
+    schema = await db.scalar(
+        select(GameSystemSchema.definition)
+        .where(
+            GameSystemSchema.system_id == system_id,
+            GameSystemSchema.status == "active",
+        )
+        .order_by(GameSystemSchema.version.desc())
+        .limit(1)
+    )
+    if system is None or not schema:
+        return False
+    document = legacy.explode(
+        system_key=system.key, system_name=system.name, schema_definition=schema
+    )
+    if document is None:
+        return False
+    try:
+        async with db.begin_nested():
+            db.add(
+                SheetDefinition(
+                    system_id=system_id,
+                    entity_kind="creature",
+                    version=1,
+                    status="active",
+                    source="generated",
+                    key=document["sheet"]["id"],
+                    name=document["sheet"]["name"],
+                    licence=None,
+                    definition=document,
+                    digest=definition_digest(document),
+                    fixtures_report={},
+                )
+            )
+    except IntegrityError:
+        logger.info("Generated definition for %s written elsewhere", system_id)
+        return False
+    return True
+
+
 async def active_definition(
     db: AsyncSession, system_id: uuid.UUID | None, entity_kind: str
 ) -> DefinitionRef:
     """The active definition for *system_id* and *entity_kind*, else the
-    generic system's (L2). Self-heals the built-in rows on a miss."""
+    generic system's (L2). Self-heals the built-in rows on a miss, and a
+    non-builtin system's generated creature definition (D205)."""
     generic = game_system_service.GENERIC_SYSTEM_ID
     if system_id is not None:
         found = await _active(db, system_id, entity_kind)
         if found is None and await ensure_builtin(db):
+            found = await _active(db, system_id, entity_kind)
+        if (
+            found is None
+            and entity_kind == "creature"
+            and await ensure_generated(db, system_id)
+        ):
             found = await _active(db, system_id, entity_kind)
         if found is not None:
             return found
@@ -257,6 +324,11 @@ async def for_campaign(
     db: AsyncSession, campaign: Campaign, entity_kind: str
 ) -> DefinitionRef:
     return await active_definition(db, campaign.game_system_id, entity_kind)
+
+
+async def document(db: AsyncSession, ref: DefinitionRef) -> dict[str, Any]:
+    """The definition document behind *ref* (compiled cache first)."""
+    return dict((await compiled(db, ref)).definition)
 
 
 # ── Compiled ────────────────────────────────────────────────────────────────

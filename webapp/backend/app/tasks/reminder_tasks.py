@@ -6266,22 +6266,16 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 )
                 draft.current_body = wiki_text.escape_markers(new_body)
             else:  # generate_statblock
-                # Schema-targeted path (#142): if the campaign links a system
-                # whose active schema covers this entry type, ask the LLM for a
-                # schema-validated `values` object and stage the structured stats
-                # envelope. Otherwise fall back to #130's free-form generator
-                # (current_stats stays NULL).
-                schema = None
-                if campaign is not None and campaign.game_system_id is not None:
-                    schema = await game_system_service.get_active_schema(
-                        db, campaign.game_system_id
-                    )
-                definition = schema.definition if schema is not None else None
-                schema_covers = (
-                    isinstance(definition, dict) and entry_type in definition
-                )
+                # Sheet-targeted path (#142; lane 11 PR 7): if the campaign's
+                # creature sheet definition names draft fields, ask the LLM for
+                # their `values` and stage them for the page's sheet (approving
+                # writes the sheet). Otherwise fall back to #130's free-form
+                # generator (current_stats stays NULL).
+                from app.services import sheet_drafts
 
-                if schema_covers:
+                fields = await sheet_drafts.for_campaign(db, campaign)
+
+                if fields is not None:
                     from app.services.audio_service import (
                         generate_lore_entry_statblock_targeted,
                     )
@@ -6290,7 +6284,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         base_body,
                         draft.current_title,
                         entry_type,
-                        definition,
+                        fields,
                         system_context,
                         draft.last_directive,
                         llm_cfg,
@@ -6309,50 +6303,31 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         llm_cfg,
                     )
 
-                markdown = wiki_text.escape_markers(
-                    result.get("markdown") or ""
-                ).strip()
-                draft.current_body = (
-                    f"{base_body}\n\n{markdown}" if base_body else markdown
-                )
-                # Stamp gm visibility by default so generated stats stay hidden
-                # from players until the GM changes it during review.
-                draft.current_sidebar_fields = [
-                    {
-                        "label": row.get("label", ""),
-                        "value": row.get("value", ""),
-                        "visibility": "gm",
-                    }
-                    for row in (result.get("sidebar_fields") or [])
-                ]
-                # Stage the structured stats envelope only when the
-                # schema-targeted path produced validated `values`. The free-form
-                # (#130) fallback returns no `values`, leaving current_stats NULL.
                 if "values" in result:
-                    try:
-                        draft.current_stats = (
-                            await game_system_service.validate_entry_stats(
-                                db,
-                                campaign,
-                                entry_type,
-                                {
-                                    "values": result["values"],
-                                    "visibility": "gm",
-                                },
-                            )
-                        )
-                    except ValueError as exc:
-                        # Should not happen — values were just validated against
-                        # this same schema — but never fail the whole draft over
-                        # envelope stamping; keep the markdown/sidebar rows.
-                        logger.warning(
-                            "generate_statblock: could not stamp stats envelope "
-                            "for draft %s: %s",
-                            draft_id,
-                            exc,
-                        )
-                        draft.current_stats = None
+                    # The block lives on the sheet: the page's text is left
+                    # as it is, and the values wait, gm-only by default, for
+                    # the GM's approval to write the sheet.
+                    draft.current_body = base_body
+                    draft.current_sidebar_fields = None
+                    draft.current_stats = fields.staged(result["values"], "gm")
                 else:
+                    # #130's free-form fallback: markdown appended to the text,
+                    # loose rows stamped gm so they stay hidden until the GM
+                    # changes it during review.
+                    markdown = wiki_text.escape_markers(
+                        result.get("markdown") or ""
+                    ).strip()
+                    draft.current_body = (
+                        f"{base_body}\n\n{markdown}" if base_body else markdown
+                    )
+                    draft.current_sidebar_fields = [
+                        {
+                            "label": row.get("label", ""),
+                            "value": row.get("value", ""),
+                            "visibility": "gm",
+                        }
+                        for row in (result.get("sidebar_fields") or [])
+                    ]
                     draft.current_stats = None
         elif mode_value == "convert_stats":
             # Conversion wizard (#145): MAP the entry's EXISTING free-form data
@@ -6388,16 +6363,16 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 if hasattr(entry.entry_type, "value")
                 else str(entry.entry_type)
             )
-            schema = None
-            if campaign is not None and campaign.game_system_id is not None:
-                schema = await game_system_service.get_active_schema(
-                    db, campaign.game_system_id
-                )
-            definition = schema.definition if schema is not None else None
-            if not (isinstance(definition, dict) and entry_type in definition):
+            # Lane 11 PR 7: maps INTO the campaign's creature sheet definition's
+            # draft fields; with none (no linked system, the generic sheet)
+            # there is nothing to map to.
+            from app.services import sheet_drafts
+
+            fields = await sheet_drafts.for_campaign(db, campaign)
+            if fields is None or entry_type not in ("npc", "creature"):
                 raise RuntimeError(
                     "Converting stats requires this campaign to be linked to a "
-                    "game system whose stat schema covers "
+                    "game system whose stat block covers "
                     f"'{entry_type}' entries."
                 )
 
@@ -6413,21 +6388,15 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 entry.sidebar_fields or [],
                 draft.current_title,
                 entry_type,
-                definition,
+                fields,
                 system_context,
                 draft.last_directive,
                 llm_cfg,
             )
-            # Stage the server-stamped envelope (system/schema_version stamped by
-            # validate_entry_stats; extra keys like the review notes never reach
-            # it). The prose and loose sidebar_fields are left UNCHANGED — approve
-            # writes ONLY stats (append-only).
-            draft.current_stats = await game_system_service.validate_entry_stats(
-                db,
-                campaign,
-                entry_type,
-                {"values": result["values"], "visibility": "gm"},
-            )
+            # Stage the values, stamped from the target (the review notes never
+            # reach them). The prose and loose sidebar_fields are left
+            # UNCHANGED — approve writes ONLY the page's sheet (append-only).
+            draft.current_stats = fields.staged(result["values"], "gm")
             # Review-only per-field provenance (not persisted to entry.stats).
             draft.current_stats_notes = result.get("notes") or []
         elif mode_value == "promote":

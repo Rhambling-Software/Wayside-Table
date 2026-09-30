@@ -1,11 +1,12 @@
-"""Tests for schema-targeted stat-block generation (#142).
+"""Tests for sheet-targeted stat-block generation (#142; lane 11 PR 7).
 
 Upgrade of #130's free-form ``generate_statblock`` draft flow. When a campaign
-is linked to a game system whose active schema covers the entry's LoreType, the
-draft targets that schema: the worker asks the LLM for a schema-validated
-``values`` object, stages a normalized ``stats`` envelope in
-``LoreEntryDraft.current_stats``, derives the infobox rows / markdown from those
-same values, and — on approve — writes the envelope to ``LoreEntry.stats``.
+is linked to a game system whose creature sheet definition names
+``draft_fields``, the draft targets those: the worker asks the LLM for a
+``values`` object keyed by their paths, checks it by the sheet's rules, stages
+it in ``LoreEntryDraft.current_stats`` (``kind: sheet_draft``), leaves the
+page's text alone, and — on approve — writes the page's **sheet** (whose
+projection becomes ``LoreEntry.stats``).
 
 Campaigns with no linked system / no schema / generic, or a schema that fails
 validation after one retry, fall back to EXACTLY #130's free-form behaviour
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
+from app.models.sheet import CharacterSheet
 from app.models.user import User
 from app.services import game_system_service
 from app.providers.llm import LLMConfig
@@ -36,19 +38,20 @@ _FAKE_LLM_CFG = LLMConfig(
     provider="",
 )
 
-# A dnd5e npc `values` object that conforms to the seeded v1 schema.
+# A dnd5e creature `values` object over the 5e creature definition's
+# draft fields (paths, not the old schema's keys).
 _VALID_VALUES = {
-    "armor_class": 15,
-    "hit_points": 22,
+    "ac": 15,
+    "hp.max": 22,
     "speed": "30 ft.",
-    "challenge_rating": "1/2",
-    "strength": 12,
+    "cr": "1/2",
+    "abilities.str.score": 12,
     "size": "Small",
     "creature_type": "Humanoid",
 }
 _VALID_LLM_JSON = json.dumps({"values": _VALID_VALUES})
-# Fails validation: armor_class must be an int, not a string.
-_INVALID_LLM_JSON = json.dumps({"values": {"armor_class": "very high"}})
+# Fails validation: ac must be a whole number, not a string.
+_INVALID_LLM_JSON = json.dumps({"values": {"ac": "very high"}})
 # #130 free-form shape (markdown + label/value rows, no `values` key).
 _FREEFORM_LLM_JSON = json.dumps(
     {
@@ -150,34 +153,18 @@ async def test_linked_dnd5e_npc_stages_valid_stats_envelope(
     assert draft.status == LoreDraftStatus.ready
     assert draft.last_error is None
 
-    # Structured stats envelope staged, server-stamped system + schema_version.
-    assert draft.current_stats == {
-        "system": "dnd5e",
-        "schema_version": 1,
-        "values": _VALID_VALUES,
-        "visibility": "gm",
-    }
+    # The values staged for the page's sheet, stamped from the definition.
+    staged = draft.current_stats
+    assert staged["kind"] == "sheet_draft"
+    assert staged["system"] == "dnd5e"
+    assert staged["values"] == _VALID_VALUES
+    assert staged["visibility"] == "gm"
+    assert staged["labels"]["ac"] == "Armor Class"
+    assert staged["labels"]["abilities.str.score"] == "Strength"
 
-    # Infobox rows derived from the SAME values, in schema (declared) order,
-    # using the schema's labels — each stamped gm visibility.
-    assert draft.current_sidebar_fields == [
-        {"label": "Armor Class", "value": "15", "visibility": "gm"},
-        {"label": "Hit Points", "value": "22", "visibility": "gm"},
-        {"label": "Speed", "value": "30 ft.", "visibility": "gm"},
-        {"label": "Challenge Rating", "value": "1/2", "visibility": "gm"},
-        {"label": "Strength", "value": "12", "visibility": "gm"},
-        {"label": "Size", "value": "Small", "visibility": "gm"},
-        {"label": "Creature Type", "value": "Humanoid", "visibility": "gm"},
-    ]
-
-    # A markdown stat block, derived from the same values, appended to the body.
-    assert draft.current_body.startswith("A sneaky goblin.\n\n## Stat Block")
-    assert "### Core" in draft.current_body
-    assert "- **Armor Class:** 15" in draft.current_body
-    assert "### Ability Scores" in draft.current_body
-    assert "- **Strength:** 12" in draft.current_body
-    assert "### Traits" in draft.current_body
-    assert "- **Size:** Small" in draft.current_body
+    # The block lives on the sheet: no loose rows, and the text is unchanged.
+    assert draft.current_sidebar_fields is None
+    assert draft.current_body == "A sneaky goblin."
 
     # Exactly one LLM call — no retry needed for valid output.
     assert llm.await_count == 1
@@ -195,18 +182,22 @@ async def test_approve_writes_stats_envelope_and_sidebar_and_body(
 
     updated = await draft_service.approve_draft(db, draft, editor_id=gm_user.id)
 
-    # Structured stats written to the entry (#139 envelope shape).
-    assert updated.stats == {
-        "system": "dnd5e",
-        "schema_version": 1,
-        "values": _VALID_VALUES,
-        "visibility": "gm",
-    }
-    # Sidebar rows applied (all gm), body carries the markdown (per #130).
-    labels = {r["label"] for r in updated.sidebar_fields}
-    assert {"Armor Class", "Hit Points", "Strength", "Size"} <= labels
-    assert all(r["visibility"] == "gm" for r in updated.sidebar_fields)
-    assert "## Stat Block" in updated.body
+    # The page's sheet holds the values; its projection is the page's stats.
+    sheet = await db.scalar(
+        select(CharacterSheet).where(CharacterSheet.lore_entry_id == entry_id)
+    )
+    assert sheet is not None and sheet.entity_kind == "creature"
+    assert {k: sheet.data[k] for k in _VALID_VALUES} == _VALID_VALUES
+    assert sheet.field_visibility == {"*": {"kind": "gm"}}
+    assert updated.stats["kind"] == "sheet"
+    assert updated.stats["values"]["ac"] == 15
+    assert updated.stats["values"]["hp.max"] == 22
+    # The old editor's copy, until PR 13.
+    assert updated.stats["legacy"]["values"]["armor_class"] == 15
+    assert updated.stats["legacy"]["visibility"] == "gm"
+    # The text and the facts are left alone: the block is on the sheet.
+    assert updated.body == "A sneaky goblin."
+    assert not updated.sidebar_fields
 
     # Draft row consumed.
     gone = await db.scalar(select(LoreEntryDraft).where(LoreEntryDraft.id == draft.id))
@@ -231,8 +222,8 @@ async def test_approve_skips_stats_when_schema_no_longer_validates(
     db: AsyncSession, dnd5e_campaign: Campaign, gm_user: User
 ):
     """If the campaign is unlinked between generation and approval, the staged
-    stats no longer validate — approve skips the stats write but still applies
-    the sidebar rows / body exactly as #130 does (no crash)."""
+    values no longer fit its (generic) sheet — approve skips the stats write
+    but still applies the rest of the draft (no crash)."""
     from app.services import draft_service
 
     llm = AsyncMock(return_value=_VALID_LLM_JSON)
@@ -245,10 +236,15 @@ async def test_approve_skips_stats_when_schema_no_longer_validates(
 
     updated = await draft_service.approve_draft(db, draft, editor_id=gm_user.id)
 
-    # Stats write skipped (envelope no longer validates), but body/sidebar kept.
+    # Stats write skipped (the values no longer fit), the draft still applied.
     assert updated.stats is None
-    assert "## Stat Block" in updated.body
-    assert any(r["label"] == "Armor Class" for r in updated.sidebar_fields)
+    assert updated.body == "A sneaky goblin."
+    assert (
+        await db.scalar(
+            select(CharacterSheet).where(CharacterSheet.lore_entry_id == updated.id)
+        )
+        is None
+    )
 
 
 # ── Validation-fail-then-retry ──────────────────────────────────────────────
@@ -345,7 +341,7 @@ async def test_generic_system_campaign_uses_free_form_no_stats(
 async def test_linked_creature_entry_also_targets_schema(
     db: AsyncSession, dnd5e_campaign: Campaign, gm_user: User
 ):
-    """The v1 dnd5e schema also covers `creature`, so creature entries target it."""
+    """Creature pages target the same creature definition."""
     entry = await _make_npc(
         db,
         dnd5e_campaign,
@@ -356,12 +352,8 @@ async def test_linked_creature_entry_also_targets_schema(
     llm = AsyncMock(return_value=_VALID_LLM_JSON)
     draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm, entry=entry)
 
-    assert draft.current_stats == {
-        "system": "dnd5e",
-        "schema_version": 1,
-        "values": _VALID_VALUES,
-        "visibility": "gm",
-    }
+    assert draft.current_stats["kind"] == "sheet_draft"
+    assert draft.current_stats["values"] == _VALID_VALUES
     assert llm.await_count == 1
 
 
@@ -378,10 +370,10 @@ async def test_patch_draft_edits_staged_stat_value(
     approving; the server re-validates and re-stamps the envelope (#213)."""
     llm = AsyncMock(return_value=_VALID_LLM_JSON)
     draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm)
-    assert draft.current_stats["values"]["armor_class"] == 15
+    assert draft.current_stats["values"]["ac"] == 15
 
     edited = dict(_VALID_VALUES)
-    edited["armor_class"] = 18
+    edited["ac"] = 18
     resp = await gm_client.patch(
         f"/api/campaigns/{dnd5e_campaign.id}/lore/{draft.lore_entry_id}"
         f"/drafts/{draft.id}",
@@ -389,14 +381,14 @@ async def test_patch_draft_edits_staged_stat_value(
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["current_stats"]["values"]["armor_class"] == 18
-    # system / schema_version are server-stamped, not taken from the client.
+    assert body["current_stats"]["values"]["ac"] == 18
+    # system / definition are server-stamped, not taken from the client.
     assert body["current_stats"]["system"] == "dnd5e"
-    assert body["current_stats"]["schema_version"] == 1
+    assert body["current_stats"]["kind"] == "sheet_draft"
     assert body["current_stats"]["visibility"] == "public"
 
     await db.refresh(draft)
-    assert draft.current_stats["values"]["armor_class"] == 18
+    assert draft.current_stats["values"]["ac"] == 18
     assert draft.current_stats["visibility"] == "public"
 
 
@@ -414,12 +406,12 @@ async def test_patch_draft_rejects_invalid_stat_value(
     resp = await gm_client.patch(
         f"/api/campaigns/{dnd5e_campaign.id}/lore/{draft.lore_entry_id}"
         f"/drafts/{draft.id}",
-        json={"current_stats": {"values": {"armor_class": "very high"}}},
+        json={"current_stats": {"values": {"ac": "very high"}}},
     )
     assert resp.status_code == 400
 
     await db.refresh(draft)
-    assert draft.current_stats["values"]["armor_class"] == 15
+    assert draft.current_stats["values"]["ac"] == 15
 
 
 async def test_patch_draft_ignores_stats_on_prose_draft(
