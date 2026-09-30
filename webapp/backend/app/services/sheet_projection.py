@@ -257,10 +257,33 @@ _SHORT = {
 _NOTE_SUFFIXES = (".note", ".details")
 
 
+#: A Pathfinder action cost as a printed block draws it (the sheet's legend:
+#: "◆ one action · ◆◆ two actions · ◆◆◆ three actions · ◇ free action ·
+#: ↺ reaction"); the stored word, or the number 0–3, for the glyph.
+ACTION_GLYPHS = {
+    "one": "◆",
+    "two": "◆◆",
+    "three": "◆◆◆",
+    "free": "◇",
+    "reaction": "↺",
+    0: "◇",
+    1: "◆",
+    2: "◆◆",
+    3: "◆◆◆",
+}
+
+
 def _cell(value: Any, col: Mapping[str, Any] | None) -> str:
     """One column of a row, as a block prints it."""
     if _empty(value) or isinstance(value, Mapping):
         return ""
+    if (col or {}).get("type") == "action_cost" and not isinstance(value, bool):
+        key = value.strip().lower() if isinstance(value, str) else value
+        if isinstance(key, float) and key.is_integer():
+            key = int(key)
+        glyph = ACTION_GLYPHS.get(key) if isinstance(key, (str, int)) else None
+        if glyph:
+            return glyph
     if isinstance(value, list):
         inner = ", ".join(str(x) for x in value if not _empty(x))
         return f"({inner})" if inner else ""

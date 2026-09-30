@@ -383,8 +383,13 @@ export default function Article() {
     };
   }, [campaignId]);
 
+  // The page says whether it has a draft (`has_draft`, a GM's read), so a page
+  // with none does not ask: GET /draft answers 404 for "none", and that 404
+  // was in the console of every GM's page load. An older answer without the
+  // field still asks.
+  const hasDraft = load.status === "done" ? (load.result?.has_draft ?? null) : false;
   useEffect(() => {
-    if (!isGm) return;
+    if (!isGm || hasDraft === false) return undefined;
     let cancelled = false;
     fetchLoreDraft(campaignId, entryId)
       .then((d) => !cancelled && setCurrentDraft(d))
@@ -392,7 +397,7 @@ export default function Article() {
     return () => {
       cancelled = true;
     };
-  }, [isGm, campaignId, entryId]);
+  }, [isGm, campaignId, entryId, hasDraft]);
 
   const handleUndo = useCallback(async () => {
     await undeleteLoreEntry(campaignId, entryId);
@@ -480,7 +485,7 @@ export default function Article() {
               campaignId={campaignId}
               entry={entry}
               sessions={sessions}
-              currentDraft={currentDraft}
+              currentDraft={hasDraft === false ? null : currentDraft}
               navigate={navigate}
               onDeleted={() => setDeletedFor(articleKey)}
             />

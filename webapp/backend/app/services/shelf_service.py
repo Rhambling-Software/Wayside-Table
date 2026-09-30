@@ -38,6 +38,7 @@ from app.models.shelf_card import (
 )
 from app.models.shelf_pin import ShelfPin
 from app.models.shelf_reveal import (
+    REVEAL_KIND_STAT_BLOCK,
     REVEAL_TARGET_DISCORD,
     REVEAL_TARGET_PLAYERS,
     ShelfReveal,
@@ -313,16 +314,38 @@ def _view(
 
 async def _live_reveal_card_ids(
     db: AsyncSession, session_id: uuid.UUID
-) -> set[uuid.UUID]:
-    """Card ids with an un-revoked reveal on this session (#245)."""
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """What has an un-revoked reveal on this session (#245): the shelf cards
+    shown as cards, and the wiki pages whose stat block was shown from the page
+    (Show the table, D206; ``kind`` ``stat_block``). A wiki card of such a page
+    reads as shown too, wherever the showing was made."""
     rows = await db.execute(
-        select(ShelfReveal.shelf_card_id).where(
+        select(
+            ShelfReveal.shelf_card_id, ShelfReveal.lore_entry_id, ShelfReveal.kind
+        ).where(
             ShelfReveal.session_id == session_id,
             ShelfReveal.revoked_at.is_(None),
-            ShelfReveal.shelf_card_id.is_not(None),
         )
     )
-    return set(rows.scalars().all())
+    cards: set[uuid.UUID] = set()
+    pages: set[uuid.UUID] = set()
+    for card_id, lore_id, kind in rows.all():
+        if card_id is not None:
+            cards.add(card_id)
+        if kind == REVEAL_KIND_STAT_BLOCK and lore_id is not None:
+            pages.add(lore_id)
+    return cards, pages
+
+
+def _is_revealed(
+    card: ShelfCard, shown: tuple[set[uuid.UUID], set[uuid.UUID]]
+) -> bool:
+    cards, pages = shown
+    return card.id in cards or (
+        card.card_kind == SHELF_CARD_KIND_LORE
+        and card.lore_entry_id is not None
+        and card.lore_entry_id in pages
+    )
 
 
 async def card_view(db: AsyncSession, card: ShelfCard) -> dict:
@@ -331,7 +354,7 @@ async def card_view(db: AsyncSession, card: ShelfCard) -> dict:
     entry = None
     if card.card_kind == SHELF_CARD_KIND_LORE and card.lore_entry_id:
         entry = await db.get(LoreEntry, card.lore_entry_id)
-    revealed = card.id in await _live_reveal_card_ids(db, card.session_id)
+    revealed = _is_revealed(card, await _live_reveal_card_ids(db, card.session_id))
     scene = await db.get(Scene, card.scene_id) if card.scene_id else None
     return _view(card, pin, entry, revealed, scene)
 
@@ -377,7 +400,7 @@ async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
             c,
             pins.get(c.pin_id),
             entries.get(c.lore_entry_id),
-            c.id in revealed,
+            _is_revealed(c, revealed),
             scenes.get(c.scene_id),
         )
         for c in cards

@@ -297,6 +297,78 @@ async def test_during_play_it_is_shown_at_the_table_too(api, world, db):
     assert set(told) == {world.id("priya"), world.id("marcus"), world.id("tomas")}
 
 
+async def test_showing_a_block_again_updates_the_showing_it_has(api, world, db):
+    """One showing per block, audience and session: a second Show the table
+    brings it up to date instead of stacking a twin beside it."""
+    sheet = await _odile(api, db, world)
+    session = await _playing(db, world)
+    first = await _reveal(api, "dana", sheet, groups=["identity"], targets=["players"])
+    second = await _reveal(
+        api, "dana", sheet, groups=["identity", "perception"], targets=["players"]
+    )
+    assert first.status_code == second.status_code == 200
+    assert first.json()["reveal_id"] == second.json()["reveal_id"]
+    live = (
+        await db.scalars(
+            select(ShelfReveal).where(
+                ShelfReveal.session_id == session.id,
+                ShelfReveal.revoked_at.is_(None),
+            )
+        )
+    ).all()
+    assert len(live) == 1
+    await db.refresh(live[0])
+    assert "Perception +11" in live[0].player_text
+    shown = await api("priya", "GET", f"/api/sessions/{session.id}/revealed")
+    assert len(shown.json()) == 1
+    # The party is told once, not once per press.
+    told = (
+        await db.scalars(select(Notification).where(Notification.kind == "handout_shown"))
+    ).all()
+    assert len(told) == 3
+
+
+async def test_a_card_of_a_page_shown_from_the_page_reads_as_shown(api, world, db):
+    """The shelf says what the Shown panel says, wherever the showing was made."""
+    sheet = await _odile(api, db, world)
+    session = await _playing(db, world)
+    card = ShelfCard(
+        session_id=session.id,
+        card_kind="lore",
+        lore_entry_id=uuid.UUID(sheet["lore_entry_id"]),
+        snapshot={},
+        position={},
+    )
+    db.add(card)
+    await db.flush()
+
+    def mine(r):
+        return next(c for c in r.json() if c["id"] == str(card.id))
+
+    before = await api("dana", "GET", f"/api/sessions/{session.id}/shelf")
+    assert mine(before)["revealed"] is False
+    assert (await _reveal(api, "dana", sheet, groups=["identity"])).status_code == 200
+    after = await api("dana", "GET", f"/api/sessions/{session.id}/shelf")
+    assert mine(after)["revealed"] is True
+    shown = await api("dana", "GET", f"/api/sessions/{session.id}/revealed")
+    assert shown.json()[0]["kind"] == "stat_block"
+    assert shown.json()[0]["lore_entry_id"] == sheet["lore_entry_id"]
+    assert (await _take_back(api, "dana", sheet)).status_code == 200
+    gone = await api("dana", "GET", f"/api/sessions/{session.id}/shelf")
+    assert mine(gone)["revealed"] is False
+
+
+async def test_the_page_says_whether_it_has_a_draft_so_the_gm_need_not_ask(api, world, db):
+    """GET /draft is a 404 for "none"; the article's own read carries the answer
+    for a GM, and nothing for anyone else."""
+    sheet = await _odile(api, db, world)
+    gm = await _stats(api, "dana", sheet)
+    assert gm.status_code == 200
+    assert gm.json()["has_draft"] is False
+    assert (await _reveal(api, "dana", sheet, groups=["identity"])).status_code == 200
+    assert (await _stats(api, "priya", sheet)).json()["has_draft"] is None
+
+
 async def test_a_live_showing_opens_nothing_else_on_the_page(api, world, db):
     """A GM-only NPC shown by its block: the party reads the lines at the
     table, but the page, its files and the "shown to me" list stay shut."""
@@ -786,3 +858,32 @@ def test_the_kind_migration_follows_the_house_style():
     assert "op.add_column(" not in source
     assert "CHECK (kind IN ('handout', 'stat_block'))" in source
     assert "DROP COLUMN kind" in source
+
+
+def test_an_action_cost_is_drawn_as_the_glyph_the_sheet_uses():
+    """"one" and 1 are the same one action; the block prints it as ◆, the
+    way the sheet page and its legend do, never as a bare word or number."""
+    from app.services.sheet_projection import cells_text, row_cells
+
+    cols = {
+        "name": {"type": "str"},
+        "cost": {"type": "action_cost"},
+        "text": {"type": "text"},
+    }
+    drawn = {
+        "one": "◆",
+        "two": "◆◆",
+        "three": "◆◆◆",
+        "free": "◇",
+        "reaction": "↺",
+        1: "◆",
+        2: "◆◆",
+        3: "◆◆◆",
+        0: "◇",
+    }
+    for raw, glyph in drawn.items():
+        cells = row_cells({"name": "Whisper", "cost": raw, "text": "Odile turns."}, cols)
+        assert cells["cost"] == glyph
+        assert cells_text(cells) == f"Whisper {glyph} Odile turns."
+    # A cost the glyphs do not cover is left as it is.
+    assert row_cells({"name": "A", "cost": "varies"}, cols)["cost"] == "varies"
