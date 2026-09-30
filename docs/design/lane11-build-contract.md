@@ -621,6 +621,22 @@ and (`character_id` = a character whose page is this one, or `scope = party` and
 current parties, NULL = main). `xp.current` / `xp.next` are definition computed fields (PF2e reset mode
 subtracts `xp.spent`; 5e cumulative `step("xp_thresholds", level+1)`); `xp.start` is a GM-locked source field.
 
+**As built in PR 16** (`app/services/sheet_levelup.py`): a NULL-party award also counts for a character in
+no party at all; `xp.start` was not added (PF2e's `xp.current` is overridable, 5e keeps `xp.base`).
+`advancement` gains `next_level` and `max_level`; `level_waiting` = XP campaign ∧ `xp_current ≥ xp_next` ∧
+below the last level, and is not an `@ext` input. `access.can_level` is live: a GM always (a character), the
+owner only while waiting and `level` is not GM-locked. Route #23 on an active sheet rolls only `level =
+current + 1`, only the level's `hp.generator`, only for someone who may level; once rolled, that roll is the
+level's (`hp.method` fixed is refused). Route #27's step ids: `hp`, `features` (class `grants`), then per
+`choose` item `feat_<category>` / `skill_increase` / `asi_or_feat` / `boost` (suffixed `_2`… on repeats),
+`boost` for `levels[n].boosts`, and `review`; the class entry's `fields.levels[n].choose` replaces the
+definition's (its skill increase keeps the definition's `max_rank`, else `tables.skill_rank_max`). Choice
+values: a feat `{entry_id}` or `{name}` (Q8), a skill key, boost keys, `{mode:"asi", plus:{key:n}}` or
+`{mode:"feat", entry_id|name}`. A general slot takes skill feats; an improvement-or-feat takes its category
+and general. `changes` rows are `{path, label, before, after, why}` as printed text, a glob's ≥ 4 rows moving
+alike are one "Every other …" row, and a `New` row lists what the level added. Route #28 raises
+`hp.current` by the rise in `hp.max`, and the milestone is on the session in progress, else the last completed.
+
 ### 3.9 Frontend routes, pages and components
 
 | Route | Page | Uses |

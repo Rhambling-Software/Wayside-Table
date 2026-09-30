@@ -67,7 +67,13 @@ ONE_LEVEL = "A character goes up one level at a time."
 ROLL_STANDS = "The die is rolled for this level: the roll stands."
 
 #: Choices a level's ``choose`` may name that this flow walks.
-FEAT, SKILL, ASI, BOOST, SPELL = "feat", "skill_increase", "asi_or_feat", "boost", "spell"
+FEAT, SKILL, ASI, BOOST, SPELL = (
+    "feat",
+    "skill_increase",
+    "asi_or_feat",
+    "boost",
+    "spell",
+)
 #: How many of the steps' ``options`` a feat search may return.
 OPTIONS_LIMIT = 60
 
@@ -458,7 +464,9 @@ def _entries_field(ctx: S.Ctx, kind: str, prefer: tuple[str, ...]) -> str | None
 
 
 def _row_fields(ctx: S.Ctx, field_path: str, kind: str, wanted: Mapping) -> dict:
-    spec = dict(((ctx.definition.get("entries") or {}).get(kind) or {}).get("row") or {})
+    spec = dict(
+        ((ctx.definition.get("entries") or {}).get(kind) or {}).get("row") or {}
+    )
     spec.update((ctx.fields.get(field_path) or {}).get("row") or {})
     out = {}
     for k, v in wanted.items():
@@ -472,7 +480,12 @@ def _row_fields(ctx: S.Ctx, field_path: str, kind: str, wanted: Mapping) -> dict
 
 
 def _new_row(
-    ctx: S.Ctx, field_path: str, kind: str, name: str, live: Mapping | None, fields: dict
+    ctx: S.Ctx,
+    field_path: str,
+    kind: str,
+    name: str,
+    live: Mapping | None,
+    fields: dict,
 ) -> dict:
     now = utcnow()
     row = {
@@ -1091,8 +1104,7 @@ def _boost_step(ctx, plan: Plan, sid, count, value, values) -> None:
                     plan.data.pop(partial_path)
                     plan.written.add(partial_path)
         plan.summary.append(
-            "boosts: "
-            + ", ".join(_label_of(ctx, "abilities", k) for k in picked)
+            "boosts: " + ", ".join(_label_of(ctx, "abilities", k) for k in picked)
         )
         _stage(plan, "attribute boosts")
     plan.steps.append(step)
@@ -1149,7 +1161,11 @@ async def _asi_step(db, ctx, plan: Plan, sid, choose, value, values) -> None:
     ):
         why = "Raise the scores by whole points."
     elif total < 2:
-        why = "Place +2 to one score, or +1 to two." if total == 0 else "Place the last +1 first."
+        why = (
+            "Place +2 to one score, or +1 to two."
+            if total == 0
+            else "Place the last +1 first."
+        )
     elif total > 2 or any(v > 2 for v in clean.values()):
         why = "+2 to one score, or +1 to two."
     else:
@@ -1409,9 +1425,7 @@ async def last_played_session(db: AsyncSession, campaign_id: uuid.UUID):
             Session.campaign_id == campaign_id,
             Session.status == SessionStatus.completed,
         )
-        .order_by(
-            Session.confirmed_time.desc().nulls_last(), Session.created_at.desc()
-        )
+        .order_by(Session.confirmed_time.desc().nulls_last(), Session.created_at.desc())
         .limit(1)
     )
 
@@ -1506,7 +1520,10 @@ async def apply(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict:
         and _num(hp.get("current"))
     ):
         res = copy.deepcopy(sheet.resources or {})
-        res["hp"] = {**hp, "current": min(hp["current"] + hp_after - hp_before, hp_after)}
+        res["hp"] = {
+            **hp,
+            "current": min(hp["current"] + hp_after - hp_before, hp_after),
+        }
         sheet.resources = res
         sheet.resources_rev = (sheet.resources_rev or 0) + 1
         await db.flush()

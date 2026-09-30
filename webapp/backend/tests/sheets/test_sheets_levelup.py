@@ -170,9 +170,7 @@ async def test_the_ledgers_awards_since_the_sheet_was_made_are_its_xp(api, world
     await _preview(api, "marcus", world, sheet, status=403)
 
 
-async def test_a_party_award_counts_for_the_party_the_character_is_in(
-    api, world, db
-):
+async def test_a_party_award_counts_for_the_party_the_character_is_in(api, world, db):
     from app.models.party import Party, PartyMember
 
     sheet, _ids = await _ossian(api, world, db)
@@ -180,7 +178,9 @@ async def test_a_party_award_counts_for_the_party_the_character_is_in(
     other = Party(campaign_id=world.campaign.id, name="The other lot")
     db.add_all([main, other])
     await db.flush()
-    db.add(PartyMember(party_id=other.id, character_id=world.characters["Ossian Vale"].id))
+    db.add(
+        PartyMember(party_id=other.id, character_id=world.characters["Ossian Vale"].id)
+    )
     await db.flush()
     await _award(db, world, 200)  # the main party's: not Ossian's any more
     await _award(db, world, 700, party_id=other.id)
@@ -188,9 +188,7 @@ async def test_a_party_award_counts_for_the_party_the_character_is_in(
     assert body["values"]["xp.current"] == 700
 
 
-async def test_a_player_levels_only_when_it_is_waiting_and_a_gm_always(
-    api, world, db
-):
+async def test_a_player_levels_only_when_it_is_waiting_and_a_gm_always(api, world, db):
     sheet, _ids = await _ossian(api, world, db)
     r = await _preview(api, "priya", world, sheet, status=403)
     assert r == {"detail": sheet_levelup.NOT_YET}
@@ -407,7 +405,11 @@ async def test_pf2e_reach_level_7_keeps_a_version_first_and_adds_a_milestone(
     assert fleet["ref"]["entry_id"] == ids["feat/fleet"]
     assert fleet["fields"] == {"level": 7, "slot": "general"}
     features = [e["name"] for e in out["entries"] if e["field"] == "class_features"]
-    assert features == ["Evasive Reflexes", "Perception Mastery", "Weapon Specialization"]
+    assert features == [
+        "Evasive Reflexes",
+        "Perception Mastery",
+        "Weapon Specialization",
+    ]
 
     versions = (
         await db.scalars(
@@ -578,7 +580,9 @@ async def test_5e_hit_points_roll_the_die_and_the_roll_stands(api, world, db, rn
     # Rolled, the roll stands: taking the fixed value instead is refused.
     p = await _preview(api, "priya", world, sheet, hp={"method": "fixed"})
     assert p["valid"] is False
-    assert p["problems"] == [{"path": "hp.method", "message": sheet_levelup.ROLL_STANDS}]
+    assert p["problems"] == [
+        {"path": "hp.method", "message": sheet_levelup.ROLL_STANDS}
+    ]
     p = await _preview(
         api,
         "priya",
@@ -654,7 +658,10 @@ async def test_5e_improvement_rules_and_a_feat_instead(api, world, db):
         "dana",
         "PATCH",
         f"{_base(world)}/sheets/{sheet['id']}",
-        json={"expected_version": sheet["version"], "data": {"abilities.str.score": 19}},
+        json={
+            "expected_version": sheet["version"],
+            "data": {"abilities.str.score": 19},
+        },
     )
     assert r.status_code == 200, r.text
     assert (await asi({"mode": "asi", "plus": {"str": 2}}))["blocking"] == (
