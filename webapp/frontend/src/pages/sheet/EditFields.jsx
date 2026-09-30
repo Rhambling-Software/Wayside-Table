@@ -376,9 +376,14 @@ export function SourceField({ model, path, ed, label }) {
   );
   return (
     <div className={cx("csf", spec.type === "bool" && "csf--check", locked && "csf--locked")}>
-      <label className="csf__l" htmlFor={id}>
-        {text}
-      </label>
+      {/* Pips are a group, not a control a label can point at. */}
+      {spec.type === "rank" ? (
+        <span className="csf__l">{text}</span>
+      ) : (
+        <label className="csf__l" htmlFor={id}>
+          {text}
+        </label>
+      )}
       {control}
       {locked && <LockedChip />}
       <LockButton ed={ed} lockKey={path} label={text} />

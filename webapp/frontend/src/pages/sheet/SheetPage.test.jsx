@@ -7,6 +7,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -776,15 +777,15 @@ describe("a private group's pill", () => {
   it("says the same when the server names them in the audience it kept", async () => {
     const said = {
       kind: "mine",
-      user: { user_id: "u-priya", name: "Priya Raghunathan" },
+      user: { user_id: "u-tomas", name: "Tomás Rivera" },
       people: [],
       gms: [{ user_id: "u-dana", name: "Dana Whitlock" }],
     };
     serve({ with: { ...mine("gm"), sheet: { ...mine("gm").sheet, visibility: { "*": said } } } });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
     const priv = await cardOf("Private notes");
-    expect(priv).toHaveTextContent("Just Priya and the GM");
-    expect(priv).not.toHaveTextContent("Raghunathan");
+    expect(priv).toHaveTextContent("Who can see it: Tomás and the GM");
+    expect(priv).not.toHaveTextContent("Rivera");
   });
 
   it("says 'Just Priya and the GM' to the GM, never naming a GM", async () => {
@@ -837,7 +838,7 @@ describe("the Export menu and the tables", () => {
   });
 
   it("hides the header controls and the save line on paper, where the actions are now (the title's row)", () => {
-    const css = readFileSync(fileURLToPath(new URL("./Sheet.css", import.meta.url)), "utf-8");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "Sheet.css"), "utf-8");
     const print = css.slice(css.indexOf("@media print"));
     // The @media block ends at the first closing brace that starts a line.
     const rule = print.slice(0, print.indexOf("\n}\n"));
