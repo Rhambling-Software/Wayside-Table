@@ -57,6 +57,12 @@ vi.mock("../../api/scenes.js", () => ({
 vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
 vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
 // Table rules & safety's quiet count (lane 7) is TableMode.test's; here nothing waits.
+vi.mock("../../api/sheets.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchSheetReveal: vi.fn(),
+  showSheetToTable: vi.fn(),
+  takeSheetBack: vi.fn(),
+}));
 vi.mock("../../api/safety.js", () => ({ fetchSafetyWaiting: vi.fn(() => Promise.resolve({ waiting: 0 })) }));
 
 const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress", my_role: "gm" };
@@ -1277,5 +1283,54 @@ describe("on a phone", () => {
     expect(within(stage).getByRole("heading", { name: /Surveyor’s warrant/ })).toBeInTheDocument();
     await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+});
+
+/* ── A card whose page has a block (lane 11 PR 12, IS-420, IS-422) ────────── */
+
+describe("a card with a block", () => {
+  const BLOCK_CARD = card("c-odile-page", {
+    card_kind: "lore",
+    lore_entry_id: "entry-odile",
+    snapshot: {
+      kind: "lore",
+      entry_type: "npc",
+      title: "Odile Marsh",
+      summary: "Tidewatch surveyor.",
+      stats: {
+        kind: "sheet",
+        entity_kind: "creature",
+        sheet_id: "sheet-odile",
+        block: [{ type: "heading", fields: ["name"], text: "Odile Marsh", level: "Creature 4" }],
+        values: {},
+        visibility: { name: { kind: "gm" } },
+        hot: { hp: { path: "hp", current: 44, max: 58, temp: 0 }, conditions: [] },
+      },
+    },
+  });
+
+  it("is shown by field, not by a text (Show the table…, D206)", async () => {
+    const sheetsApi = await import("../../api/sheets.js");
+    sheetsApi.fetchSheetReveal.mockResolvedValue({
+      groups: [{ id: "identity", label: "Name, level and traits", shown: false, gm_only: false }],
+      targets: [{ id: "players", can: true }, { id: "discord", can: true }],
+      playing_session_id: "s-14",
+      live_reveal_ids: [],
+    });
+    sheetsApi.showSheetToTable.mockResolvedValue({ shown_groups: ["identity"], reveal_id: "r-9" });
+    renderBoard({ cards: [BLOCK_CARD] });
+    const odile = await screen.findByRole("article", { name: /Odile Marsh/ });
+    expect(within(odile).getByRole("group", { name: "HP" })).toHaveTextContent("44");
+    await userEvent.click(within(odile).getByRole("button", { name: "Show the table" }));
+    const dialog = await screen.findByRole("dialog", { name: /Show Odile Marsh to the table/ });
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: "Name, level and traits" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Show it" }));
+    await waitFor(() =>
+      expect(sheetsApi.showSheetToTable).toHaveBeenCalledWith("camp-1", "sheet-odile", {
+        groups: ["identity"],
+        targets: ["players", "discord"],
+      }),
+    );
+    expect(shelfApi.revealShelfCard).not.toHaveBeenCalled();
   });
 });

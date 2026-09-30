@@ -538,6 +538,10 @@ rolled); `notes` richtext `wiki_section: "Notes"`. No computed fields, no modifi
   "visibility": { "<path or group>": audience_json } }
 ```
 
+  **PR 12** adds `definition_id`, `definition_name` and `hot: {hp: {path, label, current, max, temp}, conditions: [{slug, name, value, until?}]}`
+  (the table card's; dropped by `for_viewer` for anyone but the GMs and the owner); a `table`/`list` line over one rows field keeps
+  `rows` (each row's printed cells) and `columns`, and `visibility` carries `<field>[*].<column>`, so a reader shown some columns
+  (Strikes: names only) reads those; block items' `*` globs expand to the fields they name.
   Every reader goes through `sheet_projection.for_viewer(stats, viewer)` (drops lines/values the viewer can't see;
   legacy envelopes keep today's `_filter_stats` rule). `values` is kept so today's readers (Article margin,
   `CardFace.statsOf`, `Preview`) keep working until PRs 9/12 move them to `block`. The summariser and
@@ -591,11 +595,11 @@ All errors `{"detail": "…"}` (validation may add `"errors": [{path, message}]`
 `set {path, value}` (a resource's current, `<resource>.temp`, or a track) · `rows {path, column, value, where?}` (a column of every matching row of an
 `entries`/`rows` list; that column becomes hot) · `condition {slug, add? | remove?}` · `spend {path, into, die, each?}` (5e Hit Point Dice: `count` spent,
 `rolled` + `count × each` into `into`, at least `count` — SRD 5.2.1's 1 per die, applied to the typed total). Any op may carry `label` (a glob's line) and `note` (an expression the dialog prints).
-| 15 | GET `/{cid}/sheets/{sid}/reveal` | GM | — | `{groups: [{id, label, shown: bool, gm_only: bool}], targets: [{id: "players"\|"discord", can: bool, why?}], playing_session_id}` | A / 12 |
-| 16 | POST `/{cid}/sheets/{sid}/reveal` | GM | `{groups: [id], targets: ["players","discord"]}` | `{shown_groups, reveal_id?}` — sets those groups' fields to **party** for good (D206); if a session is in progress, `handout_service.create_reveal(entry, party, piece_label="Stat block", player_text=<rendered shown lines>)` + dispatch | A / 12 |
-| 17 | POST `/{cid}/sheets/{sid}/reveal/take-back` | GM | `{groups?: [id]}` (all if omitted) | same shape; groups → gm; live reveals revoked (D238 notifications as for handouts) | A / 12 |
-| 18 | POST `/{cid}/sheets/{sid}/project` | GM | `{title?}` | 201 `{lore_entry_id, sheet_id}` — new `npc` page (audience gm) + creature sheet from `project_from.character` evaluated over the character; a copy (IS-421) | A / 12 |
-| 19 | POST `/api/sessions/{sid}/shelf/{card_id}/resources` | GM | as #7 | `{resources}` on `shelf_cards.resources` (D207 rule cards) | A / 12 |
+| 15 | GET `/{cid}/sheets/{sid}/reveal` | GM | — | `{groups: [{id, label, shown: bool, gm_only: bool}], targets: [{id: "players"\|"discord", can: bool, why?}], playing_session_id}` **PR 12:** + `live_reveal_ids`; a gm-only group is `never:<path>` (a field `audience: gm` in no `reveal` group) | A / 12 |
+| 16 | POST `/{cid}/sheets/{sid}/reveal` | GM | `{groups: [id], targets: ["players","discord"]}` | `{shown_groups, reveal_id?}` — sets those groups' fields to **party** for good (D206); if a session is in progress, `handout_service.create_reveal(entry, party, piece_label="Stat block", player_text=<rendered shown lines>)` + dispatch. **PR 12:** stored under the group's id in `field_visibility` (a hand-set audience on a field inside the group gives way); `player_text` = `sheet_projection.lines_text(table_lines(stats))`; Discord through the shelf's `shelf_reveal` event (it carries `player_text`); the live reveal opens nothing else on the page (`handout_service.STAT_BLOCK_PIECE`) and the bell goes only to party members who can read the page | A / 12 |
+| 17 | POST `/{cid}/sheets/{sid}/reveal/take-back` | GM | `{groups?: [id]}` (all if omitted) | `{shown_groups, revoked: [reveal id]}`; groups → gm; **every** live stat-block reveal of the page revoked (D238 notifications as for handouts) | A / 12 |
+| 18 | POST `/{cid}/sheets/{sid}/project` | GM | `{title?}` | 201 `{lore_entry_id, sheet_id}` — new `npc` page (audience gm) + creature sheet from `project_from.character` evaluated over the character; a copy (IS-421). **PR 12:** + `skipped` (paths whose value did not fit); a definition with no `project_from.character` (generic) copies the source fields both share by path; `source_ref.projected_from` records the sheet and version | A / 12 |
+| 19 | POST `/api/sessions/{sid}/shelf/{card_id}/resources` | GM | as #7 | `{resources, hp_max}` on `shelf_cards.resources` (D207 rule cards); ops `hp` (current/temp) and `conditions.<slug>` (no `ref`); max from the record's `stats.values` `hp.max`\|`hit_points`\|`hp`; `ShelfCardOut.resources` | A / 12 |
 | 20 | POST `/{cid}/lore/{eid}/sheet/draft` | GM | `{mode: "generate_statblock", note?}` | 201 draft (existing draft pipeline; `draft_fields`; lands in Suggested wiki updates; approval writes the sheet) | A / 7 (server), 14 (Instant NPC UI) |
 | 21 | GET `/api/admin/sheet-definitions` | admin | — | `[{id, system_key, entity_kind, version, status, source, pack: {id,name}\|null, sheets_count, fixtures}]` | A / 8 |
 | — | pack import response (existing routes) | — | — | + `sheet_definitions: [{file, entity_kind, version, status: "activated"\|"refused", errors, warnings, fixtures: {passed, failed, failures}}]` | A / 8 |
