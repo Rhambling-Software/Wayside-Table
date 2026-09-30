@@ -1,0 +1,41 @@
+{
+  "name": "Modifiers stack two ways: bonus (best per type) and flat (all)",
+  "description": "The same modifiers target both saves. reflex has stack \"bonus\": per stack type only the highest bonus and the lowest penalty apply (the first of equal values wins), untyped all apply. fortitude has stack \"flat\": every modifier applies. A modifier whose when is false is not listed at all. A number is accepted where an expression is expected.",
+  "definition": {
+    "sheet": { "id": "test-stacking", "system": "test", "entity_kind": "character", "version": 1, "name": "Stacking" },
+    "fields": {
+      "flag": { "type": "bool", "default": false },
+      "reflex": { "type": "computed", "expr": "10", "stack": "bonus", "selectors": ["checks.save", "checks.reflex"] },
+      "fortitude": { "type": "computed", "expr": "10", "stack": "flat", "selectors": ["checks.save", "checks.fortitude"] }
+    },
+    "modifiers": [
+      { "id": "heroism", "label": "Heroism", "target": "checks.save", "value": "1", "stack": "status" },
+      { "label": "Bless+", "target": "checks.save", "value": "2", "stack": "status" },
+      { "label": "Frightened", "target": "checks.save", "value": "-1", "stack": "status" },
+      { "label": "Cover", "target": "checks.save", "value": "-1", "stack": "circumstance" },
+      { "label": "Flanked", "target": "checks.save", "value": "-2", "stack": "circumstance" },
+      { "label": "Ring", "target": "checks.save", "value": "1", "stack": "item" },
+      { "label": "Cloak", "target": "checks.save", "value": "2", "stack": "item" },
+      { "label": "Hunch", "target": "checks.save", "value": "-1" },
+      { "label": "Hunch again", "target": "checks.save", "value": "-1", "stack": "untyped" },
+      { "label": "Off", "target": "checks.save", "value": "5", "stack": "status", "when": "@flag" },
+      { "label": "Tie", "target": "checks.save", "value": 2, "stack": "item" }
+    ]
+  },
+  "data": {},
+  "expect": {
+    "values": { "reflex": 9, "fortitude": 12 },
+    "modifiers": {
+      "reflex": [
+        ["Heroism", 1, false], ["Bless+", 2, true], ["Frightened", -1, true], ["Cover", -1, false],
+        ["Flanked", -2, true], ["Ring", 1, false], ["Cloak", 2, true], ["Hunch", -1, true],
+        ["Hunch again", -1, true], ["Tie", 2, false]
+      ],
+      "fortitude": [
+        ["Heroism", 1, true], ["Bless+", 2, true], ["Frightened", -1, true], ["Cover", -1, true],
+        ["Flanked", -2, true], ["Ring", 1, true], ["Cloak", 2, true], ["Hunch", -1, true],
+        ["Hunch again", -1, true], ["Tie", 2, true]
+      ]
+    }
+  }
+}

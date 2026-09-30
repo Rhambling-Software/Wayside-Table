@@ -1,0 +1,48 @@
+{
+  "name": "Manual overrides and rounding",
+  "description": "overrides[path] = {value, reason} replaces a computed value only when the field is overridable; the derivation keeps the computed terms and records {value, reason, computed}. round (down = floor, up = ceil, nearest = half away from zero) applies last: after modifiers and after a manual override.",
+  "definition": {
+    "sheet": { "id": "test-overrides", "system": "test", "entity_kind": "character", "version": 1, "name": "Overrides" },
+    "fields": {
+      "dex": { "type": "modifier" },
+      "ac": { "type": "computed", "expr": "10 + @dex", "overridable": true, "derivation": ["10", "Dex"] },
+      "fixed": { "type": "computed", "expr": "10 + @dex" },
+      "half_down": { "type": "computed", "expr": "7 / 2", "round": "down" },
+      "half_up": { "type": "computed", "expr": "7 / 2", "round": "up" },
+      "half_nearest": { "type": "computed", "expr": "7 / 2", "round": "nearest" },
+      "neg_nearest": { "type": "computed", "expr": "-7 / 2", "round": "nearest" },
+      "neg_down": { "type": "computed", "expr": "-7 / 2", "round": "down" },
+      "neg_up": { "type": "computed", "expr": "-7 / 2", "round": "up" },
+      "mod_then_round": { "type": "computed", "expr": "5 / 2", "round": "down" },
+      "unrounded": { "type": "computed", "expr": "5 / 4" },
+      "rounded_override": { "type": "computed", "expr": "1 + 1", "overridable": true, "round": "down" }
+    },
+    "modifiers": [ { "label": "Half more", "target": "mod_then_round", "value": "0.5" } ]
+  },
+  "data": { "dex": 3 },
+  "overrides": {
+    "ac": { "value": 25, "reason": "Ring of the GM" },
+    "fixed": { "value": 99, "reason": "not overridable, so ignored" },
+    "rounded_override": { "value": 7.9 }
+  },
+  "expect": {
+    "values": {
+      "ac": 25,
+      "fixed": 13,
+      "half_down": 3,
+      "half_up": 4,
+      "half_nearest": 4,
+      "neg_nearest": -4,
+      "neg_down": -4,
+      "neg_up": -3,
+      "mod_then_round": 3,
+      "unrounded": 1.25,
+      "rounded_override": 7
+    },
+    "derivations": { "ac": [["10", 10], ["Dex", 3]] },
+    "overrides": {
+      "ac": { "value": 25, "computed": 13, "reason": "Ring of the GM" },
+      "rounded_override": { "value": 7.9, "computed": 2, "reason": "" }
+    }
+  }
+}

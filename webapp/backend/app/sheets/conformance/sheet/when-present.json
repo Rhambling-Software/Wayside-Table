@@ -1,0 +1,21 @@
+{
+  "name": "when: the same fields present",
+  "description": "The definition of when-absent.json with caster true and level 4: spell_dc and tradition are present and dependents read their values; high_level is absent instead.",
+  "definition": {
+    "sheet": { "id": "test-when", "system": "test", "entity_kind": "character", "version": 1, "name": "When" },
+    "fields": {
+      "level": { "type": "int" },
+      "caster": { "type": "bool", "default": false },
+      "spell_dc": { "type": "computed", "when": "@caster", "expr": "10 + @level" },
+      "spell_attack": { "type": "computed", "expr": "@spell_dc - 10" },
+      "tradition": { "type": "str", "when": "@caster" },
+      "high_level": { "type": "computed", "when": "@level >= 5", "expr": "1" }
+    }
+  },
+  "data": { "level": 4, "caster": true, "tradition": "Arcane" },
+  "expect": {
+    "values": { "spell_dc": 14, "spell_attack": 4, "tradition": "Arcane", "high_level": null },
+    "absent": ["high_level"],
+    "present": ["spell_dc", "tradition"]
+  }
+}

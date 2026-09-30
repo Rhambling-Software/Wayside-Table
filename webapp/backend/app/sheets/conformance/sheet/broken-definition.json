@@ -1,0 +1,19 @@
+{
+  "name": "A definition that did not compile still evaluates what it can",
+  "description": "invalid_definition: the validator refuses this definition, but evaluation never throws. A field whose expression does not compile (a parse error, dice) is null and reported as {path, code: \"runtime\"}; its dependents read that null; every other field is unaffected.",
+  "invalid_definition": true,
+  "definition": {
+    "sheet": { "id": "test-broken", "system": "test", "entity_kind": "character", "version": 1, "name": "Broken" },
+    "fields": {
+      "good": { "type": "computed", "expr": "1 + 1" },
+      "bad": { "type": "computed", "expr": "1 +" },
+      "uses_bad": { "type": "computed", "expr": "@bad + 1" },
+      "rolled": { "type": "computed", "expr": "2d6" }
+    }
+  },
+  "data": {},
+  "expect": {
+    "values": { "good": 2, "bad": null, "uses_bad": 1, "rolled": null },
+    "errors": [ { "path": "bad", "code": "runtime" }, { "path": "rolled", "code": "runtime" } ]
+  }
+}

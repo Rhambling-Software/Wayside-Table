@@ -1,0 +1,48 @@
+{
+  "name": "Repeat groups: one template, a field per key",
+  "description": "repeat.abilities expands to abilities.<key>.score and abilities.<key>.mod for str, dex and con, with $ (the key) substituted in paths and selectors and $label/$<param> in text. A modifier reaches one key through its selector checks.$ and every key through checks.ability. Defaults apply per key (con's score). floor((9 - 10) / 2) is -1. Under stack bonus a status bonus and a status penalty both apply.",
+  "definition": {
+    "sheet": { "id": "test-repeat", "system": "test", "entity_kind": "character", "version": 1, "name": "Repeat" },
+    "repeat": {
+      "abilities": {
+        "keys": ["str", "dex", "con"],
+        "labels": { "str": "Strength", "dex": "Dexterity", "con": "Constitution" },
+        "params": { "str": { "short": "Str" }, "dex": { "short": "Dex" }, "con": { "short": "Con" } },
+        "fields": {
+          "score": { "type": "int", "label": "$label", "default": 10 },
+          "mod": {
+            "type": "computed",
+            "label": "$short",
+            "expr": "floor((@abilities.$.score - 10) / 2)",
+            "selectors": ["checks.$", "checks.ability"],
+            "stack": "bonus"
+          }
+        }
+      }
+    },
+    "fields": {
+      "best": { "type": "computed", "expr": "max(@abilities.str.mod, @abilities.dex.mod, @abilities.con.mod)" },
+      "inspired": { "type": "bool" }
+    },
+    "modifiers": [
+      { "label": "Enfeebled", "target": "checks.str", "value": "-2", "stack": "status" },
+      { "label": "Inspired", "target": "checks.ability", "value": "1", "stack": "status", "when": "@inspired" }
+    ]
+  },
+  "data": { "abilities.str.score": 18, "abilities.dex.score": 9, "inspired": true },
+  "expect": {
+    "values": {
+      "abilities.str.score": 18,
+      "abilities.str.mod": 3,
+      "abilities.dex.score": 9,
+      "abilities.dex.mod": 0,
+      "abilities.con.score": 10,
+      "abilities.con.mod": 1,
+      "best": 3
+    },
+    "modifiers": {
+      "abilities.str.mod": [["Enfeebled", -2, true], ["Inspired", 1, true]],
+      "abilities.dex.mod": [["Inspired", 1, true]]
+    }
+  }
+}

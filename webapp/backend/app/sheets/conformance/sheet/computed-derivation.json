@@ -1,0 +1,35 @@
+{
+  "name": "A computed value and its derivation (AC 23)",
+  "description": "ac = 10 + min(Dex, cap) + Prof + Item. The derivation names one label per top-level + or - term, in order; a label may carry a note (an expression). A parenthesised sum is one term, and a subtracted term shows as negative. min() ignores a missing cap.",
+  "definition": {
+    "sheet": { "id": "test-ac", "system": "test", "entity_kind": "character", "version": 1, "name": "AC test" },
+    "scales": { "prof": { "names": ["untrained", "trained", "expert", "master", "legendary"], "bonus": [0, 2, 4, 6, 8] } },
+    "fields": {
+      "level": { "type": "int", "min": 1, "max": 20, "default": 1 },
+      "dex": { "type": "modifier", "label": "Dex" },
+      "armor.dex_cap": { "type": "int" },
+      "armor.item": { "type": "int", "default": 0 },
+      "armor.rank": { "type": "rank", "scale": "prof" },
+      "shield.cap": { "type": "int" },
+      "armor.prof": { "type": "computed", "expr": "if(@armor.rank > 0, rank(@armor.rank) + @level, 0)" },
+      "ac": {
+        "type": "computed",
+        "label": "Armor Class",
+        "expr": "10 + min(@dex, @armor.dex_cap) + @armor.prof + @armor.item",
+        "derivation": ["10", "Dex", { "label": "Prof", "note": "rank_name(@armor.rank)" }, "Item"],
+        "overridable": true,
+        "stack": "bonus"
+      },
+      "touch": { "type": "computed", "expr": "(10 + @dex) - (@armor.item)", "derivation": ["Base", "Item"] },
+      "capped": { "type": "computed", "expr": "min(@dex, @shield.cap)" }
+    }
+  },
+  "data": { "level": 6, "dex": 4, "armor.dex_cap": 5, "armor.item": 1, "armor.rank": 1 },
+  "expect": {
+    "values": { "ac": 23, "armor.prof": 8, "touch": 13, "capped": 4, "level": 6, "armor.rank": 1, "dex": 4 },
+    "derivations": {
+      "ac": [["10", 10], ["Dex", 4], ["Prof", 8, "trained"], ["Item", 1]],
+      "touch": [["Base", 14], ["Item", -1]]
+    }
+  }
+}

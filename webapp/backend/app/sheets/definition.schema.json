@@ -1,0 +1,2536 @@
+{
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "cost": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "traits": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Traits"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "Advancement": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "xp",
+            "milestone"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "reset",
+                "cumulative"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
+        },
+        "current": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "thresholds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Thresholds"
+        },
+        "or_gm": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Or Gm"
+        },
+        "on_level": {
+          "items": {
+            "$ref": "#/$defs/OnLevelOp"
+          },
+          "title": "On Level",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Advancement",
+      "type": "object"
+    },
+    "ArrayMethod": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "kind": {
+          "const": "array",
+          "title": "Kind",
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Values",
+          "type": "array"
+        },
+        "assign": {
+          "const": "free",
+          "default": "free",
+          "title": "Assign",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "values"
+      ],
+      "title": "ArrayMethod",
+      "type": "object"
+    },
+    "BlockItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "heading",
+            "traits",
+            "inline",
+            "property",
+            "table",
+            "saves",
+            "list",
+            "text",
+            "rule"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fields"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "conditioned": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Conditioned"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "BlockItem",
+      "type": "object"
+    },
+    "BoostsMethod": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "kind": {
+          "const": "boosts",
+          "title": "Kind",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        },
+        "free": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Free",
+          "type": "integer"
+        },
+        "cap": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cap"
+        },
+        "partial_above": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partial Above"
+        }
+      },
+      "required": [
+        "kind",
+        "steps"
+      ],
+      "title": "BoostsMethod",
+      "type": "object"
+    },
+    "Choose": {
+      "additionalProperties": false,
+      "properties": {
+        "choose": {
+          "minimum": 1,
+          "title": "Choose",
+          "type": "integer"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ChooseFrom"
+            }
+          ],
+          "title": "From"
+        }
+      },
+      "required": [
+        "choose",
+        "from"
+      ],
+      "title": "Choose",
+      "type": "object"
+    },
+    "ChooseFrom": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "level_max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level Max"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "ChooseFrom",
+      "type": "object"
+    },
+    "Column": {
+      "additionalProperties": false,
+      "properties": {
+        "expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "An expression (§3.4)",
+          "title": "Expr"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "derivation": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/DerivationNote"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Derivation"
+        },
+        "selectors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selectors"
+        },
+        "round": {
+          "anyOf": [
+            {
+              "enum": [
+                "down",
+                "up",
+                "nearest"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Round"
+        },
+        "stack": {
+          "anyOf": [
+            {
+              "enum": [
+                "bonus",
+                "flat"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stack"
+        }
+      },
+      "required": [
+        "expr"
+      ],
+      "title": "Column",
+      "type": "object"
+    },
+    "DerivationNote": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "An expression (§3.4)",
+          "title": "Note"
+        }
+      },
+      "required": [
+        "label",
+        "note"
+      ],
+      "title": "DerivationNote",
+      "type": "object"
+    },
+    "EntryKind": {
+      "additionalProperties": false,
+      "properties": {
+        "row": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldDef"
+          },
+          "title": "Row",
+          "type": "object"
+        }
+      },
+      "title": "EntryKind",
+      "type": "object"
+    },
+    "FieldDef": {
+      "additionalProperties": false,
+      "description": "One field. Which keys apply depends on ``type`` (``TYPE_KEYS``).",
+      "properties": {
+        "type": {
+          "enum": [
+            "int",
+            "number",
+            "modifier",
+            "str",
+            "text",
+            "richtext",
+            "bool",
+            "enum",
+            "tags",
+            "quantity",
+            "die",
+            "percentile",
+            "dice_expr",
+            "resource",
+            "track",
+            "rank",
+            "dots",
+            "action_cost",
+            "rows",
+            "entries",
+            "computed",
+            "derived_rows"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        },
+        "audience": {
+          "anyOf": [
+            {
+              "enum": [
+                "table",
+                "party",
+                "gm"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audience"
+        },
+        "locked": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locked"
+        },
+        "generator": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Generator"
+        },
+        "selectors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selectors"
+        },
+        "required": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Required"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step"
+        },
+        "default": {
+          "default": null,
+          "title": "Default"
+        },
+        "stack": {
+          "anyOf": [
+            {
+              "enum": [
+                "bonus",
+                "flat"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stack"
+        },
+        "max_length": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Length"
+        },
+        "wiki_section": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wiki Section"
+        },
+        "choices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Choices"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From"
+        },
+        "free": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Free"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Steps"
+        },
+        "derive": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "half",
+                  "fifth"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Derive"
+        },
+        "max_expr": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Expr"
+        },
+        "reset": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reset"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size"
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labels"
+        },
+        "segments": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segments"
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scale"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/FieldDef"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "sort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sort"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filter"
+        },
+        "over": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Over"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Where"
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/Column"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Columns"
+        },
+        "expr": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expr"
+        },
+        "round": {
+          "anyOf": [
+            {
+              "enum": [
+                "down",
+                "up",
+                "nearest"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Round"
+        },
+        "overridable": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overridable"
+        },
+        "derivation": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/DerivationNote"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Derivation"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "FieldDef",
+      "type": "object"
+    },
+    "FixedMethod": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "kind": {
+          "const": "fixed",
+          "title": "Kind",
+          "type": "string"
+        },
+        "expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "An expression (§3.4)",
+          "title": "Expr"
+        }
+      },
+      "required": [
+        "kind",
+        "expr"
+      ],
+      "title": "FixedMethod",
+      "type": "object"
+    },
+    "Generator": {
+      "additionalProperties": false,
+      "properties": {
+        "methods": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "array": "#/$defs/ArrayMethod",
+                "boosts": "#/$defs/BoostsMethod",
+                "fixed": "#/$defs/FixedMethod",
+                "point_buy": "#/$defs/PointBuyMethod",
+                "roll": "#/$defs/RollMethod"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ArrayMethod"
+              },
+              {
+                "$ref": "#/$defs/PointBuyMethod"
+              },
+              {
+                "$ref": "#/$defs/RollMethod"
+              },
+              {
+                "$ref": "#/$defs/BoostsMethod"
+              },
+              {
+                "$ref": "#/$defs/FixedMethod"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Methods",
+          "type": "array"
+        }
+      },
+      "required": [
+        "methods"
+      ],
+      "title": "Generator",
+      "type": "object"
+    },
+    "HpGenerator": {
+      "additionalProperties": false,
+      "properties": {
+        "generator": {
+          "title": "Generator",
+          "type": "string"
+        }
+      },
+      "required": [
+        "generator"
+      ],
+      "title": "HpGenerator",
+      "type": "object"
+    },
+    "Level": {
+      "additionalProperties": false,
+      "properties": {
+        "hp": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "$ref": "#/$defs/HpGenerator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hp"
+        },
+        "grants": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Grants",
+          "type": "array"
+        },
+        "boosts": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Boosts"
+        },
+        "choose": {
+          "items": {
+            "$ref": "#/$defs/LevelChoice"
+          },
+          "title": "Choose",
+          "type": "array"
+        }
+      },
+      "title": "Level",
+      "type": "object"
+    },
+    "LevelChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "feat",
+            "skill_increase",
+            "asi_or_feat",
+            "spell",
+            "boost"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "max_rank": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Rank"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "LevelChoice",
+      "type": "object"
+    },
+    "Licence": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notice"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Licence",
+      "type": "object"
+    },
+    "Modifier": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "target": {
+          "minLength": 1,
+          "title": "Target",
+          "type": "string"
+        },
+        "mode": {
+          "default": "add",
+          "enum": [
+            "add",
+            "multiply",
+            "override",
+            "upgrade",
+            "downgrade",
+            "cap"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "An expression (§3.4)",
+          "title": "Value"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        },
+        "stack": {
+          "default": "untyped",
+          "title": "Stack",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        }
+      },
+      "required": [
+        "target",
+        "value"
+      ],
+      "title": "Modifier",
+      "type": "object"
+    },
+    "OnLevelOp": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "add",
+            "set"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "An expression (§3.4)",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "op",
+        "path",
+        "value"
+      ],
+      "title": "OnLevelOp",
+      "type": "object"
+    },
+    "Page": {
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "title": "Page",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/SheetGroup"
+          },
+          "title": "Groups",
+          "type": "array"
+        }
+      },
+      "required": [
+        "page"
+      ],
+      "title": "Page",
+      "type": "object"
+    },
+    "PointBuyMethod": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "kind": {
+          "const": "point_buy",
+          "title": "Kind",
+          "type": "string"
+        },
+        "budget": {
+          "minimum": 0,
+          "title": "Budget",
+          "type": "integer"
+        },
+        "floor": {
+          "title": "Floor",
+          "type": "integer"
+        },
+        "ceil": {
+          "title": "Ceil",
+          "type": "integer"
+        },
+        "cost": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Cost",
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind",
+        "budget",
+        "floor",
+        "ceil",
+        "cost"
+      ],
+      "title": "PointBuyMethod",
+      "type": "object"
+    },
+    "Reminder": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "text"
+      ],
+      "title": "Reminder",
+      "type": "object"
+    },
+    "RepeatGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "keys": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Keys",
+          "type": "array"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "title": "Params",
+          "type": "object"
+        },
+        "fields": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldDef"
+          },
+          "minProperties": 1,
+          "title": "Fields",
+          "type": "object"
+        }
+      },
+      "required": [
+        "keys",
+        "fields"
+      ],
+      "title": "RepeatGroup",
+      "type": "object"
+    },
+    "ResourceOp": {
+      "additionalProperties": true,
+      "description": "A rest's operation. Its full vocabulary is the hot half's (PR 11), so\nbeyond ``op`` and ``path`` the keys are passed through for now.",
+      "properties": {
+        "op": {
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "title": "ResourceOp",
+      "type": "object"
+    },
+    "Rest": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "ops": {
+          "items": {
+            "$ref": "#/$defs/ResourceOp"
+          },
+          "title": "Ops",
+          "type": "array"
+        }
+      },
+      "title": "Rest",
+      "type": "object"
+    },
+    "Reveal": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "fields"
+      ],
+      "title": "Reveal",
+      "type": "object"
+    },
+    "RollMethod": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "kind": {
+          "const": "roll",
+          "title": "Kind",
+          "type": "string"
+        },
+        "expr": {
+          "title": "Expr",
+          "type": "string"
+        },
+        "times": {
+          "default": 1,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Times",
+          "type": "integer"
+        },
+        "assign": {
+          "anyOf": [
+            {
+              "enum": [
+                "free",
+                "in_order"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assign"
+        },
+        "reroll": {
+          "default": "none",
+          "enum": [
+            "none",
+            "once",
+            "any"
+          ],
+          "title": "Reroll",
+          "type": "string"
+        },
+        "per_level": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Per Level"
+        }
+      },
+      "required": [
+        "kind",
+        "expr"
+      ],
+      "title": "RollMethod",
+      "type": "object"
+    },
+    "Scale": {
+      "additionalProperties": false,
+      "properties": {
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Names",
+          "type": "array"
+        },
+        "bonus": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "title": "Bonus",
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "bonus"
+      ],
+      "title": "Scale",
+      "type": "object"
+    },
+    "SheetBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "enum": [
+                "row",
+                "column"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layout"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        }
+      },
+      "title": "SheetBlock",
+      "type": "object"
+    },
+    "SheetGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "maximum": 4,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Columns"
+        },
+        "audience_group": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audience Group"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/SheetBlock"
+          },
+          "title": "Blocks",
+          "type": "array"
+        }
+      },
+      "title": "SheetGroup",
+      "type": "object"
+    },
+    "SheetMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "system": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "System",
+          "type": "string"
+        },
+        "entity_kind": {
+          "enum": [
+            "character",
+            "creature",
+            "group"
+          ],
+          "title": "Entity Kind",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Licence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "system",
+        "entity_kind",
+        "version",
+        "name"
+      ],
+      "title": "SheetMeta",
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "choose": {
+          "items": {
+            "$ref": "#/$defs/Choose"
+          },
+          "title": "Choose",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "title": "Step",
+      "type": "object"
+    },
+    "Views": {
+      "additionalProperties": false,
+      "properties": {
+        "sheet": {
+          "items": {
+            "$ref": "#/$defs/Page"
+          },
+          "title": "Sheet",
+          "type": "array"
+        },
+        "block": {
+          "items": {
+            "$ref": "#/$defs/BlockItem"
+          },
+          "title": "Block",
+          "type": "array"
+        }
+      },
+      "title": "Views",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A sheet definition document (contract §3.2).",
+  "properties": {
+    "sheet": {
+      "$ref": "#/$defs/SheetMeta"
+    },
+    "scales": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Scale"
+      },
+      "title": "Scales",
+      "type": "object"
+    },
+    "tables": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Tables",
+      "type": "object"
+    },
+    "repeat": {
+      "additionalProperties": {
+        "$ref": "#/$defs/RepeatGroup"
+      },
+      "title": "Repeat",
+      "type": "object"
+    },
+    "fields": {
+      "additionalProperties": {
+        "$ref": "#/$defs/FieldDef"
+      },
+      "title": "Fields",
+      "type": "object"
+    },
+    "entries": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EntryKind"
+      },
+      "title": "Entries",
+      "type": "object"
+    },
+    "modifiers": {
+      "items": {
+        "$ref": "#/$defs/Modifier"
+      },
+      "title": "Modifiers",
+      "type": "array"
+    },
+    "generators": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Generator"
+      },
+      "title": "Generators",
+      "type": "object"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "title": "Steps",
+      "type": "array"
+    },
+    "advancement": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Advancement"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "levels": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Level"
+      },
+      "title": "Levels",
+      "type": "object"
+    },
+    "rests": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Rest"
+      },
+      "title": "Rests",
+      "type": "object"
+    },
+    "actions": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/$defs/Action"
+        },
+        "type": "array"
+      },
+      "title": "Actions",
+      "type": "object"
+    },
+    "views": {
+      "$ref": "#/$defs/Views"
+    },
+    "reveal": {
+      "items": {
+        "$ref": "#/$defs/Reveal"
+      },
+      "title": "Reveal",
+      "type": "array"
+    },
+    "reminders": {
+      "items": {
+        "$ref": "#/$defs/Reminder"
+      },
+      "title": "Reminders",
+      "type": "array"
+    },
+    "project_from": {
+      "additionalProperties": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "An expression (§3.4)"
+        },
+        "type": "object"
+      },
+      "title": "Project From",
+      "type": "object"
+    },
+    "legacy_map": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Legacy Map",
+      "type": "object"
+    },
+    "draft_fields": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Draft Fields",
+      "type": "array"
+    },
+    "imports": {
+      "additionalProperties": true,
+      "title": "Imports",
+      "type": "object"
+    },
+    "exports": {
+      "additionalProperties": true,
+      "title": "Exports",
+      "type": "object"
+    },
+    "migrations": {
+      "items": {},
+      "title": "Migrations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "sheet"
+  ],
+  "title": "Definition",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

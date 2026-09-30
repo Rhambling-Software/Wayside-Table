@@ -1,0 +1,21 @@
+{
+  "name": "when: an absent field is null to its dependents",
+  "description": "A field whose when is false is absent: it is listed in absent, left out of values, and reads as null (so 0 in arithmetic) wherever it is used. Source fields can be absent too.",
+  "definition": {
+    "sheet": { "id": "test-when", "system": "test", "entity_kind": "character", "version": 1, "name": "When" },
+    "fields": {
+      "level": { "type": "int" },
+      "caster": { "type": "bool", "default": false },
+      "spell_dc": { "type": "computed", "when": "@caster", "expr": "10 + @level" },
+      "spell_attack": { "type": "computed", "expr": "@spell_dc - 10" },
+      "tradition": { "type": "str", "when": "@caster" },
+      "high_level": { "type": "computed", "when": "@level >= 5", "expr": "1" }
+    }
+  },
+  "data": { "level": 6, "tradition": "Arcane" },
+  "expect": {
+    "values": { "spell_attack": -10, "high_level": 1, "spell_dc": null, "tradition": null },
+    "absent": ["spell_dc", "tradition"],
+    "present": ["spell_attack", "high_level", "level"]
+  }
+}
