@@ -23,7 +23,7 @@ export function takeLabel(label) {
   const words = String(label ?? "").trim();
   const lower = words.toLowerCase();
   if (/\brest\b/.test(lower)) return `Take a ${lower}`;
-  if (/s$/.test(lower)) return `Take the ${lower}`;
+  if (/[^u]s$/.test(lower)) return `Take the ${lower}`;
   return words;
 }
 

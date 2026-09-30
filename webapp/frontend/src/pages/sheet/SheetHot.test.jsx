@@ -1,0 +1,505 @@
+/**
+ * The hot half and the loaded content on the sheet page (lane 11 PR 11,
+ * #737): hit points −5 / −1 / + and temp, tracks, conditions, Cast and the
+ * expended toggle, Refocus, Rest… (PF2e daily preparations; 5e's short rest
+ * spending Hit Point Dice the table rolled), Add to the sheet from the loaded
+ * content, a row's own fields edited, and the poll that brings the table's
+ * changes in. The sheets are the backend's own fixtures (`sheetFixtures.js`).
+ */
+
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import SheetPage from "./SheetPage.jsx";
+import { editorReducer, initialEditor } from "./editState.js";
+import { POLL_MS, knownConditions, useHotHalf } from "./hot.js";
+import { takeLabel } from "./RestDialog.jsx";
+import { cardLines } from "./AddFromContent.jsx";
+import { buildSheet, loadDefinition } from "./sheetFixtures.js";
+
+const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn(), fetchCampaigns: vi.fn() }));
+const sheets = vi.hoisted(() => ({
+  fetchSheet: vi.fn(),
+  fetchSheetDefinition: vi.fn(),
+  patchSheet: vi.fn(),
+  fetchSheetPicker: vi.fn(),
+  postSheetResources: vi.fn(),
+  fetchSheetResources: vi.fn(),
+  fetchSheetRests: vi.fn(),
+  takeSheetRest: vi.fn(),
+  addSheetEntry: vi.fn(),
+}));
+
+vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheets }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: { id: "u-priya" } }) }));
+
+const OWNER = {
+  role: "owner",
+  can_edit: true,
+  can_edit_visibility: true,
+  can_lock: false,
+  can_level: true,
+  can_project: false,
+  can_reveal: false,
+  can_rest: true,
+};
+const ENTRY = {
+  id: "entry-1",
+  entry_type: "player_character",
+  title: "Ossian Vale",
+  can_edit: true,
+  sheet: { id: "sheet-1", entity_kind: "character", system_short_name: "Pathfinder 2e", status: "active", can_edit: true },
+};
+const MEMBERS = [
+  { user_id: "u-priya", role: "player", display_name: "Priya", characters: [{ id: "c-1", name: "Ossian Vale", is_active: true, lore_entry_id: "entry-1" }] },
+];
+
+function serve(fixture, entry = {}) {
+  api.fetchLoreEntry.mockResolvedValue({ entry: { ...ENTRY, ...entry } });
+  api.fetchMembers.mockResolvedValue(MEMBERS);
+  api.fetchCampaigns.mockResolvedValue([{ id: "campaign-1", my_role: "player" }]);
+  sheets.fetchSheet.mockResolvedValue(fixture.sheet);
+  sheets.fetchSheetDefinition.mockResolvedValue({ definition: fixture.definition });
+  return fixture.sheet;
+}
+
+function open(url = "/campaigns/campaign-1/wiki/entry-1/sheet") {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <Routes>
+        <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<SheetPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const ossian = (changes = {}) => buildSheet("pf2e", "ossian-vale-level-6", { changes: { access: OWNER, ...changes } });
+const frightened = () => buildSheet("pf2e", "ossian-vale-frightened-off-guard", { changes: { access: OWNER } });
+const wren = () => buildSheet("pf2e", "wren-halloway-druid-spells", { changes: { access: OWNER } });
+const tam = () => buildSheet("dnd5e", "tam-ridley-level-3", { changes: { access: OWNER } });
+
+/** The server's hot answer: the sheet's own, with *resources* laid over it and the rev moved on. */
+const hotAnswer = (sheet, resources = {}, more = {}) => ({
+  resources: { ...sheet.resources, ...resources },
+  resources_rev: (sheet.resources_rev ?? 0) + 1,
+  values: sheet.values,
+  derivations: sheet.derivations,
+  absent: sheet.absent,
+  rows: {},
+  ...more,
+});
+
+const WAIT = { timeout: 3000 };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  sheets.fetchSheetResources.mockRejectedValue(Object.assign(new Error("Not modified"), { status: 304 }));
+});
+
+/* ── Hit points and tracks (IS-414, "Ossian's HP from his phone") ─────────── */
+
+describe("hit points at the table", () => {
+  it("−5 / −1 / + change the hit points at once, and the page shows the server's answer", async () => {
+    const sheet = serve(ossian());
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hp: { current: 46, temp: 0 } }));
+    open();
+    const hp = await screen.findByRole("group", { name: "Hit Points" });
+    expect(hp).toHaveTextContent("51");
+    await userEvent.click(within(hp).getByRole("button", { name: "−5 Hit Points" }));
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "hp", op: "add", value: -5 }]);
+    await waitFor(() => expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("46"));
+    // A hot write is not a save: nothing is patched, no version moves.
+    expect(sheets.patchSheet).not.toHaveBeenCalled();
+    expect(within(hp).getByRole("button", { name: "−1 Hit Points" })).toBeInTheDocument();
+    expect(within(hp).getByRole("button", { name: "+ Hit Points" })).toBeInTheDocument();
+  });
+
+  it("sets the temporary hit points when the number is left", async () => {
+    const sheet = serve(ossian());
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hp: { current: 51, temp: 5 } }));
+    open();
+    const temp = await screen.findByRole("spinbutton", { name: "Temporary hit points" });
+    fireEvent.change(temp, { target: { value: "5" } });
+    fireEvent.blur(temp);
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "hp", op: "set", part: "temp", value: 5 }]);
+  });
+
+  it("presses hero points, dying and wounded as tracks", async () => {
+    const sheet = serve(ossian());
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hero: { current: 3 } }));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Hero Points, box 3 of 3" }));
+    expect(sheets.postSheetResources).toHaveBeenLastCalledWith("campaign-1", sheet.id, [{ path: "hero", op: "set", value: 3 }]);
+    await waitFor(() => expect(screen.getByRole("group", { name: "Hero Points, 3 of 3" })).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Dying, box 1 of 4" }));
+    expect(sheets.postSheetResources).toHaveBeenLastCalledWith("campaign-1", sheet.id, [{ path: "dying", op: "set", value: 1 }]);
+  });
+
+  it("says a write that did not land, and keeps the figures", async () => {
+    serve(ossian());
+    sheets.postSheetResources.mockRejectedValue(Object.assign(new Error("You can't edit this sheet."), { status: 403 }));
+    open();
+    const hp = await screen.findByRole("group", { name: "Hit Points" });
+    await userEvent.click(within(hp).getByRole("button", { name: "−1 Hit Points" }));
+    expect(await screen.findByText("You can't edit this sheet.")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("51");
+  });
+});
+
+/* ── Conditions (IS-413) ──────────────────────────────────────────────────── */
+
+describe("conditions", () => {
+  it("draws Frightened 1 with − and +, and Off-guard with its way off, beside the hit points", async () => {
+    const sheet = serve(frightened());
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet));
+    open();
+    const card = (await screen.findByRole("heading", { name: "Conditions" })).closest(".csg");
+    expect(card).toHaveTextContent("Hit points");
+    expect(within(card).getByText("Frightened 1")).toBeInTheDocument();
+    expect(within(card).getByText("Off-guard")).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "Frightened: raise to 2" }));
+    expect(sheets.postSheetResources).toHaveBeenLastCalledWith("campaign-1", sheet.id, [{ path: "conditions.frightened", op: "add", value: 1 }]);
+    await userEvent.click(within(card).getByRole("button", { name: "Remove Frightened" }));
+    expect(sheets.postSheetResources).toHaveBeenLastCalledWith("campaign-1", sheet.id, [{ path: "conditions.frightened", op: "add", value: -1 }]);
+    await userEvent.click(within(card).getByRole("button", { name: "Remove Off-guard" }));
+    expect(sheets.postSheetResources).toHaveBeenLastCalledWith("campaign-1", sheet.id, [{ path: "conditions.off-guard", op: "set", value: null }]);
+  });
+
+  it("adds a condition the definition knows, with its value and an until", async () => {
+    const sheet = serve(ossian());
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["condition"], results: [] });
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { conditions: { sickened: { value: 2, until: "you retch" } } }));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a condition" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a condition" });
+    await userEvent.type(within(dialog).getByLabelText("Condition"), "Sickened");
+    const value = within(dialog).getByLabelText("Value");
+    await userEvent.clear(value);
+    await userEvent.type(value, "2");
+    await userEvent.type(within(dialog).getByLabelText("Until (optional)"), "you retch");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add Sickened" }));
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [
+      { path: "conditions.sickened", op: "set", value: { value: 2, until: "you retch" } },
+    ]);
+    expect(await screen.findByText("Sickened 2")).toBeInTheDocument();
+    expect(screen.getByText(/until you retch/)).toBeInTheDocument();
+  });
+
+  it("knows which conditions carry a value from the definition's modifiers", () => {
+    const known = knownConditions(loadDefinition("pf2e/character"));
+    const by = Object.fromEntries(known.map((c) => [c.slug, c]));
+    expect(by.frightened).toMatchObject({ name: "Frightened", valued: true });
+    expect(by.off_guard).toMatchObject({ name: "Off-guard", valued: false });
+    expect(by.doomed.valued).toBe(true);
+  });
+
+  it("shows a party member the conditions and no buttons", async () => {
+    serve(buildSheet("pf2e", "ossian-vale-frightened-off-guard", { changes: { access: { ...OWNER, role: "member", can_edit: false, can_rest: false } } }));
+    open();
+    const card = (await screen.findByRole("heading", { name: "Conditions" })).closest(".csg");
+    expect(within(card).getByText("Frightened 1")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /Frightened|Add a condition/ })).toBeNull();
+  });
+});
+
+/* ── Spells: Cast, expended, Refocus (IS-412) ─────────────────────────────── */
+
+describe("Wren's spells at the table", () => {
+  const spellsUrl = "/campaigns/campaign-1/wiki/entry-1/sheet?page=spells";
+
+  it("Cast spends the rank's slot and marks a prepared spell expended, with no dice", async () => {
+    const sheet = serve(wren(), { title: "Wren Halloway" });
+    const heal = sheet.entries.find((e) => e.name === "Heal" && e.fields?.rank === 3);
+    // (The answer leaves the spell ready, as a spontaneous caster's would be, to see Cast with no slot.)
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { "slots.3.left": { current: 0 } }));
+    open(spellsUrl);
+    const rank3 = (await screen.findByRole("heading", { name: /^Rank 3/ })).closest(".csg");
+    expect(rank3).toHaveTextContent("1 of 2 slots left");
+    await userEvent.click(within(rank3).getByRole("button", { name: "Cast Heal" }));
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [
+      { path: "spells", row: heal.id, column: "expended", op: "set", value: true },
+      { path: "slots.3.left", op: "add", value: -1 },
+    ]);
+    await waitFor(() => expect(screen.getByRole("heading", { name: /^Rank 3/ }).closest(".csg")).toHaveTextContent("0 of 2 slots left"));
+    // With no slot left, Cast is off and says why.
+    const again = screen.getByRole("heading", { name: /^Rank 3/ }).closest(".csg");
+    expect(within(again).getByRole("button", { name: "Cast Heal" })).toHaveAttribute("aria-disabled", "true");
+    expect(again).toHaveTextContent("No rank 3 slots left.");
+  });
+
+  it("the expended mark is a toggle that gives the slot back", async () => {
+    const sheet = serve(wren(), { title: "Wren Halloway" });
+    const bolt = sheet.entries.find((e) => e.name === "Lightning Bolt");
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet));
+    open(spellsUrl);
+    await userEvent.click(await screen.findByRole("button", { name: "Lightning Bolt: expended. Mark it ready" }));
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [
+      { path: "spells", row: bolt.id, column: "expended", op: "set", value: false },
+      { path: "slots.3.left", op: "add", value: 1 },
+    ]);
+  });
+
+  it("a focus spell spends a focus point, a cantrip nothing, and Refocus is a rest", async () => {
+    const sheet = serve(wren(), { title: "Wren Halloway" });
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet));
+    sheets.takeSheetRest.mockResolvedValue({ ...hotAnswer(sheet, { focus: { current: 2 } }), rest: "refocus", changes: [] });
+    open(spellsUrl);
+    const focus = (await screen.findByRole("heading", { name: "Focus" })).closest(".csg");
+    await userEvent.click(within(focus).getByRole("button", { name: "Cast Tempest Surge" }));
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "focus", op: "add", value: -1 }]);
+    const cantrips = screen.getByRole("heading", { name: /^Cantrips/ }).closest(".csg");
+    expect(within(cantrips).queryByRole("button", { name: /^Cast/ })).toBeNull();
+    await userEvent.click(within(focus).getByRole("button", { name: "Refocus" }));
+    expect(sheets.takeSheetRest).toHaveBeenCalledWith("campaign-1", sheet.id, { rest: "refocus" });
+    await waitFor(() => expect(within(screen.getByRole("heading", { name: "Focus" }).closest(".csg")).getByRole("group", { name: "Focus Points" })).toHaveTextContent("2"));
+  });
+});
+
+/* ── Rest… (IS-460, D209) ─────────────────────────────────────────────────── */
+
+const PF2E_RESTS = [
+  {
+    rest: "daily",
+    label: "Daily preparations",
+    hint: "after 8 hours of rest",
+    available: true,
+    why: null,
+    spend: null,
+    changes: [
+      { path: "hp", label: "Hit Points", before: 51, after: 63, max: 68, note: "Con 2 × level 6" },
+      { path: "slots.*.left", label: "Spell slots", before: null, after: null, none: true },
+      { path: "hero", label: "Hero Points", before: 2, after: 2, max: 3, unchanged: true, note: "1 comes back at the start of each session" },
+    ],
+  },
+  { rest: "refocus", label: "Refocus", hint: "10 minutes", available: false, why: "Ossian has no focus points", spend: null, changes: [] },
+];
+
+describe("Rest…", () => {
+  it("says what the daily preparations give back before they are taken, and Refocus is off with why", async () => {
+    const sheet = serve(ossian());
+    sheets.fetchSheetRests.mockResolvedValue(PF2E_RESTS);
+    sheets.takeSheetRest.mockResolvedValue({ ...hotAnswer(sheet, { hp: { current: 63, temp: 0 } }), rest: "daily", changes: [] });
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Rest…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rest" });
+    expect(within(dialog).getByText(/Ossian Vale · Pathfinder 2e/)).toBeInTheDocument();
+    expect(await within(dialog).findByRole("radio", { name: /Daily preparations/ })).toBeChecked();
+    const refocus = within(dialog).getByRole("radio", { name: /Refocus/ });
+    expect(refocus).toBeDisabled();
+    expect(dialog).toHaveTextContent("Ossian has no focus points");
+    const table = within(dialog).getByRole("table");
+    const row = (name) => within(table).getByText(name).closest("tr");
+    expect(row("Hit Points")).toHaveTextContent("Con 2 × level 6");
+    expect(row("Hit Points")).toHaveTextContent("51 of 68");
+    expect(row("Hit Points")).toHaveTextContent("63 of 68");
+    expect(row("Spell slots")).toHaveTextContent("none on this sheet");
+    expect(row("Hero Points")).toHaveTextContent("unchanged: 1 comes back at the start of each session");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Take the daily preparations" }));
+    expect(sheets.takeSheetRest).toHaveBeenCalledWith("campaign-1", sheet.id, { rest: "daily" });
+    await waitFor(() => expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("63"));
+    expect(screen.queryByRole("dialog", { name: "Rest" })).toBeNull();
+    expect(sheets.patchSheet).not.toHaveBeenCalled();
+  });
+
+  it("5e's short rest spends the Hit Point Dice the table rolled, and the server adds Con", async () => {
+    const sheet = serve(tam(), { title: "Tam Ridley", sheet: { ...ENTRY.sheet, system_short_name: "D&D 5e" } });
+    sheets.fetchSheetRests.mockResolvedValue([
+      {
+        rest: "short",
+        label: "Short Rest",
+        hint: "an hour",
+        available: true,
+        why: null,
+        spend: { path: "hit_dice", label: "Hit Point Dice", left: 2, die: 10, each: 2, into: "hp" },
+        changes: [],
+      },
+      {
+        rest: "long",
+        label: "Long Rest",
+        hint: "8 hours",
+        available: true,
+        why: null,
+        spend: null,
+        changes: [{ path: "hit_dice", label: "Hit Point Dice", before: 2, after: 3, max: 3, note: "all of them (SRD 5.2.1)" }],
+      },
+    ]);
+    sheets.takeSheetRest.mockImplementation(async (_c, _s, body) => ({
+      ...hotAnswer(sheet, { hp: { current: 32 }, hit_dice: { current: 1 } }),
+      rest: body.rest,
+      changes: [{ path: "hp", label: "Hit Points", before: 24, after: 31, max: 31, note: "6 rolled + 2" }],
+    }));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Rest…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rest" });
+    await userEvent.click(await within(dialog).findByRole("radio", { name: /Short Rest/ }));
+    expect(within(dialog).getByRole("button", { name: "Take a short rest" })).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Hit Point Dice to spend"), { target: { value: "1" } });
+    // Nothing is rolled here: the total comes from the table.
+    const take = within(dialog).getByRole("button", { name: "Take a short rest" });
+    expect(take).toHaveAttribute("aria-disabled", "true");
+    expect(dialog).toHaveTextContent("Say what the dice came to.");
+    fireEvent.change(within(dialog).getByLabelText("What the dice came to"), { target: { value: "6" } });
+    await waitFor(
+      () =>
+        expect(sheets.takeSheetRest).toHaveBeenCalledWith("campaign-1", sheet.id, {
+          rest: "short",
+          spend: { count: 1, rolled: 6 },
+          preview: true,
+        }),
+      WAIT,
+    );
+    expect(await within(dialog).findByText("6 rolled + 2")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Take a short rest" }));
+    expect(sheets.takeSheetRest).toHaveBeenLastCalledWith("campaign-1", sheet.id, { rest: "short", spend: { count: 1, rolled: 6 } });
+    for (const b of screen.queryAllByRole("button")) expect(b.textContent).not.toMatch(/\broll/i);
+  });
+
+  it("names the button for the rest", () => {
+    expect(takeLabel("Daily preparations")).toBe("Take the daily preparations");
+    expect(takeLabel("Long Rest")).toBe("Take a long rest");
+    expect(takeLabel("Refocus")).toBe("Refocus");
+  });
+
+  it("is not offered to a reader who may not change the sheet", async () => {
+    serve(buildSheet("pf2e", "ossian-vale-level-6", { changes: { access: { ...OWNER, role: "member", can_edit: false, can_rest: false } } }));
+    open();
+    await screen.findByRole("heading", { name: "Defenses" });
+    expect(screen.queryByRole("button", { name: "Rest…" })).toBeNull();
+  });
+});
+
+/* ── From the loaded content (IS-401, IS-409 to IS-411) ───────────────────── */
+
+const LONGSWORD = {
+  entry_id: "e-longsword",
+  pack_id: "p-core",
+  name: "Longsword",
+  kind: "item",
+  level: 0,
+  traits: [],
+  summary: "A common one-handed blade.",
+  fields: { category: "weapon", bulk: 1, price: { gp: 1 }, weapon: { category: "martial", group: "sword", damage: { dice: 1, die: "d8", type: "slashing" }, traits: ["versatile-p"] } },
+  source: { pack_name: "Pathfinder Player Core", licence: { id: "orc", name: "ORC" } },
+};
+
+describe("Add to the sheet", () => {
+  it("searches the loaded content, shows the entry's card, and adds it with a quantity and where", async () => {
+    const sheet = serve(ossian());
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["item"], results: [LONGSWORD, { ...LONGSWORD, entry_id: "e-longbow", name: "Longbow" }] });
+    const added = {
+      ...sheet,
+      version: sheet.version + 1,
+      entries: [...sheet.entries, { id: "inv-new", field: "inventory", kind: "item", name: null, ref: { entry_id: "e-longsword", pack_name: "Pathfinder Player Core" }, fields: { qty: 2, where: "held" }, entry: { name: "Longsword", kind: "item", fields: LONGSWORD.fields }, gone: null }],
+    };
+    sheets.addSheetEntry.mockResolvedValue(added);
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add from the loaded content: Inventory" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add to the sheet" });
+    await userEvent.type(within(dialog).getByLabelText("Search the loaded content"), "long");
+    await waitFor(() => expect(sheets.fetchSheetPicker).toHaveBeenLastCalledWith("campaign-1", sheet.id, { q: "long", kind: "", field: "inventory", limit: 20 }), WAIT);
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Longsword/ }));
+    const card = dialog.querySelector(".picker__card");
+    expect(card).toHaveTextContent("1d8 slashing");
+    expect(card).toHaveTextContent("versatile p");
+    expect(card).toHaveTextContent("martial · sword · weapon");
+    expect(card).toHaveTextContent("1 gp");
+    expect(card).toHaveTextContent("Pathfinder Player Core, ORC");
+    fireEvent.change(within(dialog).getByLabelText("Quantity"), { target: { value: "2" } });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Where"), "held");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add the longsword" }));
+    expect(sheets.addSheetEntry).toHaveBeenCalledWith("campaign-1", sheet.id, {
+      field: "inventory",
+      ref: { entry_id: "e-longsword" },
+      fields: { qty: 2, where: "held" },
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to the sheet" })).toBeNull());
+    expect(await screen.findByText("Longsword")).toBeInTheDocument();
+  });
+
+  it("says why Add is off until one is chosen", async () => {
+    serve(ossian());
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["item"], results: [LONGSWORD] });
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add from the loaded content: Inventory" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add to the sheet" });
+    const add = within(dialog).getByRole("button", { name: "Add it" });
+    expect(add).toHaveAttribute("aria-disabled", "true");
+    expect(dialog).toHaveTextContent("Choose one from the list first.");
+  });
+
+  it("prints what a card has and leaves out what it hasn't", () => {
+    const lines = Object.fromEntries(cardLines({ ...LONGSWORD, fields: { cost_cp: 1500, weight_lb: 3, weapon: { damage: { dice: "1d8", type: "Slashing" }, properties: ["versatile"] } } }));
+    expect(lines).toMatchObject({ Damage: "1d8 Slashing", Traits: "versatile", Price: "15 gp", Weight: "3 lb" });
+    expect(lines.Bulk).toBeUndefined();
+  });
+});
+
+describe("a row's own fields, edited", () => {
+  it("saves a quantity and a removal with the sheet, on its version", async () => {
+    const sheet = serve(ossian());
+    sheets.patchSheet.mockImplementation(async (_c, _s, body) => ({ ...sheet, version: sheet.version + 1, updated_at: new Date().toISOString(), _body: body }));
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const qty = await screen.findByRole("spinbutton", { name: "Quantity, Arrows" });
+    fireEvent.change(qty, { target: { value: "40" } });
+    await userEvent.click(screen.getByRole("button", { name: "Remove Rope (50 feet) from inventory" }));
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalled(), WAIT);
+    const body = sheets.patchSheet.mock.calls[0][2];
+    expect(body.expected_version).toBe(sheet.version);
+    expect(body.entries).toEqual({ update: [{ id: "inv-arrows", fields: { qty: 40 } }], remove: ["inv-rope"] });
+  });
+
+  it("marks a row whose pack is gone, with where it came from", async () => {
+    serve(ossian());
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const inventory = await screen.findByRole("group", { name: "Inventory" });
+    const shortbow = within(inventory).getByText("Shortbow").closest("li");
+    expect(shortbow).toHaveTextContent("no longer in the loaded content");
+    expect(shortbow).toHaveTextContent(/Pathfinder Player Core, removed 14 Sep/);
+  });
+});
+
+/* ── What the table changed, while the page is open ───────────────────────── */
+
+describe("the poll", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("asks with since_rev every few seconds and lays a newer answer over the sheet", async () => {
+    vi.useFakeTimers();
+    const onHot = vi.fn();
+    const answer = { resources: { hp: { current: 40 } }, resources_rev: 7, values: {}, derivations: {}, absent: [], rows: {} };
+    sheets.fetchSheetResources.mockResolvedValueOnce(answer);
+    renderHook(() => useHotHalf({ campaignId: "campaign-1", sheetId: "s-1", rev: 6, onHot }));
+    await act(async () => {
+      vi.advanceTimersByTime(POLL_MS);
+    });
+    expect(sheets.fetchSheetResources).toHaveBeenCalledWith("campaign-1", "s-1", { sinceRev: 6 });
+    expect(onHot).toHaveBeenCalledWith(answer);
+    // Unchanged is a 304: nothing to lay over.
+    await act(async () => {
+      vi.advanceTimersByTime(POLL_MS);
+    });
+    expect(onHot).toHaveBeenCalledTimes(1);
+  });
+
+  it("merges the hot half and hot rows, and drops an answer older than the one shown", () => {
+    const { sheet } = wren();
+    const bolt = sheet.entries.find((e) => e.name === "Lightning Bolt");
+    let state = editorReducer(initialEditor, { type: "reset", sheet });
+    state = editorReducer(state, {
+      type: "hot",
+      hot: { resources: { hp: { current: 10 } }, resources_rev: 5, values: { x: 1 }, derivations: {}, absent: [], rows: { spells: { [bolt.id]: { expended: false } } } },
+    });
+    expect(state.server.resources).toEqual({ hp: { current: 10 } });
+    expect(state.server.entries.find((e) => e.id === bolt.id).fields.expended).toBe(false);
+    expect(state.server.version).toBe(sheet.version);
+    expect(state.base).toBe(sheet.version);
+    const stale = editorReducer(state, { type: "hot", hot: { resources: {}, resources_rev: 4 } });
+    expect(stale).toBe(state);
+  });
+});
