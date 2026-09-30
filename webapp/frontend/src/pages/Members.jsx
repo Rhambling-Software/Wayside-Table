@@ -492,26 +492,30 @@ function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing, s
           Sheet ↗
         </a>
       )}
-      {startHref && (
-        <Link className="btn btn--ghost btn--sm" to={startHref} aria-label={`${START_A_CHARACTER} for ${character.name}`}>
-          {START_A_CHARACTER}
-        </Link>
-      )}
-      {character.sheetHref && !past && (
-        <Link className="btn btn--ghost btn--sm" to={character.sheetHref} aria-label={`${OPEN_THE_SHEET}, ${character.name}`}>
-          {OPEN_THE_SHEET}
-        </Link>
-      )}
-      {canEdit && (
+      {/* One group, so a narrow row wraps it whole rather than leaving a link
+          at the left and its neighbours at the right. */}
+      {(canEdit || startHref || (character.sheetHref && !past)) && (
         <span className="char__acts">
-          {past && (
+          {startHref && (
+            <Link className="btn btn--ghost btn--sm" to={startHref} aria-label={`${START_A_CHARACTER} for ${character.name}`}>
+              {START_A_CHARACTER}
+            </Link>
+          )}
+          {character.sheetHref && !past && (
+            <Link className="btn btn--ghost btn--sm" to={character.sheetHref} aria-label={`${OPEN_THE_SHEET}, ${character.name}`}>
+              {OPEN_THE_SHEET}
+            </Link>
+          )}
+          {canEdit && past && (
             <Button size="sm" variant="ghost" busy={playing} onClick={onPlay}>
               {playing ? "Switching…" : "Play this one"}
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={onEdit}>
-            Edit
-          </Button>
+          {canEdit && (
+            <Button size="sm" variant="ghost" onClick={onEdit}>
+              Edit
+            </Button>
+          )}
         </span>
       )}
     </div>

@@ -130,6 +130,7 @@
 .qb-mem .char__acts {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
 }
 .qb-mem .char__name--link {

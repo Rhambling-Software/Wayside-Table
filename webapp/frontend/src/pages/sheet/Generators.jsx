@@ -101,7 +101,6 @@ export function BoostGrid({ definition, generator, paths, method, grid, picked, 
         Every attribute starts at +0. Each source gives boosts; a boost is +1{cap !== null ? `, and none may pass +${cap}` : ""}.
         {freeLeft > 0 ? ` ${freeLeft === 1 ? "One free boost is" : `${numberWord(freeLeft)} free boosts are`} left to place.` : ""}
       </p>
-      <div className="boost-scroll">
       <div className="boost" role="table" aria-label="Boosts by source">
         <div className="boost__row" role="row">
           <span role="columnheader" className="boost__src">
@@ -163,7 +162,6 @@ export function BoostGrid({ definition, generator, paths, method, grid, picked, 
             </span>
           ))}
         </div>
-      </div>
       </div>
       {sentences.length > 0 && <p className="form__hint">{sentences.join(" ")}</p>}
       {unavailable.length > 0 && <p className="form__hint sc__unavailable">Not available now: {unavailable.join(". ")}.</p>}
