@@ -591,6 +591,19 @@ def _columns(reader: Reader, path: str, value: Any) -> Any:
     return out
 
 
+def _readable(reader: Reader, path: str, value: Any) -> tuple[bool, Any]:
+    """Whether *reader* reads *path*, and what of it: a list of rows hidden
+    as a whole still shows the columns shown on their own (Show the table's
+    "Strikes: names only", D206)."""
+    if reader.sees(path):
+        return True, _columns(reader, path, value)
+    if isinstance(value, list) and value and all(isinstance(r, Mapping) for r in value):
+        rows = _columns(reader, path, value)
+        if any(rows):
+            return True, rows
+    return False, None
+
+
 def filter_for(
     reader: Reader,
     *,
@@ -605,9 +618,11 @@ def filter_for(
     overrides, derived values, derivations, derived rows' columns."""
     out: dict[str, Any] = {}
     if data is not None:
-        out["data"] = {
-            k: _columns(reader, k, v) for k, v in data.items() if reader.sees(k)
-        }
+        out["data"] = {}
+        for k, v in data.items():
+            ok, shown = _readable(reader, k, v)
+            if ok:
+                out["data"][k] = shown
     if entries is not None:
         out["entries"] = [
             r
@@ -624,11 +639,11 @@ def filter_for(
     if overrides is not None:
         out["overrides"] = {k: v for k, v in overrides.items() if reader.sees(k)}
     if evaluation is not None:
-        out["values"] = {
-            k: _columns(reader, k, v)
-            for k, v in (evaluation.get("values") or {}).items()
-            if reader.sees(k)
-        }
+        out["values"] = {}
+        for k, v in (evaluation.get("values") or {}).items():
+            ok, shown = _readable(reader, k, v)
+            if ok:
+                out["values"][k] = shown
         out["derivations"] = {
             k: v
             for k, v in (evaluation.get("derivations") or {}).items()

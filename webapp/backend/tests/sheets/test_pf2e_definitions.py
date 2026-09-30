@@ -202,7 +202,10 @@ def test_gm_notes_are_never_revealed_and_drafts_name_real_fields():
 
 def test_the_block_is_in_monster_core_order():
     block = load_builtin("pf2e/creature")["views"]["block"]
-    labels = [item.get("label") or item["type"] for item in block]
+    labels = [
+        item["type"] if item["type"] == "heading" else item.get("label") or item["type"]
+        for item in block
+    ]
     order = [
         "heading",
         "traits",

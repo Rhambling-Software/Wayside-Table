@@ -227,7 +227,16 @@ def _fmt(value: Any, path: str | None, fields: Mapping[str, Mapping]) -> str:
     if isinstance(value, Mapping):
         return str(value.get("name") or value.get("label") or "")
     if isinstance(value, list):
-        return ", ".join(t for t in (_fmt(v, None, fields) for v in value) if t)
+        # Rows print their columns ("Athletics +9"), not their names alone.
+        cols = row_columns({}, fields.get(path or "") or {})
+        return ", ".join(
+            t
+            for t in (
+                _row_text(v, cols) if isinstance(v, Mapping) else _fmt(v, None, fields)
+                for v in value
+            )
+            if t
+        )
     return str(value)
 
 
@@ -370,11 +379,17 @@ def render_block(
                 line["level"] = level
         elif t == "traits":
             out: list[str] = []
-            for v in vals:
+            for v, p in zip(vals, paths, strict=False):
                 if isinstance(v, list):
                     out.extend(_fmt(x, None, fields) for x in v)
-                elif not _empty(v):
-                    out.append(_fmt(v, None, fields))
+                elif _empty(v) or (p == "rarity" and v == "common"):
+                    # A printed block leaves "common" unsaid.
+                    continue
+                else:
+                    text = _fmt(v, p, fields)
+                    if (fields.get(p) or {}).get("type") == "enum":
+                        text = text[:1].upper() + text[1:]
+                    out.append(text)
             line["items"] = [x for x in out if x]
         elif t in ("table", "list"):
             rows: list[str] = []
@@ -393,9 +408,10 @@ def render_block(
                     )
                 )
             else:
-                for v in vals:
+                for v, p in zip(vals, paths, strict=False):
                     if isinstance(v, list):
-                        rows.extend(_row_text(r) for r in v)
+                        cols = row_columns(definition, fields.get(p) or {})
+                        rows.extend(_row_text(r, cols) for r in v)
                     elif not _empty(v):
                         rows.append(_fmt(v, None, fields))
             line["items"] = [r for r in rows if r]
@@ -542,7 +558,15 @@ def lines_for(stats: Mapping[str, Any], sees) -> list[dict[str, Any]]:
             out.append(clean)
         elif all(sees(p) for p in fields):
             out.append(clean)
-    return out
+    # A rule divides what a reader reads: never first, last, or twice.
+    kept: list[dict[str, Any]] = []
+    for line in out:
+        if line.get("type") == "rule" and (not kept or kept[-1].get("type") == "rule"):
+            continue
+        kept.append(line)
+    while kept and kept[-1].get("type") == "rule":
+        kept.pop()
+    return kept
 
 
 def for_viewer(
