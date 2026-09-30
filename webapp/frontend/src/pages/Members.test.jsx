@@ -1379,14 +1379,27 @@ describe("Members · Carry on sits under the character it is for", () => {
   });
 });
 
-describe("Members · Carry on, when the creation names no character", () => {
-  it("is matched to the person's character of the same name", async () => {
+describe("Members · Start a character on an existing character", () => {
+  it("carries the character's id, for a GM on someone else's and for a player on their own", async () => {
+    renderPage();
+    const marcus = await rowFor("Marcus Vane");
+    const link = within(marcus).getByRole("link", { name: "Start a character for Wren Halloway" });
+    expect(link).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/characters/new?character=ch-wren&for=u-marcus`);
+  });
+
+  it("is not offered for a character that has a sheet, a past one, or one being started", async () => {
+    api.fetchLoreEntries.mockResolvedValue([
+      { ...ENTRIES[0], sheet: { id: "s-ossian", entity_kind: "character", status: "active", can_edit: true } },
+      ENTRIES[1],
+    ]);
     sheetsApi.fetchCreations.mockResolvedValue([
-      { sheet_id: "s-hessa", name: "hessa dunn", for_user_id: "u-marcus", character_id: null, lore_entry_id: null },
+      { sheet_id: "s-wren", name: "Wren Halloway", for_user_id: "u-marcus", character_id: "ch-wren", lore_entry_id: null },
     ]);
     renderPage();
-    const carry = await screen.findByRole("link", { name: "Carry on with hessa dunn" });
-    const block = carry.closest(".chars > div");
-    expect(within(block).getByText("Hessa Dunn", { selector: ".char__name" })).toBeInTheDocument();
+    await screen.findByText("Marcus Vane");
+    await screen.findByRole("link", { name: "Carry on with Wren Halloway" });
+    expect(screen.queryByRole("link", { name: "Start a character for Ossian Vale" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Start a character for Wren Halloway" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Start a character for Hessa Dunn" })).not.toBeInTheDocument();
   });
 });

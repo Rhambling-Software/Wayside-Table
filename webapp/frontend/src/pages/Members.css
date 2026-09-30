@@ -266,3 +266,8 @@
     min-height: var(--touch);
   }
 }
+@media (pointer: coarse) {
+  .qb-mem .char .btn {
+    min-height: var(--touch);
+  }
+}

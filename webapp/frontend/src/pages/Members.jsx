@@ -464,7 +464,7 @@ const fieldsFrom = (c) => ({
  * text otherwise — a resolvable entry, not merely a stored id, because a link
  * to a page that has been deleted is a dead end with a character's name on it.
  */
-function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing }) {
+function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing, startHref }) {
   const past = character.is_active === false;
   const aka = character.heard_as?.length ? `also heard as ${character.heard_as.join(", ")}` : null;
   const meta = [character.pronouns, aka].filter(Boolean).join(" · ");
@@ -491,6 +491,11 @@ function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing })
         >
           Sheet ↗
         </a>
+      )}
+      {startHref && (
+        <Link className="btn btn--ghost btn--sm" to={startHref} aria-label={`${START_A_CHARACTER} for ${character.name}`}>
+          {START_A_CHARACTER}
+        </Link>
       )}
       {character.sheetHref && !past && (
         <Link className="btn btn--ghost btn--sm" to={character.sheetHref} aria-label={`${OPEN_THE_SHEET}, ${character.name}`}>
@@ -947,11 +952,9 @@ export default function Members() {
     const chars = characterLines(member);
     // Q7: what was begun for this person; a begun character that names one of their lines sits under it.
     const begun = waiting.filter((w) => w.for_user_id === member.user_id);
-    // Linked by the character or its page; a creation started with neither is matched by the name it carries.
     const namesLine = (w, c) =>
       Boolean(w.character_id && w.character_id === c.id) ||
-      Boolean(w.lore_entry_id && w.lore_entry_id === c.lore_entry_id) ||
-      Boolean(w.name && c.name && w.name.trim().toLowerCase() === c.name.trim().toLowerCase());
+      Boolean(w.lore_entry_id && w.lore_entry_id === c.lore_entry_id);
     const waitingFor = (c) => begun.filter((w) => namesLine(w, c));
     const loose = begun.filter((w) => !chars.some((c) => namesLine(w, c)));
     const carryOn = (w) => (
@@ -1071,6 +1074,11 @@ export default function Members() {
                 playing={busyOn(c.id, "play")}
                 onPlay={() => play(member, c)}
                 onEdit={() => startEdit(member, c)}
+                startHref={
+                  canEdit && c.is_active !== false && !c.sheetHref && waitingFor(c).length === 0
+                    ? `/campaigns/${campaignId}/characters/new?character=${c.id}${you ? "" : `&for=${member.user_id}`}`
+                    : null
+                }
               />
               {waitingFor(c).map((w) => carryOn(w))}
               {editing?.userId === member.user_id && editing?.characterId === c.id && (
