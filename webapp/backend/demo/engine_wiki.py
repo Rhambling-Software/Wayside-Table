@@ -62,7 +62,7 @@ from app.models.session_usage import SessionUsage
 from app.models.shelf_reveal import ShelfReveal, ShelfRevealAudiencePerson
 from app.models.wiki_event import WikiEvent
 from demo import world
-from demo.ids import did, rng
+from demo.ids import rng
 
 #: The quests migration, whose body shape the seed's quest pages use. Loaded
 #: from the backend's own ``alembic/versions`` (in the image beside ``demo/``).
@@ -190,9 +190,7 @@ class WikiMixin:
 
     # ── parties, reputation, items ───────────────────────────────────────────
 
-    async def _parties(
-        self, main_id: uuid.UUID, tuesday_id: uuid.UUID | None
-    ) -> None:
+    async def _parties(self, main_id: uuid.UUID, tuesday_id: uuid.UUID | None) -> None:
         made = self.start_of(1) - timedelta(days=7)
         for party in world.PARTIES:
             self.party_ids[party.key] = self.did(f"party:{party.key}")
@@ -493,7 +491,9 @@ class WikiMixin:
                 for person in people:
                     self.add(
                         QuestObjectiveAudiencePerson(
-                            id=self.did(f"objective-audience:{key}:{position}:{person}"),
+                            id=self.did(
+                                f"objective-audience:{key}:{position}:{person}"
+                            ),
                             objective_id=objective_id,
                             user_id=self.uid(person),
                         )

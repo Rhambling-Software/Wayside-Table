@@ -8,12 +8,17 @@ called here is pure — ``series_service.iter_series_occurrences`` and
 for the transcript text — and the tripwires in :mod:`demo.tripwires` prove the
 run stays quiet anyway.
 
-Scope is two campaigns and the invented people in them:
+Scope is five campaigns and the invented people in them:
 
 * **The Amberwake Accord** — the big one, owned and run by Dana, where the
   owner's account (``--member-user-id``) is an ordinary player;
+* **The Amberwake Accord (GM copy)** — the same campaign again, written by the
+  same code under its own ids (:class:`Variant`, #951), with the seats
+  swapped: the owner's account owns and runs it, and Dana plays the owner's
+  character — so every GM-only surface can be reviewed on the same data;
 * **The Tuesday Tide** — a small one the owner's account *owns* and plays in
-  (D93), with Dana as its GM.
+  (D93), with Dana as its GM;
+* **The Salt Crown** and **Brinewatch** — two thin ones for Admin's pages.
 
 Nothing else is read or written, with two exceptions that are read-only: the
 member's own ``users`` row (to check it exists; it is never modified), and the
@@ -114,7 +119,6 @@ from demo.content import Content, SessionScript, WikiArticle
 from demo.engine_wiki import WikiMixin
 from demo.filler import Segment, expand
 from demo.ids import DEMO_ISSUER, did, rng
-
 
 
 @dataclass(frozen=True)
@@ -267,7 +271,7 @@ async def _delete_lane8_first(db: AsyncSession) -> None:
 
 
 async def delete_demo(db: AsyncSession) -> None:
-    """Delete both demo campaigns, everything under them, and the invented people.
+    """Delete every demo campaign, everything under it, and the invented people.
 
     Refuses if an invented person has been added to some other campaign since
     the last run: deleting them would reach into that campaign, which the seed
@@ -1416,7 +1420,9 @@ class Builder(WikiMixin):
                 )
                 self.add(
                     AttendanceProposal(
-                        id=self.did(f"attendance-proposal:{played.number}:{character.key}"),
+                        id=self.did(
+                            f"attendance-proposal:{played.number}:{character.key}"
+                        ),
                         session_id=self.sid(played.number),
                         user_id=self.uid(character.player),
                         source=source,
@@ -1522,9 +1528,7 @@ class Builder(WikiMixin):
             self._pending_corrections(played, run_id, beats)
         elif number % 2:
             # The GM tidied the draft before approving it.
-            tidied = (
-                f"{final}\n\n(Edited by {self.gm_short}: names checked against the wiki.)"
-            )
+            tidied = f"{final}\n\n(Edited by {self.gm_short}: names checked against the wiki.)"
             self.add(
                 SessionSummaryVersion(
                     id=self.did(f"summary-version:{number}:1"),
@@ -1688,7 +1692,9 @@ class Builder(WikiMixin):
             if story and beat is story[0]:
                 copy.gm_action = "rewritten"
                 copy.gm_original_summary = beat.summary
-                copy.summary = beat.summary.rstrip(".") + f", as {self.gm_short} tells it."
+                copy.summary = (
+                    beat.summary.rstrip(".") + f", as {self.gm_short} tells it."
+                )
             elif len(story) > 1 and beat is story[1]:
                 copy.gm_action = "struck"
                 copy.gm_original_summary = beat.summary
@@ -2887,7 +2893,9 @@ class Builder(WikiMixin):
                     session_id=self.sid(number, campaign),
                     want=want or None,
                     plan=plan,
-                    plan_result_id=self.did(f"generation:{plan_key}") if plan_key else None,
+                    plan_result_id=self.did(f"generation:{plan_key}")
+                    if plan_key
+                    else None,
                     plan_drafted_at=drafted_at,
                     inputs_changed_at=self.now - timedelta(days=changed)
                     if changed
@@ -3222,7 +3230,14 @@ class Builder(WikiMixin):
                 p for p in world.PLAYED if p.after == world.AFTER_AUDIO_IN_BIN
             )
             rows += [
-                ("dana", "session_at_risk", "session", self.sid(short.number), 0.2, False),
+                (
+                    "dana",
+                    "session_at_risk",
+                    "session",
+                    self.sid(short.number),
+                    0.2,
+                    False,
+                ),
                 (
                     "dana",
                     "audio_deletion_pending",
