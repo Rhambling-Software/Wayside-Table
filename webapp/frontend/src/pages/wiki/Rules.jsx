@@ -8,6 +8,8 @@
  *     (IS-175). Both from `GET /reference/{id}` (API-009).
  *   - "Make it ours" (IS-068, GM only): a new page that keeps a link back to
  *     its rules entry — lane 8 PR 5's `POST /reference/{id}/make-ours`.
+ *   - "Add to a sheet ▾" (IS-433, lane 11 PR 14): onto a character or block
+ *     the reader may edit (`AddToSheet.jsx`); no menu when there is none.
  *   - House rules are ordinary pages (IS-069), in Lore.
  *   - The licence line at the foot (IS-178, IS-392, D64): each loaded pack's
  *     licence and the notice it requires, shown to members here and on no
@@ -39,6 +41,7 @@ import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchReferenceEntry, listPacks } from "../../api/contentPacks.js";
 import { makeRuleOurs, searchRules } from "../../api/handouts.js";
 import { CONTENT_PACKS, RULES_AND_BESTIARY } from "../../vocabulary.js";
+import { AddToSheet } from "./AddToSheet.jsx";
 import "./Rules.css";
 
 const DEBOUNCE_MS = 250;
@@ -128,11 +131,14 @@ function EntryOpen({ campaignId, hit, gm, onMakeOurs }) {
         <p key={i}>{p}</p>
       ))}
       <p className="faint rule-open__src">{sourceLine(e)}</p>
-      {gm && (
-        <Button size="sm" onClick={() => onMakeOurs(e)}>
-          Make it ours
-        </Button>
-      )}
+      <div className="rule-open__acts">
+        <AddToSheet campaignId={campaignId} entry={e} />
+        {gm && (
+          <Button size="sm" onClick={() => onMakeOurs(e)}>
+            Make it ours
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

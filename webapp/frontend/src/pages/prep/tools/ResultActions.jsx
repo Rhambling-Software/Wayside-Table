@@ -31,7 +31,7 @@ export function Done({ children }) {
   );
 }
 
-function Failed({ children, onRetry }) {
+export function Failed({ children, onRetry }) {
   return (
     <span className="res__fail" role="alert">
       <Icon name="warning" /> {children}{" "}
@@ -238,12 +238,15 @@ export function KeepIt({ runId, what, all = false, shelfLabel = "Add to shelf" }
 /**
  * The whole row. `wiki` is false for a tool that saves to the wiki per item
  * instead (Loot, Names); `append` is the article the tool was pointed at.
+ * `children` go before Save to the wiki — Instant NPC's "Save as a page,
+ * with a block" (IS-432).
  */
-export function ResultActions({ runId, what, text, title, kind, append = null, wiki = true, copy = true }) {
+export function ResultActions({ runId, what, text, title, kind, append = null, wiki = true, copy = true, children }) {
   return (
     <div className="drawer__acts res__acts">
       <KeepIt runId={runId} what={what} />
       {append && <AppendTo target={append} text={text} />}
+      {children}
       {wiki && <SaveToWiki text={text} title={title} kind={kind} />}
       {copy && <CopyButton text={text} />}
     </div>

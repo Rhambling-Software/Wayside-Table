@@ -40,7 +40,10 @@ import {
 } from "../../api/contentPacks.js";
 import { fetchAdminUsers } from "../../api/auth.js";
 import { fetchGameSystems } from "../../api/gameSystems.js";
+import { fetchAdminSheetDefinitions } from "../../api/sheets.js";
+import { SHEET_DEFINITIONS } from "../../vocabulary.js";
 import { INSTANCE_WHO, Loaded, LoadOne } from "../contentPacksShared.jsx";
+import { DefinitionsTable, PackDefinitions } from "../packSheets.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 /** A starter's own affirmation and its per-row Add — a separate claim from the
@@ -173,6 +176,13 @@ export default function AdminPacks() {
 
   const list = useAsync(() => listPacks({ scope: "instance" }), { immediate: true });
   const systems = useAsync(fetchGameSystems, { immediate: true });
+  // IS-430: every sheet definition, built in or from a pack (route #21).
+  const definitions = useAsync(fetchAdminSheetDefinitions, { immediate: true });
+  const definitionList = definitions.status === "done" ? (definitions.result ?? []) : [];
+  const reload = () => {
+    list.retry();
+    definitions.retry();
+  };
 
   useEffect(() => {
     let alive = true;
@@ -200,15 +210,38 @@ export default function AdminPacks() {
     >
       <SectionBoundary name="Loaded here">
         <Section first title={<><Icon name="rules" /> Loaded here</>}>
-          <Loaded campaignId={null} admin systemName={systemName} names={names} list={list} reload={list.retry} />
+          <Loaded
+            campaignId={null}
+            admin
+            systemName={systemName}
+            names={names}
+            list={list}
+            reload={reload}
+            extra={(pack) => <PackDefinitions definitions={definitionList.filter((d) => d.pack?.id === pack.id)} />}
+          />
+        </Section>
+      </SectionBoundary>
+      <SectionBoundary name={SHEET_DEFINITIONS}>
+        <Section title={<><Icon name="lore" /> {SHEET_DEFINITIONS}</>}>
+          {definitions.failed ? (
+            <InlineError onRetry={definitions.retry}>The sheet definitions would not load.</InlineError>
+          ) : definitions.status !== "done" ? (
+            <Busy>Loading the sheet definitions…</Busy>
+          ) : definitionList.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>
+              No sheet definitions yet.
+            </p>
+          ) : (
+            <DefinitionsTable definitions={definitionList} systemName={systemName} />
+          )}
         </Section>
       </SectionBoundary>
       <SectionBoundary name="Load one">
         <Section title={<><Icon name="add" /> Load one</>}>
-          <LoadOne campaignId={null} systems={systemList} onLoaded={list.retry} whoOptions={INSTANCE_WHO} defaultWho="members" />
+          <LoadOne campaignId={null} systems={systemList} onLoaded={reload} whoOptions={INSTANCE_WHO} defaultWho="members" />
         </Section>
       </SectionBoundary>
-      <StarterPacks onLoaded={list.retry} />
+      <StarterPacks onLoaded={reload} />
     </AdminDoc>
   );
 }

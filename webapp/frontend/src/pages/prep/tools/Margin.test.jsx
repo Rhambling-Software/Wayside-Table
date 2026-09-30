@@ -19,6 +19,7 @@ import * as workbenchApi from "../../../api/workbench.js";
 import * as planningApi from "../../../api/planning.js";
 import * as campaignsApi from "../../../api/campaigns.js";
 import * as searchApi from "../../../api/search.js";
+import * as sheetsApi from "../../../api/sheets.js";
 import { ApiError } from "../../../api/client.js";
 
 vi.mock("../../../api/prep.js", () => ({
@@ -67,6 +68,11 @@ vi.mock("../../../api/campaigns.js", () => ({
   startAppendDraft: vi.fn(),
 }));
 vi.mock("../../../api/search.js", () => ({ searchCampaign: vi.fn() }));
+vi.mock("../../../api/sheets.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchCampaignSheetDefinitions: vi.fn(),
+  draftSheetBlock: vi.fn(),
+}));
 vi.mock("../../../api/loot.js", () => ({ createLoot: vi.fn() }));
 
 const SESSION = {
@@ -131,6 +137,8 @@ beforeEach(() => {
   ]);
   campaignsApi.fetchLoreEntriesPage.mockResolvedValue({ items: [], total: 42 });
   campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+  // A PF2e campaign: a block can be drafted (IS-432).
+  sheetsApi.fetchCampaignSheetDefinitions.mockResolvedValue({ character: { id: "d-c" }, creature: { id: "d-k" }, generic: false });
 });
 
 /** The desktop margin (the Tools sheet is a second copy, mounted only when open). */
@@ -273,6 +281,62 @@ describe("NPCs", () => {
     expect(within(drawer).getByRole("button", { name: "Conjure another" })).toBeInTheDocument();
     // P2: nothing about Foundry.
     expect(within(drawer).queryByText(/Foundry/)).not.toBeInTheDocument();
+  });
+
+  const MERROW = {
+    item: { name: "Merrow Tallis", pronouns: "she/her", occupation: "harbour pilot", want: "the Company off her dock" },
+    result_id: "run-m",
+  };
+
+  it("saves the NPC as a page with a drafted block to check (IS-432)", async () => {
+    workbenchApi.drawWorkbenchItem.mockResolvedValue(MERROW);
+    campaignsApi.createLoreEntry.mockResolvedValue({ id: "e-merrow", title: "Merrow Tallis" });
+    sheetsApi.draftSheetBlock.mockResolvedValue({ id: "draft-1", status: "generating" });
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Save as a page, with a block" }));
+
+    expect(campaignsApi.createLoreEntry).toHaveBeenCalledWith("c-1", {
+      entry_type: "npc",
+      title: "Merrow Tallis",
+      body: "Pronouns: she/her\nOccupation: harbour pilot\nWants: the Company off her dock",
+    });
+    expect(sheetsApi.draftSheetBlock).toHaveBeenCalledWith("c-1", "e-merrow");
+    expect(await within(drawer).findByText(/is in the wiki, and a draft of the block is waiting for you/)).toBeInTheDocument();
+    expect(within(drawer).getByRole("link", { name: "Merrow Tallis" })).toHaveAttribute("href", "/campaigns/c-1/wiki/e-merrow");
+    expect(within(drawer).getByRole("link", { name: "Review it" })).toHaveAttribute("href", "/campaigns/c-1/wiki/e-merrow/draft");
+    // The plain save is still there, beside it.
+    expect(within(drawer).getByRole("button", { name: "Save to the wiki" })).toBeInTheDocument();
+  });
+
+  it("keeps the page when the block is not drafted, and drafts it again", async () => {
+    workbenchApi.drawWorkbenchItem.mockResolvedValue(MERROW);
+    campaignsApi.createLoreEntry.mockResolvedValue({ id: "e-merrow", title: "Merrow Tallis" });
+    sheetsApi.draftSheetBlock
+      .mockRejectedValueOnce(new ApiError("No AI model is set up.", 422))
+      .mockResolvedValueOnce({ id: "draft-1" });
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Save as a page, with a block" }));
+    expect(await within(drawer).findByText(/the block was not drafted: No AI model is set up\./)).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Try again" }));
+    expect(await within(drawer).findByText(/a draft of the block is waiting for you/)).toBeInTheDocument();
+    // One page, drafted twice.
+    expect(campaignsApi.createLoreEntry).toHaveBeenCalledTimes(1);
+    expect(sheetsApi.draftSheetBlock).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers no block where the campaign's game has none to draft", async () => {
+    sheetsApi.fetchCampaignSheetDefinitions.mockResolvedValue({ character: { id: "g-c" }, creature: { id: "g-k" }, generic: true });
+    workbenchApi.drawWorkbenchItem.mockResolvedValue(MERROW);
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    expect(await within(drawer).findByRole("button", { name: "Save to the wiki" })).toBeInTheDocument();
+    await waitFor(() => expect(sheetsApi.fetchCampaignSheetDefinitions).toHaveBeenCalledWith("c-1"));
+    expect(within(drawer).queryByRole("button", { name: "Save as a page, with a block" })).not.toBeInTheDocument();
   });
 
   it("says none is ready yet when the pool is empty (PR-092, PR-093)", async () => {

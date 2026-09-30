@@ -56,7 +56,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import {
   Banner,
   Banners,
@@ -82,7 +82,7 @@ import {
   useLeaveGuard,
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { MEMBERS } from "../vocabulary.js";
+import { MEMBERS, OPEN_THE_SHEET } from "../vocabulary.js";
 import {
   activateCharacter,
   addMember,
@@ -491,16 +491,25 @@ function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing })
           Sheet ↗
         </a>
       )}
-      {canEdit && (
+      {/* One group, so a narrow row wraps it whole rather than leaving a link
+          at the left and its neighbours at the right. */}
+      {(canEdit || (character.sheetHref && !past)) && (
         <span className="char__acts">
-          {past && (
+          {character.sheetHref && !past && (
+            <Link className="btn btn--ghost btn--sm" to={character.sheetHref} aria-label={`${OPEN_THE_SHEET}, ${character.name}`}>
+              {OPEN_THE_SHEET}
+            </Link>
+          )}
+          {canEdit && past && (
             <Button size="sm" variant="ghost" busy={playing} onClick={onPlay}>
               {playing ? "Switching…" : "Play this one"}
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={onEdit}>
-            Edit
-          </Button>
+          {canEdit && (
+            <Button size="sm" variant="ghost" onClick={onEdit}>
+              Edit
+            </Button>
+          )}
         </span>
       )}
     </div>
@@ -915,13 +924,16 @@ export default function Members() {
 
   const characterLines = (member) => {
     const list = [...(member.characters ?? [])].sort((a, b) => a.position - b.position);
-    return list.map((c) => ({
-      ...c,
-      wikiHref:
-        c.lore_entry_id && entryById[c.lore_entry_id]
-          ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}`
-          : null,
-    }));
+    return list.map((c) => {
+      const entry = c.lore_entry_id ? entryById[c.lore_entry_id] : null;
+      return {
+        ...c,
+        wikiHref: entry ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}` : null,
+        // CAMP-8 (lane 11 PR 14): the members list names a finished sheet;
+        // its page has to be one this reader can open.
+        sheetHref: entry && c.sheet_id ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}/sheet` : null,
+      };
+    });
   };
 
   const memberRow = (member, index) => {

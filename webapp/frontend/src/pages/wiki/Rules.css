@@ -112,3 +112,20 @@
   background: var(--ink-soft);
   border-radius: 2px;
 }
+
+/* The open entry's actions: Add to a sheet ▾ (IS-433) and Make it ours. */
+.rule-open__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.rule-open__add {
+  display: grid;
+  gap: var(--sp-1);
+  justify-items: start;
+}
+.rule-open__added {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

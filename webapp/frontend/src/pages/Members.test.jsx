@@ -325,6 +325,28 @@ describe("Members · characters (CA-037, CA-038, CA-039)", () => {
     );
   });
 
+  it("opens a character's sheet where its page has one (CAMP-8, lane 11 PR 14)", async () => {
+    auth.user.value = ADE; // anyone at the table, not only who may edit it
+    api.fetchMembers.mockResolvedValue([
+      member(DANA, { role: "gm" }),
+      member(PRIYA, { characters: [{ ...OSSIAN, sheet_id: "s-ossian" }] }),
+      member(MARCUS, { characters: [WREN, { ...HESSA, lore_entry_id: "e-ossian", sheet_id: "s-x" }] }),
+      // A sheet on a page this reader can't open is not offered.
+      member(ADE, { characters: [{ ...QUILL, lore_entry_id: "e-hidden", sheet_id: "s-quill" }] }),
+    ]);
+    renderPage();
+    const priya = await rowFor("Priya Raghunathan");
+    expect(within(priya).getByRole("link", { name: "Open the sheet, Ossian Vale" })).toHaveAttribute(
+      "href",
+      `/campaigns/${CAMPAIGN}/wiki/e-ossian/sheet`,
+    );
+    const marcus = await rowFor("Marcus Vane");
+    // Wren's page has no sheet; a past character's is not offered.
+    expect(within(marcus).queryByRole("link", { name: /Open the sheet/ })).toBeNull();
+    const ade = await rowFor("Ade Bankole");
+    expect(within(ade).queryByRole("link", { name: /Open the sheet/ })).toBeNull();
+  });
+
   it("says what the transcript answers to as well", async () => {
     renderPage();
     const priya = await rowFor("Priya Raghunathan");

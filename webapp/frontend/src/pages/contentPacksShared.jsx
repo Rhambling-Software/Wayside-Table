@@ -57,6 +57,7 @@ import {
 } from "../api/contentPacks.js";
 import { formatZoned } from "../utils/datetime.js";
 import { plainError } from "../utils/plainError.js";
+import { SheetReport, warningsBesideReport } from "./packSheets.jsx";
 import "./contentPacksShared.css";
 
 /** How often a pack that is still loading is read again (#553 §10). */
@@ -243,7 +244,8 @@ export function TurnOffForm({ pack, onDone, onCancel }) {
 
 /* ── The list ─────────────────────────────────────────────────────────────── */
 
-export function Loaded({ campaignId, admin, systemName, names, list, reload }) {
+/** `extra(pack)` renders under a row: Admin's sheet definitions of that pack (IS-430). */
+export function Loaded({ campaignId, admin, systemName, names, list, reload, extra }) {
   const [fresh, setFresh] = useState({});
   const [removing, setRemoving] = useState(null);
   const [turningOff, setTurningOff] = useState(null);
@@ -352,6 +354,7 @@ export function Loaded({ campaignId, admin, systemName, names, list, reload }) {
             }}
             onTurnOff={() => setTurningOff(turningOff === pack.id ? null : pack.id)}
           >
+            {extra?.(pack)}
             {turningOff === pack.id && (
               <TurnOffForm
                 pack={pack}
@@ -447,7 +450,14 @@ export function LoadOne({ campaignId = null, systems, onLoaded, whoOptions = CAM
         affirmed: true,
         affirmationVersion: affirmation.version,
       });
-      setOutcome({ name: result.pack?.name ?? "The pack", pack: result.pack, mode: result.mode, warnings: result.warnings ?? [] });
+      setOutcome({
+        name: result.pack?.name ?? "The pack",
+        pack: result.pack,
+        mode: result.mode,
+        warnings: result.warnings ?? [],
+        // IS-430: the validator's report on each sheet definition it carried.
+        sheets: result.sheet_definitions ?? [],
+      });
       // Affirming is per import: the next pack is a different claim about a
       // different file.
       setAffirmed(false);
@@ -601,13 +611,14 @@ export function LoadOne({ campaignId = null, systems, onLoaded, whoOptions = CAM
                 : "Ready to look up here and at the table."}
             </Banner>
           )}
-          {outcome.warnings.length > 0 && (
+          {warningsBesideReport(outcome.warnings, outcome.sheets).length > 0 && (
             <ul className="warns">
-              {outcome.warnings.map((w) => (
+              {warningsBesideReport(outcome.warnings, outcome.sheets).map((w) => (
                 <li key={w}>{w}</li>
               ))}
             </ul>
           )}
+          <SheetReport entries={outcome.sheets} />
         </div>
       )}
     </Form>

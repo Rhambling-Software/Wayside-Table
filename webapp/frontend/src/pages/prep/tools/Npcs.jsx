@@ -9,11 +9,14 @@
  */
 
 import { useEffect, useState } from "react";
-import { Banner, Button } from "../../../ui/index.js";
+import { Banner, Button, Icon } from "../../../ui/index.js";
+import { createLoreEntry } from "../../../api/campaigns.js";
+import { draftSheetBlock, fetchCampaignSheetDefinitions } from "../../../api/sheets.js";
 import { triggerWorkbenchPrefetch } from "../../../api/workbench.js";
+import { SAVE_WITH_A_BLOCK } from "../../../vocabulary.js";
 import { ArticlePicker } from "./ArticlePicker.jsx";
 import { RunState, ToolChips } from "./bits.jsx";
-import { ResultActions } from "./ResultActions.jsx";
+import { Failed, ResultActions } from "./ResultActions.jsx";
 import { usePrepTools } from "./PrepTools.jsx";
 import { useToolRun } from "./useToolRun.js";
 
@@ -33,6 +36,77 @@ function npcText(n) {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * "Save as a page, with a block" (IS-432, D75; lane 11 PR 14): a new NPC
+ * page, and a drafted block for the campaign's system that waits in
+ * Suggested wiki updates to be checked (route #20) — nothing is written to
+ * the sheet until a GM approves it. A campaign whose game has no block to
+ * draft (the generic sheet) gets no button, only Save to the wiki.
+ */
+function SaveWithBlock({ name, text }) {
+  const { campaignId, routed } = usePrepTools();
+  const [can, setCan] = useState(false);
+  // { step: idle | busy | page_failed | draft_failed | done, entry, why }
+  const [state, setState] = useState({ step: "idle", entry: null, why: null });
+
+  useEffect(() => {
+    let gone = false;
+    fetchCampaignSheetDefinitions(campaignId)
+      .then((defs) => !gone && setCan(Boolean(defs?.creature) && !defs?.generic))
+      .catch(() => !gone && setCan(false));
+    return () => {
+      gone = true;
+    };
+  }, [campaignId]);
+
+  const draft = async (entry) => {
+    setState({ step: "busy", entry, why: null });
+    try {
+      await draftSheetBlock(campaignId, entry.id);
+      setState({ step: "done", entry, why: null });
+    } catch (err) {
+      setState({ step: "draft_failed", entry, why: err?.message ?? null });
+    }
+  };
+  const save = async () => {
+    setState({ step: "busy", entry: null, why: null });
+    let entry;
+    try {
+      entry = await createLoreEntry(campaignId, { entry_type: "npc", title: name, body: text });
+    } catch (err) {
+      setState({ step: "page_failed", entry: null, why: err?.message ?? null });
+      return;
+    }
+    await draft(entry);
+  };
+
+  const page = state.entry ? <a {...routed(`/campaigns/${campaignId}/wiki/${state.entry.id}`)}>{state.entry.title}</a> : null;
+  if (state.step === "done") {
+    return (
+      <span className="ins__state" role="status">
+        <Icon name="good" /> {page} is in the wiki, and a draft of the block is waiting for you.{" "}
+        <a {...routed(`/campaigns/${campaignId}/wiki/${state.entry.id}/draft`)}>Review it</a>
+      </span>
+    );
+  }
+  if (state.step === "draft_failed") {
+    return (
+      <Failed onRetry={() => draft(state.entry)}>
+        {page} is in the wiki; the block was not drafted{state.why ? `: ${state.why.replace(/\.?\s*$/, ".")}` : "."}
+      </Failed>
+    );
+  }
+  if (state.step === "page_failed") {
+    return <Failed onRetry={save}>Not saved{state.why ? `: ${state.why.replace(/\.?\s*$/, ".")}` : "."}</Failed>;
+  }
+  if (!can) return null;
+  return (
+    <Button size="sm" busy={state.step === "busy"} onClick={save}>
+      {SAVE_WITH_A_BLOCK}
+    </Button>
+  );
 }
 
 /** A Re-open is the run; a draw's run holds the one NPC in its pool field. */
@@ -91,7 +165,9 @@ function InstantNpc({ initialRun }) {
               </p>
             )}
           </div>
-          <ResultActions runId={run.runId} what={n.name} text={npcText(n)} title={n.name} kind="npc" />
+          <ResultActions runId={run.runId} what={n.name} text={npcText(n)} title={n.name} kind="npc">
+            <SaveWithBlock key={run.runId ?? n.name} name={n.name} text={npcText(n)} />
+          </ResultActions>
         </>
       )}
       <div className="drawer__acts">
