@@ -271,9 +271,10 @@ async def start_generate_statblock_draft(
     """Create a ``generate_statblock`` draft for an NPC/creature entry.
 
     Seeds from the entry like a rephrase, but sets ``mode=generate_statblock``.
-    The worker produces a stat block as BOTH markdown (appended to the body)
-    and structured rows (staged in ``current_sidebar_fields``, defaulted to
-    gm visibility). The npc/creature gate lives in the router.
+    The worker fills the campaign's creature sheet definition's ``draft_fields``
+    (lane 11 PR 7) and stages them in ``current_stats``; approving writes the
+    page's **sheet**. With no fields to target it falls back to #130's
+    free-form markdown + gm rows. The npc/creature gate lives in the router.
     """
     if await get_draft_for_entry(db, entry.id) is not None:
         raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
@@ -311,12 +312,12 @@ async def start_convert_stats_draft(
 
     Unlike the other flesh-out flows, this mode does NOT rewrite prose or append
     rows: it maps the entry's EXISTING free-form data (body + loose
-    ``sidebar_fields``) into a schema-validated ``stats`` envelope for review.
+    ``sidebar_fields``) into the creature sheet's draft fields for review.
     So the draft is seeded with the entry's current title / pronouns / body
     UNCHANGED, and ``current_sidebar_fields`` stays None (the worker leaves it
-    None too). On approve this writes ONLY ``stats`` — the original body and
+    None too). On approve this writes ONLY the page's sheet — the body and
     sidebar_fields are left untouched (append-only). The npc/creature gate and
-    the "campaign must have a schema covering this type" gate live in the router.
+    the "campaign's stat block must have draft fields" gate live in the router.
     """
     if await get_draft_for_entry(db, entry.id) is not None:
         raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
@@ -533,7 +534,17 @@ async def _validate_staged_stats(
     if campaign is None:
         raise ValueError("This draft's campaign no longer exists")
 
+    from app.services import sheet_drafts
+
     staged = value or {}
+    # Lane 11 PR 7: a draft staged for the page's sheet is checked against the
+    # definition it was made for; one staged before the upgrade (legacy keys)
+    # keeps the legacy check (the compat shim writes it at approval).
+    if sheet_drafts.is_staged(draft.current_stats):
+        target = await sheet_drafts.for_staged(db, draft.current_stats)
+        if target is None:
+            raise ValueError("This draft's stat block no longer exists")
+        return sheet_drafts.clean_staged(target, staged)
     return await game_system_service.validate_entry_stats(
         db,
         campaign,
@@ -600,54 +611,18 @@ async def approve_draft(
     if staged_rows:
         updates["sidebar_fields"] = list(target.sidebar_fields or []) + staged_rows
 
-    # Schema-targeted stat-block drafts (#142) also stage a structured stats
-    # envelope. Re-validate the staged values against the campaign's CURRENT
-    # active schema — it may have changed since generation — before writing them
-    # to the entry. If they no longer validate (schema changed, system unlinked,
-    # entry type no longer covered) skip the stats write and log, but still apply
-    # the sidebar rows / body exactly as #130 does. update_lore_entry snapshots
-    # the previous stats into the version history.
-    if draft.current_stats:
-        from sqlalchemy.orm import selectinload
-
-        from app.models.campaign import Campaign
-        from app.services import game_system_service
-
-        campaign = await db.scalar(
-            select(Campaign)
-            .options(selectinload(Campaign.game_system_ref))
-            .where(Campaign.id == target.campaign_id)
-        )
-        staged_stats = draft.current_stats or {}
-        if campaign is None:
-            log.warning(
-                "approve_draft: campaign missing for entry %s; skipping stats write",
-                target.id,
-            )
-        else:
-            try:
-                envelope = await game_system_service.validate_entry_stats(
-                    db,
-                    campaign,
-                    target.entry_type,
-                    {
-                        "values": staged_stats.get("values") or {},
-                        "visibility": staged_stats.get("visibility") or "gm",
-                    },
-                )
-                if envelope is not None:
-                    updates["stats"] = envelope
-            except ValueError as exc:
-                log.warning(
-                    "approve_draft: staged stats for entry %s no longer validate, "
-                    "skipping stats write: %s",
-                    target.id,
-                    exc,
-                )
-
     updated = await lore_service.update_lore_entry(
         db, target, updates, editor_id=editor_id
     )
+
+    # Stat-block drafts (#142, #145) also stage the block's values. Since lane
+    # 11 PR 7 they are written into the page's **sheet** (made if there is
+    # none), never raw into ``stats``. They are checked again first — the
+    # definition may have changed since generation — and if they no longer fit,
+    # the stats write is skipped and logged, but the rest of the draft still
+    # applies, exactly as #130 does.
+    if draft.current_stats:
+        await _write_staged_stats(db, updated, draft.current_stats, editor_id)
 
     # Delete the draft and the source proposal (if any) in the same transaction.
     await db.delete(draft)
@@ -671,6 +646,64 @@ async def approve_draft(
 
     refreshed = await lore_service.get_lore_entry(db, updated.id, updated.campaign_id)
     return refreshed or updated
+
+
+async def _write_staged_stats(
+    db: AsyncSession,
+    target: LoreEntry,
+    staged: dict,
+    editor_id: uuid.UUID | None,
+) -> None:
+    """An approved draft's staged block, into the page's sheet (see
+    :func:`approve_draft`). A draft staged before the upgrade holds legacy
+    keys and goes through the compat shim."""
+    from sqlalchemy.orm import selectinload
+
+    from app.models.campaign import Campaign
+    from app.models.user import User
+    from app.services import game_system_service, sheet_drafts, sheet_service
+
+    campaign = await db.scalar(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(Campaign.id == target.campaign_id)
+    )
+    user = await db.get(User, editor_id) if editor_id is not None else None
+    if campaign is None or user is None:
+        log.warning(
+            "approve_draft: no campaign or approver for entry %s; skipping stats write",
+            target.id,
+        )
+        return
+    try:
+        if sheet_drafts.is_staged(staged):
+            await sheet_service.write_draft_values(
+                db,
+                campaign,
+                target,
+                user,
+                staged.get("values") or {},
+                visibility=staged.get("visibility") or "gm",
+            )
+            return
+        envelope = await game_system_service.validate_entry_stats(
+            db,
+            campaign,
+            target.entry_type,
+            {
+                "values": staged.get("values") or {},
+                "visibility": staged.get("visibility") or "gm",
+            },
+        )
+        if envelope is not None:
+            await sheet_service.write_legacy_stats(db, campaign, target, user, envelope)
+    except (ValueError, sheet_service.SheetError) as exc:
+        log.warning(
+            "approve_draft: staged stats for entry %s no longer fit, "
+            "skipping stats write: %s",
+            target.id,
+            getattr(exc, "detail", exc),
+        )
 
 
 async def _accept_suggestion(
