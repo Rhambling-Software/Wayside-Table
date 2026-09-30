@@ -691,7 +691,6 @@ class LoreEntry(Base):
     audience_people: Mapped[list["LoreEntryAudiencePerson"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True
     )
-
     __table_args__ = (
         CheckConstraint(PAGE_AUDIENCE_CHECK_SQL, name="ck_lore_entries_audience_kind"),
     )

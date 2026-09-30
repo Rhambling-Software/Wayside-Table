@@ -57,6 +57,7 @@ from app.routers import (
     session_review,
     sessions,
     setup,
+    sheets,
     shelf,
     timeslots,
     users,
@@ -141,6 +142,20 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Could not load the stored AI preflight (continuing)")
 
+    # The built-in sheet definitions (lane 11, D220): insert any missing,
+    # refresh any whose file changed. Non-fatal — a lookup self-heals too.
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services.sheet_definitions_service import ensure_builtin
+
+        async with AsyncSessionLocal() as db:
+            written = await ensure_builtin(db)
+            await db.commit()
+        if written:
+            logger.info("Built-in sheet definitions written: %d", written)
+    except Exception:
+        logger.exception("Could not write the built-in sheet definitions (continuing)")
+
     yield
 
     logger.info("Quest Board shutting down")
@@ -193,6 +208,9 @@ app.include_router(search.router, prefix="/api/campaigns", tags=["search"])
 # The party: parties, membership, reputation and downtime (lane 8 PR 3).
 app.include_router(parties.router, prefix="/api/campaigns", tags=["parties"])
 app.include_router(maps.router, prefix="/api/campaigns", tags=["maps"])
+# Character sheets and stat blocks (lane 11 PR 3); route #1 names no campaign.
+app.include_router(sheets.router, prefix="/api/campaigns", tags=["sheets"])
+app.include_router(sheets.definitions_router, prefix="/api", tags=["sheets"])
 # Unauthenticated by design — see app/routers/invites.py. The only /api route
 # that does not require a session.
 app.include_router(invites.router, prefix="/api/invites", tags=["invites"])

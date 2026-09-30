@@ -1,0 +1,361 @@
+"""Character sheets and stat blocks (lane 11 PR 3, #737; contract §3.8,
+routes #1–12).
+
+``router`` is mounted at ``/api/campaigns`` (like ``parties``);
+``definitions_router`` at ``/api`` for route #1, which names no campaign.
+The rules are :mod:`app.services.sheet_service`'s; this module translates.
+Every error is ``{"detail": …}``; a 422 about values adds ``errors: [{path,
+message}]``; a stale autosave is a 409 ``{detail, current}``, as Prep's.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import get_current_user, require_campaign_member
+from app.database import get_db
+from app.models.campaign import Campaign
+from app.models.game_system import GameSystem
+from app.models.sheet import SheetDefinition
+from app.models.user import User
+from app.schemas.sheets import (
+    EntryPost,
+    ResourcesIn,
+    RestoreIn,
+    SheetCreate,
+    SheetPatch,
+)
+from app.services import sheet_definitions_service as defs
+from app.services import sheet_service
+from app.services.sheet_service import SheetChanged, SheetError
+
+router = APIRouter(tags=["sheets"])
+definitions_router = APIRouter(tags=["sheets"])
+
+
+def _error(exc: SheetError) -> JSONResponse:
+    content: dict = {"detail": exc.detail}
+    if exc.errors:
+        content["errors"] = exc.errors
+    return JSONResponse(status_code=exc.status, content=content)
+
+
+def _json(content, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=jsonable_encoder(content))
+
+
+# ── #1 A definition, by id ───────────────────────────────────────────────────
+
+
+@definitions_router.get("/sheet-definitions/{definition_id}")
+async def get_definition(
+    definition_id: uuid.UUID,
+    request: Request,
+    _user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """A definition document, for the browser's evaluator. Cached for good
+    by the browser: the ``ETag`` is the id and digest (ask with
+    ``?v=<digest>`` from ``SheetOut.definition.digest`` to be sure of a
+    built-in definition fixed in place)."""
+    row = (
+        await db.execute(
+            select(SheetDefinition, GameSystem.key)
+            .join(GameSystem, GameSystem.id == SheetDefinition.system_id)
+            .where(SheetDefinition.id == definition_id)
+        )
+    ).first()
+    if row is None:
+        return JSONResponse(
+            status_code=404, content={"detail": "Sheet definition not found."}
+        )
+    definition, system_key = row
+    etag = f'"{definition.id}.{definition.digest[:16]}"'
+    headers = {
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "ETag": etag,
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return JSONResponse(
+        content=jsonable_encoder(
+            {
+                "id": definition.id,
+                "system_key": system_key,
+                "entity_kind": definition.entity_kind,
+                "version": definition.version,
+                "status": definition.status,
+                "source": definition.source,
+                "name": definition.name,
+                "licence": definition.licence,
+                "digest": definition.digest,
+                "definition": definition.definition,
+            }
+        ),
+        headers=headers,
+    )
+
+
+# ── #2 The campaign's definitions ────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/sheet-definitions")
+async def campaign_definitions(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Which definitions this campaign's sheets are made with: its system's,
+    else the generic ones (L2)."""
+    campaign = await db.get(Campaign, campaign_id)
+    character = await defs.for_campaign(db, campaign, "character")
+    creature = await defs.for_campaign(db, campaign, "creature")
+    await db.commit()
+    return _json(
+        {
+            "character": defs.summary(character, character.version),
+            "creature": defs.summary(creature, creature.version),
+            "generic": character.system_key == defs.GENERIC_KEY,
+        }
+    )
+
+
+# ── #3, #4 A page's sheet ────────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/sheet")
+async def get_page_sheet(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    try:
+        ctx = await sheet_service.open_page_sheet(db, campaign_id, entry_id, user)
+        return _json(await sheet_service.sheet_out(db, ctx))
+    except SheetError as exc:
+        return _error(exc)
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/sheet")
+async def create_page_sheet(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: SheetCreate,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Make the page's sheet: a GM, or the player of a player character's
+    page. The kind comes from the page's type (IS-426)."""
+    try:
+        out = await sheet_service.create_sheet(
+            db, campaign_id, entry_id, user, payload.model_dump(exclude_unset=True)
+        )
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out, status.HTTP_201_CREATED)
+
+
+# ── #5 Autosave ──────────────────────────────────────────────────────────────
+
+
+@router.patch("/{campaign_id}/sheets/{sheet_id}")
+async def patch_sheet(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: SheetPatch,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        try:
+            out = await sheet_service.patch_sheet(
+                db, ctx, payload.model_dump(exclude_unset=True)
+            )
+        except SheetChanged as exc:
+            current = await sheet_service.sheet_out(db, ctx)
+            return _json({"detail": exc.detail, "current": current}, 409)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+# ── #6 Add a row from content ────────────────────────────────────────────────
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/entries")
+async def add_sheet_entry(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: EntryPost,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_service.add_entry(
+            db, ctx, payload.model_dump(exclude_unset=True)
+        )
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out, status.HTTP_201_CREATED)
+
+
+# ── #7, #8 The hot half ──────────────────────────────────────────────────────
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/resources")
+async def change_resources(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: ResourcesIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """HP, conditions, slots and tracks at the table (IS-414): no version."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_service.apply_resources(
+            db, ctx, [op.model_dump() for op in payload.ops]
+        )
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/resources")
+async def read_resources(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    since_rev: int | None = Query(default=None),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The table's poll: 304 while ``resources_rev`` is still *since_rev*."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+    except SheetError as exc:
+        return _error(exc)
+    if since_rev is not None and since_rev == ctx.sheet.resources_rev:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED)
+    return _json(await sheet_service.read_resources(db, ctx))
+
+
+# ── #9, #10 Versions ─────────────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/versions")
+async def list_versions(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        return _json(await sheet_service.list_versions(db, ctx))
+    except SheetError as exc:
+        return _error(exc)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/versions/{version_id}/restore")
+async def restore_version(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    version_id: uuid.UUID,
+    payload: RestoreIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Put back: that version's source half, as a new ``restore`` version."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        try:
+            out = await sheet_service.restore(
+                db, ctx, version_id, payload.expected_version
+            )
+        except SheetChanged as exc:
+            current = await sheet_service.sheet_out(db, ctx)
+            return _json({"detail": exc.detail, "current": current}, 409)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+# ── #11 Export ───────────────────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/export")
+async def export_sheet(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    format: str = Query(default="questboard"),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Quest Board JSON, as this reader may read the sheet. (Print is the
+    page's print styles; Foundry and Pathbuilder are deferred, D200.)"""
+    if format != "questboard":
+        return JSONResponse(
+            status_code=422, content={"detail": "Sheets export as Quest Board JSON."}
+        )
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        out = await sheet_service.export(db, ctx)
+    except SheetError as exc:
+        return _error(exc)
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", out.get("name") or "sheet").strip("-")
+    return JSONResponse(
+        content=jsonable_encoder(out),
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{(slug or "sheet")[:80]}.questboard-sheet.json"'
+            )
+        },
+    )
+
+
+# ── #12 The picker ───────────────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/picker")
+async def sheet_picker(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    q: str | None = Query(default=None, max_length=200),
+    kind: str | None = Query(default=None, max_length=40),
+    field: str | None = Query(default=None, max_length=200),
+    level_max: float | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        out = await sheet_service.picker(
+            db, ctx, q=q, kind=kind, field=field, level_max=level_max, limit=limit
+        )
+    except SheetError as exc:
+        return _error(exc)
+    return _json(out)

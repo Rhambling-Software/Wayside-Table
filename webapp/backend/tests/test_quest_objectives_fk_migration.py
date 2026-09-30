@@ -42,12 +42,14 @@ def _module():
     return module
 
 
-def test_this_migration_is_the_one_head():
+def test_this_migration_is_still_in_the_chain():
+    """The "one head" pin moved to ``tests/sheets/test_sheets_migration`` with
+    ``11a1b2c3d4e5`` (lane 11 PR 3: character sheets)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a9430d1e2f3b"]
+    assert scripts.get_revision("11a1b2c3d4e5").down_revision == "a9430d1e2f3b"
     assert scripts.get_revision("a9430d1e2f3b").down_revision == "10e5f6a7b8c9"
 
 
