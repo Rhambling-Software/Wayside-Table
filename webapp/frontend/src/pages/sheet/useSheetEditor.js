@@ -138,7 +138,8 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true }) 
   const setLock = useCallback((key, on) => dispatch({ type: "lock", key, on }), []);
   const editEntry = useCallback((id, key, value) => dispatch({ type: "entry", id, key, value }), []);
   const removeEntry = useCallback((id) => dispatch({ type: "entry", id, remove: true }), []);
-  const hot = useCallback((answer) => dispatch({ type: "hot", hot: answer }), []);
+  const hot = useCallback((answer, mine = false) => dispatch({ type: "hot", hot: answer, mine }), []);
+  const hotRefused = useCallback((message) => dispatch({ type: "hotRefused", message }), []);
   const keepMine = useCallback(() => dispatch({ type: "keepMine" }), []);
   const takeTheirs = useCallback(() => dispatch({ type: "takeTheirs" }), []);
   const adopt = useCallback((sheet) => dispatch({ type: "adopt", sheet, keepDraft: false }), []);
@@ -166,6 +167,7 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true }) 
     editEntry,
     removeEntry,
     hot,
+    hotRefused,
     adoptKeeping,
     keepMine,
     takeTheirs,

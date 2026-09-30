@@ -590,7 +590,7 @@ All errors `{"detail": "…"}` (validation may add `"errors": [{path, message}]`
 **Rest ops (PR 11)**, `definition_model.ResourceOp` (strict): `restore {path, value?}` (a resource or a glob of them, to max or +value, never past max) ·
 `set {path, value}` (a resource's current, `<resource>.temp`, or a track) · `rows {path, column, value, where?}` (a column of every matching row of an
 `entries`/`rows` list; that column becomes hot) · `condition {slug, add? | remove?}` · `spend {path, into, die, each?}` (5e Hit Point Dice: `count` spent,
-`rolled` + `count × each` into `into`, at least 0). Any op may carry `label` (a glob's line) and `note` (an expression the dialog prints).
+`rolled` + `count × each` into `into`, at least `count` — SRD 5.2.1's 1 per die, applied to the typed total). Any op may carry `label` (a glob's line) and `note` (an expression the dialog prints).
 | 15 | GET `/{cid}/sheets/{sid}/reveal` | GM | — | `{groups: [{id, label, shown: bool, gm_only: bool}], targets: [{id: "players"\|"discord", can: bool, why?}], playing_session_id}` | A / 12 |
 | 16 | POST `/{cid}/sheets/{sid}/reveal` | GM | `{groups: [id], targets: ["players","discord"]}` | `{shown_groups, reveal_id?}` — sets those groups' fields to **party** for good (D206); if a session is in progress, `handout_service.create_reveal(entry, party, piece_label="Stat block", player_text=<rendered shown lines>)` + dispatch | A / 12 |
 | 17 | POST `/{cid}/sheets/{sid}/reveal/take-back` | GM | `{groups?: [id]}` (all if omitted) | same shape; groups → gm; live reveals revoked (D238 notifications as for handouts) | A / 12 |

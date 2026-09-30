@@ -616,6 +616,9 @@ describe("a kind with no sheet (IS-426)", () => {
     open();
     expect(await screen.findByText("This page has no sheet yet.")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
+    // There is no sheet, so the label above the title does not end on one.
+    expect(document.querySelector(".doc > .label")).toHaveTextContent("The wiki · People · Ossian Vale");
+    expect(document.querySelector(".doc > .label")).not.toHaveTextContent("Sheet");
   });
 
   it("offers nothing to somebody who does not play them and does not run the table", async () => {

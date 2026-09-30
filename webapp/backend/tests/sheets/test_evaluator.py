@@ -241,3 +241,55 @@ def test_values_equal_is_strict_about_types():
     assert values_equal([1, {"a": "x"}], [1.0, {"a": "x"}])
     assert not values_equal({"a": 1}, {"a": 1, "b": 2})
     assert values_equal(0.333333, 1 / 3)
+
+
+def test_a_null_label_or_note_expression_keeps_the_label_and_leaves_no_note():
+    d = _definition(
+        {
+            "name": {"type": "str"},
+            "x": {
+                "type": "computed",
+                "expr": "1 + 2",
+                "derivation": [
+                    {"label": "A", "label_expr": "@name", "note_expr": "@name"},
+                    {"label": "B", "label_expr": 'concat("B ", 2)', "note": "3"},
+                ],
+            },
+        }
+    )
+    terms = evaluate(d, {"data": {}})["derivations"]["x"]["terms"]
+    assert terms == [
+        {"label": "A", "value": 1},
+        {"label": "B 2", "value": 2, "note": "3"},
+    ]
+    terms = evaluate(d, {"data": {"name": "Dex"}})["derivations"]["x"]["terms"]
+    assert terms[0] == {"label": "Dex", "value": 1, "note": "Dex"}
+
+
+def test_a_label_expression_on_a_carried_modifier_sees_its_entry():
+    d = _definition(
+        {"inv": {"type": "entries"}, "ac": {"type": "computed", "expr": "10"}}
+    )
+    sheet = {
+        "entries": [
+            {"id": "r", "field": "inv", "kind": "item", "ref": {"entry_id": "e"}}
+        ]
+    }
+    reference = {
+        "e": {
+            "kind": "item",
+            "name": "Shield",
+            "fields": {
+                "raised": 2,
+                "modifiers": [
+                    {
+                        "target": "ac",
+                        "value": "entry.raised",
+                        "label_expr": 'concat("Raised ", entry.raised)',
+                    }
+                ],
+            },
+        }
+    }
+    listing = evaluate(d, sheet, reference)["derivations"]["ac"]["modifiers"]
+    assert [(m["label"], m["value"]) for m in listing] == [("Raised 2", 2)]

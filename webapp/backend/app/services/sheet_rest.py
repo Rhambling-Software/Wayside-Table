@@ -343,7 +343,13 @@ def _spend(
         )
         return
     each = _num(w.ev(op.get("each"))) or 0
-    gain = max(rolled + count * each, 0)
+    # SRD 5.2.1: each die spent regains its roll + the Con modifier, minimum
+    # of 1 per die. The table types one total for all the dice, so the rule
+    # can't be applied die by die, so the whole is floored at `count` (1 per
+    # die). That is exact when no die, or every die, is at the floor; with a
+    # negative Con and a mix of low and high dice it can come out a little
+    # under the per-die sum, which only the dice on the table know.
+    gain = max(rolled + count * each, count)
     w.put(path, left - count)
     w.line(path, w.label(path), left, left - count, max=w.maximum(path), note=note)
     mx = w.maximum(into)
@@ -537,6 +543,13 @@ async def take_rest(
     state = S._state(ctx.sheet)
     resolved = await S.resolve_entries(db, ctx.campaign.id, state["entries"])
     w, answer = plan(ctx, state, resolved, key, spend)
+    # A rest may not give back what the GM locked (their call, at the table).
+    for line in answer["changes"]:
+        if line.get("none") or line.get("unchanged"):
+            continue
+        lock = S._locked_by(ctx, line["path"], ctx.sheet.locked_paths or [])
+        if lock:
+            raise S._refuse_lock(lock)
     if preview:
         evaluation = S.run(ctx, state, resolved)
     else:

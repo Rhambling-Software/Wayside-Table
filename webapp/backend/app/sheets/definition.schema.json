@@ -584,30 +584,84 @@
     },
     "DerivationNote": {
       "additionalProperties": false,
+      "description": "A derivation term with expressions. ``label`` is the fixed text;\n``label_expr``, when it gives a non-null value, replaces it (its text).\n``note`` / ``note_expr`` (the same thing, two spellings; one of them)\nis the term's note, left off when it gives null.",
       "properties": {
         "label": {
           "title": "Label",
           "type": "string"
         },
+        "label_expr": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Expr"
+        },
         "note": {
           "anyOf": [
             {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
             },
             {
-              "type": "integer"
-            },
-            {
-              "type": "number"
+              "type": "null"
             }
           ],
-          "description": "An expression (§3.4)",
+          "default": null,
           "title": "Note"
+        },
+        "note_expr": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note Expr"
         }
       },
       "required": [
-        "label",
-        "note"
+        "label"
       ],
       "title": "DerivationNote",
       "type": "object"
@@ -1581,6 +1635,29 @@
           "default": null,
           "title": "Label"
         },
+        "label_expr": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Expr"
+        },
         "target": {
           "minLength": 1,
           "title": "Target",
@@ -1913,7 +1990,7 @@
     },
     "ResourceOp": {
       "additionalProperties": false,
-      "description": "One thing a rest does to the hot half (lane 11 PR 11). Five ops:\n\n``restore {path, value?}``\n    A resource, or a glob of them (``slots.*.left``): back to its max, or\n    with ``value`` (an expression) that much more, never past the max.\n``set {path, value}``\n    A resource's current (``<resource>.temp`` for its temporary points) or\n    a track, to ``value`` (an expression).\n``rows {path, column, value, where?}``\n    Every row of a list (``entries`` or ``rows``) for which ``where`` (an\n    expression over ``row.*``) holds: ``column`` becomes ``value``. A column\n    a rest resets is a *hot* column: the table may change it row by row\n    (route #7's ``{path, row, column}``), with no version.\n``condition {slug, add? | remove?}``\n    A condition's value moves by ``add`` (gone at 0), or it goes.\n``spend {path, into, die, each?}``\n    The rest's one choice: spend ``count`` of resource ``path`` (5e's Hit\n    Point Dice) and add the ``rolled`` total the player read off the dice\n    (``count`` to ``count × die``) plus ``count × each`` to resource\n    ``into``, never less than nothing.\n\n``note`` (an expression) is what the rest dialog prints beside the line;\n``label`` names a glob's line (\"Spell slots\").",
+      "description": "One thing a rest does to the hot half (lane 11 PR 11). Five ops:\n\n``restore {path, value?}``\n    A resource, or a glob of them (``slots.*.left``): back to its max, or\n    with ``value`` (an expression) that much more, never past the max.\n``set {path, value}``\n    A resource's current (``<resource>.temp`` for its temporary points) or\n    a track, to ``value`` (an expression).\n``rows {path, column, value, where?}``\n    Every row of a list (``entries`` or ``rows``) for which ``where`` (an\n    expression over ``row.*``) holds: ``column`` becomes ``value``. A column\n    a rest resets is a *hot* column: the table may change it row by row\n    (route #7's ``{path, row, column}``), with no version.\n``condition {slug, add? | remove?}``\n    A condition's value moves by ``add`` (gone at 0), or it goes.\n``spend {path, into, die, each?}``\n    The rest's one choice: spend ``count`` of resource ``path`` (5e's Hit\n    Point Dice) and add the ``rolled`` total the player read off the dice\n    (``count`` to ``count × die``) plus ``count × each`` to resource\n    ``into``, never less than 1 per die (SRD 5.2.1).\n\n``note`` (an expression) is what the rest dialog prints beside the line;\n``label`` names a glob's line (\"Spell slots\").",
       "properties": {
         "op": {
           "enum": [

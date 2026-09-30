@@ -24,7 +24,12 @@ export function TempInput({ path, label, value, hot }) {
       setText(String(value ?? 0));
       return;
     }
-    if (n !== (value ?? 0)) hot.apply([{ path, op: "set", part: "temp", value: n }]);
+    if (n !== (value ?? 0)) {
+      // A write that did not land puts the figure back.
+      hot.apply([{ path, op: "set", part: "temp", value: n }]).then((answer) => {
+        if (!answer) setText(String(value ?? 0));
+      });
+    }
   };
   return (
     <span className="cs__temp">

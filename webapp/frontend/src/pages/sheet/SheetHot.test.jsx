@@ -149,6 +149,20 @@ describe("hit points at the table", () => {
   });
 });
 
+describe("a pool the GM locked", () => {
+  it("refuses at the table: the save line warns as a refused save does, and the hot half is read again", async () => {
+    const sheet = serve(ossian({ locked_paths: ["hp"] }));
+    sheets.postSheetResources.mockRejectedValue(Object.assign(new Error("Hit Points is locked by the GM."), { status: 403 }));
+    sheets.fetchSheetResources.mockResolvedValueOnce(hotAnswer(sheet));
+    open();
+    const hp = await screen.findByRole("group", { name: "Hit Points" });
+    await userEvent.click(within(hp).getByRole("button", { name: "−1 Hit Points" }));
+    expect(await screen.findByText(/That part of the sheet is the GM.s to change/)).toBeInTheDocument();
+    await waitFor(() => expect(sheets.fetchSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, { sinceRev: -1 }));
+    expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("51");
+  });
+});
+
 /* ── Conditions (IS-413) ──────────────────────────────────────────────────── */
 
 describe("conditions", () => {

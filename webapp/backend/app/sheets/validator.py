@@ -43,6 +43,7 @@ from app.sheets.evaluator import (
     Issue,
     _compile,
     did_you_mean,
+    function_hint,
     evaluate,
     glob_match,
     values_equal,
@@ -140,7 +141,14 @@ class _Checker:
         try:
             compiled = E.compile_expr(src, bound=bound)
         except E.ExprError as exc:
-            self.report.error(exc.code, exc.message, where, at=exc.at, path=exc.path)
+            self.report.error(
+                exc.code,
+                exc.message,
+                where,
+                at=exc.at,
+                path=exc.path,
+                suggestion=function_hint(exc),
+            )
             return
         if not paths:
             return

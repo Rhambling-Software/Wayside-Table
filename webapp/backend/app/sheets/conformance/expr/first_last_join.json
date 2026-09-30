@@ -1,0 +1,51 @@
+{
+  "name": "first, last and join: one string out of a list",
+  "description": "first(list) and last(list) take the list rules of sum/count: null is an empty list and gives null, a non-list is a one-element list (so first(5) is 5). join(list, sep) is the text of every non-null element (numbers by the number-to-text rule, booleans true/false, lists and objects \"\") joined by sep, default \", \"; sep is itself turned into text; null joins to \"\". Also: rank() of a non-finite number (1e400 parses as infinity on both sides) is null, not an error.",
+  "context": {
+    "data": {
+      "names": ["Chain mail", "Shield"],
+      "empty": [],
+      "nums": [8, 7],
+      "mixed": [null, 1.5, true, "x", 2.0, 0.1],
+      "rows": [ { "name": "Chain mail", "ac": 16 }, { "name": "Buckler", "ac": 1 } ],
+      "one": "solo",
+      "n": 5,
+      "grid": [[1, 2], [3]]
+    }
+  },
+  "cases": [
+    { "expr": "first(@names)", "expect": "Chain mail" },
+    { "expr": "last(@names)", "expect": "Shield" },
+    { "expr": "first(@empty)", "expect": null },
+    { "expr": "last(@empty)", "expect": null },
+    { "expr": "first(@nope)", "expect": null, "note": "null is an empty list" },
+    { "expr": "last(@nope[*])", "expect": null },
+    { "expr": "first(@one)", "expect": "solo", "note": "a non-list is a one-element list" },
+    { "expr": "last(@n)", "expect": 5 },
+    { "expr": "first(@mixed)", "expect": null, "note": "the first element is null" },
+    { "expr": "last(@mixed)", "expect": 0.1 },
+    { "expr": "first(@grid)", "expect": [1, 2] },
+    { "expr": "first(@rows[*].name)", "expect": "Chain mail" },
+    { "expr": "last(@rows[*].ac) + 1", "expect": 2 },
+    { "expr": "concat(first(@rows[*].name), \" \", first(@rows[*].ac))", "expect": "Chain mail 16" },
+    { "expr": "join(@nums)", "expect": "8, 7" },
+    { "expr": "concat(\"d10 → \", join(@nums))", "expect": "d10 → 8, 7" },
+    { "expr": "join(@nums, \" / \")", "expect": "8 / 7" },
+    { "expr": "join(@nums, \"\")", "expect": "87" },
+    { "expr": "join(@nums, 0)", "expect": "807", "note": "the separator is text too" },
+    { "expr": "join(@nums, null)", "expect": "87", "note": "a null separator is \"\"" },
+    { "expr": "join(@mixed)", "expect": "1.5, true, x, 2, 0.1", "note": "nulls are left out; 2.0 is \"2\"" },
+    { "expr": "join(@empty)", "expect": "" },
+    { "expr": "join(@nope)", "expect": "" },
+    { "expr": "join(@one)", "expect": "solo" },
+    { "expr": "join(5)", "expect": "5" },
+    { "expr": "join(1 / 3)", "expect": "0.333333" },
+    { "expr": "join(@grid)", "expect": ", ", "note": "a list element is \"\" as text, but it is not null" },
+    { "expr": "join(@rows[*].name, \" and \")", "expect": "Chain mail and Buckler" },
+    { "expr": "first()", "error": "arity", "at": 0 },
+    { "expr": "last(@names, 1)", "error": "arity", "at": 0 },
+    { "expr": "join(@names, \", \", 1)", "error": "arity", "at": 0 },
+    { "expr": "rank(@p, \"s\")", "context": { "data": { "p": 1e400 }, "scales": { "s": { "names": ["a", "b"], "bonus": [0, 2] } } }, "expect": null, "note": "1e400 is infinity: not a rank" },
+    { "expr": "rank_name(@p)", "context": { "data": { "p": -1e400 }, "fields": { "p": { "type": "rank", "scale": "s" } }, "scales": { "s": { "names": ["a", "b"], "bonus": [0, 2] } } }, "expect": null }
+  ]
+}

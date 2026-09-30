@@ -136,7 +136,8 @@ export function editorReducer(state, action) {
         from: action.sheet,
         base: action.restored?.base ?? action.sheet?.version ?? null,
         draft: action.restored?.draft ?? EMPTY_DRAFT,
-        savedAt: action.sheet?.updated_at ? new Date(action.sheet.updated_at) : null,
+        // Nothing is said as saved until something is saved in this sitting.
+        savedAt: null,
       };
 
     case "edit": {
@@ -183,8 +184,16 @@ export function editorReducer(state, action) {
     case "hot": {
       const s = state.server;
       if (!s || (action.hot?.resources_rev ?? 0) < (s.resources_rev ?? 0)) return state;
-      return { ...state, server: withHot(s, action.hot) };
+      // A write of mine that landed is past any lock that refused the last one.
+      const refusal = action.mine && state.save !== "failed" ? null : state.refusal;
+      return { ...state, server: withHot(s, action.hot), refusal };
     }
+
+    // A hot write the GM's lock refused: nothing changed on the server, and
+    // the save line says so in the refused-save words (the page shows only
+    // what the server answers, so there is nothing on screen to put back).
+    case "hotRefused":
+      return { ...state, refusal: action.message };
 
     case "audience": {
       const visibility = { ...state.draft.visibility, [action.key]: action.audience };

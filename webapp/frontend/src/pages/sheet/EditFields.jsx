@@ -70,36 +70,82 @@ export function LockButton({ ed, lockKey, label }) {
 
 const fmt = (v) => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
 
-/** A number the person is typing: "-" and "" are on the way to one, not values. */
+/** What is wrong with a number, by the definition's own limits, before it is sent. */
+export function numberProblem(spec, n) {
+  if (spec?.type === "int" || spec?.type === "modifier" || spec?.type === "dots") {
+    if (!Number.isInteger(n)) return "is a whole number";
+  }
+  if (typeof spec?.min === "number" && n < spec.min) return `is at least ${spec.min}`;
+  if (typeof spec?.max === "number" && n > spec.max) return `is at most ${spec.max}`;
+  return null;
+}
+
+/**
+ * A number the person is typing: "-" and "" are on the way to one, not values.
+ * A number outside the definition's limits is said so at once and is not put
+ * in the draft, so nothing is sent that the server would refuse. When the
+ * value is changed under it (a refused save put back) the field follows, even
+ * while it has focus.
+ */
 function NumberInput({ id, value, onChange, spec, label, readOnly, describedBy, invalid, className }) {
   const [text, setText] = useState(fmt(value));
+  const [local, setLocal] = useState(null);
   const ref = useRef(null);
+  const typed = useRef(undefined);
+  const msgId = useId();
   useEffect(() => {
-    if (document.activeElement !== ref.current) setText(fmt(value));
+    const mine = typed.current;
+    if (mine !== undefined && (value ?? null) === mine) return;
+    typed.current = undefined;
+    setText(fmt(value));
+    setLocal(null);
   }, [value]);
+  const shown = local ? [describedBy, msgId].filter(Boolean).join(" ") : describedBy;
   return (
-    <input
-      ref={ref}
-      id={id}
-      className={cx("field", "field--sm", "cs__num", className)}
-      type="number"
-      inputMode={spec?.type === "int" || spec?.type === "modifier" ? "numeric" : "decimal"}
-      min={spec?.min}
-      max={spec?.max}
-      step={spec?.type === "number" || spec?.type === "quantity" ? "any" : 1}
-      value={text}
-      readOnly={readOnly}
-      aria-label={label}
-      aria-describedby={describedBy}
-      aria-invalid={invalid ? true : undefined}
-      onChange={(e) => {
-        const t = e.target.value;
-        setText(t);
-        if (t === "") onChange(null);
-        else if (Number.isFinite(Number(t))) onChange(Number(t));
-      }}
-      onBlur={() => setText(fmt(value))}
-    />
+    <>
+      <input
+        ref={ref}
+        id={id}
+        className={cx("field", "field--sm", "cs__num", className)}
+        type="number"
+        inputMode={spec?.type === "int" || spec?.type === "modifier" ? "numeric" : "decimal"}
+        min={spec?.min}
+        max={spec?.max}
+        step={spec?.type === "number" || spec?.type === "quantity" ? "any" : 1}
+        value={text}
+        readOnly={readOnly}
+        aria-label={label}
+        aria-describedby={shown}
+        aria-invalid={invalid || local ? true : undefined}
+        onChange={(e) => {
+          const t = e.target.value;
+          setText(t);
+          if (t === "") {
+            setLocal(null);
+            typed.current = null;
+            onChange(null);
+            return;
+          }
+          const n = Number(t);
+          if (!Number.isFinite(n)) return;
+          const wrong = numberProblem(spec, n);
+          setLocal(wrong);
+          if (!wrong) {
+            typed.current = n;
+            onChange(n);
+          }
+        }}
+        onBlur={() => {
+          if (!local) setText(fmt(value));
+        }}
+      />
+      {local && (
+        <p className="form__err cs__err" id={msgId}>
+          <Icon name="warning" />
+          <span>{`${capitalise(local)}.`}</span>
+        </p>
+      )}
+    </>
   );
 }
 
@@ -168,8 +214,12 @@ function EnumInput({ id, spec, path, value, onChange, label, readOnly, described
 function TagsInput({ id, value, onChange, label, readOnly, describedBy, invalid }) {
   const [text, setText] = useState(valueText(value));
   const ref = useRef(null);
+  const typed = useRef(null);
   useEffect(() => {
-    if (document.activeElement !== ref.current) setText(valueText(value));
+    // Follows a change that was not typed here (a refused save put back), focused or not.
+    if (typed.current !== null && typed.current === valueText(value)) return;
+    typed.current = null;
+    setText(valueText(value));
   }, [value]);
   return (
     <input
@@ -188,6 +238,7 @@ function TagsInput({ id, value, onChange, label, readOnly, describedBy, invalid 
           .split(",")
           .map((t) => t.trim())
           .filter(Boolean);
+        typed.current = tags.join(", ");
         onChange(tags.length ? tags : null);
       }}
       onBlur={() => setText(valueText(value))}
@@ -376,17 +427,20 @@ export function SourceField({ model, path, ed, label }) {
   );
   return (
     <div className={cx("csf", spec.type === "bool" && "csf--check", locked && "csf--locked")}>
-      {/* Pips are a group, not a control a label can point at. */}
-      {spec.type === "rank" ? (
-        <span className="csf__l">{text}</span>
-      ) : (
-        <label className="csf__l" htmlFor={id}>
-          {text}
-        </label>
-      )}
+      {/* The label, what marks it the GM's, and the lock sit on one line above the control. */}
+      <div className="csf__head">
+        {/* Pips are a group, not a control a label can point at. */}
+        {spec.type === "rank" ? (
+          <span className="csf__l">{text}</span>
+        ) : (
+          <label className="csf__l" htmlFor={id}>
+            {text}
+          </label>
+        )}
+        {locked && <LockedChip />}
+        <LockButton ed={ed} lockKey={path} label={text} />
+      </div>
       {control}
-      {locked && <LockedChip />}
-      <LockButton ed={ed} lockKey={path} label={text} />
       <Problems id={errId} problems={problems} />
     </div>
   );
@@ -428,6 +482,7 @@ export function RowsEditor({ model, path, ed }) {
               {columns.map(([key, col]) => {
                 const at = `${path}[${i}].${key}`;
                 const own = problems.filter((p) => p.path === at);
+                const ownId = own.length ? `${id}-c${i}-${key}` : undefined;
                 const title = col.label ?? capitalise(key);
                 return (
                   <div key={key} className="cs__cell">
@@ -441,11 +496,12 @@ export function RowsEditor({ model, path, ed }) {
                       label={`${title}, row ${i + 1}`}
                       readOnly={locked}
                       invalid={own.length > 0}
+                      describedBy={ownId}
                       scales={model.definition?.scales}
                       ed={ed}
                       onChange={(v) => set(rows.map((r, j) => (j === i ? { ...r, [key]: v } : r)))}
                     />
-                    {own.length > 0 && <Problems problems={own} />}
+                    {own.length > 0 && <Problems id={ownId} problems={own} />}
                   </div>
                 );
               })}

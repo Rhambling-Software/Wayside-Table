@@ -18,6 +18,9 @@
  * the live region exists before the words change, which is the only way the
  * change is announced at all.
  *
+ * `blank` keeps the line but leaves it empty while nothing has been saved yet.
+ * `note` replaces the failed text with the page's own words.
+ *
  * `at` is a Date (or epoch ms) the caller owns. This component never reads
  * the clock — it formats what it is given, so a render is pure and a still on
  * /design says the same time every time it is drawn.
@@ -33,7 +36,7 @@ import "./SaveState.css";
    glance in a line nobody is meant to stop and read. */
 const TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-export function SaveState({ state = "saved", at, who, when, onRetry, onSee, className, ...rest }) {
+export function SaveState({ state = "saved", at, who, when, onRetry, onSee, note, blank = false, className, ...rest }) {
   const warn = state === "failed" || state === "conflict";
 
   let body;
@@ -42,6 +45,14 @@ export function SaveState({ state = "saved", at, who, when, onRetry, onSee, clas
       <>
         <span className="spin" aria-hidden="true" />
         <span>Saving…</span>
+      </>
+    );
+  } else if (state === "failed" && note) {
+    // A refusal that left nothing typed: the words are the page's, and there is nothing to try again.
+    body = (
+      <>
+        <Icon name="warning" />
+        <span>{note}</span>
       </>
     );
   } else if (state === "failed") {
@@ -68,6 +79,9 @@ export function SaveState({ state = "saved", at, who, when, onRetry, onSee, clas
         </span>
       </>
     );
+  } else if (blank && at == null) {
+    // Nothing has been saved in this sitting: the line is there (so a change is heard) and says nothing.
+    body = null;
   } else {
     body = (
       <>

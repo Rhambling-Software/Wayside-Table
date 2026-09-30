@@ -175,6 +175,44 @@ describe("compiling", () => {
   });
 });
 
+describe("labels from expressions", () => {
+  it("a null label or note expression keeps the label and leaves no note", () => {
+    const d = definition({
+      name: { type: "str" },
+      x: {
+        type: "computed",
+        expr: "1 + 2",
+        derivation: [
+          { label: "A", label_expr: "@name", note_expr: "@name" },
+          { label: "B", label_expr: 'concat("B ", 2)', note: "3" },
+        ],
+      },
+    });
+    expect(evaluate(d, { data: {} }).derivations.x.terms).toEqual([
+      { label: "A", value: 1 },
+      { label: "B 2", value: 2, note: "3" },
+    ]);
+    expect(evaluate(d, { data: { name: "Dex" } }).derivations.x.terms[0]).toEqual({ label: "Dex", value: 1, note: "Dex" });
+  });
+
+  it("a label expression on a carried modifier sees its entry", () => {
+    const d = definition({ inv: { type: "entries" }, ac: { type: "computed", expr: "10" } });
+    const sheet = { entries: [{ id: "r", field: "inv", kind: "item", ref: { entry_id: "e" } }] };
+    const reference = {
+      e: {
+        kind: "item",
+        name: "Shield",
+        fields: {
+          raised: 2,
+          modifiers: [{ target: "ac", value: "entry.raised", label_expr: 'concat("Raised ", entry.raised)' }],
+        },
+      },
+    };
+    const listing = evaluate(d, sheet, { reference }).derivations.ac.modifiers;
+    expect(listing.map((m) => [m.label, m.value])).toEqual([["Raised 2", 2]]);
+  });
+});
+
 describe("helpers", () => {
   it("glob matching takes one segment per star", () => {
     expect(globMatch(["checks", "*"], "checks.save")).toBe(true);

@@ -340,7 +340,8 @@ async def _tam(api, db, world, resources: dict, data: dict | None = None) -> dic
         },
         entries=[{"field": "class", "ref": {"entry_id": str(fighter.id)}}],
     )
-    assert sheet["values"]["hp.max"] == 31
+    if not data:
+        assert sheet["values"]["hp.max"] == 31
     assert sheet["values"]["hit_dice.max"] == 3
     await _set_hot(db, sheet, resources)
     return sheet
@@ -605,3 +606,55 @@ async def test_a_condition_comes_from_the_loaded_content(api, world, db):
     assert r.json()["values"]["saves.fortitude.total"] == (
         sheet["values"]["saves.fortitude.total"] - 1
     )
+
+
+async def test_each_hit_die_spent_gives_at_least_one_hit_point(api, world, db):
+    # Con 6 is −2: two dice that came to 2 would be −2 HP; SRD 5.2.1 gives at
+    # least 1 per die, so the typed total is floored at the number of dice.
+    sheet = await _tam(
+        api,
+        db,
+        world,
+        {"hp": {"current": 5}, "hit_dice": {"current": 3}},
+        data={"abilities.con.score": 6},
+    )
+    r = await _rest(api, "priya", sheet, "short", spend={"count": 2, "rolled": 2})
+    assert r.status_code == 200, r.text
+    assert r.json()["resources"]["hp"] == {"current": 7}
+    assert r.json()["resources"]["hit_dice"] == {"current": 1}
+
+
+# ── A field the GM locked is the GM's at the table too ──────────────────────
+
+
+async def test_a_locked_pool_refuses_the_player_at_the_table(api, world, db):
+    sheet = await _ossian(api, db, world)
+    r = await api(
+        "dana",
+        "PATCH",
+        f"{_base(world)}/sheets/{sheet['id']}",
+        json={"expected_version": sheet["version"], "locks": {"hp": True}},
+    )
+    assert r.status_code == 200, r.text
+    url = f"{_base(world)}/sheets/{sheet['id']}/resources"
+    r = await api(
+        "priya", "POST", url, json={"ops": [{"path": "hp", "op": "add", "value": -1}]}
+    )
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Hit Points is locked by the GM."
+    # Hero points are not locked: still hers.
+    r = await api(
+        "priya", "POST", url, json={"ops": [{"path": "hero", "op": "set", "value": 1}]}
+    )
+    assert r.status_code == 200
+    await _set_hot(db, sheet, {"hp": {"current": 10}})
+    r = await _rest(api, "priya", sheet, "daily")
+    assert r.status_code == 403
+    r = await _rest(api, "priya", sheet, "daily", preview=True)
+    assert r.status_code == 403
+    # The GM is never stopped by a lock.
+    r = await api(
+        "dana", "POST", url, json={"ops": [{"path": "hp", "op": "add", "value": -1}]}
+    )
+    assert r.status_code == 200
+    assert (await _rest(api, "dana", sheet, "daily")).status_code == 200

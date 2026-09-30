@@ -85,7 +85,9 @@ export function currentOf(raw, max) {
  * while a write is in flight, and the last `error` (the text of a refusal).
  * `onHot(answer)` lays each answer over the sheet. Polls while `enabled`.
  */
-export function useHotHalf({ campaignId, sheetId, rev, onHot, enabled = true }) {
+const isLockRefusal = (e) => e?.status === 403 && /locked by the GM/i.test(e?.message ?? "");
+
+export function useHotHalf({ campaignId, sheetId, rev, onHot, onRefused, enabled = true }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const revRef = useRef(rev);
@@ -99,16 +101,25 @@ export function useHotHalf({ campaignId, sheetId, rev, onHot, enabled = true }) 
       setError(null);
       try {
         const answer = await call();
-        onHot(answer);
+        onHot(answer, true);
         return answer;
       } catch (e) {
-        setError(e?.message || "That didn't reach the server. Try again.");
+        if (isLockRefusal(e) && onRefused) {
+          // The GM's lock: said on the save line, and the hot half read again
+          // so the page is the server's (and has the lock on it).
+          onRefused(e.message);
+          fetchSheetResources(campaignId, sheetId, { sinceRev: -1 })
+            .then((answer) => answer && onHot(answer))
+            .catch(() => {});
+        } else {
+          setError(e?.message || "That didn't reach the server. Try again.");
+        }
         return null;
       } finally {
         setBusy(false);
       }
     },
-    [onHot],
+    [onHot, onRefused, campaignId, sheetId],
   );
 
   const apply = useCallback((ops) => write(() => postSheetResources(campaignId, sheetId, ops)), [write, campaignId, sheetId]);

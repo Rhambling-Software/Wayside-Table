@@ -120,6 +120,13 @@ def did_you_mean(name: str, candidates: Any, limit: int = 2) -> str | None:
     return best[1] if best else None
 
 
+def function_hint(exc: E.ExprError) -> str | None:
+    """For an unknown_function error, the closest function name."""
+    if exc.code != "unknown_function" or not exc.subject:
+        return None
+    return did_you_mean(exc.subject, E.FUNCTIONS)
+
+
 def glob_match(glob: tuple[str, ...], path: str) -> bool:
     """``*`` matches exactly one dotted segment; other segments literally."""
     segs = path.split(".")
@@ -171,7 +178,8 @@ class CField:
             self.where_expr
         ) = None
         self.columns: list[CColumn] = []
-        self.derivation: list[tuple[str, E.Expr | None]] = []
+        # (label, note expr, label expr) per term
+        self.derivation: list[tuple[str, E.Expr | None, E.Expr | None]] = []
         self.terms: list[tuple[int, E.Node]] = []
         self.selectors: list[str] = []
         self.row_defaults: dict[str, Any] = {}
@@ -189,6 +197,7 @@ class CMod:
         "mode",
         "value",
         "when",
+        "label_expr",
         "stack",
         "loc",
         "where",
@@ -202,6 +211,7 @@ class CMod:
         self.mode = "add"
         self.value: E.Expr | None = None
         self.when: E.Expr | None = None
+        self.label_expr: E.Expr | None = None
         self.stack = "untyped"
         self.loc: dict[str, Any] | None = None
         self.where = ""
@@ -247,7 +257,7 @@ class CompiledDefinition:
                 where,
                 at=exc.at,
                 path=exc.path,
-                suggestion=None,
+                suggestion=function_hint(exc),
                 fatal=fatal,
             )
         )
@@ -433,7 +443,7 @@ def _compile_mod(
     m.mode = mode
     m.stack = spec.get("stack") if isinstance(spec.get("stack"), str) else "untyped"
     m.where = where
-    for key in ("value", "when"):
+    for key in ("value", "when", "label_expr"):
         src = spec.get(key)
         if src is None:
             continue
@@ -489,18 +499,25 @@ def _compile_field(
 
     def derivation(
         items: Any, key: str, bound: frozenset[str]
-    ) -> list[tuple[str, E.Expr | None]]:
-        out: list[tuple[str, E.Expr | None]] = []
+    ) -> list[tuple[str, E.Expr | None, E.Expr | None]]:
+        out: list[tuple[str, E.Expr | None, E.Expr | None]] = []
         for i, item in enumerate(items or []):
             if isinstance(item, str):
-                out.append((item, None))
+                out.append((item, None, None))
             elif isinstance(item, Mapping):
-                note = item.get("note")
+                # `note` and `note_expr` are the same thing (an expression);
+                # `note_expr` is the spelling that says so.
+                note_key = "note_expr" if item.get("note_expr") is not None else "note"
+                note = item.get(note_key)
+                label_expr = item.get("label_expr")
                 out.append(
                     (
                         str(item.get("label", "")),
-                        cx(note, f"{key}[{i}].note", bound)
+                        cx(note, f"{key}[{i}].{note_key}", bound)
                         if note is not None
+                        else None,
+                        cx(label_expr, f"{key}[{i}].label_expr", bound)
+                        if label_expr is not None
                         else None,
                     )
                 )
@@ -685,18 +702,22 @@ def _graph(cd: CompiledDefinition) -> None:
         d += _expr_deps(cd, f.filter)
         d += _expr_deps(cd, f.over)
         d += _expr_deps(cd, f.where_expr)
-        for _, note in f.derivation:
-            d += _expr_deps(cd, note)
+        for _, note, label_expr in f.derivation:
+            d += _expr_deps(cd, note) + _expr_deps(cd, label_expr)
         for c in f.columns:
             d += _expr_deps(cd, c.expr)
-            for _, note in c.derivation:
-                d += _expr_deps(cd, note)
+            for _, note, label_expr in c.derivation:
+                d += _expr_deps(cd, note) + _expr_deps(cd, label_expr)
         deps[path] = d
         if f.type == "resource":
             deps[f"{path}.max"] = [path] + _expr_deps(cd, f.max_expr)
     # Modifier edges: a target depends on whatever its modifiers read.
     for m in cd.modifiers:
-        mdeps = _expr_deps(cd, m.value) + _expr_deps(cd, m.when)
+        mdeps = (
+            _expr_deps(cd, m.value)
+            + _expr_deps(cd, m.when)
+            + _expr_deps(cd, m.label_expr)
+        )
         hit = False
         for path, f in cd.fields.items():
             targets = []
@@ -886,7 +907,12 @@ class _Run:
         if isinstance(raw.get("overrides"), Mapping):
             entry.update(raw["overrides"])
         owner = raw.get("field")
-        fields: dict[str, Any] = dict(self.cd.kind_row_defaults.get(kind) or {})
+        # A kind that is not a string (malformed row) has no row defaults;
+        # looking it up would raise on an unhashable list or object.
+        defaults = (
+            self.cd.kind_row_defaults.get(kind) if isinstance(kind, str) else None
+        )
+        fields: dict[str, Any] = dict(defaults or {})
         owner_field = self.fields.get(owner) if isinstance(owner, str) else None
         if owner_field is not None:
             fields.update(owner_field.row_defaults)
@@ -1056,11 +1082,19 @@ class _Run:
 
     def _terms(self, terms, derivation, loc) -> list[dict[str, Any]]:
         out = []
-        for (sign, node), (label, note) in zip(terms, derivation, strict=False):
+        for (sign, node), (label, note, label_expr) in zip(
+            terms, derivation, strict=False
+        ):
             value = E.finite(sign * E.to_number(node.ev(self, loc)))
+            if label_expr is not None:
+                text = label_expr.evaluate(self, loc)
+                if text is not None:
+                    label = E.to_text(text)
             term: dict[str, Any] = {"label": label, "value": E.normalise(value)}
             if note is not None:
-                term["note"] = E.to_text(note.evaluate(self, loc))
+                text = note.evaluate(self, loc)
+                if text is not None:
+                    term["note"] = E.to_text(text)
             out.append(term)
         return out
 
@@ -1181,35 +1215,44 @@ class _Run:
 
     # modifiers --------------------------------------------------------------
 
-    def _mod_value(self, index: int, m: CMod) -> tuple[bool, Any]:
+    def _mod_value(self, index: int, m: CMod) -> tuple[bool, Any, str]:
+        """(active, value, label): ``label_expr``, when it gives a value,
+        replaces the modifier's fixed label."""
         if index in self.mod_state:
             return self.mod_state[index]
 
-        def resolve() -> tuple[bool, Any]:
+        def resolve() -> tuple[bool, Any, str]:
             if m.when is not None and not E.truthy(m.when.evaluate(self, m.loc)):
-                return False, None
-            return True, m.value.evaluate(self, m.loc)
+                return False, None, m.label
+            value = m.value.evaluate(self, m.loc)
+            label = m.label
+            if m.label_expr is not None:
+                text = m.label_expr.evaluate(self, m.loc)
+                if text is not None:
+                    label = E.to_text(text)
+            return True, value, label
 
-        state = self._guarded(f"mod:{index}", m.where, resolve, (False, None))
+        state = self._guarded(f"mod:{index}", m.where, resolve, (False, None, m.label))
         self.mod_state[index] = state
         return state
 
-    def _mods_for(self, path: str, selectors: list[str]) -> list[tuple[CMod, Any]]:
+    def _mods_for(self, path: str, selectors: list[str]) -> list[tuple[CMod, Any, str]]:
         out = []
         for index, m in enumerate(self.mods):
             if not m.matches(path, selectors):
                 continue
-            active, value = self._mod_value(index, m)
+            active, value, label = self._mod_value(index, m)
             if active and value is not None:
-                out.append((m, value))
+                out.append((m, value, label))
         return out
 
     def _apply(
-        self, base: Any, pairs: list[tuple[CMod, Any]], stack_mode: str
+        self, base: Any, found: list[tuple[CMod, Any, str]], stack_mode: str
     ) -> tuple[Any, list[dict]]:
+        pairs = [(m, value) for m, value, _ in found]
         listing = [
             {
-                "label": m.label,
+                "label": label,
                 "value": E.normalise(value)
                 if m.mode == "override"
                 else E.normalise(E.to_number(value)),
@@ -1217,7 +1260,7 @@ class _Run:
                 "mode": m.mode,
                 "applied": False,
             }
-            for m, value in pairs
+            for m, value, label in found
         ]
         numeric = base is None or isinstance(base, bool) or E.is_number(base)
         value = base

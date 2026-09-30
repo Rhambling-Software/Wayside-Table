@@ -12,7 +12,7 @@
 
 import { Button, Icon, cx } from "../../ui/index.js";
 import { ADD_FROM_THE_LOADED_CONTENT } from "../../vocabulary.js";
-import { LockedChip, ValueControl } from "./EditFields.jsx";
+import { LockButton, LockedChip, ValueControl } from "./EditFields.jsx";
 import { GoneChip, goneText } from "./Fields.jsx";
 import { hotColumns } from "./hot.js";
 import { capitalise, rowName } from "./model.js";
@@ -33,9 +33,11 @@ export function EntriesEditor({ model, path, ed }) {
   const label = spec?.label ?? path;
   return (
     <div role="group" aria-label={label} className={cx("csf", "csf--rows", locked && "csf--locked")}>
+      {/* The same head as the other lists: the name, the GM's mark, the lock beside it. */}
       <div className="csf__l">
         <span>{label}</span>
         {locked && <LockedChip />}
+        <LockButton ed={ed} lockKey={path} label={label} />
       </div>
       {rows.length > 0 && (
         <ul className="cs__rowsedit cs__entriesedit">

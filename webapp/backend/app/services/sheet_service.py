@@ -1662,6 +1662,10 @@ async def apply_resources(
         path = str(op.get("path") or "")
         kind = op.get("op")
         value = op.get("value")
+        # A path the GM locked is the GM's at the table too.
+        lock = _locked_by(ctx, path, sheet.locked_paths or [])
+        if lock:
+            raise _refuse_lock(lock)
         if op.get("row") is not None or op.get("column") is not None:
             _row_op(ctx, lists, op, where, problems)
             continue
