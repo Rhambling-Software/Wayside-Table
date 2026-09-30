@@ -797,6 +797,9 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await scan(ines.page);
       await activate(project, ines.page.getByRole("button", { name: "Confirm", exact: true }));
       await expect(ines.page.getByText(`You're in for ${label}`, { exact: true })).toBeVisible();
+      await expect(
+        ines.page.getByRole("link", { name: `Open ${label} in Quest Board` }),
+      ).toHaveAttribute("href", `/sessions/${session.id}`);
       await scan(ines.page);
 
       // The session page agrees: one writer for both (attendance_service).

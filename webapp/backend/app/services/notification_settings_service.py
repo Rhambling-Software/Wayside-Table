@@ -173,11 +173,28 @@ NOT_DELIVERED_YET_WHY = "Discord DMs arrive with a later release."
 BOT_TOO_OLD_WHY = "The bot needs updating to send DMs"
 #: The bot is configured and has never answered this process.
 BOT_NOT_ANSWERING_WHY = "The bot isn't answering"
-#: The DM column stays, with this beside it, when Discord refused the last DM.
+#: The DM column stays, with one of these beside it, when Discord refused the
+#: last DM. Which one is the bot's ``dm-status`` report (``closed`` /
+#: ``no_shared_server``); ``DM_FAILED_WARNING`` is the fallback for a row with
+#: no recorded reason or one this build does not know.
 DM_FAILED_WARNING = (
     "Discord couldn't deliver your last message: allow DMs from the server's "
     "members, or rejoin it."
 )
+DM_CLOSED_WARNING = (
+    "It refused the last direct message Quest Board sent you: your DMs are "
+    "closed to the server’s members. Allow direct messages from that server "
+    "in Discord’s Privacy Settings, and the next one gets through."
+)
+DM_NO_SERVER_WARNING = (
+    "You’re no longer in a Discord server with Quest Board’s bot, so it can’t "
+    "message you. Rejoin your campaign’s server, and the next one gets "
+    "through."
+)
+_DM_WARNINGS: dict[str, str] = {
+    "closed": DM_CLOSED_WARNING,
+    "no_shared_server": DM_NO_SERVER_WARNING,
+}
 
 
 def campaign_has_discord_channel(campaign: Campaign | None) -> bool:
@@ -483,24 +500,33 @@ async def channel_availability(
     else:
         discord_why = None
 
+    warning: str | None = None
+    warning_kind: str | None = None
+    warning_at: str | None = None
+    if discord_why is None and link is not None and link.dm_failed_at is not None:
+        reason = link.dm_failed_reason
+        if reason in _DM_WARNINGS:
+            warning, warning_kind = _DM_WARNINGS[reason], reason
+        else:
+            warning, warning_kind = DM_FAILED_WARNING, "unknown"
+        warning_at = link.dm_failed_at.isoformat()
+
     return [
         {
             "id": NotificationChannel.email.value,
             "available": smtp is not None,
             "why": None if smtp is not None else "No mail server is configured",
             "warning": None,
+            "warning_kind": None,
+            "warning_at": None,
         },
         {
             "id": NotificationChannel.discord_dm.value,
             "available": discord_why is None,
             "why": discord_why,
-            "warning": (
-                DM_FAILED_WARNING
-                if discord_why is None
-                and link is not None
-                and link.dm_failed_at is not None
-                else None
-            ),
+            "warning": warning,
+            "warning_kind": warning_kind,
+            "warning_at": warning_at,
         },
     ]
 

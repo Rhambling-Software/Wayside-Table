@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -76,9 +77,16 @@ class AnswerRequest(BaseModel):
 
 
 class AnswerLookup(BaseModel):
+    session_id: uuid.UUID
     session_number: int
     title: str
-    when: str
+    campaign_name: str
+    #: The reader's own-timezone time; None when the session has no time set.
+    when: str | None
+    #: "open" (answerable), "started" (its time has passed) or "cancelled".
+    state: Literal["open", "started", "cancelled"]
+    cancelled_by: str | None = None
+    cancel_reason: str | None = None
     current_answer: str | None
 
 
@@ -187,13 +195,19 @@ async def one_click_opened(t: str) -> RedirectResponse:
 _RSVP_VALUES = {choice.value for choice in RsvpStatus}
 
 
-async def _answer_context(db: AsyncSession, t: str) -> tuple[User, Session]:
-    """The user and the session a token names, or the "run out" 404 —
-    including when the session has since started: an answer link is only
-    ever good until then (``app.services.email_tokens``'s module docstring)."""
-    from datetime import datetime, timezone
+async def _answer_context(
+    db: AsyncSession, t: str
+) -> tuple[User, Session, Literal["open", "started", "cancelled"]]:
+    """The user, the session a token names, and what has become of it.
 
+    Only a link that cannot be trusted reads as "run out" (404): a bad or old
+    token, a user or session that is gone, a reader no longer in the session's
+    campaign, or a session with no time set. Membership is checked before any
+    state is revealed, so a lapsed member learns nothing about the session.
+    Past that, the session says what it is: ``cancelled``, ``started`` (its
+    time has passed) or ``open``."""
     from app.models.campaign import CampaignMember
+    from app.models.session import SessionStatus
 
     parsed = email_tokens.read_answer_token(t)
     if parsed is None:
@@ -203,11 +217,7 @@ async def _answer_context(db: AsyncSession, t: str) -> tuple[User, Session]:
     user_id, session_id = parsed
     user = await db.get(User, user_id)
     session = await db.get(Session, session_id)
-    if user is None or session is None or session.confirmed_time is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
-        )
-    if session.confirmed_time <= datetime.now(timezone.utc):
+    if user is None or session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
         )
@@ -224,7 +234,16 @@ async def _answer_context(db: AsyncSession, t: str) -> tuple[User, Session]:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
         )
-    return user, session
+    if session.status == SessionStatus.cancelled:
+        return user, session, "cancelled"
+    if session.confirmed_time is None:
+        # Back to proposed/voting: there is nothing to be "in" for yet.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
+        )
+    if session.confirmed_time <= datetime.now(timezone.utc):
+        return user, session, "started"
+    return user, session, "open"
 
 
 @router.get("/api/email/answer", response_model=AnswerLookup)
@@ -232,13 +251,13 @@ async def _answer_context(db: AsyncSession, t: str) -> tuple[User, Session]:
 async def describe_answer(
     request: Request, t: str, db: AsyncSession = Depends(get_db, scope="function")
 ) -> AnswerLookup:
-    """What this token names, and the reader's current answer, if any. Acts
-    on nothing."""
+    """What this token names, what has become of it (``state``), and the
+    reader's current answer, if any. Acts on nothing."""
     from app.models.campaign import Campaign
     from app.models.session_attendance import SessionAttendance
     from app.services import reader_time
 
-    user, session = await _answer_context(db, t)
+    user, session, state = await _answer_context(db, t)
     campaign = await db.get(Campaign, session.campaign_id)
     current = await db.scalar(
         select(SessionAttendance.rsvp_status).where(
@@ -246,10 +265,27 @@ async def describe_answer(
             SessionAttendance.user_id == user.id,
         )
     )
+    cancelled_by: str | None = None
+    cancel_reason: str | None = None
+    if state == "cancelled":
+        cancel_reason = session.cancel_reason
+        if session.cancelled_by_id is not None:
+            canceller = await db.get(User, session.cancelled_by_id)
+            if canceller is not None:
+                cancelled_by = canceller.effective_display_name
     return AnswerLookup(
+        session_id=session.id,
         session_number=session.number,
         title=session.title or "Untitled Session",
-        when=reader_time.format_for_reader(session.confirmed_time, user, campaign),
+        campaign_name=campaign.name if campaign is not None else "",
+        when=(
+            reader_time.format_for_reader(session.confirmed_time, user, campaign)
+            if session.confirmed_time is not None
+            else None
+        ),
+        state=state,
+        cancelled_by=cancelled_by,
+        cancel_reason=cancel_reason,
         current_answer=current.value if current else None,
     )
 
@@ -261,12 +297,19 @@ async def answer_email(
     body: AnswerRequest,
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AnswerResponse:
-    """Record the RSVP, through the same writer as the web (D155)."""
+    """Record the RSVP, through the same writer as the web (D155). A session
+    that has started or been cancelled is a 409 and records nothing."""
     if body.rsvp not in _RSVP_VALUES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Not a valid answer"
         )
-    user, session = await _answer_context(db, body.t)
+    user, session, state = await _answer_context(db, body.t)
+    if state != "open":
+        verb = "was cancelled" if state == "cancelled" else "has started"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Session {session.number} {verb}",
+        )
     await attendance_service.upsert_rsvp(db, session.id, user.id, RsvpStatus(body.rsvp))
     return AnswerResponse(session_number=session.number, rsvp=body.rsvp)
 

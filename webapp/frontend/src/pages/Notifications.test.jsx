@@ -79,7 +79,14 @@ function settings({
     categories: Object.keys(GRID),
     channels: [
       { id: "email", available: email, why: email ? null : "No mail server is configured" },
-      { id: "discord_dm", available: dm, why: dm ? null : dmWhy, warning: dm ? dmWarning : null },
+      {
+        id: "discord_dm",
+        available: dm,
+        why: dm ? null : dmWhy,
+        warning: dm ? dmWarning : null,
+        warning_kind: dm && dmWarning ? "closed" : null,
+        warning_at: dm && dmWarning ? "2026-09-23T18:00:00Z" : null,
+      },
     ],
     grid: structuredClone(GRID),
     calendar_invites: email ? calendar : null,
@@ -207,8 +214,12 @@ describe("Notifications, as a page", () => {
     // hide it (D36 is about whether the column exists at all).
     expect(screen.getByRole("columnheader", { name: "Discord DM" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Sessions Discord DM" })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Discord can't reach you");
+    expect(screen.getByRole("alert")).toHaveTextContent("Discord can’t reach you");
     expect(screen.getByRole("alert")).toHaveTextContent(warning);
+    // The drawing's warning icon sits before the column's name, which is
+    // still just "Discord DM" to a screen reader.
+    const header = screen.getByRole("columnheader", { name: "Discord DM" });
+    expect(header.querySelector("svg")).not.toBeNull();
   });
 
   it("says nothing extra once Discord can reach you again", async () => {
@@ -216,7 +227,7 @@ describe("Notifications, as a page", () => {
     await open();
     await screen.findByRole("heading", { name: "Notifications", level: 1 });
 
-    expect(screen.queryByText("Discord can't reach you")).toBeNull();
+    expect(screen.queryByText("Discord can’t reach you")).toBeNull();
   });
 
   it("drops the calendar-invites row with the email column, because it is email's alone", async () => {

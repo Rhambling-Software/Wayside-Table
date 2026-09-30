@@ -5,6 +5,8 @@
  *   <NotifyGrid
  *     email                       // draw the Email column
  *     dm                          // draw the Discord DM column
+ *     dmWarning                   // Discord refused the last DM: a warning
+ *                                  // icon before the column's name
  *     rows={[{
  *       id: "sessions",
  *       title: "Sessions",
@@ -99,6 +101,7 @@ export function NotifyGrid({
   rows = [],
   email = false,
   dm = false,
+  dmWarning = false,
   note,
   dmHint = "Discord DMs become a choice here once your Discord is linked, under Connected accounts.",
   onEmail,
@@ -139,7 +142,7 @@ export function NotifyGrid({
             )}
             {dm && (
               <th scope="col" id={dmId}>
-                Discord DM
+                {dmWarning && <Icon name="warning" />} Discord DM
               </th>
             )}
           </tr>
