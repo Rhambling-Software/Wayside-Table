@@ -1,0 +1,37 @@
+{
+  "_id": "harbourmaster001",
+  "name": "Harbourmaster",
+  "type": "feat",
+  "system": {
+    "description": {
+      "value": "<p>RESERVEDNOUNSENTINEL You know every berth in Absalom.</p>"
+    },
+    "actionType": {
+      "value": "passive"
+    },
+    "category": "skill",
+    "level": {
+      "value": 2
+    },
+    "prerequisites": {
+      "value": [
+        {
+          "value": "expert in Society"
+        }
+      ]
+    },
+    "traits": {
+      "value": [
+        "general",
+        "skill"
+      ],
+      "rarity": "common"
+    },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    }
+  }
+}

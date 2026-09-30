@@ -1,0 +1,321 @@
+/* The sheet page (lane 11 PR 9, #737). From lane9.html's "The sheet (WIKI-19)"
+   block, lines 67-115: the drawing's class names, scoped to `.sheet` so they
+   cannot reach a page that has a `.stat` or a `.rows` of its own. The pieces
+   that have a component (`.der`, `.rank`, `.res`, `.track`, `.wiz`) keep their
+   own stylesheets; what is here is the page's arrangement of them. */
+
+.charsheet .cs {
+  display: grid;
+  gap: var(--sp-4);
+  margin-top: var(--sp-3);
+}
+
+/* The header's second line: the save state slot on the left, what can be done
+   on the right (`.doc__meta` is already a wrapping row). */
+.charsheet .cs__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.charsheet .cs__acts {
+  margin-left: auto;
+}
+
+/* The pages of the sheet: the flow's own pills, as links. */
+.charsheet .cs__pages .wiz li {
+  padding: 0;
+}
+.charsheet .cs__pages .wiz a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0.2rem 0.6rem;
+}
+.charsheet .cs__pages .wiz li.is-on a {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.charsheet .cs__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+.charsheet .cs__page {
+  display: grid;
+  gap: var(--sp-3);
+}
+.charsheet .cs__pagehead {
+  margin: var(--sp-3) 0 0;
+}
+
+/* A group: one card. */
+.charsheet .csg {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--sp-3);
+  background: var(--paper-raised);
+  display: grid;
+  gap: var(--sp-2);
+  align-content: start;
+  min-width: 0;
+}
+.charsheet .csg--wide {
+  grid-column: 1 / -1;
+}
+/* The GM's colour: a group narrower than the table (lane 6a's rule) is tinted,
+   and says so in words too (the pill beside its title). */
+.charsheet .csg--gm {
+  border-color: var(--gm);
+  background: var(--gm-soft);
+}
+.charsheet .csg__t {
+  margin: 0;
+  font-size: var(--step-0);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+}
+.charsheet .csg__t .rem {
+  font-weight: 400;
+}
+.charsheet .csg__item {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.charsheet .csg p {
+  margin: 0;
+}
+
+.charsheet .rem {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+
+/* A computed figure, once, large; its terms are the Derivation's. */
+.charsheet .stat {
+  display: grid;
+  gap: 0.1rem;
+}
+.charsheet .stat > span {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.charsheet .cs__res {
+  display: grid;
+  gap: var(--sp-1);
+}
+
+/* Attributes and abilities. */
+.charsheet .abil {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-2);
+  text-align: center;
+}
+.charsheet .abil div {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--sp-2) 0;
+  background: var(--paper);
+  min-width: 0;
+}
+.charsheet .abil b {
+  display: block;
+  font: 700 var(--step-1) / 1.1 var(--serif);
+}
+.charsheet .abil small {
+  color: var(--ink-soft);
+  display: block;
+}
+.charsheet .abil .sc {
+  color: var(--ink-faint);
+  font-size: var(--step--1);
+}
+@container app (max-width: 640px) {
+  .charsheet .abil {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Skills, spells, formulas: a name and a figure. */
+.charsheet .skl {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem var(--sp-5);
+  font-size: var(--step--1);
+}
+.charsheet .skl--wide {
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+.charsheet .skl li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  align-items: center;
+}
+.charsheet .skl li .n {
+  color: var(--ink-soft);
+}
+
+/* Rows the sheet lists. */
+.charsheet .rows {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.charsheet .rows th,
+.charsheet .rows td {
+  text-align: left;
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+.charsheet .rows th {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.charsheet .rows td.from {
+  color: var(--ink-faint);
+}
+.charsheet .rows tr.gone td {
+  color: var(--ink-faint);
+}
+/* A figure in a table cell is a figure, not the stat block's headline. */
+.charsheet .rows .der__total {
+  font: 600 var(--step--1) / 1.4 var(--sans);
+}
+.charsheet .rows .der--cell {
+  gap: 0;
+}
+/* Skill and save ranks are the pips; the word is for a screen reader. */
+.charsheet .skl .rank__word,
+.charsheet .stat .rank__word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.charsheet .rank {
+  margin-left: 0.35rem;
+}
+
+/* Prose that lives on the page. */
+.charsheet .cs__prose > b {
+  display: block;
+}
+.charsheet .cs__prose .prose > :first-child {
+  margin-top: 0;
+}
+.charsheet .cs__prose .prose > :last-child {
+  margin-bottom: 0;
+}
+
+/* The game's printed reminders, and where the rules came from. */
+.charsheet .cs__foot {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.charsheet .cs__rems {
+  display: grid;
+  gap: var(--sp-1);
+}
+.charsheet .cs__foot p {
+  margin: 0;
+  max-width: var(--measure-long, 98ch);
+}
+
+/* Print the sheet: the sheet and nothing round it. Only while the button's own
+   print is under way (`body.printing-sheet`), so no other page's printing
+   changes. */
+@media print {
+  body.printing-sheet .app > :not(.book) {
+    display: none !important;
+  }
+  body.printing-sheet .book > :not(.book__main) {
+    display: none !important;
+  }
+  body.printing-sheet .app,
+  body.printing-sheet .book,
+  body.printing-sheet .book__main {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  body.printing-sheet .charsheet {
+    padding: 0;
+    max-width: none;
+  }
+  body.printing-sheet .charsheet .doc__meta .cs__acts,
+  body.printing-sheet .charsheet .cs__pages {
+    display: none !important;
+  }
+  body.printing-sheet .charsheet .csg {
+    break-inside: avoid;
+    background: none;
+  }
+  body.printing-sheet .charsheet .cs__pagehead {
+    break-before: page;
+  }
+  body.printing-sheet .charsheet .cs__page:first-of-type .cs__pagehead {
+    break-before: auto;
+  }
+}
+
+/* The title and what can be done with the sheet share a row, and wrap below
+   it on a phone. */
+.charsheet .cs__titlerow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  margin-bottom: var(--sp-2);
+}
+.charsheet .cs__titlerow h1 {
+  margin: 0;
+  min-width: 0;
+}
+/* A ghost button carries its padding as an indent: a standalone one lines up
+   with the text above it. */
+.charsheet .cs__back {
+  margin-inline-start: -0.6rem;
+  justify-self: start;
+  align-self: start;
+}
+/* The fold under Actions sits close to the table (or to the card's title when
+   the character has no actions of their own). */
+.charsheet .csg .fold {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+.charsheet .csg .scroll-x + .fold {
+  border-top: 1px solid var(--rule);
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-2);
+}
+@media print {
+  html:has(body.printing-sheet),
+  body.printing-sheet {
+    height: auto !important;
+    overflow: visible !important;
+  }
+}

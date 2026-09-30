@@ -7,7 +7,7 @@
  * `billing`/`hosted` fact `youGroup`'s own Plan & billing row already reads.
  */
 
-import { campaignContents, homeContents } from "./useContents.js";
+import { barFor, campaignContents, homeContents, titleFor } from "./useContents.js";
 
 function adminItems(billing) {
   const { defs } = homeContents({ name: "Dana", pathname: "/dashboard", billing, isAdmin: true });
@@ -60,8 +60,67 @@ it("counts Suggested wiki updates, and shows none when nothing waits (WK-005)", 
   expect(campaignItems({ wikiWaiting: 0 }).find((i) => i.id === "suggestions").count).toBeUndefined();
 });
 
+/* ── A character's sheet: its pages under the person (lane 11 PR 9, IS-404) ── */
+
+const SHEET = {
+  entryId: "e1",
+  title: "Ossian Vale",
+  group: "People",
+  page: "abilities",
+  pages: [
+    { id: "stats", label: "Statistics" },
+    { id: "abilities", label: "Abilities & inventory" },
+    { id: "notes", label: "Notes & actions" },
+  ],
+};
+const SHEET_AT = "/campaigns/c1/wiki/e1/sheet";
+
+function sheetContents(sheet = SHEET, pathname = SHEET_AT) {
+  const campaign = { name: "The Amberwake Accord", my_role: "player" };
+  const contents = campaignContents({ campaign, campaignId: "c1", pathname, sheet });
+  return { contents, bar: barFor({ pathname, campaign, campaignId: "c1", defs: contents.defs, sheet }) };
+}
+
+it("hangs a sheet's pages under People, named for the person, with the page you are on marked", () => {
+  const people = sheetContents().contents.groups.flatMap((g) => g.items).find((i) => i.id === "w-People");
+  expect(people).toMatchObject({ current: true, subHead: "Ossian Vale · Sheet" });
+  expect(people.sub.map((s) => [s.label, s.href, s.current])).toEqual([
+    ["Statistics", "/campaigns/c1/wiki/e1/sheet?page=stats", false],
+    ["Abilities & inventory", "/campaigns/c1/wiki/e1/sheet?page=abilities", true],
+    ["Notes & actions", "/campaigns/c1/wiki/e1/sheet?page=notes", false],
+  ]);
+});
+
+it("hangs a creature's pages under the wiki itself, which is where its group is reached", () => {
+  const items = sheetContents({ ...SHEET, group: "Lore" }).contents.groups.flatMap((g) => g.items);
+  expect(items.find((i) => i.id === "wiki")).toMatchObject({ current: true, subHead: "Ossian Vale · Sheet" });
+  expect(items.find((i) => i.id === "w-People").sub).toBeUndefined();
+});
+
+it("puts the sheet only on the address it declared, never on another page", () => {
+  const items = sheetContents(SHEET, "/campaigns/c1/wiki/e1").contents.groups.flatMap((g) => g.items);
+  expect(items.find((i) => i.id === "w-People").sub).toBeUndefined();
+});
+
+it("reads the sheet in the crumb, and 'Ossian Vale · Sheet · The Amberwake Accord · Quest Board' in the tab (WCAG 2.4.2)", () => {
+  const { bar } = sheetContents();
+  expect(bar.crumb.map((c) => c.label)).toEqual(["The Amberwake Accord", "People", "Ossian Vale", "Sheet"]);
+  expect(bar.crumb[2].href).toBe("/campaigns/c1/wiki/e1");
+  expect(bar.title).toBe("Ossian Vale · Sheet");
+  expect(titleFor(bar.crumb)).toBe("Ossian Vale · Sheet · The Amberwake Accord · Quest Board");
+});
+
 it("says the count could not be read rather than showing nothing (WK-017)", () => {
   const entry = campaignItems({ wikiWaiting: "failed" }).find((i) => i.id === "suggestions");
   expect(entry.count).toBe("?");
   expect(entry.countTitle).toMatch(/Couldn’t count the suggestions/);
+});
+
+it("draws no list of pages for a sheet that has one (the generic sheet)", () => {
+  const people = sheetContents({ ...SHEET, page: "sheet", pages: [{ id: "sheet", label: "Sheet" }] })
+    .contents.groups.flatMap((g) => g.items)
+    .find((i) => i.id === "w-People");
+  expect(people).toMatchObject({ current: true });
+  expect(people.sub).toBeUndefined();
+  expect(people.subHead).toBeUndefined();
 });
