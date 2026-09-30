@@ -174,7 +174,9 @@ async def test_create_lore_entry_with_stats_is_refused(
     assert resp.json() == SHEET_ONLY
     # Nothing was made.
     found = await db.execute(
-        select(LoreEntry).where(LoreEntry.campaign_id == dnd5e_campaign.id, LoreEntry.title == "Goblin Boss")
+        select(LoreEntry).where(
+            LoreEntry.campaign_id == dnd5e_campaign.id, LoreEntry.title == "Goblin Boss"
+        )
     )
     assert found.scalars().first() is None
 
@@ -191,15 +193,18 @@ async def test_update_lore_entry_with_stats_is_refused_and_changes_nothing(
 
     patched = await gm_client.patch(
         f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry_id}",
-        json={"body": "Changed.", "stats": {"values": {"hit_points": 59, "size": "Large"}}},
+        json={
+            "body": "Changed.",
+            "stats": {"values": {"hit_points": 59, "size": "Large"}},
+        },
     )
     assert patched.status_code == 422, patched.text
     assert patched.json() == SHEET_ONLY
 
     after = await gm_client.get(f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry_id}")
     assert after.status_code == 200
-    assert after.json()["body"] == "Grr."
-    assert after.json()["stats"] is None
+    assert after.json()["entry"]["body"] == "Grr."
+    assert after.json()["entry"]["stats"] is None
 
 
 async def test_update_lore_entry_without_stats_still_saves(

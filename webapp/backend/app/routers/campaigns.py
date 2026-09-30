@@ -3952,6 +3952,7 @@ async def create_lore_entry(
     says what to call the two (D72).
     """
     from app.models.lore_entry import LoreType
+
     _refuse_stats(data)
 
     try:
@@ -5570,6 +5571,7 @@ async def update_lore_entry(
     old name (IS-037).
     """
     from app.models.lore_entry import LoreEntry, LoreType
+
     _refuse_stats(data)
 
     reader = await _page_reader(db, campaign_id, current_user.id)

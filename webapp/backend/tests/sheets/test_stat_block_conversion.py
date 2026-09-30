@@ -643,7 +643,9 @@ async def test_a_page_save_with_stats_is_a_422_and_changes_nothing(api, world, d
     assert r.json() == SHEET_ONLY
 
     # A null is not a stat block: the save goes through.
-    r = await api("dana", "PATCH", url, json={"body": "Keeps the kettle.", "stats": None})
+    r = await api(
+        "dana", "PATCH", url, json={"body": "Keeps the kettle.", "stats": None}
+    )
     assert r.status_code == 200, r.text
 
 
