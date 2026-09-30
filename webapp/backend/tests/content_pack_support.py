@@ -104,6 +104,7 @@ def qbpack_bytes(
     pack_manifest: dict | None = None,
     system_json: dict | None = None,
     assets: dict[str, bytes] | None = None,
+    extra_files: dict[str, object] | None = None,
     omit_records: bool = False,
 ) -> bytes:
     """Build a ``.qbpack`` zip in memory."""
@@ -120,6 +121,8 @@ def qbpack_bytes(
             )
         if system_json is not None:
             archive.writestr("system.json", json.dumps(system_json))
+        for path, document in (extra_files or {}).items():
+            archive.writestr(path, json.dumps(document))
         for path, payload in (assets or {}).items():
             archive.writestr(f"assets/{path}", payload)
     return buffer.getvalue()
