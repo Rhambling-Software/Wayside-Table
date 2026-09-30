@@ -19,6 +19,7 @@
  * `entries`, so it draws nothing; a group with nothing to draw is not drawn.
  */
 
+import { Fragment } from "react";
 import { Link } from "react-router";
 import { AUDIENCE_ICONS, AudiencePill, Chip, Fold, Icon, cx } from "../../ui/index.js";
 import {
@@ -38,6 +39,7 @@ import {
   Stat,
   TrackLine,
   fieldOf,
+  isDotPool,
   slotHint,
   spellNotes,
   spellRank,
@@ -45,7 +47,10 @@ import {
 } from "./Fields.jsx";
 import { firstName } from "../discussions/talk.js";
 import { GroupAudience, GroupLock, RowsEditor, SourceField, isEditable } from "./EditFields.jsx";
+import { EntriesEditor } from "./EntriesEditor.jsx";
+import { Conditions, SpellList, focusPool, slotPool } from "./Hot.jsx";
 import { grouped, isSignedSpec, plain } from "./model.js";
+import { hotColumns } from "./hot.js";
 
 /** What the header says, so the page body does not say it twice. */
 export const HEADER_FIELDS = new Set([
@@ -163,6 +168,8 @@ function isStat(model, path, spec) {
 function entriesItems(ctx, path, spec) {
   const { model } = ctx;
   const rows = model.entriesOf(path);
+  // Being edited: each row's own fields, Remove, and Add from the loaded content.
+  if (ctx.ed) return [{ t: "inline", key: path, wide: true, node: <EntriesEditor model={model} path={path} ed={ctx.ed} /> }];
   if (!rows.length) return [];
   const kinds = spec.kinds ?? [];
   if (kinds.includes("spell")) return spellItems(ctx, path, spec, rows);
@@ -186,19 +193,18 @@ function spellItems(ctx, path, spec, rows) {
   const cantrip = path.includes("cantrip");
   const focus = path.includes("focus");
   const note = spellNotes(rows);
+  const { hot } = ctx;
+  const expendable = Boolean(ctx.hotColumns[path]?.has("expended"));
   if (cantrip || focus) {
-    return [
-      {
-        t: "inline",
-        key: path,
-        node: (
-          <NameList
-            rows={rows}
-            note={(r) => (focus && spellRank(r) !== null ? `rank ${spellRank(r)}` : note(r))}
-          />
-        ),
-      },
-    ];
+    const focusNote = (r) => (focus && spellRank(r) !== null ? `rank ${spellRank(r)}` : note(r));
+    // A focus spell spends a focus point; a cantrip costs nothing, so has no Cast.
+    const node =
+      hot && focus ? (
+        <SpellList model={model} rows={rows} hot={hot} pool={focusPool(model)} note={focusNote} />
+      ) : (
+        <NameList rows={rows} note={focusNote} />
+      );
+    return [{ t: "inline", key: path, node }];
   }
   const word = model.spec("spell_slots.1") ? "Level" : "Rank";
   const ranks = new Set(rows.map(spellRank).filter((n) => n !== null));
@@ -210,7 +216,18 @@ function spellItems(ctx, path, spec, rows) {
       key: `${path}-${r}`,
       title: `${word} ${r}`,
       hint: slotHint(ctx.slotFor(r)),
-      node: <NameList rows={rows.filter((row) => spellRank(row) === r)} note={note} />,
+      node: hot ? (
+        <SpellList
+          model={model}
+          rows={rows.filter((row) => spellRank(row) === r)}
+          hot={hot}
+          pool={slotPool(model, r, word)}
+          expendable={expendable}
+          note={note}
+        />
+      ) : (
+        <NameList rows={rows.filter((row) => spellRank(row) === r)} note={note} />
+      ),
     }));
   const loose = rows.filter((row) => spellRank(row) === null);
   if (loose.length) cards.push({ t: "inline", key: `${path}-loose`, node: <NameList rows={loose} note={note} /> });
@@ -234,10 +251,19 @@ function fieldItems(ctx, path) {
       const unit = unitOf(model, path);
       return [{ t: "line", key: path, style: "rem", label: spec.label, text: `${plain(raw)}${unit ? ` ${unit}` : ""}` }];
     }
-    case "resource":
-      return [{ t: "inline", key: path, node: <ResourceLine model={model} path={path} /> }];
+    case "resource": {
+      const bare = String(spec.label ?? "").toLowerCase() === String(ctx.groupTitle ?? "").toLowerCase();
+      return [
+        {
+          t: "inline",
+          key: path,
+          pips: isDotPool(model, path),
+          node: <ResourceLine model={model} path={path} hot={ctx.hot} bare={bare} />,
+        },
+      ];
+    }
     case "track":
-      return [{ t: "inline", key: path, node: <TrackLine model={model} path={path} /> }];
+      return [{ t: "inline", key: path, pips: true, track: true, node: <TrackLine model={model} path={path} hot={ctx.hot} /> }];
     case "rank":
       return [{ t: "inline", key: path, node: <RankLine model={model} path={path} ed={ed} /> }];
     case "richtext": {
@@ -402,12 +428,49 @@ function GroupPill({ ctx, said, kind }) {
   );
 }
 
-export function renderGroup(ctx, group, gi) {
+/**
+ * Pips that follow one another (hero points, dying, wounded) are one row, as
+ * drawn: each label tight against its pips, the pairs wrapping as units.
+ */
+function pipRows(items) {
+  const out = [];
+  for (const it of items) {
+    const prev = out[out.length - 1];
+    if (it.pips && prev?.pipsRow) prev.parts.push(it);
+    else if (it.pips) out.push({ t: "inline", key: `pips-${it.key}`, pipsRow: true, parts: [it] });
+    else out.push(it);
+  }
+  return out.map((it) =>
+    it.pipsRow
+      ? {
+          t: "inline",
+          key: it.key,
+          node: (
+            <div className="cs__pipsrow">
+              {/* A pool of points first (Hero points), then the tracks, as drawn. */}
+              {[...it.parts.filter((p) => !p.track), ...it.parts.filter((p) => p.track)].map((p) => (
+                <Fragment key={p.key}>{p.node}</Fragment>
+              ))}
+            </div>
+          ),
+        }
+      : it,
+  );
+}
+
+export function renderGroup(outer, group, gi) {
+  const ctx = { ...outer, groupTitle: group.title };
   const { model } = ctx;
   const atoms = group.blocks.flatMap((b) => atomsOf(model, b));
   const foot = atoms.some(isFoot) ? footOf(model) : { hint: null, foot: "", encumbered: false };
   const rest = atoms.filter((a) => !isFoot(a));
-  const items = paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)), group.title);
+  const items = pipRows(paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)), group.title));
+  // Conditions sit with the hit points (the drawing's phone still): the group
+  // that holds the sheet's first pool.
+  if (ctx.primary && atoms.some((a) => a.t === "field" && a.path === ctx.primary)) {
+    const conditions = <Conditions model={model} hot={ctx.hot} />;
+    items.push({ t: "inline", key: "conditions", node: conditions });
+  }
   const inline = items.filter((it) => it.t === "inline");
   const cards = items.filter((it) => it.t === "card");
   const out = [];
@@ -476,7 +539,13 @@ export function renderGroup(ctx, group, gi) {
  * needs to know about its neighbours (whether slots are drawn with the spells
  * that use them, where "Edit on the page" goes, who the reader is).
  */
-export function pageContext(model, page, { me, pageEditUrl, playedBy, ed = null }) {
+/** The sheet's first pool (hit points): where its conditions are drawn. */
+function primaryPool(model) {
+  for (const [path, spec] of model.specs) if (spec.type === "resource" && !model.absent.has(path)) return path;
+  return null;
+}
+
+export function pageContext(model, page, { me, pageEditUrl, playedBy, ed = null, hot = null }) {
   const pageIndex = (model.definition?.views?.sheet ?? []).indexOf(page);
   const pageId = page.id ?? String(pageIndex);
   const slotRanks = () => {
@@ -512,7 +581,20 @@ export function pageContext(model, page, { me, pageEditUrl, playedBy, ed = null 
       );
     }),
   );
-  return { model, me, pageEditUrl, playedBy, slotRanks, slotFor, spellsShown, ed, pageId };
+  return {
+    model,
+    me,
+    pageEditUrl,
+    playedBy,
+    slotRanks,
+    slotFor,
+    spellsShown,
+    ed,
+    hot,
+    hotColumns: hotColumns(model.definition),
+    primary: primaryPool(model),
+    pageId,
+  };
 }
 
 /**
@@ -532,8 +614,8 @@ function identityPaths(model) {
   return out;
 }
 
-export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false, ed = null, identity = false }) {
-  const ctx = pageContext(model, page, { me, pageEditUrl, playedBy, ed });
+export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false, ed = null, hot = null, identity = false }) {
+  const ctx = pageContext(model, page, { me, pageEditUrl, playedBy, ed, hot });
   const cards = page.groups.flatMap((g, i) => renderGroup(ctx, g, i));
   // What the header names is typed in a card of its own, on the first page.
   if (ed && identity) {

@@ -10,7 +10,8 @@
  *
  *   legend   the question
  *   name     the radio group's name
- *   options  [{ value, title, description }]
+ *   options  [{ value, title, description, disabled? }] — a disabled choice
+ *            says why in its description (a disabled control says why)
  *   value    the chosen one
  *   onChange called with the new value
  *   side     lay them out side by side where there is room (the kit's grid)
@@ -26,12 +27,13 @@ export function Choices({ legend, name, options = [], value, onChange, side = fa
       {legend && <legend className="form__lab">{legend}</legend>}
       <div className={side ? "choice-grid" : "choices"}>
         {options.map((o) => (
-          <label key={o.value} className={cx("choice", o.value === value && "choice--on")}>
+          <label key={o.value} className={cx("choice", o.value === value && "choice--on", o.disabled && "choice--off")}>
             <input
               type="radio"
               name={name}
               value={o.value}
               checked={o.value === value}
+              disabled={o.disabled || undefined}
               onChange={() => onChange?.(o.value)}
             />
             <span className="choice__body">

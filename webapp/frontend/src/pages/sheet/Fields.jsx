@@ -3,14 +3,16 @@
  * draws what the definition says a field is and what the server says it holds;
  * none computes anything (`model.js` says which things are looked up).
  *
- * Read-only: no roll buttons anywhere (D85), and none of the controls PR 10 and
- * PR 11 add. Where the drawing has a button (−/+, Cast) the piece draws the
- * figure and leaves the button out.
+ * No roll buttons anywhere (D85). The hot half's controls (−/+ on hit
+ * points, a track's boxes, temp, Refocus) are drawn only when the page passes
+ * `hot` — a reader who may change it at the table (PR 11); without it the
+ * piece draws the figure and leaves the buttons out.
  */
 
 import { Chip, Derivation, RankPips, Resource, Track } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
-import { RankControl, ValueControl, isEditable } from "./EditFields.jsx";
+import { LockedChip, RankControl, ValueControl, isEditable } from "./EditFields.jsx";
+import { QuickRest, TempInput } from "./HotBits.jsx";
 import {
   bulkText,
   capitalise,
@@ -123,7 +125,24 @@ const scalarOf = (r, ...keys) => {
   return undefined;
 };
 
-export function ResourceLine({ model, path }) {
+/** The table's steps for a pool: −5 / −1 / + for hit points, − / + for a small one. */
+const stepsFor = (max) => (max > 10 ? [-5, -1, 1] : [-1, 1]);
+
+/** A small pool with nothing to work out and no rest of its own: drawn as dots (Hero Points). */
+export function isDotPool(model, path) {
+  const spec = model.spec(path);
+  const max = model.value(`${path}.max`) ?? spec?.max;
+  const raw = model.resources[path];
+  const temp = raw && typeof raw === "object" && "temp" in raw ? raw.temp : undefined;
+  const d = derivationProps(model.derivation(`${path}.max`));
+  const reset = Array.isArray(spec?.reset) ? spec.reset[0] : spec?.reset;
+  return typeof max === "number" && !d?.terms.length && !reset && max <= 6 && temp === undefined;
+}
+
+/** A pool or track the GM locked, for a reader the lock stops: shown, not pressable. */
+const lockedFor = (hot, path) => Boolean(hot?.isLocked?.(path));
+
+export function ResourceLine({ model, path, hot = null, bare = false }) {
   const spec = model.spec(path);
   const max = model.value(`${path}.max`) ?? spec.max;
   if (typeof max !== "number") return null;
@@ -132,35 +151,72 @@ export function ResourceLine({ model, path }) {
   const current = scalarOf(raw, "current", "value") ?? max;
   const temp = raw && typeof raw === "object" && "temp" in raw ? raw.temp : undefined;
   const d = derivationProps(model.derivation(`${path}.max`));
-  const reset = Array.isArray(spec.reset) ? spec.reset[0] : spec.reset;
+  const locked = lockedFor(hot, path);
   // A small pool with nothing to work out and no rest of its own is a row of
   // dots (Hero Points); anything else is a number to read.
-  if (!d?.terms.length && !reset && max <= 6 && temp === undefined) {
+  if (isDotPool(model, path)) {
     return (
-      <div className="row-wrap">
-        <span className="rem">{spec.label}</span>
-        <Track value={current} size={max} label={spec.label} />
-      </div>
+      <span className="cs__pips">
+        {/* The label and its pips never part; the lock chip may take a line of its own. */}
+        <span className="cs__pipsunit">
+          <span className="rem">{spec.label}</span>
+          <Track
+            value={current}
+            size={max}
+            label={spec.label}
+            disabled={locked}
+            onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined}
+          />
+        </span>
+        {locked && <LockedChip />}
+      </span>
     );
   }
+  // Hit points take a temporary pool; the table sets it here.
+  const tempy = temp !== undefined || path === "hp";
   return (
     <div className="cs__res">
-      <span className="rem">{spec.label}</span>
-      <Resource current={current} max={max} temp={temp} label={spec.label} />
+      {/* The card's own title already says "Hit points": the label is for a screen reader then. */}
+      <span className={bare ? "sr-only" : "rem"}>{spec.label}</span>
+      <div className="cs__resrow">
+        <Resource
+          current={current}
+          max={max}
+          temp={hot ? undefined : temp}
+          label={spec.label}
+          steps={stepsFor(max)}
+          busy={hot?.busy}
+          disabled={locked}
+          onChange={hot ? (_next, step) => hot.apply([{ path, op: "add", value: step }]) : undefined}
+        />
+        {hot && tempy && <TempInput path={path} label={spec.label} value={temp ?? 0} hot={hot} disabled={locked} />}
+        {hot && !locked && <QuickRest model={model} path={path} hot={hot} current={current} max={max} />}
+        {locked && <LockedChip />}
+      </div>
       {d && d.terms.length > 0 && <Derivation bare total={max} terms={d.terms} modifiers={d.modifiers} />}
     </div>
   );
 }
 
-export function TrackLine({ model, path }) {
+export function TrackLine({ model, path, hot = null }) {
   const spec = model.spec(path);
   const raw = model.resources[path];
   const value = scalarOf(raw, "value", "current") ?? 0;
+  const locked = lockedFor(hot, path);
   return (
-    <div className="row-wrap">
-      <span className="rem">{spec.label}</span>
-      <Track value={value} size={spec.size} label={spec.label} />
-    </div>
+    <span className="cs__pips">
+      <span className="cs__pipsunit">
+        <span className="rem">{spec.label}</span>
+        <Track
+          value={value}
+          size={spec.size}
+          label={spec.label}
+          disabled={locked}
+          onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined}
+        />
+      </span>
+      {locked && <LockedChip />}
+    </span>
   );
 }
 

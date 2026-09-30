@@ -76,14 +76,37 @@ class EntryPost(BaseModel):
 
 
 class ResourceOp(BaseModel):
+    """One change to the hot half. ``row`` + ``column`` change one hot
+    column of one row of a list (an ``entries`` row's id, a ``rows`` row's
+    index): Cast's ``expended``, a feature's ``spent``."""
+
     path: str = Field(max_length=200)
     op: Literal["set", "add", "reset"]
     value: Any = None
     part: Literal["current", "temp"] | None = None
+    row: str | int | None = None
+    column: str | None = Field(default=None, max_length=100)
 
 
 class ResourcesIn(BaseModel):
     ops: list[ResourceOp] = Field(min_length=1, max_length=50)
+
+
+class SpendIn(BaseModel):
+    """5e's short rest: how many Hit Point Dice, and what they came to at
+    the table (the server rolls nothing, D85)."""
+
+    count: int = Field(ge=0, le=40)
+    rolled: int | None = Field(default=None, ge=0, le=1000)
+
+
+class RestIn(BaseModel):
+    """Route #14: a rest from the definition's ``rests``; ``preview`` says
+    what it would do and does nothing."""
+
+    rest: str = Field(min_length=1, max_length=60)
+    preview: bool = False
+    spend: SpendIn | None = None
 
 
 class RestoreIn(BaseModel):

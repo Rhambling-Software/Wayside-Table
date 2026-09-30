@@ -56,4 +56,23 @@ describe("Modal", () => {
     screen.getByRole("dialog").dispatchEvent(new Event("cancel", { bubbles: true, cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps Tab inside: past the last control is the first, and back", async () => {
+    render(
+      <>
+        <button type="button">Behind</button>
+        <Modal open title="Ask" onClose={() => {}} actions={<button type="button">Last</button>}>
+          <input aria-label="First" />
+        </Modal>
+      </>,
+    );
+    const first = screen.getByRole("textbox", { name: "First" });
+    const last = screen.getByRole("button", { name: "Last" });
+    last.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(first);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(last);
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+  });
 });

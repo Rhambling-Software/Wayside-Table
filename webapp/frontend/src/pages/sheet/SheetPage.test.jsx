@@ -108,12 +108,14 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
   });
 
   it("draws hit points, dying, wounded and hero points from the hot half", async () => {
+    // Read by a party member: the figures, and none of the table's buttons.
+    serve({ with: ossian({ access: MEMBER }) });
     open();
     const hp = await screen.findByRole("group", { name: "Hit Points" });
     expect(hp).toHaveTextContent("51");
     expect(hp).toHaveTextContent("/ 68");
     expect(hp).toHaveTextContent("temp 0");
-    // No −/+ here: the sheet is read.
+    // No −/+ here: the sheet is read (the player's and the GM's have them, PR 11).
     expect(within(hp).queryByRole("button")).toBeNull();
     expect(screen.getByRole("img", { name: "Dying, 0 of 4" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Wounded, 0 of 3" })).toBeInTheDocument();
@@ -157,7 +159,9 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
     open();
     await screen.findByRole("heading", { name: "Defenses" });
     for (const b of screen.queryAllByRole("button")) {
-      expect(b.textContent + (b.getAttribute("aria-label") ?? "")).not.toMatch(/roll|cast|rest|refocus|−|\+1|\+5/i);
+      // −/+ on a pool, Cast and Rest… are the hot half's (PR 11): they spend and
+      // give back, and never roll.
+      expect(b.textContent + (b.getAttribute("aria-label") ?? "")).not.toMatch(/\broll/i);
     }
   });
 
@@ -336,6 +340,7 @@ describe("Wren Halloway, Spells (IS-412, read)", () => {
   });
 
   it("draws each rank with 'n of m slots left' and marks what is expended", async () => {
+    serve({ entry: { title: "Wren Halloway" }, with: buildSheet("pf2e", "wren-halloway-druid-spells", { changes: { access: MEMBER } }), members: [] });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
     const rank3 = await cardOf("Rank 3");
     expect(rank3).toHaveTextContent("1 of 2 slots left");
@@ -344,7 +349,7 @@ describe("Wren Halloway, Spells (IS-412, read)", () => {
     // Every spell of a prepared caster is prepared, so no row says so.
     expect(rank3).not.toHaveTextContent("prepared");
     expect(screen.getByRole("heading", { name: /Rank 2/ }).closest(".csg")).toHaveTextContent("2 of 3 slots left");
-    // Never cast from here: no Cast button (D85).
+    // A reader who does not play Wren casts nothing from here.
     expect(screen.queryByRole("button", { name: /cast/i })).toBeNull();
   });
 
@@ -426,7 +431,7 @@ describe("Tam Ridley, D&D 5e", () => {
     expect(hp).toHaveTextContent("/ 31");
     expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("2");
     expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("/ 3");
-    expect(within(combat).getByRole("img", { name: "Death save successes, 0 of 3" })).toBeInTheDocument();
+    expect(within(combat).getByLabelText("Death save successes, 0 of 3")).toBeInTheDocument();
     expect(within(combat).getByText("Proficiency Bonus", { exact: false, selector: ".stat > span" }).closest(".stat")).toHaveTextContent("+2");
   });
 
@@ -470,7 +475,7 @@ describe("Tam Ridley, D&D 5e", () => {
     open();
     await screen.findByRole("heading", { name: "Combat" });
     for (const b of screen.queryAllByRole("button")) {
-      expect(b.textContent + (b.getAttribute("aria-label") ?? "")).not.toMatch(/roll|cast|rest|−|\+1/i);
+      expect(b.textContent + (b.getAttribute("aria-label") ?? "")).not.toMatch(/\broll/i);
     }
   });
 });

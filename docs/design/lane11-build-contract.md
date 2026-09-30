@@ -251,7 +251,7 @@ committed file is stale.
                    "current": "xp.current", "next": "xp.next", "level": "level",
                    "on_level": [ { "op": "add", "path": "xp.spent", "value": "1000" } ] },
   "levels": { "<n>": Level, … },
-  "rests":  { "long": { "label": "Long rest", "ops": [ ResourceOp, … ] }, "session": { "ops": [ … ] } },
+  "rests":  { "long": { "label": "Long rest", "hint"?: "8 hours", "ops": [ ResourceOp, … ] }, "session": { "ops": [ … ] } },
   "actions": { "basic": [ { "name": "Stride", "cost": "one", "text": "…" } ] },   // D209, plus entries' own
   "views": { "sheet": [ Page, … ], "block": [ BlockItem, … ] },
   "reveal": [ { "id": "identity", "label": "Name, level and traits", "fields": ["name","level","rarity","size","traits"] },
@@ -576,15 +576,21 @@ All errors `{"detail": "…"}` (validation may add `"errors": [{path, message}]`
 | 4 | POST `/{cid}/lore/{eid}/sheet` | GM; or owner of a `player_character` page | `{data?, entries?}` (kind from page type; others 422 "A settlement has no sheet: a person or a creature does.") | 201 SheetOut; 409 if one exists | A / 3 |
 | 5 | PATCH `/{cid}/sheets/{sid}` (autosave, D40) | editor | `{expected_version, data?: {path: value\|null}, entries?: {add?: [{field, ref?: {entry_id}, name?, fields?}], update?: [{id, fields?, overrides?}], remove?: [id]}, overrides?: {path: {value, reason}\|null}, visibility?: {path: AudienceIn\|null}, locks?: {path: bool}, summary_hint?}` | 200 SheetOut; **409 `{detail, current: SheetOut}`**; 422 unknown path/type/range (`errors`); 403 lock / not editor | A / 3 |
 | 6 | POST `/{cid}/sheets/{sid}/entries` | editor | `{field?, ref: {entry_id}, fields?}` (no version: append-only; used by the picker and "Add to a sheet") | 201 SheetOut (versioned save) | A / 3 |
-| 7 | POST `/{cid}/sheets/{sid}/resources` (hot) | GM; owner (character) | `{ops: [{path, op: "set"\|"add"\|"reset", value?, part?: "current"\|"temp"}]}`; conditions: `{path:"conditions.frightened", op:"set", value:{value:1, ref?:{entry_id}}}` / `null` removes | `{resources, resources_rev, values, derivations}` (filtered). Row lock `SELECT … FOR UPDATE`; no version; projection refreshed | A / 3 |
+| 7 | POST `/{cid}/sheets/{sid}/resources` (hot) | GM; owner (character) | `{ops: [{path, op: "set"\|"add"\|"reset", value?, part?: "current"\|"temp"}]}`; conditions: `{path:"conditions.frightened", op:"set", value:{value:1, ref?:{entry_id}, until?}}` / `null` removes; **PR 11:** one row's *hot column* `{path:"spells", row:"<row id>"\|<rows index>, column:"expended", op, value}` — only a column some rest's `rows` op resets | `{resources, resources_rev, values, derivations, absent, rows: {list: {row id or index: {column: value}}}}` (filtered). Row lock `SELECT … FOR UPDATE`; no version; projection refreshed | A / 3, 11 |
 | 8 | GET `/{cid}/sheets/{sid}/resources?since_rev=` | reads the sheet | — | 200 same as #7, or 304 when unchanged (table poll) | A / 3 |
 | 9 | GET `/{cid}/sheets/{sid}/versions` | editor | — | `[{id, number, kind, summary, created_at, updated_at, author: {id,name}}]` | A / 3 |
 | 10 | POST `/{cid}/sheets/{sid}/versions/{vid}/restore` | editor | `{expected_version}` | SheetOut (new `restore` version) | A / 3 |
 | 11 | GET `/{cid}/sheets/{sid}/export` | reads the sheet | `?format=questboard` | `{format:"questboard-sheet", format_version:1, system, entity_kind, definition_version, data, entries (with ref), resources, overrides, rolls_log?, exported_at}` filtered; `Content-Disposition` attachment. Print = `@media print` CSS, no route | A / 3 |
 | 12 | GET `/{cid}/sheets/{sid}/picker` | editor | `?q=&kind=&field=&level_max=&limit=20` | `{accepts: [kinds], results: [{entry_id, pack_id, name, kind, level, traits, summary, fields, source: {pack_name, licence}}]}` via `search_service` scoped to the campaign's system + visible packs | A / 3 |
 | 13 | GET `/{cid}/sheets/editable` | member | `?kind=item` | `[{sheet_id, lore_entry_id, title, entity_kind, fields: [entries fields accepting kind]}]` (IS-433 menu) | A / 14 |
-| 14 | POST `/{cid}/sheets/{sid}/rest` | GM; owner | `{rest: "long"\|"short"\|"daily_prep"\|"refocus"}` | as #7 | A / 11 |
-| — | hook | — | session status → in progress: apply every campaign character sheet's `rests.session` ops (hero points → 1) | — | A / 11 |
+| 14 | POST `/{cid}/sheets/{sid}/rest` | GM; owner | `{rest: <a key of the definition's rests, not "session">, preview?: bool, spend?: {count, rolled}}` (`rolled` = what the table's dice came to; the server rolls nothing, D85) | as #7 + `{rest, label, hint, available, why, changes: [{path, label, before, after, max?, note?, none?, unchanged?, gone?}]}`; 422 unavailable (`why`, e.g. "Ossian has no focus points") or a bad `spend`; no version | A / 11 |
+| 14a | GET `/{cid}/sheets/{sid}/rests` | GM; owner | — | `[{rest, label, hint, available, why, changes, spend: {path, label, left, die, each, into} \| null}]` — the Rest… dialog (additive, PR 11) | A / 11 |
+| — | hook | — | session status → in progress (`session_service.start_by_recording`, the auto-start task): apply every campaign character sheet's `rests.session` ops (hero points → 1), once per session (`resources._rests.session` = session id, never sent) | — | A / 11 |
+
+**Rest ops (PR 11)**, `definition_model.ResourceOp` (strict): `restore {path, value?}` (a resource or a glob of them, to max or +value, never past max) ·
+`set {path, value}` (a resource's current, `<resource>.temp`, or a track) · `rows {path, column, value, where?}` (a column of every matching row of an
+`entries`/`rows` list; that column becomes hot) · `condition {slug, add? | remove?}` · `spend {path, into, die, each?}` (5e Hit Point Dice: `count` spent,
+`rolled` + `count × each` into `into`, at least `count` — SRD 5.2.1's 1 per die, applied to the typed total). Any op may carry `label` (a glob's line) and `note` (an expression the dialog prints).
 | 15 | GET `/{cid}/sheets/{sid}/reveal` | GM | — | `{groups: [{id, label, shown: bool, gm_only: bool}], targets: [{id: "players"\|"discord", can: bool, why?}], playing_session_id}` | A / 12 |
 | 16 | POST `/{cid}/sheets/{sid}/reveal` | GM | `{groups: [id], targets: ["players","discord"]}` | `{shown_groups, reveal_id?}` — sets those groups' fields to **party** for good (D206); if a session is in progress, `handout_service.create_reveal(entry, party, piece_label="Stat block", player_text=<rendered shown lines>)` + dispatch | A / 12 |
 | 17 | POST `/{cid}/sheets/{sid}/reveal/take-back` | GM | `{groups?: [id]}` (all if omitted) | same shape; groups → gm; live reveals revoked (D238 notifications as for handouts) | A / 12 |

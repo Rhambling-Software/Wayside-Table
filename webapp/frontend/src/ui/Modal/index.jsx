@@ -10,6 +10,12 @@
  * and Escape. Focus moves to the first focusable thing inside on open and
  * returns to where it was on close (#367). The dialog is labelled by its
  * title.
+ *
+ * Tab also wraps inside the dialog itself, last to first and back (lane 11
+ * PR 11's render check): Chromium lets Tab leave a modal <dialog> for the
+ * browser's own chrome and back into the page's first control, so a keyboard
+ * could land on "Skip to the page" behind the dialog. The browser's
+ * containment is not relied on alone.
  */
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -17,6 +23,23 @@ import { cx } from "../cx.js";
 import { Button } from "../Button/index.jsx";
 import { Field } from "../Field/index.jsx";
 import "./Modal.css";
+
+const FOCUSABLE =
+  "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+
+/** The dialog's own tab stops, in order (one per radio group: the checked one, else the first). */
+function tabStops(root) {
+  const seen = new Set();
+  return [...root.querySelectorAll(FOCUSABLE)].filter((el) => {
+    if (el.type !== "radio" || !el.name) return true;
+    if (seen.has(el.name)) return false;
+    const group = [...root.querySelectorAll("input[type='radio']:not([disabled])")].filter((r) => r.name === el.name);
+    const stop = group.find((r) => r.checked) ?? group[0];
+    if (el !== stop) return false;
+    seen.add(el.name);
+    return true;
+  });
+}
 
 export function Modal({
   open,
@@ -55,6 +78,23 @@ export function Modal({
     return undefined;
   }, [open]);
 
+  const onKeyDown = (e) => {
+    if (e.key !== "Tab" || !ref.current) return;
+    const stops = tabStops(ref.current);
+    if (!stops.length) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const at = document.activeElement;
+    const inside = ref.current.contains(at);
+    if (e.shiftKey && (at === first || !inside)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (at === last || !inside)) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
   const onCancel = (e) => {
     e.preventDefault();
     onClose?.();
@@ -81,7 +121,15 @@ export function Modal({
   }
 
   return (
-    <dialog ref={ref} className={cx("modal", className)} aria-labelledby={titleId} onCancel={onCancel} onClose={onClosed}>
+    <dialog
+      ref={ref}
+      className={cx("modal", className)}
+      aria-labelledby={titleId}
+      aria-modal="true"
+      onCancel={onCancel}
+      onClose={onClosed}
+      onKeyDown={onKeyDown}
+    >
       <h3 id={titleId}>{title}</h3>
       {consequence && <p className="modal__danger">{consequence}</p>}
       {children}
