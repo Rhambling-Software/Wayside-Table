@@ -48,10 +48,16 @@ MANIFEST_NAME = "manifest.json"
 RECORDS_NAME = "records.jsonl"
 SYSTEM_NAME = "system.json"
 ASSET_PREFIX = "assets/"
+#: Pack format v2: ``sheets/*.json`` definitions, ``sheets/fixtures/*.json``.
+SHEETS_DIR = "sheets/"
+FIXTURES_DIR = "fixtures/"
 
 #: The ``format`` value a native manifest must carry.
 MANIFEST_FORMAT = "questboard-pack"
 MANIFEST_FORMAT_VERSION = 1
+#: Pack format v2 (lane 11): a manifest that carries ``sheet_definitions``.
+#: A reader that only knows v1 refuses it rather than dropping them silently.
+MANIFEST_FORMAT_VERSION_SHEETS = 2
 
 #: Refuse a member that claims to expand to more than this. A 50 MiB upload
 #: that declares a 4 GiB ``records.jsonl`` is a zip bomb, and the honest answer
@@ -170,10 +176,10 @@ def _meta_from_manifest(manifest: dict, *, fallback_key: str) -> PackMeta:
         version_number = int(version)
     except (TypeError, ValueError):
         version_number = MANIFEST_FORMAT_VERSION
-    if version_number > MANIFEST_FORMAT_VERSION:
+    if version_number > MANIFEST_FORMAT_VERSION_SHEETS:
         raise AdapterError(
             f"{MANIFEST_NAME} is format_version {version_number}; this Quest "
-            f"Board reads up to {MANIFEST_FORMAT_VERSION}. Upgrade first."
+            f"Board reads up to {MANIFEST_FORMAT_VERSION_SHEETS}. Upgrade first."
         )
 
     key = slugify(manifest.get("key") or fallback_key, fallback=fallback_key)
@@ -205,6 +211,96 @@ def _read_member(archive: zipfile.ZipFile, name: str) -> str:
         )
     with archive.open(info) as handle:
         return handle.read().decode("utf-8", "replace")
+
+
+def _sheet_member(name: object) -> str | None:
+    """A manifest's path to a definition, if it is one we will read: a ``.json``
+    directly under ``sheets/`` (never a path that climbs, never a fixture)."""
+    if not isinstance(name, str):
+        return None
+    clean = name.strip().replace("\\", "/")
+    parts = clean.split("/")
+    if (
+        len(parts) != 2
+        or parts[0] != SHEETS_DIR.rstrip("/")
+        or not parts[1].endswith(".json")
+        or parts[1] in ("", ".", "..")
+    ):
+        return None
+    return clean
+
+
+def _read_json_member(archive: zipfile.ZipFile, name: str) -> tuple[object, str | None]:
+    """``(document, None)`` or ``(None, why it could not be read)``."""
+    try:
+        return json.loads(_read_member(archive, name)), None
+    except json.JSONDecodeError as exc:
+        return None, f"{name} is not valid JSON: {exc.msg}"
+    except AdapterError as exc:
+        return None, str(exc)
+
+
+def _read_sheet_definitions(
+    archive: zipfile.ZipFile, names: set[str], listed: object
+) -> dict:
+    """Pack format v2 (character-sheets spec 4.5): the definitions the
+    manifest lists, and every ``sheets/fixtures/*.json``.
+
+    Returns ``{"files": [{"file", "document", "error"}], "fixtures":
+    {name: document}}``. Reading never raises for a bad definition: a file
+    that is missing or is not JSON becomes an ``error`` the import report
+    shows, so one broken definition cannot stop the pack's content importing.
+    An entry is a path (``"sheets/character.json"``) or an object with a
+    ``file``.
+    """
+    files: list[dict] = []
+    if not isinstance(listed, list):
+        files.append(
+            {
+                "file": "manifest.json",
+                "document": None,
+                "error": "sheet_definitions in manifest.json must be a list of files.",
+            }
+        )
+        listed = []
+    seen: set[str] = set()
+    for item in listed:
+        raw = item.get("file") if isinstance(item, dict) else item
+        member = _sheet_member(raw)
+        if member is None:
+            files.append(
+                {
+                    "file": str(raw),
+                    "document": None,
+                    "error": "A sheet definition is a .json file directly under sheets/.",
+                }
+            )
+            continue
+        if member in seen:
+            continue
+        seen.add(member)
+        if member not in names:
+            files.append(
+                {
+                    "file": member,
+                    "document": None,
+                    "error": f"manifest.json lists {member}, but the archive has no such file.",
+                }
+            )
+            continue
+        document, error = _read_json_member(archive, member)
+        files.append({"file": member, "document": document, "error": error})
+
+    fixtures: dict[str, object] = {}
+    for name in sorted(names):
+        if (
+            name.startswith(SHEETS_DIR + FIXTURES_DIR)
+            and name.endswith(".json")
+            and "/" not in name[len(SHEETS_DIR + FIXTURES_DIR) :]
+        ):
+            document, error = _read_json_member(archive, name)
+            fixtures[name] = document if error is None else {"__error__": error}
+    return {"files": files, "fixtures": fixtures}
 
 
 def _read_qbpack(path: Path) -> tuple[PackMeta, Iterator[NormalizedRecord]]:
@@ -248,6 +344,11 @@ def _read_qbpack(path: Path) -> tuple[PackMeta, Iterator[NormalizedRecord]]:
             raise AdapterError(f"{SYSTEM_NAME} is not valid JSON: {exc.msg}") from exc
         if isinstance(system, dict):
             meta.extra["system"] = system
+
+    if "sheet_definitions" in manifest:
+        meta.extra["sheet_definitions"] = _read_sheet_definitions(
+            archive, names, manifest["sheet_definitions"]
+        )
 
     body = _read_member(archive, RECORDS_NAME)
     archive.close()

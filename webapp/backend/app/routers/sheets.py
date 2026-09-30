@@ -19,7 +19,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_user, require_campaign_member
+from app.auth.dependencies import (
+    get_current_user,
+    require_admin,
+    require_campaign_member,
+)
 from app.database import get_db
 from app.models.campaign import Campaign
 from app.models.game_system import GameSystem
@@ -33,6 +37,7 @@ from app.schemas.sheets import (
     SheetCreate,
     SheetPatch,
 )
+from app.reference import pack_sheets
 from app.services import sheet_definitions_service as defs
 from app.services import sheet_rest, sheet_service
 from app.services.sheet_service import SheetChanged, SheetError
@@ -102,6 +107,23 @@ async def get_definition(
         ),
         headers=headers,
     )
+
+
+# ── #21 Every definition on the instance (Admin packs, IS-430) ───────────────
+
+
+@definitions_router.get("/admin/sheet-definitions")
+async def admin_definitions(
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Each definition — built in, from a pack, or generated — with its
+    status, the pack it came from, how many sheets are made on it and its
+    fixtures' verdict. Newest version first within a system and kind."""
+    await defs.ensure_builtin(db)
+    rows = await pack_sheets.admin_list(db)
+    await db.commit()
+    return _json(rows)
 
 
 # ── #2 The campaign's definitions ────────────────────────────────────────────
