@@ -191,45 +191,6 @@ async def demo_exists(db: AsyncSession) -> bool:
     return bool(found)
 
 
-async def _delete_lane8_first(db: AsyncSession) -> None:
-    """Delete lane 8's rows before the campaigns, deepest first.
-
-    One ``DELETE FROM campaigns`` reaches these by two routes at once — a
-    quest objective by its quest (CASCADE) and by the session it was done in
-    (SET NULL) — and Postgres can run the SET NULL's update after the row it
-    points at is gone, failing the objective's own foreign key. The app's
-    purge deletes through the ORM and never meets it; the seed's one
-    statement does, so it clears these first, each by a single route.
-    """
-    from app.models.lore_entry import LoreEntry, LoreLink
-    from app.models.map import Atlas, Map, MapLink, MapMarker, TrailStop
-    from app.models.party import DowntimeEntry, LootCustody, Party, PartyMember
-    from app.models.party import ReputationChange
-    from app.models.quest import QuestDetails
-    from app.models.wiki_event import WikiEvent
-
-    pages = select(LoreEntry.id).where(LoreEntry.campaign_id.in_(CAMPAIGN_IDS))
-    parties = select(Party.id).where(Party.campaign_id.in_(CAMPAIGN_IDS))
-    maps = select(Map.id).where(Map.campaign_id.in_(CAMPAIGN_IDS))
-    markers = select(MapMarker.id).where(MapMarker.map_id.in_(maps))
-    for statement in (
-        delete(WikiEvent).where(WikiEvent.campaign_id.in_(CAMPAIGN_IDS)),
-        delete(LoreLink).where(LoreLink.campaign_id.in_(CAMPAIGN_IDS)),
-        delete(LootCustody).where(LootCustody.campaign_id.in_(CAMPAIGN_IDS)),
-        delete(DowntimeEntry).where(DowntimeEntry.campaign_id.in_(CAMPAIGN_IDS)),
-        delete(ReputationChange).where(ReputationChange.campaign_id.in_(CAMPAIGN_IDS)),
-        delete(QuestDetails).where(QuestDetails.lore_entry_id.in_(pages)),
-        delete(TrailStop).where(TrailStop.party_id.in_(parties)),
-        delete(PartyMember).where(PartyMember.party_id.in_(parties)),
-        delete(MapLink).where(MapLink.from_marker_id.in_(markers)),
-        delete(MapLink).where(MapLink.to_marker_id.in_(markers)),
-        delete(MapMarker).where(MapMarker.map_id.in_(maps)),
-        delete(Map).where(Map.campaign_id.in_(CAMPAIGN_IDS)),
-        delete(Atlas).where(Atlas.campaign_id.in_(CAMPAIGN_IDS)),
-    ):
-        await db.execute(statement)
-
-
 async def delete_demo(db: AsyncSession) -> None:
     """Delete both demo campaigns, everything under them, and the invented people.
 
@@ -264,7 +225,6 @@ async def delete_demo(db: AsyncSession) -> None:
     )
     # Every child table cascades from campaigns (sessions, lore, loot, notes,
     # notifications, packs, invites, …) — the same cascade trash-purge uses.
-    await _delete_lane8_first(db)
     await db.execute(delete(Campaign).where(Campaign.id.in_(CAMPAIGN_IDS)))
     await db.execute(
         delete(User).where(User.id.in_(people), User.oidc_issuer == DEMO_ISSUER)
