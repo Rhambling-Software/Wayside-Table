@@ -78,6 +78,10 @@ function prepParts(o) {
   return parts;
 }
 
+/** A block card's Show more: its summary, or any line past the level and traits. */
+const blockHasMore = (s) =>
+  Boolean((s.summary || "").trim()) || (s.stats.block ?? []).some((l) => l.type !== "heading" && l.type !== "traits");
+
 /** Whether Show more would show anything the glance does not. */
 export function hasMore(card) {
   const shape = shapeOf(card);
@@ -94,7 +98,7 @@ export function hasMore(card) {
       return str(o.paragraph).length > READ_GLANCE;
     case "lore":
     case "rule":
-      if (isBlock(s.stats)) return (s.summary || "").length > LONG;
+      if (isBlock(s.stats)) return blockHasMore(s);
       return (s.summary || "").length > LONG || statsOf(card).length > GLANCE_STATS || Boolean(s.traits?.length);
     case "note":
       return (s.summary || "").length > LONG;
@@ -284,12 +288,16 @@ export function CardFace({ card, open: asked = false, stage = false, statLabel }
       return <p className="fc__flavour">{o.flavor}</p>;
     case "lore":
       if (isBlock(s.stats)) {
-        // The card is the GM's side of the table: every line, and which the party reads.
+        // The card is the GM's side of the table. Its title is the name, so the
+        // face is the level and traits on one wrapped row, then the hit points
+        // and conditions (what the GM presses all evening); behind Show more,
+        // the summary and every other line, marked for who reads it.
         return (
           <>
-            <Block stats={s.stats} gm compact title={s.title} />
+            <Block stats={s.stats} gm compact title={s.title} part="glance" />
             <CardHot card={card} readOnly={stage} />
-            <Line text={s.summary} open={open} />
+            {open && <Line text={s.summary} open />}
+            {open && <Block stats={s.stats} gm compact title={s.title} part="rest" />}
           </>
         );
       }

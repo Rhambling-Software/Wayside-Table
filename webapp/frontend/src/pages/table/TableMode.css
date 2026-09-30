@@ -615,8 +615,8 @@
 .tm .tc__btn {
   display: inline-grid;
   place-items: center;
-  width: 1.9rem;
-  height: 1.9rem;
+  width: 2rem;
+  height: 2rem;
   padding: 0;
   cursor: pointer;
   background: none;
@@ -640,6 +640,8 @@
   color: var(--table-ink);
 }
 .tm .tc__pin {
+  min-width: 2.75rem;
+  min-height: 2rem;
   font: 600 0.72rem / 1 var(--sans);
   letter-spacing: 0.04em;
   padding: 0.3rem 0.4rem;
@@ -788,6 +790,10 @@
 }
 .tm .fc__more {
   justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 var(--sp-1);
   align-self: flex-start;
   flex: none;
   font-size: var(--step--1);
@@ -950,7 +956,8 @@
 .tm .peek {
   display: grid;
   gap: var(--sp-2);
-  padding: var(--sp-4);
+  padding: var(--sp-4) var(--sp-4) var(--sp-5);
+  scroll-margin-bottom: var(--sp-5);
   background: var(--table-raised);
   border: 1px solid var(--table-rule);
   border-radius: var(--r-2);
@@ -1382,6 +1389,9 @@
   .tm .tm__aside {
     min-height: 0;
     overflow-y: auto;
+    /* The last panel ends with room under it, so a scrolled-to-the-end aside
+       never leaves a button on its edge. */
+    padding-bottom: var(--sp-5);
   }
 }
 /* Narrower, the aside goes under the board and the page scrolls; the board

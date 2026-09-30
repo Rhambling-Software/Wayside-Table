@@ -123,6 +123,14 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
       open
       onClose={busy ? undefined : onClose}
       className="modal--wide"
+      stickyFoot
+      footnote={
+        load.state === "done"
+          ? playing
+            ? "It is shown on the page from now on, and at the table now."
+            : "No session is being played, so it is shown on the page from now on."
+          : undefined
+      }
       title={
         <>
           <Icon name="reveal" /> Show {title} to the table
@@ -200,11 +208,6 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
                 />
               </Target>
             </fieldset>
-          )}
-          {!playing && (
-            <p className="form__hint" style={{ marginTop: "var(--sp-3)" }}>
-              No session is being played, so it is shown on the page from now on.
-            </p>
           )}
           {problem && <InlineError id={problemId}>{problem}</InlineError>}
         </>

@@ -154,6 +154,10 @@ class ShelfRevealOut(BaseModel):
     id: uuid.UUID
     session_id: uuid.UUID
     shelf_card_id: uuid.UUID | None
+    # A page shown from its own page (Show the table, D206): which page, and
+    # that it is a stat block's showing (additive, lane 11 PR 12).
+    lore_entry_id: uuid.UUID | None = None
+    kind: str = "handout"
     title: str
     player_text: str
     targets: list[str]

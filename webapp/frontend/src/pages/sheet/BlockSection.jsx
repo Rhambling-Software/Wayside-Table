@@ -65,8 +65,8 @@ export function BlockSection({ campaignId, entry, isGm, sessions }) {
 
   return (
     <section className="blk" aria-label={THE_BLOCK}>
-      <div className="row-wrap blk__acts">
-        <Button variant="primary" size="sm" aria-haspopup="dialog" onClick={() => setDialog("reveal")}>
+      <div className="blk__acts">
+        <Button className="blk__primary" variant="primary" size="sm" aria-haspopup="dialog" onClick={() => setDialog("reveal")}>
           {SHOW_THE_TABLE}
         </Button>
         <Link className="btn btn--ghost btn--sm" to={`/campaigns/${campaignId}/wiki/${entry.id}/sheet`}>
@@ -90,12 +90,12 @@ export function BlockSection({ campaignId, entry, isGm, sessions }) {
             <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>{QUEST_BOARD_JSON}</MenuItem>
           </MenuGroup>
         </Menu>
-        {stats.definition_name && (
-          <span className="rem">
-            Block: {stats.definition_name}, definition v{stats.definition_version}
-          </span>
-        )}
       </div>
+      {stats.definition_name && (
+        <p className="rem blk__def">
+          Block: {stats.definition_name}, definition v{stats.definition_version}
+        </p>
+      )}
       <Legend />
       <Block stats={stats} gm title={title} />
       {dialog === "reveal" && (

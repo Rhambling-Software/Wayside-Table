@@ -291,40 +291,61 @@ async def show(
     if session is None or not text:
         return out
 
-    reveal = await handout_service.create_reveal(
-        db,
-        ctx.entry,
-        Audience(AUDIENCE_PARTY),
-        revealed_by=ctx.user.id,
-        session_id=session.id,
-        piece_label=handout_service.STAT_BLOCK_PIECE,
-        kind=REVEAL_KIND_STAT_BLOCK,
+    # A block shown again to the same audience in the same session updates the
+    # showing it already has, rather than adding a second one beside it.
+    earlier = next(
+        (
+            r
+            for r in await _live(db, ctx)
+            if r.session_id == session.id
+            and r.audience_kind == AUDIENCE_PARTY
+            and r.audience_party_id is None
+        ),
+        None,
     )
+    already_posted = bool(earlier and REVEAL_TARGET_DISCORD in (earlier.targets or []))
+    if earlier is not None:
+        reveal = earlier
+        reveal.revealed_at = datetime.now(timezone.utc)
+        reveal.revealed_by = ctx.user.id
+    else:
+        reveal = await handout_service.create_reveal(
+            db,
+            ctx.entry,
+            Audience(AUDIENCE_PARTY),
+            revealed_by=ctx.user.id,
+            session_id=session.id,
+            piece_label=handout_service.STAT_BLOCK_PIECE,
+            kind=REVEAL_KIND_STAT_BLOCK,
+        )
     reveal.title = wiki_audience.table_title(ctx.entry)
     reveal.player_text = text
-    reveal.targets = list(dict.fromkeys(wanted_targets))
+    reveal.targets = list(
+        dict.fromkeys([*((earlier.targets or []) if earlier else []), *wanted_targets])
+    )
     from app.services import notification_service
 
     # As a handout's (W8), to the party — only those who can open the page,
     # since this showing opens nothing (the bell would lead nowhere).
     party = ctx.roster.members_of(Audience(AUDIENCE_PARTY)) - ctx.roster.gm_ids
-    await notification_service.notify_campaign(
-        db,
-        kind=NotificationKind.handout_shown,
-        campaign_id=ctx.campaign.id,
-        subject_type="lore_entry",
-        subject_id=ctx.entry.id,
-        actor_id=ctx.user.id,
-        recipients=[
-            uid
-            for uid in party
-            if wiki_audience.can_see_page(ctx.roster.viewer(uid), ctx.entry)
-        ],
-    )
+    if earlier is None:  # a showing brought up to date is not news again
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.handout_shown,
+            campaign_id=ctx.campaign.id,
+            subject_type="lore_entry",
+            subject_id=ctx.entry.id,
+            actor_id=ctx.user.id,
+            recipients=[
+                uid
+                for uid in party
+                if wiki_audience.can_see_page(ctx.roster.viewer(uid), ctx.entry)
+            ],
+        )
     # Committed before the bot hears of it: it reports its post back against
     # this reveal, which is how Take it back knows what to delete (D157).
     await db.commit()
-    if discord:
+    if discord and not already_posted:
         from app.services.shelf_service import _dispatch_discord
 
         try:

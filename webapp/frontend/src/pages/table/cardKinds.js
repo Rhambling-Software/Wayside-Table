@@ -115,12 +115,24 @@ export const DEFAULT_H = 220;
 export const MIN_W = 180;
 export const MIN_H = 120;
 
+/** A card with hit points and conditions on it (a wiki page's block, or a rules creature's own): it needs a taller, wider box. */
+export const DEFAULT_HOT_W = 300;
+export const DEFAULT_HOT_H = 360;
+
+const hasHotFace = (card) => {
+  const s = card?.snapshot;
+  return s?.kind === "lore" && s.stats?.kind === "sheet" && Array.isArray(s.stats.block);
+};
+
 export function positionFor(card, index) {
   const p = card?.position || {};
-  const x = typeof p.x === "number" ? p.x : 24 + (index % 4) * 280;
-  const y = typeof p.y === "number" ? p.y : 24 + Math.floor(index / 4) * 250;
-  const w = typeof p.w === "number" ? p.w : DEFAULT_W;
-  const h = typeof p.h === "number" ? p.h : DEFAULT_H;
+  // A never-placed block card cascades on a wider, taller step so the hit
+  // points and conditions of one are never under the next.
+  const hot = hasHotFace(card);
+  const x = typeof p.x === "number" ? p.x : hot ? 24 + (index % 3) * 324 : 24 + (index % 4) * 280;
+  const y = typeof p.y === "number" ? p.y : hot ? 24 + Math.floor(index / 3) * 384 : 24 + Math.floor(index / 4) * 250;
+  const w = typeof p.w === "number" ? p.w : hot ? DEFAULT_HOT_W : DEFAULT_W;
+  const h = typeof p.h === "number" ? p.h : hot ? DEFAULT_HOT_H : DEFAULT_H;
   return { x, y, w, h };
 }
 

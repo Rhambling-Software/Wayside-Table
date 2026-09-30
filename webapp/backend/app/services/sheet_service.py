@@ -891,11 +891,58 @@ def _value_reader(ctx: Ctx, state: Mapping[str, Any], evaluation: Mapping[str, A
     return value_of
 
 
+def _condition_labels(definition: Mapping[str, Any]) -> list[str]:
+    """The labels of the definition's modifiers that a condition switches on
+    (``when`` reads ``@conditions.…``), lower-cased."""
+    return [
+        str(m["label"]).strip().lower()
+        for m in definition.get("modifiers") or []
+        if isinstance(m, Mapping)
+        and m.get("label")
+        and "@conditions." in str(m.get("when") or "")
+    ]
+
+
+def _adjusted(
+    definition: Mapping[str, Any],
+    lines: list[dict[str, Any]],
+    evaluation: Mapping[str, Any],
+) -> None:
+    """Say on each line which of its figures a condition has moved (lane 11
+    PR 12): ``line["adjusted"] = [{"field", "by", "because"}]`` — "AC 19
+    (frightened −2)" — from the evaluator's own derivation of the figure.
+    Only what a condition did; the condition itself is on the card."""
+    labels = _condition_labels(definition)
+    if not labels:
+        return
+    derivations = evaluation.get("derivations") or {}
+    for line in lines:
+        found: list[dict[str, Any]] = []
+        for path in line.get("fields") or []:
+            for mod in (derivations.get(path) or {}).get("modifiers") or []:
+                name = str(mod.get("label") or "").strip().lower()
+                by = mod.get("value")
+                if (
+                    not mod.get("applied")
+                    or not sheet_values._number(by)
+                    or not by
+                    or not any(name.startswith(label) for label in labels)
+                ):
+                    continue
+                # "frightened 2" is "frightened": the number is the condition's
+                # level, and the change is the `by`.
+                because = name.rstrip("0123456789 ").strip() or name
+                found.append({"field": path, "by": by, "because": because})
+        if found:
+            line["adjusted"] = found
+
+
 def projection(
     ctx: Ctx, state: Mapping[str, Any], evaluation: Mapping[str, Any]
 ) -> dict[str, Any]:
     value_of = _value_reader(ctx, state, evaluation)
     lines = sheet_projection.render_block(ctx.definition, ctx.fields, value_of)
+    _adjusted(ctx.definition, lines, evaluation)
     values: dict[str, Any] = {}
     for line in lines:
         for path in line.get("fields") or []:
