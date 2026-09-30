@@ -82,9 +82,11 @@ export function AppBar({
               <Fragment key={`${c.label}-${i}`}>
                 {i > 0 && <span aria-hidden="true">›</span>}
                 {c.href && !here ? (
-                  <a href={c.href}>{label}</a>
+                  <a href={c.href} title={c.label}>{label}</a>
                 ) : (
-                  <span aria-current={here ? "page" : undefined}>{label}</span>
+                  <span aria-current={here ? "page" : undefined} title={c.label}>
+                    {label}
+                  </span>
                 )}
               </Fragment>
             );

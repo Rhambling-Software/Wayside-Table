@@ -1,7 +1,7 @@
 /**
- * SheetPage — a character's (or a creature's) sheet, read (lane 11 PR 9, #737;
- * contract §3.9). Editing is PR 10's, the hot half PR 11's; this page draws what
- * the server sends this reader and says so when it is not theirs to change.
+ * SheetPage — a character's (or a creature's) sheet (lane 11 PR 9, #737;
+ * contract §3.9), read, and since PR 10 edited: "Edit" for anyone the server
+ * says may (`access.can_edit`), the hot half (hit points at the table) PR 11's.
  *
  * Reached from the article's "Open the sheet": `/campaigns/:id/wiki/:entryId/sheet`,
  * one page of the sheet at a time (`?page=`), each page also a row under the
@@ -13,35 +13,59 @@
  * (route #1, immutable for its digest). A sheet that would not load leaves the
  * title and the way back on screen, with Try again.
  *
- * Nothing here computes a sheet. `values` and `derivations` are the server's;
- * the JS evaluator is for PR 10's live editing. The one thing read here is a
- * page's own `when` (does the Spells page exist), in `model.js`.
+ * `values` and `derivations` are the server's. While the sheet is edited the
+ * JS evaluator works out what the draft changes (`live.js`) so a derived
+ * number moves as it is typed; the next save's answer replaces it. The one
+ * thing read here on its own is a page's own `when` (does the Spells page
+ * exist), in `model.js`.
+ *
+ * Editing saves itself (`useSheetEditor`, D40): the header says where the
+ * sheet stands, and there is no Save button.
  */
 
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { Banner, Busy, Button, Doc, Menu, MenuGroup, MenuItem, useAsync } from "../../ui/index.js";
+import {
+  Banner,
+  Busy,
+  Button,
+  Doc,
+  InlineError,
+  Menu,
+  MenuGroup,
+  MenuItem,
+  SaveState,
+  useAsync,
+} from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
+import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchLoreEntry, fetchMembers } from "../../api/campaigns.js";
-import { fetchSheet, fetchSheetDefinition, sheetExportUrl } from "../../api/sheets.js";
+import { fetchSheet, fetchSheetDefinition, restoreSheetVersion, sheetExportUrl } from "../../api/sheets.js";
 import { groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
+import { agoText, firstName } from "../discussions/talk.js";
+import { useRoster } from "../discussions/useTalk.js";
 import {
+  DONE_EDITING,
+  EDIT_THE_SHEET,
   EXPORT_THE_SHEET,
   LOADING_THE_SHEET,
   OPEN_THE_PAGE,
   PRINT_THE_SHEET,
   QUEST_BOARD_JSON,
   SHEET_WOULD_NOT_LOAD,
+  VERSIONS,
   WIKI,
 } from "../../vocabulary.js";
 import { SheetPageBody } from "./SheetBody.jsx";
+import { ConflictPanel } from "./ConflictPanel.jsx";
+import { MakeSheetButton, SHEET_KINDS, mayMakeSheet } from "./MakeSheet.jsx";
+import { Versions } from "./Versions.jsx";
+import { makeEd } from "./ed.js";
 import { grouped, makeModel, rowName, visiblePages } from "./model.js";
+import { useSheetEditor } from "./useSheetEditor.js";
 import "./Sheet.css";
-
-/** The page kinds that carry a sheet: a person is a character, the rest of the cast a creature. */
-const SHEET_KINDS = new Set(["player_character", "npc", "creature"]);
 
 const possessive = (name) => `${name}’s`;
 
@@ -101,13 +125,28 @@ function download(url) {
   a.remove();
 }
 
-function Actions({ campaignId, entryId, sheetId, onPrint }) {
+function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEdit, onDone, doneBusy, versionsOpen, onVersions }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="row-wrap cs__acts">
+      {canEdit &&
+        (editing ? (
+          <Button variant="primary" size="sm" busy={doneBusy} onClick={onDone}>
+            {DONE_EDITING}
+          </Button>
+        ) : (
+          <Button variant="primary" size="sm" onClick={onEdit}>
+            {EDIT_THE_SHEET}
+          </Button>
+        ))}
       <Link className="btn btn--ghost btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}`}>
         {OPEN_THE_PAGE}
       </Link>
+      {canEdit && (
+        <Button variant="ghost" size="sm" aria-expanded={versionsOpen} onClick={onVersions}>
+          {VERSIONS}
+        </Button>
+      )}
       <Menu
         open={open}
         onOpen={() => setOpen(true)}
@@ -160,6 +199,7 @@ export default function SheetPage() {
   const { id: campaignId, entryId } = useParams();
   const [search] = useSearchParams();
   const { user } = useAuth();
+  const { gm: isGm } = useIsGm(campaignId);
 
   const entryLoad = useAsync(() => fetchLoreEntry(campaignId, entryId));
   const { run: runEntry } = entryLoad;
@@ -180,22 +220,63 @@ export default function SheetPage() {
   }, [hasSheet, runSheet, campaignId, entryId]);
 
   // Who plays them: only a person's sheet has a player, and only the page's
-  // own answer says so; a failure here only means the header says less.
+  // own answer says so; a failure here only means the header says less. (A
+  // player also needs it to know the page is theirs to make a sheet for.)
   const isCharacter = entry?.entry_type === "player_character";
   const membersLoad = useAsync(() => fetchMembers(campaignId));
   const { run: runMembers } = membersLoad;
   useEffect(() => {
     if (isCharacter) runMembers();
   }, [isCharacter, runMembers, campaignId]);
-  const playedBy = isCharacter && membersLoad.status === "done" ? playedByOf(membersLoad.result, entryId) : null;
+  const members = isCharacter && membersLoad.status === "done" ? membersLoad.result : null;
+  const playedBy = isCharacter ? playedByOf(members, entryId) : null;
+
+  // The sheet, as saved and as typed on (`live`): the server's until there is a draft.
+  const loaded = sheetLoad.status === "done" ? sheetLoad.result : null;
+  const definition = loaded?.definition ?? null;
+  const editor = useSheetEditor({ campaignId, entryId, result: loaded });
+  const canEdit = Boolean(editor.live?.access?.can_edit);
+  const [editing, setEditing] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [seeing, setSeeing] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
+  const roster = useRoster(editing && canEdit ? campaignId : null, user?.id ?? null);
+  const save = editor.state.save;
+
+  // Done editing waits for the save it asked for, and stays if that did not land.
+  if (leaving && editing) {
+    if (!editor.dirty && save === "saved") {
+      setEditing(false);
+      setLeaving(false);
+    } else if (save === "failed" || save === "conflict") {
+      setLeaving(false);
+    }
+  }
+  if (seeing && save !== "conflict") setSeeing(false);
 
   const model = useMemo(
-    () => (sheetLoad.status === "done" ? makeModel(sheetLoad.result.sheet, sheetLoad.result.definition) : null),
-    [sheetLoad.status, sheetLoad.result],
+    () => (editor.live && definition ? makeModel(editor.live, definition) : null),
+    [editor.live, definition],
   );
   const pages = useMemo(() => (model ? visiblePages(model) : []), [model]);
   const wanted = search.get("page");
   const current = pages.find((p) => p.id === wanted) ?? pages[0] ?? null;
+
+  const ed = useMemo(
+    () =>
+      editing && canEdit && model
+        ? makeEd({
+            campaignId,
+            sheet: editor.live,
+            model,
+            definition,
+            state: editor.state,
+            actions: { edit: editor.edit, setLock: editor.setLock, setAudience: editor.setAudience },
+            roster,
+          })
+        : null,
+    [editing, canEdit, model, campaignId, editor.live, definition, editor.state, editor.edit, editor.setLock, editor.setAudience, roster],
+  );
 
   const title = entry?.title ?? "";
   const group = entry ? (groupOfType(entry.entry_type) ?? "Lore") : null;
@@ -212,6 +293,8 @@ export default function SheetPage() {
           title: heading,
           group,
           page: current?.id ?? "",
+          // A page with no sheet has no "Sheet" for the crumb to end on.
+          has: Boolean(entry.sheet),
           // One page is no list to choose from; and before the sheet is here there
           // is none yet, but the crumb and the rail already know where this is.
           pages: pages.length > 1 ? pages.map((p) => ({ id: p.id, label: p.page })) : [],
@@ -294,19 +377,24 @@ export default function SheetPage() {
     );
   }
 
-  // A person or a creature whose page has no sheet yet ("Make a sheet" is PR 10's).
+  // A person or a creature whose page has no sheet yet: the GM makes one, and so
+  // does the player of a character.
   if (!entry.sheet) {
+    const mayMake = mayMakeSheet(entry, { isGm, members, userId: user?.id ?? null });
     return (
-      <Doc className={shell} label={label} title={title}>
+      <Doc className={shell} label={`The wiki · ${group} · ${title}`} title={title}>
         <p className="muted">This page has no sheet yet.</p>
-        <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
-          {OPEN_THE_PAGE}
-        </Link>
+        <div className="row-wrap">
+          {mayMake && <MakeSheetButton campaignId={campaignId} entryId={entryId} variant="primary" onMade={() => runEntry()} />}
+          <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
+            {OPEN_THE_PAGE}
+          </Link>
+        </div>
       </Doc>
     );
   }
 
-  if (sheetLoad.status === "idle" || sheetLoad.busy) {
+  if (sheetLoad.status === "idle" || sheetLoad.busy || (sheetLoad.status === "done" && !model)) {
     return (
       <Doc className={shell} label={label} title={title}>
         <Busy>{LOADING_THE_SHEET}</Busy>
@@ -327,26 +415,102 @@ export default function SheetPage() {
     );
   }
 
-  const { sheet, definition } = sheetLoad.result;
-  const canEdit = Boolean(sheet.access?.can_edit);
+  const sheet = editor.live;
   const pageEditUrl = entry.can_edit ? `${pageUrl}/edit` : null;
   const identity = identityLine(model, playedBy);
+  const theirs = editor.state.current;
+  const theirName = theirs?.updated_by?.name ? firstName(theirs.updated_by.name) : undefined;
+
+  // The panel that had focus goes with the choice: focus goes to the save line, which says what happened.
+  const choose = (action) => {
+    action();
+    setTimeout(() => document.getElementById("cs-save")?.focus(), 0);
+  };
+
+  const onDone = () => {
+    if (!editor.dirty && save === "saved") {
+      setEditing(false);
+      return;
+    }
+    setLeaving(true);
+    editor.flush();
+  };
+
+  // Put a version back: what is typed is saved first, so it is a version to come back to too.
+  const onPutBack = async (versionId) => {
+    const { status, version } = await editor.flush();
+    if (status === "failed" || status === "conflict") {
+      throw new Error("What you typed is not saved yet. Save it first, then put a version back.");
+    }
+    const fresh = await restoreSheetVersion(campaignId, sheet.id, versionId, version);
+    editor.adopt(fresh);
+    return true;
+  };
 
   return (
     <Doc className={shell} label={label}>
       <div className="cs__titlerow">
         <h1>{heading}</h1>
-        {/* The save state goes here in PR 10; a sheet that cannot be changed has none. */}
-        <Actions campaignId={campaignId} entryId={entryId} sheetId={sheet.id} onPrint={() => setPrinting(true)} />
+        {canEdit && (
+          <SaveState
+            id="cs-save"
+            tabIndex={-1}
+            blank
+            // A refused save put the field back: the line warns, in words that are true of it.
+            state={editor.state.refusal ? "failed" : save}
+            note={editor.state.refusal ? "Not saved. That part of the sheet is the GM's to change." : undefined}
+            at={editor.state.savedAt ?? undefined}
+            who={theirName}
+            when={theirs?.updated_at ? agoText(theirs.updated_at) : undefined}
+            onRetry={editor.retry}
+            onSee={() => setSeeing(true)}
+          />
+        )}
+        <Actions
+          campaignId={campaignId}
+          entryId={entryId}
+          sheetId={sheet.id}
+          onPrint={() => setPrinting(true)}
+          canEdit={canEdit}
+          editing={editing}
+          onEdit={() => setEditing(true)}
+          onDone={onDone}
+          doneBusy={leaving}
+          versionsOpen={showVersions}
+          onVersions={() => setShowVersions((v) => !v)}
+        />
       </div>
       {identity && <p className="doc__lead">{identity}</p>}
       <div className="cs">
+        {editor.state.refusal && <InlineError>{editor.state.refusal}</InlineError>}
         {!canEdit && (
           <Banner icon="lock" title={`${possessive(playedBy ?? heading)} sheet`}>
             {sheet.entity_kind === "character"
               ? `You can read what the party sees. ${possessive(heading)} player and the GM change it.`
               : "You can read what the party sees. The GM changes it."}
           </Banner>
+        )}
+
+        {seeing && theirs && (
+          <ConflictPanel
+            who={theirName ?? null}
+            model={model}
+            server={editor.sheet}
+            draft={editor.state.draft}
+            current={theirs}
+            onKeepMine={() => choose(editor.keepMine)}
+            onTakeTheirs={() => choose(editor.takeTheirs)}
+          />
+        )}
+
+        {canEdit && showVersions && (
+          <Versions
+            campaignId={campaignId}
+            sheetId={sheet.id}
+            version={editor.sheet.version}
+            onPutBack={onPutBack}
+            onClose={() => setShowVersions(false)}
+          />
         )}
 
         {pages.length > 1 && (
@@ -367,7 +531,17 @@ export default function SheetPage() {
           ? pages.map((p) => (
               <SheetPageBody key={p.id} model={model} page={p} me={user?.id ?? null} pageEditUrl={null} playedBy={playedBy} headed />
             ))
-          : current && <SheetPageBody model={model} page={current} me={user?.id ?? null} pageEditUrl={pageEditUrl} playedBy={playedBy} />}
+          : current && (
+              <SheetPageBody
+                model={model}
+                page={current}
+                me={user?.id ?? null}
+                pageEditUrl={pageEditUrl}
+                playedBy={playedBy}
+                ed={ed}
+                identity={current.id === pages[0]?.id}
+              />
+            )}
 
         <Foot definition={definition} notices={sheet.notices} />
       </div>

@@ -388,7 +388,7 @@ All twelve are recorded here with the rest.
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
 | [WIKI-2](#wiki-2) | Browse a group (People, Places, Groups, Things, Events, Lore) | 10 | 4 | 2 | 2 |
-| [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 15 |
+| [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 16 |
 | [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 5 |
 | [WIKI-5](#wiki-5) | Article: History tab | 7 | 1 | 1 | 3 |
 | [WIKI-6](#wiki-6) | Article: More menu | 18 | 0 | 9 | 4 |
@@ -404,7 +404,7 @@ All twelve are recorded here with the rest.
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 41 | 1 |
+| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 42 | 1 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
@@ -3324,7 +3324,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 | IS-228 | Timeline dates rendered per the calendar definition, once one exists | member | #126 | — · deferred to #126 (D169) · also: CAMP-6 |
 | IS-235 | PC/NPC pronoun shown next to the name in article headers, hover previews, and cards/reveals at the table | member | #653 | — · also: TABLE-1 |
 
-**Also shown or reached here** (15): CA-037 (CAMP-8), CA-045 (CAMP-8), CA-049 (CAMP-8), IS-043 (WIKI-7), IS-087 (WIKI-11), IS-119 (WIKI-12), IS-399 (WIKI-7), IS-419 (WIKI-19), IS-420 (WIKI-19), PR-029 (PREP-1), TB-078 (TABLE-1), WK-007 (WIKI-2), WK-033 (WIKI-1), WK-035 (WIKI-2), WK-132 (WIKI-2)
+**Also shown or reached here** (16): CA-037 (CAMP-8), CA-045 (CAMP-8), CA-049 (CAMP-8), IS-043 (WIKI-7), IS-087 (WIKI-11), IS-119 (WIKI-12), IS-399 (WIKI-7), IS-419 (WIKI-19), IS-420 (WIKI-19), IS-463 (WIKI-19), PR-029 (PREP-1), TB-078 (TABLE-1), WK-007 (WIKI-2), WK-033 (WIKI-1), WK-035 (WIKI-2), WK-132 (WIKI-2)
 
 <a id="wiki-4"></a>
 ### WIKI-4 · Article: Talk tab
@@ -3971,7 +3971,7 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 - **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
 - **Decided (D74 to D85, 2026-09-21):** lane 9 drawn from the research: a sheet is its own document with source values, entries with provenance and hot resources, computed from a **definition that is data in a pack** — two per system, character and creature — with per-field visibility, the system's own creation steps and generators, declarative modifiers, prose left on the page, Foundry both ways and Pathbuilder in, versioned definitions and the block as the card's face at the table (`IS-404` to `IS-436`). The shape is `docs/design/character-sheets-spec.md`. **Reviewed by the owner the same day** ("Looks great"): Q11 to Q14 yes; levelling up added to the sheet (`IS-437`, D78); every derivation shown once with its components beneath; rolling during play is Foundry's, not Quest Board's (D85 amended).
 
-**Planned** (41)
+**Planned** (42)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4016,6 +4016,7 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 | IS-459 | Actions on the sheet's Notes & actions page: the character's actions and activities, from feats, class features and the rules' basic actions, each with its action cost (one, two, three, reaction, free) and its full text; a basic-actions fold; no roll buttons (D85) and no explanatory lines (D208) | GM, char-owner | lane 11 PR 0 (D209, D85, D208) | Ossian's, PF2e; the basic actions fold closed and open; on a phone |
 | IS-460 | "Rest…" in the sheet header's menu: 5e's short rest and long rest, PF2e's daily preparations and Refocus; a small dialog says what the rest restores (hit dice, spell slots, focus, and what else the game's rules name) before Rest is pressed; it is a quick change with no version; hero points refill when a session starts, not by a rest | GM, char-owner | lane 11 PR 0 (D209) | PF2e: daily preparations; Refocus; 5e: short rest; long rest |
 | IS-462 | Reaching a level adds a milestone ("Ossian Vale reached level 7") tied to the campaign's last played session and shown on the campaign's history as milestones are today; the recap is not promised to say it (D210) | member | lane 11 PR 0 (D210); built in lane 11 PR 16 | a level reached; no session played yet |
+| IS-463 | "Make a sheet" on a person's or a creature's page that has none, from the page and from its sheet address: the GM on any of them, a character's own player on theirs; it opens the sheet it makes (IS-426 says what a page with no sheet says) | GM, char-owner | lane 11 PR 10 (D202, IS-426); built in lane 11 PR 10 | the button; making; refused by the server, with Try again · also: WIKI-3 |
 
 **Also shown or reached here** (1): IS-461 (CAMP-9)
 
@@ -4983,12 +4984,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 462 | 462 |
+| IS | 463 | 463 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1731** | **1731** |
+| **Total** | **1732** | **1732** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

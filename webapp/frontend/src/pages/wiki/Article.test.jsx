@@ -9,7 +9,8 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
+import { AuthContext } from "../../hooks/authContext.js";
 import Article from "./Article.jsx";
 
 const api = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ const api = vi.hoisted(() => ({
   undeleteLoreEntry: vi.fn(),
   fetchCampaigns: vi.fn(),
 }));
+const sheetsApi = vi.hoisted(() => ({ createSheet: vi.fn() }));
 const sessionsApi = vi.hoisted(() => ({ fetchSessions: vi.fn() }));
 const discussionsApi = vi.hoisted(() => ({ fetchTalkCounts: vi.fn(), fetchThreads: vi.fn() }));
 
@@ -28,6 +30,7 @@ vi.mock("../../api/campaigns.js", async (importOriginal) => ({
   ...api,
 }));
 vi.mock("../../api/sessions.js", () => sessionsApi);
+vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheetsApi }));
 vi.mock("../../api/discussions.js", () => discussionsApi);
 vi.mock("../../api/maps.js", async (importOriginal) => ({ ...(await importOriginal()), fetchPageMarkers: vi.fn(() => Promise.resolve([])) }));
 
@@ -253,10 +256,68 @@ describe("Article — Open the sheet (lane 11, D202)", () => {
     expect(link).toHaveAttribute("href", "/campaigns/campaign-1/wiki/entry-1/sheet");
   });
 
-  it("shows nothing extra on a page with no sheet", async () => {
+  it("shows no link to a sheet on a page with none", async () => {
     openArticle({ sheet: null });
     await screen.findByRole("heading", { name: "Odile Marsh" });
     expect(screen.queryByRole("link", { name: /open the sheet/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("Article — Make a sheet (lane 11 PR 10, IS-426)", () => {
+  const Where = () => <p data-testid="where">{useLocation().pathname}</p>;
+
+  function openArticle({ entry, role = GM_ROLE, members = [], userId = "u-dana" }) {
+    api.fetchCampaigns.mockResolvedValue([role]);
+    api.fetchMembers.mockResolvedValue(members);
+    api.fetchLoreDraft.mockRejectedValue(Object.assign(new Error("No draft"), { status: 404 }));
+    api.fetchLoreEntryCustody.mockResolvedValue([]);
+    sessionsApi.fetchSessions.mockResolvedValue([]);
+    discussionsApi.fetchTalkCounts.mockResolvedValue({ about: { open: 0 } });
+    mockArticle({ text: PLAYER_TEXT, entry: { sheet: null, ...entry } });
+    return render(
+      <AuthContext.Provider value={{ user: { id: userId } }}>
+        <MemoryRouter>
+          <Article />
+          <Where />
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+  }
+
+  it("offers a GM Make a sheet on a person's page, and opens the sheet it makes", async () => {
+    sheetsApi.createSheet.mockResolvedValue({ id: "sheet-1" });
+    openArticle({ entry: {} });
+    await userEvent.click(await screen.findByRole("button", { name: "Make a sheet" }));
+    expect(sheetsApi.createSheet).toHaveBeenCalledWith("campaign-1", "entry-1", {});
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/campaigns/campaign-1/wiki/entry-1/sheet"));
+  });
+
+  it("offers a character's player Make a sheet on that character's page, and nobody else who is not a GM", async () => {
+    const entry = { entry_type: "player_character", title: "Ossian Vale" };
+    const mine = [{ user_id: "u-priya", display_name: "Priya", characters: [{ id: "c-1", lore_entry_id: "entry-1" }] }];
+    const { unmount } = openArticle({ entry, role: PLAYER_ROLE, members: mine, userId: "u-priya" });
+    expect(await screen.findByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
+    unmount();
+    openArticle({ entry, role: PLAYER_ROLE, members: mine, userId: "u-tomas" });
+    await screen.findByRole("heading", { name: "Ossian Vale" });
     expect(screen.queryByRole("button", { name: /make a sheet/i })).not.toBeInTheDocument();
+  });
+
+  it("offers nothing on a page whose kind has no sheet, or that already has one", async () => {
+    const { unmount } = openArticle({ entry: { entry_type: "settlement", title: "Kettlebridge" } });
+    await screen.findByRole("heading", { name: "Kettlebridge" });
+    expect(screen.queryByRole("button", { name: /make a sheet/i })).not.toBeInTheDocument();
+    unmount();
+    openArticle({ entry: { sheet: { id: "sheet-1", entity_kind: "creature", status: "active", can_edit: true } } });
+    await screen.findByRole("link", { name: "Open the sheet" });
+    expect(screen.queryByRole("button", { name: /make a sheet/i })).not.toBeInTheDocument();
+  });
+
+  it("says what the server said when it refuses, and offers Try again", async () => {
+    sheetsApi.createSheet.mockRejectedValue(Object.assign(new Error("Only a GM or the character's player can make its sheet."), { status: 403 }));
+    openArticle({ entry: {} });
+    await userEvent.click(await screen.findByRole("button", { name: "Make a sheet" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only a GM or the character's player can make its sheet.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

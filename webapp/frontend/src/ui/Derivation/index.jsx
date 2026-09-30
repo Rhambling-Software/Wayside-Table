@@ -20,7 +20,10 @@ import "./Derivation.css";
 const sign = (v) => (typeof v === "number" && v < 0 ? `−${Math.abs(v)}` : String(v));
 
 function Term({ t }) {
-  const text = t.label ? `${t.label} ${sign(t.value)}` : sign(t.value);
+  // A constant whose label is its own figure ("10", and the value 10) is said once.
+  const label = String(t.label ?? "").trim();
+  const value = sign(t.value);
+  const text = label && label !== value && label !== String(t.value) ? `${label} ${value}` : value;
   return (
     <>
       {text}

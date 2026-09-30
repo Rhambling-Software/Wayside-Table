@@ -1,0 +1,1 @@
+- **[frontend] Dev tooling: brace-expansion and fast-uri patch bumps**, clearing four advisories (GHSA-q2hr-2g5m-vwhr, GHSA-qhr7-859c-m2p7, GHSA-6j4f-fj2g-mc7p, GHSA-hrr3-gc8f-f4qj) in build-time dependencies; nothing shipped to the browser changes.

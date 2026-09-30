@@ -80,7 +80,14 @@ export function useDeclareCampaign(campaignId, session = null, sheet = null) {
     ? JSON.stringify(session.sections.map((s) => [s.id, s.label]))
     : "";
   const sheetKey = sheet
-    ? JSON.stringify([sheet.entryId, sheet.title, sheet.group, sheet.page, sheet.pages.map((p) => [p.id, p.label])])
+    ? JSON.stringify([
+        sheet.entryId,
+        sheet.title,
+        sheet.group,
+        sheet.page,
+        sheet.pages.map((p) => [p.id, p.label]),
+        sheet.has !== false,
+      ])
     : "";
 
   useEffect(() => {
@@ -91,8 +98,8 @@ export function useDeclareCampaign(campaignId, session = null, sheet = null) {
     const named = sessionId ? { id: sessionId, number, title, sections } : null;
     let place = null;
     if (sheetKey) {
-      const [entryId, sheetTitle, group, page, pages] = JSON.parse(sheetKey);
-      place = { entryId, title: sheetTitle, group, page, pages: pages.map(([id, label]) => ({ id, label })) };
+      const [entryId, sheetTitle, group, page, pages, has] = JSON.parse(sheetKey);
+      place = { entryId, title: sheetTitle, group, page, has, pages: pages.map(([id, label]) => ({ id, label })) };
     }
     setDeclared((prev) =>
       prev?.pathname === pathname &&
@@ -110,7 +117,7 @@ export function useDeclareCampaign(campaignId, session = null, sheet = null) {
 
 /**
  * The sheet the page on screen declared, or null — `{ entryId, title, group,
- * page, pages }`. Held to the same rule as the session: a declaration made on
+ * page, pages, has }`. Held to the same rule as the session: a declaration made on
  * another path stops counting the moment the address changes.
  */
 export function useActiveSheet() {

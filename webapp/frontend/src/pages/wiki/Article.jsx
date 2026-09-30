@@ -25,7 +25,7 @@
  * inline panel the old page used, so the tab is a plain link here.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   Banner,
@@ -43,6 +43,8 @@ import {
   useAsync,
 } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
+import { AuthContext } from "../../hooks/authContext.js";
+import { MakeSheetButton, mayMakeSheet } from "../sheet/MakeSheet.jsx";
 import { useRouted } from "../session/useRouted.js";
 import { ArticleTabs } from "../discussions/ArticleTalk.jsx";
 import { useTalkCount } from "../discussions/useTalk.js";
@@ -335,6 +337,8 @@ export default function Article() {
   const navigate = useNavigate();
   const routed = useRouted();
   const { gm: isGm } = useIsGm(campaignId);
+  // Read straight from the context: a page that only asks who is looking does not need the provider.
+  const me = useContext(AuthContext)?.user ?? null;
   const talkCount = useTalkCount(campaignId, { kind: "wiki", id: entryId });
 
   // Who “See it as” is showing: `{asUser}` or `{asCharacter}`, or null.
@@ -484,6 +488,15 @@ export default function Article() {
             <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}/sheet`}>
               {OPEN_THE_SHEET}
             </Link>
+          )}
+          {/* A person or a creature with no sheet yet: the GM makes one, and so does a character's player. */}
+          {!viewingAs && mayMakeSheet(entry, { isGm, members, userId: me?.id ?? null }) && (
+            <MakeSheetButton
+              campaignId={campaignId}
+              entryId={entryId}
+              size="sm"
+              onMade={() => navigate(`/campaigns/${campaignId}/wiki/${entryId}/sheet`)}
+            />
           )}
           {(entry.can_edit || entry.edit_as === "suggest") && !viewingAs && (
             <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}/edit`}>
