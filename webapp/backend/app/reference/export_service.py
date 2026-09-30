@@ -104,6 +104,7 @@ def _record_json(entry: ReferenceEntry) -> dict:
         "summary": entry.summary,
         "body_md": entry.body_md,
         "stats": entry.stats,
+        "fields": entry.fields or {},
         "extra": entry.extra or {},
         "visibility": entry.visibility,
         "source_ref": entry.source_ref or {},

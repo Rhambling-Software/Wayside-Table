@@ -1,0 +1,168 @@
+[
+  {
+    "key": "srd-2024_tallowwood-club",
+    "name": "Tallowwood Club",
+    "document__key": "srd-2024",
+    "desc": "A club of waxy, heavy wood.",
+    "category": {
+      "name": "Weapon",
+      "key": "weapon"
+    },
+    "weapon": {
+      "name": "Tallowwood Club",
+      "damage_type": {
+        "name": "Bludgeoning",
+        "key": "bludgeoning"
+      },
+      "damage_dice": "1d4",
+      "properties": [
+        {
+          "property": {
+            "name": "Light",
+            "type": null,
+            "desc": "…"
+          },
+          "detail": null
+        },
+        {
+          "property": {
+            "name": "Slow",
+            "type": "Mastery",
+            "desc": "…"
+          },
+          "detail": null
+        }
+      ],
+      "is_simple": true,
+      "is_martial": false
+    },
+    "armor": null,
+    "weight": "2.000",
+    "weight_unit": "lb",
+    "cost": "0.10"
+  },
+  {
+    "key": "srd-2014_tallowwood-club",
+    "name": "Old Tallowwood Club",
+    "document__key": "srd-2014",
+    "desc": "The older book's club.",
+    "category": {
+      "name": "Weapon",
+      "key": "weapon"
+    },
+    "weapon": null,
+    "armor": null,
+    "weight": "2.000",
+    "cost": "0.10"
+  },
+  {
+    "key": "srd-2024_hedgewarden",
+    "name": "Hedgewarden",
+    "document__key": "srd-2024",
+    "desc": "",
+    "hit_dice": "D10",
+    "caster_type": "NONE",
+    "subclass_of": null,
+    "saving_throws": [
+      {
+        "name": "Strength"
+      },
+      {
+        "name": "Wisdom"
+      }
+    ],
+    "features": [
+      {
+        "key": "srd-2024_hedgewarden_core-traits",
+        "name": "Core Hedgewarden Traits",
+        "feature_type": "CORE_TRAITS_TABLE",
+        "gained_at": [],
+        "desc": "|||\n|---|---|\n|Primary Ability|Strength|\n|Hit Point Die|D10 per Hedgewarden level|\n|Saving Throw Proficiencies|Strength and Wisdom|\n|Skill Proficiencies|Choose 2: Athletics, Nature, or Survival|\n|Weapon Proficiencies|Simple and Martial weapons|\n|Armor Training|Light and Medium armor and Shields|"
+      },
+      {
+        "key": "srd-2024_hedgewarden_boundary",
+        "name": "Boundary Sense",
+        "feature_type": "CLASS_LEVEL_FEATURE",
+        "gained_at": [
+          {
+            "level": 1,
+            "detail": null
+          }
+        ]
+      },
+      {
+        "key": "srd-2024_hedgewarden_subclass",
+        "name": "Hedgewarden Subclass",
+        "feature_type": "CLASS_LEVEL_FEATURE",
+        "gained_at": [
+          {
+            "level": 3,
+            "detail": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "key": "srd-2024_reedfolk",
+    "name": "Reedfolk",
+    "document__key": "srd-2024",
+    "desc": "",
+    "is_subspecies": false,
+    "subspecies_of": null,
+    "traits": [
+      {
+        "name": "Size",
+        "desc": "Small (about 3–4 feet tall)",
+        "type": "SIZE"
+      },
+      {
+        "name": "Speed",
+        "desc": "30 feet",
+        "type": "SPEED"
+      },
+      {
+        "name": "Fen Breath",
+        "desc": "You can hold your breath for an hour.",
+        "type": null
+      }
+    ]
+  },
+  {
+    "key": "srd-2024_ferryhand",
+    "name": "Ferryhand",
+    "document__key": "srd-2024",
+    "desc": "",
+    "benefits": [
+      {
+        "name": "Ability Scores",
+        "desc": "Strength, Constitution, Wisdom",
+        "type": "ability_score"
+      },
+      {
+        "name": "Feat",
+        "desc": "Steady Oar (see \"Feats\")",
+        "type": "feat"
+      },
+      {
+        "name": "Skill Proficiencies",
+        "desc": "Athletics and Survival",
+        "type": "skill_proficiency"
+      }
+    ]
+  },
+  {
+    "key": "srd-2024_steady-oar",
+    "name": "Steady Oar",
+    "document__key": "srd-2024",
+    "desc": "",
+    "prerequisite": "",
+    "has_prerequisite": false,
+    "type": "Origin",
+    "benefits": [
+      {
+        "desc": "You row a small boat at full Speed."
+      }
+    ]
+  }
+]

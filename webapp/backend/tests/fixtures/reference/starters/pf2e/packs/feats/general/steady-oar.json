@@ -1,0 +1,39 @@
+{
+  "_id": "steadyoar0000001",
+  "name": "Steady Oar",
+  "type": "feat",
+  "system": {
+    "description": {
+      "value": "<p>You row a small boat at full Speed, even against the current.</p>"
+    },
+    "actionType": {
+      "value": "action"
+    },
+    "actions": {
+      "value": 1
+    },
+    "category": "general",
+    "level": {
+      "value": 1
+    },
+    "prerequisites": {
+      "value": [
+        {
+          "value": "trained in Athletics"
+        }
+      ]
+    },
+    "traits": {
+      "value": [
+        "general"
+      ],
+      "rarity": "common"
+    },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    }
+  }
+}

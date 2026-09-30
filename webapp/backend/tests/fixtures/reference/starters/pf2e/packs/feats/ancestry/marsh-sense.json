@@ -1,0 +1,29 @@
+{
+  "_id": "marshsense000001",
+  "name": "Marsh Sense",
+  "type": "feat",
+  "system": {
+    "description": {
+      "value": "<p>You smell the water before you see it.</p>"
+    },
+    "actionType": {
+      "value": "passive"
+    },
+    "category": "ancestry",
+    "level": {
+      "value": 1
+    },
+    "traits": {
+      "value": [
+        "reedfolk"
+      ],
+      "rarity": "common"
+    },
+    "publication": {
+      "title": "Pathfinder Howl of the Wild",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    }
+  }
+}

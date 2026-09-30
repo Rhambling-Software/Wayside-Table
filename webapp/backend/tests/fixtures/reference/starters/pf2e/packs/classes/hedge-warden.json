@@ -1,0 +1,89 @@
+{
+  "_id": "hedgewarden00001",
+  "name": "Hedge Warden",
+  "type": "class",
+  "system": {
+    "description": {
+      "value": "<p>SETTINGPROSESENTINEL Hedge wardens walk the old boundary roads.</p>"
+    },
+    "hp": 10,
+    "keyAbility": {
+      "value": [
+        "str",
+        "wis"
+      ]
+    },
+    "perception": 2,
+    "savingThrows": {
+      "fortitude": 2,
+      "reflex": 1,
+      "will": 2
+    },
+    "trainedSkills": {
+      "value": [
+        "nature"
+      ],
+      "additional": 3
+    },
+    "attacks": {
+      "simple": 1,
+      "martial": 1,
+      "advanced": 0,
+      "unarmed": 1
+    },
+    "defenses": {
+      "unarmored": 1,
+      "light": 1,
+      "medium": 1,
+      "heavy": 0
+    },
+    "spellcasting": 0,
+    "ancestryFeatLevels": {
+      "value": [
+        1,
+        5
+      ]
+    },
+    "classFeatLevels": {
+      "value": [
+        1,
+        2
+      ]
+    },
+    "skillFeatLevels": {
+      "value": [
+        2
+      ]
+    },
+    "generalFeatLevels": {
+      "value": [
+        3
+      ]
+    },
+    "skillIncreaseLevels": {
+      "value": [
+        3
+      ]
+    },
+    "items": {
+      "a1": {
+        "level": 1,
+        "name": "Boundary Sense"
+      },
+      "b3": {
+        "level": 3,
+        "name": "Hedge Stride"
+      }
+    },
+    "traits": {
+      "value": [],
+      "rarity": "common"
+    },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    }
+  }
+}
