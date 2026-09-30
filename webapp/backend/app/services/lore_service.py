@@ -1441,10 +1441,20 @@ async def restore_lore_version(
             "body": version.body,
             "sidebar_fields": version.sidebar_fields or [],
             "timeline_events": version.timeline_events or [],
-            "stats": version.stats,
+            # A page with a sheet keeps its sheet's projection (lane 11): only
+            # the sheet writes it, and an old copy would carry old audiences.
+            "stats": entry.stats
+            if _is_sheet_projection(entry.stats) or _is_sheet_projection(version.stats)
+            else version.stats,
         },
         editor_id=editor_id,
     )
+
+
+def _is_sheet_projection(stats) -> bool:
+    from app.services.sheet_projection import is_projection
+
+    return is_projection(stats)
 
 
 async def delete_lore_entry(
