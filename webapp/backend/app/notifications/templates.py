@@ -42,7 +42,7 @@ def brand_line() -> str:
 
 def render(
     *,
-    heading: str,
+    heading: str | None,
     body_html: str,
     button: EmailButton | None = None,
     buttons: list[EmailButton] | None = None,
@@ -55,7 +55,10 @@ def render(
     second escape here would double-encode it. ``button`` is the one
     call-to-action most emails carry (a single link, styled to stand out);
     ``buttons`` is the answer-from-email row (O8) — several short buttons side
-    by side, offered instead of, never alongside, ``button``.
+    by side, offered instead of, never alongside, ``button``. A ``heading``
+    of ``None`` leaves the heading out: a notification's one line is its
+    whole message, and a heading saying "Quest Board" under the brand line
+    only repeated it (EX-040's drawing has the brand, then the body).
     """
     button_html = ""
     button_text = ""
@@ -78,18 +81,22 @@ def render(
         button_html = f"<p style='margin:24px 0;'>{cells}</p>"
         button_text = "\n" + "\n".join(f"{b.label}: {b.url}" for b in buttons) + "\n"
 
+    heading_html = (
+        f"<h2 style='margin:0 0 12px;'>{heading}</h2>" if heading is not None else ""
+    )
     html = (
         "<div style='font-family:sans-serif;font-size:15px;color:#1a1a1a;"
         "max-width:480px;'>"
         f"{brand_line()}"
-        f"<h2 style='margin:0 0 12px;'>{heading}</h2>"
+        f"{heading_html}"
         f"{body_html}"
         f"{button_html}"
         f"<hr style='border:none;border-top:1px solid #ddd;margin:24px 0;'>"
         f"<div style='color:#888;font-size:12px;'>{footer_html}</div>"
         "</div>"
     )
-    text = f"{heading}\n\n{_strip_tags(body_html)}\n{button_text}\n---\n{_strip_tags(footer_html)}"
+    heading_text = f"{heading}\n\n" if heading is not None else ""
+    text = f"{heading_text}{_strip_tags(body_html)}\n{button_text}\n---\n{_strip_tags(footer_html)}"
     return html, text
 
 
