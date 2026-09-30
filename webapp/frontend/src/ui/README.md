@@ -84,7 +84,8 @@ chapter to the Contents. Two things about it are this library's business:
 
 ## The reference page
 
-`/design`, in the dev build only (`import.meta.env.DEV` guards the route), renders every
+`/design`, open to anyone in the dev build and to server administrators only in production
+(`DesignAccess` guards the route; anyone else gets the not-found page), renders every
 component in every state in both themes and in Table mode. It is what the prototype's `look`
 and `icons` pages are, inside the app. Run the dev server and open it; there is no Storybook.
 

@@ -18,6 +18,7 @@ import { AuthProvider } from "./hooks/useAuth.jsx";
 import { ThemeProvider } from "./hooks/useTheme.jsx";
 import { CampaignProvider } from "./components/CampaignContext.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
+import DesignAccess from "./components/DesignAccess.jsx";
 import LoadingScreen from "./components/LoadingScreen.jsx";
 // The crash screen (PUB-7). Eager, and it has to be: it is what is drawn when
 // a chunk could not be had, so it cannot be in one.
@@ -201,8 +202,9 @@ const ArticleTalk = lazy(() => import("./pages/discussions/ArticleTalk.jsx"));
 // (D111), in a frame of its own rather than the Book's.
 const TableMode = lazy(() => import("./pages/table/TableMode.jsx"));
 // The design system's reference page (build plan §3.5): every component in
-// every state. Dev build only; the route is not mounted in production.
-const DesignReference = import.meta.env.DEV ? lazy(() => import("./pages/DesignReference.jsx")) : null;
+// every state. Its own chunk; open to anyone in the dev build, administrators
+// only in production (`DesignAccess` shows anyone else the not-found page).
+const DesignReference = lazy(() => import("./pages/DesignReference.jsx"));
 
 function LegacyWikiRedirect() {
   const { id } = useParams();
@@ -501,7 +503,14 @@ export const routes = createRoutesFromElements(
       <Route path="/admin/plans" element={<AdminPlans />} />
     </Route>
 
-    {DesignReference && <Route path="/design" element={<DesignReference />} />}
+    <Route
+      path="/design"
+      element={
+        <DesignAccess>
+          <DesignReference />
+        </DesignAccess>
+      }
+    />
 
     {/* Catch-all: an address that does not exist says so (PUB-7, `SH-009`).
         It used to be `<Navigate to="/dashboard">`, which made a mistyped link
