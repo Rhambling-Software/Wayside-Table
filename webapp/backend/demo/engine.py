@@ -6,9 +6,11 @@ confirming one publishes to the bot, a join emails the GM. The only app code
 called here is pure — ``series_service.iter_series_occurrences`` and
 ``compute_occurrence_times`` for dates, ``audio_service.render_transcript_from_rows``
 for the transcript text — and the tripwires in :mod:`demo.tripwires` prove the
-run stays quiet anyway.
+run stays quiet anyway. Lane 11's sheets are the one exception: they are made
+through the sheet services, which write rows and notify nobody
+(:mod:`demo.engine_sheets`).
 
-Scope is five campaigns and the invented people in them:
+Scope is six campaigns and the invented people in them:
 
 * **The Amberwake Accord** — the big one, owned and run by Dana, where the
   owner's account (``--member-user-id``) is an ordinary player;
@@ -18,11 +20,14 @@ Scope is five campaigns and the invented people in them:
   character — so every GM-only surface can be reviewed on the same data;
 * **The Tuesday Tide** — a small one the owner's account *owns* and plays in
   (D93), with Dana as its GM;
-* **The Salt Crown** and **Brinewatch** — two thin ones for Admin's pages.
+* **The Salt Crown** and **Brinewatch** — two thin ones for Admin's pages;
+* **Hollow & Ash** — a thin D&D 5e one (lane 11, D248), where the owner's
+  account plays the drawing's 5e character.
 
-Nothing else is read or written, with two exceptions that are read-only: the
-member's own ``users`` row (to check it exists; it is never modified), and the
-built-in ``pf2e`` game system (to link the campaign and its house rules).
+Nothing else is read or written, with three exceptions that are read-only: the
+member's own ``users`` row (to check it exists; it is never modified), the
+built-in ``pf2e`` and ``dnd5e`` game systems (to link the campaigns and their
+packs), and the built-in sheet definitions the sheets are made under.
 """
 
 from __future__ import annotations
@@ -116,6 +121,7 @@ from app.models.vote import Availability, Vote
 from app.services import wiki_text
 from demo import world
 from demo.content import Content, SessionScript, WikiArticle
+from demo.engine_sheets import HOLLOW_ID, SheetsMixin
 from demo.engine_wiki import WikiMixin
 from demo.filler import Segment, expand
 from demo.ids import DEMO_ISSUER, did, rng
@@ -163,7 +169,14 @@ TUESDAY_ID = did(f"campaign:{world.TUESDAY_KEY}")
 SALT_CROWN_ID = did(f"campaign:{world.SALT_CROWN_KEY}")
 BRINEWATCH_ID = did(f"campaign:{world.BRINEWATCH_KEY}")
 GM_COPY_ID = GM_COPY.campaign_id
-CAMPAIGN_IDS = (MAIN_ID, TUESDAY_ID, SALT_CROWN_ID, BRINEWATCH_ID, GM_COPY_ID)
+CAMPAIGN_IDS = (
+    MAIN_ID,
+    TUESDAY_ID,
+    SALT_CROWN_ID,
+    BRINEWATCH_ID,
+    GM_COPY_ID,
+    HOLLOW_ID,
+)
 
 #: `content_notices` has no foreign key to a campaign at all (a notice must
 #: outlive whatever it names — see the model's own docstring), so unlike
@@ -313,7 +326,7 @@ def write_media(files: list[tuple[str, bytes]], media_root: str | None = None) -
 # ── The builder ───────────────────────────────────────────────────────────────
 
 
-class Builder(WikiMixin):
+class Builder(WikiMixin, SheetsMixin):
     def __init__(
         self,
         db: AsyncSession,
@@ -472,6 +485,7 @@ class Builder(WikiMixin):
         await self.prep_and_planning()
         await self.flush()
         await self.lane8()
+        await self.sheets()
         from app.services.party_service import ensure_main_party
 
         await ensure_main_party(self.db, self.main_id)
@@ -490,12 +504,17 @@ class Builder(WikiMixin):
         # Lane 8 (#734): parties, items, handouts, pictures, maps, the link
         # index and the wiki's feed, now every page and person exists.
         await self.lane8()
+        # Lane 11 (#737): sheets and blocks, now every page, pack and party
+        # exists; then Hollow & Ash, the 5e table (D248).
+        await self.sheets()
+        await self.hollow_and_ash()
+        await self.flush()
         # Every campaign has its main party (D168) with every active character
         # in one; the rows above already make it so, and this proves it — it
         # would add a party or a member only if the seed had missed one.
         from app.services.party_service import ensure_main_party
 
-        for campaign_id in (self.main_id, TUESDAY_ID):
+        for campaign_id in (self.main_id, TUESDAY_ID, HOLLOW_ID):
             await ensure_main_party(self.db, campaign_id)
         await self.flush()
 
@@ -650,6 +669,8 @@ class Builder(WikiMixin):
         await self.upcoming_sessions()
         await self.flush()
         await self.wiki()
+        # Lane 11: the NPC page Hesper's old sheet becomes a block on.
+        self.hesper_block_page()
         await self.characters()
         await self.flush()
         await self.session_content()
@@ -2384,10 +2405,24 @@ class Builder(WikiMixin):
                     position=self._position(key),
                     scene_id=scene_ids.get(scene),
                     player_text=player_text or None,
+                    # D207: a rules creature's fight is kept on its card.
+                    resources=world.SHELF_RULE_CARD_RESOURCES.get(key),
                     created_by=self.gm,
                     created_at=self.now - timedelta(hours=22, minutes=index),
                 )
             )
+
+    def _rule_stats(self, name: str) -> dict | None:
+        """A house-rules creature's ``stats``, as the importer stores a
+        record's (lane 11, D207); None for every other rule."""
+        creature = world.HOUSE_RULE_CREATURES.get(name)
+        if creature is None:
+            return None
+        return {
+            "system": "pf2e",
+            "schema_version": 1,
+            "values": dict(creature["stats"]),
+        }
 
     def _rule_id(self, name: str) -> uuid.UUID:
         """A house rule's reference entry, by its name."""
@@ -2405,7 +2440,7 @@ class Builder(WikiMixin):
             "entry_kind": kind,
             "level": None,
             "traits": ["homebrew"],
-            "stats": None,
+            "stats": self._rule_stats(name),
             "system": self.pf2e.short_name,
             "source": "Amberwake house rules",
             "pack_id": str(self.did("pack:amberwake-house-rules")),
@@ -3008,6 +3043,9 @@ class Builder(WikiMixin):
         await self.flush()
         for kind, name, summary, body in world.HOUSE_RULES:
             slug = name.lower().replace(" ", "-")
+            # A creature carries its numbers (lane 11, D207): a rules card's
+            # hit points come from its stats, its block from its fields.
+            creature = world.HOUSE_RULE_CREATURES.get(name) or {}
             self.add(
                 ReferenceEntry(
                     id=self.did(f"reference:{slug}"),
@@ -3016,6 +3054,9 @@ class Builder(WikiMixin):
                     kind=kind,
                     slug=slug,
                     name=name,
+                    level=(creature.get("fields") or {}).get("level"),
+                    stats=self._rule_stats(name),
+                    fields=dict(creature.get("fields") or {}),
                     summary=summary,
                     body_md=body,
                     traits=["homebrew"],
