@@ -22,9 +22,15 @@ class StarWishPrompt(BaseModel):
 
 
 class StarWishResponse(BaseModel):
-    """``GET /api/me/star-wish``. ``prompt: null`` is the ordinary answer."""
+    """``GET /api/me/star-wish``. Nothing to ask is the ordinary answer.
+
+    ``prompts`` is every session being asked about — one per campaign, newest
+    first (#980). ``prompt`` is the first of them (or null), as it was before a
+    person in two campaigns could be asked about both; Home reads ``prompts``.
+    """
 
     prompt: StarWishPrompt | None = None
+    prompts: list[StarWishPrompt] = []
 
 
 class SessionFeedbackCreate(BaseModel):

@@ -84,12 +84,18 @@ def is_open(session: Session, *, now: datetime | None = None) -> bool:
     return (now or datetime.now(timezone.utc)) - when <= PROMPT_WINDOW
 
 
-async def get_prompt(db: AsyncSession, user_id: uuid.UUID) -> StarWishPrompt | None:
-    """The one session this person is being asked about, or None.
+async def get_prompts(db: AsyncSession, user_id: uuid.UUID) -> list[StarWishPrompt]:
+    """Every session this person is being asked about: one per campaign.
 
-    One at most, and None is the ordinary answer — Home renders nothing rather
-    than an empty card. Newest first, so a group that played twice in a day is
-    asked about the session they have just finished.
+    A player in two campaigns that both played last night is asked about both,
+    at once (#980) — before this Home showed one, and the other only appeared
+    on the next page load after the first was answered, which read as the
+    same question twice. Within one campaign it is still one ask, about the
+    newest session, so a group that played twice in a day is asked about the
+    one they have just finished. Newest first across campaigns.
+
+    An empty list is the ordinary answer — Home renders nothing rather than an
+    empty card.
     """
     answered = (
         select(SessionFeedback.id)
@@ -106,8 +112,10 @@ async def get_prompt(db: AsyncSession, user_id: uuid.UUID) -> StarWishPrompt | N
     # Python-side one in :func:`is_open` by however long the test has been
     # running. Two clocks, one answer.
     cutoff = datetime.now(timezone.utc) - PROMPT_WINDOW
-    row = (
+    rows = (
         await db.execute(
+            # One row per campaign, its newest askable session: DISTINCT ON
+            # keeps the first row of each campaign in the ORDER BY below.
             select(
                 Session.id,
                 Session.title,
@@ -115,6 +123,7 @@ async def get_prompt(db: AsyncSession, user_id: uuid.UUID) -> StarWishPrompt | N
                 Campaign.name,
                 when.label("held_at"),
             )
+            .distinct(Campaign.id)
             .join(Campaign, Campaign.id == Session.campaign_id)
             .join(
                 CampaignMember,
@@ -133,21 +142,23 @@ async def get_prompt(db: AsyncSession, user_id: uuid.UUID) -> StarWishPrompt | N
                 when >= cutoff,
                 ~answered,
             )
-            .order_by(when.desc())
-            .limit(1)
+            .order_by(Campaign.id, when.desc(), Session.id)
         )
-    ).first()
-    if row is None:
-        return None
-    session_id, session_title, campaign_id, campaign_name, held = row
-    return StarWishPrompt(
-        session_id=session_id,
-        session_title=session_title,
-        campaign_id=campaign_id,
-        campaign_name=campaign_name,
-        gm_name=await _gm_name(db, campaign_id),
-        completed_at=held,
-    )
+    ).all()
+    prompts = [
+        StarWishPrompt(
+            session_id=session_id,
+            session_title=session_title,
+            campaign_id=campaign_id,
+            campaign_name=campaign_name,
+            gm_name=await _gm_name(db, campaign_id),
+            completed_at=held,
+        )
+        for session_id, session_title, campaign_id, campaign_name, held in rows
+    ]
+    # Newest first; the campaign's name breaks a tie, so the order is stable.
+    prompts.sort(key=lambda p: (-p.completed_at.timestamp(), p.campaign_name))
+    return prompts
 
 
 async def _gm_name(db: AsyncSession, campaign_id: uuid.UUID) -> str | None:

@@ -84,6 +84,7 @@ export const TableCard = forwardRef(function TableCard(
   {
     card,
     index,
+    box = null,
     number,
     hidden = false,
     spotlit = false,
@@ -119,7 +120,9 @@ export const TableCard = forwardRef(function TableCard(
   const [sceneBusy, setSceneBusy] = useState(false);
   const [sceneError, setSceneError] = useState(null);
 
-  const pos = positionFor(card, index);
+  // The board lays every card out at once (`placement.js`); on its own, a
+  // card falls back to its stored place or the old cascade.
+  const pos = box ?? positionFor(card, index);
   const title = titleOf(card);
   const pronouns = pronounsOf(card);
   const source = sourceOf(card);
