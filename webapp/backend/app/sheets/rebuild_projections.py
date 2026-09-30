@@ -45,9 +45,7 @@ async def run(
         found = await sheet_service.rebuild_projections(
             db, campaign_id=campaign_id, dry_run=dry_run
         )
-        if dry_run:
-            await db.rollback()
-        else:
+        if not dry_run:  # a dry run wrote nothing; closing the session ends it
             await db.commit()
     found["ms"] = round((time.perf_counter() - started) * 1000, 1)
     found["dry_run"] = dry_run
