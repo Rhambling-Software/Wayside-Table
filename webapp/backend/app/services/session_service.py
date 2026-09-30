@@ -1182,10 +1182,21 @@ async def start_by_recording(
     await db.commit()
     row = (
         await db.execute(
-            select(Session.status, Session.started_at).where(Session.id == session_id)
+            select(Session.status, Session.started_at, Session.campaign_id).where(
+                Session.id == session_id
+            )
         )
     ).first()
-    return (row[0], row[1]) if row is not None else None
+    if row is None:
+        return None
+    if row[0] == SessionStatus.in_progress:
+        # D209: hero points come back when a session starts being played
+        # (once per session; a second Start changes nothing).
+        from app.services import sheet_rest
+
+        await sheet_rest.session_started_safely(db, row[2], session_id)
+        await db.commit()
+    return (row[0], row[1])
 
 
 async def complete_session(

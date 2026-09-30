@@ -1338,6 +1338,33 @@ def evaluate(
     }
 
 
+def scope(
+    definition: Mapping[str, Any] | CompiledDefinition,
+    sheet: Mapping[str, Any] | None = None,
+    reference: Mapping[str, Any] | None = None,
+    ext: Mapping[str, Any] | None = None,
+) -> _Run:
+    """One sheet as an expression environment, for an expression the
+    definition keeps outside its fields (a rest's ``value``, ``where``,
+    ``note``). Fields are worked out as they are read."""
+    cd = (
+        definition
+        if isinstance(definition, CompiledDefinition)
+        else compile_definition(definition)
+    )
+    return _Run(cd, sheet or {}, reference or {}, ext or {})
+
+
+def evaluate_expr(env: _Run, src: Any, loc: Mapping[str, Any] | None = None) -> Any:
+    """*src* over *env* (from :func:`scope`), with ``loc`` bound (``row``);
+    None when it does not parse. Never raises."""
+    try:
+        compiled = E.compile_expr(src, bound=frozenset(loc or {}))
+        return E.normalise(compiled.evaluate(env, dict(loc) if loc else None))
+    except Exception:  # noqa: BLE001 - evaluation is total
+        return None
+
+
 # ── Comparing results (fixtures) ─────────────────────────────────────────────
 
 

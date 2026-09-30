@@ -72,6 +72,7 @@ from app.services.audience_service import (
 )
 from app.services.sheet_projection import Reader, Visibility
 from app.sheets.evaluator import CompiledDefinition, evaluate
+from app.sheets.validator import row_columns
 
 #: Owner answer L4: a save by the same author this soon after their last save
 #: version joins it.
@@ -604,7 +605,12 @@ def filter_for(
             if isinstance(r, Mapping) and reader.sees(str(r.get("field") or "entries"))
         ]
     if resources is not None:
-        out["resources"] = {k: v for k, v in resources.items() if reader.sees(k)}
+        # ``_``-keys are the server's own bookkeeping (``sheet_rest``).
+        out["resources"] = {
+            k: v
+            for k, v in resources.items()
+            if not str(k).startswith("_") and reader.sees(k)
+        }
     if overrides is not None:
         out["overrides"] = {k: v for k, v in overrides.items() if reader.sees(k)}
     if evaluation is not None:
@@ -767,8 +773,50 @@ def _advancement(ctx: Ctx, values: Mapping[str, Any], reader: Reader) -> dict | 
     }
 
 
+def rests_of(definition: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    rests = definition.get("rests")
+    return dict(rests) if isinstance(rests, Mapping) else {}
+
+
+def hot_columns(definition: Mapping[str, Any]) -> dict[str, set[str]]:
+    """``{list path: {column}}``: the columns of a list a rest resets (a
+    spell's ``expended``, a feature's ``spent``). They are at-the-table
+    state: route #7 changes them row by row, with no version."""
+    out: dict[str, set[str]] = {}
+    for rest in rests_of(definition).values():
+        for op in (rest or {}).get("ops") or []:
+            if op.get("op") == "rows" and op.get("path") and op.get("column"):
+                out.setdefault(str(op["path"]), set()).add(str(op["column"]))
+    return out
+
+
+def _hot_rows(ctx: Ctx, reader: Reader) -> dict[str, dict[str, dict[str, Any]]]:
+    """The hot columns as they are now: ``{list: {row id or index: {column:
+    value}}}`` (an ``entries`` row by its id, a ``rows`` row by its index)."""
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for path, columns in hot_columns(ctx.definition).items():
+        spec = ctx.fields.get(path) or {}
+        if not reader.sees(path):
+            continue
+        found: dict[str, dict[str, Any]] = {}
+        if spec.get("type") == "entries":
+            for row in ctx.sheet.entries or []:
+                if isinstance(row, Mapping) and row.get("field") == path:
+                    fields = row.get("fields") or {}
+                    found[str(row.get("id"))] = {
+                        c: fields[c] for c in columns if c in fields
+                    }
+        elif spec.get("type") == "rows":
+            for i, row in enumerate((ctx.sheet.data or {}).get(path) or []):
+                if isinstance(row, Mapping):
+                    found[str(i)] = {c: row[c] for c in columns if c in row}
+        out[path] = found
+    return out
+
+
 def hot_out(ctx: Ctx, evaluation: Mapping[str, Any]) -> dict[str, Any]:
-    """Routes #7/#8: the hot half and what it changes, filtered."""
+    """Routes #7/#8/#14: the hot half and what it changes, filtered. ``rows``
+    carries the lists' hot columns (:func:`hot_columns`)."""
     reader = ctx.reader()
     part = filter_for(
         reader, resources=dict(ctx.sheet.resources or {}), evaluation=evaluation
@@ -778,6 +826,8 @@ def hot_out(ctx: Ctx, evaluation: Mapping[str, Any]) -> dict[str, Any]:
         "resources_rev": ctx.sheet.resources_rev,
         "values": part["values"],
         "derivations": part["derivations"],
+        "absent": part["absent"],
+        "rows": _hot_rows(ctx, reader),
     }
 
 
@@ -1603,12 +1653,16 @@ async def apply_resources(
     evaluation = run(ctx, _state(sheet), resolved)
     values = evaluation.get("values") or {}
     res = copy.deepcopy(sheet.resources or {})
+    lists = {"data": copy.deepcopy(sheet.data or {}), "entries": None}
     problems: list[tuple[str, str]] = []
     for i, op in enumerate(ops):
         where = f"ops[{i}]"
         path = str(op.get("path") or "")
         kind = op.get("op")
         value = op.get("value")
+        if op.get("row") is not None or op.get("column") is not None:
+            _row_op(ctx, lists, op, where, problems)
+            continue
         if path.startswith("conditions."):
             await _condition(
                 db, ctx, res, path[len("conditions.") :], kind, value, where, problems
@@ -1658,12 +1712,79 @@ async def apply_resources(
             "Some of that doesn't fit the sheet.", 422, _problems(problems)
         )
     sheet.resources = res
+    if lists.get("changed"):
+        sheet.data = lists["data"]
+        if lists["entries"] is not None:
+            sheet.entries = lists["entries"]
     sheet.resources_rev = (sheet.resources_rev or 0) + 1
     await db.flush()
     state = _state(sheet)
     evaluation = run(ctx, state, resolved)
     await write_projection(db, ctx, state, evaluation)
     return hot_out(ctx, evaluation)
+
+
+def _row_op(ctx: Ctx, lists: dict, op: Mapping[str, Any], where: str, problems) -> None:
+    """``{path, row, column, op, value}``: one hot column of one row (Cast,
+    the expended toggle, a feature's use). Only a column a rest resets."""
+    path = str(op.get("path") or "")
+    column = str(op.get("column") or "")
+    kind = op.get("op")
+    value = op.get("value")
+    if column not in hot_columns(ctx.definition).get(path, set()):
+        problems.append((f"{where}.column", "is not changed at the table"))
+        return
+    spec = ctx.fields.get(path) or {}
+    col = row_columns(ctx.definition, spec).get(column) or {}
+    key = str(op.get("row"))
+    if spec.get("type") == "entries":
+        if lists["entries"] is None:
+            lists["entries"] = copy.deepcopy(ctx.sheet.entries or [])
+        target = next(
+            (
+                r
+                for r in lists["entries"]
+                if isinstance(r, dict)
+                and r.get("field") == path
+                and str(r.get("id")) == key
+            ),
+            None,
+        )
+        holder = None if target is None else target.setdefault("fields", {})
+    else:
+        rows = lists["data"].get(path)
+        index = int(key) if key.isdigit() else -1
+        holder = (
+            rows[index]
+            if isinstance(rows, list)
+            and 0 <= index < len(rows)
+            and isinstance(rows[index], dict)
+            else None
+        )
+    if holder is None:
+        problems.append((f"{where}.row", "is not a row of that list"))
+        return
+    now = holder.get(column, col.get("default"))
+    if kind == "reset":
+        new = col.get("default")
+    elif col.get("type") == "bool":
+        if kind != "set" or not isinstance(value, bool):
+            problems.append((f"{where}.value", "is true or false"))
+            return
+        new = value
+    elif sheet_values._number(value) and kind in ("set", "add"):
+        base = now if sheet_values._number(now) else 0
+        new = _clamp(
+            value if kind == "set" else base + value, col.get("min"), col.get("max")
+        )
+    else:
+        problems.append((f"{where}.value", "is a number"))
+        return
+    if new is None:
+        holder.pop(column, None)
+    else:
+        holder[column] = new
+    lists["changed"] = True
 
 
 async def _condition(db, ctx, res, slug, kind, value, where, problems) -> None:

@@ -1185,17 +1185,23 @@
   "rests": {
     "daily": {
       "label": "Daily preparations",
+      "hint": "after 8 hours of rest",
       "ops": [
-        {"op": "restore", "path": "hp", "value": "max(@abilities.con.mod, 1) * @level"},
-        {"op": "refill", "path": "slots.*.left"},
-        {"op": "refill", "path": "focus"},
-        {"op": "clear", "path": "spells", "column": "expended"},
-        {"op": "condition", "slug": "fatigued", "change": "remove"},
-        {"op": "condition", "slug": "doomed", "change": -1},
-        {"op": "condition", "slug": "drained", "change": -1}
+        {
+          "op": "restore",
+          "path": "hp",
+          "value": "max(@abilities.con.mod, 1) * @level",
+          "note": "concat(\"Con \", str(max(@abilities.con.mod, 1)), \" × level \", str(@level))"
+        },
+        {"op": "restore", "path": "slots.*.left", "label": "Spell slots"},
+        {"op": "restore", "path": "focus"},
+        {"op": "rows", "path": "spells", "column": "expended", "value": false},
+        {"op": "condition", "slug": "fatigued", "remove": true},
+        {"op": "condition", "slug": "doomed", "add": -1},
+        {"op": "condition", "slug": "drained", "add": -1}
       ]
     },
-    "refocus": {"label": "Refocus", "ops": [{"op": "restore", "path": "focus", "value": "1"}]},
+    "refocus": {"label": "Refocus", "hint": "10 minutes", "ops": [{"op": "restore", "path": "focus", "value": "1"}]},
     "session": {"label": "Session start", "ops": [{"op": "set", "path": "hero", "value": "1"}]}
   },
   "actions": {

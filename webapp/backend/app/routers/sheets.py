@@ -1,5 +1,5 @@
 """Character sheets and stat blocks (lane 11 PR 3, #737; contract §3.8,
-routes #1–12).
+routes #1–12; PR 11 adds #14, the rests).
 
 ``router`` is mounted at ``/api/campaigns`` (like ``parties``);
 ``definitions_router`` at ``/api`` for route #1, which names no campaign.
@@ -28,12 +28,13 @@ from app.models.user import User
 from app.schemas.sheets import (
     EntryPost,
     ResourcesIn,
+    RestIn,
     RestoreIn,
     SheetCreate,
     SheetPatch,
 )
 from app.services import sheet_definitions_service as defs
-from app.services import sheet_service
+from app.services import sheet_rest, sheet_service
 from app.services.sheet_service import SheetChanged, SheetError
 
 router = APIRouter(tags=["sheets"])
@@ -257,6 +258,55 @@ async def read_resources(
     if since_rev is not None and since_rev == ctx.sheet.resources_rev:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED)
     return _json(await sheet_service.read_resources(db, ctx))
+
+
+# ── #14 Rest… (D209) ─────────────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/rests")
+async def list_rests(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The Rest… dialog: each rest the definition has (not the session
+    start's), whether this sheet can take it and why not, and what it would
+    give back now. ``spend`` describes a rest's dice to spend (5e)."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        out = await sheet_rest.list_rests(db, ctx)
+    except SheetError as exc:
+        return _error(exc)
+    return _json(out)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/rest")
+async def take_rest(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: RestIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Take a rest: the hot half as #7 answers it, plus what changed
+    (``changes``). No version. ``preview`` changes nothing."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=not payload.preview
+        )
+        out = await sheet_rest.take_rest(
+            db,
+            ctx,
+            payload.rest,
+            preview=payload.preview,
+            spend=payload.spend.model_dump() if payload.spend else None,
+        )
+    except SheetError as exc:
+        return _error(exc)
+    if not payload.preview:
+        await db.commit()
+    return _json(out)
 
 
 # ── #9, #10 Versions ─────────────────────────────────────────────────────────
