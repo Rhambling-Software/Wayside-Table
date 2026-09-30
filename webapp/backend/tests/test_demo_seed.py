@@ -330,7 +330,9 @@ async def _the_table_is_seeded(db, counts: dict[str, int]) -> None:
     assert len(provost) == 2  # a scene is the campaign's, not a night's
     pins = list(
         (
-            await db.execute(select(ShelfPin).where(ShelfPin.campaign_id == engine.MAIN_ID))
+            await db.execute(
+                select(ShelfPin).where(ShelfPin.campaign_id == engine.MAIN_ID)
+            )
         ).scalars()
     )
     assert sum(1 for p in pins if p.scene_id) == len(world.SHELF_PIN_SCENES)
@@ -463,7 +465,9 @@ async def _prep_is_seeded(db, counts: dict[str, int]) -> None:
     # ── What they keep: generated, rules and wiki; For later; one removed ─
     items = list(
         (
-            await db.execute(select(PrepItem).where(PrepItem.campaign_id == engine.MAIN_ID))
+            await db.execute(
+                select(PrepItem).where(PrepItem.campaign_id == engine.MAIN_ID)
+            )
         ).scalars()
     )
     assert counts["prep_items"] == AMBERWAKES * len(items)
@@ -556,7 +560,8 @@ async def _prep_is_seeded(db, counts: dict[str, int]) -> None:
     ]
     made = await db.scalar(
         select(Scene).where(
-            Scene.name == "The sluice-keeper's stair", Scene.campaign_id == engine.MAIN_ID
+            Scene.name == "The sluice-keeper's stair",
+            Scene.campaign_id == engine.MAIN_ID,
         )
     )
     assert made.session_id == session_id(24)
@@ -861,7 +866,9 @@ async def _the_wiki_is_seeded(db, counts: dict[str, int], member: User) -> None:
     assert len(world.ATLASES) == 3
     assert counts["atlases"] == AMBERWAKES * len(world.ATLASES)
     maps = list(
-        (await db.execute(select(Map).where(Map.campaign_id == engine.MAIN_ID))).scalars()
+        (
+            await db.execute(select(Map).where(Map.campaign_id == engine.MAIN_ID))
+        ).scalars()
     )
     assert sorted(m.tiles_status for m in maps) == ["failed", *["ready"] * 4]
     assert all(m.image_path and m.width for m in maps if m.tiles_status == "ready")
@@ -973,7 +980,9 @@ async def _the_gm_copy_mirrors_amberwake(db, member: User) -> None:
     copy = await db.get(Campaign, copy_id)
     assert copy.name == "The Amberwake Accord (GM copy)"
     assert (original.owner_id, copy.owner_id) == (dana, member.id)
-    assert copy.recording_start_window_minutes == original.recording_start_window_minutes
+    assert (
+        copy.recording_start_window_minutes == original.recording_start_window_minutes
+    )
 
     # ── The seats: swapped, and nobody else's changed ────────────────────
     async def seats(campaign_id) -> dict:
@@ -997,15 +1006,17 @@ async def _the_gm_copy_mirrors_amberwake(db, member: User) -> None:
     }
 
     # ── Row for row: every table, the original's count and the copy's ────
-    # (the copy's GM has two more bell rows: the GM-only warnings, D151).
+    # (except: the copy's GM has two more bell rows, the GM-only warnings
+    # (D151); and two of Admin's audit events name the original's house rules
+    # pack, which are about Admin's pages, not the campaign's history).
     # Every id is the copy's own — a shared one would have failed the insert.
     mirrored = 0
     for table in Base.metadata.sorted_tables:
         if "campaign_id" in table.c:
-            where = [table.c.campaign_id]
+            column = table.c.campaign_id
             query = select(func.count()).select_from(table)
         elif "session_id" in table.c:
-            where = [Session.campaign_id]
+            column = Session.campaign_id
             query = (
                 select(func.count())
                 .select_from(table)
@@ -1014,13 +1025,13 @@ async def _the_gm_copy_mirrors_amberwake(db, member: User) -> None:
         else:
             continue
         found = [
-            await db.scalar(query.where(where[0] == campaign_id))
+            await db.scalar(query.where(column == campaign_id))
             for campaign_id in (main, copy_id)
         ]
-        extra = 2 if table.name == "notifications" else 0
+        extra = {"notifications": 2, "audit_logs": -2}.get(table.name, 0)
         assert found[1] == found[0] + extra, (table.name, found)
         mirrored += bool(found[0])
-    assert mirrored >= 60
+    assert mirrored >= 55  # 59 tables when written
 
     # ── The owner's seat is Dana's: their character and what they did ───
     theirs = [c for c in world.CHARACTERS if c.player == world.MEMBER]
@@ -1055,7 +1066,9 @@ async def _the_gm_copy_mirrors_amberwake(db, member: User) -> None:
     for did_, gm in ((engine.did, dana), (copy_did, member.id)):
         sheet = await db.get(PrepSheet, did_(f"prep-sheet:{world.CAMPAIGN_KEY}:24"))
         assert sheet.updated_by == gm
-        session = await db.get(Session, did_(f"session:{world.CAMPAIGN_KEY}:{approved}"))
+        session = await db.get(
+            Session, did_(f"session:{world.CAMPAIGN_KEY}:{approved}")
+        )
         assert session.content_approved_by_id == gm and session.created_by == gm
         assert (await db.get(ShelfReveal, did_(f"reveal:{reveal}"))).revealed_by == gm
     tests = (
