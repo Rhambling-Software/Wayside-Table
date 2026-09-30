@@ -36,6 +36,7 @@ resolved.
 from __future__ import annotations
 
 import copy
+import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
@@ -71,6 +72,7 @@ from app.services.audience_service import (
     to_wire,
 )
 from app.services.sheet_projection import Reader, Visibility
+from app.sheets import legacy
 from app.sheets.evaluator import CompiledDefinition, evaluate
 from app.sheets.validator import row_columns
 
@@ -554,6 +556,13 @@ def _state(sheet: CharacterSheet) -> dict[str, Any]:
     }
 
 
+def ext_for(ctx: Ctx) -> dict[str, Any]:
+    """The evaluator's server-injected values (``@ext.*``) for this sheet.
+    None yet: ``xp_awarded``, ``milestone`` and ``level_waiting`` arrive
+    with level up (PR 16, D204)."""
+    return {}
+
+
 def run(ctx: Ctx, state: Mapping[str, Any], resolved: Resolved) -> dict[str, Any]:
     return evaluate(
         ctx.cd,
@@ -564,7 +573,7 @@ def run(ctx: Ctx, state: Mapping[str, Any], resolved: Resolved) -> dict[str, Any
             "overrides": state["overrides"],
         },
         resolved.reference,
-        {},
+        ext_for(ctx),
     )
 
 
@@ -1030,6 +1039,42 @@ def _refuse_lock(label: str) -> SheetError:
     return SheetError(f"{label} {verb} locked by the GM.", 403)
 
 
+#: The largest one override on an entry row may be, as JSON.
+ENTRY_OVERRIDE_BYTES = 20_000
+
+
+def _entry_overrides(
+    current: Mapping[str, Any],
+    incoming: Any,
+    where: str,
+    problems: list[tuple[str, str]],
+) -> dict[str, Any] | None:
+    """An entry row's overrides merged: any JSON value an entry's fields may
+    hold (objects too — a weapon's runes), each within a size cap; ``None``
+    removes one. None (and a problem) when it doesn't fit."""
+    if not isinstance(incoming, Mapping):
+        problems.append((where, "is an object"))
+        return None
+    merged = dict(current)
+    for key, value in incoming.items():
+        if value is None:
+            merged.pop(key, None)
+            continue
+        try:
+            size = len(json.dumps(value))
+        except (TypeError, ValueError):
+            problems.append((f"{where}.{key}", "is not a value a sheet can keep"))
+            continue
+        if size > ENTRY_OVERRIDE_BYTES:
+            problems.append((f"{where}.{key}", "is too large"))
+            continue
+        merged[key] = value
+    if len(merged) > ENTRY_OVERRIDES_MAX:
+        problems.append((where, f"holds at most {ENTRY_OVERRIDES_MAX}"))
+        return None
+    return merged
+
+
 def _problems(found: list[tuple[str, str]]) -> list[dict[str, str]]:
     return [{"path": path, "message": message} for path, message in found]
 
@@ -1055,7 +1100,9 @@ class Change:
         ctx = self.ctx
         labels: list[str] = []
         for path, value in values.items():
-            spec = ctx.fields.get(path)
+            # ``hp.max`` of a creature is typed by hand (its resource has no
+            # formula), and a legacy block's hit points land there (D205).
+            spec = legacy.spec_for(ctx.fields, path)
             if spec is None:
                 self.problems.append((path, "is not a field of this sheet"))
                 continue
@@ -1265,6 +1312,11 @@ class Change:
         if found:
             self.problems.extend(found)
             return
+        overrides = _entry_overrides(
+            {}, item.get("overrides") or {}, f"{where}.overrides", self.problems
+        )
+        if overrides is None:
+            return
         row = {
             "id": str(uuid.uuid4()),
             "field": field,
@@ -1273,7 +1325,7 @@ class Change:
             "name": name.strip(),
             "snapshot": None,
             "fields": {k: v for k, v in clean.items() if v is not None},
-            "overrides": {},
+            "overrides": overrides,
             "added_at": now.isoformat(),
             "added_by": str(ctx.user.id),
         }
@@ -1329,20 +1381,10 @@ class Change:
             if not isinstance(ov, Mapping):
                 self.problems.append((f"{where}.overrides", "is an object"))
                 return
-            merged = dict(row.get("overrides") or {})
-            for k, v in ov.items():
-                if v is None:
-                    merged.pop(k, None)
-                elif (
-                    isinstance(v, (str, int, float, bool, list)) and len(str(v)) <= 2000
-                ):
-                    merged[k] = v
-                else:
-                    self.problems.append((f"{where}.overrides.{k}", "is a short value"))
-            if len(merged) > ENTRY_OVERRIDES_MAX:
-                self.problems.append(
-                    (f"{where}.overrides", f"holds at most {ENTRY_OVERRIDES_MAX}")
-                )
+            merged = _entry_overrides(
+                row.get("overrides") or {}, ov, f"{where}.overrides", self.problems
+            )
+            if merged is None:
                 return
             row["overrides"] = merged
         self.changed = True

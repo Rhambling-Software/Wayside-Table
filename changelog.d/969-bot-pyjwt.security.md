@@ -1,0 +1,1 @@
+- **[bot] pyjwt 2.13.0 → 2.14.0**, clearing ten advisories (CVE-2026-101917, CVE-2026-102265 to 102274) against the version the bot pulled in through redis.

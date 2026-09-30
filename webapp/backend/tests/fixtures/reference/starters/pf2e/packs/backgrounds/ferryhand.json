@@ -1,0 +1,53 @@
+{
+  "_id": "ferryhand0000001",
+  "name": "Ferryhand",
+  "type": "background",
+  "system": {
+    "description": {
+      "value": "<p>SETTINGPROSESENTINEL You poled the ferry at the crossing.</p>"
+    },
+    "boosts": {
+      "0": {
+        "value": [
+          "con",
+          "str"
+        ]
+      },
+      "1": {
+        "value": [
+          "str",
+          "dex",
+          "con",
+          "int",
+          "wis",
+          "cha"
+        ]
+      }
+    },
+    "trainedSkills": {
+      "value": [
+        "athletics"
+      ],
+      "lore": [
+        "River Lore"
+      ]
+    },
+    "items": {
+      "f1": {
+        "level": 1,
+        "name": "Steady Oar",
+        "uuid": "Compendium.x"
+      }
+    },
+    "traits": {
+      "value": [],
+      "rarity": "common"
+    },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    }
+  }
+}
