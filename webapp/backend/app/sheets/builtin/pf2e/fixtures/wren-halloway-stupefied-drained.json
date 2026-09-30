@@ -1,0 +1,174 @@
+{
+  "name": "Wren Halloway, stupefied 2 and drained 1",
+  "description": "Stupefied is a status penalty to Int-, Wis- and Cha-based checks and DCs — spell DC and attack, Perception, Will, a Wis-key class DC; drained is a status penalty to Con-based checks and takes level × value from max HP.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Wren Halloway",
+    "level": 6,
+    "ancestry": "Human",
+    "ancestry.hp": 8,
+    "heritage": "Skilled",
+    "background": "Herbalist",
+    "class": "Druid",
+    "class.subclass": "Storm",
+    "class.key_attribute": "wis",
+    "class.hp": 8,
+    "speed.base": 25,
+    "abilities.str.mod": 0,
+    "abilities.dex.mod": 2,
+    "abilities.con.mod": 1,
+    "abilities.int.mod": 1,
+    "abilities.wis.mod": 4,
+    "abilities.cha.mod": 0,
+    "proficiency.unarmored.rank": 1,
+    "proficiency.light.rank": 1,
+    "proficiency.medium.rank": 1,
+    "proficiency.unarmed.rank": 1,
+    "proficiency.simple.rank": 1,
+    "saves.fortitude.rank": 2,
+    "saves.reflex.rank": 1,
+    "saves.will.rank": 2,
+    "perception.rank": 2,
+    "class_dc.rank": 1,
+    "skills.nature.rank": 2,
+    "skills.medicine.rank": 1,
+    "skills.survival.rank": 1,
+    "skills.athletics.rank": 1,
+    "skills.diplomacy.rank": 1,
+    "spellcasting.tradition": "primal",
+    "spellcasting.type": "prepared",
+    "spellcasting.attribute": "wis",
+    "spellcasting.rank": 1,
+    "slots.1.count": 3,
+    "slots.2.count": 3,
+    "slots.3.count": 2,
+    "focus.max_points": 2
+  },
+  "entries": [
+    {
+      "id": "s-bolt",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Lightning Bolt",
+      "fields": {"rank": 3, "prepared": true, "expended": true}
+    },
+    {
+      "id": "s-heal3",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Heal",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-water",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Water Breathing",
+      "fields": {"rank": 2, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-flora",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Entangling Flora",
+      "fields": {"rank": 2, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-heal2",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Heal",
+      "fields": {"rank": 2, "prepared": true, "expended": true}
+    },
+    {
+      "id": "s-heal1",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Heal",
+      "fields": {"rank": 1, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-pest",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Pest Form",
+      "fields": {"rank": 1, "prepared": true, "expended": false}
+    },
+    {
+      "id": "s-rune",
+      "field": "spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Runic Weapon",
+      "fields": {"rank": 1, "prepared": true, "expended": false}
+    },
+    {
+      "id": "c-arc",
+      "field": "cantrips",
+      "kind": "spell",
+      "ref": null,
+      "name": "Electric Arc",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    },
+    {
+      "id": "c-guid",
+      "field": "cantrips",
+      "kind": "spell",
+      "ref": null,
+      "name": "Guidance",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    },
+    {
+      "id": "c-stab",
+      "field": "cantrips",
+      "kind": "spell",
+      "ref": null,
+      "name": "Stabilize",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    },
+    {
+      "id": "fs-tempest",
+      "field": "focus_spells",
+      "kind": "spell",
+      "ref": null,
+      "name": "Tempest Surge",
+      "fields": {"rank": 3, "prepared": true, "expended": false}
+    }
+  ],
+  "resources": {
+    "hp": {"current": 62},
+    "slots.3.left": {"current": 1},
+    "slots.2.left": {"current": 2},
+    "focus": {"current": 1},
+    "hero": {"current": 1},
+    "conditions": {"stupefied": {"value": 2}, "drained": {"value": 1}}
+  },
+  "ext": {"xp_awarded": 120},
+  "expect": {
+    "values": {
+      "spellcasting.dc": 20,
+      "spellcasting.attack": 10,
+      "perception.total": 12,
+      "saves.will.total": 12,
+      "saves.fortitude.total": 10,
+      "saves.reflex.total": 10,
+      "class_dc.total": 20,
+      "hp.max": 56,
+      "skills.nature.total": 12,
+      "skills.athletics.total": 8
+    },
+    "modifiers": {
+      "spellcasting.dc": [["Stupefied", -2, true]],
+      "saves.fortitude.total": [["Drained", -1, true]],
+      "hp.max": [["Drained", -6, true]],
+      "class_dc.total": [["Stupefied", -2, true]]
+    }
+  }
+}

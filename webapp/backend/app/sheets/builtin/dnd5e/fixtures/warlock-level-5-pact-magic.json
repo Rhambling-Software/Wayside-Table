@@ -1,0 +1,30 @@
+{
+  "name": "A level-5 Warlock: Pact Magic instead of spell slots",
+  "description": "Pact Magic is its own resource: at Warlock level 5 two slots, both 3rd level, back on a Short or Long Rest. The ordinary spell slots are absent (caster level 0). Charisma 16 (+3) and proficiency +3: save DC 14, spell attack +6.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Sable Quint",
+    "level": 5,
+    "abilities.cha.score": 16,
+    "abilities.con.score": 14,
+    "abilities.wis.save_prof": true,
+    "abilities.cha.save_prof": true,
+    "spellcasting.ability": "cha",
+    "spellcasting.progression": "pact"
+  },
+  "entries": [
+    { "id": "c1", "field": "class", "kind": "class", "ref": null, "name": "Warlock", "overrides": { "hit_die": 8 } }
+  ],
+  "resources": { "pact_slots": { "current": 1 } },
+  "expect": {
+    "values": {
+      "spellcasting.caster_level": 0,
+      "spellcasting.save_dc": 14,
+      "spellcasting.attack": 6,
+      "pact_slots.max": 2,
+      "pact_slot_level": 3
+    },
+    "absent": ["spell_slots.1", "spell_slots.3"],
+    "present": ["pact_slots", "pact_slot_level", "spellcasting.save_dc"]
+  }
+}

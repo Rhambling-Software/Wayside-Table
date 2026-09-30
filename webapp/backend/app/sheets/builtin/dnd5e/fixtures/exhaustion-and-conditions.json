@@ -1,0 +1,63 @@
+{
+  "name": "Exhaustion 2, Poisoned, and heavy armor worn without the Strength",
+  "description": "SRD 5.2.1 Exhaustion: each level is -2 to every D20 Test (saving throws, ability checks, attack rolls; initiative is a Dex check) and -5 feet of Speed, listed as a modifier under each number it changes. Poisoned is Disadvantage on ability checks, which the Passive Perception score takes as -5. Chain mail needs Str 13; with Str 12 Speed drops 10 more: 30 - 10 - 10 = 10. Damage is not a D20 Test, so it is unchanged.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Gerrit Oake",
+    "level": 5,
+    "abilities.str.score": 12,
+    "abilities.dex.score": 10,
+    "abilities.con.score": 14,
+    "abilities.str.save_prof": true,
+    "abilities.con.save_prof": true,
+    "skills.athletics.prof": "proficient",
+    "hp_levels": [
+      { "level": 2, "method": "fixed", "value": 6 },
+      { "level": 3, "method": "fixed", "value": 6 },
+      { "level": 4, "method": "fixed", "value": 6 },
+      { "level": 5, "method": "fixed", "value": 6 }
+    ],
+    "weapon_training": ["simple", "martial"]
+  },
+  "entries": [
+    { "id": "c1", "field": "class", "kind": "class", "ref": null, "name": "Fighter", "overrides": { "hit_die": 10 } },
+    { "id": "i1", "field": "inventory", "kind": "item", "ref": null, "name": "Chain mail",
+      "overrides": { "category": "armor", "armor": { "category": "heavy", "base_ac": 16, "str_min": 13 } }, "fields": { "equipped": true } },
+    { "id": "i2", "field": "inventory", "kind": "item", "ref": null, "name": "Longsword",
+      "overrides": { "category": "weapon", "weapon": { "category": "martial_melee", "damage": { "dice": "1d8", "type": "Slashing" }, "properties": ["versatile"] } } }
+  ],
+  "resources": {
+    "conditions": {
+      "exhaustion": { "value": 2 },
+      "poisoned": {}
+    }
+  },
+  "expect": {
+    "values": {
+      "abilities.str.save": 0,
+      "abilities.con.save": 1,
+      "abilities.dex.save": -4,
+      "skills.athletics.total": 0,
+      "skills.perception.total": -4,
+      "passive_perception": 1,
+      "initiative": -4,
+      "speed": 10,
+      "ac": 16,
+      "hp.max": 44,
+      "attacks": [ { "name": "Longsword", "attack": 0, "damage": "1d8+1 Slashing" } ]
+    },
+    "derivations": {
+      "abilities.str.save": [["Str", 1], ["Prof", 3]],
+      "attacks[0].attack": [["Ability", 1, "Str"], ["Prof", 3], ["Item", 0]]
+    },
+    "modifiers": {
+      "abilities.str.save": [["Exhaustion", -4, true]],
+      "skills.athletics.total": [["Exhaustion", -4, true]],
+      "initiative": [["Exhaustion", -4, true]],
+      "attacks[0].attack": [["Exhaustion", -4, true]],
+      "passive_perception": [["Poisoned (Disadvantage)", -5, true]],
+      "speed": [["Exhaustion", -10, true], ["Heavy armor, Strength too low", -10, true]],
+      "ac": []
+    }
+  }
+}

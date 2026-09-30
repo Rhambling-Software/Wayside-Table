@@ -1,0 +1,25 @@
+/* From lane9.html's `.res`. The kit's `.btn--sm` is smaller than a touch
+   target, so these are `.btn` at --touch. */
+.res {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.res__cur {
+  font: 700 var(--step-1) / 1 var(--serif);
+}
+.res__temp,
+.res__reset {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.res__btn {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 0.5rem;
+}
+.res__btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

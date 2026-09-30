@@ -1,0 +1,66 @@
+{
+  "name": "A creature block: a watch captain, CR 3",
+  "description": "The stat block's numbers in SRD 5.2.1 order. CR 3 gives 700 XP and PB +2. Saves add PB where proficient (Str +5, Con +4); a skill line appears only when the creature has proficiency or expertise in it (Intimidation with expertise +5), the rest are absent. Initiative is Dex + PB with proficiency: +4, score 14. Passive Perception 10 + Wis 1 + PB 2 = 13. HP is the average typed with its formula; the current HP is the hot half the table card keeps (D207).",
+  "definition": "dnd5e/creature",
+  "data": {
+    "name": "Watch Captain",
+    "size": "Medium",
+    "creature_type": "Humanoid",
+    "creature_tags": ["Fighter"],
+    "alignment": "Lawful Neutral",
+    "ac": 17,
+    "initiative.prof": "proficient",
+    "hp.max": 58,
+    "hp.formula": "9d8 + 18",
+    "speed": "30 ft.",
+    "abilities.str.score": 16,
+    "abilities.dex.score": 14,
+    "abilities.con.score": 14,
+    "abilities.int.score": 10,
+    "abilities.wis.score": 12,
+    "abilities.cha.score": 13,
+    "abilities.str.save_prof": true,
+    "abilities.con.save_prof": true,
+    "skills.athletics.prof": "proficient",
+    "skills.perception.prof": "proficient",
+    "skills.intimidation.prof": "expertise",
+    "languages": ["Common"],
+    "cr": "3",
+    "gear": ["Longsword", "Shield", "Splint Armor"],
+    "traits": [ { "name": "Rally", "text": "Allies within 30 feet of the captain that can hear it have Advantage on saving throws against the Frightened condition." } ],
+    "actions": [
+      { "name": "Multiattack", "text": "The captain makes two Longsword attacks." },
+      { "name": "Longsword", "attack": 5, "damage": "7 (1d8 + 3) Slashing", "text": "Melee Attack Roll: +5, reach 5 ft. Hit: 7 (1d8 + 3) Slashing damage." }
+    ],
+    "reactions": [ { "name": "Parry", "text": "Trigger: The captain is hit by a melee attack roll while holding a weapon. Response: The captain adds 2 to its AC against that attack, possibly causing it to miss." } ]
+  },
+  "resources": { "hp": { "current": 40 } },
+  "expect": {
+    "values": {
+      "ac": 17,
+      "hp.max": 58,
+      "hp.formula": "9d8 + 18",
+      "proficiency_bonus": 2,
+      "xp": 700,
+      "initiative.bonus": 4,
+      "initiative.score": 14,
+      "abilities.str.mod": 3, "abilities.str.save": 5,
+      "abilities.dex.mod": 2, "abilities.dex.save": 2,
+      "abilities.con.mod": 2, "abilities.con.save": 4,
+      "abilities.int.mod": 0, "abilities.wis.mod": 1, "abilities.cha.mod": 1,
+      "skills.athletics.total": 5,
+      "skills.perception.total": 3,
+      "skills.intimidation.total": 5,
+      "passive_perception": 13,
+      "legendary_actions": [],
+      "bonus_actions": []
+    },
+    "derivations": {
+      "initiative.bonus": [["Dex", 2], ["Prof", 2, "proficient"]],
+      "skills.intimidation.total": [["Cha", 1], ["Prof", 4, "expertise"]],
+      "passive_perception": [["10", 10], ["Wis", 1], ["Prof", 2, "proficient"]]
+    },
+    "absent": ["skills.stealth.total", "skills.arcana.total", "skills.acrobatics.total"],
+    "present": ["skills.athletics.total", "skills.athletics.prof", "hp"]
+  }
+}
