@@ -1,0 +1,65 @@
+{
+  "_id": "reedfolk00000001",
+  "name": "Reedfolk",
+  "type": "ancestry",
+  "system": {
+    "description": {
+      "value": "<p>SETTINGPROSESENTINEL Reedfolk build stilt towns over the fens.</p>"
+    },
+    "hp": 8,
+    "size": "sm",
+    "speed": 25,
+    "boosts": {
+      "0": {
+        "value": [
+          "dex"
+        ]
+      },
+      "1": {
+        "value": [
+          "wis"
+        ]
+      },
+      "2": {
+        "value": [
+          "str",
+          "dex",
+          "con",
+          "int",
+          "wis",
+          "cha"
+        ]
+      }
+    },
+    "flaws": {
+      "0": {
+        "value": [
+          "str"
+        ]
+      }
+    },
+    "languages": {
+      "value": [
+        "common"
+      ]
+    },
+    "additionalLanguages": {
+      "count": 1,
+      "value": []
+    },
+    "vision": "lowLightVision",
+    "traits": {
+      "value": [
+        "reedfolk",
+        "humanoid"
+      ],
+      "rarity": "common"
+    },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    }
+  }
+}

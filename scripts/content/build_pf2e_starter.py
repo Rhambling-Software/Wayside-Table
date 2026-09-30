@@ -5,13 +5,23 @@
         --source ~/src/foundryvtt-pf2e --pin v7.4.1 \
         --out dist/pf2e-orc.qbpack
 
-Reads only the six packs listed in :data:`PACKS`, keeps only records whose
+Reads only the packs listed in :data:`PACKS`, keeps only records whose
 publication licence is `"ORC"`, and **drops creature flavour text**
 (`system.details.publicNotes` and `privateNotes`) before mapping. That last
 rule is not cosmetic: the ORC License covers mechanics but excludes Reserved
 Material — proper nouns, deities, nations, plots — and on a Pathfinder stat
 block that material lives almost entirely in the flavour paragraphs. Mechanics
 in, prose about Golarion out.
+
+**Character content (D203, lane 11).** The character packs in
+:data:`CHARACTER_PACKS` — classes, ancestries, heritages, backgrounds, feats,
+equipment — are read too, but only the records from the Player Core books
+(:data:`CHARACTER_PRODUCTS`). Their setting prose is stripped the same way:
+an ancestry's, heritage's, background's or class's description is about the
+setting by nature, so it is dropped whole; any other record's description is
+dropped when it names a term in :data:`RESERVED_TERMS`. What is left is the
+mechanics, which the Foundry adapter maps into each record's structured
+``fields`` (contract §3.3) — the part the sheet definitions read.
 
 **The mapping is not this script's.** Foundry document → `NormalizedRecord` is
 `app.reference.adapters.foundry`, the same reader an admin's own Foundry export
@@ -75,6 +85,75 @@ PACKS = (
     "actions",
     "bestiary-ability-glossary-srd",
     "spells",
+    # D203: character content, filtered to CHARACTER_PRODUCTS below.
+    "classes",
+    "ancestries",
+    "heritages",
+    "backgrounds",
+    "feats",
+    "equipment",
+)
+
+#: The packs whose records are character options. From these only the Player
+#: Core books are kept: the packs hold every book Paizo has published, and a
+#: starter is the core, not the catalogue.
+CHARACTER_PACKS = frozenset(
+    {"classes", "ancestries", "heritages", "backgrounds", "feats", "equipment"}
+)
+
+#: The publication titles a character record must carry to be kept.
+CHARACTER_PRODUCTS = frozenset({"Pathfinder Player Core", "Pathfinder Player Core 2"})
+
+#: Document types whose description is about the setting by nature (a
+#: people's history, a class's place in the world). Dropped whole; the
+#: mechanics are in ``system`` and reach the record's ``fields``.
+SETTING_PROSE_TYPES = frozenset({"ancestry", "heritage", "background", "class"})
+
+#: Reserved Material a remaining description may not name. Not exhaustive —
+#: the Player Core is written to keep these out — but the ones most likely to
+#: slip into a feat or an item: the world, its gods, its places.
+RESERVED_TERMS = (
+    "Golarion",
+    "Absalom",
+    "Inner Sea",
+    "Avistan",
+    "Garund",
+    "Tian Xia",
+    "Varisia",
+    "Cheliax",
+    "Taldor",
+    "Andoran",
+    "Osirion",
+    "Qadira",
+    "Katapesh",
+    "Ustalav",
+    "Irrisen",
+    "Numeria",
+    "Mwangi",
+    "Starstone",
+    "Aroden",
+    "Iomedae",
+    "Sarenrae",
+    "Desna",
+    "Pharasma",
+    "Gorum",
+    "Abadar",
+    "Cayden Cailean",
+    "Erastil",
+    "Gozreh",
+    "Irori",
+    "Nethys",
+    "Norgorber",
+    "Rovagug",
+    "Shelyn",
+    "Torag",
+    "Calistria",
+    "Lamashtu",
+    "Asmodeus",
+    "Urgathoa",
+    "Zon-Kuthon",
+    "Pathfinder Society",
+    "Lost Omens",
 )
 
 REQUIRED_LICENSE = "ORC"
@@ -135,11 +214,13 @@ def find_packs_dir(root: Path) -> Path:
     Accepts a repo checkout, the `packs/` directory itself, or an extracted
     zip with one wrapper directory (`pf2e-main/packs`).
     """
-    candidates = [root, root / "packs"]
-    candidates += [child for child in sorted(root.iterdir()) if child.is_dir()]
-    candidates += [
-        child / "packs" for child in sorted(root.iterdir()) if child.is_dir()
-    ]
+    # The repository keeps its compendia at `packs/pf2e/<pack>` now; older
+    # checkouts have `packs/<pack>`.
+    children = [child for child in sorted(root.iterdir()) if child.is_dir()]
+    candidates = [root, root / "packs", root / "packs" / "pf2e"]
+    candidates += children
+    candidates += [child / "packs" for child in children]
+    candidates += [child / "packs" / "pf2e" for child in children]
     for candidate in candidates:
         if candidate.is_dir() and any((candidate / pack).is_dir() for pack in PACKS):
             return candidate
@@ -163,7 +244,8 @@ def iter_pack_files(packs_dir: Path) -> Iterator[tuple[str, str, list[dict]]]:
             report(f"warning: pack {pack} is missing from {packs_dir}")
             continue
         for path in sorted(pack_dir.rglob("*.json")):
-            if not path.is_file():
+            # `_folders.json` is the compendium's folder tree, not documents.
+            if not path.is_file() or path.name.startswith("_"):
                 continue
             try:
                 payload = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -189,6 +271,41 @@ def is_orc(document: dict) -> tuple[bool, str | None]:
     return declared.upper() == REQUIRED_LICENSE, title
 
 
+def is_character_product(pack: str, title: str | None) -> bool:
+    """Keep a record from a character pack only when it is Player Core's."""
+    return pack not in CHARACTER_PACKS or (title or "") in CHARACTER_PRODUCTS
+
+
+def names_reserved_material(text: str) -> str | None:
+    """The first :data:`RESERVED_TERMS` term *text* names, or None."""
+    lowered = (text or "").lower()
+    for term in RESERVED_TERMS:
+        if term.lower() in lowered:
+            return term
+    return None
+
+
+def strip_setting_prose(document: dict) -> bool:
+    """Remove a character record's setting prose in place. True when it did.
+
+    An ancestry's, heritage's, background's or class's description goes
+    whole; any other's goes when it names reserved material. The mechanics
+    stay in ``system`` either way.
+    """
+    system = document.get("system")
+    if not isinstance(system, dict):
+        return False
+    description = system.get("description")
+    text = description.get("value") if isinstance(description, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return False
+    kind = str(document.get("type") or "").lower()
+    if kind in SETTING_PROSE_TYPES or names_reserved_material(text):
+        description["value"] = ""
+        return True
+    return False
+
+
 def strip_flavour(document: dict) -> bool:
     """Remove an actor's flavour prose in place. True when there was any."""
     details = (document.get("system") or {}).get("details")
@@ -210,12 +327,14 @@ class Staged:
         self.by_pack: dict[str, int] = {pack: 0 for pack in PACKS}
         self.products: set[str] = set()
         self.non_orc = 0
+        self.not_core = 0
         self.flavour_dropped = 0
+        self.prose_dropped = 0
         self.files = 0
 
 
 def stage_orc_documents(packs_dir: Path, staging: Path) -> Staged:
-    """Write ORC-only, flavour-free copies of the six packs into *staging*."""
+    """Write ORC-only, flavour-free copies of the packs into *staging*."""
     staged = Staged(staging)
     for pack, relative, documents in iter_pack_files(packs_dir):
         kept: list[dict] = []
@@ -224,10 +343,15 @@ def stage_orc_documents(packs_dir: Path, staging: Path) -> Staged:
             if not orc:
                 staged.non_orc += 1
                 continue
+            if not is_character_product(pack, title):
+                staged.not_core += 1
+                continue
             if title:
                 staged.products.add(title)
             if strip_flavour(document):
                 staged.flavour_dropped += 1
+            if pack in CHARACTER_PACKS and strip_setting_prose(document):
+                staged.prose_dropped += 1
             kept.append(document)
         if not kept:
             continue
@@ -263,6 +387,36 @@ def headline(record: NormalizedRecord) -> str:
     return f"{text} ({traits})" if traits else text
 
 
+def character_headline(record: NormalizedRecord) -> str | None:
+    """A one-line summary from a character record's fields, for the records
+    whose description the setting-prose rule removed."""
+    fields = record.fields or {}
+    if record.kind == "class":
+        parts = []
+        if fields.get("hp") is not None:
+            parts.append(f"{fields['hp']} HP per level")
+        key = "/".join(a.capitalize() for a in fields.get("key_attribute") or [])
+        if key:
+            parts.append(f"key attribute {key}")
+        return "Class: " + ", ".join(parts) if parts else "Class"
+    if record.kind == "ancestry":
+        parts = [
+            f"{fields['hp']} HP" if fields.get("hp") is not None else None,
+            fields.get("size"),
+            f"Speed {fields['speed']} feet" if fields.get("speed") else None,
+        ]
+        listed = ", ".join(p for p in parts if p)
+        return f"Ancestry: {listed}" if listed else "Ancestry"
+    if record.kind == "heritage":
+        ancestry = fields.get("ancestry")
+        return f"Heritage ({ancestry})" if ancestry else "Versatile heritage"
+    if record.kind == "background":
+        skills = [s.capitalize() for s in fields.get("skills") or []]
+        trained = ", ".join(skills + list(fields.get("lore") or []))
+        return f"Background: trained in {trained}" if trained else "Background"
+    return None
+
+
 def finalise(records: list[NormalizedRecord], licence: Licence) -> None:
     """Re-stamp the licence and repair summaries, in place."""
     for record in records:
@@ -270,6 +424,8 @@ def finalise(records: list[NormalizedRecord], licence: Licence) -> None:
         summary = (record.summary or "").strip()
         if record.kind == "creature" and (not summary or summary.startswith("#")):
             record.summary = headline(record)
+        elif not summary:
+            record.summary = character_headline(record) or headline(record)
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -328,6 +484,28 @@ def main(argv: list[str] | None = None) -> int:
                     "count": staged.non_orc,
                 }
             )
+        if staged.not_core:
+            withheld.append(
+                {
+                    "reason": (
+                        "character content from a book other than the Player "
+                        "Core; the starter carries the core only (D203)"
+                    ),
+                    "count": staged.not_core,
+                }
+            )
+        if staged.prose_dropped:
+            withheld.append(
+                {
+                    "reason": (
+                        "reserved material: setting prose removed from "
+                        "character content (ancestries, heritages, "
+                        "backgrounds and classes always, other records when "
+                        "they name the setting); mechanics kept"
+                    ),
+                    "count": staged.prose_dropped,
+                }
+            )
         if staged.flavour_dropped:
             withheld.append(
                 {
@@ -349,9 +527,11 @@ def main(argv: list[str] | None = None) -> int:
             publisher=PUBLISHER,
             description=(
                 "Creatures, conditions, actions and spells from the Pathfinder "
-                "Second Edition remaster, taken from the Foundry VTT pf2e "
-                "system under the ORC License. Creature flavour text is "
-                "excluded as Reserved Material. " + provenance_line(UPSTREAM, args.pin)
+                "Second Edition remaster, and the Player Core's classes, "
+                "ancestries, heritages, backgrounds, feats and equipment, "
+                "taken from the Foundry VTT pf2e system under the ORC License. "
+                "Creature flavour text and setting prose are excluded as "
+                "Reserved Material. " + provenance_line(UPSTREAM, args.pin)
             ),
             licence=licence,
             created_at=created_at,
@@ -371,9 +551,10 @@ def main(argv: list[str] | None = None) -> int:
         summary = (
             f"{counts['records']} records "
             f"({', '.join(f'{k} {v}' for k, v in counts['by_kind'].items())}); "
-            f"{staged.non_orc} non-ORC withheld, {staged.flavour_dropped} flavour "
+            f"{staged.non_orc} non-ORC withheld, {staged.not_core} outside the "
+            f"Player Core, {staged.flavour_dropped} flavour "
             + ("block" if staged.flavour_dropped == 1 else "blocks")
-            + " dropped"
+            + f" and {staged.prose_dropped} setting prose dropped"
         )
         if args.dry_run:
             print(f"[dry-run] would write {args.out}: {summary}")

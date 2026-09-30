@@ -159,6 +159,7 @@ def test_the_native_writer_puts_kind_first():
         summary = ""
         body_md = ""
         stats = None
+        fields: dict = {}
         extra: dict = {}
         visibility = "members"
         source_ref: dict = {}
