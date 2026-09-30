@@ -173,8 +173,25 @@ class Scale(_Strict):
 
 
 class DerivationNote(_Strict):
+    """A derivation term with expressions. ``label`` is the fixed text;
+    ``label_expr``, when it gives a non-null value, replaces it (its text).
+    ``note`` / ``note_expr`` (the same thing, two spellings; one of them)
+    is the term's note, left off when it gives null."""
+
     label: str
-    note: ExprText
+    label_expr: ExprText | None = None
+    note: ExprText | None = None
+    note_expr: ExprText | None = None
+
+    @model_validator(mode="after")
+    def _one_note(self) -> DerivationNote:
+        if self.note is not None and self.note_expr is not None:
+            raise ValueError("a derivation term takes note or note_expr, not both")
+        if self.note is None and self.note_expr is None and self.label_expr is None:
+            raise ValueError(
+                "a derivation term object needs label_expr, note or note_expr"
+            )
+        return self
 
 
 DerivationItem = str | DerivationNote
@@ -281,6 +298,9 @@ class EntryKind(_Strict):
 class Modifier(_Strict):
     id: str | None = None
     label: str | None = None
+    # Evaluated where `value` is; a non-null result's text replaces `label`
+    # in the derivation's modifier listing.
+    label_expr: ExprText | None = None
     target: str = Field(min_length=1)
     mode: Literal["add", "multiply", "override", "upgrade", "downgrade", "cap"] = "add"
     value: ExprText

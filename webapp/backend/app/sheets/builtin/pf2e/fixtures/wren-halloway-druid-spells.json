@@ -176,8 +176,8 @@
       ]
     },
     "derivations": {
-      "spellcasting.dc": [["10", 10], ["Attribute", 4, "Wis"], ["Prof", 8, "Trained"]],
-      "spellcasting.attack": [["Attribute", 4, "Wis"], ["Prof", 8, "Trained"]],
+      "spellcasting.dc": [["10", 10], ["Wis", 4], ["Prof", 8, "Trained"]],
+      "spellcasting.attack": [["Wis", 4], ["Prof", 8, "Trained"]],
       "ac": [["10", 10], ["Dex", 2], ["Prof", 8, "Trained, unarmored"], ["Item", 0]]
     },
     "present": [

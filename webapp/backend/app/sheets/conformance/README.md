@@ -88,6 +88,14 @@ are easy to get subtly wrong:
   nothing is left. `clamp(x, lo, hi)` is `min(max(x, lo), hi)` with those rules.
 - **sum/count/any/all**: `null` is an empty list, a non-list one element.
   `count` without a condition counts elements (nulls included).
+- **first/last/join** use the same list rules: `first(x)`/`last(x)` are the
+  first/last element, `null` for an empty list (or `null`); `first(5)` is 5.
+  `join(list, sep)` is the text of each non-null element (number → text as
+  above, `true`/`false`, a list or object `""`) joined by `to_text(sep)`,
+  default `", "`; `join(null)` is `""`.
+- **Ranks**: `rank`/`rank_name` of a number that is not a finite,
+  non-negative integer is `null` (1e400, which parses as infinity on both
+  sides, included) — never an error.
 - **Bindings** in a per-element argument: `it` = the element; an object with
   both `fields` and `entry` is an entries row, so `row` = its `fields` and
   `entry` = its `entry`; any other object: `row` = the object, `entry` = null;
@@ -102,4 +110,16 @@ are easy to get subtly wrong:
 
 The evaluator's rules (modifier order and stacking, `when`, resources,
 entries, derived rows, overrides, rounding) are in `evaluator.py`'s
-docstring and each sheet case's `description`.
+docstring and each sheet case's `description`. Two that concern text:
+
+- **Labels from expressions.** A derivation term object
+  `{label, label_expr?, note?|note_expr?}`: `label_expr` is evaluated in the
+  field's own scope (a derived_rows column's with `it`/`row`/`entry` bound);
+  when it is not `null` its text replaces `label`, and the term's `value` is
+  unchanged. `note` and `note_expr` are the same expression under two
+  spellings (one of them); a `null` result leaves the note off. A modifier's
+  `label_expr` is evaluated where its `value` is (with the entry/condition
+  bindings for one carried by an entry or condition), only when it applies;
+  when not `null` its text replaces `label` in the derivation's `modifiers`.
+- **Malformed entry rows** never raise: a row whose `kind` is not a string
+  gets no kind row defaults and is not found by `has()`.
