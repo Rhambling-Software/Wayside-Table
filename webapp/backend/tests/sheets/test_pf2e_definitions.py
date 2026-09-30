@@ -87,7 +87,7 @@ def test_the_drawings_statistics_still_is_pinned():
         "saves.will.total": 12,
         "perception.total": 12,
         "class_dc.total": 22,
-        "bulk.total": 4.6,
+        "bulk.total": 4.9,
         "bulk.encumbered_at": 5,
         "bulk.max": 10,
         "invested.count": 1,

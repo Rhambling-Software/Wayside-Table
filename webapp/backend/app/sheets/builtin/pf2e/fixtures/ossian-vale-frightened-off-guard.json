@@ -407,7 +407,7 @@
       "kind": "item",
       "slug": "arrows",
       "name": "Arrows",
-      "fields": {"category": "consumable", "bulk": 0.1, "bulk_per": 25}
+      "fields": {"category": "consumable", "bulk": 0.1, "bulk_per": 10}
     }
   },
   "ext": {"xp_awarded": 340},

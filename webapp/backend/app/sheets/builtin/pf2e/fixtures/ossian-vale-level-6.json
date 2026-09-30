@@ -1,6 +1,6 @@
 {
   "name": "Ossian Vale, Rogue 6 — the Statistics still, exactly as drawn",
-  "description": "Every number on the drawing's Statistics page, Abilities & inventory page and Actions table: AC 23 = 10 + Dex 4 + Prof 8 (Trained, light) + Item 1; HP 68 = Ancestry 8 + (Class 8 + Con 2) × 6; Fort +12, Ref +16, Will +12; Perception +12; Class DC 22; 16 skills and two lores; the three Strikes worked out from the inventory (the rapier's runes are a row override, the shortbow's pack entry is gone so it reads its snapshot); Bulk 4.6 of 5/10; invested 1 of 10; no spells page for a rogue.",
+  "description": "Every number on the drawing's Statistics page, Abilities & inventory page and Actions table: AC 23 = 10 + Dex 4 + Prof 8 (Trained, light) + Item 1; HP 68 = Ancestry 8 + (Class 8 + Con 2) × 6; Fort +12, Ref +16, Will +12; Perception +12; Class DC 22; 16 skills and two lores; the three Strikes worked out from the inventory (the rapier's runes are a row override, the shortbow's pack entry is gone so it reads its snapshot); Bulk 4.9 of 5/10 by the rules (arrows are L per 10; the drawing's 4.6 is being corrected to 4.9 in the drawing); invested 1 of 10; no spells page for a rogue.",
   "definition": "pf2e/character",
   "data": {
     "name": "Ossian Vale",
@@ -401,7 +401,7 @@
       "kind": "item",
       "slug": "arrows",
       "name": "Arrows",
-      "fields": {"category": "consumable", "bulk": 0.1, "bulk_per": 25}
+      "fields": {"category": "consumable", "bulk": 0.1, "bulk_per": 10}
     }
   },
   "ext": {"xp_awarded": 340},
@@ -480,7 +480,7 @@
       "armor.item": 1,
       "armor.check_penalty": 0,
       "armor.speed_penalty": 0,
-      "bulk.total": 4.6,
+      "bulk.total": 4.9,
       "bulk.encumbered_at": 5,
       "bulk.max": 10,
       "bulk.encumbered": false,
