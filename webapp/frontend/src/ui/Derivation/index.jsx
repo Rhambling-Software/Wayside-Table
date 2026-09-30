@@ -29,13 +29,15 @@ function Term({ t }) {
   );
 }
 
-export function Derivation({ total, terms = [], modifiers = [], override, collapsible = true, className, ...rest }) {
+export function Derivation({ total, terms = [], modifiers = [], override, collapsible = true, bare = false, className, ...rest }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const all = [...terms, ...modifiers];
   return (
     <div className={cx("der", collapsible && "der--fold", className)} {...rest}>
-      <b className="der__total">{sign(total)}</b>
+      {/* `bare`: the terms of a figure another control already shows large
+          (Hit points' "51 / 68"), so the total is not said a second time. */}
+      {!bare && <b className="der__total">{sign(total)}</b>}
       {collapsible && all.length > 0 && (
         <button type="button" className="der__btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           How it&rsquo;s worked out

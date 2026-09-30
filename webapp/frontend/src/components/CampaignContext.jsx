@@ -58,8 +58,16 @@ export function CampaignProvider({ children }) {
  * have to load the session to find out which list it is. The Contents hangs
  * them under Sessions and follows the scroll through them, as it does
  * Profile's.
+ *
+ * `sheet` is a character sheet's place in the frame (lane 11 PR 9, #737): the
+ * page it belongs to and its own pages, `{ entryId, title, group, page, pages:
+ * [{ id, label }] }`. The pages are the definition's (Statistics · Abilities &
+ * inventory · Notes & actions · Spells, which differ by system and by what the
+ * character has), so the page says them and the Contents hangs them under the
+ * wiki group the person is in, the way a session's headings hang under
+ * Sessions. `page` is the one on screen: an address (`?page=`), not a scroll.
  */
-export function useDeclareCampaign(campaignId, session = null) {
+export function useDeclareCampaign(campaignId, session = null, sheet = null) {
   const ctx = useContext(CampaignContext);
   const setDeclared = ctx?.setDeclared;
   const { pathname } = useLocation();
@@ -71,6 +79,9 @@ export function useDeclareCampaign(campaignId, session = null) {
   const sectionsKey = session?.sections?.length
     ? JSON.stringify(session.sections.map((s) => [s.id, s.label]))
     : "";
+  const sheetKey = sheet
+    ? JSON.stringify([sheet.entryId, sheet.title, sheet.group, sheet.page, sheet.pages.map((p) => [p.id, p.label])])
+    : "";
 
   useEffect(() => {
     if (!campaignId || !setDeclared) return;
@@ -78,17 +89,35 @@ export function useDeclareCampaign(campaignId, session = null) {
       ? JSON.parse(sectionsKey).map(([id, label]) => ({ id, label }))
       : null;
     const named = sessionId ? { id: sessionId, number, title, sections } : null;
+    let place = null;
+    if (sheetKey) {
+      const [entryId, sheetTitle, group, page, pages] = JSON.parse(sheetKey);
+      place = { entryId, title: sheetTitle, group, page, pages: pages.map(([id, label]) => ({ id, label })) };
+    }
     setDeclared((prev) =>
       prev?.pathname === pathname &&
       prev?.campaignId === campaignId &&
       prev?.session?.id === named?.id &&
       prev?.session?.number === named?.number &&
       prev?.session?.title === named?.title &&
-      (prev?.sectionsKey ?? "") === sectionsKey
+      (prev?.sectionsKey ?? "") === sectionsKey &&
+      (prev?.sheetKey ?? "") === sheetKey
         ? prev // same claim as last time — don't churn context consumers
-        : { pathname, campaignId, session: named, sectionsKey },
+        : { pathname, campaignId, session: named, sectionsKey, sheet: place, sheetKey },
     );
-  }, [campaignId, pathname, setDeclared, sessionId, number, title, sectionsKey]);
+  }, [campaignId, pathname, setDeclared, sessionId, number, title, sectionsKey, sheetKey]);
+}
+
+/**
+ * The sheet the page on screen declared, or null — `{ entryId, title, group,
+ * page, pages }`. Held to the same rule as the session: a declaration made on
+ * another path stops counting the moment the address changes.
+ */
+export function useActiveSheet() {
+  const ctx = useContext(CampaignContext);
+  const { pathname } = useLocation();
+  const declared = ctx?.declared;
+  return declared?.pathname === pathname ? (declared.sheet ?? null) : null;
 }
 
 /**

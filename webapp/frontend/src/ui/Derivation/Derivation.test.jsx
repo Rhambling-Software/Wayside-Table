@@ -38,6 +38,12 @@ describe("Derivation", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("can show only the terms, for a figure shown large beside it", () => {
+    const { container } = render(<Derivation total={68} terms={TERMS} bare />);
+    expect(container.textContent).not.toContain("68");
+    expect(container.textContent).toContain("10 + Dex 4 + Prof 8 + Item 1");
+  });
+
   it("says when the total was typed over", () => {
     render(<Derivation total={25} terms={TERMS} override="Set by the GM" />);
     expect(screen.getByText("Set by the GM")).toBeInTheDocument();
