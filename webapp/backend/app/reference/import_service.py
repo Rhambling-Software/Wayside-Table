@@ -662,7 +662,7 @@ async def persist(
     )
     existing.counts = normalised.counts
     existing.status = "active"
-    _adopt(system, existing)
+    _adopt(db, system, existing)
     await write_records(db, existing, normalised.rows)
 
     await audit_service.log_event(
@@ -871,7 +871,7 @@ async def import_pack(
         pack.status = "importing"
         pack.status_detail = "Reading the pack…"
         await db.flush()
-        _adopt(system, pack)
+        _adopt(db, system, pack)
     except Exception:
         unstage(staged)
         raise
@@ -983,7 +983,7 @@ async def _apply_system_json(
     await db.flush()
     # The pack row may not exist yet; whoever writes it (``persist``, or the
     # queued path) records it as this system's introducer.
-    system._adopt_pack = True  # type: ignore[attr-defined]
+    db.info.setdefault(_ADOPT_KEY, set()).add(system.id)
 
     warnings = [f"Added the game system {key!r} from this pack's system.json."]
     schema = declared.get("schema")
@@ -1062,8 +1062,15 @@ async def _update_system(
     return warnings
 
 
-def _adopt(system: GameSystem, pack: ContentPack) -> None:
+#: ``AsyncSession.info`` key: ids of systems this import just created and whose
+#: introducing pack row is not written yet. On the session rather than on the
+#: ORM object because the identity map only holds clean objects weakly.
+_ADOPT_KEY = "qb_adopt_pack_systems"
+
+
+def _adopt(db: AsyncSession, system: GameSystem, pack: ContentPack) -> None:
     """Record *pack* as the introducer of a system this import just created."""
-    if getattr(system, "_adopt_pack", False):
+    pending = db.info.get(_ADOPT_KEY)
+    if pending and system.id in pending:
+        pending.discard(system.id)
         system.created_by_pack_id = pack.id
-        system._adopt_pack = False  # type: ignore[attr-defined]
