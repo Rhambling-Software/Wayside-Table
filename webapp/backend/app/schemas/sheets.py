@@ -1,0 +1,89 @@
+"""Request bodies for the sheet routes (lane 11 PR 3, #737; contract §3.8).
+
+Responses are the service's dicts (``SheetOut`` and friends, documented in
+``docs/design/lane11-build-contract.md`` §3.8): their keys follow the
+definition, so a model per shape would only restate the contract.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from app.services.audience_service import AudienceIn
+
+
+class EntryRef(BaseModel):
+    entry_id: uuid.UUID
+
+
+class EntryAdd(BaseModel):
+    """A row for an ``entries`` field: from content (``ref``) or typed by
+    hand (``name``)."""
+
+    field: str | None = Field(default=None, max_length=200)
+    ref: EntryRef | None = None
+    name: str | None = Field(default=None, max_length=200)
+    kind: str | None = Field(default=None, max_length=40)
+    fields: dict[str, Any] | None = None
+
+
+class EntryUpdate(BaseModel):
+    id: str = Field(max_length=64)
+    fields: dict[str, Any] | None = None
+    overrides: dict[str, Any] | None = None
+
+
+class EntriesPatch(BaseModel):
+    add: list[EntryAdd] = Field(default_factory=list, max_length=200)
+    update: list[EntryUpdate] = Field(default_factory=list, max_length=500)
+    remove: list[str] = Field(default_factory=list, max_length=500)
+
+
+class OverrideIn(BaseModel):
+    value: float
+    reason: str = Field(max_length=200)
+
+
+class SheetCreate(BaseModel):
+    data: dict[str, Any] | None = None
+    entries: list[EntryAdd] | None = Field(default=None, max_length=200)
+
+
+class SheetPatch(BaseModel):
+    """Autosave (D40): the changes, on the version the page loaded. A
+    ``null`` value clears (a source value, an override, an audience)."""
+
+    expected_version: int
+    data: dict[str, Any] | None = None
+    entries: EntriesPatch | None = None
+    overrides: dict[str, OverrideIn | None] | None = None
+    visibility: dict[str, AudienceIn | None] | None = None
+    locks: dict[str, bool] | None = None
+    summary_hint: str | None = Field(default=None, max_length=200)
+
+
+class EntryPost(BaseModel):
+    """Route #6: one row from content, appended."""
+
+    field: str | None = Field(default=None, max_length=200)
+    ref: EntryRef
+    name: str | None = Field(default=None, max_length=200)
+    fields: dict[str, Any] | None = None
+
+
+class ResourceOp(BaseModel):
+    path: str = Field(max_length=200)
+    op: Literal["set", "add", "reset"]
+    value: Any = None
+    part: Literal["current", "temp"] | None = None
+
+
+class ResourcesIn(BaseModel):
+    ops: list[ResourceOp] = Field(min_length=1, max_length=50)
+
+
+class RestoreIn(BaseModel):
+    expected_version: int

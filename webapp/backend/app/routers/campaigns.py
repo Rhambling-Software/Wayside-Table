@@ -108,6 +108,8 @@ from app.services import (
     session_note_service,
     session_service,
     settings_service,
+    sheet_projection,
+    sheet_service,
     this_week_service,
     timeline_service,
     wiki_audience,
@@ -277,7 +279,11 @@ class LoreEntryResponse(BaseModel):
     audience: dict | None = None
     sidebar_fields: list[dict] = Field(default_factory=list)
     timeline_events: list[dict] = Field(default_factory=list)
+    # A page with a sheet: its projection, filtered for this reader (lane 11).
     stats: dict | None = None
+    # The page's sheet (lane 11, D202): ``{id, entity_kind,
+    # system_short_name, status, can_edit}``, or null.
+    sheet: dict | None = None
     summary: str | None = None
     image_url: str | None = None
     session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
@@ -944,6 +950,32 @@ def _filter_stats(
     return None
 
 
+def _stats_for(entry, reader: _PageReader, owner_role: str | None) -> dict | None:
+    """The page's ``stats`` as *reader* may read them: a sheet's projection
+    through its one filter (lane 11, ``sheet_projection.for_viewer`` — a
+    character's player reads their own whole), a legacy envelope by its own
+    visibility (#139)."""
+    stats = getattr(entry, "stats", None)
+    if sheet_projection.is_projection(stats):
+        return sheet_projection.for_viewer(
+            stats,
+            reader.viewer,
+            is_owner=reader.roster.plays_page(reader.viewer.user_id, entry.id),
+        )
+    return _filter_stats(stats, reader.is_gm, owner_role)
+
+
+async def _with_sheets(
+    db: AsyncSession, outs: list["LoreEntryResponse"], reader: _PageReader
+) -> None:
+    """Fill ``LoreEntryResponse.sheet`` for pages that have one (one query)."""
+    found = await sheet_service.page_sheets(db, [o.id for o in outs])
+    for out in outs:
+        out.sheet = sheet_service.page_sheet_out(
+            found.get(out.id), out.id, reader.viewer, reader.roster
+        )
+
+
 def _legacy_view(entry, reader: _PageReader, stored_text: str | None = None):
     """``(text, split)``: the page's text as *reader* reads it, and the old
     page's three boxes read out of it."""
@@ -1001,7 +1033,7 @@ def _lore_response(
         timeline_events=wiki_audience.visible_items(
             reader.viewer, getattr(entry, "timeline_events", []) or [], entry
         ),
-        stats=_filter_stats(getattr(entry, "stats", None), is_gm, owner_role),
+        stats=_stats_for(entry, reader, owner_role),
         summary=entry.summary,
         image_url=image_service.present_image_url(
             entry.image_url, entry.campaign_id, entry.id
@@ -3877,7 +3909,9 @@ async def list_lore_entries(
     )
     response.headers["X-Total-Count"] = str(len(entries))
     entries = entries[page.offset : page.offset + page.limit]
-    return [_lore_response(e, reader=reader) for e in entries]
+    outs = [_lore_response(e, reader=reader) for e in entries]
+    await _with_sheets(db, outs, reader)
+    return outs
 
 
 @router.post(
@@ -5189,6 +5223,7 @@ async def get_lore_entry(
         ]
 
     entry_out = _lore_response(entry, reader=reader)
+    await _with_sheets(db, [entry_out], reader)
     if not wiki_audience.can_see_page(reader.viewer, entry):
         # Opened by a reveal (#916): hers to read, never to write.
         entry_out.can_edit = False
@@ -5759,6 +5794,7 @@ async def update_lore_entry(
     db.expire(entry, ["audience_people"])
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
     out = _lore_response(entry, reader=reader)
+    await _with_sheets(db, [out], reader)
     out.links_rewritten = rewritten
     return out
 

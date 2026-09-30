@@ -45,7 +45,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 from app.models.content_pack import _in_list, utcnow
@@ -234,8 +234,6 @@ class CharacterSheet(Base):
         onupdate=utcnow,
         nullable=False,
     )
-
-    system: Mapped["GameSystem"] = relationship(lazy="joined")  # noqa: F821
 
     __table_args__ = (
         CheckConstraint(

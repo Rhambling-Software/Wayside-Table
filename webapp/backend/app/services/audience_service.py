@@ -100,7 +100,9 @@ __all__ = [
     "PeopleTable",
     "Roster",
     "Viewer",
+    "audience_from_json",
     "audience_of",
+    "audience_to_json",
     "from_wire",
     "load_roster",
     "names",
@@ -727,3 +729,56 @@ def names(roster: Roster, user_ids: Iterable[uuid.UUID]) -> list[dict]:
         _person_out(roster, uid)
         for uid in sorted(user_ids, key=lambda u: roster.name(u) or "")
     ]
+
+
+# ── JSON storage (lane 11) ───────────────────────────────────────────────────
+#
+# A sheet's per-field audiences live in one JSONB map rather than columns and a
+# people table (a sheet has hundreds of fields). ``audience_json`` is the
+# :class:`Audience` dataclass as JSON — ``{"kind", "user_id"?, "party_id"?,
+# "user_ids"?: [], "character_ids"?: []}`` — resolved when read, like every
+# other audience.
+
+
+def audience_to_json(audience: Audience) -> dict:
+    """*audience* as a JSON object; only the keys its kind uses."""
+    out: dict[str, Any] = {"kind": audience.kind}
+    if audience.user_id is not None:
+        out["user_id"] = str(audience.user_id)
+    if audience.party_id is not None:
+        out["party_id"] = str(audience.party_id)
+    if audience.user_ids:
+        out["user_ids"] = sorted(str(u) for u in audience.user_ids)
+    if audience.character_ids:
+        out["character_ids"] = sorted(str(c) for c in audience.character_ids)
+    return out
+
+
+def audience_from_json(value: Any) -> Audience:
+    """The :class:`Audience` stored as *value*. Raises ``ValueError`` for
+    anything that isn't one (callers fail closed to ``gm``)."""
+    if not isinstance(value, dict):
+        raise ValueError("An audience is an object.")
+    kind = value.get("kind")
+    if kind not in AUDIENCE_KINDS:
+        raise ValueError(f"Unknown audience kind {kind!r}")
+
+    def _one(key: str) -> uuid.UUID | None:
+        raw = value.get(key)
+        return uuid.UUID(str(raw)) if raw else None
+
+    def _many(key: str) -> frozenset[uuid.UUID]:
+        raw = value.get(key) or []
+        if not isinstance(raw, list):
+            raise ValueError(f"{key} is a list.")
+        return frozenset(uuid.UUID(str(item)) for item in raw)
+
+    return Audience(
+        kind=kind,
+        user_id=_one("user_id") if kind == AUDIENCE_MINE else None,
+        party_id=_one("party_id") if kind == AUDIENCE_PARTY else None,
+        user_ids=_many("user_ids") if kind == AUDIENCE_CHOSEN else frozenset(),
+        character_ids=_many("character_ids")
+        if kind == AUDIENCE_CHOSEN
+        else frozenset(),
+    )
