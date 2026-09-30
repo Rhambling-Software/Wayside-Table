@@ -62,7 +62,7 @@ from app.models.session_usage import SessionUsage
 from app.models.shelf_reveal import ShelfReveal, ShelfRevealAudiencePerson
 from app.models.wiki_event import WikiEvent
 from demo import world
-from demo.ids import did, rng
+from demo.ids import rng
 
 #: The quests migration, whose body shape the seed's quest pages use. Loaded
 #: from the backend's own ``alembic/versions`` (in the image beside ``demo/``).
@@ -105,17 +105,23 @@ class WikiMixin:
 
     async def lane8(self) -> None:
         """Everything after the campaigns exist: parties, items, handouts,
-        pictures, maps, the link index and the history feed."""
-        from demo.engine import MAIN_ID, TUESDAY_ID
+        pictures, maps, the link index and the history feed.
 
+        For the original Amberwake, the Tuesday Tide's share too (its party,
+        its suggestions, its link index); the GM copy (#951) mirrors only
+        Amberwake's own."""
+        from demo.engine import TUESDAY_ID
+
+        tuesday_id = TUESDAY_ID if self.variant.salt is None else None
         self.party_ids: dict[str, uuid.UUID] = {}
-        await self._parties(MAIN_ID, TUESDAY_ID)
-        await self._items(MAIN_ID)
+        await self._parties(self.main_id, tuesday_id)
+        await self._items(self.main_id)
         await self._page_audiences()
-        await self._handouts(MAIN_ID)
-        await self._maps(MAIN_ID)
+        await self._handouts(self.main_id)
+        await self._maps(self.main_id)
         await self._personal_notes()
-        await self._suggestions(TUESDAY_ID)
+        if tuesday_id is not None:
+            await self._suggestions(tuesday_id)
         # "Based on …" (IS-068): the house rules exist only with pf2e.
         if self.pf2e is not None:
             for slug, rule in world.BASED_ON.items():
@@ -123,9 +129,10 @@ class WikiMixin:
                 entry.source_reference_entry_id = self._rule_id(rule)
         await self.flush()
         # Last: the index and the feed read every page made above.
-        for campaign_id in (MAIN_ID, TUESDAY_ID):
-            await self._link_index(campaign_id)
-        await self._history(MAIN_ID)
+        for campaign_id in (self.main_id, tuesday_id):
+            if campaign_id is not None:
+                await self._link_index(campaign_id)
+        await self._history(self.main_id)
         await self.flush()
 
     # ── pages: audiences, pictures ────────────────────────────────────────────
@@ -142,7 +149,7 @@ class WikiMixin:
             for person in people:
                 self.add(
                     LoreEntryAudiencePerson(
-                        id=did(f"page-audience:{slug}:{person}"),
+                        id=self.did(f"page-audience:{slug}:{person}"),
                         lore_entry_id=self.lore_ids[slug],
                         user_id=self.uid(person),
                     )
@@ -183,10 +190,10 @@ class WikiMixin:
 
     # ── parties, reputation, items ───────────────────────────────────────────
 
-    async def _parties(self, main_id: uuid.UUID, tuesday_id: uuid.UUID) -> None:
+    async def _parties(self, main_id: uuid.UUID, tuesday_id: uuid.UUID | None) -> None:
         made = self.start_of(1) - timedelta(days=7)
         for party in world.PARTIES:
-            self.party_ids[party.key] = did(f"party:{party.key}")
+            self.party_ids[party.key] = self.did(f"party:{party.key}")
             self.add(
                 Party(
                     id=self.party_ids[party.key],
@@ -200,24 +207,25 @@ class WikiMixin:
                     else self.start_of(7) - timedelta(days=1),
                 )
             )
-        tuesday_party = did("party:tuesday")
-        self.add(
-            Party(
-                id=tuesday_party,
-                campaign_id=tuesday_id,
-                name=world.TUESDAY_PARTY,
-                is_main=True,
-                created_at=self.now - timedelta(days=39),
+        tuesday_party = self.did("party:tuesday")
+        if tuesday_id is not None:
+            self.add(
+                Party(
+                    id=tuesday_party,
+                    campaign_id=tuesday_id,
+                    name=world.TUESDAY_PARTY,
+                    is_main=True,
+                    created_at=self.now - timedelta(days=39),
+                )
             )
-        )
         await self.flush()
         for index, m in enumerate(world.MEMBERSHIPS):
             left = self.start_of(m.left) + timedelta(hours=1) if m.left else None
             self.add(
                 PartyMember(
-                    id=did(f"party-member:{index}"),
+                    id=self.did(f"party-member:{index}"),
                     party_id=self.party_ids[m.party],
-                    character_id=did(f"character:{m.character}")
+                    character_id=self.did(f"character:{m.character}")
                     if m.character
                     else None,
                     lore_entry_id=self.lore_ids.get(m.page) if m.page else None,
@@ -231,23 +239,23 @@ class WikiMixin:
                     left_at=left,
                     left_reason=m.left_reason,
                     place_entry_id=self.lore_ids.get(m.place) if m.place else None,
-                    of_character_id=did(f"character:{m.of}") if m.of else None,
+                    of_character_id=self.did(f"character:{m.of}") if m.of else None,
                     note=m.note,
                 )
             )
-        for char_key, *_rest in world.TUESDAY_CAST:
+        for char_key, *_rest in world.TUESDAY_CAST if tuesday_id else ():
             self.add(
                 PartyMember(
-                    id=did(f"party-member:tuesday:{char_key}"),
+                    id=self.did(f"party-member:tuesday:{char_key}"),
                     party_id=tuesday_party,
-                    character_id=did(f"character:{world.TUESDAY_KEY}:{char_key}"),
+                    character_id=self.did(f"character:{world.TUESDAY_KEY}:{char_key}"),
                     joined_at=self.now - timedelta(days=39),
                 )
             )
         for index, (org, level, number, note, audience) in enumerate(world.REPUTATION):
             self.add(
                 ReputationChange(
-                    id=did(f"reputation:{index}"),
+                    id=self.did(f"reputation:{index}"),
                     campaign_id=main_id,
                     party_id=self.party_ids["irregulars"],
                     org_entry_id=self.lore_ids[org],
@@ -255,7 +263,7 @@ class WikiMixin:
                     session_id=self.sid(number),
                     note=note,
                     audience_kind=audience,
-                    created_by_id=self.dana,
+                    created_by_id=self.gm,
                     created_at=self.start_of(number) + timedelta(hours=1, minutes=5),
                 )
             )
@@ -267,17 +275,17 @@ class WikiMixin:
             approved = status == "approved"
             self.add(
                 DowntimeEntry(
-                    id=did(f"downtime:{index}"),
+                    id=self.did(f"downtime:{index}"),
                     campaign_id=main_id,
-                    character_id=did(f"character:{char}"),
+                    character_id=self.did(f"character:{char}"),
                     session_id=self.sid(after),
                     activity=activity,
                     days=days,
                     note=note,
                     status=status,
-                    approved_by=self.dana if approved else None,
+                    approved_by=self.gm if approved else None,
                     approved_at=logged + timedelta(days=1) if approved else None,
-                    created_by=self.dana if edited else player,
+                    created_by=self.gm if edited else player,
                     created_at=logged,
                 )
             )
@@ -295,7 +303,7 @@ class WikiMixin:
                 return {"kind": kind, "character": None, "entry": self.lore_ids[slug]}
             return {
                 "kind": "character",
-                "character": did(f"character:{value}"),
+                "character": self.did(f"character:{value}"),
                 "entry": None,
             }
 
@@ -306,13 +314,13 @@ class WikiMixin:
             by = (
                 self.uid(world.CHAR_BY_KEY[target].player)
                 if event == "taken"
-                else self.dana
+                else self.gm
             )
             self.add(
                 LootCustody(
-                    id=did(f"custody:{index}"),
+                    id=self.did(f"custody:{index}"),
                     campaign_id=main_id,
-                    loot_entry_id=did(f"loot:{key}"),
+                    loot_entry_id=self.did(f"loot:{key}"),
                     event=event,
                     from_kind=before["kind"],
                     from_character_id=before["character"],
@@ -331,7 +339,7 @@ class WikiMixin:
     def ring_page(self, main_id: uuid.UUID) -> uuid.UUID:
         """The unidentified ring's page (IS-122). Written with the wiki."""
         slug, title, player_title, body, found = world.RING
-        entry_id = did(f"lore:amberwake:{slug}")
+        entry_id = self.did(f"lore:amberwake:{slug}")
         self.add(
             LoreEntry(
                 id=entry_id,
@@ -342,7 +350,7 @@ class WikiMixin:
                 body=body,
                 summary="A plain silver band, black with salt.",
                 linked_session_id=self.sid(found),
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=self.start_of(found) + timedelta(hours=2),
                 updated_at=self.start_of(found) + timedelta(hours=2),
             )
@@ -362,7 +370,7 @@ class WikiMixin:
             t.quest: t for t in world.THREADS if t.quest and t.verdict == "confirmed"
         }
         for quest in world.QUESTS:
-            page_id = did(f"lore:amberwake:quest:{quest.key}")
+            page_id = self.did(f"lore:amberwake:quest:{quest.key}")
             self.quest_ids[quest.key] = page_id
             intro = opened.get(quest.key)
             resolved = (
@@ -389,7 +397,7 @@ class WikiMixin:
                     body=body,
                     summary=quest.summary or None,
                     audience_kind=audience,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=anchor + timedelta(hours=2),
                     updated_at=(self.start_of(resolved) if resolved else anchor)
                     + timedelta(hours=2),
@@ -400,7 +408,7 @@ class WikiMixin:
                 QuestDetails(
                     lore_entry_id=page_id,
                     status=QuestStatus(quest.status),
-                    arc_id=did(f"arc:{detail.arc}") if detail.arc else None,
+                    arc_id=self.did(f"arc:{detail.arc}") if detail.arc else None,
                     main=detail.main,
                     giver_entry_id=self.lore_ids.get(detail.giver)
                     if detail.giver
@@ -411,19 +419,19 @@ class WikiMixin:
                     ended_session_id=self.sid(resolved) if resolved else None,
                     # D196: made from a confirmed rumour, so "Posted by".
                     posted_by_user_id=self.uid(rumour.by) if rumour else None,
-                    legacy_plot_thread_id=did(f"quest:{quest.key}"),
+                    legacy_plot_thread_id=self.did(f"quest:{quest.key}"),
                 )
             )
             if quest.lore and quest.lore in self.lore_ids:
                 self.add(
                     LoreRelationship(
-                        id=did(f"relationship:quest:{quest.key}"),
+                        id=self.did(f"relationship:quest:{quest.key}"),
                         campaign_id=main_id,
                         from_entry_id=page_id,
                         to_entry_id=self.lore_ids[quest.lore],
                         relation_label="concerns",
                         audience_kind=audience,
-                        created_by=self.dana,
+                        created_by=self.gm,
                         created_at=anchor + timedelta(hours=2),
                     )
                 )
@@ -441,7 +449,7 @@ class WikiMixin:
         from demo.engine import TUESDAY_ID
 
         key = world.TUESDAY_KEY
-        page_id = did(f"lore:{key}:quest:{quest_key}")
+        page_id = self.did(f"lore:{key}:quest:{quest_key}")
         self.add(
             LoreEntry(
                 id=page_id,
@@ -450,7 +458,7 @@ class WikiMixin:
                 title=title,
                 body=f"{title}.",
                 summary=f"{title}.",
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=created + timedelta(days=2),
             )
         )
@@ -461,14 +469,14 @@ class WikiMixin:
                 main=True,
                 started_session_id=self.sid(intro, key),
                 ended_session_id=self.sid(resolved, key) if resolved else None,
-                legacy_plot_thread_id=did(f"quest:{quest_key}"),
+                legacy_plot_thread_id=self.did(f"quest:{quest_key}"),
             )
         )
 
     def quest_objectives(self) -> None:
         for key, lines in world.OBJECTIVES.items():
             for position, (text, done, audience, people, note) in enumerate(lines):
-                objective_id = did(f"objective:{key}:{position}")
+                objective_id = self.did(f"objective:{key}:{position}")
                 self.add(
                     QuestObjective(
                         id=objective_id,
@@ -483,7 +491,9 @@ class WikiMixin:
                 for person in people:
                     self.add(
                         QuestObjectiveAudiencePerson(
-                            id=did(f"objective-audience:{key}:{position}:{person}"),
+                            id=self.did(
+                                f"objective-audience:{key}:{position}:{person}"
+                            ),
                             objective_id=objective_id,
                             user_id=self.uid(person),
                         )
@@ -495,7 +505,7 @@ class WikiMixin:
             entry_id = self.quest_ids[key] if kind == "quest" else self.handout_ids[key]
             self.add(
                 LorePersonalNote(
-                    id=did(f"personal-note:{person}:{target}"),
+                    id=self.did(f"personal-note:{person}:{target}"),
                     user_id=self.uid(person),
                     lore_entry_id=entry_id,
                     body=text,
@@ -556,7 +566,7 @@ class WikiMixin:
                 entry_id = self.lore_ids[handout.slug]
                 title = world.WIKI_BY_SLUG[handout.slug].title
             else:
-                entry_id = did(f"lore:amberwake:handout:{handout.key}")
+                entry_id = self.did(f"lore:amberwake:handout:{handout.key}")
                 title = handout.title
                 first = min(r.session for r in handout.reveals if r.session)
                 body = handout.body
@@ -576,7 +586,7 @@ class WikiMixin:
                         summary=handout.body.split(". ")[0].rstrip(".") + ".",
                         # A handout is GM prep until a reveal shows it.
                         audience_kind="gm",
-                        created_by=self.dana,
+                        created_by=self.gm,
                         created_at=self.start_of(first) - timedelta(days=2),
                         updated_at=self.start_of(first) - timedelta(days=2),
                     )
@@ -591,7 +601,7 @@ class WikiMixin:
                 else handout.title
             )
             ext, data, pages = self._handout_file(handout, title)
-            attachment_id = did(f"attachment:{handout.key}")
+            attachment_id = self.did(f"attachment:{handout.key}")
             path = f"campaigns/{main_id}/files/{attachment_id}.{ext}"
             self.report.files.append((f"private/{path}", data))
             first = min(r.session for r in handout.reveals if r.session)
@@ -608,7 +618,7 @@ class WikiMixin:
                 )
             )
             for index, reveal in enumerate(handout.reveals):
-                reveal_id = did(f"handout-reveal:{handout.key}:{index}")
+                reveal_id = self.did(f"handout-reveal:{handout.key}:{index}")
                 shown = self.start_of(reveal.session) + timedelta(minutes=30 + index)
                 self.add(
                     ShelfReveal(
@@ -620,7 +630,7 @@ class WikiMixin:
                         title=title,
                         player_text="",
                         targets=[],
-                        revealed_by=self.dana,
+                        revealed_by=self.gm,
                         revealed_at=shown,
                         revoked_at=shown + timedelta(hours=reveal.taken_back_hours)
                         if reveal.taken_back_hours is not None
@@ -630,7 +640,7 @@ class WikiMixin:
                 for person in reveal.people:
                     self.add(
                         ShelfRevealAudiencePerson(
-                            id=did(
+                            id=self.did(
                                 f"handout-reveal-person:{handout.key}:{index}:{person}"
                             ),
                             reveal_id=reveal_id,
@@ -640,11 +650,11 @@ class WikiMixin:
                 for char in reveal.characters:
                     self.add(
                         ShelfRevealAudiencePerson(
-                            id=did(
+                            id=self.did(
                                 f"handout-reveal-person:{handout.key}:{index}:{char}"
                             ),
                             reveal_id=reveal_id,
-                            character_id=did(f"character:{char}"),
+                            character_id=self.did(f"character:{char}"),
                         )
                     )
 
@@ -713,9 +723,9 @@ class WikiMixin:
 
         from app.tasks.map_tiles import cut_tiles
 
-        atlas_ids = {a.key: did(f"atlas:{a.key}") for a in world.ATLASES}
-        map_ids = {m.key: did(f"map:{m.key}") for m in world.MAPS}
-        marker_ids = {m.key: did(f"marker:{m.key}") for m in world.MARKERS}
+        atlas_ids = {a.key: self.did(f"atlas:{a.key}") for a in world.ATLASES}
+        map_ids = {m.key: self.did(f"map:{m.key}") for m in world.MAPS}
+        marker_ids = {m.key: self.did(f"marker:{m.key}") for m in world.MARKERS}
         made = self.start_of(3)
         atlases = {}
         for atlas in world.ATLASES:
@@ -724,7 +734,7 @@ class WikiMixin:
                 campaign_id=main_id,
                 name=atlas.name,
                 audience_kind=atlas.audience,
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=made,
             )
             self.add(atlases[atlas.key])
@@ -754,7 +764,7 @@ class WikiMixin:
                 name=m.name,
                 scale_label=m.scale,
                 audience_kind=m.audience,
-                created_by=self.dana,
+                created_by=self.gm,
                 created_at=made + timedelta(days=7 * index),
                 **fields,
             )
@@ -796,7 +806,7 @@ class WikiMixin:
         for index, (source, target, note, audience) in enumerate(world.MAP_LINKS):
             self.add(
                 MapLink(
-                    id=did(f"map-link:{index}"),
+                    id=self.did(f"map-link:{index}"),
                     from_marker_id=marker_ids[source],
                     to_marker_id=marker_ids[target],
                     note=note,
@@ -806,12 +816,12 @@ class WikiMixin:
         for number, marker, days in world.TRAIL:
             self.add(
                 TrailStop(
-                    id=did(f"trail:{number}"),
+                    id=self.did(f"trail:{number}"),
                     party_id=self.party_ids["irregulars"],
                     session_id=self.sid(number),
                     marker_id=marker_ids[marker],
                     days_on_road=days,
-                    created_by=self.dana,
+                    created_by=self.gm,
                     created_at=self.start_of(number) + timedelta(hours=1, minutes=10),
                 )
             )
@@ -827,14 +837,14 @@ class WikiMixin:
             title, body = pages[slug]
             self.add(
                 LoreEntryDraft(
-                    id=did(f"suggestion:{slug}:{person}"),
-                    lore_entry_id=did(f"lore:{world.TUESDAY_KEY}:{slug}"),
+                    id=self.did(f"suggestion:{slug}:{person}"),
+                    lore_entry_id=self.did(f"lore:{world.TUESDAY_KEY}:{slug}"),
                     status=LoreDraftStatus.ready,
                     mode=LoreDraftMode.suggestion,
                     current_title=title,
                     current_body=f"{body}\n\n{added}",
                     suggested_by=self.uid(person),
-                    base_version_id=did(f"version-id:{world.TUESDAY_KEY}:{slug}"),
+                    base_version_id=self.did(f"version-id:{world.TUESDAY_KEY}:{slug}"),
                     requested_by=self.uid(person),
                     requested_at=self.now - timedelta(days=2, hours=index),
                 )
@@ -863,7 +873,7 @@ class WikiMixin:
                 name_key = wiki_links.key(link.title)
                 self.add(
                     LoreLink(
-                        id=did(f"lore-link:{entry.id}:{link.position}"),
+                        id=self.did(f"lore-link:{entry.id}:{link.position}"),
                         campaign_id=campaign_id,
                         from_entry_id=entry.id,
                         to_entry_id=names.resolve(name_key),
@@ -879,7 +889,7 @@ class WikiMixin:
             for ref in refs:
                 self.add(
                     LoreReference(
-                        id=did(f"lore-reference:{entry.id}:{ref.position}"),
+                        id=self.did(f"lore-reference:{entry.id}:{ref.position}"),
                         campaign_id=campaign_id,
                         lore_entry_id=entry.id,
                         label=ref.label,
@@ -904,10 +914,10 @@ class WikiMixin:
             if kind == "url":
                 value = str(target)
             elif kind == "thread":
-                value = f"thread:{did(f'thread:{target}')}"
+                value = f"thread:{self.did(f'thread:{target}')}"
             elif kind == "post":
                 thread, index = target
-                value = f"post:{did(f'post:{thread}:{index}')}"
+                value = f"post:{self.did(f'post:{thread}:{index}')}"
             elif kind == "session":
                 session, at = target
                 value = f"session:{self.sid(session)}@{at}"
@@ -934,7 +944,7 @@ class WikiMixin:
         for entry in entries.values():
             self.add(
                 WikiEvent(
-                    id=did(f"wiki-event:created:{entry.id}"),
+                    id=self.did(f"wiki-event:created:{entry.id}"),
                     campaign_id=main_id,
                     kind="created",
                     lore_entry_id=entry.id,
@@ -946,7 +956,7 @@ class WikiMixin:
             if entry.deleted_at is not None:
                 self.add(
                     WikiEvent(
-                        id=did(f"wiki-event:deleted:{entry.id}"),
+                        id=self.did(f"wiki-event:deleted:{entry.id}"),
                         campaign_id=main_id,
                         kind="deleted",
                         lore_entry_id=entry.id,
@@ -964,7 +974,7 @@ class WikiMixin:
         for version in versions:
             self.add(
                 WikiEvent(
-                    id=did(f"wiki-event:updated:{version.id}"),
+                    id=self.did(f"wiki-event:updated:{version.id}"),
                     campaign_id=main_id,
                     kind="updated",
                     lore_entry_id=version.lore_entry_id,
@@ -981,11 +991,11 @@ class WikiMixin:
         ):
             self.add(
                 WikiEvent(
-                    id=did(f"wiki-event:revealed:{slug}"),
+                    id=self.did(f"wiki-event:revealed:{slug}"),
                     campaign_id=main_id,
                     kind="revealed",
                     lore_entry_id=self.lore_ids[slug],
-                    actor_id=self.dana,
+                    actor_id=self.gm,
                     session_id=self.sid(number),
                     created_at=self.start_of(number) + timedelta(hours=1, minutes=20),
                 )
@@ -1004,7 +1014,7 @@ class WikiMixin:
         assert wiki_text.table_view(before) == wiki_text.table_view(body)
         self.add(
             LoreEntryVersion(
-                id=did(f"lore-version:{article.slug}:gm-only"),
+                id=self.did(f"lore-version:{article.slug}:gm-only"),
                 lore_entry_id=self.lore_ids[article.slug],
                 entry_type=article.kind,
                 title=article.title,
@@ -1012,7 +1022,7 @@ class WikiMixin:
                 body=before,
                 sidebar_fields=sidebar,
                 timeline_events=timeline,
-                edited_by=self.dana,
+                edited_by=self.gm,
                 created_at=self.start_of(world.LAST_PLAYED) + timedelta(days=1),
             )
         )
@@ -1052,12 +1062,12 @@ class WikiMixin:
                     "silent": list(test.silent),
                     "unlinked": test.unlinked,
                 }
-            test_id = did(f"recording-test:{test.key}")
+            test_id = self.did(f"recording-test:{test.key}")
             self.add(
                 RecordingTest(
                     id=test_id,
                     campaign_id=main_id,
-                    started_by=self.dana,
+                    started_by=self.gm,
                     keep=True,
                     seconds=test.seconds,
                     status=test.status,
@@ -1088,7 +1098,7 @@ class WikiMixin:
         audio = float(sum(s for _n, s in test.speakers)) if test else 24.0
         self.add(
             SessionUsage(
-                id=did(f"usage:test:{test.key if test else 'deleted'}"),
+                id=self.did(f"usage:test:{test.key if test else 'deleted'}"),
                 session_id=None,
                 recording_test_id=test_id,
                 purpose=USAGE_PURPOSE_TEST,

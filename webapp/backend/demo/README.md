@@ -9,6 +9,17 @@ dev account is one of the eight players.
 Alongside it, a small second campaign, **The Tuesday Tide**, which the owner's account **owns** and plays in
 (D93: a player-owner sees Settings with only Ownership, and Archive, export & delete).
 
+And **The Amberwake Accord (GM copy)** (#951): the whole of The Amberwake Accord again, row for row, with two
+seats swapped — **the owner's account owns and runs it**, in Dana's GM seat, and **Dana plays the owner's
+character** in the owner's player seat. Everything the GM did in Amberwake (confirmed and cancelled sessions,
+approvals, reveals, prep sheets, the shelf, GM notes, the wiki's GM-side authorship, bot tests, the house rules
+pack…) is the owner's in the copy; everything the owner's seat did (RSVPs, notes, loot, XP, the downtime entry,
+the map note, "shown to you by name") is Dana's. It exists so every GM-only surface — the table board, prep,
+Planning and History, the GM's Review of a played session, the wiki's GM views, drafts, health, suggestions and
+bin, taking a handout back, discussion moderation and the safety queue, bot tests, Settings — can be reviewed
+with Amberwake's data, which Dana's invented account could never sign in to see. It is written by the same code
+as the original (`engine.Variant`), under its own ids, so the two never share a row.
+
 And two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown** (archived) and **Brinewatch**
 (a one-shot, binned), both owned and GM'd by an invented person, Rook Tallis, who has not signed in since. Admin's
 Campaigns, Users, Recording & retention, Instance health, the audit log and Content notices otherwise have only
@@ -48,7 +59,7 @@ docker compose run --rm --no-deps \
 - `backend` is the production-safe default service (`backend-prod`, `WORKDIR /app`, `.env` for the database);
   `--no-deps` uses the running database rather than starting anything.
 - Your user id: Admin → Users, or `docker compose exec db psql -U questboard -c "select id, email from users"`.
-- `--reset` deletes both demo campaigns and the invented people, then rebuilds them. Re-run with `--reset` to
+- `--reset` deletes every demo campaign (the GM copy too) and the invented people, then rebuilds them. Re-run with `--reset` to
   move the calendar: dates are relative to the run, so upcoming sessions are upcoming again and the most
   recent session is back inside the 36-hour star-and-wish window.
 - `--dry-run` builds everything in a transaction and rolls it back, printing what it would have written.
@@ -59,12 +70,21 @@ and session scripts still to write.
 
 ### What it touches, and what it never does
 
-- It writes four campaigns and twelve invented people. It **reads** your user row to check it exists and **never
+- It writes five campaigns and twelve invented people. It **reads** your user row to check it exists and **never
   modifies it** (name, pronouns, timezone, availability, preferences). For you it adds only memberships, a
-  character in each campaign, and campaign-scoped rows about you: RSVPs, attendance, notes, loot you hold, XP,
-  notifications addressed to you, your character's wiki page, and the Tuesday campaign's ownership; and
-  lane 8's: a downtime entry, two wiki suggestions, a note on the map, notes on a quest and a handout, and
-  a handout, an objective and a page shown to you by name.
+  character in Amberwake and the Tuesday Tide, and campaign-scoped rows about you: RSVPs, attendance, notes,
+  loot you hold, XP, notifications addressed to you, your character's wiki page, and the Tuesday campaign's
+  ownership; and lane 8's: a downtime entry, two wiki suggestions, a note on the map, notes on a quest and a
+  handout, and a handout, an objective and a page shown to you by name.
+- **It makes you the GM and owner of the GM copy** (#951). There, the rows above that are about your seat are
+  Dana's instead, and every row Dana wrote as Amberwake's GM is written as yours: sessions you made, confirmed,
+  cancelled and approved, the shelf and its reveals, prep sheets and Workbench runs, GM notes, wiki pages,
+  versions and drafts, handout reveals, map drawings, downtime approvals, invites and ownership offers, the
+  house rules pack (its import affirmation names you), bot tests, and the copy's audit trail. Its bell is a
+  GM's: transcript to review, recording that failed, wiki suggestions, a member joined, an ownership answer,
+  a new question and rumour, "something is waiting" in safety, and two the original has no row for — **the
+  session short of players** and **the recording about to be deleted** (D151). Dana's player seat gets what
+  your seat has in Amberwake (confirmed, "are you in?", the vote…), addressed to her invented account.
 - It never reads, writes or joins any other user or campaign. `--reset` refuses if an invented person has been
   added to a real campaign since.
 - **Brinewatch sits in the trash, and the nightly purge beat is real.** `campaign.trash_purged` permanently
@@ -99,14 +119,13 @@ and session scripts still to write.
   finished or failed, and none is `pending` (nothing would ever finish it, and it would say "Writing…" for
   ever). History's daily sweep takes the one that "clears in 3 days" when its time comes, which is a database
   delete and nothing more; `--reset` writes it again.
-- **The GM pages don't show to your account.** Prep sheets, Planning and Generation history are the GMs'
-  (P7), and you are a player in The Amberwake Accord (and in The Tuesday Tide, which you own and Dana runs).
-  That is expected: the lane 6 rows below are there for a GM's view, and Dana's account is invented and
-  cannot sign in. **The bot tests are the same** (lane 10, D124): a test run is the GMs' only, so your account
-  sees none of the six; the review path for them is O17.
+- **The GM pages show to your account in the GM copy only.** Prep sheets, Planning and Generation history are
+  the GMs' (P7), and you are a player in The Amberwake Accord (and in The Tuesday Tide, which you own and Dana
+  runs), so there they do not show — as expected. **The bot tests are the same** (lane 10, D124): a test run is
+  the GMs' only. Open **The Amberwake Accord (GM copy)** to see all of them, with the same data (#951).
 - **It writes files, on the media volume, and only its own.** Page pictures, handouts (a PNG, a four-page PDF,
-  text), map images and their tiles — 76 files, all drawn at seed time with Pillow — go under
-  `media/private/campaigns/<a demo campaign>/`, the private store nginx never serves directly (#894, #927).
+  text), map images and their tiles — 76 files for Amberwake and the same 76 again, in its own folder, for the
+  GM copy; all drawn at seed time with Pillow — go under `media/private/campaigns/<a demo campaign>/`, the private store nginx never serves directly (#894, #927).
   They are written only **after** the database commit, so a failed run or `--dry-run` writes none; each run
   first removes the demo campaigns' own directories (and nothing else: `write_media` refuses any other
   path), so `--reset` leaves nothing behind. The `backend` service already mounts the media volume at
@@ -127,14 +146,17 @@ and session scripts still to write.
 ## Coverage
 
 Every feature with a model, and what the seed writes for it. Counts are with every article and script
-written; rows that come from scripts or articles grow as writers add them.
+written; rows that come from scripts or articles grow as writers add them. **Counts are The Amberwake
+Accord's**: the GM copy (#951) has every one of its rows again (bar two more bell rows), so a table's total
+across the database is about twice what is written here for Amberwake's own rows.
 
 ### Seeded
 
 | Feature | Model(s) | Seeded |
 |---|---|---|
-| Campaigns | `campaigns` | 4: The Amberwake Accord (Dana owns and runs it; you play), The Tuesday Tide (you own it and play; Dana and Priya co-run it), and two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown**, archived, and **Brinewatch**, a one-shot in the bin |
-| Members and roles | `campaign_members` | 21: 1 GM + 8 players; 2 GMs + 3 players (Priya co-runs the Tuesday Tide too); the Salt Crown's 1 GM + 3 players; Brinewatch's 1 GM + 2 players |
+| Campaigns | `campaigns` | 5: The Amberwake Accord (Dana owns and runs it; you play), **The Amberwake Accord (GM copy)** (you own and run it; Dana plays your character, #951), The Tuesday Tide (you own it and play; Dana and Priya co-run it), and two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown**, archived, and **Brinewatch**, a one-shot in the bin |
+| Members and roles | `campaign_members` | 30: 1 GM + 8 players, and the same in the GM copy with you and Dana swapped; 2 GMs + 3 players (Priya co-runs the Tuesday Tide too); the Salt Crown's 1 GM + 3 players; Brinewatch's 1 GM + 2 players |
+| The GM copy (#951) | every Amberwake table | The Amberwake Accord again, row for row under its own ids (`engine.Variant`: salted `did` keys), its files in its own media folder. **You**: owner and GM, credited with everything Dana did as GM. **Dana**: a player, holding your character (Hollis) and everything your seat did; the `:::for` block for Hollis reads for her, and for you as GM. Its bell adds a GM's **session short of players** and **recording about to be deleted** (D151). Not mirrored: the Tuesday Tide's share of lanes 6 and 8 (its sheet, party, suggestions), and the two Admin audit events that name Amberwake's pack |
 | Characters | `campaign_characters` | 12, including a **retired** one (Brother Aldous Penn, inactive) and a second character for the same player |
 | Character pins (#422) | `session_character_overrides` | 13: Aldous pinned for Sessions 1–15 |
 | Invented people | `users` | 12 (GM, 7 players, a former player, 2 applicants, and Rook Tallis); pronouns, timezones. Every one has `last_login_at` NULL except Rook (below); Saoirse's account is a week old rather than the usual thirty days, so Users has one row that never signed in *and* joined recently |
@@ -277,7 +299,10 @@ table above (build plan §7).
    or add a section to the content format if writers should write it (update `content.py`, `CONTENT.md` and a
    worked example).
 2. **Write the rows in `engine.py`**: one method, called from `main_campaign()` (or `tuesday_campaign()`), using
-   `self.add(...)` and ids from `did("<kind>:<stable key>")`. Never call a service that notifies; write rows.
+   `self.add(...)` and ids from `self.did("<kind>:<stable key>")` — never the bare `did`, which would give
+   the GM copy (#951) the original's id. People through `self.uid(key)`, the GM as `self.gm`, the campaign as
+   `self.main_id`: then the GM copy mirrors the feature, seats swapped, with nothing more to write. Never call
+   a service that notifies; write rows.
    Random choices go through `rng("<purpose>")`. Dates are relative to `self.now` / `self.start_of(n)`.
 3. **At least five rows**, across the feature's types and states, and at least one about the owner's account
    where the feature is per-person (always a campaign-scoped row; never their own user row).
