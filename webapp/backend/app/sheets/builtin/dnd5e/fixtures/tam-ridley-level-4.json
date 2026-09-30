@@ -1,0 +1,180 @@
+{
+  "name": "Tam Ridley at level 4 (the level-up stills)",
+  "description": "The drawing's level-up stills applied to Tam: the Fighter's d10 rolled 7 for level 4 (kept in hp_levels; the dice themselves live in rolls_log), and the Ability Score Improvement took Strength 16 to 18. Max HP 31 → 40 (+7 rolled, +2 Con), the Str modifier becomes +4, so Athletics and the longsword's attack and damage each rise by 1; the proficiency bonus stays +2 until level 5; 2,700 XP reaches level 4, so the next threshold is 6,500. The fixed alternative (6) is the hp_levels generator's.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Tam Ridley",
+    "level": 4,
+    "alignment": "Neutral Good",
+    "abilities.str.score": 18,
+    "abilities.dex.score": 13,
+    "abilities.con.score": 14,
+    "abilities.int.score": 10,
+    "abilities.wis.score": 12,
+    "abilities.cha.score": 8,
+    "abilities.str.save_prof": true,
+    "abilities.con.save_prof": true,
+    "skills.athletics.prof": "proficient",
+    "skills.intimidation.prof": "proficient",
+    "skills.survival.prof": "proficient",
+    "hp_levels": [
+      {"level": 2, "method": "roll", "value": 8},
+      {"level": 3, "method": "roll", "value": 7},
+      {"level": 4, "method": "roll", "value": 7}
+    ],
+    "weapon_training": ["simple", "martial"],
+    "armor_training": ["light", "medium", "heavy", "shields"],
+    "languages": ["Common", "Dwarvish", "Halfling"]
+  },
+  "entries": [
+    {
+      "id": "c1",
+      "field": "class",
+      "kind": "class",
+      "ref": {"entry_id": "srd-fighter", "slug": "fighter", "name": "Fighter", "kind": "class"},
+      "fields": {"subclass": "Champion"}
+    },
+    {
+      "id": "s1",
+      "field": "species",
+      "kind": "ancestry",
+      "ref": {"entry_id": "srd-human", "slug": "human", "name": "Human", "kind": "ancestry"}
+    },
+    {
+      "id": "b1",
+      "field": "background",
+      "kind": "background",
+      "ref": {"entry_id": "srd-soldier", "slug": "soldier", "name": "Soldier", "kind": "background"}
+    },
+    {
+      "id": "i1",
+      "field": "inventory",
+      "kind": "item",
+      "ref": {"entry_id": "srd-chain-mail", "slug": "chain-mail", "name": "Chain mail", "kind": "item"},
+      "fields": {"equipped": true}
+    },
+    {
+      "id": "i2",
+      "field": "inventory",
+      "kind": "item",
+      "ref": {"entry_id": "srd-shield", "slug": "shield", "name": "Shield", "kind": "item"},
+      "fields": {"equipped": true}
+    },
+    {
+      "id": "i3",
+      "field": "inventory",
+      "kind": "item",
+      "ref": {"entry_id": "srd-longsword", "slug": "longsword", "name": "Longsword", "kind": "item"},
+      "fields": {"equipped": true}
+    },
+    {
+      "id": "i4",
+      "field": "inventory",
+      "kind": "item",
+      "ref": {"entry_id": "srd-javelin", "slug": "javelin", "name": "Javelin", "kind": "item"},
+      "fields": {"qty": 4}
+    }
+  ],
+  "reference": {
+    "srd-fighter": {
+      "kind": "class",
+      "slug": "fighter",
+      "name": "Fighter",
+      "fields": {
+        "hit_die": 10,
+        "primary_ability": ["str", "dex"],
+        "saves": ["str", "con"],
+        "skill_choices": {
+          "choose": 2,
+          "from": [
+            "acrobatics",
+            "animal_handling",
+            "athletics",
+            "history",
+            "insight",
+            "intimidation",
+            "perception",
+            "persuasion",
+            "survival"
+          ]
+        }
+      }
+    },
+    "srd-human": {"kind": "ancestry", "slug": "human", "name": "Human", "fields": {"size": "Medium", "speed": 30}},
+    "srd-soldier": {
+      "kind": "background",
+      "slug": "soldier",
+      "name": "Soldier",
+      "fields": {"ability_scores": ["str", "dex", "con"], "feat": "savage-attacker", "skills": ["athletics", "intimidation"]}
+    },
+    "srd-chain-mail": {
+      "kind": "item",
+      "slug": "chain-mail",
+      "name": "Chain mail",
+      "fields": {
+        "category": "armor",
+        "cost_cp": 7500,
+        "weight_lb": 55,
+        "armor": {"category": "heavy", "base_ac": 16, "dex_cap": 0, "str_min": 13, "stealth_disadvantage": true}
+      }
+    },
+    "srd-shield": {
+      "kind": "item",
+      "slug": "shield",
+      "name": "Shield",
+      "fields": {"category": "armor", "cost_cp": 1000, "weight_lb": 6, "armor": {"category": "shield", "base_ac": 2}}
+    },
+    "srd-longsword": {
+      "kind": "item",
+      "slug": "longsword",
+      "name": "Longsword",
+      "fields": {
+        "category": "weapon",
+        "cost_cp": 1500,
+        "weight_lb": 3,
+        "weapon": {"category": "martial_melee", "damage": {"dice": "1d8", "type": "Slashing"}, "properties": ["versatile"]}
+      }
+    },
+    "srd-javelin": {
+      "kind": "item",
+      "slug": "javelin",
+      "name": "Javelin",
+      "fields": {
+        "category": "weapon",
+        "cost_cp": 50,
+        "weight_lb": 2,
+        "weapon": {
+          "category": "simple_melee",
+          "damage": {"dice": "1d6", "type": "Piercing"},
+          "properties": ["thrown"],
+          "range": "30/120"
+        }
+      }
+    }
+  },
+  "resources": {"hp": {"current": 40}, "hit_dice": {"current": 4}},
+  "ext": {"xp_awarded": 2700},
+  "expect": {
+    "values": {
+      "abilities.str.score": 18,
+      "abilities.str.mod": 4,
+      "abilities.str.save": 6,
+      "proficiency_bonus": 2,
+      "hp.max": 40,
+      "hit_dice.max": 4,
+      "skills.athletics.total": 6,
+      "ac": 18,
+      "xp.current": 2700,
+      "xp.next": 6500,
+      "carrying.capacity": 270,
+      "attacks": [
+        {"name": "Longsword", "attack": 6, "damage": "1d8+4 Slashing"},
+        {"name": "Javelin", "attack": 6, "damage": "1d6+4 Piercing"}
+      ]
+    },
+    "derivations": {
+      "proficiency_bonus": [["2", 2], ["Level", 0, "⌊(4 − 1) / 4⌋"]],
+      "hp.max": [["Level 1", 10, "d10"], ["Later levels", 22, "3 × d10"], ["Con", 8, "+2 × 4"]]
+    }
+  }
+}

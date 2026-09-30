@@ -401,7 +401,7 @@ function csAbilities(o) {
         <tr><td>5</td><td>Cooperative Nature <span class="rem">ancestry</span> &middot; <span class="rem">boosts: Dex, Con, Wis, Cha</span></td></tr>
         <tr><td>6</td><td>Skirmish Strike <span class="rem">class</span> &middot; Wall Jump <span class="rem">skill</span></td></tr></tbody></table>
       <p class="rem" style="margin: 0">Class features: Sneak Attack 2d6, Surprise Attack, Deny Advantage, Weapon Tricks.</p></div>
-    <div class="csg"><h3>Inventory <span class="rem">Bulk 4.6 &middot; encumbered at 5, max 10</span></h3>
+    <div class="csg"><h3>Inventory <span class="rem">Bulk 4.9 &middot; encumbered at 5, max 10</span></h3>
       <table class="rows"><thead><tr><th>Item</th><th>Qty</th><th>Where</th><th>Bulk</th></tr></thead><tbody>
         <tr><td><b>+1 striking rapier</b></td><td>1</td><td>held</td><td>1</td></tr>
         <tr><td>Shortbow</td><td>1</td><td>held</td><td>1</td></tr>
@@ -471,7 +471,7 @@ function fiveE() {
       <div class="csg" style="grid-column: 1 / -1"><h3>Abilities <span class="rem">a score each; the modifier is ⌊(score − 10) / 2⌋</span></h3>
         <div class="abil">${sc.map(([l, s, m, p]) => `<div><small>${l}</small><b>${sign(m)}</b><span class="sc">${s}</span><small>save ${sign(p ? m + 2 : m)}${p ? ' ●' : ''}</small></div>`).join('')}</div></div>
       <div class="csg"><h3>Combat</h3><div class="stat"><span>Armor Class</span><b>18</b>${der(['Chain mail 16', 'Shield 2'], 18)}</div>
-        <div class="stat"><span>Hit points</span><div class="res"><b>24</b><span class="muted">/ 31</span>${b('−', { ghost: true })}${b('+', { ghost: true })}</div>${der(['10', '2 × (d10 → 6, 5)', 'Con 2 × 3'], 31)}</div>
+        <div class="stat"><span>Hit points</span><div class="res"><b>24</b><span class="muted">/ 31</span>${b('−', { ghost: true })}${b('+', { ghost: true })}</div>${der(['10', '2 × (d10 → 8, 7)', 'Con 2 × 3'], 31)}</div>
         <div class="row-wrap"><span class="rem">Hit dice</span><span>2 of 3 left (d10)</span><span class="rem">Death saves</span>${track(0, 3)}</div>
         <div class="row-wrap"><span class="rem">Proficiency bonus</span><b>+2</b><span class="der">2 + ⌊(3 − 1) / 4⌋</span></div></div>
       <div class="csg"><h3>Skills</h3><ul class="skl"><li><span class="n">Athletics ●</span><span>+5</span></li><li><span class="n">Intimidation ●</span><span>+1</span></li><li><span class="n">Perception</span><span>+1 <span class="rem">passive 11</span></span></li><li><span class="n">Survival ●</span><span>+3</span></li></ul></div>
@@ -491,7 +491,7 @@ const rest5e = () => modal('Rest', `<p class="muted" style="margin: 0 0 var(--sp
   ${restChoice('rest-5e', [['Short rest', 'an hour'], ['Long rest', '8 hours']], 1)}
   <table class="rows" style="margin-top: var(--sp-3)"><thead><tr><th>Restores</th><th>Now</th><th>After</th></tr></thead><tbody>
     <tr><td>Hit points</td><td>24</td><td><b>31</b> <span class="rem">of 31</span></td></tr>
-    <tr><td>Hit dice <span class="der">half the total, at least 1</span></td><td>2 of 3</td><td><b>3 of 3</b></td></tr>
+    <tr><td>Hit dice <span class="der">all of them (SRD 5.2.1)</span></td><td>2 of 3</td><td><b>3 of 3</b></td></tr>
     <tr><td>Second Wind</td><td>spent</td><td><b>ready</b></td></tr></tbody></table>`,
   b('Cancel') + b('Take a long rest', { primary: true }));
 
