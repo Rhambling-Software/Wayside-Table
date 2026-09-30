@@ -196,3 +196,41 @@ export const finishCharacter = (campaignId, sheetId, expectedVersion, options = 
 /** Route #25: throw away a character still being started (409 once finished). */
 export const deleteStartedCharacter = (campaignId, sheetId, options = {}) =>
   request(`${campaignBase(campaignId)}/sheets/${sheetId}`, { method: "DELETE", ...options });
+
+/* ── Level up (lane 11 PR 16; routes #26–28) ─────────────────────────────── */
+
+/**
+ * Route #26: the feats a level's step may take — `{step?, category?, level?, q?}`.
+ * → `[{entry_id, name, kind, level, summary, fields, source, eligible, why?}]`.
+ */
+export const fetchLevelOptions = (campaignId, sheetId, params = {}, options = {}) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  const qs = q.toString();
+  return request(`${campaignBase(campaignId)}/sheets/${sheetId}/options${qs ? `?${qs}` : ""}`, {
+    cache: false,
+    ...options,
+  });
+};
+
+/**
+ * Route #27: the level's steps and What changes, for `{to_level?, choices, hp?}`.
+ * Changes nothing. → `{from_level, to_level, steps, changes, valid, missing, problems}`.
+ */
+export const previewLevelUp = (campaignId, sheetId, body, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/level-up/preview`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...options,
+  });
+
+/**
+ * Route #28, Reach level n: the preview's body on `expected_version`. → SheetOut
+ * + `milestone: {id, title, session_id, session_title}`; 409 `{detail, current}`.
+ */
+export const applyLevelUp = (campaignId, sheetId, body, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/level-up/apply`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...options,
+  });

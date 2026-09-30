@@ -148,6 +148,8 @@ const SheetPage = lazy(() => import("./pages/sheet/SheetPage.jsx"));
 // Start a character (lane 11 PR 15, #737, WIKI-19): from Members, or carried on.
 const StartCharacter = lazy(() => import("./pages/sheet/StartCharacter.jsx"));
 const NewCharacter = lazy(() => import("./pages/sheet/StartCharacter.jsx").then((m) => ({ default: m.NewCharacter })));
+// Level up (lane 11 PR 16, #737, WIKI-19): from the sheet's header.
+const LevelUp = lazy(() => import("./pages/sheet/LevelUp.jsx"));
 const WikiRecentPage = lazy(() => import("./pages/wiki/Recent.jsx"));
 const WikiDeletedPage = lazy(() => import("./pages/wiki/Deleted.jsx"));
 // The party and the quest log (WIKI-12, WIKI-13, lane 8 PR P5, #734),
@@ -480,6 +482,7 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftPage />} />
       <Route path="/campaigns/:id/wiki/:entryId/history" element={<WikiHistoryPage />} />
       <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<SheetPage />} />
+      <Route path="/campaigns/:id/wiki/:entryId/sheet/level-up" element={<LevelUp />} />
       <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticlePage />} />
       {/* An article's Talk tab (WIKI-4, T8(a)), beside its edit and draft. */}
       <Route path="/campaigns/:id/wiki/:entryId/talk" element={<ArticleTalk />} />

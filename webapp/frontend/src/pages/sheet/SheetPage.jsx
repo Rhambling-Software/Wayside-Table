@@ -32,6 +32,7 @@ import {
   Banner,
   Busy,
   Button,
+  Chip,
   Doc,
   InlineError,
   Icon,
@@ -55,8 +56,10 @@ import {
   DONE_EDITING,
   EDIT_THE_SHEET,
   EXPORT_THE_SHEET,
+  LEVEL_UP,
   LOADING_THE_SHEET,
   MAKE_A_BLOCK,
+  NOT_YET,
   OPEN_THE_PAGE,
   PRINT_THE_SHEET,
   QUEST_BOARD_JSON,
@@ -64,6 +67,7 @@ import {
   SHEET_WOULD_NOT_LOAD,
   VERSIONS,
   WIKI,
+  levelIsWaiting,
 } from "../../vocabulary.js";
 import { SheetPageBody } from "./SheetBody.jsx";
 import { ConflictPanel } from "./ConflictPanel.jsx";
@@ -83,7 +87,7 @@ const possessive = (name) => `${name}’s`;
 /* ── The header: who this is ──────────────────────────────────────────────── */
 
 /** "Rogue (Thief) · Human (Versatile) · Sailor · Level 6, 340/1,000 XP · Medium · played by Priya". */
-export function identityLine(model, playedBy) {
+export function identityLine(model, playedBy, { xp = true } = {}) {
   const entryName = (field) => {
     const row = model.entriesOf(field)[0];
     return row ? rowName(row) : null;
@@ -106,8 +110,9 @@ export function identityLine(model, playedBy) {
   if (typeof level === "number") {
     const now = model.value("xp.current");
     const next = model.value("xp.next");
+    // A campaign that levels by milestones has no XP to show (D204).
     parts.push(
-      typeof now === "number" && typeof next === "number"
+      xp && typeof now === "number" && typeof next === "number"
         ? `Level ${level}, ${grouped(now)}/${grouped(next)} XP`
         : `Level ${level}`,
     );
@@ -198,6 +203,65 @@ function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEd
           {MAKE_A_BLOCK}
         </Button>
       )}
+    </span>
+  );
+}
+
+/* ── Level n is waiting (IS-437, D204) ────────────────────────────────────── */
+
+const notYetKey = (sheetId, level) => `qb.level.notyet.${sheetId}.${level}`;
+function readNotYet(key) {
+  try {
+    return window.localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The header's level: "Level 7 is waiting" with Level up and Not yet, once the
+ * ledger's XP reaches the next level; a GM's plain Level up at any time (a
+ * milestone campaign's GM says when). Not yet is remembered on this device for
+ * that level; the Level up stays, quieter.
+ */
+export function LevelCue({ sheet, to }) {
+  const adv = sheet?.advancement ?? null;
+  const next = adv?.next_level ?? null;
+  const key = sheet && next ? notYetKey(sheet.id, next) : null;
+  const [dismissed, setDismissed] = useState(null);
+  const later = Boolean(key) && (dismissed === key || readNotYet(key));
+  if (!adv || !next || !sheet.access?.can_level) return null;
+  if (adv.level_waiting && !later) {
+    return (
+      <span className="row-wrap cs__level">
+        <Chip kind="on" icon="xp">
+          {levelIsWaiting(next)}
+        </Chip>
+        <Link className="btn btn--primary btn--sm" to={to}>
+          {LEVEL_UP}
+        </Link>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            try {
+              window.localStorage.setItem(key, "1");
+            } catch {
+              // Not remembered: it asks again next time.
+            }
+            setDismissed(key);
+          }}
+        >
+          {NOT_YET}
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <span className="row-wrap cs__level">
+      <Link className="btn btn--ghost btn--sm" to={to}>
+        {LEVEL_UP}
+      </Link>
     </span>
   );
 }
@@ -517,7 +581,7 @@ export default function SheetPage() {
 
   const sheet = editor.live;
   const pageEditUrl = entry.can_edit ? `${pageUrl}/edit` : null;
-  const identity = identityLine(model, playedBy);
+  const identity = identityLine(model, playedBy, { xp: sheet.advancement?.mode !== "milestone" });
   const theirs = editor.state.current;
   const theirName = theirs?.updated_by?.name ? firstName(theirs.updated_by.name) : undefined;
 
@@ -566,6 +630,7 @@ export default function SheetPage() {
             onSee={() => setSeeing(true)}
           />
         )}
+        {!editing && <LevelCue sheet={sheet} to={`${pageUrl}/sheet/level-up`} />}
         <Actions
           campaignId={campaignId}
           entryId={entryId}
