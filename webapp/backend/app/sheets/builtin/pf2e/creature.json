@@ -224,6 +224,7 @@
     {
       "id": "frightened",
       "label": "Frightened",
+      "label_expr": "concat(\"Frightened \", @conditions.frightened.value)",
       "target": "all",
       "mode": "add",
       "value": "-@conditions.frightened.value",
@@ -233,6 +234,7 @@
     {
       "id": "sickened",
       "label": "Sickened",
+      "label_expr": "concat(\"Sickened \", @conditions.sickened.value)",
       "target": "all",
       "mode": "add",
       "value": "-@conditions.sickened.value",
@@ -242,6 +244,7 @@
     {
       "id": "clumsy",
       "label": "Clumsy",
+      "label_expr": "concat(\"Clumsy \", @conditions.clumsy.value)",
       "target": "attr.dex",
       "mode": "add",
       "value": "-@conditions.clumsy.value",
@@ -251,6 +254,7 @@
     {
       "id": "drained",
       "label": "Drained",
+      "label_expr": "concat(\"Drained \", @conditions.drained.value)",
       "target": "attr.con",
       "mode": "add",
       "value": "-@conditions.drained.value",
@@ -260,6 +264,7 @@
     {
       "id": "drained-hp",
       "label": "Drained",
+      "label_expr": "concat(\"Drained \", @conditions.drained.value)",
       "target": "hp.max",
       "mode": "add",
       "value": "-@conditions.drained.value * max(@level, 1)",
@@ -269,6 +274,7 @@
     {
       "id": "stupefied",
       "label": "Stupefied",
+      "label_expr": "concat(\"Stupefied \", @conditions.stupefied.value)",
       "target": "attr.mental",
       "mode": "add",
       "value": "-@conditions.stupefied.value",

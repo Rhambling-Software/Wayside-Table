@@ -584,30 +584,84 @@
     },
     "DerivationNote": {
       "additionalProperties": false,
+      "description": "A derivation term with expressions. ``label`` is the fixed text;\n``label_expr``, when it gives a non-null value, replaces it (its text).\n``note`` / ``note_expr`` (the same thing, two spellings; one of them)\nis the term's note, left off when it gives null.",
       "properties": {
         "label": {
           "title": "Label",
           "type": "string"
         },
+        "label_expr": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Expr"
+        },
         "note": {
           "anyOf": [
             {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
             },
             {
-              "type": "integer"
-            },
-            {
-              "type": "number"
+              "type": "null"
             }
           ],
-          "description": "An expression (§3.4)",
+          "default": null,
           "title": "Note"
+        },
+        "note_expr": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note Expr"
         }
       },
       "required": [
-        "label",
-        "note"
+        "label"
       ],
       "title": "DerivationNote",
       "type": "object"
@@ -1580,6 +1634,29 @@
           ],
           "default": null,
           "title": "Label"
+        },
+        "label_expr": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "An expression (§3.4)"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Expr"
         },
         "target": {
           "minLength": 1,

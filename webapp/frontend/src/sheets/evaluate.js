@@ -187,16 +187,21 @@ function compileMod(spec, where, { bound, repeat = null, isDynamic = false }) {
     mode,
     value: null,
     when: null,
+    labelExpr: null,
     stack: typeof spec.stack === "string" ? spec.stack : "untyped",
     loc: null,
     where,
     broken: false,
   };
-  for (const key of ["value", "when"]) {
+  for (const [key, prop] of [
+    ["value", "value"],
+    ["when", "when"],
+    ["label_expr", "labelExpr"],
+  ]) {
     const src = own(spec, key);
     if (src === null) continue;
     try {
-      m[key] = isDynamic ? dynamicExpr(src, bound) : compileExpr(src, { repeat, bound });
+      m[prop] = isDynamic ? dynamicExpr(src, bound) : compileExpr(src, { repeat, bound });
     } catch (exc) {
       if (!(exc instanceof ExprError)) throw exc;
       problems.push(exc);
@@ -246,12 +251,17 @@ function compileField(cd, path, spec, where, binding) {
   const derivation = (items, key, bound) => {
     const out = [];
     asArray(items).forEach((item, i) => {
-      if (typeof item === "string") out.push([item, null]);
+      if (typeof item === "string") out.push([item, null, null]);
       else if (isObject(item)) {
-        const note = own(item, "note");
+        // `note` and `note_expr` are the same thing (an expression);
+        // `note_expr` is the spelling that says so.
+        const noteKey = own(item, "note_expr") !== null ? "note_expr" : "note";
+        const note = own(item, noteKey);
+        const labelExpr = own(item, "label_expr");
         out.push([
           pyStr(ownHas(item, "label") ? item.label : ""),
-          note !== null ? cx(note, `${key}[${i}].note`, bound) : null,
+          note !== null ? cx(note, `${key}[${i}].${noteKey}`, bound) : null,
+          labelExpr !== null ? cx(labelExpr, `${key}[${i}].label_expr`, bound) : null,
         ]);
       }
     });
@@ -433,17 +443,17 @@ function graph(cd) {
     let d = [];
     d = d.concat(exprDeps(cd, f.when), exprDeps(cd, f.expr), exprDeps(cd, f.filter));
     d = d.concat(exprDeps(cd, f.over), exprDeps(cd, f.whereExpr));
-    for (const [, note] of f.derivation) d = d.concat(exprDeps(cd, note));
+    for (const [, note, labelExpr] of f.derivation) d = d.concat(exprDeps(cd, note), exprDeps(cd, labelExpr));
     for (const c of f.columns) {
       d = d.concat(exprDeps(cd, c.expr));
-      for (const [, note] of c.derivation) d = d.concat(exprDeps(cd, note));
+      for (const [, note, labelExpr] of c.derivation) d = d.concat(exprDeps(cd, note), exprDeps(cd, labelExpr));
     }
     deps.set(path, d);
     if (f.type === "resource") deps.set(`${path}.max`, [path, ...exprDeps(cd, f.maxExpr)]);
   }
   // Modifier edges: a target depends on whatever its modifiers read.
   for (const m of cd.modifiers) {
-    const mdeps = [...exprDeps(cd, m.value), ...exprDeps(cd, m.when)];
+    const mdeps = [...exprDeps(cd, m.value), ...exprDeps(cd, m.when), ...exprDeps(cd, m.labelExpr)];
     for (const [path, f] of cd.fields) {
       const targets = [];
       if (!UNMODIFIED_TYPES.has(f.type) && modMatches(m, path, f.selectors)) targets.push(path);
@@ -779,10 +789,18 @@ class Run {
     const n = Math.min(terms.length, derivation.length);
     for (let k = 0; k < n; k += 1) {
       const [sign, node] = terms[k];
-      const [label, note] = derivation[k];
+      const [fixed, note, labelExpr] = derivation[k];
       const value = finite(sign * toNumber(ev(node, this, loc)));
+      let label = fixed;
+      if (labelExpr !== null) {
+        const text = labelExpr.evaluate(this, loc);
+        if (text !== null && text !== undefined) label = toText(text);
+      }
       const term = { label, value: normalise(value) };
-      if (note !== null) term.note = toText(note.evaluate(this, loc));
+      if (note !== null) {
+        const text = note.evaluate(this, loc);
+        if (text !== null && text !== undefined) term.note = toText(text);
+      }
       out.push(term);
     }
     return out;
@@ -893,11 +911,19 @@ class Run {
 
   modValue(index, m) {
     if (this.modState.has(index)) return this.modState.get(index);
+    // [active, value, label]: `label_expr`, when it gives a value, replaces
+    // the modifier's fixed label.
     const resolve = () => {
-      if (m.when !== null && !truthy(m.when.evaluate(this, m.loc))) return [false, null];
-      return [true, m.value.evaluate(this, m.loc)];
+      if (m.when !== null && !truthy(m.when.evaluate(this, m.loc))) return [false, null, m.label];
+      const value = m.value.evaluate(this, m.loc);
+      let label = m.label;
+      if (m.labelExpr !== null) {
+        const text = m.labelExpr.evaluate(this, m.loc);
+        if (text !== null && text !== undefined) label = toText(text);
+      }
+      return [true, value, label];
     };
-    const state = this.guarded(`mod:${index}`, m.where, resolve, [false, null]);
+    const state = this.guarded(`mod:${index}`, m.where, resolve, [false, null, m.label]);
     this.modState.set(index, state);
     return state;
   }
@@ -906,15 +932,15 @@ class Run {
     const out = [];
     this.mods.forEach((m, index) => {
       if (!modMatches(m, path, selectors)) return;
-      const [active, value] = this.modValue(index, m);
-      if (active && value !== null && value !== undefined) out.push([m, value]);
+      const [active, value, label] = this.modValue(index, m);
+      if (active && value !== null && value !== undefined) out.push([m, value, label]);
     });
     return out;
   }
 
   apply(base, pairs, stackMode) {
-    const listing = pairs.map(([m, value]) => ({
-      label: m.label,
+    const listing = pairs.map(([m, value, label]) => ({
+      label,
       value: m.mode === "override" ? normalise(value) : normalise(toNumber(value)),
       stack: m.stack,
       mode: m.mode,

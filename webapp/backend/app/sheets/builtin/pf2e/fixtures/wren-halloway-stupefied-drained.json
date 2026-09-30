@@ -165,10 +165,10 @@
       "skills.athletics.total": 8
     },
     "modifiers": {
-      "spellcasting.dc": [["Stupefied", -2, true]],
-      "saves.fortitude.total": [["Drained", -1, true]],
-      "hp.max": [["Drained", -6, true]],
-      "class_dc.total": [["Stupefied", -2, true]]
+      "spellcasting.dc": [["Stupefied 2", -2, true]],
+      "saves.fortitude.total": [["Drained 1", -1, true]],
+      "hp.max": [["Drained 1", -6, true]],
+      "class_dc.total": [["Stupefied 2", -2, true]]
     }
   }
 }
