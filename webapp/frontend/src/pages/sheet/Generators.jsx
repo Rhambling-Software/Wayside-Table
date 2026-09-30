@@ -76,6 +76,17 @@ export function BoostGrid({ definition, generator, paths, method, grid, picked, 
   };
 
   const sentences = sources.map(sourceSentence).filter(Boolean);
+  // What cannot be pressed now, said once in words (a source that has given all its boosts, an attribute at the cap).
+  const unavailable = [
+    ...new Set(
+      sources.flatMap((source) =>
+        keys
+          .filter((k) => source.options.includes(k) && !(grid?.[source.id] ?? []).includes(k))
+          .map((k) => boostWhy(source, grid, k, counts, cap))
+          .filter(Boolean),
+      ),
+    ),
+  ];
   return (
     <div className="sc__boosts">
       <p className="muted">
@@ -145,6 +156,7 @@ export function BoostGrid({ definition, generator, paths, method, grid, picked, 
         </div>
       </div>
       {sentences.length > 0 && <p className="form__hint">{sentences.join(" ")}</p>}
+      {unavailable.length > 0 && <p className="form__hint sc__unavailable">Not available now: {unavailable.join(". ")}.</p>}
     </div>
   );
 }
@@ -296,8 +308,6 @@ export function PointBuy({ definition, generator, paths, method, model, onScore 
   );
 }
 
-/** The scores point buy starts from: every one at its floor. */
-export const pointBuyStart = (method, paths) => Object.fromEntries(paths.map((p) => [p, method.floor]));
 
 /* ── A roll (4d6, drop the lowest) and a fixed value ──────────────────────── */
 

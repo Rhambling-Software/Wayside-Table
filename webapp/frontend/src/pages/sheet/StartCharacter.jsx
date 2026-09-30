@@ -21,7 +21,7 @@
  * linked to it or made; the Finished screen opens the sheet or the page.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   Banner,
@@ -42,11 +42,11 @@ import {
   fetchCreation,
   fetchSheetDefinition,
   fetchSheetPicker,
+  patchSheet,
   finishCharacter,
   startCharacter,
 } from "../../api/sheets.js";
 import {
-  ADD_FROM_THE_LOADED_CONTENT,
   CHOOSE_FROM_THE_LOADED_CONTENT,
   FINISH_THE_CHARACTER,
   MEMBERS,
@@ -58,13 +58,15 @@ import {
 } from "../../vocabulary.js";
 import { AddFromContent, cardLines } from "./AddFromContent.jsx";
 import { RowsEditor, SourceField, isEditable } from "./EditFields.jsx";
-import { BoostGrid, FixedMethod, MethodChoice, PointBuy, RollMethod, StandardArray, pointBuyStart } from "./Generators.jsx";
+import { BoostGrid, FixedMethod, MethodChoice, PointBuy, RollMethod, StandardArray } from "./Generators.jsx";
 import {
   chooseText,
   creationOf,
   fieldForKind,
   finishedLines,
-  firstOpen,
+  readReached,
+  writeReached,
+  forgetReached,
   generatorOfStep,
   methodId,
   methodOf,
@@ -188,7 +190,7 @@ function ChooseContent({ campaignId, sheetId, field, label, onChosen, onClose })
   );
 }
 
-/** A choice from the loaded content (an `enum` with `from`): the field, typed or chosen. */
+/** A choice from the loaded content (an `enum` with `from`): the field typed, or chosen from the content. */
 function ContentField({ model, path, ed, onChoose }) {
   const spec = model.spec(path);
   return (
@@ -201,17 +203,33 @@ function ContentField({ model, path, ed, onChoose }) {
   );
 }
 
-/** Rows from the loaded content on the sheet (a 5e class, feats, gear): their names, remove, add. */
-function EntriesField({ model, path, ed }) {
+/**
+ * Rows on the sheet from a kind of content (a 5e class, species, feats): the
+ * names, Remove, a name typed by hand (D250: a choice from content also takes
+ * free text, kept as a name), and Choose from the loaded content.
+ */
+function EntriesField({ model, path, ed, onAddNamed }) {
   const spec = model.spec(path);
   const rows = model.entriesOf(path);
+  const [text, setText] = useState("");
+  const add = useAsync(async () => {
+    const name = text.trim();
+    if (!name) return;
+    await onAddNamed(path, name);
+    setText("");
+  });
+  const inputId = useId();
+  const errId = `${inputId}-e`;
+  const label = spec.label ?? path;
   return (
     <div className="csf sc__entries">
       <div className="csf__head">
-        <span className="csf__l">{spec.label ?? path}</span>
+        <span className="csf__l" id={`${inputId}-l`}>
+          {label}
+        </span>
       </div>
       {rows.length > 0 ? (
-        <ul className="sc__rows">
+        <ul className="sc__rows" aria-labelledby={`${inputId}-l`}>
           {rows.map((r) => (
             <li key={r.id}>
               <span>{rowName(r)}</span>
@@ -224,8 +242,34 @@ function EntriesField({ model, path, ed }) {
       ) : (
         <p className="faint sc__none">None yet.</p>
       )}
-      <Button size="sm" variant="ghost" onClick={() => ed.addFrom(path)}>
-        {ADD_FROM_THE_LOADED_CONTENT}
+      <form
+        className="sc__typed"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add.run();
+        }}
+      >
+        <input
+          id={inputId}
+          className="field field--sm"
+          type="text"
+          maxLength={200}
+          value={text}
+          aria-label={`${label}, by name`}
+          aria-describedby={add.failed ? errId : undefined}
+          aria-invalid={add.failed ? true : undefined}
+          autoComplete="off"
+          onChange={(e) => setText(e.target.value)}
+        />
+        <Button type="submit" size="sm" busy={add.busy} disabled={!text.trim()}>
+          Add
+        </Button>
+      </form>
+      {add.failed && (
+        <InlineError id={errId}>{add.error?.message ?? "It was not added. Try again."}</InlineError>
+      )}
+      <Button size="sm" variant="ghost" className="sc__choosebtn" onClick={() => ed.addFrom(path)}>
+        {CHOOSE_FROM_THE_LOADED_CONTENT}
       </Button>
     </div>
   );
@@ -240,12 +284,10 @@ function GeneratorStep({ campaignId, step, definition, model, creation, editor }
   const chosen = creation.methods?.[generator] ?? null;
   const method = methodOf(definition, generator, chosen);
   const choose = (id) => {
+    if (id === (method ? methodId(method) : null)) return;
     editor.choose("methods", generator, id);
-    const next = methodOf(definition, generator, id);
-    // Point buy starts every score at its floor, so the table is there to change.
-    if (next?.kind === "point_buy" && paths.some((p) => model.sheet?.data?.[p] == null)) {
-      for (const [p, v] of Object.entries(pointBuyStart(next, paths))) editor.edit(p, v);
-    }
+    // A different method starts from nothing: what the last one assigned is cleared.
+    for (const p of paths) if (model.sheet?.data?.[p] != null) editor.edit(p, null);
   };
   const props = {
     campaignId,
@@ -277,7 +319,7 @@ function GeneratorStep({ campaignId, step, definition, model, creation, editor }
   );
 }
 
-function StepBody({ campaignId, step, definition, model, creation, editor, ed, onChoose }) {
+function StepBody({ campaignId, step, definition, model, creation, editor, ed, onChoose, onAddNamed }) {
   const gen = generatorOfStep(step, definition, model);
   const genPaths = new Set(gen?.paths ?? []);
   const paths = (step.fields ?? []).flatMap((pattern) => model.expand(pattern)).filter((p) => !genPaths.has(p));
@@ -289,7 +331,7 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
         {paths.map((p) => {
           const spec = model.spec(p);
           if (!spec || model.absent.has(p)) return null;
-          if (spec.type === "entries") return <EntriesField key={p} model={model} path={p} ed={ed} />;
+          if (spec.type === "entries") return <EntriesField key={p} model={model} path={p} ed={ed} onAddNamed={onAddNamed} />;
           if (spec.type === "rows") return <RowsEditor key={p} model={model} path={p} ed={ed} />;
           if (spec.type === "enum" && typeof spec.from === "string") return <ContentField key={p} model={model} path={p} ed={ed} onChoose={onChoose} />;
           if (!isEditable(spec)) return null;
@@ -308,7 +350,7 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
             </span>
             {field && (
               <Button size="sm" variant="ghost" onClick={() => ed.addFrom(field)}>
-                {ADD_FROM_THE_LOADED_CONTENT}
+                {CHOOSE_FROM_THE_LOADED_CONTENT}
               </Button>
             )}
           </div>
@@ -405,15 +447,19 @@ function StartCharacterPage() {
   const [adding, setAdding] = useState(null);
   const [choosing, setChoosing] = useState(null);
   const [dropping, setDropping] = useState(false);
-  // Where it opens is worked out once, from what was saved: choosing on a step
-  // must not carry the person off to the next one that is not done.
+  // Where it opens is worked out once: the first step for a new character, the
+  // furthest one reached on this device for one carried on. Choosing on a step
+  // must not carry the person off to another.
   const [start, setStart] = useState(null);
-  if (model && start === null && steps.length) setStart(firstOpen(steps, (s) => !whyOf(s)));
+  if (model && start === null && steps.length) setStart(steps[Math.min(readReached(sheetId), steps.length - 1)].id);
   const here = current ?? start;
   const index = steps.findIndex((s) => s.id === here);
   // The furthest step reached: the strip's ticks stop there.
   const [reached, setReached] = useState(0);
   if (index > reached) setReached(index);
+  useEffect(() => {
+    if (reached > 0) writeReached(sheetId, reached);
+  }, [sheetId, reached]);
   const step = steps[index] ?? null;
   const headingRef = useHeadingFocus(here);
 
@@ -446,11 +492,26 @@ function StartCharacterPage() {
     if (status === "failed" || status === "conflict") throw new Error("What you chose is not saved yet. Save it first, then finish.");
     if (status === "saving") throw new Error("What you chose is still being saved. Try again in a moment.");
     const sheet = await finishCharacter(campaignId, sheetId, version);
+    forgetReached(sheetId);
     setDone({ sheet, madePage: !loaded?.sheet?.lore_entry_id });
     return sheet;
   });
+  // A name typed for a choice from content (D250): saved with the draft first, then added as a row.
+  const addNamed = async (path, name) => {
+    const { status, version } = await editor.flush();
+    if (status === "failed" || status === "conflict" || status === "saving") {
+      throw new Error("What you chose is not saved yet. Try again in a moment.");
+    }
+    const kind = model.spec(path)?.kinds?.[0];
+    const sheet = await patchSheet(campaignId, sheetId, {
+      expected_version: version,
+      entries: { add: [{ field: path, name, ...(kind ? { kind } : {}) }] },
+    });
+    editor.adoptKeeping(sheet);
+  };
   const drop = useAsync(async () => {
     await deleteStartedCharacter(campaignId, sheetId);
+    forgetReached(sheetId);
     navigate(`/campaigns/${campaignId}/members`);
   });
 
@@ -536,6 +597,7 @@ function StartCharacterPage() {
             editor={editor}
             ed={ed}
             onChoose={(path, fieldLabel) => setChoosing({ path, label: fieldLabel })}
+            onAddNamed={addNamed}
           />
         </section>
       )}

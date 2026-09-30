@@ -1365,3 +1365,16 @@ describe("Members · the sheet and starting a character (IS-416, Q7)", () => {
     expect(await screen.findByText("Marcus Vane")).toBeInTheDocument();
   });
 });
+
+describe("Members · Carry on sits under the character it is for", () => {
+  it("puts it inside that character's own block", async () => {
+    sheetsApi.fetchCreations.mockResolvedValue([
+      { sheet_id: "s-wren", name: "Wren Halloway", for_user_id: "u-marcus", character_id: "ch-wren", lore_entry_id: null },
+    ]);
+    renderPage();
+    const carry = await screen.findByRole("link", { name: "Carry on with Wren Halloway" });
+    const block = carry.closest(".chars > div");
+    expect(within(block).getByText("Wren Halloway", { selector: ".char__name" })).toBeInTheDocument();
+    expect(within(block).queryByText("Hessa Dunn")).not.toBeInTheDocument();
+  });
+});

@@ -257,6 +257,31 @@ export function stripSteps(steps, current, doneOf, reached = -1) {
   }));
 }
 
+/* The furthest step reached is kept on this device (the server keeps no such thing), so a character carried on opens where it was left. */
+const reachedKey = (sheetId) => `qb.start.reached.${sheetId}`;
+export function readReached(sheetId) {
+  try {
+    const n = Number(window.localStorage.getItem(reachedKey(sheetId)));
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+export function writeReached(sheetId, n) {
+  try {
+    window.localStorage.setItem(reachedKey(sheetId), String(n));
+  } catch {
+    // Not kept: it opens at the first step next time.
+  }
+}
+export function forgetReached(sheetId) {
+  try {
+    window.localStorage.removeItem(reachedKey(sheetId));
+  } catch {
+    // Nothing to forget.
+  }
+}
+
 /** "4d6kh3" in the drawing's words: "each four d6 keeping the best three"; any other expression as it is. */
 export function describeDice(expr) {
   const m = /^(\d+)d(\d+)kh(\d+)$/.exec(String(expr ?? ""));

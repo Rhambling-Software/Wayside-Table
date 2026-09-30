@@ -945,6 +945,18 @@ export default function Members() {
     const owns = member.user_id === ownerId;
     const canEdit = isGm || you;
     const chars = characterLines(member);
+    // Q7: what was begun for this person; a begun character that names one of their lines sits under it.
+    const begun = waiting.filter((w) => w.for_user_id === member.user_id);
+    const namesLine = (w, c) => (w.character_id && w.character_id === c.id) || (w.lore_entry_id && w.lore_entry_id === c.lore_entry_id);
+    const waitingFor = (c) => begun.filter((w) => namesLine(w, c));
+    const loose = begun.filter((w) => !chars.some((c) => namesLine(w, c)));
+    const carryOn = (w) => (
+      <div key={w.sheet_id} className="char char__carry">
+        <Link className="btn btn--ghost btn--sm qb-mem__flush" to={`/campaigns/${campaignId}/sheets/${w.sheet_id}/start`}>
+          {CARRY_ON_WITH} {w.name ?? "a new character"}
+        </Link>
+      </div>
+    );
     const editingHere = editing?.userId === member.user_id;
 
     const acts = [];
@@ -1056,6 +1068,7 @@ export default function Members() {
                 onPlay={() => play(member, c)}
                 onEdit={() => startEdit(member, c)}
               />
+              {waitingFor(c).map((w) => carryOn(w))}
               {editing?.userId === member.user_id && editing?.characterId === c.id && (
                 <CharacterForm
                   fields={fields}
@@ -1083,26 +1096,15 @@ export default function Members() {
               onCancel={() => setEditing(null)}
             />
           )}
-          {/* Q7: a character begun and left, kept for 30 days. */}
-          {waiting
-            .filter((w) => w.for_user_id === member.user_id)
-            .map((w) => (
-              <div key={w.sheet_id} className="char">
-                <Link
-                  className="btn btn--ghost btn--sm"
-                  to={`/campaigns/${campaignId}/sheets/${w.sheet_id}/start`}
-                >
-                  {CARRY_ON_WITH} {w.name ?? "a new character"}
-                </Link>
-              </div>
-            ))}
+          {/* Q7: a begun character with no line of its own yet. */}
+          {loose.map((w) => carryOn(w))}
           {canEdit && !editingHere && (
             <div className="row-wrap">
               <Button variant="ghost" size="sm" className="qb-mem__flush" onClick={() => startEdit(member, null)}>
                 + Add a character
               </Button>
               <Link
-                className="btn btn--ghost btn--sm"
+                className="btn btn--ghost btn--sm qb-mem__flush"
                 to={`/campaigns/${campaignId}/characters/new${you ? "" : `?for=${member.user_id}`}`}
                 aria-label={you ? START_A_CHARACTER : `${START_A_CHARACTER} for ${member.display_name}`}
               >

@@ -48,8 +48,8 @@ const ARRAY = "abilities.*.score";
 const BOOSTS = "abilities.*.mod";
 
 /** A character being started, as route #22's `sheet` reads it. */
-function starting(system, fixture, { data = {}, creation = {}, rolls = [], definition = null } = {}) {
-  return buildSheet(system, fixture, {
+function starting(system, fixture, { data = {}, creation = {}, rolls = [], definition = null, at = 0 } = {}) {
+  const built = buildSheet(system, fixture, {
     evaluated: false,
     definition,
     changes: {
@@ -68,6 +68,7 @@ function starting(system, fixture, { data = {}, creation = {}, rolls = [], defin
       creation: { steps: [], for_user_id: "u-priya", character_id: null, methods: {}, boosts: {}, picked: {}, ...creation },
     },
   });
+  return { ...built, at };
 }
 
 const pf2e = (options) => starting("pf2e", "level-1-fighter-typed-by-hand", options);
@@ -79,6 +80,8 @@ const KEYS = ["str", "dex", "con", "int", "wis", "cha"];
 
 let server;
 function serve(built) {
+  // Carried on at the furthest step reached, as the page keeps it on this device.
+  if (built.at) window.localStorage.setItem(`qb.start.reached.${built.sheet.id}`, String(built.at));
   server = built.sheet;
   sheets.fetchCreation.mockImplementation(async () => ({ sheet: server, steps: [] }));
   sheets.fetchSheetDefinition.mockResolvedValue({ definition: built.definition });
@@ -130,7 +133,7 @@ beforeEach(() => {
 
 describe("opening a character being started", () => {
   it("says it is loading, then shows the first step still to do", async () => {
-    serve(pf2e({ data: PF2E_READY }));
+    serve(pf2e({ data: PF2E_READY, at: 4 }));
     open();
     expect(screen.getByText("Loading the character…")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 1, name: "Attributes" })).toBeInTheDocument();
@@ -150,7 +153,7 @@ describe("opening a character being started", () => {
   });
 
   it("offers Try again when it would not load, and loads on the second go", async () => {
-    const built = pf2e({ data: PF2E_READY });
+    const built = pf2e({ data: PF2E_READY, at: 4 });
     serve(built);
     sheets.fetchCreation.mockRejectedValueOnce(Object.assign(new Error("boom"), { status: 500 }));
     open();
@@ -165,7 +168,7 @@ describe("opening a character being started", () => {
 
 describe("the steps", () => {
   it("draws the system's own steps, the done ones with the word in their name", async () => {
-    serve(pf2e({ data: PF2E_READY }));
+    serve(pf2e({ data: PF2E_READY, at: 4 }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Attributes" });
     const names = within(strip())
@@ -200,7 +203,7 @@ describe("the steps", () => {
   });
 
   it("moves focus to the new step's heading", async () => {
-    serve(pf2e({ data: { name: "Ossian Vale" } }));
+    serve(pf2e({ data: { name: "Ossian Vale" }, at: 3 }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Class" });
     await userEvent.click(within(strip()).getByRole("button", { name: "Background, done" }));
@@ -216,8 +219,8 @@ describe("the steps", () => {
     };
     const scores = Object.fromEntries(KEYS.map((k, i) => [`abilities.${k}.score`, [15, 14, 13, 12, 10, 8][i]]));
     for (const [built, all] of [
-      [pf2e({ data: { ...PF2E_READY }, creation: full }), 8],
-      [dnd({ data: { ...DND_READY, ...scores }, creation: { methods: { [ARRAY]: "standard_array" } } }), 5],
+      [pf2e({ data: { ...PF2E_READY }, at: 7, creation: full }), 8],
+      [dnd({ data: { ...DND_READY, ...scores }, at: 4, creation: { methods: { [ARRAY]: "standard_array" } } }), 5],
     ]) {
       serve(built);
       const view = open();
@@ -241,7 +244,7 @@ describe("Pathfinder 2e attributes", () => {
   const boost = (source, word) => screen.getByRole("button", { name: `${source}: boost ${word}` });
 
   it("draws a row per source and a column per attribute, every attribute at +0, and rolls nothing", async () => {
-    serve(pf2e({ data: PF2E_READY }));
+    serve(pf2e({ data: PF2E_READY, at: 4 }));
     open();
     await screen.findByRole("table", { name: "Boosts by source" });
     for (const source of ["Ancestry", "Background", "Class", "Four free"]) {
@@ -254,7 +257,7 @@ describe("Pathfinder 2e attributes", () => {
   });
 
   it("gives each source its boosts and no more, and says why a toggle will not press", async () => {
-    serve(pf2e({ data: PF2E_READY }));
+    serve(pf2e({ data: PF2E_READY, at: 4 }));
     open();
     await screen.findByRole("table", { name: "Boosts by source" });
     await userEvent.click(boost("Ancestry", "Strength"));
@@ -263,6 +266,8 @@ describe("Pathfinder 2e attributes", () => {
     const third = boost("Ancestry", "Constitution");
     expect(third).toHaveAttribute("aria-disabled", "true");
     expect(third).toHaveAttribute("title", "Ancestry gives 2 boosts");
+    // Said in the page too, not only in a tooltip.
+    expect(screen.getByText(/Not available now: Ancestry gives 2 boosts/)).toBeVisible();
     await userEvent.click(third);
     expect(third).toHaveAttribute("aria-pressed", "false");
     // Taking one back frees it.
@@ -273,7 +278,7 @@ describe("Pathfinder 2e attributes", () => {
   });
 
   it("says how many free boosts are left, and lets the step go on once every source has given", async () => {
-    serve(pf2e({ data: PF2E_READY }));
+    serve(pf2e({ data: PF2E_READY, at: 4 }));
     open();
     await screen.findByRole("table", { name: "Boosts by source" });
     expect(screen.getByText(/Four free boosts are left to place/)).toBeInTheDocument();
@@ -320,14 +325,14 @@ describe("Pathfinder 2e attributes", () => {
 
 describe("5e ability scores: the standard array", () => {
   async function arrayStep() {
-    serve(dnd({ data: DND_READY }));
+    serve(dnd({ data: DND_READY, at: 2 }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Ability scores" });
     await userEvent.click(screen.getByRole("radio", { name: "Standard array" }));
   }
 
   it("asks how they are set first, then offers the numbers and six empty abilities", async () => {
-    serve(dnd({ data: DND_READY }));
+    serve(dnd({ data: DND_READY, at: 2 }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Ability scores" });
     expect(screen.getByRole("radiogroup", { name: "How the scores are set" })).toBeInTheDocument();
@@ -406,28 +411,33 @@ describe("5e ability scores: the standard array", () => {
 
 describe("5e ability scores: point buy", () => {
   async function buyStep() {
-    serve(dnd({ data: DND_READY }));
+    serve(dnd({ data: DND_READY, at: 2 }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Ability scores" });
     await userEvent.click(screen.getByRole("radio", { name: "Point buy" }));
   }
   const set = (word, value) => fireEvent.change(score(word), { target: { value: String(value) } });
 
-  it("starts every score at its floor, with nothing spent, and the cost of each", async () => {
+  const WORDS = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+  const fill = (values) => values.forEach((v, i) => set(WORDS[i], v));
+
+  it("starts with nothing entered, holds Next back for it, and says so", async () => {
     await buyStep();
-    for (const word of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
-      expect(score(word)).toHaveValue(8);
-    }
+    for (const word of WORDS) expect(score(word)).toHaveValue(null);
     expect(screen.getByText("0 of 27 spent.")).toBeInTheDocument();
     expect(screen.getByText(/27 points/)).toBeInTheDocument();
-    await waitFor(() => expect(next("alignment")).not.toHaveAttribute("aria-disabled"));
+    expect(next("alignment")).toHaveAttribute("aria-disabled", "true");
+    expect(next("alignment")).toHaveAccessibleDescription("Set every score first.");
+    // Five of six is still not all.
+    fill([8, 8, 8, 8, 8]);
+    expect(next("alignment")).toHaveAccessibleDescription("Set every score first.");
+    set("Charisma", 8);
+    expect(next("alignment")).not.toHaveAttribute("aria-disabled");
   });
 
   it("counts what is spent from the cost table, and stops at 27", async () => {
     await buyStep();
-    set("Strength", 15);
-    set("Dexterity", 15);
-    set("Constitution", 15);
+    fill([15, 15, 15, 8, 8, 8]);
     expect(screen.getByText("27 of 27 spent.")).toBeInTheDocument();
     expect(next("alignment")).not.toHaveAttribute("aria-disabled");
     set("Intelligence", 9);
@@ -440,12 +450,123 @@ describe("5e ability scores: point buy", () => {
 
   it("keeps each score within the method's floor and ceiling", async () => {
     await buyStep();
+    fill([8, 8, 8, 8, 8, 8]);
     set("Strength", 16);
     expect(next("alignment")).toHaveAccessibleDescription("Keep each score from 8 to 15.");
     set("Strength", 7);
     expect(next("alignment")).toHaveAccessibleDescription("Keep each score from 8 to 15.");
     set("Strength", 12);
     expect(next("alignment")).not.toHaveAttribute("aria-disabled");
+  });
+});
+
+describe("changing how the scores are set", () => {
+  const pick = (name) => userEvent.click(screen.getByRole("radio", { name }));
+
+  it("clears what the last method assigned, whichever way round", async () => {
+    serve(dnd({ data: DND_READY, at: 2 }));
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Ability scores" });
+    await pick("Standard array");
+    await userEvent.click(chip(15));
+    await userEvent.click(slot("Strength", "empty"));
+    expect(slot("Strength", 15)).toBeInTheDocument();
+    await pick("Point buy");
+    expect(score("Strength")).toHaveValue(null);
+    fireEvent.change(score("Dexterity"), { target: { value: "12" } });
+    await pick("Standard array");
+    expect(slot("Dexterity", "empty")).toBeInTheDocument();
+    expect(chip(15)).toBeInTheDocument();
+  });
+
+  it("gives a roll nothing pre-assigned from point buy before it", async () => {
+    serve(dnd({ data: DND_READY, at: 2 }));
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Ability scores" });
+    await pick("Point buy");
+    fireEvent.change(score("Strength"), { target: { value: "13" } });
+    await pick("Roll 4d6, drop the lowest");
+    await waitFor(() => {
+      const body = sheets.patchSheet.mock.calls.at(-1)?.[2];
+      expect(body?.creation?.methods?.[ARRAY]).toBe("roll");
+    }, WAIT);
+    expect(server.data["abilities.str.score"] ?? null).toBeNull();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+});
+
+describe("the strip and where a character opens", () => {
+  it("opens a new character at its first step with nothing ticked", async () => {
+    serve(dnd({ data: DND_READY }));
+    open();
+    expect(await screen.findByRole("heading", { level: 1, name: "Class" })).toBeInTheDocument();
+    expect(within(strip()).queryAllByRole("button", { name: /done/ })).toHaveLength(0);
+    for (const later of ["Origin", "Ability scores", "Alignment", "Details"]) {
+      expect(within(strip()).getByText(later).closest("li")).toHaveTextContent("to do");
+    }
+  });
+
+  it("ticks a step once it has been passed, and keeps how far it got for next time", async () => {
+    serve(dnd({ data: DND_READY }));
+    const view = open();
+    await screen.findByRole("heading", { level: 1, name: "Class" });
+    await userEvent.click(next("origin"));
+    expect(within(strip()).getByRole("button", { name: "Class, done" })).toBeInTheDocument();
+    expect(within(strip()).getByText("Ability scores").closest("li")).toHaveTextContent("to do");
+    await userEvent.click(next("ability scores"));
+    view.unmount();
+    open();
+    expect(await screen.findByRole("heading", { level: 1, name: "Ability scores" })).toBeInTheDocument();
+    expect(within(strip()).getByRole("button", { name: "Origin, done" })).toBeInTheDocument();
+    expect(within(strip()).getByText("Alignment").closest("li")).toHaveTextContent("to do");
+  });
+});
+
+/* ── D250: a choice from content also takes a name typed by hand ───────────── */
+
+describe("choices from the loaded content, typed or chosen (D250)", () => {
+  it("adds a class by name on the 5e Class step, kept as a name, beside Choose from the loaded content", async () => {
+    serve(dnd({ data: DND_READY }));
+    sheets.patchSheet.mockImplementation(async (_c, _s, body) => {
+      const add = body.entries?.add?.[0];
+      server = {
+        ...server,
+        version: server.version + 1,
+        entries: add ? [...server.entries, { id: "row-1", field: add.field, kind: add.kind, name: add.name, ref: null, entry: null, gone: null }] : server.entries,
+      };
+      return server;
+    });
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Class" });
+    expect(screen.getByRole("button", { name: "Choose from the loaded content" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Class, by name" }), "Rogue");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalled());
+    const body = sheets.patchSheet.mock.calls.at(-1)[2];
+    expect(body.expected_version).toBe(1);
+    expect(body.entries.add).toEqual([{ field: "class", name: "Rogue", kind: "class" }]);
+    expect(await screen.findByText("Rogue")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Class, by name" })).toHaveValue("");
+  });
+
+  it("keeps Add off until something is typed, and says when the server refused", async () => {
+    serve(dnd({ data: DND_READY }));
+    sheets.patchSheet.mockRejectedValue(Object.assign(new Error("Some of that doesn't fit the sheet."), { status: 422 }));
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Class" });
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Class, by name" }), "Rogue");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    const alert = await screen.findByRole("alert");
+    expect(screen.getByRole("textbox", { name: "Class, by name" })).toHaveAccessibleDescription(alert.textContent);
+  });
+
+  it("takes a typed name for an ancestry on the PF2e step too, beside Choose from the loaded content", async () => {
+    serve(pf2e({ data: PF2E_READY, at: 1 }));
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Ancestry" });
+    expect(screen.getByRole("textbox", { name: "Ancestry" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Choose from the loaded content" }).length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -478,7 +599,7 @@ describe("5e ability scores: 4d6, drop the lowest", () => {
   };
 
   async function rollStep() {
-    serve(dnd({ data: DND_READY }));
+    serve(dnd({ data: DND_READY, at: 2 }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Ability scores" });
     await userEvent.click(screen.getByRole("radio", { name: "Roll 4d6, drop the lowest" }));
@@ -567,7 +688,7 @@ describe("a fixed value", () => {
 describe("finishing", () => {
   const DONE = { ...DND_READY };
   for (const key of KEYS) DONE[`abilities.${key}.score`] = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }[key];
-  const READY = () => dnd({ data: DONE, creation: { methods: { [ARRAY]: "standard_array" } } });
+  const READY = () => dnd({ data: DONE, at: 4, creation: { methods: { [ARRAY]: "standard_array" } } });
 
   it("holds Finish back, and says which step is not done, when a step is undone", async () => {
     serve(READY());
@@ -641,7 +762,7 @@ describe("finishing", () => {
   });
 
   it("offers no Finish before the last step", async () => {
-    serve(dnd({ data: { ...DND_READY }, creation: {} }));
+    serve(dnd({ data: { ...DND_READY }, at: 2, creation: {} }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Ability scores" });
     expect(screen.queryByRole("button", { name: "Finish" })).not.toBeInTheDocument();
@@ -652,7 +773,7 @@ describe("finishing", () => {
 
 describe("throwing a character away", () => {
   it("asks first, says what goes, and goes back to Members", async () => {
-    serve(pf2e({ data: PF2E_READY }));
+    serve(pf2e({ data: PF2E_READY, at: 4 }));
     sheets.deleteStartedCharacter.mockResolvedValue(undefined);
     open();
     await screen.findByRole("heading", { level: 1, name: "Attributes" });
@@ -669,7 +790,7 @@ describe("throwing a character away", () => {
 
 describe("starting one", () => {
   it("starts a character for yourself and goes on to its steps", async () => {
-    const built = pf2e({ data: PF2E_READY });
+    const built = pf2e({ data: PF2E_READY, at: 4 });
     serve(built);
     sheets.startCharacter.mockResolvedValue({ sheet: built.sheet, steps: [] });
     open("/campaigns/campaign-1/characters/new");
@@ -680,7 +801,7 @@ describe("starting one", () => {
   });
 
   it("starts one for a player, when a GM asks, and names the character or the page it is for", async () => {
-    const built = pf2e({ data: PF2E_READY });
+    const built = pf2e({ data: PF2E_READY, at: 4 });
     serve(built);
     sheets.startCharacter.mockResolvedValue({ sheet: built.sheet, steps: [] });
     open("/campaigns/campaign-1/characters/new?for=u-marcus&character=ch-1&name=Wren");
@@ -689,7 +810,7 @@ describe("starting one", () => {
   });
 
   it("says when it could not start one, and tries again", async () => {
-    const built = pf2e({ data: PF2E_READY });
+    const built = pf2e({ data: PF2E_READY, at: 4 });
     serve(built);
     sheets.startCharacter.mockRejectedValueOnce(new Error("They aren't at this table."));
     open("/campaigns/campaign-1/characters/new");

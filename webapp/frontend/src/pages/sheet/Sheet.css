@@ -906,3 +906,114 @@
 .charsheet.sc .sc__roll .rows td {
   vertical-align: middle;
 }
+
+/* ── Start a character: render-check fixes ─────────────────────────────────── */
+
+/* A grid item will not shrink below its content unless told: the point buy's
+   table was widening the whole column instead of scrolling in its own box. */
+.charsheet.sc .sc__step > *,
+.charsheet.sc .sc__body > *,
+.charsheet.sc .sc__gen > *,
+.charsheet.sc .sc__fields > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.charsheet.sc .sc__gen > .seg {
+  justify-self: start;
+}
+.charsheet.sc .sc__scroll {
+  display: block;
+  overflow-x: auto;
+}
+
+/* Text fields take the width of the column, numbers stay narrow, whatever
+   else sits in the row. */
+.charsheet.sc .csf .field {
+  width: 100%;
+  max-width: 24rem;
+}
+.charsheet.sc .csf .cs__num,
+.charsheet.sc .csf input[type="number"].field {
+  width: 5.5rem;
+}
+/* Everything that follows a field starts at its left edge: a ghost button carries its padding as an indent. */
+.charsheet.sc .sc__content,
+.charsheet.sc .sc__entries,
+.charsheet.sc .sc__choose {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+}
+.charsheet.sc .sc__content > .btn,
+.charsheet.sc .sc__entries > .btn,
+.charsheet.sc .sc__choose > .btn {
+  margin-inline-start: -0.6rem;
+}
+.charsheet.sc .sc__choose > span:first-child {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.charsheet.sc .sc__typed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+}
+.charsheet.sc .sc__typed .field {
+  flex: 1 1 12rem;
+  width: auto;
+}
+
+/* A yes/no field: a 24 px box, and the whole row is the 44 px target. */
+.charsheet .csf--check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--touch);
+  width: 100%;
+}
+.charsheet .csf--check input[type="checkbox"] {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  accent-color: var(--accent);
+}
+.charsheet .csf--check .csf__head {
+  flex: 1 1 auto;
+  order: 2;
+}
+.charsheet .csf--check .csf__l {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+  cursor: pointer;
+}
+
+/* Boosts: the visible box is small, the target is 44 x 44. */
+.charsheet.sc .boost__row {
+  grid-template-columns: minmax(4rem, 8rem) repeat(6, minmax(0, 1fr));
+}
+.charsheet.sc .boost__b,
+.charsheet.sc .boost__h,
+.charsheet.sc .boost__tot {
+  justify-self: stretch;
+}
+.charsheet.sc .boost__t {
+  width: 100%;
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+.charsheet.sc .boost__src {
+  overflow-wrap: anywhere;
+}
+@container app (max-width: 640px) {
+  .charsheet.sc .boost__row {
+    grid-template-columns: minmax(3.5rem, 5rem) repeat(6, minmax(0, 1fr));
+  }
+  .charsheet.sc .boost__t {
+    min-width: 0;
+  }
+}
