@@ -34,3 +34,41 @@
 .modal__danger {
   color: var(--warn);
 }
+
+/* A footer that stays in view (`stickyFoot`): a dialog whose body is longer
+   than the screen scrolls, and its answer — a note and the buttons — stays at
+   the foot throughout, so it is never below the fold. `note` is the line that
+   tells what the buttons will do, above them. */
+.modal--foot {
+  overscroll-behavior: contain;
+}
+.modal--foot .modal__acts {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-5));
+  z-index: 1;
+  margin: 0 calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5));
+  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  gap: var(--sp-2) var(--sp-3);
+  background: var(--paper-raised);
+  border-top: 1px solid var(--rule);
+}
+.modal--foot .modal__acts .btn {
+  white-space: nowrap;
+}
+/* A button that says why it is off: the buttons stay side by side and the
+   reason takes the line under them, rather than pushing its button onto a
+   row of its own on a phone. */
+.modal--foot .modal__acts > .btnw {
+  display: contents;
+}
+.modal--foot .modal__acts .btn__why {
+  order: 1;
+  flex: 1 0 100%;
+  text-align: right;
+}
+.modal__note {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

@@ -124,6 +124,26 @@ class RestoreIn(BaseModel):
     expected_version: int
 
 
+class RevealIn(BaseModel):
+    """Route #16, Show the table (D206): the ``reveal`` groups to show, and
+    where a live showing goes while a session is being played."""
+
+    groups: list[str] = Field(max_length=100)
+    targets: list[Literal["players", "discord"]] = Field(
+        default_factory=lambda: ["players"], max_length=2
+    )
+
+
+class TakeBackIn(BaseModel):
+    """Route #17, Take it back: the groups (every one when left out)."""
+
+    groups: list[str] | None = Field(default=None, max_length=100)
+
+
+class ProjectIn(BaseModel):
+    """Route #18, Make a block (IS-421): the new page's title."""
+
+    title: str | None = Field(default=None, max_length=200)
 class CreationStart(BaseModel):
     """Route #22: start a character — for yourself, or (a GM) for
     ``for_user_id``; for a character already on Members (``character_id``),

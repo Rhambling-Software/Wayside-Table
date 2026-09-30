@@ -385,7 +385,7 @@
       }
     ],
     "block": [
-      {"type": "heading", "fields": ["name", "level"], "group": "identity"},
+      {"type": "heading", "label": "Creature", "fields": ["name", "level"], "group": "identity"},
       {"type": "traits", "fields": ["rarity", "size", "traits"], "group": "identity"},
       {"type": "property", "label": "Perception", "fields": ["perception", "senses"], "group": "perception"},
       {

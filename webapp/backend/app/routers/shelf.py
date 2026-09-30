@@ -37,6 +37,7 @@ from app.schemas.shelf import (
     ShelfRevealCreate,
     ShelfRevealOut,
 )
+from app.schemas.sheets import ResourcesIn
 from app.services import shelf_service
 from app.services.audience_service import load_roster
 
@@ -234,6 +235,31 @@ async def reveal_shelf_card(
             status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
         )
     return reveal
+
+
+@router.post("/sessions/{session_id}/shelf/{card_id}/resources")
+async def change_card_resources(
+    card_id: uuid.UUID,
+    payload: ResourcesIn,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """A rules card's own hit points and conditions (D207; lane 11 route
+    #19): the ops of a sheet's hot half (``hp``, ``conditions.<slug>``)."""
+    try:
+        out = await shelf_service.apply_card_resources(
+            db, session, card_id, [op.model_dump() for op in payload.ops]
+        )
+    except shelf_service.CardResourcesError as exc:
+        content: dict = {"detail": exc.detail}
+        if exc.errors:
+            content["errors"] = exc.errors
+        return JSONResponse(status_code=422, content=content)
+    if out is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
+        )
+    return out
 
 
 @router.get("/sessions/{session_id}/revealed", response_model=list[ShelfRevealOut])

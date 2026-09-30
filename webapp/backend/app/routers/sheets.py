@@ -1,7 +1,8 @@
 """Character sheets and stat blocks (lane 11 PR 3, #737; contract §3.8,
-routes #1–12; PR 11 adds #14, the rests; PR 15 routes #22–25, Start a
-character, with two additive reads: the characters still being started
-(Members' "Carry on with …") and one of them).
+routes #1–12; PR 11 adds #14, the rests; PR 12 #15–18, Show the table, Take
+it back and Make a block; PR 15 #22–25, Start a character, with two additive
+reads: the characters still being started (Members' "Carry on with …") and
+one of them).
 
 ``router`` is mounted at ``/api/campaigns`` (like ``parties``);
 ``definitions_router`` at ``/api`` for route #1, which names no campaign.
@@ -21,7 +22,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_user, require_campaign_member
+from app.auth.dependencies import (
+    get_current_user,
+    require_admin,
+    require_campaign_member,
+)
 from app.database import get_db
 from app.models.campaign import Campaign
 from app.models.game_system import GameSystem
@@ -31,15 +36,19 @@ from app.schemas.sheets import (
     CreationStart,
     EntryPost,
     FinishIn,
+    ProjectIn,
     ResourcesIn,
     RestIn,
     RestoreIn,
+    RevealIn,
     RollIn,
     SheetCreate,
     SheetPatch,
+    TakeBackIn,
 )
+from app.reference import pack_sheets
 from app.services import sheet_definitions_service as defs
-from app.services import sheet_creation, sheet_rest, sheet_service
+from app.services import sheet_creation, sheet_rest, sheet_reveal, sheet_service
 from app.services.sheet_service import SheetChanged, SheetError
 
 router = APIRouter(tags=["sheets"])
@@ -107,6 +116,23 @@ async def get_definition(
         ),
         headers=headers,
     )
+
+
+# ── #21 Every definition on the instance (Admin packs, IS-430) ───────────────
+
+
+@definitions_router.get("/admin/sheet-definitions")
+async def admin_definitions(
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Each definition — built in, from a pack, or generated — with its
+    status, the pack it came from, how many sheets are made on it and its
+    fixtures' verdict. Newest version first within a system and kind."""
+    await defs.ensure_builtin(db)
+    rows = await pack_sheets.admin_list(db)
+    await db.commit()
+    return _json(rows)
 
 
 # ── #2 The campaign's definitions ────────────────────────────────────────────
@@ -414,6 +440,89 @@ async def sheet_picker(
     except SheetError as exc:
         return _error(exc)
     return _json(out)
+
+
+# ── #15–17 Show the table, Take it back (D206) ───────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/reveal")
+async def read_reveal(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The Show the table dialog: each group, whether the party reads it
+    now, the ones never shown; the targets; the session being played."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        return _json(await sheet_reveal.read(db, ctx))
+    except SheetError as exc:
+        return _error(exc)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/reveal")
+async def show_the_table(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: RevealIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The groups become the party's for good; while a session is being
+    played, the party's lines are shown at the table now as well."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_reveal.show(db, ctx, payload.groups, list(payload.targets))
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/reveal/take-back")
+async def take_it_back(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: TakeBackIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The groups (all when none are named) back to the GMs'; every live
+    showing of the block taken down, as a handout's is (D238)."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_reveal.take_back(db, ctx, payload.groups)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+# ── #18 Make a block (IS-421) ────────────────────────────────────────────────
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/project")
+async def make_a_block(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    payload: ProjectIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """A new NPC page, the GMs' alone, whose block is copied from this
+    character's sheet as it is now."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        out = await sheet_reveal.project(db, ctx, payload.title)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out, status.HTTP_201_CREATED)
 
 
 # ── #22–25 Start a character (wave B, PR 15) ─────────────────────────────────

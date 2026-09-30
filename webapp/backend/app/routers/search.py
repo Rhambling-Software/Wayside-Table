@@ -43,7 +43,7 @@ from app.models.lore_entry import LoreEntryAlias
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services import lore_service, wiki_audience, wiki_text
+from app.services import lore_service, sheet_projection, wiki_audience, wiki_text
 from app.services.audience_service import Roster, load_roster
 
 router = APIRouter()
@@ -323,12 +323,21 @@ async def _wiki(
             "" if wiki_audience.is_unidentified(entry) else alias_text,
         )
         phrase = _excerpt(title, q) if _matches(q, title) else _excerpt(readable, q)
+        # "NPC · has a block" (lane 11 PR 12, IS-422): Find says which pages
+        # the table card will draw a block for — the GMs', whose block it is.
+        block = (
+            "has a block"
+            if is_gm
+            and sheet_projection.is_projection(entry.stats)
+            and entry.stats.get("entity_kind") == "creature"
+            else None
+        )
         items.append(
             SearchItem(
                 id=entry.id,
                 kind="wiki",
                 title=title,
-                line=_join(entry.entry_type.value.replace("_", " "), phrase),
+                line=_join(entry.entry_type.value.replace("_", " "), block, phrase),
                 href=f"/campaigns/{campaign_id}/wiki/{entry.id}",
                 # The entry is visible to everyone; this *hit* is not, because
                 # the words matched sit in material only a GM can read.

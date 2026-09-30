@@ -46,7 +46,7 @@ from app.models.game_system import GameSystem
 from app.models.user import User
 from app.reference import adapters as adapter_registry
 from app.reference import affirmation as affirmation_module
-from app.reference import export_service, import_service, search_service
+from app.reference import export_service, import_service, pack_sheets, search_service
 from app.services import audit_service
 
 router = APIRouter()
@@ -109,6 +109,11 @@ class ImportResponse(BaseModel):
     #: when it is large enough to have gone to a worker — poll the pack for
     #: ``status`` in that case.
     mode: str
+    #: Pack format v2: one entry per sheet definition the pack carried, as
+    #: ``pack_sheets`` documents (also kept on ``pack.counts.sheet_definitions``,
+    #: which is where to read it after a queued import finishes). Empty when
+    #: the pack carried none, or when the import was queued.
+    sheet_definitions: list[dict] = []
 
 
 class ReferenceSearchResult(BaseModel):
@@ -401,7 +406,10 @@ async def _run_import(
 
     await db.commit()
     return ImportResponse(
-        pack=await _pack_response(db, pack), warnings=warnings, mode=mode
+        pack=await _pack_response(db, pack),
+        warnings=warnings,
+        mode=mode,
+        sheet_definitions=(pack.counts or {}).get("sheet_definitions", []),
     )
 
 
@@ -421,6 +429,7 @@ async def _disable(
     pack.status_detail = reason or None
     pack.disabled_at = utcnow()
     pack.disabled_by = user.id
+    await pack_sheets.deprecate_for_pack(db, pack)
     await audit_service.log_event(
         db,
         event="content_pack.disable",
@@ -441,6 +450,7 @@ async def _enable(db: AsyncSession, pack: ContentPack, *, user: User) -> Content
     pack.status_detail = None
     pack.disabled_at = None
     pack.disabled_by = None
+    await pack_sheets.restore_for_pack(db, pack)
     await audit_service.log_event(
         db,
         event="content_pack.enable",
@@ -470,6 +480,7 @@ async def _remove(db: AsyncSession, pack: ContentPack, *, user: User) -> None:
         target_id=str(pack.id),
         context={"scope": pack.scope, "key": pack.key, "counts": counts},
     )
+    await pack_sheets.deprecate_for_pack(db, pack)
     await db.delete(pack)
     await db.commit()
 

@@ -351,9 +351,11 @@ describe("the GM's locks (IS-407)", () => {
     sheets.fetchSheet.mockResolvedValue(ossian({ locked_paths: ["level"], version: 4 }).sheet);
     type(level(), 7);
     expect(await screen.findByText("Level is locked by the GM.", undefined, WAIT)).toBeInTheDocument();
-    await waitFor(() => expect(level()).toHaveAttribute("readonly"));
     // What could not be kept is not kept: the field is the GM's again.
-    expect(level()).toHaveValue(6);
+    await waitFor(() => {
+      expect(level()).toHaveAttribute("readonly");
+      expect(level()).toHaveValue(6);
+    });
     // The line warns in words true of it, not "Saved at".
     expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toContain("Not saved. That part of the sheet is the GM's to change.");
     expect(screen.queryByText(/^Saved at/)).toBeNull();
@@ -536,6 +538,14 @@ describe("the draft", () => {
     const a = editorReducer(start, { type: "edit", path: "level", value: 7 });
     expect(a.draft.data).toEqual({ level: 7 });
     expect(editorReducer(a, { type: "edit", path: "level", value: 6 }).draft.data).toEqual({});
+  });
+
+  it("drops a kept draft's value for a field locked since, for the player only", () => {
+    const restored = { base: 3, draft: { data: { level: 7, name: "Ossian" }, visibility: {}, locks: {} } };
+    const locked = ossian({ locked_paths: ["level"], version: 4 }).sheet;
+    expect(editorReducer(initialEditor, { type: "reset", sheet: locked, restored }).draft.data).toEqual({ name: "Ossian" });
+    const asGm = { ...locked, access: { ...locked.access, can_lock: true } };
+    expect(editorReducer(initialEditor, { type: "reset", sheet: asGm, restored }).draft.data).toEqual({ level: 7, name: "Ossian" });
   });
 
   it("keeps what was typed while a save was on the way", () => {

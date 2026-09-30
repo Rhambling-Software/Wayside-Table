@@ -45,6 +45,8 @@ import {
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { AuthContext } from "../../hooks/authContext.js";
 import { MakeSheetButton, mayMakeSheet } from "../sheet/MakeSheet.jsx";
+import { BlockSection, hasPageBlock } from "../sheet/BlockSection.jsx";
+import { isBlock } from "../sheet/Block.jsx";
 import { useRouted } from "../session/useRouted.js";
 import { ArticleTabs } from "../discussions/ArticleTalk.jsx";
 import { useTalkCount } from "../discussions/useTalk.js";
@@ -296,7 +298,9 @@ function BasedOn({ campaignId, referenceId }) {
 
 function Margin({ campaignId, entry, isGm }) {
   const facts = entry.sidebar_fields ?? [];
-  const statValues = entry.stats?.values ?? {};
+  // A sheet's block is drawn in the page itself (lane 11 PR 12, IS-419); the
+  // margin keeps an old stat envelope's figures only.
+  const statValues = isBlock(entry.stats) ? {} : (entry.stats?.values ?? {});
   return (
     <aside className="leaf__side">
       {entry.image_url && (
@@ -379,8 +383,13 @@ export default function Article() {
     };
   }, [campaignId]);
 
+  // The page says whether it has a draft (`has_draft`, a GM's read), so a page
+  // with none does not ask: GET /draft answers 404 for "none", and that 404
+  // was in the console of every GM's page load. An older answer without the
+  // field still asks.
+  const hasDraft = load.status === "done" ? (load.result?.has_draft ?? null) : false;
   useEffect(() => {
-    if (!isGm) return;
+    if (!isGm || hasDraft === false) return undefined;
     let cancelled = false;
     fetchLoreDraft(campaignId, entryId)
       .then((d) => !cancelled && setCurrentDraft(d))
@@ -388,7 +397,7 @@ export default function Article() {
     return () => {
       cancelled = true;
     };
-  }, [isGm, campaignId, entryId]);
+  }, [isGm, campaignId, entryId, hasDraft]);
 
   const handleUndo = useCallback(async () => {
     await undeleteLoreEntry(campaignId, entryId);
@@ -476,7 +485,7 @@ export default function Article() {
               campaignId={campaignId}
               entry={entry}
               sessions={sessions}
-              currentDraft={currentDraft}
+              currentDraft={hasDraft === false ? null : currentDraft}
               navigate={navigate}
               onDeleted={() => setDeletedFor(articleKey)}
             />
@@ -484,7 +493,8 @@ export default function Article() {
           {/* A page with a sheet (lane 11, D202): the numbers are on the sheet,
               which is not this page's text. Not while seeing it as someone:
               the sheet answers for the signed-in reader, not the preview. */}
-          {entry.sheet && !viewingAs && (
+          {/* A GM's creature block has its own row below (Edit the block). */}
+          {entry.sheet && !viewingAs && !(isGm && hasPageBlock(entry)) && (
             <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}/sheet`}>
               {OPEN_THE_SHEET}
             </Link>
@@ -536,6 +546,9 @@ export default function Article() {
           {entry.entry_type === "quest" && !viewingAs && (
             <QuestFacts campaignId={campaignId} entryId={entry.id} isGm={isGm} sessions={sessions} onChanged={load.retry} />
           )}
+          {/* The block, in the system's order (IS-419). Not while seeing it as
+              someone: its actions are the signed-in GM's. */}
+          {!viewingAs && <BlockSection campaignId={campaignId} entry={entry} isGm={isGm} sessions={sessions} />}
           <WikiText
             text={entry.text}
             resolveLink={resolveLink}

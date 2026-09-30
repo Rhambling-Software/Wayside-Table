@@ -28,6 +28,18 @@ const VISIBILITY_OPTIONS = [
   { value: "player_private", label: "Player private" },
 ];
 
+/**
+ * The page's stat block in this editor's shape. Since lane 11 PR 7 (D205) a
+ * page's `stats` is its sheet's projection (`kind: "sheet"`); the server keeps
+ * the old keys in its `legacy` member for the GMs, and saving still posts
+ * `{stats: {values, visibility}}`, which the server writes into the sheet.
+ * This editor goes in PR 13.
+ */
+export function legacyStats(stats) {
+  if (stats?.kind === "sheet") return stats.legacy ?? null;
+  return stats ?? null;
+}
+
 /** Flatten a schema section's groups into `{field_key: field_def}`. */
 export function indexSchemaFields(section) {
   const byKey = {};
@@ -226,7 +238,7 @@ export default function StatBlockEditor({
   onSaved,
 }) {
   const entryType = entry?.entry_type;
-  const stats = entry?.stats ?? null;
+  const stats = legacyStats(entry?.stats);
   const linkedKey = campaign?.game_system_ref?.key ?? null;
   const section = schema?.definition?.[entryType] ?? null;
 

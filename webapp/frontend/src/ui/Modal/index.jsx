@@ -53,6 +53,8 @@ export function Modal({
   onConfirm,
   busy = false,
   actions,
+  footnote,
+  stickyFoot = false,
   children,
   className,
 }) {
@@ -123,7 +125,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={cx("modal", className)}
+      className={cx("modal", stickyFoot && "modal--foot", className)}
       aria-labelledby={titleId}
       aria-modal="true"
       onCancel={onCancel}
@@ -146,7 +148,12 @@ export function Modal({
           autoComplete="off"
         />
       )}
-      {acts && <div className="modal__acts">{acts}</div>}
+      {acts && (
+        <div className="modal__acts">
+          {footnote && <p className="modal__note">{footnote}</p>}
+          {acts}
+        </div>
+      )}
     </dialog>
   );
 }

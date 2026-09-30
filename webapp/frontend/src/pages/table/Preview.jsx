@@ -22,6 +22,8 @@ import { fetchLoreEntry } from "../../api/campaigns.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { addShelfCard } from "../../api/shelf.js";
 import { CardFace } from "./CardFace.jsx";
+import { isBlock } from "../sheet/Block.jsx";
+import { SHOW_THE_TABLE } from "../../vocabulary.js";
 import { displayTitle, kindOf } from "./cardKinds.js";
 
 /** A raw lore entry, shaped the way `_lore_snapshot` would shape it. */
@@ -65,6 +67,7 @@ export function Preview({
   campaignId,
   sessionId,
   sceneId,
+  spotForNew,
   statLabel,
   onAdded,
   onStage,
@@ -120,14 +123,17 @@ export function Preview({
 
   const ensure = useCallback(async () => {
     if (already) return already;
+    // Beside the last card on screen (#980); none when there is no board.
+    const position = spotForNew?.() ?? null;
     const card = await addShelfCard(sessionId, {
       card_kind: kind === "wiki" ? "lore" : "rule",
       ...(kind === "wiki" ? { lore_entry_id: id } : { reference_entry_id: id }),
       ...(sceneId ? { scene_id: sceneId } : {}),
+      ...(position ? { position } : {}),
     });
     onAdded(card);
     return card;
-  }, [already, sessionId, kind, id, sceneId, onAdded]);
+  }, [already, sessionId, kind, id, sceneId, spotForNew, onAdded]);
 
   const act = (which, after) => async () => {
     setBusy(which);
@@ -180,7 +186,7 @@ export function Preview({
               <Icon name="spotlight" /> Spotlight
             </Button>
             <Button size="sm" busy={busy === "show"} onClick={act("show", onShowTable)}>
-              <Icon name="reveal" /> Show the table
+              <Icon name="reveal" /> {isBlock(snapshot.stats) ? SHOW_THE_TABLE : "Show the table"}
             </Button>
             {already ? (
               <Chip kind="on" icon="good">

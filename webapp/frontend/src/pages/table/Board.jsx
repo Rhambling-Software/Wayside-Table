@@ -3,10 +3,12 @@
  * IS-325 to IS-327, D117, D118).
  *
  * **Freeform, and the GM's placement is sacred (#235).** A card sits where it
- * was put, in stored pixels from the board's corner; one never placed
- * cascades by its place in the whole shelf, so it keeps the same spot
- * whichever scene is showing. Filtering to a scene fades the others in place
- * and never moves one (IS-320).
+ * was put, in stored pixels from the board's corner; the ones never placed
+ * are packed into the free spots around them (`placement.js`, #980), laid out
+ * over the whole shelf so each keeps its spot whichever scene is showing.
+ * Filtering to a scene fades the others in place and never moves one
+ * (IS-320). A card added at the table (a note, or from Find) is put beside
+ * the last card on screen, never on another (`spotForNew`).
  *
  * **A canvas that may be wider than the screen (D37).** The board scrolls
  * within itself, so the bar, the stage and the aside stay put. Cards past
@@ -34,10 +36,11 @@
  * does.
  */
 
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, cx } from "../../ui/index.js";
 import { TableCard } from "./TableCard.jsx";
-import { MIN_H, MIN_W, boardScale, displayTitle, positionFor, rem } from "./cardKinds.js";
+import { MIN_H, MIN_W, boardScale, displayTitle, rem } from "./cardKinds.js";
+import { layoutBoard, placeNew } from "./placement.js";
 
 const STEP = 8;
 const BIG_STEP = 40;
@@ -123,9 +126,20 @@ export function Board({
   const scrollRef = useRef(null);
   const cardRefs = useRef(new Map());
   const cardsRef = useRef(cards);
+  // Every card's box: where it was put, or packed around those that were
+  // (`placement.js`, #980). Laid out over the whole shelf, not the scene on
+  // show, so filtering never moves a card.
+  // The card in hand, by pointer or keyboard, and where it was picked up:
+  // the others are packed around that spot until it is dropped.
+  const [held, setHeld] = useState(null);
+  const layout = useMemo(() => layoutBoard(cards, held), [cards, held]);
+  const layoutRef = useRef(layout);
+  const shownRef = useRef(shown);
   useEffect(() => {
     cardsRef.current = cards;
-  }, [cards]);
+    layoutRef.current = layout;
+    shownRef.current = shown;
+  }, [cards, layout, shown]);
   const hintId = `placing-${sessionId}`;
 
   /* ── What is on screen: the edges' counts (IS-326) ──────────────────────── */
@@ -234,6 +248,7 @@ export function Board({
     frameRef.current = null;
     setDragId(null);
     setRoom(null);
+    setHeld(null);
     if (d) onSavePosition(d.cardId);
   }, [onSavePosition]);
 
@@ -244,7 +259,7 @@ export function Board({
       e.stopPropagation();
       const sc = scrollRef.current;
       const scale = boardScale();
-      const boxes = cardsRef.current.map((c, i) => positionFor(c, i));
+      const boxes = layoutRef.current;
       dragRef.current = {
         mode,
         cardId: card.id,
@@ -255,10 +270,11 @@ export function Board({
         startLeft: sc?.scrollLeft ?? 0,
         startTop: sc?.scrollTop ?? 0,
         scale,
-        orig: positionFor(card, index),
+        orig: boxes[index] ?? layoutBoard([card])[0],
         // The board's right edge before the drag, for the room it grows into.
         edge: Math.max(0, ...boxes.map((b) => b.x + b.w)) + MARGIN,
       };
+      setHeld({ id: card.id, box: dragRef.current.orig });
       if (mode === "move") {
         setDragId(card.id);
         reach();
@@ -293,11 +309,12 @@ export function Board({
   const begin = useCallback(
     (card, mode) => {
       const index = cardsRef.current.findIndex((c) => c.id === card.id);
-      const orig = positionFor(card, index);
+      const orig = layoutRef.current[index] ?? layoutBoard([card])[0];
       // The card gets its whole geometry stored, so a nudge of a never-placed
       // card moves it from where it is drawn rather than from the corner.
       setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, position: orig } : c)));
       setPlacing({ cardId: card.id, mode, orig });
+      setHeld({ id: card.id, box: orig });
       setSaid(
         `${mode === "move" ? "Moving" : "Resizing"} ${displayTitle(card)}. Arrow keys ${
           mode === "move" ? "move it" : "change its size"
@@ -312,6 +329,7 @@ export function Board({
       const p = placing;
       if (!p) return;
       setPlacing(null);
+      setHeld(null);
       const card = cardsRef.current.find((c) => c.id === p.cardId);
       const title = card ? displayTitle(card) : "The card";
       if (keep) {
@@ -454,7 +472,29 @@ export function Board({
     onOverview?.(true);
   }, [fit, leave, onOverview]);
 
-  useImperativeHandle(api, () => ({ toggleOverview }), [toggleOverview]);
+  /**
+   * Where a card added now should go (#980): beside the last card on screen,
+   * never on another. Null before the board has been measured, and the card
+   * is then packed with the others nobody placed.
+   */
+  const spotForNew = useCallback(() => {
+    const sc = scrollRef.current;
+    const k = boardScale();
+    // In the overview, the 1:1 view it was opened from is the one that counts.
+    const v = fit
+      ? { left: fit.left, top: fit.top, width: fit.width, height: fit.height }
+      : sc
+        ? { left: sc.scrollLeft, top: sc.scrollTop, width: sc.clientWidth, height: sc.clientHeight }
+        : null;
+    if (!v) return null;
+    return placeNew(
+      layoutRef.current,
+      { left: v.left / k, top: v.top / k, width: v.width / k, height: v.height / k },
+      { shown: cardsRef.current.map((c) => shownRef.current.has(c.id)) },
+    );
+  }, [fit]);
+
+  useImperativeHandle(api, () => ({ toggleOverview, spotForNew }), [toggleOverview, spotForNew]);
 
   useLayoutEffect(() => {
     const sc = scrollRef.current;
@@ -480,7 +520,7 @@ export function Board({
 
   /* ── The board ──────────────────────────────────────────────────────────── */
 
-  const boxes = cards.map((c, i) => positionFor(c, i));
+  const boxes = layout;
   const furthest = Math.max(0, ...boxes.map((b) => b.x + b.w)) + MARGIN;
   const lowest = Math.max(0, ...boxes.map((b) => b.y + b.h)) + MARGIN;
   const right = room ? Math.max(furthest, room.right) : furthest;
@@ -531,6 +571,7 @@ export function Board({
             }}
             card={card}
             index={index}
+            box={layout[index]}
             number={visible ? numbers.get(card.id) : null}
             hidden={!visible}
             spotlit={card.id === spotlightId}
