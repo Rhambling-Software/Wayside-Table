@@ -71,7 +71,7 @@ async def test_nothing_to_ask_about_is_a_null_prompt(
     resp = await player_client.get(PROMPT)
 
     assert resp.status_code == 200
-    assert resp.json() == {"prompt": None}
+    assert resp.json() == {"prompt": None, "prompts": []}
 
 
 async def test_the_endpoint_requires_a_signed_in_user(anon_client: AsyncClient):
@@ -206,6 +206,109 @@ async def test_a_campaign_with_no_gm_still_asks(
     prompt = (await player_client.get(PROMPT)).json()["prompt"]
     assert prompt is not None
     assert prompt["gm_name"] is None
+
+
+# ── Two campaigns at once (#980) ──────────────────────────────────────────────
+#
+# The owner plays in two campaigns that both played last night. Home asked
+# about one, and the other only appeared on a refresh after the first was
+# answered — which read as the same question twice. Both are asked at once.
+
+
+async def _second_campaign(
+    db: AsyncSession, gm_user: User, player_user: User, *, role="player"
+) -> Campaign:
+    from app.models.campaign import CampaignMember, MemberRole
+
+    other = Campaign(name="The Tuesday Tide", game_system="D&D 5e", owner_id=gm_user.id)
+    db.add(other)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=other.id, user_id=gm_user.id, role=MemberRole.gm))
+    if role == "gm":
+        # The player is a GM of this one too — the GM-copy case.
+        db.add(
+            CampaignMember(
+                campaign_id=other.id, user_id=player_user.id, role=MemberRole.gm
+            )
+        )
+    else:
+        db.add(
+            CampaignMember(
+                campaign_id=other.id, user_id=player_user.id, role=MemberRole.player
+            )
+        )
+    await db.flush()
+    return other
+
+
+async def test_two_campaigns_are_asked_about_together_newest_first(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    other = await _second_campaign(db, gm_user, player_user)
+    older = await _held(db, campaign_with_player, gm_user, hours_ago=16)
+    newer = await _held(db, other, gm_user, hours_ago=8, title="The Reading Room")
+
+    body = (await player_client.get(PROMPT)).json()
+
+    assert [p["session_id"] for p in body["prompts"]] == [str(newer.id), str(older.id)]
+    assert [p["campaign_id"] for p in body["prompts"]] == [
+        str(other.id),
+        str(campaign_with_player.id),
+    ]
+    # `prompt` is the first of them, for a client that reads one.
+    assert body["prompt"] == body["prompts"][0]
+
+
+async def test_one_campaign_is_still_one_ask_about_its_newest_session(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    await _held(db, campaign_with_player, gm_user, hours_ago=30, title="Session 12")
+    newest = await _held(db, campaign_with_player, gm_user, hours_ago=3)
+
+    prompts = (await player_client.get(PROMPT)).json()["prompts"]
+
+    assert [p["session_id"] for p in prompts] == [str(newest.id)]
+
+
+async def test_answering_one_campaign_leaves_the_other_asking(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    other = await _second_campaign(db, gm_user, player_user)
+    first = await _held(db, campaign_with_player, gm_user, hours_ago=16)
+    second = await _held(db, other, gm_user, hours_ago=8)
+
+    await player_client.post(_feedback_url(second.id), json={"star": "The ledger"})
+
+    prompts = (await player_client.get(PROMPT)).json()["prompts"]
+    assert [p["session_id"] for p in prompts] == [str(first.id)]
+
+
+async def test_a_campaign_the_player_gms_is_not_asked_about(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    """The owner's "(GM copy)" of a campaign he plays in: the same night's
+    session in both, and only the seat he played in is asked."""
+    gm_copy = await _second_campaign(db, gm_user, player_user, role="gm")
+    played = await _held(db, campaign_with_player, gm_user, hours_ago=16)
+    await _held(db, gm_copy, gm_user, hours_ago=16)
+
+    prompts = (await player_client.get(PROMPT)).json()["prompts"]
+    assert [p["session_id"] for p in prompts] == [str(played.id)]
 
 
 # ── Asked once ────────────────────────────────────────────────────────────────
