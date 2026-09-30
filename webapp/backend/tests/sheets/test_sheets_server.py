@@ -70,7 +70,28 @@ TEST_CHARACTER = {
             "kinds": ["item"],
             "row": {"qty": {"type": "int", "label": "Qty", "min": 0, "default": 1}},
         },
+        # Ranks on a PF2e-style and a 5e-style scale: stored as an ordinal or
+        # a name, as the evaluator's rank() reads either.
+        "athletics.rank": {"type": "rank", "label": "Athletics", "scale": "pf2e"},
+        "athletics.total": {
+            "type": "computed",
+            "label": "Athletics",
+            "expr": "@dex + rank(@athletics.rank)",
+        },
+        "stealth.prof": {"type": "rank", "label": "Stealth", "scale": "dnd5e"},
+        "stealth.total": {
+            "type": "computed",
+            "label": "Stealth",
+            "expr": "@dex + rank(@stealth.prof)",
+        },
         "notes": {"type": "richtext", "label": "Notes", "wiki_section": "Notes"},
+    },
+    "scales": {
+        "pf2e": {
+            "names": ["untrained", "trained", "expert", "master", "legendary"],
+            "bonus": [0, 2, 4, 6, 8],
+        },
+        "dnd5e": {"names": ["none", "proficient", "expertise"], "bonus": [0, 2, 4]},
     },
     "reveal": [{"id": "identity", "label": "Level & XP", "fields": ["name", "level"]}],
     "views": {
@@ -506,6 +527,54 @@ async def test_a_gm_lock_refuses_the_player(api, world, db):
     r = await _patch(api, "dana", r.json(), data={"level": 2})
     assert r.status_code == 200
     assert r.json()["values"]["hp.max"] == 12
+
+
+@pytest.mark.parametrize(
+    ("path", "name", "total", "unknown", "top", "names"),
+    [
+        (
+            "athletics.rank",
+            "expert",
+            7,
+            "Expert",
+            4,
+            "untrained, trained, expert, master, legendary",
+        ),
+        (
+            "stealth.prof",
+            "proficient",
+            5,
+            "jack of all trades",
+            2,
+            "none, proficient, expertise",
+        ),
+    ],
+)
+async def test_a_rank_is_an_ordinal_or_a_name_on_its_scale(
+    api, world, db, path, name, total, unknown, top, names
+):
+    await _test_system(db, world)
+    page = await _ossian(db, world)
+    sheet = await _make(api, "priya", page, data={"dex": 3})
+    total_path = path.split(".")[0] + ".total"
+
+    r = await _patch(api, "priya", sheet, data={path: name})
+    assert r.status_code == 200, r.text
+    sheet = r.json()
+    assert sheet["data"][path] == name  # stored as given
+    assert sheet["values"][total_path] == total
+
+    r = await _patch(api, "priya", sheet, data={path: 1})
+    assert r.status_code == 200, r.text
+    sheet = r.json()
+    assert sheet["data"][path] == 1
+    assert sheet["values"][total_path] == 5
+
+    message = f"is a rank: 0–{top} or one of {names}"
+    for bad in (unknown, top + 1, -1, 1.5):
+        r = await _patch(api, "priya", sheet, data={path: bad})
+        assert r.status_code == 422, bad
+        assert r.json()["errors"] == [{"path": path, "message": message}]
 
 
 async def test_an_override_wins_over_the_worked_out_value(api, world, db):
