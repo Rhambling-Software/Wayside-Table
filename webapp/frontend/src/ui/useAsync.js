@@ -14,7 +14,9 @@
  *
  * A run that finishes after the component unmounted, or after a newer run
  * started, is dropped rather than written, so a stale answer never overwrites
- * a fresh one.
+ * a fresh one. `run` resolves to `undefined` for a run that a newer one (or
+ * `reset`) has overtaken, so a caller that writes the answer into its own
+ * state can't draw it over the newer one either (#941, after #932).
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -45,7 +47,8 @@ export function useAsync(fn, { immediate = false, args = [] } = {}) {
     setState({ status: "busy", error: null, result: undefined, since: Date.now() });
     try {
       const result = await fnRef.current(...a);
-      if (alive.current && id === seq.current) setState({ status: "done", error: null, result, since: null });
+      if (id !== seq.current) return undefined;
+      if (alive.current) setState({ status: "done", error: null, result, since: null });
       return result;
     } catch (error) {
       if (alive.current && id === seq.current) setState({ status: "failed", error, result: undefined, since: null });
