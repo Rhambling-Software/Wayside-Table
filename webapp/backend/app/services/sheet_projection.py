@@ -118,7 +118,11 @@ class Visibility:
         return key, None
 
     def groups_of(self, path: str) -> list[str]:
-        return [gid for gid, specs in self.groups if any(_spec_matches(s, path) for s in specs)]
+        return [
+            gid
+            for gid, specs in self.groups
+            if any(_spec_matches(s, path) for s in specs)
+        ]
 
     def audience_json(self, key: str) -> dict:
         """The effective audience of *key*, as stored JSON."""
@@ -258,7 +262,9 @@ def render_block(
         if not isinstance(item, Mapping):
             continue
         t = item.get("type")
-        paths = list(item.get("fields") or ([item["field"]] if item.get("field") else []))
+        paths = list(
+            item.get("fields") or ([item["field"]] if item.get("field") else [])
+        )
         vals = [value_of(p) for p in paths]
         if item.get("conditioned") and all(_empty(v) for v in vals):
             continue
@@ -270,7 +276,8 @@ def render_block(
         if t == "heading":
             line["text"] = _fmt(vals[0], paths[0], fields) if vals else ""
             rest = " ".join(
-                _fmt(v, p, fields) for v, p in zip(vals[1:], paths[1:], strict=False)
+                _fmt(v, p, fields)
+                for v, p in zip(vals[1:], paths[1:], strict=False)
                 if not _empty(v)
             )
             level = " ".join(x for x in (item.get("label") or "", rest) if x)
@@ -298,7 +305,8 @@ def render_block(
             line["text"] = str(item["text"])
         else:
             line["text"] = "; ".join(
-                _fmt(v, p, fields) for v, p in zip(vals, paths, strict=False)
+                _fmt(v, p, fields)
+                for v, p in zip(vals, paths, strict=False)
                 if not _empty(v)
             )
         lines.append(line)
@@ -313,7 +321,14 @@ def _plain_block(fields: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]
         if path == "name":
             continue
         t = spec.get("type")
-        if t in ("richtext", "computed", "derived_rows", "entries", "resource", "track"):
+        if t in (
+            "richtext",
+            "computed",
+            "derived_rows",
+            "entries",
+            "resource",
+            "track",
+        ):
             continue
         kind = "list" if t in ("rows", "tags") else "property"
         items.append(
@@ -328,7 +343,7 @@ def _plain_block(fields: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]
 
 
 def summary_of(lines: Iterable[Mapping[str, Any]]) -> str:
-    """"Creature 4 · Unique · Medium · AC 21 · HP 44/58" from the lines a
+    """ "Creature 4 · Unique · Medium · AC 21 · HP 44/58" from the lines a
     reader can see."""
     parts: list[str] = []
     props = 0

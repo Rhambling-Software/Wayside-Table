@@ -302,7 +302,9 @@ class CharacterSheetVersion(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("sheet_id", "number", name="uq_character_sheet_versions_number"),
+        UniqueConstraint(
+            "sheet_id", "number", name="uq_character_sheet_versions_number"
+        ),
         CheckConstraint(
             _in_list("kind", VERSION_KINDS), name="ck_character_sheet_versions_kind"
         ),

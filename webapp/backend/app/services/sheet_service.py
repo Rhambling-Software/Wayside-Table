@@ -39,7 +39,7 @@ import copy
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import ValidationError
@@ -230,9 +230,7 @@ async def _ctx(
     user: User,
 ) -> Ctx:
     viewer = roster.viewer(user.id)
-    is_owner = sheet.entity_kind == "character" and roster.plays_page(
-        user.id, entry.id
-    )
+    is_owner = sheet.entity_kind == "character" and roster.plays_page(user.id, entry.id)
     ref = await defs.get_ref(db, sheet.definition_id)
     cd = await defs.compiled(db, ref)
     return Ctx(
@@ -361,7 +359,9 @@ async def resolve_entries(
     db: AsyncSession, campaign_id: uuid.UUID, entries: list
 ) -> Resolved:
     rows = [
-        r for r in entries or [] if isinstance(r, Mapping) and isinstance(r.get("ref"), Mapping)
+        r
+        for r in entries or []
+        if isinstance(r, Mapping) and isinstance(r.get("ref"), Mapping)
     ]
     out = Resolved(reference={}, rows={}, notices={})
     if not rows:
@@ -643,13 +643,19 @@ def _prose(ctx: Ctx, reader: Reader) -> dict[str, str]:
     return out
 
 
-async def _name(db: AsyncSession, roster: Roster, user_id: uuid.UUID | None) -> dict | None:
+async def _name(
+    db: AsyncSession, roster: Roster, user_id: uuid.UUID | None
+) -> dict | None:
     if user_id is None:
         return None
     name = roster.name(user_id)
     if name is None:
         user = await db.get(User, user_id)
-        name = (user.display_name_override or user.display_name) if user else "Deleted user"
+        name = (
+            (user.display_name_override or user.display_name)
+            if user
+            else "Deleted user"
+        )
     return {"id": user_id, "name": name}
 
 
@@ -747,7 +753,9 @@ async def sheet_out(
 
 def _advancement(ctx: Ctx, values: Mapping[str, Any], reader: Reader) -> dict | None:
     adv = ctx.definition.get("advancement")
-    if not isinstance(adv, Mapping) or not reader.sees(str(adv.get("level") or "level")):
+    if not isinstance(adv, Mapping) or not reader.sees(
+        str(adv.get("level") or "level")
+    ):
         return None
     return {
         "mode": ctx.campaign.advancement,
@@ -899,7 +907,9 @@ async def record_version(
         for key, value in snapshot.items():
             setattr(last, key, value)
         if summary and summary not in last.summary:
-            last.summary = _clip(f"{last.summary}; {summary}" if last.summary else summary)
+            last.summary = _clip(
+                f"{last.summary}; {summary}" if last.summary else summary
+            )
         last.updated_at = now
         return last
     version = CharacterSheetVersion(
@@ -1014,7 +1024,9 @@ class Change:
                 labels.append(ctx.label(path))
         if labels:
             self.changed = True
-            self.summary.append(", ".join(labels[:6]) + (" …" if len(labels) > 6 else ""))
+            self.summary.append(
+                ", ".join(labels[:6]) + (" …" if len(labels) > 6 else "")
+            )
 
     # overrides ------------------------------------------------------------
 
@@ -1023,7 +1035,11 @@ class Change:
         for path, value in values.items():
             spec = ctx.fields.get(path)
             where = f"overrides.{path}"
-            if spec is None or spec.get("type") != "computed" or not spec.get("overridable"):
+            if (
+                spec is None
+                or spec.get("type") != "computed"
+                or not spec.get("overridable")
+            ):
                 self.problems.append((where, "can't be overridden"))
                 continue
             lock = _locked_by(ctx, path, self.locked)
@@ -1040,7 +1056,9 @@ class Change:
                 self.problems.append((f"{where}.value", "is a number"))
                 continue
             if not isinstance(reason, str) or not reason.strip() or len(reason) > 200:
-                self.problems.append((f"{where}.reason", "says why, in at most 200 characters"))
+                self.problems.append(
+                    (f"{where}.reason", "says why, in at most 200 characters")
+                )
                 continue
             clean = {"value": sheet_values._normal(number), "reason": reason.strip()}
             if self.overrides.get(path) != clean:
@@ -1063,7 +1081,9 @@ class Change:
     def set_visibility(self, values: Mapping[str, AudienceIn | None]) -> None:
         ctx = self.ctx
         if not ctx.access.can_edit_visibility:
-            raise SheetError("Only a GM or the character's player can choose who sees it.", 403)
+            raise SheetError(
+                "Only a GM or the character's player can choose who sees it.", 403
+            )
         touched = False
         for key, wire in values.items():
             where = f"visibility.{key}"
@@ -1083,8 +1103,11 @@ class Change:
             if ctx.sheet.entity_kind == "character" and wire.kind == AUDIENCE_GM:
                 # L5: a character's player always reads their whole sheet.
                 self.problems.append(
-                    (where, "can't be hidden from the character's player; "
-                     "write GM secrets on the page's GM block")
+                    (
+                        where,
+                        "can't be hidden from the character's player; "
+                        "write GM secrets on the page's GM block",
+                    )
                 )
                 continue
             try:
@@ -1106,7 +1129,9 @@ class Change:
             raise SheetError("Only a GM can lock part of a sheet.", 403)
         for key, on in values.items():
             if not self._audience_key(key) or key == "*":
-                self.problems.append((f"locks.{key}", "is not a field or group of this sheet"))
+                self.problems.append(
+                    (f"locks.{key}", "is not a field or group of this sheet")
+                )
                 continue
             if on and key not in self.locked:
                 self.locked.append(key)
@@ -1121,16 +1146,22 @@ class Change:
 
     def _row_spec(self, field: str, kind: str | None) -> dict[str, Any]:
         ctx = self.ctx
-        spec = dict(((ctx.definition.get("entries") or {}).get(kind) or {}).get("row") or {})
+        spec = dict(
+            ((ctx.definition.get("entries") or {}).get(kind) or {}).get("row") or {}
+        )
         spec.update((ctx.fields.get(field) or {}).get("row") or {})
         return spec
 
-    async def add_entry(self, db: AsyncSession, item: Mapping[str, Any], where: str) -> None:
+    async def add_entry(
+        self, db: AsyncSession, item: Mapping[str, Any], where: str
+    ) -> None:
         ctx = self.ctx
         field = item.get("field")
         spec = ctx.fields.get(field) if isinstance(field, str) else None
         if spec is None or spec.get("type") != "entries":
-            self.problems.append((f"{where}.field", "is not a list of entries on this sheet"))
+            self.problems.append(
+                (f"{where}.field", "is not a list of entries on this sheet")
+            )
             return
         lock = _locked_by(ctx, field, self.locked)
         if lock:
@@ -1145,13 +1176,17 @@ class Change:
         live = None
         if ref is not None:
             live = await visible_record(
-                db, ctx, _as_uuid(ref.get("entry_id") if isinstance(ref, Mapping) else None)
+                db,
+                ctx,
+                _as_uuid(ref.get("entry_id") if isinstance(ref, Mapping) else None),
             )
             if live is None:
                 self.problems.append((f"{where}.ref", NOT_IN_RULES))
                 return
             if kinds and live["kind"] not in kinds:
-                self.problems.append((f"{where}.ref", f"{ctx.label(field)} takes {', '.join(kinds)}"))
+                self.problems.append(
+                    (f"{where}.ref", f"{ctx.label(field)} takes {', '.join(kinds)}")
+                )
                 return
             kind = live["kind"]
             name = name or live["name"]
@@ -1161,7 +1196,9 @@ class Change:
                 return
             kind = item.get("kind") or (kinds[0] if kinds else "other")
             if kinds and kind not in kinds:
-                self.problems.append((f"{where}.kind", f"is one of: {', '.join(kinds)}"))
+                self.problems.append(
+                    (f"{where}.kind", f"is one of: {', '.join(kinds)}")
+                )
                 return
         if not isinstance(name, str) or len(name) > 200:
             self.problems.append((f"{where}.name", "is at most 200 characters"))
@@ -1244,16 +1281,22 @@ class Change:
             for k, v in ov.items():
                 if v is None:
                     merged.pop(k, None)
-                elif isinstance(v, (str, int, float, bool, list)) and len(str(v)) <= 2000:
+                elif (
+                    isinstance(v, (str, int, float, bool, list)) and len(str(v)) <= 2000
+                ):
                     merged[k] = v
                 else:
                     self.problems.append((f"{where}.overrides.{k}", "is a short value"))
             if len(merged) > ENTRY_OVERRIDES_MAX:
-                self.problems.append((f"{where}.overrides", f"holds at most {ENTRY_OVERRIDES_MAX}"))
+                self.problems.append(
+                    (f"{where}.overrides", f"holds at most {ENTRY_OVERRIDES_MAX}")
+                )
                 return
             row["overrides"] = merged
         self.changed = True
-        self.summary.append(f"{ctx.label(str(row.get('field'))).lower()}: changed {row.get('name')}")
+        self.summary.append(
+            f"{ctx.label(str(row.get('field'))).lower()}: changed {row.get('name')}"
+        )
 
     def remove_entry(self, row_id: Any, where: str) -> None:
         ctx = self.ctx
@@ -1266,7 +1309,9 @@ class Change:
             raise _refuse_lock(lock)
         self.entries.remove(row)
         self.changed = True
-        self.summary.append(f"{ctx.label(str(row.get('field'))).lower()}: removed {row.get('name')}")
+        self.summary.append(
+            f"{ctx.label(str(row.get('field'))).lower()}: removed {row.get('name')}"
+        )
 
     async def entries_patch(self, db: AsyncSession, patch: Mapping[str, Any]) -> None:
         for i, item in enumerate(patch.get("add") or []):
@@ -1344,9 +1389,13 @@ async def add_entry(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> dict
     change = Change(ctx)
     field = body.get("field")
     if field is None:
-        live = await visible_record(db, ctx, _as_uuid((body.get("ref") or {}).get("entry_id")))
+        live = await visible_record(
+            db, ctx, _as_uuid((body.get("ref") or {}).get("entry_id"))
+        )
         if live is None:
-            raise SheetError(NOT_IN_RULES, 422, [{"path": "ref", "message": NOT_IN_RULES}])
+            raise SheetError(
+                NOT_IN_RULES, 422, [{"path": "ref", "message": NOT_IN_RULES}]
+            )
         field = next(
             (
                 path
@@ -1408,9 +1457,15 @@ async def restore(
                     change.overrides[path] = copy.deepcopy(current.overrides[path])
                 else:
                     change.overrides.pop(path, None)
-        kept = [r for r in current.entries or [] if _locked_by(ctx, str(r.get("field")), change.locked)]
+        kept = [
+            r
+            for r in current.entries or []
+            if _locked_by(ctx, str(r.get("field")), change.locked)
+        ]
         change.entries = [
-            r for r in change.entries if not _locked_by(ctx, str(r.get("field")), change.locked)
+            r
+            for r in change.entries
+            if not _locked_by(ctx, str(r.get("field")), change.locked)
         ] + copy.deepcopy(kept)
     resolved, evaluation = await _save(
         db, ctx, change, kind="restore", summary=f"Put back version {version.number}"
@@ -1445,7 +1500,9 @@ async def create_sheet(
     kind = defs.PAGE_KINDS.get(str(entry_type))
     if kind is None:
         raise SheetError(_no_sheet_for(str(entry_type)), 422)
-    if not (viewer.is_gm or (kind == "character" and roster.plays_page(user.id, entry.id))):
+    if not (
+        viewer.is_gm or (kind == "character" and roster.plays_page(user.id, entry.id))
+    ):
         raise SheetError("Only a GM or the character's player can make its sheet.", 403)
     if await db.scalar(
         select(CharacterSheet.id).where(CharacterSheet.lore_entry_id == entry.id)
@@ -1498,7 +1555,11 @@ async def create_sheet(
         await change.add_entry(db, item, f"entries[{i}]")
     change.raise_problems()
     name_spec = ctx.fields.get("name")
-    if name_spec is not None and name_spec.get("type") == "str" and not change.data.get("name"):
+    if (
+        name_spec is not None
+        and name_spec.get("type") == "str"
+        and not change.data.get("name")
+    ):
         limit = name_spec.get("max_length") or sheet_values.STR_MAX
         change.data["name"] = wiki_audience.table_title(entry)[:limit]
     resolved = await resolve_entries(db, campaign_id, change.entries)
@@ -1549,7 +1610,9 @@ async def apply_resources(
         kind = op.get("op")
         value = op.get("value")
         if path.startswith("conditions."):
-            await _condition(db, ctx, res, path[len("conditions.") :], kind, value, where, problems)
+            await _condition(
+                db, ctx, res, path[len("conditions.") :], kind, value, where, problems
+            )
             continue
         spec = ctx.fields.get(path) or {}
         t = spec.get("type")
@@ -1571,7 +1634,11 @@ async def apply_resources(
             continue
         part = op.get("part") or "current"
         raw = res.get(path)
-        raw = dict(raw) if isinstance(raw, Mapping) else ({"current": raw} if raw is not None else {})
+        raw = (
+            dict(raw)
+            if isinstance(raw, Mapping)
+            else ({"current": raw} if raw is not None else {})
+        )
         if part == "temp":
             current = raw.get("temp") or 0
             raw["temp"] = _clamp(value if kind == "set" else current + value, 0, None)
@@ -1587,7 +1654,9 @@ async def apply_resources(
             continue
         res[path] = raw
     if problems:
-        raise SheetError("Some of that doesn't fit the sheet.", 422, _problems(problems))
+        raise SheetError(
+            "Some of that doesn't fit the sheet.", 422, _problems(problems)
+        )
     sheet.resources = res
     sheet.resources_rev = (sheet.resources_rev or 0) + 1
     await db.flush()
@@ -1609,16 +1678,24 @@ async def _condition(db, ctx, res, slug, kind, value, where, problems) -> None:
             problems.append((f"{where}.value", "is {value, ref?}"))
             return
         amount = value.get("value")
-        if amount is not None and not isinstance(amount, bool) and not (
-            sheet_values._number(amount) and 0 <= amount <= 99
+        if (
+            amount is not None
+            and not isinstance(amount, bool)
+            and not (sheet_values._number(amount) and 0 <= amount <= 99)
         ):
             problems.append((f"{where}.value.value", "is a number from 0 to 99"))
             return
-        cond: dict[str, Any] = {"value": sheet_values._normal(amount) if sheet_values._number(amount) else amount}
+        cond: dict[str, Any] = {
+            "value": sheet_values._normal(amount)
+            if sheet_values._number(amount)
+            else amount
+        }
         ref = value.get("ref")
         if ref is not None:
             live = await visible_record(
-                db, ctx, _as_uuid(ref.get("entry_id") if isinstance(ref, Mapping) else None)
+                db,
+                ctx,
+                _as_uuid(ref.get("entry_id") if isinstance(ref, Mapping) else None),
             )
             if live is None:
                 problems.append((f"{where}.value.ref", NOT_IN_RULES))
@@ -1641,7 +1718,10 @@ async def _condition(db, ctx, res, slug, kind, value, where, problems) -> None:
         if new <= 0:
             conditions.pop(slug, None)
         else:
-            conditions[slug] = {**(current if isinstance(current, Mapping) else {}), "value": _clamp(new, 0, 99)}
+            conditions[slug] = {
+                **(current if isinstance(current, Mapping) else {}),
+                "value": _clamp(new, 0, 99),
+            }
     else:
         problems.append((f"{where}.op", "is set, add or reset"))
         return
@@ -1709,7 +1789,12 @@ async def picker(
             raise SheetError(
                 "This sheet has no such list.",
                 422,
-                [{"path": "field", "message": "is not a list of entries on this sheet"}],
+                [
+                    {
+                        "path": "field",
+                        "message": "is not a list of entries on this sheet",
+                    }
+                ],
             )
         accepts = sorted(spec.get("kinds") or [])
     else:
@@ -1724,7 +1809,9 @@ async def picker(
     if ctx.campaign.game_system_id is not None:
         system_key = (
             await db.scalar(
-                select(GameSystem.key).where(GameSystem.id == ctx.campaign.game_system_id)
+                select(GameSystem.key).where(
+                    GameSystem.id == ctx.campaign.game_system_id
+                )
             )
         ) or system_key
     one_kind = kind or (accepts[0] if len(accepts) == 1 else None)
