@@ -588,7 +588,9 @@ def feat_why(
     fields = record.get("fields") or {}
     category = fields.get("category")
     if accepts and category not in (None, *accepts):
-        return f"It is a {_category_words(category)} feat."
+        words = _category_words(category)
+        article = "an" if words[:1].lower() in "aeiou" else "a"
+        return f"It is {article} {words} feat."
     own = record.get("level")
     if _num(own) and own > level:
         return f"From level {int(own)}."
