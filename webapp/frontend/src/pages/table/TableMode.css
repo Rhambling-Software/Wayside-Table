@@ -1447,3 +1447,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The card's hit point and condition buttons are pressed all evening: on the
+   board's dark ground a ghost button reads as a word, so on the card they carry
+   the board's rule as an edge, and the − and + are full size, not underlined. */
+.tm .card-hot .res__btn,
+.tm .card-hot .cs__condbtn {
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-2);
+  font-size: var(--step-0);
+  text-decoration: none;
+}

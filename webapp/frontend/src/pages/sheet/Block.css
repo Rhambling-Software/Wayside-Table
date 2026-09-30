@@ -124,22 +124,12 @@
   justify-content: center;
   text-align: center;
 }
-/* On a phone: the one action that matters takes the first row, the other three
-   share the next evenly, none of them staggered. */
+/* On a phone the one action that matters takes the first row; the others
+   follow it from the left at their own widths, wrapping as a row of buttons
+   does, never stretched or centred on a row of their own. */
 @media (max-width: 34rem) {
   .blk__acts > .blk__primary {
     flex: 1 0 100%;
-  }
-  .blk__acts > .anchor {
-    display: flex;
-  }
-  .blk__acts > .anchor > .btn {
-    flex: 1;
-    justify-content: center;
-  }
-  .blk__acts > :not(.blk__primary) {
-    flex: 1 1 0;
-    min-width: max-content;
   }
 }
 

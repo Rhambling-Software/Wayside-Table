@@ -425,34 +425,42 @@ export function RowsTable({ model, path }) {
   }
   const columns = Object.entries(spec.row ?? {});
   return (
-    <table className="rows" aria-label={label}>
-      <thead>
-        <tr>
-          {columns.map(([k, c]) => (
-            <th key={k} scope="col">
-              {c.label ?? k}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i}>
+    // Wider than a phone (a creature's strikes): the region scrolls, not the card.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="scroll-x" tabIndex={0} role="region" aria-label={label}>
+      <table className="rows" aria-label={label}>
+        <thead>
+          <tr>
             {columns.map(([k, c]) => (
-              <td key={k}>{cellText(c, r?.[k])}</td>
+              <th key={k} scope="col">
+                {c.label ?? k}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {columns.map(([k, c]) => (
+                <td key={k}>{cellText(k, c, r?.[k])}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function cellText(colSpec, raw) {
+/** A cell as the sheet prints it elsewhere: a cost as its glyph, a choice as its word, a modifier signed. */
+function cellText(key, colSpec, raw) {
   if (raw === true) return "yes";
   if (raw === false || raw === null || raw === undefined) return "";
+  if (key === "cost") return <Cost cost={raw} />;
   if (Array.isArray(raw)) return raw.map(traitText).join(", ");
-  return typeof raw === "number" ? plain(raw) : String(raw);
+  if (typeof raw === "number") return isSignedSpec(key, colSpec) ? signed(raw) : plain(raw);
+  if (colSpec?.type === "enum") return capitalise(String(raw).replace(/_/g, " "));
+  return String(raw);
 }
 
 /* ── Rows the sheet works out: strikes, attacks ───────────────────────────── */
