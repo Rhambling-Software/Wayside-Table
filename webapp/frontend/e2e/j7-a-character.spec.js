@@ -486,10 +486,14 @@ test.describe("J7 a character", () => {
     await expect(page.getByRole("heading", { level: 1, name: "What changes" })).toBeFocused();
     const changes = page.getByRole("table", { name: `What changes for ${name}` });
     await expect(changes).toBeVisible();
-    await expect(changes.getByRole("columnheader")).toHaveText(["What", "Level 1", "Level 2", "Why"]);
+    // Before and after, by level. (Why is a column where there is room, and a
+    // line under each row's name on a phone, so it is read off the row.)
+    for (const column of ["What", "Level 1", "Level 2"]) {
+      await expect(changes.getByRole("columnheader", { name: column, exact: true })).toBeVisible();
+    }
     const hp = changes.getByRole("row").filter({ hasText: "Hit Points" });
-    await expect(hp).toContainText("20");
-    await expect(hp).toContainText("32");
+    await expect(hp.getByRole("cell", { name: "20", exact: true })).toBeVisible();
+    await expect(hp.getByRole("cell", { name: "32", exact: true })).toBeVisible();
     await expect(changes).toContainText(HERO.class_feat);
     await expect(changes).toContainText(HERO.skill_feat);
     await expect(page.getByText(/The sheet at level 1 is kept as a version first\./)).toBeVisible();
