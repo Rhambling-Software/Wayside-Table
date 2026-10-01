@@ -72,6 +72,7 @@ import {
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
+import { ContextWindowField } from "./admin/ContextWindowField.jsx";
 import { pageTitle } from "../vocabulary.js";
 import {
   READY,
@@ -660,6 +661,7 @@ function AiStep({ foot, registerSave }) {
       s && {
         whisper_endpoint_url: s.whisper_endpoint_url ?? "",
         llm_endpoint_url: s.llm_endpoint_url ?? "",
+        llm_context_tokens: s.llm_context_tokens ?? 0,
         ...edits,
       },
     [s, edits],
@@ -670,6 +672,7 @@ function AiStep({ foot, registerSave }) {
     await saveBotSettings({
       whisper_endpoint_url: form.whisper_endpoint_url,
       llm_endpoint_url: form.llm_endpoint_url,
+      llm_context_tokens: form.llm_context_tokens,
     });
   }, [form]);
 
@@ -707,6 +710,11 @@ function AiStep({ foot, registerSave }) {
             value={form.llm_endpoint_url}
             placeholder="http://ollama:11434/v1"
             onChange={(e) => edit({ llm_endpoint_url: e.target.value })}
+          />
+          <ContextWindowField
+            value={form.llm_context_tokens}
+            onChange={(n) => edit({ llm_context_tokens: n })}
+            current={s.llm_context_tokens}
           />
 
           <div className="row-wrap">

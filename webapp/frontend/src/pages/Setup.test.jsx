@@ -297,6 +297,74 @@ describe("coming back to a step that was skipped", () => {
   });
 });
 
+describe("the AI step's context window (#1001, IS-255)", () => {
+  const LABEL = "How much it can read at once";
+
+  it("asks for it as Admin does, and shows what is in effect", async () => {
+    api.fetchBotSettings.mockResolvedValue({
+      bot_url: "",
+      whisper_endpoint_url: "",
+      llm_endpoint_url: "http://ollama:11434/v1",
+      llm_context_tokens: 32768,
+      api_key_configured: false,
+    });
+    renderSetup("/setup?step=ai");
+    const field = await screen.findByLabelText(LABEL);
+    expect(field).toHaveValue(32768);
+    expect(field).toHaveAttribute("min", "0");
+    expect(screen.getByText(/Currently in effect/)).toHaveTextContent("32,768");
+    expect(screen.getByText(/--ctx-size/)).toBeInTheDocument();
+  });
+
+  it("saves it with the endpoints when the step is left", async () => {
+    const user = userEvent.setup();
+    renderSetup("/setup?step=ai");
+    const field = await screen.findByLabelText(LABEL);
+    expect(field).toHaveValue(0);
+    await user.clear(field);
+    await user.type(field, "16384");
+    await user.click(screen.getByRole("button", { name: "Next: Discord" }));
+    await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith("ai", "done"));
+    expect(api.saveBotSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        llm_endpoint_url: "http://ollama:11434/v1",
+        llm_context_tokens: 16384,
+      }),
+    );
+  });
+
+  it("is saved before the live test runs, so the test is of what was typed", async () => {
+    const user = userEvent.setup();
+    api.testWhisper.mockResolvedValue({ ok: true });
+    api.testLlm.mockResolvedValue({ ok: true, gaps: [] });
+    renderSetup("/setup?step=ai");
+    const field = await screen.findByLabelText(LABEL);
+    await user.clear(field);
+    await user.type(field, "8192");
+    await user.click(screen.getByRole("button", { name: "Test both" }));
+    await waitFor(() => expect(api.testLlm).toHaveBeenCalled());
+    expect(api.saveBotSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ llm_context_tokens: 8192 }),
+    );
+  });
+
+  it("does not move on when the server refuses the value, and says why", async () => {
+    // Admin's bounds: a number, 0 or more (`min="0"`; blank or junk is 0). The
+    // server holds the rest, and the step surfaces its answer rather than
+    // recording a step that did not save.
+    const user = userEvent.setup();
+    api.saveBotSettings.mockRejectedValue(new Error("Input should be a valid integer"));
+    renderSetup("/setup?step=ai");
+    const field = await screen.findByLabelText(LABEL);
+    await user.clear(field);
+    await user.type(field, "1.5");
+    await user.click(screen.getByRole("button", { name: "Next: Discord" }));
+    expect(await screen.findByText("That step was not recorded")).toBeInTheDocument();
+    expect(screen.getByText("Input should be a valid integer")).toBeInTheDocument();
+    expect(api.recordSetupStep).not.toHaveBeenCalled();
+  });
+});
+
 /* ── A server already set up (R1-8, D108) ─────────────────────────────────── */
 
 describe("once the server is set up", () => {
