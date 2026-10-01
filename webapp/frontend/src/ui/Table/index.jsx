@@ -16,7 +16,6 @@ export function Table({ columns, rows, caption, className, rowKey, roll = false,
   // region a keyboard can reach and scroll (axe: scrollable-region-focusable).
   const region = label ? { tabIndex: 0, role: "region", "aria-label": label } : {};
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="scroll-x" {...region}>
       <table className={cx("tbl", roll && "tbl--roll", className)} {...rest}>
         {caption && <caption>{caption}</caption>}
