@@ -189,8 +189,8 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     await user.click(await screen.findByRole("button", { name: /Sudden Charge/ }));
     expect(screen.getAllByText("A fighter feat.").length).toBeGreaterThan(0);
     // Never "not yet": another class's feat does not become takeable.
-    expect(screen.getByText("another class")).toBeInTheDocument();
-    expect(screen.queryByText("not yet")).toBeNull();
+    expect(screen.getByText("Class · another class")).toBeInTheDocument();
+    expect(screen.queryByText(/not yet/)).toBeNull();
     expect(screen.getByRole("button", { name: "Choose Sudden Charge" })).toHaveAttribute("aria-disabled", "true");
 
     await user.click(screen.getByRole("button", { name: /^Gang Up/ }));
