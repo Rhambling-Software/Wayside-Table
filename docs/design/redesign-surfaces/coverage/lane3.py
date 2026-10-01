@@ -81,6 +81,7 @@ A = {
     'IS-236': (D, 'playing …'), 'IS-237': (D, 'the pin'), 'IS-238': (D, 'only Marcus chooses'), 'IS-239': (D, 'events'), 'IS-240': (D, 'did not check out'),
     'IS-241': (D, 'lines …'), 'IS-242': (D, 'Strike'), 'IS-243': (D, 'Reword'), 'IS-244': (D, 'Rewrite, with its question'), 'IS-245': (D, 'D51 puts back any version'),
     'IS-246': (D, 'Rewriting / Done / failed'), 'IS-317': (D, 'Nothing waiting / another device / Applied'), 'IS-379': (D, 'Versions'),
+    'IS-465': (X, '#680, built without a drawing: the transcript’s bin line and Restore, in the words of SE-057’s state line; still to be drawn'),
     'IS-133': (E, 'wiki references'), 'SE-001': (D, 'breadcrumb'), 'SE-002': (D, 'title'), 'SE-004': (D, 'Sweep the shelf'), 'SE-015': d17,
     'SE-028': (D, 'the same state line, drawn in SESS-3'), 'SE-048': (D, 'The recording'), 'SE-051': (D, 'the same state line'), 'SE-052': (D, 'the same state line'),
     'SE-054': (D, 'Review them'), 'SE-057': (D, 'the same state line'), 'SE-069': (C, 'on the Review tab the events are the work, so open, with the count above'),

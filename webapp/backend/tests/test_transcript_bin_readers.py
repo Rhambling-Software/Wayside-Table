@@ -1,0 +1,214 @@
+"""Who reads a session's stored transcript raw (#680).
+
+A transcript in the bin is still stored — in ``sessions.transcript`` and in
+``transcript_segments`` — so that a restore is whole. That only works as a bin
+if nothing reads the stored words while it is there: every path that serves a
+transcript, searches it, cites it or sends it to a model must go through
+``app.retention.readable_transcript`` (or filter on
+``Session.transcript_trashed_at``), and a new reader that forgets is a
+transcript the GM was told is in the bin turning up in a search or a prompt.
+
+So this lists **every** ``.transcript`` read and every use of
+``TranscriptSegment`` under ``app/``, by module and function, and fails on any
+new one — the shape of ``tests/wiki/test_title_readers.py``. An AST cannot know
+what a name holds, so it lists them all: a recording test's transcript and a
+request body's are here too, so a new ``session.transcript`` in an unlisted
+function cannot hide among them.
+
+Adding a row is a decision, not a fix for a red test. A raw read belongs only
+in: the bin's own helpers; the sweep that bins and destroys; a member erase,
+which must reach a binned transcript; the writer's side (the pipeline writing
+a fresh transcript); and something that is not a session's transcript at all.
+Anything that shows, searches, exports or prompts with the words is a reader,
+and uses the helper.
+
+What this cannot see, so a reviewer must: a read without the attribute (SQL in
+a string, ``row._mapping``, a schema with ``from_attributes`` validated from a
+session — ``SessionResponse`` is built field by field, in
+``session_service.build_session_response``); and anything derived from the
+transcript and stored elsewhere (a summary, a highlight, an event's cited
+lines), which is published content the bin deliberately leaves alone.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+APP = Path(__file__).resolve().parents[1] / "app"
+
+#: (module, function) → why a raw ``.transcript`` read may be there.
+TRANSCRIPT_READS = {
+    # ── The bin's own helpers: the one place the rule is written ─────────────
+    ("retention.py", "readable_transcript"): "the reader every reader uses",
+    ("retention.py", "transcript_window_elapsed"): "the window: has it any text",
+    ("retention.py", "transcript_window_catches"): "the window: has it any text",
+    ("retention.py", "select_retention_catch"): (
+        "the sweep's prefilter, a column in a WHERE; binned rows are excluded"
+    ),
+    # ── The sweep and its warning ────────────────────────────────────────────
+    ("tasks/reminder_tasks.py", "_enforce_retention_async"): (
+        "bins and destroys; reads only whether there is text"
+    ),
+    ("tasks/reminder_tasks.py", "_warn_before_audio_deletion_async"): (
+        "a column in a WHERE: binned transcripts that still have text"
+    ),
+    # ── A member erase must reach a binned transcript ────────────────────────
+    ("tasks/reminder_tasks.py", "_plan_session_scrub"): (
+        "the erase: the stored words, in the bin or out of it"
+    ),
+    # ── Searches: a column in a query that also filters on the bin ───────────
+    ("routers/campaigns.py", "search_session_memory"): (
+        "ts_headline over the column, beside transcript_trashed_at IS NULL"
+    ),
+    # ── A GM's write, refused by the router while it is in the bin ───────────
+    ("routers/sessions.py", "update_session"): (
+        "the request body's transcript, not the session's"
+    ),
+    # ── Not a session's transcript ───────────────────────────────────────────
+    ("routers/recording_tests.py", "_out"): "a recording test's own",
+}
+
+#: (module, function) → why ``TranscriptSegment`` may be used there, and what
+#: keeps a binned transcript's rows from being read through it.
+SEGMENT_USES = {
+    ("tasks/reminder_tasks.py", "_enforce_retention_async"): (
+        "deletes a destroyed transcript's rows"
+    ),
+    ("tasks/reminder_tasks.py", "_load_transcript_rows"): (
+        "the erase's rows, in the bin or out of it"
+    ),
+    ("tasks/reminder_tasks.py", "generate_lore_proposals._run"): (
+        "the lore task: rows are read only when readable_transcript is not None"
+    ),
+    ("tasks/reminder_tasks.py", "process_audio._run"): (
+        "the pipeline replacing a transcript's rows with a fresh run's"
+    ),
+    ("routers/search.py", "_spoken"): (
+        "joined to Session, filtered on transcript_trashed_at IS NULL"
+    ),
+    ("services/lore_service.py", "generate_session_lore_proposals"): (
+        "read only inside `if transcript:`, which is readable_transcript"
+    ),
+    ("services/lore_service.py", "_render_segment_line"): "a type annotation",
+    ("services/lore_service.py", "render_segment_lines"): "a type annotation",
+    ("services/lore_service.py", "chunk_segments"): "a type annotation",
+    ("services/lore_service.py", "sample_evenly_over_segments"): "a type annotation",
+    ("services/lore_service.py", "chunk_transcript_for_extraction"): (
+        "a type annotation"
+    ),
+    ("services/transcript_qa_service.py", "get_speaker_transcript_stats"): (
+        "its one caller, the GM's speakers route, answers [] for a binned one"
+    ),
+    ("models/session.py", "<module>"): "the relationship's annotation",
+}
+
+
+class _Reads(ast.NodeVisitor):
+    def __init__(self) -> None:
+        self.stack: list[str] = []
+        self.transcript: set[str] = set()
+        self.segment: set[str] = set()
+
+    def _where(self) -> str:
+        # Dotted, so the tasks' inner ``_run`` functions are told apart.
+        return ".".join(self.stack) if self.stack else "<module>"
+
+    def _function(self, node) -> None:
+        self.stack.append(node.name)
+        self.generic_visit(node)
+        self.stack.pop()
+
+    visit_FunctionDef = _function
+    visit_AsyncFunctionDef = _function
+
+    def visit_ClassDef(self, node) -> None:
+        # A class body is its module's: column definitions, not reads.
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node) -> None:
+        if node.attr == "transcript" and isinstance(node.ctx, ast.Load):
+            self.transcript.add(self._where())
+        self.generic_visit(node)
+
+    def visit_Name(self, node) -> None:
+        if node.id == "TranscriptSegment" and isinstance(node.ctx, ast.Load):
+            self.segment.add(self._where())
+
+    def visit_Constant(self, node) -> None:
+        # A string annotation: Sequence["TranscriptSegment"], Mapped[list[...]].
+        if isinstance(node.value, str) and "TranscriptSegment" in node.value:
+            if "\n" not in node.value and " " not in node.value.strip("[]\"' "):
+                self.segment.add(self._where())
+
+
+def _collect() -> tuple[set, set]:
+    transcript: set[tuple[str, str]] = set()
+    segment: set[tuple[str, str]] = set()
+    for path in sorted(APP.rglob("*.py")):
+        module = path.relative_to(APP).as_posix()
+        reads = _Reads()
+        reads.visit(ast.parse(path.read_text(encoding="utf-8")))
+        transcript |= {(module, where) for where in reads.transcript}
+        segment |= {(module, where) for where in reads.segment}
+    return transcript, segment
+
+
+def _explain(kind: str, new: set, gone: set) -> str:
+    lines = []
+    if new:
+        lines.append(
+            f"New raw {kind} under app/. A transcript in the bin (#680) must not "
+            "be served, searched or sent to a model: read it through "
+            "app.retention.readable_transcript, or — if this really is the "
+            "sweep, an erase, a writer, or not a session's transcript — add it "
+            "to the list in this file with the reason:"
+        )
+        lines += [f"  {module} :: {where}" for module, where in sorted(new)]
+    if gone:
+        lines.append(f"Listed here but no longer a raw {kind} — remove the row:")
+        lines += [f"  {module} :: {where}" for module, where in sorted(gone)]
+    return "\n".join(lines)
+
+
+def test_every_raw_read_of_a_transcript_is_one_of_the_listed_ones():
+    found, _ = _collect()
+    listed = set(TRANSCRIPT_READS)
+    assert found == listed, _explain(
+        "`.transcript` read", found - listed, listed - found
+    )
+
+
+def test_every_use_of_the_transcript_rows_is_one_of_the_listed_ones():
+    _, found = _collect()
+    listed = set(SEGMENT_USES)
+    assert found == listed, _explain(
+        "use of TranscriptSegment", found - listed, listed - found
+    )
+
+
+def test_every_listed_read_says_why():
+    for table in (TRANSCRIPT_READS, SEGMENT_USES):
+        for key, why in table.items():
+            assert isinstance(why, str) and why.strip(), key
+
+
+def test_the_reader_withholds_a_binned_transcript_and_only_that():
+    from datetime import datetime, timezone
+
+    from app.models.session import Session
+    from app.retention import readable_transcript, transcript_in_bin
+
+    live = Session(transcript="[00:00:01] Dana: Welcome back.")
+    binned = Session(
+        transcript="[00:00:01] Dana: Welcome back.",
+        transcript_trashed_at=datetime(2026, 5, 2, tzinfo=timezone.utc),
+    )
+
+    assert readable_transcript(live) == live.transcript
+    assert not transcript_in_bin(live)
+    assert readable_transcript(binned) is None
+    assert transcript_in_bin(binned)
+    # The words are still stored: the bin is not a deletion.
+    assert binned.transcript is not None
+    assert readable_transcript(Session()) is None

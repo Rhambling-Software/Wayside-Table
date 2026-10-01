@@ -910,7 +910,9 @@ async def test_the_nightly_sweep_obeys_the_cap_not_the_stored_override(engine):
 
 
 async def test_the_nightly_sweep_clears_a_transcript_the_cap_reaches(engine):
-    """The transcript half, which has no bin behind it."""
+    """The transcript half: into the bin, out again if the cap is lifted, and
+    destroyed only once the bin's grace has passed under a cap that still
+    reaches it (#680)."""
     user = campaign = None
     try:
         async with AsyncSessionLocal() as db:
@@ -951,9 +953,54 @@ async def test_the_nightly_sweep_clears_a_transcript_the_cap_reaches(engine):
         )
         await _enforce_retention_async()
 
+        # The cap reaches it: binned, every word still there.
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.transcript == "Everything the party said."
+            assert refreshed.transcript_trashed_at is not None
+
+        # The admin lifts the cap again: the next sweep lets it back out,
+        # however long it has been in the bin. Nothing is destroyed under a
+        # policy that says to keep it.
+        await _clear_policies()
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            refreshed.transcript_trashed_at = datetime.now(timezone.utc) - timedelta(
+                days=30
+            )
+            await db.commit()
+        await _enforce_retention_async()
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.transcript == "Everything the party said."
+            assert refreshed.transcript_trashed_at is None
+
+        # The cap comes back and stays: binned again with a fresh grace,
+        # and destroyed once that grace has passed.
+        await _store_policy(
+            KEY_TRANSCRIPT_RETENTION_POLICY,
+            {
+                "mode": T_FOREVER,
+                "months": 12,
+                "max_mode": MONTHS,
+                "max_months": 1,
+            },
+        )
+        await _enforce_retention_async()
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.transcript is not None
+            assert refreshed.transcript_trashed_at is not None
+            refreshed.transcript_trashed_at = datetime.now(timezone.utc) - timedelta(
+                days=8
+            )
+            await db.commit()
+        await _enforce_retention_async()
+
         async with AsyncSessionLocal() as db:
             refreshed = await db.get(Session, session_id)
             assert refreshed.transcript is None
+            assert refreshed.transcript_trashed_at is None
             assert refreshed.summary == "A summary, which survives."
     finally:
         await _clear_policies()

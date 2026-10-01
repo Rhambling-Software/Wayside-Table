@@ -190,12 +190,20 @@ async def _sessions(
 
 
 async def _spoken(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[SearchItem]:
-    """Transcript hits. GM-only, and only when asked for."""
+    """Transcript hits. GM-only, and only when asked for.
+
+    Never from a transcript in the bin (#680): its lines are still stored,
+    so that a restore is whole, and must not be found meanwhile.
+    """
     like = f"%{q}%"
     rows = await db.execute(
         select(TranscriptSegment, Session)
         .join(Session, Session.id == TranscriptSegment.session_id)
-        .where(Session.campaign_id == campaign_id, TranscriptSegment.text.ilike(like))
+        .where(
+            Session.campaign_id == campaign_id,
+            Session.transcript_trashed_at.is_(None),
+            TranscriptSegment.text.ilike(like),
+        )
         .order_by(Session.confirmed_time.desc().nullslast(), TranscriptSegment.seq)
     )
     items: list[SearchItem] = []

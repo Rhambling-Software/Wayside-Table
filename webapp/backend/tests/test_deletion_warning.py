@@ -239,3 +239,182 @@ def test_the_lead_time_is_shorter_than_the_grace_it_warns_within():
     from app.services.settings_service import _MIN_AUDIO_TRASH_RETENTION_DAYS
 
     assert AUDIO_DELETION_WARNING_LEAD_DAYS < _MIN_AUDIO_TRASH_RETENTION_DAYS
+
+
+# ── A transcript in the bin is warned about too (#680) ───────────────────────
+#
+# Same task, same lead, same people. The differences are the two the issue's
+# fix asked for: nothing new goes to Discord for a transcript, and a session
+# whose recording and transcript are both due gets one warning naming both.
+
+
+async def _bin_transcript(db, campaign, session, *, days_ago: int):
+    """An old transcript, in the bin since *days_ago*, under a one-month window."""
+    now = datetime.now(timezone.utc)
+    campaign.transcript_retention_mode = "retain_months"
+    campaign.transcript_retention_months = 1
+    session.transcript = "[00:00:01] Dana: The lantern gutters."
+    session.audio_processed_at = now - timedelta(days=100)
+    session.transcript_updated_at = now - timedelta(days=100)
+    session.transcript_trashed_at = now - timedelta(days=days_ago)
+    await db.commit()
+
+
+async def _warnings(db):
+    from sqlalchemy import select
+
+    from app.models.notification import Notification, NotificationKind
+
+    rows = await db.execute(
+        select(Notification).where(
+            Notification.kind == NotificationKind.audio_deletion_pending.value
+        )
+    )
+    return list(rows.scalars().all())
+
+
+async def _sentence(db, row, reader):
+    from app.services import notification_service
+
+    return (await notification_service.render(db, row, reader)).what
+
+
+async def test_a_binned_transcript_is_warned_about_once_and_to_the_gms_only(
+    db,
+    campaign_with_player,
+    gm_user,
+    player_user,
+    confirmed_session,
+    same_task_session,
+    captured_events,
+):
+    campaign = campaign_with_player
+    # Discord is wired, and still nothing goes there: the channel post is the
+    # recording's alone.
+    campaign.guild_id = "guild-1"
+    campaign.notification_channel_id = "channel-1"
+    confirmed_session.number = 12
+    await _bin_transcript(db, campaign, confirmed_session, days_ago=5)
+
+    assert await _warn_before_audio_deletion_async() == 1
+    assert await _warn_before_audio_deletion_async() == 0
+
+    rows = await _warnings(db)
+    assert [r.user_id for r in rows] == [gm_user.id]  # never the player
+    assert rows[0].subject_id == confirmed_session.id
+    assert captured_events == []
+    await db.refresh(confirmed_session)
+    assert confirmed_session.transcript_deletion_warned_at is not None
+    # The recording was not warned about: there is none in the bin.
+    assert confirmed_session.audio_deletion_warned_at is None
+    assert (
+        await _sentence(db, rows[0], gm_user)
+        == "Session 12's transcript will be deleted soon"
+    )
+
+
+async def test_a_binned_transcript_with_time_left_is_not_warned_about_yet(
+    db, campaign, confirmed_session, same_task_session, captured_events
+):
+    await _bin_transcript(db, campaign, confirmed_session, days_ago=0)
+
+    assert await _warn_before_audio_deletion_async() == 0
+    assert await _warnings(db) == []
+    await db.refresh(confirmed_session)
+    assert confirmed_session.transcript_deletion_warned_at is None
+
+
+async def test_a_recording_and_a_transcript_due_together_are_one_warning(
+    db, campaign, gm_user, confirmed_session, same_task_session, captured_events
+):
+    confirmed_session.number = 12
+    await _trash_audio(db, confirmed_session, days_ago=5, failed=False)
+    await _bin_transcript(db, campaign, confirmed_session, days_ago=5)
+
+    assert await _warn_before_audio_deletion_async() == 1
+
+    rows = await _warnings(db)
+    assert len(rows) == 1
+    assert (
+        await _sentence(db, rows[0], gm_user)
+        == "Session 12's recording and transcript will be deleted soon"
+    )
+    await db.refresh(confirmed_session)
+    assert confirmed_session.audio_deletion_warned_at is not None
+    assert confirmed_session.transcript_deletion_warned_at is not None
+    # Neither is announced again tomorrow.
+    assert await _warn_before_audio_deletion_async() == 0
+    assert len(await _warnings(db)) == 1
+
+
+async def test_a_recording_alone_still_reads_as_it_always_did(
+    db, campaign, gm_user, confirmed_session, same_task_session, captured_events
+):
+    confirmed_session.number = 12
+    await _trash_audio(db, confirmed_session, days_ago=5)
+
+    assert await _warn_before_audio_deletion_async() == 1
+
+    (row,) = await _warnings(db)
+    assert (
+        await _sentence(db, row, gm_user)
+        == "Session 12's recording will be deleted soon"
+    )
+
+
+async def test_a_transcript_the_window_no_longer_reaches_is_not_warned_about(
+    db, campaign, confirmed_session, same_task_session, captured_events
+):
+    """The GM put the window back. The sweep will let this one out of the bin,
+    so "will be deleted soon" would be untrue — and the marker stays unset."""
+    await _bin_transcript(db, campaign, confirmed_session, days_ago=5)
+    campaign.transcript_retention_mode = "retain_indefinitely"
+    await db.commit()
+
+    assert await _warn_before_audio_deletion_async() == 0
+    assert await _warnings(db) == []
+    await db.refresh(confirmed_session)
+    assert confirmed_session.transcript_deletion_warned_at is None
+
+
+async def test_a_binned_transcript_in_a_trashed_campaign_is_not_warned_about(
+    db, campaign, confirmed_session, same_task_session, captured_events
+):
+    """The sweep leaves a trashed campaign's transcripts alone (#405), so
+    nothing is about to be deleted — and the marker is left for the day the
+    campaign is restored."""
+    await _bin_transcript(db, campaign, confirmed_session, days_ago=5)
+    campaign.deleted_at = datetime.now(timezone.utc)
+    await db.commit()
+
+    assert await _warn_before_audio_deletion_async() == 0
+    await db.refresh(confirmed_session)
+    assert confirmed_session.transcript_deletion_warned_at is None
+
+
+async def test_restoring_the_transcript_re_arms_its_warning(
+    db, campaign, confirmed_session, same_task_session, captured_events, gm_client
+):
+    await _bin_transcript(db, campaign, confirmed_session, days_ago=5)
+    assert await _warn_before_audio_deletion_async() == 1
+
+    restored = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/transcript/restore"
+    )
+    assert restored.status_code == 200
+    # ...and the window, unchanged, bins it again later.
+    await _bin_transcript(db, campaign, confirmed_session, days_ago=5)
+
+    assert await _warn_before_audio_deletion_async() == 1
+    assert len(await _warnings(db)) == 2
+
+
+def test_the_transcripts_countdown_and_the_sweep_agree():
+    """The same one-helper rule as the recording's, on the same grace."""
+    from app.retention import transcript_permanent_deletion_at
+
+    binned_at = datetime(2026, 5, 2, 12, 0, tzinfo=timezone.utc)
+    session = Session(transcript="words", transcript_trashed_at=binned_at)
+
+    assert transcript_permanent_deletion_at(session, 7) == binned_at + timedelta(days=7)
+    assert transcript_permanent_deletion_at(Session(transcript="words"), 7) is None

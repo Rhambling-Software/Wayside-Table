@@ -1597,9 +1597,13 @@ async def generate_session_lore_proposals(
     session: Session,
 ) -> dict:
     """Generate reviewable lore proposals from a session transcript and/or summary."""
+    from app.retention import readable_transcript
     from app.services import game_system_service, settings_service
 
-    if not (session.summary or session.transcript):
+    # A transcript in the bin is sent to no model (#680); the summary,
+    # which stays as written, still is.
+    transcript = readable_transcript(session)
+    if not (session.summary or transcript):
         raise ValueError(
             "This session does not have a summary or transcript to analyse yet."
         )
@@ -1650,7 +1654,7 @@ async def generate_session_lore_proposals(
         prompt_parts.append(f"Confirmed time: {session.confirmed_time.isoformat()}")
     if session.summary:
         prompt_parts.append(f"Session summary:\n{session.summary.strip()}")
-    if session.transcript:
+    if transcript:
         # Sampled across the whole session rather than head-truncated (#340).
         # This mode used to keep the first 16,000 characters — roughly the first
         # twenty minutes of a three-hour session — so every NPC, place and
@@ -1682,9 +1686,7 @@ async def generate_session_lore_proposals(
         else:
             from app.services.llm_service import sample_evenly
 
-            sampled_transcript = sample_evenly(
-                session.transcript, _MAX_TRANSCRIPT_CHARS
-            )
+            sampled_transcript = sample_evenly(transcript, _MAX_TRANSCRIPT_CHARS)
 
         prompt_parts.append(
             "Session transcript (sampled evenly across the session):\n"

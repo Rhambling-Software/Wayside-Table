@@ -229,6 +229,12 @@ export const clearMyTranscriptFeedback = (sessionId) =>
 export const retryAudio = (sessionId) =>
   request(`/api/sessions/${sessionId}/audio/retry`, { method: "POST" });
 
+// Take a transcript back out of the bin (#680) — the campaign's GMs. Answers
+// `{ returns_to_bin }`: true when the campaign still keeps transcripts for
+// less time than this one is old, so the nightly clean-up bins it again.
+export const restoreTranscript = (sessionId) =>
+  request(`/api/sessions/${sessionId}/transcript/restore`, { method: "POST" });
+
 // The run behind the current summary (#332, #358) — GM-only, and 404s for a
 // session summarised before runs were recorded. Callers treat a rejection as
 // "no record", never as an error worth showing.

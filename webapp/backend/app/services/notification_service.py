@@ -46,7 +46,7 @@ from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.lore_entry import LoreEntry
 from app.models.notification import Notification, NotificationKind
 from app.models.server_ownership_offer import ServerOwnershipOffer
-from app.models.session import Session
+from app.models.session import AudioProcessingStatus, Session
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.models.vote import Vote
@@ -710,6 +710,34 @@ def _still_visible(notification: Notification, ctx: _Context) -> bool:
     return True
 
 
+def _deletion_pending_what(session: Session | None) -> str:
+    """What a deletion warning is about: the recording, the transcript, or both.
+
+    One kind carries both warnings (#680): the row is a reference to the
+    session, and what is about to go is read off the session when the sentence
+    is — the same way every other sentence here is built — so a warning that
+    covers a recording and a transcript is one row naming both rather than two
+    rows. Each is named only once it has actually been warned about and while
+    it is still in its bin. "recording" is what this said before transcripts
+    had a bin, and what it falls back to when neither is in one any more.
+    """
+    if session is None:
+        return "recording"
+    recording = (
+        session.audio_processing_status == AudioProcessingStatus.trashed
+        and session.audio_deletion_warned_at is not None
+    )
+    transcript = (
+        session.transcript_trashed_at is not None
+        and session.transcript_deletion_warned_at is not None
+    )
+    if recording and transcript:
+        return "recording and transcript"
+    if transcript:
+        return "transcript"
+    return "recording"
+
+
 def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | None]:
     """The one sentence for this kind, and the app route it points at.
 
@@ -877,7 +905,7 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
 
     if kind is NotificationKind.audio_deletion_pending:
         return (
-            f"{title}'s recording will be deleted soon",
+            f"{title}'s {_deletion_pending_what(session)} will be deleted soon",
             f"{session_href}/review",
         )
 
