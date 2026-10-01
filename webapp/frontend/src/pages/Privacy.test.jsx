@@ -92,6 +92,26 @@ describe("Privacy", () => {
     expect(screen.queryByRole("button", { name: /agree|consent|opt/i })).not.toBeInTheDocument();
   });
 
+  it("says pronouns are kept, and that the writing service is told them (#999)", async () => {
+    renderPage();
+    await screen.findByRole("link", { name: "dana@amberwake.example" });
+
+    // Kept: they are part of the account, and only if the member adds them.
+    expect(screen.getByText("Your account").closest("li")).toHaveTextContent(
+      "your pronouns if you choose to add them",
+    );
+    // Sent: the models that write about people are given them, and the service
+    // may be somebody else's. A page about what happens to a table's data that
+    // left this out would be wrong about the one thing a member typed about
+    // themselves.
+    const sent = screen.getByText(/writing services this server is set up to use/);
+    expect(sent).toHaveTextContent("are sent the recordings and transcripts to work from");
+    expect(sent).toHaveTextContent(
+      "the pronouns that its members have added for themselves and their characters",
+    );
+    expect(sent).toHaveTextContent("may be run by another company");
+  });
+
   it("puts the administrator's own words above the standard text, in their name", async () => {
     api.fetchPublicPolicies.mockResolvedValue({
       ...AMBERWAKE,
