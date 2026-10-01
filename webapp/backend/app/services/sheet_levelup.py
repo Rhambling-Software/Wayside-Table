@@ -114,11 +114,26 @@ async def xp_awarded(db: AsyncSession, sheet, entry) -> int:
         select(Party.id).where(Party.campaign_id == sheet.campaign_id, Party.is_main)
     )
     party_terms = [XpAward.party_id.in_(parties)] if parties else []
-    if not parties or main is None or main in parties:
-        party_terms.append(XpAward.party_id.is_(None))
-    to = [and_(XpAward.scope == XpAwardScope.party, or_(*party_terms))]
+    if parties:
+        if main is None or main in parties:
+            party_terms.append(XpAward.party_id.is_(None))
+    else:
+        # In no party now. One who never was in any is a table that never
+        # sorted its parties out, and still gets the party's awards; one who
+        # was and has left (retired, died, moved on) gets no party's — or a
+        # retired character's sheet would go on saying a level is waiting.
+        ever = await db.scalar(
+            select(func.count()).select_from(PartyMember).where(or_(*who))
+        )
+        if not ever:
+            party_terms.append(XpAward.party_id.is_(None))
+    to = []
+    if party_terms:
+        to.append(and_(XpAward.scope == XpAwardScope.party, or_(*party_terms)))
     if chars:
         to.append(XpAward.character_id.in_(chars))
+    if not to:
+        return 0
     total = await db.scalar(
         select(func.coalesce(func.sum(XpAward.amount), 0)).where(
             XpAward.campaign_id == sheet.campaign_id,
