@@ -876,15 +876,16 @@ async def test_a_stat_blocks_showing_is_marked_as_one(api, world, db):
 
 
 def test_this_migration_follows_the_one_before_it():
-    """The "one head" pin, moved here from ``test_stat_block_conversion``
-    with ``11d4e5f6a7b8`` (lane 11 PR 12, ``shelf_reveals.kind``)."""
+    """The chain pin, moved here from ``test_stat_block_conversion``
+    with ``11d4e5f6a7b8`` (lane 11 PR 12, ``shelf_reveals.kind``). The "one
+    head" pin moved on to ``test_audio_received_at_migration`` (#798)."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
-    assert list(scripts.get_heads()) == ["11d4e5f6a7b8"]
+    assert len(scripts.get_heads()) == 1
     assert scripts.get_revision("11d4e5f6a7b8").down_revision == "11c3d4e5f6a7"
 
 

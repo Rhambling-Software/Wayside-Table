@@ -1635,6 +1635,10 @@ async def bot_upload_audio(
     session.audio_file_path = str(session_dir)
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
+    # Write-once (#798): a failed run's retention clock starts when its audio
+    # first arrived and a re-upload never restarts it.
+    if session.audio_received_at is None:
+        session.audio_received_at = session.audio_processing_started_at
     session.audio_processing_error = None
     # How long it ran (Q-14). The bot has always sent this; it was passed to
     # the task and never kept. Zero is what an older bot's default says, which

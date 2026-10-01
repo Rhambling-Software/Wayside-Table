@@ -247,6 +247,13 @@ class Session(Base):
     audio_processed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # When the bot's audio for this session was **first** accepted (#798).
+    # Write-once, like ``audio_processed_at``: the retention anchor for a run
+    # that has only ever failed, so a later write to the row (a member erase's
+    # note, a title edit) cannot restart its clock the way ``updated_at`` did.
+    audio_received_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # True for sessions transcribed before the recording-clock fix (#320/#328).
     # Those recordings were captured before per-speaker tracks shared a session
     # clock, so their event ordering and speaker attribution are unreliable —
