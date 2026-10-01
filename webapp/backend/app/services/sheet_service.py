@@ -2687,6 +2687,109 @@ async def write_draft_values(
     return sheet
 
 
+# ── Sheets a reader may add to (route #13, IS-433) ───────────────────────────
+
+
+def lists_taking(cd: CompiledDefinition, kind: str | None) -> list[dict[str, str]]:
+    """The ``entries`` lists of a definition that take a record of *kind*
+    (any list, when *kind* is None), in the definition's order — the same
+    rule :func:`add_entry` uses to choose one when none is named."""
+    return [
+        {"path": path, "label": str(spec.get("label") or path)}
+        for path, spec in fields_of(cd).items()
+        if spec.get("type") == "entries"
+        and (kind is None or not spec.get("kinds") or kind in spec["kinds"])
+    ]
+
+
+async def editable_sheets(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user: User,
+    *,
+    kind: str | None = None,
+) -> list[dict[str, Any]]:
+    """Route #13: the finished sheets in this campaign that *user* may edit
+    and that have a list taking a record of *kind* — the "Add to a sheet ▾"
+    menu on a rules result (IS-433). Characters first, then blocks, each by
+    the page's title. A page the reader can't see is never listed, and a
+    member with nothing to edit gets ``[]`` (the row's "no menu" state)."""
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(user.id)
+    if not viewer.is_member:
+        return []
+    rows = (
+        await db.execute(
+            select(
+                CharacterSheet.id,
+                CharacterSheet.lore_entry_id,
+                CharacterSheet.entity_kind,
+                CharacterSheet.definition_id,
+                LoreEntry.title,
+            )
+            .join(LoreEntry, LoreEntry.id == CharacterSheet.lore_entry_id)
+            .where(
+                CharacterSheet.campaign_id == campaign_id,
+                CharacterSheet.status == "active",
+                LoreEntry.deleted_at.is_(None),
+                wiki_audience.sql_page_visible(viewer),
+            )
+        )
+    ).all()
+    compiled: dict[uuid.UUID, CompiledDefinition | None] = {}
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        is_owner = row.entity_kind == "character" and roster.plays_page(
+            user.id, row.lore_entry_id
+        )
+        if not access(row.entity_kind, viewer, is_owner=is_owner).can_edit:
+            continue
+        if row.definition_id not in compiled:
+            ref = await defs.get_ref(db, row.definition_id)
+            compiled[row.definition_id] = (
+                await defs.compiled(db, ref) if ref is not None else None
+            )
+        cd = compiled[row.definition_id]
+        lists = lists_taking(cd, kind) if cd is not None else []
+        if not lists:
+            continue
+        out.append(
+            {
+                "sheet_id": row.id,
+                "lore_entry_id": row.lore_entry_id,
+                "title": row.title,
+                "entity_kind": row.entity_kind,
+                "mine": is_owner,
+                "fields": lists,
+            }
+        )
+    out.sort(
+        key=lambda s: (
+            s["entity_kind"] != "character",
+            not s["mine"],
+            s["title"].casefold(),
+        )
+    )
+    return out
+
+
+async def sheet_ids_for_pages(
+    db: AsyncSession, entry_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """``{page id: sheet id}`` for the pages among *entry_ids* that have a
+    finished sheet — the ``sheet_id`` on Members & characters (CAMP-8)."""
+    ids = [i for i in entry_ids if i is not None]
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(CharacterSheet.lore_entry_id, CharacterSheet.id).where(
+            CharacterSheet.lore_entry_id.in_(ids),
+            CharacterSheet.status == "active",
+        )
+    )
+    return {row.lore_entry_id: row.id for row in rows}
+
+
 # ── The page's summary of its sheet (LoreEntryResponse.sheet) ────────────────
 
 
@@ -2746,9 +2849,11 @@ __all__ = [
     "make_sheet",
     "apply_resources",
     "create_sheet",
+    "editable_sheets",
     "export",
     "filter_for",
     "list_versions",
+    "lists_taking",
     "open_page_sheet",
     "open_sheet",
     "page_sheet_out",
@@ -2763,6 +2868,7 @@ __all__ = [
     "refresh_projections",
     "resolve_entries",
     "restore",
+    "sheet_ids_for_pages",
     "sheet_out",
     "write_draft_values",
     "write_legacy_stats",

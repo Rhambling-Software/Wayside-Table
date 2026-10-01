@@ -11,10 +11,12 @@ const api = vi.hoisted(() => ({ fetchCampaigns: vi.fn(), fetchCampaign: vi.fn() 
 const packsApi = vi.hoisted(() => ({ listPacks: vi.fn(), fetchReferenceEntry: vi.fn() }));
 const rulesApi = vi.hoisted(() => ({ searchRules: vi.fn(), makeRuleOurs: vi.fn() }));
 const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
+const sheetsApi = vi.hoisted(() => ({ fetchEditableSheets: vi.fn(), addSheetEntry: vi.fn() }));
 
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 vi.mock("../../api/contentPacks.js", async (importOriginal) => ({ ...(await importOriginal()), ...packsApi }));
 vi.mock("../../api/handouts.js", async (importOriginal) => ({ ...(await importOriginal()), ...rulesApi }));
+vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheetsApi }));
 vi.mock("react-router", async () => {
   const actual = await vi.importActual("react-router");
   return { ...actual, useParams: () => ({ id: "c1" }), useNavigate: () => nav.navigate };
@@ -35,6 +37,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.fetchCampaign.mockResolvedValue({ id: "c1", game_system_ref: { key: "pf2e" } });
   packsApi.listPacks.mockImplementation(({ scope }) => Promise.resolve(scope === "instance" ? [PACK, { ...PACK, id: "p2", system_key: "dnd5e" }] : []));
+  sheetsApi.fetchEditableSheets.mockResolvedValue([]);
   rulesApi.searchRules.mockImplementation((key, cid, q) =>
     Promise.resolve(!q ? [SLOWED] : q === "harpoon" ? [] : [SLOWED, VIPER]),
   );
@@ -128,4 +131,83 @@ it("says so when the chapter does not load", async () => {
   api.fetchCampaign.mockRejectedValue(new Error("boom"));
   renderPage();
   expect(await screen.findByText("The rules did not load")).toBeInTheDocument();
+});
+
+/* ── Add to a sheet ▾ (IS-433, lane 11 PR 14) ─────────────────────────── */
+
+const SWORD = { id: "r-sword", kind: "item", name: "Longsword", level: 0, traits: ["versatile-p"], summary: "1d8 slashing.", visibility: "public", source: SOURCE };
+const OSSIAN = {
+  sheet_id: "s-ossian",
+  lore_entry_id: "e-ossian",
+  title: "Ossian Vale",
+  entity_kind: "character",
+  mine: false,
+  fields: [{ path: "inventory", label: "Inventory" }],
+};
+const ODILE = { ...OSSIAN, sheet_id: "s-odile", lore_entry_id: "e-odile", title: "Odile Marsh", entity_kind: "creature" };
+
+async function openSword(user) {
+  rulesApi.searchRules.mockImplementation((key, cid, q) => Promise.resolve(!q ? [SLOWED] : [SWORD]));
+  packsApi.fetchReferenceEntry.mockResolvedValue({ ...SWORD, body_md: "A blade.", source: SOURCE });
+  renderPage();
+  await user.type(await screen.findByLabelText(/Search the rules/), "long");
+  await user.click(await screen.findByRole("button", { name: "Longsword" }));
+  await screen.findByText("A blade.");
+}
+
+it("adds a rules result to a sheet the reader may edit, with a way to it", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+  sheetsApi.fetchEditableSheets.mockResolvedValue([OSSIAN, ODILE]);
+  sheetsApi.addSheetEntry.mockResolvedValue({ id: "s-ossian" });
+  const user = userEvent.setup();
+  await openSword(user);
+
+  const add = await screen.findByRole("button", { name: "Add to a sheet" });
+  expect(sheetsApi.fetchEditableSheets).toHaveBeenCalledWith("c1", "item", expect.anything());
+  await user.click(add);
+  const menu = screen.getByRole("menu", { name: "Add to a sheet" });
+  expect(within(menu).getByRole("menuitem", { name: "Ossian Vale" })).toBeInTheDocument();
+  // A block says it is one.
+  expect(within(menu).getByRole("menuitem", { name: /Odile Marsh\s*· block/ })).toBeInTheDocument();
+  await user.click(within(menu).getByRole("menuitem", { name: "Ossian Vale" }));
+
+  expect(sheetsApi.addSheetEntry).toHaveBeenCalledWith("c1", "s-ossian", { field: "inventory", ref: { entry_id: "r-sword" } });
+  expect(await screen.findByText(/Longsword is on Ossian Vale’s sheet\./)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Open the sheet" })).toHaveAttribute("href", "/campaigns/c1/wiki/e-ossian/sheet");
+});
+
+it("offers each list when a sheet has two that take the record", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+  sheetsApi.fetchEditableSheets.mockResolvedValue([
+    { ...OSSIAN, mine: true, fields: [{ path: "feats", label: "Feats" }, { path: "class_features", label: "Class features" }] },
+  ]);
+  sheetsApi.addSheetEntry.mockResolvedValue({});
+  const user = userEvent.setup();
+  await openSword(user);
+  await user.click(await screen.findByRole("button", { name: "Add to a sheet" }));
+  await user.click(screen.getByRole("menuitem", { name: "Ossian Vale · Class features" }));
+  expect(sheetsApi.addSheetEntry).toHaveBeenCalledWith("c1", "s-ossian", { field: "class_features", ref: { entry_id: "r-sword" } });
+});
+
+it("has no menu for a reader with nothing to edit", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+  sheetsApi.fetchEditableSheets.mockResolvedValue([]);
+  const user = userEvent.setup();
+  await openSword(user);
+  await waitFor(() => expect(sheetsApi.fetchEditableSheets).toHaveBeenCalled());
+  expect(screen.queryByRole("button", { name: "Add to a sheet" })).not.toBeInTheDocument();
+});
+
+it("says so beside the menu when the record was not added, and tries again", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+  sheetsApi.fetchEditableSheets.mockResolvedValue([OSSIAN]);
+  sheetsApi.addSheetEntry.mockRejectedValueOnce(new Error("This sheet has nowhere to put that.")).mockResolvedValueOnce({});
+  const user = userEvent.setup();
+  await openSword(user);
+  await user.click(await screen.findByRole("button", { name: "Add to a sheet" }));
+  await user.click(screen.getByRole("menuitem", { name: "Ossian Vale" }));
+  expect(await screen.findByText("Not added: This sheet has nowhere to put that.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Try again/ }));
+  expect(await screen.findByText(/Longsword is on Ossian Vale’s sheet\./)).toBeInTheDocument();
+  expect(sheetsApi.addSheetEntry).toHaveBeenCalledTimes(2);
 });

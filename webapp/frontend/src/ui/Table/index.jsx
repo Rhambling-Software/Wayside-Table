@@ -11,9 +11,12 @@
 import { cx } from "../cx.js";
 import "./Table.css";
 
-export function Table({ columns, rows, caption, className, rowKey, roll = false, ...rest }) {
+export function Table({ columns, rows, caption, className, rowKey, roll = false, label, ...rest }) {
+  // `label`: a table wider than a phone scrolls sideways, so its box is a
+  // region a keyboard can reach and scroll (axe: scrollable-region-focusable).
+  const region = label ? { tabIndex: 0, role: "region", "aria-label": label } : {};
   return (
-    <div className="scroll-x">
+    <div className="scroll-x" {...region}>
       <table className={cx("tbl", roll && "tbl--roll", className)} {...rest}>
         {caption && <caption>{caption}</caption>}
         <thead>

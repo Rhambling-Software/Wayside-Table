@@ -151,6 +151,34 @@ export const projectSheet = (campaignId, sheetId, title = null, options = {}) =>
 /** Route #2: the campaign's definitions — `{character, creature, generic}`, each `{id, version, name, digest, system}`. */
 export const fetchCampaignSheetDefinitions = (campaignId, options = {}) =>
   request(`${campaignBase(campaignId)}/sheet-definitions`, { cacheTtlMs: 60 * 1000, ...options });
+
+/**
+ * Route #13: the sheets this reader may add a record of `kind` to — a rules
+ * result's "Add to a sheet ▾" (IS-433). `[{sheet_id, lore_entry_id, title,
+ * entity_kind, mine, fields: [{path, label}]}]`; `[]` = no menu.
+ */
+export const fetchEditableSheets = (campaignId, kind = null, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/editable${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`, {
+    cache: false,
+    ...options,
+  });
+
+/**
+ * Route #20: draft a person's or a creature's block with the campaign's model
+ * (IS-432). 201 → the draft, which waits in Suggested wiki updates; 422 when
+ * the campaign's game has no block to draft; 409 when the page has a draft.
+ */
+export const draftSheetBlock = (campaignId, entryId, { note = null } = {}, options = {}) =>
+  request(`${campaignBase(campaignId)}/lore/${entryId}/sheet/draft`, {
+    method: "POST",
+    body: JSON.stringify(note ? { mode: "generate_statblock", note } : { mode: "generate_statblock" }),
+    ...options,
+  });
+
+/** Route #21: every sheet definition on the instance, for Admin → Content packs (IS-430). */
+export const fetchAdminSheetDefinitions = (options = {}) =>
+  request(`/api/admin/sheet-definitions`, { cache: false, ...options });
+
 /* ── Start a character (lane 11 PR 15; routes #22–25) ─────────────────────── */
 
 /**

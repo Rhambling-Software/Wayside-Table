@@ -23,6 +23,7 @@ from app.schemas.campaign import (
     CampaignResponse,
     CampaignSummary,
     CampaignUpdate,
+    CharacterResponse,
     MemberResponse,
     MemberUpdate,
     OneShotSpec,
@@ -1203,7 +1204,25 @@ async def list_members(
     )
     if limit is not None:
         query = query.limit(limit).offset(offset)
-    result = await db.execute(query)
+    from app.services.sheet_service import sheet_ids_for_pages
+
+    rows = (await db.execute(query)).all()
+    # CAMP-8 (lane 11 PR 14): each character whose page has a finished sheet
+    # names it, in one query for the whole page of members.
+    sheets = await sheet_ids_for_pages(
+        db,
+        [c.lore_entry_id for row in rows for c in row.CampaignMember.characters],
+    )
+
+    def characters_of(member: CampaignMember) -> list[CharacterResponse]:
+        out = []
+        for c in member.characters:
+            character = CharacterResponse.model_validate(c)
+            if c.lore_entry_id is not None:
+                character.sheet_id = sheets.get(c.lore_entry_id)
+            out.append(character)
+        return out
+
     return [
         MemberResponse(
             user_id=row.CampaignMember.user_id,
@@ -1217,10 +1236,10 @@ async def list_members(
             character_lore_entry_id=row.CampaignMember.character_lore_entry_id,
             character_sheet_url=row.CampaignMember.character_sheet_url,
             character_sheet_notes=row.CampaignMember.character_sheet_notes,
-            characters=list(row.CampaignMember.characters),
+            characters=characters_of(row.CampaignMember),
             joined_at=row.CampaignMember.joined_at,
         )
-        for row in result.all()
+        for row in rows
     ]
 
 
