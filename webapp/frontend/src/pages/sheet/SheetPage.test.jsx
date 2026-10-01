@@ -959,8 +959,8 @@ describe("The header's level (IS-437)", () => {
     expect(await screen.findByText("Level 7 is waiting for Priya")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Let Priya level up" })).toBeNull();
     expect(screen.getByRole("link", { name: "Level up" })).toBeInTheDocument();
-    // No paragraph explaining it (D20): the header says it, and that is all.
-    expect(screen.queryByRole("status")).toBeNull();
+    // The header says it, and that is all (D20): it is not a save, and the save line stays empty.
+    expect(document.getElementById("cs-save")).toBeEmptyDOMElement();
 
     await user.click(screen.getByRole("button", { name: "Take it back" }));
     expect(sheets.takeLevelBack).toHaveBeenCalledWith("campaign-1", before.sheet.id);

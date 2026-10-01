@@ -843,8 +843,9 @@ def _creation_out(ctx: Ctx, values: Mapping[str, Any]) -> dict[str, Any]:
 
 def _advancement(ctx: Ctx, values: Mapping[str, Any], reader: Reader) -> dict | None:
     """``advancement`` (§3.8): where the character stands, and whether Level
-    n is waiting (D204, lane 11 PR 16). *values* are unfiltered; XP shows
-    only to a reader who reads it."""
+    n is waiting (D204, lane 11 PR 16) — by the ledger's XP, or in a
+    milestone campaign because its GM said so (D255). *values* are
+    unfiltered; XP shows only to a reader who reads it."""
     from app.services import sheet_levelup
 
     adv = ctx.definition.get("advancement")
@@ -872,7 +873,9 @@ def _advancement(ctx: Ctx, values: Mapping[str, Any], reader: Reader) -> dict | 
 
 def _access_out(ctx: Ctx, values: Mapping[str, Any]) -> dict[str, Any]:
     """``access``, with ``can_level`` for now: a GM always (a character), the
-    player when Level n is waiting and the GM hasn't locked the level."""
+    player when Level n is waiting and the GM hasn't locked the level. And
+    ``can_offer_level``: whether this reader may say a milestone campaign's
+    next level is waiting (routes #29 and #30)."""
     from app.services import sheet_levelup
 
     out = ctx.access.out()

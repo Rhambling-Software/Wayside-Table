@@ -1365,7 +1365,11 @@ async def _wave_b_is_seeded(db, member: User, read, sheet_of) -> None:
     # The bell says so, to Tam's player alone; and the mark made no version
     # (the history above is unchanged by it).
     told = (
-        (await db.execute(select(Notification).where(Notification.kind == "level_waiting")))
+        (
+            await db.execute(
+                select(Notification).where(Notification.kind == "level_waiting")
+            )
+        )
         .scalars()
         .all()
     )

@@ -182,9 +182,7 @@ def _mark_and_tell(_module, gm, sheet):
         "UPDATE character_sheets SET level_waiting_to = 4, "
         f"level_waiting_at = now(), level_waiting_by = '{gm}' WHERE id = '{sheet}'"
     )
-    op.execute(
-        f"INSERT INTO notifications VALUES ('{uuid.uuid4()}', 'level_waiting')"
-    )
+    op.execute(f"INSERT INTO notifications VALUES ('{uuid.uuid4()}', 'level_waiting')")
 
 
 async def test_before_it_the_bell_refuses_the_kind(engine):

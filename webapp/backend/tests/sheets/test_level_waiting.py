@@ -292,9 +292,7 @@ async def test_a_lock_on_what_the_level_writes_still_stops_the_player(api, world
     )
     assert r.status_code == 200, r.text
     mine = await _read(api, "priya", world, sheet)
-    r = await _apply(
-        api, "priya", world, mine, status=403, hp=FIXED, choices=IMPROVE
-    )
+    r = await _apply(api, "priya", world, mine, status=403, hp=FIXED, choices=IMPROVE)
     assert r["detail"].endswith("locked by the GM.")
     assert (await _read(api, "priya", world, sheet))["data"]["level"] == 3
     # Refused, so the level is still waiting.
@@ -394,9 +392,7 @@ async def test_it_never_leaves_the_instance(api, world, db, same_task_session):
     )
     await db.commit()
     with (
-        patch(
-            "app.notifications.email.email_backend.send_notification"
-        ) as email,
+        patch("app.notifications.email.email_backend.send_notification") as email,
         patch("app.services.bot_pubsub.publish_bot_event_async") as dm,
         patch.object(notification_service, "render") as render,
     ):
