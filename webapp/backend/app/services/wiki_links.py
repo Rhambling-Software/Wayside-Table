@@ -823,10 +823,17 @@ async def title_clash(
     """A live page *viewer* can see whose title is *title* (any case), other
     than *exclude*. A page they can't see is never a clash: it isn't theirs
     to know of, and both names then open the disambiguation page for the
-    GMs only."""
+    GMs only. Nor, to anyone but a GM, is an unidentified item (IS-122,
+    #877): a player who guessed its true name would be told "another page
+    is already called that", with the page's id."""
     rows = (
         await db.execute(
-            select(LoreEntry.id, LoreEntry.title).where(
+            select(
+                LoreEntry.id,
+                LoreEntry.title,
+                LoreEntry.player_title,
+                LoreEntry.identified_at,
+            ).where(
                 LoreEntry.campaign_id == campaign_id,
                 LoreEntry.deleted_at.is_(None),
                 LoreEntry.proposed_by_bot.is_(False),
@@ -835,7 +842,12 @@ async def title_clash(
         )
     ).all()
     wanted = key(title)
-    matches = [row.id for row in rows if key(row.title) == wanted]
+    matches = [
+        row.id
+        for row in rows
+        if key(row.title) == wanted
+        and (viewer.is_gm or not wiki_audience.is_unidentified(row))
+    ]
     if not matches:
         return None
     visible = await wiki_audience.visible_page_ids(db, viewer, matches)
