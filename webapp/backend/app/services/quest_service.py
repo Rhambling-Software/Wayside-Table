@@ -259,9 +259,7 @@ async def list_active_table_quests(
     the page's summary. Never a GM-only quest, and each by the name the
     table reads (#877): the answer is posted to a channel."""
     rows = await db.execute(
-        select(
-            wiki_audience.sql_table_title(), QuestDetails.status, LoreEntry.summary
-        )
+        select(wiki_audience.sql_table_title(), QuestDetails.status, LoreEntry.summary)
         .select_from(LoreEntry)
         .join(QuestDetails, QuestDetails.lore_entry_id == LoreEntry.id)
         .where(

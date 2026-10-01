@@ -259,8 +259,7 @@ async def _wiki(
                     id=f"{entry.id}:{event.get('id') or index}",
                     # A row with no words of its own takes its page's name,
                     # as this reader knows it (#877).
-                    title=str(event.get("title") or "").strip()
-                    or source.entry_title,
+                    title=str(event.get("title") or "").strip() or source.entry_title,
                     line=details or None,
                     session_id=session_id,
                     at=_utc(session_times.get(session_id) or entry.created_at),

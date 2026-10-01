@@ -328,7 +328,11 @@ NOT_A_PAGE = {
         "_languages_text",
         "value.replace('-', ' ')",
     ),
-    ("reference/adapters/foundry_maps/pf2e.py", "_skills_text", "key.replace('-', ' ')"),
+    (
+        "reference/adapters/foundry_maps/pf2e.py",
+        "_skills_text",
+        "key.replace('-', ' ')",
+    ),
     ("reference/adapters/open5e.py", "_bonus_line", "key.replace('_', ' ')"),
     ("reference/adapters/orcbrew.py", "_record", "_titled(entity_id) or entity_id"),
     ("routers/admin.py", "list_recordings", "session"),
