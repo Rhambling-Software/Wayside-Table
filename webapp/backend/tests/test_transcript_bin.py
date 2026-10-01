@@ -609,3 +609,40 @@ async def test_an_export_leaves_a_binned_transcript_out(
     await gm_client.post(f"/api/sessions/{session.id}/transcript/restore")
     data = json.loads((await _export(gm_client, campaign)).read("data.json"))
     assert "ferryman" in data["sessions"][0]["transcript"]
+
+
+async def test_a_file_that_says_a_transcript_was_binned_imports_none(
+    db, gm_client: AsyncClient, campaign: Campaign, gm_user: User
+):
+    """There is no importing into the bin, so a hand-made file's binned
+    transcript must not come in live. The session itself does."""
+    await _seed(db, campaign, gm_user)
+    archive = await _export(gm_client, campaign)
+    data = json.loads(archive.read("data.json"))
+    assert "ferryman" in data["sessions"][0]["transcript"]
+    # The exporter never writes this; somebody's hands did.
+    data["sessions"][0]["transcript_trashed_at"] = "2026-05-02T12:00:00+00:00"
+    made = io.BytesIO()
+    with zipfile.ZipFile(made, "w") as out:
+        for name in archive.namelist():
+            body = json.dumps(data) if name == "data.json" else archive.read(name)
+            out.writestr(name, body)
+
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", made.getvalue(), "application/zip")},
+    )
+
+    assert resp.status_code == 201, resp.text
+    imported = (
+        (
+            await db.execute(
+                select(Session).where(Session.campaign_id == resp.json()["id"])
+            )
+        )
+        .scalars()
+        .one()
+    )
+    assert imported.transcript is None
+    assert imported.transcript_trashed_at is None
+    assert imported.summary == SUMMARY

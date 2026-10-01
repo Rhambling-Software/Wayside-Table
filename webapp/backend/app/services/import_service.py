@@ -453,7 +453,12 @@ async def import_campaign(
             end_time=_parse_dt(s.get("end_time")),
             created_by=importing_user.id,
             recording_url=s.get("recording_url"),
-            transcript=s.get("transcript"),
+            # A transcript the file says was in the bin does not come in
+            # live (#680); there is no importing into the bin. The
+            # exporter never writes one. See ``archive_bin``.
+            transcript=(
+                None if archive_bin.transcript_binned(s) else s.get("transcript")
+            ),
             summary=s.get("summary"),
             canonical_names=s.get("canonical_names") or [],
             transcript_updated_at=_parse_dt(s.get("transcript_updated_at")),
