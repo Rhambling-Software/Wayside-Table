@@ -893,6 +893,55 @@ async def test_bot_upload_audio(
 
 
 @patch("app.tasks.reminder_tasks.process_audio")
+async def test_bot_upload_audio_stamps_audio_received_at_once(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """#798: the first accepted hand-off starts a failed run's retention clock
+    and a re-upload (force) never moves it."""
+    from datetime import datetime, timedelta, timezone
+
+    mock_task.delay = lambda *a, **kw: None
+    campaign.guild_id = "g1"
+    await db.flush()
+    s = Session(
+        campaign_id=campaign.id,
+        title="Recorded twice",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+    assert s.audio_received_at is None
+    body = {
+        "session_dir": f"{settings.audio_temp_dir}/{s.id}",
+        "guild_id": "g1",
+        "channel_id": "c1",
+        "duration_seconds": 60,
+    }
+
+    resp = await bot_client.post(f"/api/bot/sessions/{s.id}/audio", json=body)
+    assert resp.status_code == 202
+    await db.refresh(s)
+    first = s.audio_received_at
+    assert first is not None
+    assert datetime.now(timezone.utc) - first < timedelta(minutes=1)
+
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio", json={**body, "force": True}
+    )
+    assert resp.status_code == 202
+    await db.refresh(s)
+    assert s.audio_received_at == first
+    # The re-upload did restart the run's own timer; only the clock is fixed.
+    assert s.audio_processing_started_at >= first
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
 async def test_bot_upload_audio_refuses_to_replace_an_existing_transcript(
     mock_task,
     bot_client: AsyncClient,

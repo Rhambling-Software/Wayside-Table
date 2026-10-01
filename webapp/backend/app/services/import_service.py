@@ -428,6 +428,8 @@ async def import_campaign(
             # Absent from an export written before #791; retention then falls
             # back to transcript_updated_at (retention.first_processed_at).
             audio_processed_at=_parse_dt(s.get("audio_processed_at")),
+            # Absent before #798; a failed run then falls back to updated_at.
+            audio_received_at=_parse_dt(s.get("audio_received_at")),
         )
         db.add(session)
         session_by_key[key] = session

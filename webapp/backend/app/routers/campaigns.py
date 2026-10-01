@@ -7967,6 +7967,8 @@ async def export_campaign(
                 # The retention clock (#791), so a restored campaign's words
                 # keep their original age rather than starting again.
                 "audio_processed_at": _iso(s.audio_processed_at),
+                # A failed run's clock (#798), carried the same way.
+                "audio_received_at": _iso(s.audio_received_at),
                 "created_at": _iso(s.created_at),
                 # D97's audiences (v11). ``author_member_key`` is a ``mine``
                 # note's author, or who created a shared one;
