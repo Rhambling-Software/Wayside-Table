@@ -1,5 +1,23 @@
-/* Wide enough that "Why" is a line or two, not a column of single words; on a
-   phone the Table's region scrolls sideways instead of squeezing it. */
-.tbl--changes {
-  min-width: 34rem;
+/* The table answers to its own box, not the screen: in a narrow one the Why
+   column goes and each reason is read under what it explains. */
+.chg {
+  container-type: inline-size;
+}
+.tbl--changes .chg__why {
+  display: none;
+}
+@container (max-width: 34rem) {
+  .tbl--changes th:nth-child(4),
+  .tbl--changes td:nth-child(4) {
+    display: none;
+  }
+  .tbl--changes .chg__why {
+    display: block;
+    color: var(--ink-soft);
+  }
+  /* The level headings stay on one line; the first column takes the rest. */
+  .tbl--changes th:nth-child(2),
+  .tbl--changes th:nth-child(3) {
+    white-space: nowrap;
+  }
 }

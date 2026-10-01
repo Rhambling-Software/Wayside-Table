@@ -1322,6 +1322,7 @@ def what_changes(
     rows: list[dict[str, Any]] = []
     groups: dict[tuple, list[dict]] = {}
     of_glob: dict[str, list[dict]] = {}
+    in_glob: dict[str, int] = {}
     for path, glob, title in _shown_paths(ctx):
         key = _compare_path(ctx, path)
         if key is None:
@@ -1331,6 +1332,8 @@ def what_changes(
         if spec.get("type") in ("derived_rows", "rows") and isinstance(b, list):
             rows.extend(_row_changes(ctx, path, a, b, evaluated, plan))
             continue
+        if glob and _num(b):
+            in_glob[glob] = in_glob.get(glob, 0) + 1
         if a == b or not (_num(a) or _num(b)):
             continue
         reasons = []
@@ -1353,20 +1356,33 @@ def what_changes(
             groups.setdefault((glob, title, b - a, why), []).append(row)
             of_glob.setdefault(glob, []).append(row)
         rows.append(row)
-    # Many of one kind moving alike ("every other skill +1") are one row.
+    # Many of one kind moving alike ("every other skill +1") are one row. It
+    # says "every" only when every one of the kind moved. Where some stayed as
+    # they were (four of six attributes boosted; only the trained skills
+    # rising with the level), it names the ones that moved, or counts them
+    # when they are too many to name ("8 other skills").
     for (glob, title, delta, why), members in groups.items():
         if len(members) < 4:
             continue
         index = rows.index(members[0])
         for m in members:
             rows.remove(m)
-        every = "Every other" if len(of_glob[glob]) > len(members) else "Every"
+        kind = _singular(title) if title else "one"
+        if len(members) == in_glob.get(glob):
+            label = f"Every {kind}"
+        elif len(of_glob[glob]) == in_glob.get(glob):
+            label = f"Every other {kind}"
+        elif len(members) <= 4 or not title:
+            label = " · ".join(m["label"] for m in members)
+        else:
+            other = " other" if len(of_glob[glob]) > len(members) else ""
+            label = f"{len(members)}{other} {title.lower()}"
         amount = sheet_projection._fmt(delta, None, {})
         rows.insert(
             index,
             {
                 "path": glob,
-                "label": f"{every} {_singular(title) if title else 'one'}",
+                "label": label,
                 "before": "",
                 "after": amount if delta < 0 else f"+{amount}",
                 "why": why,

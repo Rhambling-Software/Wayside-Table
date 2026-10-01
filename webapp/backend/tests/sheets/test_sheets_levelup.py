@@ -326,9 +326,11 @@ async def test_pf2e_level_7_walks_the_rogues_level_in_order(api, world, db):
     deception = _change(p, "Deception")
     assert (deception["before"], deception["after"]) == ("+11", "+14")
     assert deception["why"] == "the level; skill increase: master"
-    every = next(c for c in p["changes"] if c["label"].startswith("Every other"))
-    assert every["label"] == "Every other skill"
-    assert (every["after"], every["why"]) == ("+1", "the level")
+    # Only the trained skills rise with the level, so the row counts them
+    # rather than saying "every other skill".
+    others = next(c for c in p["changes"] if c.get("count"))
+    assert others["label"] == "8 other skills"
+    assert (others["after"], others["why"]) == ("+1", "the level")
     assert _change(p, "New")["after"] == (
         "Evasive Reflexes · Perception Mastery · Weapon Specialization"
         " · Cat Fall · Fleet"
@@ -534,6 +536,19 @@ async def test_pf2e_attribute_boosts_at_level_5_are_partial_above_4(api, world, 
     row = _change(p, "Hit Points")
     assert (row["before"], row["after"]) == ("48", "63")
     assert row["why"] == "Class 8 + Con 2; attribute boosts"
+    # Four of the six attributes moving alike is one row that names the four;
+    # "every" is kept for when every one of the kind moved.
+    four = await _preview(
+        api,
+        "dana",
+        world,
+        sheet,
+        choices={**choices, "boost": ["int", "con", "wis", "str"]},
+    )
+    assert not [c for c in four["changes"] if c["label"] == "Every attribute"]
+    named = next(c for c in four["changes"] if c.get("count") == 4)
+    assert named["label"].count(" · ") == 3 and "Every" not in named["label"]
+    assert (named["before"], named["after"]) == ("", "+1")
     out = await _apply(api, "dana", world, sheet, choices=choices)
     assert out["values"]["hp.max"] == 63
     assert out["data"]["abilities.dex.mod"] == 4
