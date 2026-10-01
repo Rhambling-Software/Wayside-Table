@@ -10,8 +10,17 @@ and has left it, retired or dead, gets no party's awards any more). The
 definition turns it into ``xp.current``
 and ``xp.next``; **Level n is waiting** when the one reaches the other, the
 campaign levels by XP (Settings → General, IS-461), and the sheet is below
-its last level. A campaign that levels by milestones has no waiting: its GM
-says when, and a GM can always level a character.
+its last level. A GM can always level a character.
+
+**A campaign that levels by milestones** has no XP waiting: its GM says when.
+The GM either levels the character, or marks its next level as waiting
+(routes #29 and #30, D255) and the player does it — the same "Level n is
+waiting", the same Level up, through the same :func:`waiting`. The mark is
+the sheet's ``level_waiting_to``: table state, not sheet content, so setting
+it and taking it back write no version. It names the level it hands over and
+counts only while that is the level after the sheet's own; reaching the level
+(the player's doing or the GM's) clears it. A lock on Level stops the player
+all the same (D256).
 
 **The steps** are the definition's ``levels[n]`` with the class's own
 ``fields.levels[n]`` over it (§3.2: the class's list of choices, where it
@@ -46,13 +55,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign_character import CampaignCharacter
 from app.models.content_pack import ContentPack, utcnow
 from app.models.loot import XpAward, XpAwardScope
 from app.models.milestone import Milestone
+from app.models.notification import Notification, NotificationKind
 from app.models.party import Party, PartyMember
 from app.models.reference_entry import ReferenceEntry
 from app.models.session import Session, SessionStatus
@@ -66,6 +76,10 @@ from app.sheets.validator import row_columns
 NOT_A_CHARACTER = "Only a character levels up."
 NOT_YET = "This character isn't ready to level up yet."
 BY_MILESTONE = "In this campaign the GM says when a character reaches a level."
+GM_SAYS_WHEN = "Only a GM says when a character can level up."
+BY_XP = "In this campaign a level is waiting when the XP reaches it."
+NO_PLAYER = "Nobody plays this character yet."
+NO_LEVELS = "This sheet has no levels."
 LAST_LEVEL = "This character is at the last level there is."
 ONE_LEVEL = "A character goes up one level at a time."
 ROLL_STANDS = "The die is rolled for this level: the roll stands."
@@ -190,14 +204,33 @@ def max_level(ctx: S.Ctx) -> int:
     return max(keys) if keys else 20
 
 
+def by_milestone(ctx: S.Ctx) -> bool:
+    return getattr(ctx.campaign, "advancement", "xp") == "milestone"
+
+
+def has_levels(ctx: S.Ctx) -> bool:
+    return bool(_adv(ctx) or ctx.definition.get("levels"))
+
+
+def offered(ctx: S.Ctx, values: Mapping[str, Any]) -> bool:
+    """A milestone campaign's GM has marked the next level as waiting (D255):
+    the mark names the level after the sheet's own, and there is one."""
+    to = getattr(ctx.sheet, "level_waiting_to", None)
+    if to is None or not by_milestone(ctx) or not has_levels(ctx):
+        return False
+    return to == current_level(ctx, values) + 1 and to <= max_level(ctx)
+
+
 def waiting(ctx: S.Ctx, values: Mapping[str, Any]) -> bool:
-    """Level n is waiting (IS-437): XP campaign, XP at the threshold, a level
-    left to reach."""
+    """Level n is waiting (IS-437). An XP campaign: XP at the threshold, a
+    level left to reach. A milestone campaign: its GM said so (D255)."""
+    if ctx.sheet.entity_kind != "character" or ctx.sheet.status != "active":
+        return False
+    if by_milestone(ctx):
+        return offered(ctx, values)
     adv = _adv(ctx)
     if (
-        ctx.sheet.entity_kind != "character"
-        or ctx.sheet.status != "active"
-        or not adv
+        not adv
         or adv.get("kind", "xp") != "xp"
         or getattr(ctx.campaign, "advancement", "xp") != "xp"
     ):
@@ -213,21 +246,20 @@ def why_not(ctx: S.Ctx, values: Mapping[str, Any]) -> str | None:
     """Why this reader can't level this sheet now; ``None`` when they can."""
     if ctx.sheet.entity_kind != "character" or ctx.sheet.status != "active":
         return NOT_A_CHARACTER
-    if not _adv(ctx) and not ctx.definition.get("levels"):
-        return "This sheet has no levels."
+    if not has_levels(ctx):
+        return NO_LEVELS
     if current_level(ctx, values) >= max_level(ctx):
         return LAST_LEVEL
     if ctx.viewer.is_gm:
         return None
     if not (ctx.is_owner and ctx.access.role == "owner"):
         return S.NOT_YOURS
+    # A lock on Level is the GM's "not by you", mark or no mark (D256).
     lock = S._locked_by(ctx, level_path(ctx), ctx.sheet.locked_paths or [])
     if lock:
         return S._refuse_lock(lock).detail
-    if getattr(ctx.campaign, "advancement", "xp") == "milestone":
-        return BY_MILESTONE
     if not waiting(ctx, values):
-        return NOT_YET
+        return BY_MILESTONE if by_milestone(ctx) else NOT_YET
     return None
 
 
@@ -236,8 +268,121 @@ def can_level(ctx: S.Ctx, values: Mapping[str, Any]) -> bool:
 
 
 def _refuse(why: str) -> S.SheetError:
-    status = 409 if why in (LAST_LEVEL, NOT_A_CHARACTER) else 403
+    conflicts = (LAST_LEVEL, NOT_A_CHARACTER, NO_LEVELS, BY_XP, NO_PLAYER)
+    status = 409 if why in conflicts else 403
     return S.SheetError(why, status)
+
+
+# ── A milestone campaign's GM hands the level over (D255, #1007) ─────────────
+
+
+def players(ctx: S.Ctx) -> list[uuid.UUID]:
+    """Who the level would be handed to: the character's players who are not
+    GMs (a GM levels a character anyway)."""
+    if ctx.entry is None:
+        return []
+    gms = ctx.roster.gm_ids
+    found = {
+        c.user_id
+        for c in ctx.roster.characters.values()
+        if c.lore_entry_id == ctx.entry.id and c.user_id not in gms
+    }
+    return sorted(found, key=str)
+
+
+def offer_why_not(ctx: S.Ctx, values: Mapping[str, Any]) -> str | None:
+    """Why this reader can't mark this sheet's next level as waiting;
+    ``None`` when they can."""
+    if not ctx.viewer.is_gm:
+        return GM_SAYS_WHEN
+    if ctx.sheet.entity_kind != "character" or ctx.sheet.status != "active":
+        return NOT_A_CHARACTER
+    if not by_milestone(ctx):
+        return BY_XP
+    if not has_levels(ctx):
+        return NO_LEVELS
+    if current_level(ctx, values) >= max_level(ctx):
+        return LAST_LEVEL
+    if not players(ctx):
+        return NO_PLAYER
+    return None
+
+
+def can_offer(ctx: S.Ctx, values: Mapping[str, Any]) -> bool:
+    return offer_why_not(ctx, values) is None
+
+
+async def _settle_the_bell(db: AsyncSession, ctx: S.Ctx) -> None:
+    """Once the level is not waiting, "Level n is waiting" is no longer news:
+    the unread rows about this page are marked read, so the bell stops
+    badging for it."""
+    if ctx.entry is None:
+        return
+    await db.execute(
+        update(Notification)
+        .where(
+            Notification.campaign_id == ctx.campaign.id,
+            Notification.kind == NotificationKind.level_waiting.value,
+            Notification.subject_id == ctx.entry.id,
+            Notification.read_at.is_(None),
+        )
+        .values(read_at=utcnow())
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def clear_mark(db: AsyncSession, ctx: S.Ctx) -> bool:
+    """Take the mark off, whoever set it; whether there was one."""
+    sheet = ctx.sheet
+    had = sheet.level_waiting_to is not None
+    sheet.level_waiting_to = None
+    sheet.level_waiting_at = None
+    sheet.level_waiting_by = None
+    if had:
+        await db.flush()
+        await _settle_the_bell(db, ctx)
+    return had
+
+
+async def offer(db: AsyncSession, ctx: S.Ctx) -> dict:
+    """Route #29, Let them level up: the next level is waiting, and its
+    player is told in the bell. No version: it is not sheet content. Said
+    twice it is said once — the mark and the bell stay as they were."""
+    resolved = await S.resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
+    evaluation = S.run(ctx, S._state(ctx.sheet), resolved)
+    values = evaluation.get("values") or {}
+    why = offer_why_not(ctx, values)
+    if why:
+        raise _refuse(why)
+    if not offered(ctx, values):
+        from app.services import notification_service
+
+        sheet = ctx.sheet
+        sheet.level_waiting_to = current_level(ctx, values) + 1
+        sheet.level_waiting_at = utcnow()
+        sheet.level_waiting_by = ctx.user.id
+        await db.flush()
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.level_waiting,
+            campaign_id=ctx.campaign.id,
+            subject_type="lore_entry",
+            subject_id=ctx.entry.id,
+            actor_id=ctx.user.id,
+            recipients=players(ctx),
+        )
+    return await S.sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)
+
+
+async def take_back(db: AsyncSession, ctx: S.Ctx) -> dict:
+    """Route #30, Take it back: nothing is waiting. A GM's, in any campaign
+    (one that went back to XP may still carry a mark to clear)."""
+    if not ctx.viewer.is_gm:
+        raise _refuse(GM_SAYS_WHEN)
+    if ctx.sheet.entity_kind != "character":
+        raise _refuse(NOT_A_CHARACTER)
+    await clear_mark(db, ctx)
+    return await S.sheet_out(db, ctx)
 
 
 def check_roll(ctx: S.Ctx, level: int, generator: str, values: Mapping) -> None:
@@ -1620,6 +1765,8 @@ async def apply(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict:
         evaluation = S.run(ctx, state, resolved)
         await S.write_projection(db, ctx, state, evaluation)
     milestone = await _milestone(db, ctx, n, now)
+    # The level is reached, by its player or by the GM: nothing is waiting.
+    await clear_mark(db, ctx)
     out = await S.sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)
     return {**out, "milestone": milestone}
 

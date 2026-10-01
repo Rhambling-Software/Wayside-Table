@@ -122,6 +122,9 @@ class Access:
     can_edit_visibility: bool = False
     can_lock: bool = False
     can_level: bool = False
+    #: Worked out per sheet (``_access_out``): a milestone campaign's GM, for
+    #: a character someone plays, below its last level (D255).
+    can_offer_level: bool = False
     can_project: bool = False
     can_reveal: bool = False
     can_rest: bool = False
@@ -875,6 +878,8 @@ def _access_out(ctx: Ctx, values: Mapping[str, Any]) -> dict[str, Any]:
     out = ctx.access.out()
     if out.get("can_level"):
         out["can_level"] = sheet_levelup.can_level(ctx, values)
+    # A milestone campaign's GM may hand the next level to the player (D255).
+    out["can_offer_level"] = sheet_levelup.can_offer(ctx, values)
     return out
 
 
