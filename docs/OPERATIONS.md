@@ -255,6 +255,29 @@ cannot emit malformed JSON at all. That is what makes the accuracy-critical
 paths — beat extraction and quote highlights — work on a 7B model rather than
 only on a frontier one.
 
+**What the LLM is sent.** With a hosted provider, all of this leaves your
+machine:
+
+- a session's transcript, with its speaker labels (character names, and the
+  Discord display name of a player who has no one character);
+- the campaign's name and game system, and wiki pages: what the whole table can
+  read of them, or the GM's view when it is one of the GM's own prep tools;
+- **the pronouns people have given** (#999): each member's own, each
+  character's, and those on a wiki page the text names, so that a recap, a wiki
+  suggestion or a `/ask` answer does not misgender anyone.
+
+Pronouns are personal data. Only people who have set some are listed, a player's
+and their character's are sent as two separate labelled lists, and the model is
+told not to guess for anyone else. They are read from the member's account each
+time a prompt is built and are not copied anywhere, so clearing them, leaving
+the campaign or deleting the account takes them out of every later prompt. A
+player's own pronouns go only to prompts that read a transcript (the summary,
+its event log and key moments, and wiki suggestions); `/ask` and the wiki's
+rewrite tools are sent characters' and pages' only. There is no switch to turn
+this off: the same prompts already carry the names and everything that was said.
+If your instance makes a data-handling promise to its groups, this belongs in
+it, and `/privacy` says it to every member.
+
 **Set the context window.** `Admin -> Bot Settings -> Context tokens` must match
 what the endpoint actually serves. Ollama in particular defaults to a few
 thousand tokens and **silently truncates** anything longer, which produces a
@@ -678,7 +701,9 @@ a credential* rather than quietly falling back to yours.
 is the whole feature, but it is worth stating plainly: a group that configures a
 hosted transcription service is uploading their session recordings to that
 service, under their contract, not yours. The same goes for transcripts sent to
-a hosted LLM. If your instance has a data-handling promise to its groups, this
+a hosted LLM, and for the names and pronouns of the campaign's members and
+characters that go with them (see "What the LLM is sent" under
+[Choosing an LLM](#choosing-an-llm)). If your instance has a data-handling promise to its groups, this
 switch is the thing that lets them opt out of it — deliberately, and only for
 themselves.
 

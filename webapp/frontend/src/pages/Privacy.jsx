@@ -263,8 +263,8 @@ export default function Privacy() {
       <h2>What is kept</h2>
       <ul>
         <li>
-          <b>Your account</b>: the name and email your sign-in provider gives us, and which
-          campaigns you are in.
+          <b>Your account</b>: the name and email your sign-in provider gives us, your
+          pronouns if you choose to add them, and which campaigns you are in.
         </li>
         <li>
           <b>Recordings</b>: the audio of everyone at the table, one track per person, while
@@ -289,6 +289,19 @@ export default function Privacy() {
         <li>
           The people who run this server see accounts and settings, and nothing inside a
           campaign they are not in.
+        </li>
+        {/* What goes to a model (#999). Stated because it is true of every
+            server and because the service may not be this server: an
+            administrator, or a GM for their own campaign, can point Quest
+            Board at a company's. Pronouns are named on their own — they are
+            the one thing here a member typed about themselves, and they are
+            sent only for people who set some. */}
+        <li>
+          The transcription and writing services this server is set up to use are sent the
+          recordings and transcripts to work from. The writing service is also told the names
+          in a campaign, and the pronouns that its members have added for themselves and
+          their characters, so that what it writes refers to people correctly. Those services
+          may be run by another company; whoever runs this server can tell you which.
         </li>
       </ul>
 

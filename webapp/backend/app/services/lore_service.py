@@ -1214,6 +1214,8 @@ async def approve_lore_proposal(
                     # the model writes goes straight into the table's view.
                     wiki_audience.table_title(target),
                     llm_cfg,
+                    # The page's own, for the prose about its subject (#999).
+                    pronouns=target.pronouns,
                 )
             elif existing_body and new_body:
                 # Degraded merge: a blind append instead of an LLM merge. Better
