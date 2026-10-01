@@ -1729,7 +1729,8 @@ def seed_sheets(dana: httpx.Client, priya: httpx.Client, priya_user_id: str) -> 
         dana.get(f"{APP}/api/campaigns/{cid}/sheets/{sheet['id']}/reveal"), 200
     )
     labels = {g["label"] for g in groups.get("groups", [])}
-    missing = [g for g in (*block["show"], *block["keep"]) if g not in labels]
+    offered = (*block["show"], *block["keep"], block["never"])
+    missing = [g for g in offered if g not in labels]
     if missing or any(g.get("shown") for g in groups.get("groups", [])):
         fail(
             f"{block['title']}'s block should offer {missing} to show, with "
@@ -1749,7 +1750,8 @@ def seed_sheets(dana: httpx.Client, priya: httpx.Client, priya_user_id: str) -> 
         fail(f"the rules search cannot find the class {wanted!r} in {info['name']!r}")
     theirs = expect(priya.get(f"{APP}/api/campaigns/{cid}/lore/{page['id']}"), 200)
     seen = json.dumps(theirs)
-    leaked = [phrase for phrase in (*block["shown"], *block["hidden"]) if phrase in seen]
+    secret = (*block["shown"], *block["hidden"], block["gm_note"])
+    leaked = [phrase for phrase in secret if phrase in seen]
     if leaked:
         fail(f"Priya is handed {leaked} of a block nobody has shown her")
     log(

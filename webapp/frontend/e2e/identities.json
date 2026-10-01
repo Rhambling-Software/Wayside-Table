@@ -591,7 +591,9 @@
       "is what it chooses, under a name unique to the run), the evening, and",
       "the XP. `show` is the reveal groups Dana ticks; `shown` is what the",
       "players must then read and `hidden` what they must not — each a",
-      "phrase of the fixture's, so a spec can assert the strings.",
+      "phrase of the fixture's, so a spec can assert the strings. `never` is",
+      "the group no GM can tick, and `gm_note` a phrase of what it holds:",
+      "the GM's notes are on the block's sheet, never on the block.",
       "",
       "Every line is invented for this fixture; the mechanics are the",
       "Pathfinder Player Core's (ORC), as the mini pack's notice says."
@@ -615,7 +617,9 @@
       "show": ["Name, level and traits", "AC, saves and HP", "Strikes: names only"],
       "keep": ["Strikes: attack and damage", "Abilities"],
       "shown": ["Creature 4", "AC 20", "HP 58", "Survey rod"],
-      "hidden": ["1d8+4 bludgeoning", "Take Your Name", "Reports to the Provost"]
+      "hidden": ["1d8+4 bludgeoning", "Take Your Name"],
+      "never": "GM notes",
+      "gm_note": "Reports to the Provost"
     },
     "character": {
       "name": "Corin Ashdown",
