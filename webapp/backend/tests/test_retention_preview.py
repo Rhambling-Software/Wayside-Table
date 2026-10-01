@@ -193,6 +193,17 @@ async def _seed_sessions(db, campaign: Campaign, gm: User) -> dict[str, Session]
             transcript="[00:00:01] Dana: Long ago.",
             transcript_updated_at=REF - timedelta(days=400),
         ),
+        # A transcript already in the bin (#680) belongs to the bin's grace,
+        # never to a window: no preview lists it and no sweep re-stamps it.
+        # As old as "old", binned yesterday.
+        "transcript_binned": make(
+            "transcript_binned",
+            confirmed_time=REF - timedelta(days=106),
+            transcript="[00:00:01] Dana: Already in the bin.",
+            audio_processed_at=REF - timedelta(days=100),
+            transcript_updated_at=REF - timedelta(days=100),
+            transcript_trashed_at=REF - timedelta(days=1),
+        ),
         # Nothing left to take: the transcript is already gone.
         "cleared": make(
             "cleared",
@@ -249,7 +260,10 @@ async def test_it_names_the_sessions_each_side_would_take(
 
     assert resp.status_code == 200
     body = resp.json()
-    assert set(body) == {"audio", "transcripts"}
+    assert set(body) == {"audio", "transcripts", "bin_days"}
+    # How long the bin keeps either before it is deleted for good (#680):
+    # the instance's one grace, floored at seven days.
+    assert body["bin_days"] == 7
     assert _ids(body["audio"], rows) == {"old", "failed"} | OLD_CLOCK
     assert (
         _ids(body["transcripts"], rows)
@@ -322,7 +336,7 @@ async def test_keeping_it_for_good_takes_nothing(
         )
     ).json()
 
-    assert body == {"audio": [], "transcripts": []}
+    assert body == {"audio": [], "transcripts": [], "bin_days": 7}
 
 
 async def test_binning_on_approval_takes_every_approved_recording_at_once(
@@ -393,7 +407,7 @@ async def test_it_only_ever_sees_its_own_campaign(
         )
     ).json()
 
-    assert body == {"audio": [], "transcripts": []}
+    assert body == {"audio": [], "transcripts": [], "bin_days": 7}
 
 
 async def test_it_writes_nothing(
@@ -410,6 +424,7 @@ async def test_it_writes_nothing(
         await db.refresh(session)
     assert rows["old"].audio_processing_status == AudioProcessingStatus.ready
     assert rows["old"].transcript is not None
+    assert rows["old"].transcript_trashed_at is None
     await db.refresh(campaign)
     assert campaign.audio_retention_mode is None
 
@@ -643,20 +658,28 @@ async def test_the_preview_and_the_sweep_take_the_same_sessions(
     assert saved.status_code == 200, saved.text
     told = preview.json()
 
-    before = {key: (s.audio_processing_status, s.transcript) for key, s in rows.items()}
+    before = {
+        key: (s.audio_processing_status, s.transcript, s.transcript_trashed_at)
+        for key, s in rows.items()
+    }
     await _enforce_retention_async()
 
+    # ``cleared`` is the transcripts the sweep took — into the bin, since
+    # #680: stamped at the sweep's instant, with every word still there.
     binned, cleared = set(), set()
     for key, session in rows.items():
         await db.refresh(session)
-        was_status, was_transcript = before[key]
+        was_status, was_transcript, was_in_bin = before[key]
+        # Nothing is destroyed by a window any more, on either side.
+        assert session.transcript == was_transcript, key
         if (
             was_status != AudioProcessingStatus.trashed
             and session.audio_processing_status == AudioProcessingStatus.trashed
         ):
             assert session.audio_trashed_at == REF
             binned.add(key)
-        if was_transcript is not None and session.transcript is None:
+        if was_in_bin is None and session.transcript_trashed_at is not None:
+            assert session.transcript_trashed_at == REF
             cleared.add(key)
 
     assert _ids(told["audio"], rows) == binned
@@ -676,6 +699,15 @@ async def test_the_preview_and_the_sweep_take_the_same_sessions(
     # every one of its dates is past every window here.
     assert "reprocessing" not in binned
     assert "reprocessing" not in cleared
+    # A transcript that was already in the bin is never told and never
+    # re-stamped (#680): it keeps yesterday's stamp while the saved window
+    # still reaches it, and is let out of the bin when it no longer does.
+    was_binned = rows["transcript_binned"]
+    assert "transcript_binned" not in cleared
+    if "old" in cleared:
+        assert was_binned.transcript_trashed_at == REF - timedelta(days=1)
+    else:
+        assert was_binned.transcript_trashed_at is None
     if audio_mode == "trash_after_approval" or audio_mode is None:
         # Binning on approval, chosen here or inherited from the instance's
         # default (#834): the ten-day-old, now-approved "recent" session goes

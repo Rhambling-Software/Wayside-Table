@@ -447,7 +447,19 @@ async def test_erasing_a_member_does_not_restart_everyone_elses_clock(
     await db.refresh(session)
     assert session.audio_processing_status == AudioProcessingStatus.trashed
     assert session.audio_trashed_at == REF + timedelta(days=7)
+    # The transcript goes to its bin on the same night (#680): stamped,
+    # with Dana's words and Ade's erased line both still as the erase left
+    # them. The erase moved neither clock; the bin's starts now.
+    assert session.transcript_trashed_at == REF + timedelta(days=7)
+    assert "The water is rising." in session.transcript
+    assert "I climb the mast." not in session.transcript
+
+    # Past the bin's grace, the sweep destroys it — text and rows.
+    clock["now"] = REF + timedelta(days=7 + 8)
+    await _enforce_retention_async()
+    await db.refresh(session)
     assert session.transcript is None
+    assert session.transcript_trashed_at is None
     remaining = (
         (
             await db.execute(
@@ -539,3 +551,61 @@ async def test_editing_a_failed_runs_title_does_not_restart_its_clock(
     assert session.updated_at > PROCESSED
     assert session.audio_received_at == PROCESSED
     await _assert_failed_clock_unmoved(db, gm_client, campaign, session, clock)
+
+
+# ── 5. A transcript in the bin is still erased from (#680) ───────────────────
+
+
+async def test_erasing_a_member_reaches_a_transcript_in_the_bin(
+    db,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    gm_user: User,
+    same_task_session,
+    monkeypatch,
+    audio_dir,
+):
+    """A privacy control must never be defeated by the bin.
+
+    A binned transcript is withheld from every reader, but its words are still
+    stored until the grace has passed — so an erase has to reach them exactly
+    as it reaches a live one, and a restore afterwards must bring back the
+    erased version, not the original. And the erase restarts nothing: not the
+    retention clock (#791), and not the bin's.
+    """
+    clock = {"now": REF}
+    monkeypatch.setattr(retention, "retention_now", lambda: clock["now"])
+    session, ade = await _seed_shared_session(db, campaign, gm_user, audio_dir)
+    binned_at = REF - timedelta(days=2)
+    session.transcript_trashed_at = binned_at
+    await db.flush()
+
+    result = await run_member_erasure(db, campaign.id, ade.id)
+
+    assert result["sessions_scrubbed"] == 1
+    await db.refresh(session)
+    # Read from the row itself: the stored words, which is what an erase is of.
+    assert "I climb the mast." not in session.transcript
+    assert "The water is rising." in session.transcript
+    rows = (
+        (
+            await db.execute(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.session_id == session.id)
+                .order_by(TranscriptSegment.seq)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [row.text for row in rows] == ["The water is rising.", "[removed]"]
+    # Still in the bin, since the same moment, on the same clock.
+    assert session.transcript_trashed_at == binned_at
+    assert session.audio_processed_at == PROCESSED
+
+    # Restored, it is the erased transcript that comes back.
+    restored = await gm_client.post(f"/api/sessions/{session.id}/transcript/restore")
+    assert restored.status_code == 200, restored.text
+    body = (await gm_client.get(f"/api/sessions/{session.id}")).json()
+    assert "I climb the mast." not in body["transcript"]
+    assert "[removed]" in body["transcript"]
