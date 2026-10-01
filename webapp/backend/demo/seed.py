@@ -3,8 +3,9 @@
     python -m demo.seed --member-user-id <uuid> [--reset] [--dry-run]
 
 * ``--member-user-id`` (required): the real account to add as a player in The
-  Amberwake Accord, as owner-and-GM of its GM copy (#951), and as
-  owner-and-player of The Tuesday Tide. Its own row is read, never written.
+  Amberwake Accord, as owner-and-GM of its GM copy (#951), as
+  owner-and-player of The Tuesday Tide, and as a player (Tam Ridley) in
+  Hollow & Ash. Its own row is read, never written.
 * ``--reset``: delete every demo campaign and the invented people, then build
   them again. Without it, a run that finds the campaign already there says so
   and exits 0.

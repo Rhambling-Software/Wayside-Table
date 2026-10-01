@@ -186,6 +186,10 @@ export const LOADING_THE_SHEET = "Loading the sheet…";
 export const SHEET_WOULD_NOT_LOAD = "The sheet would not load";
 /** A creature's numbers, on its wiki page (D74). */
 export const THE_BLOCK = "The block";
+/** The seams into other lanes (lane 11 PR 14; IS-430, IS-432, IS-433). */
+export const SHEET_DEFINITIONS = "Sheet definitions";
+export const ADD_TO_A_SHEET = "Add to a sheet";
+export const SAVE_WITH_A_BLOCK = "Save as a page, with a block";
 /** What tells the app a system's sheet — data in a content pack (D76). */
 export const DEFINITION = "A definition";
 /** What a system with no definition gets (D76). */

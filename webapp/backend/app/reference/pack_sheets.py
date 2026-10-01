@@ -78,6 +78,7 @@ def _entry(file: str, document: Any) -> dict:
         "warnings": [],
         "fixtures": {"passed": 0, "failed": 0, "failures": []},
         "definition_id": None,
+        "field_count": None,
     }
 
 
@@ -210,6 +211,7 @@ async def _apply_one(
     entry["errors"] = result["errors"]
     entry["warnings"] = result["warnings"]
     entry["fixtures"] = result["fixtures"]
+    entry["field_count"] = result["field_count"]
     for name, why in unreadable:
         entry["fixtures"]["failed"] += 1
         entry["fixtures"]["failures"].append(

@@ -129,6 +129,8 @@ async def test_a_valid_definition_in_an_instance_pack_is_activated(
     assert (report["entity_kind"], report["version"]) == ("character", 1)
     assert report["errors"] == []
     assert report["fixtures"] == {"passed": 1, "failed": 0, "failures": []}
+    # The upload report says how big the definition is (lane 11 PR 14).
+    assert isinstance(report["field_count"], int) and report["field_count"] > 0
 
     (row,) = await _rows(db)
     assert str(row.id) == report["definition_id"]

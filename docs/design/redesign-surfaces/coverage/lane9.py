@@ -63,6 +63,8 @@ A = {
     'IS-460': (D, 'Rest… in the header: Daily preparations, Refocus (off, and why); 5e short and long rest (D209)'),
     'IS-461': (B, 'CAMP-9, lane 2b: levels by XP or by milestone (D204); not drawn, built in lane 11 PR 16'),
     'IS-462': (B, 'a "reached level n" milestone (D210); the level-up What changes step says so; built in lane 11 PR 16'),
+    'IS-463': (B, '"Make a sheet" on a page that has none (D202, IS-426); not drawn, built in lane 11 PR 10'),
+    'IS-464': (B, '"Carry on with …" on Members and on the page a sheet is being started for (Q7); not drawn, built in lane 11 PR 15'),
     'IS-437': (D, 'Level 7 is waiting; the class\u2019s own, then a general feat; Skill increase; What changes; 5e: an improvement or a feat'),
   },
 }

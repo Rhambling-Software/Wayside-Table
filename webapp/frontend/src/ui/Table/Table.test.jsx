@@ -31,7 +31,7 @@ describe("Table", () => {
     expect(screen.queryByRole("region")).toBeNull();
     expect(container.querySelector(".scroll-x")).not.toHaveAttribute("tabindex");
     unmount();
-    render(<Table columns={columns} rows={rows} region="Session log" />);
+    render(<Table columns={columns} rows={rows} label="Session log" />);
     expect(screen.getByRole("region", { name: "Session log" })).toHaveAttribute("tabindex", "0");
   });
 

@@ -939,7 +939,9 @@ export default function Members() {
       return {
         ...c,
         wikiHref: entry ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}` : null,
-        // The page says whether it has a finished sheet (lane 11 PR 15).
+        // The page says whether it has a finished sheet (lane 11 PR 15) — the
+        // one source for CAMP-8's "Open the sheet", so a page this reader
+        // can't open offers none.
         sheetHref:
           entry?.sheet && entry.sheet.status !== "creating"
             ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}/sheet`

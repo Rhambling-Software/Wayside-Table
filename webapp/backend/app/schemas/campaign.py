@@ -669,6 +669,9 @@ class CharacterResponse(BaseModel):
 
     is_active: bool
     position: int
+    sheet_id: uuid.UUID | None = None
+    """The character's sheet, when its page has a finished one (lane 11
+    PR 14, CAMP-8's "Open the sheet"). Filled by the members list only."""
 
     model_config = {"from_attributes": True}
 

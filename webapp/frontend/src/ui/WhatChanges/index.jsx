@@ -27,7 +27,7 @@ export function WhatChanges({ rows, beforeLabel, afterLabel, caption = "What cha
       columns={columns}
       rows={shown}
       caption={caption}
-      region={caption}
+      label={caption}
       rowKey={(r, i) => `${r.label}-${i}`}
       {...rest}
     />

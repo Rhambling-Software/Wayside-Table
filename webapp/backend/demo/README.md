@@ -26,6 +26,11 @@ Campaigns, Users, Recording & retention, Instance health, the audit log and Cont
 Amberwake and the Tuesday Tide to show, and neither is archived, binned, stale-owned or has a failed recording.
 Nobody plays these two tables — no wiki, shelf, quests or discussions for either.
 
+And one thin one for the second sheet definition (lane 11, #737, D248) — **Hollow & Ash**, the prototype's D&D 5e
+table, which Tomás runs and where **the owner's account plays Tam Ridley**, the drawing's 5e sheet. Five
+characters with their pages and sheets, two blocks, the SRD 5.2.1 mini pack; no sessions, shelf, quests or
+discussions. Every campaign above plays Pathfinder 2e, so without it the 5e sheet would have nothing to show.
+
 Everything is fiction. The invented people have `@demo.invalid` addresses and the `demo-seed` issuer, so none
 can ever sign in. No audio exists anywhere.
 
@@ -34,6 +39,8 @@ can ever sign in. No audio exists anywhere.
 | `seed.py` | The CLI: `python -m demo.seed`. |
 | `engine.py` | Writes every row, through the ORM, in foreign-key order. |
 | `engine_wiki.py` | The same, for lane 8's wiki (parties, quests, handouts, maps, the feed) and lane 10's bot tests; a mixin of `engine.Builder`. |
+| `engine_sheets.py` | Lane 11's character sheets and stat blocks, and Hollow & Ash; a mixin of `engine.Builder`. Unlike the rest, it makes every sheet **through the sheet services** the routes call (below). |
+| `sheets.py` | What each sheet holds, and the saves that got it there: the structured half of the bible for sheets. |
 | `world.py` | The structured half of the bible: cast, sessions and their states, loot, gold, XP, quests, NPC cards, milestones, arcs, storyline, shelf, invites, notifications. |
 | `content/` | The writers' files: `wiki/<slug>.md`, `sessions/session-NN.md`. See `CONTENT.md`. |
 | `filler.py` | Expands a 25–40 line scene script into an hour of table talk, deterministically. |
@@ -70,12 +77,13 @@ and session scripts still to write.
 
 ### What it touches, and what it never does
 
-- It writes five campaigns and twelve invented people. It **reads** your user row to check it exists and **never
+- It writes six campaigns and twelve invented people. It **reads** your user row to check it exists and **never
   modifies it** (name, pronouns, timezone, availability, preferences). For you it adds only memberships, a
-  character in Amberwake and the Tuesday Tide, and campaign-scoped rows about you: RSVPs, attendance, notes,
-  loot you hold, XP, notifications addressed to you, your character's wiki page, and the Tuesday campaign's
-  ownership; and lane 8's: a downtime entry, two wiki suggestions, a note on the map, notes on a quest and a
-  handout, and a handout, an objective and a page shown to you by name.
+  character in Amberwake, the Tuesday Tide and Hollow & Ash, and campaign-scoped rows about you: RSVPs,
+  attendance, notes, loot you hold, XP, notifications addressed to you, your character's wiki page, and the
+  Tuesday campaign's ownership; lane 8's: a downtime entry, two wiki suggestions, a note on the map, notes on a
+  quest and a handout, and a handout, an objective and a page shown to you by name; and lane 11's: the sheets of
+  your two characters (Hollis, Tam), and the saves on them written as yours.
 - **It makes you the GM and owner of the GM copy** (#951). There, the rows above that are about your seat are
   Dana's instead, and every row Dana wrote as Amberwake's GM is written as yours: sessions you made, confirmed,
   cancelled and approved, the shelf and its reveals, prep sheets and Workbench runs, GM notes, wiki pages,
@@ -100,7 +108,15 @@ and session scripts still to write.
 - **Nothing outbound.** SMTP, the bot (its HTTP client, the `qb:bot:events` stream, Redis), Celery
   (`apply_async`, `delay`, `send_task`) and every HTTP client (the AI, Whisper, webhooks) raise while it runs.
   It calls no service that notifies; the only app code it calls is pure (`series_service`'s date helpers,
-  `audio_service.render_transcript_from_rows`).
+  `audio_service.render_transcript_from_rows`) — and, for lane 11's sheets, the sheet services themselves
+  (`sheet_service.create_sheet`, `patch_sheet`, `apply_resources`, `convert_legacy_page`, `make_sheet`, and
+  `sheet_reveal.show`), which write rows and nothing else. Show the table would also post a live reveal to the
+  players while a session is being played (D206); the seed refuses to run it on a campaign with one in progress,
+  and the two campaigns with sheets have none.
+- **Sheets keep stable ids anyway.** The sheet services mint random ids; while the seed writes sheets it gives
+  each sheet the id of its page, each version the id of its sheet and number, and each entry row its place in the
+  sheet (`engine_sheets.stable_sheet_ids`), so `--reset` writes the same rows. The histories are dated over the
+  campaign (each save moved to its moment after it is made).
 - **Nothing outbound afterwards either**, as far as the live beat tasks go: the campaigns have no Discord guild,
   channel or webhook; every future confirmed session already has its reminder rows marked sent (so the reminder
   poller never falls back to an instance webhook) and the at-risk session its warning; retention is "keep
@@ -154,10 +170,10 @@ across the database is about twice what is written here for Amberwake's own rows
 
 | Feature | Model(s) | Seeded |
 |---|---|---|
-| Campaigns | `campaigns` | 5: The Amberwake Accord (Dana owns and runs it; you play), **The Amberwake Accord (GM copy)** (you own and run it; Dana plays your character, #951), The Tuesday Tide (you own it and play; Dana and Priya co-run it), and two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown**, archived, and **Brinewatch**, a one-shot in the bin |
-| Members and roles | `campaign_members` | 30: 1 GM + 8 players, and the same in the GM copy with you and Dana swapped; 2 GMs + 3 players (Priya co-runs the Tuesday Tide too); the Salt Crown's 1 GM + 3 players; Brinewatch's 1 GM + 2 players |
+| Campaigns | `campaigns` | 6: The Amberwake Accord (Dana owns and runs it; you play), **The Amberwake Accord (GM copy)** (you own and run it; Dana plays your character, #951), The Tuesday Tide (you own it and play; Dana and Priya co-run it), and two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown**, archived, and **Brinewatch**, a one-shot in the bin; and **Hollow & Ash** (lane 11, D248), the thin D&D 5e table Tomás runs, where you play Tam Ridley |
+| Members and roles | `campaign_members` | 36: 1 GM + 8 players, and the same in the GM copy with you and Dana swapped; 2 GMs + 3 players (Priya co-runs the Tuesday Tide too); the Salt Crown's 1 GM + 3 players; Brinewatch's 1 GM + 2 players; Hollow & Ash's 1 GM (Tomás) + 5 players (you too) |
 | The GM copy (#951) | every Amberwake table | The Amberwake Accord again, row for row under its own ids (`engine.Variant`: salted `did` keys), its files in its own media folder. **You**: owner and GM, credited with everything Dana did as GM. **Dana**: a player, holding your character (Hollis) and everything your seat did; the `:::for` block for Hollis reads for her, and for you as GM. Its bell adds a GM's **session short of players** and **recording about to be deleted** (D151). Not mirrored: the Tuesday Tide's share of lanes 6 and 8 (its sheet, party, suggestions), and the two Admin audit events that name Amberwake's pack |
-| Characters | `campaign_characters` | 12, including a **retired** one (Brother Aldous Penn, inactive) and a second character for the same player |
+| Characters | `campaign_characters` | 17, including a **retired** one (Brother Aldous Penn, inactive) and a second character for the same player; Hollow & Ash's five, each with a page (you play Tam Ridley) |
 | Character pins (#422) | `session_character_overrides` | 13: Aldous pinned for Sessions 1–15 |
 | Invented people | `users` | 12 (GM, 7 players, a former player, 2 applicants, and Rook Tallis); pronouns, timezones. Every one has `last_login_at` NULL except Rook (below); Saoirse's account is a week old rather than the usual thirty days, so Users has one row that never signed in *and* joined recently |
 | Weekly availability, time away | `user_weekly_availability`, `user_absences` | 23 windows, 5 absences, placed so the vote shows clash names |
@@ -185,7 +201,7 @@ across the database is about twice what is written here for Amberwake's own rows
 | Usage | `session_usage` | 1 per scripted session (self-hosted compute time), plus the Salt Crown/Brinewatch's own: **failed after 2 tries** and a **hosted-rate dollar estimate** (#879, D145); and 5 bot-test rows (below) |
 | Loot | `loot_entries` | 35: weapons, armour, consumables, treasure and **custom/homebrew** (5+ each), held by a character (yours too), the pool, **an NPC** (the amber brooch, sold to Jory Callander) and **a place** (the Accord-year coins, behind the Drowned Lantern's charter) (IS-120); 5 with their own page (IS-119); **the unidentified ring** (IS-122: players read "A tarnished silver ring"); one deleted |
 | Who has had it (IS-121) | `loot_custody` | 9 on 5 items: found, given, taken, sold; to the pool, a character, an NPC and a place |
-| Parties (D168) | `parties`, `party_members` | 3: **The Lowmoor Irregulars** (the main party, its own page, **home base** Lowmoor) and **The Tuesday Watch** on the Amberwake Accord, and the Tuesday Tide's one. 19 spans: everyone in play (yours too), **retired** (Aldous, Session 15), **swapped** (Hesper, to the Tuesday Watch at Session 7), **died** (Garrow, hireling, at Nobody's Bridge), **left** (Wick, hireling), Pike the **companion** (Wren's), Sim Ashgrove hired at Session 21; each with its session and place |
+| Parties (D168) | `parties`, `party_members` | 4: **The Lowmoor Irregulars** (the main party, its own page, **home base** Lowmoor) and **The Tuesday Watch** on the Amberwake Accord, the Tuesday Tide's one, and Hollow & Ash's (The Kiln Street lot). 19 spans: everyone in play (yours too), **retired** (Aldous, Session 15), **swapped** (Hesper, to the Tuesday Watch at Session 7), **died** (Garrow, hireling, at Nobody's Bridge), **left** (Wick, hireling), Pike the **companion** (Wren's), Sim Ashgrove hired at Session 21; each with its session and place |
 | Reputation (IS-088) | `reputation_changes` | 8 across 5 organisations (the Tidewatch Company three times, the ferrymen twice): table, **party-only** and **GM-only** changes, on Pathfinder's seven levels |
 | Downtime (IS-218 to IS-221) | `downtime_entries` | 6: approved, one **approved after Dana edited it**, and two pending — **one yours** (Hollis copying the twelfth landing) |
 | Gold | `gold_ledger_entries` | 31: income and spend per session, gp and sp, party and member |
@@ -213,15 +229,16 @@ across the database is about twice what is written here for Amberwake's own rows
 | The map (§3.9, WIKI-11) | `atlases`, `maps`, `map_markers`, `map_links`, `trail_stops` | 3 atlases: **The Amber Coast** (the coast, then Amberwake), **The Drowned Halls** (their own underground atlas, the party's) and **The Glass Archipelago** (GM-only). 5 maps: four drawn with Pillow and **cut into tiles** (`ready`), and one **failed** with no image. 38 markers, **at least 5 of every kind** (place, quest, note, holding, portal, danger): **your own note** ("just me and Dana"), players' notes, party-only, GM-only, **one revealed** from GM-only, zoom links between the maps. 4 travel links (one GM-only). **The trail**: 21 stops, one per played session, with days on the road |
 | Bot tests (D124, D150, #824) | `recording_tests` | 6 on the Amberwake Accord, run by Dana, **all finished and kept**, audio deleted, **no files**: worked (four voices, a transcript, a summary); stopped at recording ("Nobody spoke…", Marcus there and silent); at transcription (60 seconds, no answer); at the summary ("that model isn't loaded"); worked with **someone not linked to Quest Board**; stopped early. GM-only, so not on your account (O17) |
 | What a test spent (D227) | `session_usage.purpose = test`, `recording_test_id` | 5: the four runs that reached the transcriber (succeeded and failed), and **one whose results Dana deleted** — its spend stays, attached to no test |
-| Stat blocks (#139) | `lore_entries.stats` | from `## Stats` in npc and creature articles (2 now) |
+| Stat blocks (#139) | `lore_entries.stats` | from `## Stats` in npc and creature articles (8): the old block, as a migrated database kept it — and every one converted by the seed as the upgrade converts them (D205, below), so none is left in the old shape |
+| Character sheets (lane 11, #737) | `character_sheets`, `character_sheet_versions` | 17 in the Amberwake Accord (and the same 17 in the GM copy) and 7 in Hollow & Ash, all made **through the sheet services** and read back through them in `tests/test_demo_seed.py` (every sheet validates against its definition and reads for its GM, its player and another member). **Pathfinder 2e characters** (7): **Ossian Vale**, Rogue 6, exactly the drawing (AC 23, HP 51 of 68, Fort +12 / Ref +16 / Will +12, Perception +12, Class DC 22, the rapier +13 / 2d6+4 P, Bulk 4.9 — decided in the build, the drawing's 4.6 being corrected), with "Just Priya and the GM" private notes; **Wren Halloway**, Druid 6, the Spells page (prepared primal, slots by rank, cantrips, a focus pool of 2 with 1 left); **Bastian Crowe**, Fighter 6; **Sister Quill**, Cleric 6 (the class typed by hand, L8); **Hollis Fenwright**, yours, Investigator 6, with **Level & XP locked by the GM** (IS-407), **Campaign notes "just you and the GM"** (chosen by you), and a **gone row**: the Signatory's seal, from the Salt Crown marginalia pack, which is disabled (IS-411: its name and last numbers kept); **Brother Aldous Penn**, Monk 4, **retired** and still readable; and **Hesper Doyle**'s old sheet (Wizard 2), typed in by Dana. **Conditions and hurt HP on two**: Wren (41 HP, drained 1 — which takes 6 from her 62 — and stupefied 1) and Bastian (53 of 80, frightened 1); Ossian is hurt too, as drawn. **Blocks** (10): **Odile Marsh**, converted then filled out by Dana to the drawing, at the table's 44 of 58 and frightened 1; **the Drowned Sexton**, **partly shown** to the party (name and traits, AC/saves/HP, strike names: D206); **the Tidewright**, **wholly the GMs'**; **Hesper Doyle, at the Tuesday table**, a GM-only NPC page **projected from Hesper's old sheet** (IS-421); **the tide-wraith**, a **converted legacy block** left as it came out (D205), and five more converted (the Blackfen adder, the fog-drinker, Pike, the reed-stalker and the salt mephit — the table's, as their old blocks were). **Version histories** of 3 to 6 rows on every character and three of the blocks (made or converted, levels, rows added, a GM's lock, Show the table), dated over the campaign. **Hollow & Ash, D&D 5e (SRD 5.2.1)**: **Tam Ridley**, Fighter 3 (Champion), yours, exactly the drawing (AC 18 = chain mail 16 + shield 2, HP 24 of 31 — the rolls decided in the build: 8 and 7 — 2 of 3 Hit Point Dice, proficiency +2, Athletics +5, 900 of 2,700 XP as XP before the sheet, GM-locked); Wynn Cadell (Rogue 3), Oswin Marl (Cleric 3, prepared spells and slots), Nell Brask (Wizard 3, class and background typed by hand) and Pell Rudd (Ranger 3, half caster); and two blocks: Maren Oake, the watch captain (the GMs'), and the grey hill wolf, partly shown |
 | Scenes (#689, D33) | `scenes`, `shelf_cards.scene_id`, `shelf_pins.scene_id` | 6: four the cards are filed in ("The Provost's Door" on **two sessions'** cards, 23's and 24's), one **made in prep and empty** (D126) — made on Session 24's sheet, so Planning says "Made for Session 24" (IS-349) — one **deleted** with a card still filed in it (it reads as Unfiled); 2 pins carry their scene, so a carried card arrives filed |
-| The shelf (TABLE-1) | `shelf_cards`, `shelf_pins`, `shelf_reveals` | 22 cards. Session 24's shelf has 16: **two of its plan's secrets** (IS-330, notes named in the plan), the **Survey warrant riding it from a pin** made on Session 23's sheet (P3), lore (3), generated (2), **rules cards from the house rules pack** (3, IS-177: one with its player text written, two without, so Show the table's "nothing here for the players yet" is reachable), **notes written on the shelf** (3, D119: a title and text, text alone, one in the deleted scene) and the GM's older note, and one **taken off** (`removed_at`, D12: restorable, never brought back by a pin). They sit where a GM put them (D37), two **far to the right** (x 1680 and 2480), so the canvas's edge counts and Whole board have something to do. Plus 8 carry-forward pins (open and closed; 3 made on sheets, below) and 6 reveals (one taken back), each from a card on that night's shelf |
+| The shelf (TABLE-1) | `shelf_cards`, `shelf_pins`, `shelf_reveals` | 23 cards. Session 24's shelf has 17: **two of its plan's secrets** (IS-330, notes named in the plan), the **Survey warrant riding it from a pin** made on Session 23's sheet (P3), lore (3), generated (2), **rules cards from the house rules pack** (4, IS-177: one with its player text written, three without, so Show the table's "nothing here for the players yet" is reachable; one a **rules creature**, the sluice eel, keeping **its own hit points** on the card — 27 of 45, off-guard: D207), **notes written on the shelf** (3, D119: a title and text, text alone, one in the deleted scene) and the GM's older note, and one **taken off** (`removed_at`, D12: restorable, never brought back by a pin). They sit where a GM put them (D37), two **far to the right** (x 1680 and 2480), so the canvas's edge counts and Whole board have something to do. Plus 8 carry-forward pins (open and closed; 3 made on sheets, below) and 6 reveals (one taken back), each from a card on that night's shelf |
 | Prep sheets (PREP-1, D38–D40) | `prep_sheets`, `sessions.beat_notes` | 6, one per state: Session 24 **complete** (what the GM wants, three beats, a drafted plan, two secrets on the shelf); 25 **stale** (its beats changed after the plan was drafted, IS-329); 26 **what I want and beats only** ("Nothing drafted yet"); 23 and 21 **played**, kept as the record (D39); The Tuesday Tide's Session 5 **blank**. Session 27 (pencilled in) has **no sheet**, so Planning offers "Start its sheet" |
 | What a sheet keeps (D39) | `prep_items` | 14: Generated (read-aloud, random table, Instant NPCs, loot, names), Rules & bestiary (three house rules) and Wiki (two articles); **For later** (IS-352: a names run and a random table) and one moved from For later onto Session 24; one **removed** (its run back in History, clearing 30 days from then); **the old keep-pinned runs** (names, read-aloud, random table) as items, where P4(a)'s migration puts them |
 | Pins made on a sheet (D39, P3) | `shelf_pins`, `prep_items.pin_id` | 3: Sim Ashgrove travelling with the party (**sheets only**, open, from Session 23); the Survey warrant (pinned on 23's sheet, **on the shelves from 24**); Wendel Hask (**ended**: carried Sessions 21 to 23). The 5 shelf pins above ride the sheets too |
 | Workbench and History (PREP-3) | `generation_results` | 17: names (Names included, IS-343), read-aloud, rumours, random tables, Instant NPCs, loot, arc suggestions, plans. **In a sheet** (and pinned), **For later**, a **replaced** plan (IS-332), one **clearing in 3 days**, one **failed** ("The model took too long."), loose ones made for a sheet and not kept; **none pending**, and no keep-pin (D39) |
 | Planning (PREP-4, D41) | the rows above | Sessions ahead in every sheet state (24–27), everything pinned and the pins that ended, the scene library with "Made for Session 24", the arcs in order, For later, and **two arc suggestions** waiting in a run |
-| Reference entries | `content_packs`, `reference_entries` | 2 campaign packs — Amberwake house rules (6 entries: rule, condition, action, item, hazard, feat) and the Salt Crown's marginalia (2 entries, **disabled** after a content notice, #879/D145) |
+| Reference entries | `content_packs`, `reference_entries` | 3 campaign packs — Amberwake house rules (7 entries: rule, condition, action, item, hazard, feat, and a creature with its stats and block fields, D207), the Salt Crown's marginalia (2 entries, **disabled** after a content notice, #879/D145), and lane 11's **mini character packs** (`tests/fixtures/packs/`) as campaign packs: the Pathfinder 2e one on the Amberwake Accord (68 entries, ORC) and the D&D 5e SRD 5.2.1 one on Hollow & Ash (63 entries, CC BY 4.0), which the sheets' rows come from |
 | Invites (#643) | `campaign_invites`, `invite_redemptions`, `campaign_join_requests` | 5 invites (**never expires**, D92; active; used up; expired; revoked), 7 redemptions, 2 join requests waiting |
 | Ownership offers (#644) | `campaign_ownership_offers` | 5: accepted, declined, cancelled, expired, one open |
 | The bell (#655) | `notifications` | 19 rows, 13 kinds; **yours**: confirmed, "are you in?" ×2, vote opened, scheduled, cancelled, recap ready, calendar invite (6 unread); and lane 7's 7 below |
@@ -250,7 +267,7 @@ tell the Sallow Reach ferrymen?"), and nine unread bell rows.
 | `notification_deliveries` | The proof that an email or DM went out. Nothing went out. |
 | `unlinked_members`, `unlinked_lore_entry_owners` | Only an import makes them, and they would sit in the GM's queue as "pending assignment". |
 | `lore_extract_cache` | A pipeline cache with no surface. |
-| `app_settings`, `backup_logs`, `game_systems`, `game_system_schemas` | Instance-level, not the campaign's. `backup_logs` doubly so: a fake backup history on a real server is a lie an administrator could restore from. The seed reads `game_systems` (pf2e) and writes none of them. |
+| `app_settings`, `backup_logs`, `game_systems`, `game_system_schemas`, `sheet_definitions` | Instance-level, not the campaign's. `backup_logs` doubly so: a fake backup history on a real server is a lie an administrator could restore from. The seed reads `game_systems` (pf2e, dnd5e) and the built-in sheet definitions, and writes none of them (the sheet services would self-heal a missing built-in definition, as on any first use; every server already has them from the migration). |
 | `shelf_reveal_messages`, `shelf_reveals.discord_message_id` | The bot's own Discord posts and DMs of a reveal (#896). A row is the proof that a message went out, and nothing did: the campaigns have no guild. Seeded, a fake id would also give "take it back" a message to ask the bot to delete. |
 | Email tokens | Stateless (signed on the fly); there is nothing to store. |
 
@@ -262,7 +279,6 @@ one adds it here and to the seed.
 | Feature | Lane | Issue |
 |---|---|---|
 | The in-world calendar and dates | lane 8, The wiki | #734 |
-| Character sheets | lane 11, Stat blocks and character sheets | #737 |
 | Plan and billing | later | #642 |
 
 ### Deferred by decision
@@ -293,7 +309,7 @@ The seed's own campaign pack (Amberwake house rules) has a different key, so imp
 **Character content for sheets** (lane 11, #737) is not copied here: the two mini character packs — Pathfinder 2e
 (ORC, 68 entries) and D&D 5e SRD 5.2.1 (CC-BY-4.0, 63 entries), mechanics only, each entry with the structured
 `fields` the sheet definitions read — live once, in `webapp/backend/tests/fixtures/packs/<name>/` (`manifest.json` +
-`records.jsonl`), and the seed and the journeys read them from there. To import one by hand, zip the two files into a
+`records.jsonl`), and the seed (which loads each as a campaign pack) and the journeys read them from there. To import one by hand, zip the two files into a
 `.qbpack` and upload it through **Admin → Content packs**.
 
 ## How a lane extends the seed
@@ -308,7 +324,9 @@ table above (build plan §7).
    `self.add(...)` and ids from `self.did("<kind>:<stable key>")` — never the bare `did`, which would give
    the GM copy (#951) the original's id. People through `self.uid(key)`, the GM as `self.gm`, the campaign as
    `self.main_id`: then the GM copy mirrors the feature, seats swapped, with nothing more to write. Never call
-   a service that notifies; write rows.
+   a service that notifies; write rows. (Lane 11's sheets are made through the sheet services instead, which
+   validate and notify nobody — see `engine_sheets.py`; do the same for a feature whose rows only its service
+   can shape.)
    Random choices go through `rng("<purpose>")`. Dates are relative to `self.now` / `self.start_of(n)`.
 3. **At least five rows**, across the feature's types and states, and at least one about the owner's account
    where the feature is per-person (always a campaign-scoped row; never their own user row).

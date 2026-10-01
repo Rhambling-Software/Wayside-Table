@@ -6,19 +6,17 @@
  * `key`. `rowKey` picks a stable row key when a row's own `id` field isn't
  * called `id`; defaults to the row's index. `roll` is the roll-table look:
  * the first column narrow and in the mono face, for a die result.
- *
- * `region` names the scrolling wrapper for a table that is wider than a
- * phone: the wrapper becomes a labelled region a keyboard can focus and
- * scroll (WCAG 2.1.1), the way the sheet's wide lists do.
  */
 
 import { cx } from "../cx.js";
 import "./Table.css";
 
-export function Table({ columns, rows, caption, className, rowKey, roll = false, region, ...rest }) {
-  const scroll = region ? { role: "region", "aria-label": region, tabIndex: 0 } : {};
+export function Table({ columns, rows, caption, className, rowKey, roll = false, label, ...rest }) {
+  // `label`: a table wider than a phone scrolls sideways, so its box is a
+  // region a keyboard can reach and scroll (axe: scrollable-region-focusable).
+  const region = label ? { tabIndex: 0, role: "region", "aria-label": label } : {};
   return (
-    <div className="scroll-x" {...scroll}>
+    <div className="scroll-x" {...region}>
       <table className={cx("tbl", roll && "tbl--roll", className)} {...rest}>
         {caption && <caption>{caption}</caption>}
         <thead>

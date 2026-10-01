@@ -1,0 +1,91 @@
+/*
+ * Sheet definitions in content packs (`packSheets.jsx`, ADMIN-11, IS-430),
+ * ported from lane9.html's `.vr` and `.def`. Scoped to the two documents
+ * that mount it, as `contentPacksShared.css` explains.
+ */
+
+/* The upload report. */
+.qb-set .psr,
+.qb-adm .psr {
+  margin-top: var(--sp-3);
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-set .psr__head,
+.qb-adm .psr__head {
+  margin: 0;
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.qb-set .psr__list,
+.qb-adm .psr__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-set .psr__after,
+.qb-adm .psr__after {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.qb-set .vr,
+.qb-adm .vr {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  font-size: var(--step--1);
+}
+.qb-set .vr > li,
+.qb-adm .vr > li {
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.qb-set .vr ul,
+.qb-adm .vr ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.4rem;
+  color: var(--ink);
+}
+.qb-set .vr .ok,
+.qb-adm .vr .ok {
+  color: var(--good);
+}
+.qb-set .vr .bad,
+.qb-adm .vr .bad {
+  color: var(--live);
+}
+.qb-set .vr .warn,
+.qb-adm .vr .warn {
+  color: var(--warn);
+}
+
+/* A pack row's own definitions: the whole width under the row. */
+.qb-set .def,
+.qb-adm .def {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+}
+.qb-set .def dt,
+.qb-adm .def dt {
+  font-weight: 600;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.qb-set .def dd,
+.qb-adm .def dd {
+  margin: 0;
+  font-size: var(--step--1);
+}
+.qb-set .pk__defs,
+.qb-adm .pk__defs {
+  flex-basis: 100%;
+}
+
+/* Every definition. */
+.qb-adm .psd__name {
+  font-weight: 600;
+}

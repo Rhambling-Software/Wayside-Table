@@ -88,6 +88,10 @@ export function Menu({
     // listen on and the reader is left on a control that has just gone.
     const panel = panelRef.current;
     (panel?.querySelector(`${ITEM}, ${RADIO}`) ?? panel)?.focus();
+    // A menu opened near the foot of the page (Add to a sheet, on a phone)
+    // would hang below the fold with only its first item scrolled in: bring
+    // the whole panel into view, as little as it takes.
+    panel?.closest(".menu")?.scrollIntoView?.({ block: "nearest" });
   }, [open]);
 
   const closeAndReturn = () => {
