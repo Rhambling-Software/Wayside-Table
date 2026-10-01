@@ -262,8 +262,8 @@ function RetentionForm({ policy, trashDays }) {
           unlimitedMode="retain_indefinitely"
         />
         <p className="form__hint">
-          <Icon name="warning" /> There is no bin behind a transcript. A cap shorter than what a campaign keeps
-          now asks before anything goes.
+          A transcript that goes waits in a bin first, for as long as the bin keeps audio. A cap shorter
+          than what a campaign keeps now asks before anything goes.
         </p>
       </Section>
 

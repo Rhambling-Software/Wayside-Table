@@ -49,11 +49,16 @@
  *
  * ## Shortening a window asks first (`IS-313`, D12, #680)
  *
- * Today shortening one destroys data silently. The two sides are not alike:
- * audio goes to a bin, waits a week and warns three days out, while a
- * transcript is nulled on the next nightly sweep and is gone. So the
- * confirmation leads with transcripts when both are involved, and only that
- * shape gets the danger button and the offer to take a copy first.
+ * Shortening one used to destroy data silently. Both sides now go the same
+ * way (#680): to a bin on the next nightly sweep, where they wait out the
+ * instance's grace — a week unless an administrator made it longer; the
+ * preview says how long — with a warning three days out, and a transcript can
+ * be restored from its session's Review tab until then. The confirmation
+ * still leads with transcripts when both are involved, and that shape keeps
+ * the danger button and the offer to take a copy first: where the audio has
+ * already gone, the transcript is the only record of what was said. (Whether
+ * D12's tier should drop to an ordinary confirmation now that there is a bin
+ * is the owner's to say; it is unchanged here.)
  *
  * **The count is the sweep's own (#778).** `GET …/retention-preview` runs the
  * nightly sweep's selection — `retention.select_retention_catch`, the function
@@ -471,8 +476,8 @@ function TranscriptRetention({ form, set, caps, fallback }) {
         ) : (
           <>It sets no limit on how long a campaign may keep its own.{" "}</>
         )}
-        <Icon name="warning" /> There is no bin behind a deleted transcript, the way there is for
-        audio.
+        A transcript that goes waits in a bin first, as audio does, and you are told three days
+        before it goes for good.
       </p>
     </div>
   );
@@ -480,11 +485,21 @@ function TranscriptRetention({ form, set, caps, fallback }) {
 
 /* ── The question a shortening asks (IS-313, D12) ─────────────────────────── */
 
+/** How long the bin keeps something, in words: "a week", or "14 days". */
+export function binStay(days) {
+  const n = Number(days);
+  return Number.isFinite(n) && n > 0 && n !== 7 ? plural(n, "day") : "a week";
+}
+
 function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
   const exporting = useAsync(() => exportCampaign(campaign.id, campaign.name));
   if (!ask) return null;
   const { audio, transcripts } = ask;
   const both = audio && transcripts;
+  // How long the bin keeps what goes into it: the server's number (#680), the
+  // instance's one grace for audio and transcripts alike. "a week" when that
+  // is seven days, or when an older server does not say.
+  const stay = binStay(ask.binDays);
 
   // Binning on approval has no window to name, so it is said as what it does
   // rather than as "keep them only until…". Keeping something for good takes
@@ -537,24 +552,26 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
       onConfirm={onConfirm}
     >
       {/* Every count and name here is the server's (#778): the sweep's own
-          selection, run on the pair being saved. A session whose audio is
-          already binned or whose transcript is already gone is not in it. */}
+          selection, run on the pair being saved. A session whose audio or
+          transcript is already in its bin, or already gone, is not in it. */}
       {both ? (
         <>
-          {/* Transcripts lead whenever they are involved: they are the part
-              that cannot come back, and under the default posture the audio
-              is often already gone, so the transcript is the only record of
-              what was said. */}
+          {/* Transcripts lead whenever they are involved: under the default
+              posture the audio is often already gone, so the transcript is
+              the only record of what was said. */}
           <p className="modal__danger">
             <b>
-              Transcripts: {sessionsOf(trN).toLowerCase()} {trN === 1 ? "goes" : "go"} for good
+              Transcripts: {sessionsOf(trN).toLowerCase()} {trN === 1 ? "goes" : "go"} to the bin
             </b>{" "}
-            —{" "}
-            {namesOf(transcripts.sessions)}. There is no bin behind a transcript.
+            — {namesOf(transcripts.sessions)}.
           </p>
           <p>
-            <b>Recordings: {sessionsOf(audioN).toLowerCase()} audio goes to the bin</b> for a
-            week, with three days’ warning before it goes for good.
+            <b>Recordings: {sessionsOf(audioN).toLowerCase()} audio goes to the bin</b> as well.
+          </p>
+          <p>
+            Both stay in the bin {stay}, and you are told three days before they go for good. Until
+            then nobody can read or search a transcript in the bin, and a GM can restore it from
+            its session’s Review tab.
           </p>
         </>
       ) : transcripts ? (
@@ -564,12 +581,15 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
               {sessionsWord(trN)} {trN === 1 ? "has a transcript" : "have transcripts"} older than
               that
             </b>{" "}
-            — {namesOf(transcripts.sessions)}. {trN === 1 ? "It goes" : "They go"} the next time
-            the nightly clean-up runs.
+            — {namesOf(transcripts.sessions)}. {trN === 1 ? "It goes" : "They go"} to the bin the
+            next time the nightly clean-up runs.
           </p>
           <p>
-            <b className="modal__danger">A deleted transcript is gone.</b> There is no bin behind it
-            the way there is for a recording.
+            {trN === 1 ? "It stays" : "They stay"} in the bin {stay}, and you are told three days
+            before {trN === 1 ? "it goes" : "they go"} for good. Until then nobody can read or
+            search {trN === 1 ? "it" : "them"}, and a GM can restore{" "}
+            {trN === 1 ? "it" : "one"} from its session’s Review tab. The summaries are not
+            touched.
           </p>
         </>
       ) : (
@@ -579,12 +599,13 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
             {days ? "It goes to the bin" : "It goes"} the next time the nightly clean-up runs.
           </p>
           <p>
-            It stays in the bin a week, and you are told three days before it goes for good. The
+            It stays in the bin {stay}, and you are told three days before it goes for good. The
             transcripts are not touched.
           </p>
         </>
       )}
-      {/* D12's "a way to take a copy", which only the irreversible side needs. */}
+      {/* D12's "a way to take a copy", offered on the transcripts' side: once
+          a transcript is in the bin an export no longer carries it (#680). */}
       {transcripts && (
         <div className="modal__take">
           <div>
@@ -1498,6 +1519,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
       transcripts: trCaught.length
         ? { mode: nowTrMode, quantity: nowTrMonths, sessions: trCaught }
         : null,
+      binDays: answer.result?.bin_days,
     });
   });
 
