@@ -235,9 +235,7 @@ async def test_nobody_has_given_any_so_the_prompt_is_as_it_was(db, world):
     assert await _block(db, world) == ""
 
 
-async def test_the_wikis_people_are_those_the_table_reads_and_the_text_names(
-    db, world
-):
+async def test_the_wikis_people_are_those_the_table_reads_and_the_text_names(db, world):
     await _pronouns(db, world)
     await _wiki_people(db, world)
     block = await _block(db, world)
@@ -270,9 +268,7 @@ async def test_an_unidentified_page_is_named_as_the_table_names_it(db, world):
 
 async def test_a_characters_own_page_is_not_listed_a_second_time(db, world):
     await _pronouns(db, world)
-    page = _npc(
-        world, "Ossian Vale", "he/him", entry_type=LoreType.player_character
-    )
+    page = _npc(world, "Ossian Vale", "he/him", entry_type=LoreType.player_character)
     db.add(page)
     await db.flush()
     world.characters["Ossian Vale"].lore_entry_id = page.id
@@ -387,9 +383,7 @@ async def test_what_is_typed_is_one_short_line(db, world):
 
 async def test_the_lists_are_capped(db, world):
     await _pronouns(db, world)
-    db.add_all(
-        _npc(world, f"Dockhand Number{n:03d}", "they/them") for n in range(60)
-    )
+    db.add_all(_npc(world, f"Dockhand Number{n:03d}", "they/them") for n in range(60))
     await db.flush()
     text = " ".join(f"Number{n:03d}" for n in range(60))
     block = await _block(db, world, world_text=text)
@@ -470,7 +464,9 @@ async def test_the_header_carries_the_block_after_the_legend(db, world):
     block = await _block(db, world)
     legend = format_legend(IDENTITIES)
 
-    header = audio_service.summary_header("The Amberwake Accord", None, [], legend, block)
+    header = audio_service.summary_header(
+        "The Amberwake Accord", None, [], legend, block
+    )
     assert header.endswith(legend + block)
     # Unchanged for a campaign nobody has set any in.
     assert audio_service.summary_header(
