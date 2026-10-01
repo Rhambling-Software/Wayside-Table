@@ -191,6 +191,37 @@ async def test_a_party_award_counts_for_the_party_the_character_is_in(api, world
     assert body["values"]["xp.current"] == 700
 
 
+async def test_a_character_who_has_left_the_party_gets_no_more_of_its_awards(
+    api, world, db
+):
+    """Found by the demo seed (lane 11 PR 17): a retired character, in no
+    party any more, was treated as one who had never been placed in any, and
+    went on collecting the main party's XP — "Level 5 is waiting" on a sheet
+    nobody plays. Their own awards are still theirs."""
+    from app.models.party import Party, PartyMember
+
+    sheet, _ids = await _ossian(api, world, db)
+    ossian = world.characters["Ossian Vale"]
+    main = Party(campaign_id=world.campaign.id, name="The party", is_main=True)
+    db.add(main)
+    await db.flush()
+    db.add(
+        PartyMember(
+            party_id=main.id,
+            character_id=ossian.id,
+            left_at=utcnow(),
+            left_reason="retired",
+        )
+    )
+    await db.flush()
+    await _award(db, world, 1000)  # the party's, after he left it
+    await _award(db, world, 1000, party_id=main.id)
+    await _award(db, world, 40, character=ossian)
+    body = await _read(api, "priya", world, sheet)
+    assert body["values"]["xp.current"] == 40
+    assert body["advancement"]["level_waiting"] is False
+
+
 async def test_a_player_levels_only_when_it_is_waiting_and_a_gm_always(api, world, db):
     sheet, _ids = await _ossian(api, world, db)
     r = await _preview(api, "priya", world, sheet, status=403)

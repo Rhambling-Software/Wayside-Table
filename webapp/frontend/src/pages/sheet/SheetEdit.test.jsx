@@ -203,6 +203,23 @@ describe("autosave (D40)", () => {
     expect(level()).toHaveValue(9);
   });
 
+  it("does not send again a draft the server already holds: a save that landed after the page was left", async () => {
+    // Left while the save was on its way: the server kept level 6 as version 3,
+    // and this device kept the draft, on version 2.
+    window.localStorage.setItem(
+      `qb:sheet-draft:${SHEET_ID}`,
+      JSON.stringify({ base: 2, draft: { data: { level: 6 }, visibility: {}, locks: {} } }),
+    );
+    serve({ with: ossian() });
+    await edit();
+    expect(level()).toHaveValue(6);
+    await new Promise((r) => setTimeout(r, 1000));
+    // Nothing is sent on the old version, so nobody is told "someone else changed this sheet".
+    expect(sheets.patchSheet).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(`qb:sheet-draft:${SHEET_ID}`)).toBeNull();
+  });
+
   it("shows a refused value at its field, from the 422's path", async () => {
     serve({ with: ossian() });
     sheets.patchSheet.mockRejectedValue(
@@ -546,6 +563,51 @@ describe("the draft", () => {
     expect(editorReducer(initialEditor, { type: "reset", sheet: locked, restored }).draft.data).toEqual({ name: "Ossian" });
     const asGm = { ...locked, access: { ...locked.access, can_lock: true } };
     expect(editorReducer(initialEditor, { type: "reset", sheet: asGm, restored }).draft.data).toEqual({ level: 7, name: "Ossian" });
+  });
+
+  it("lets go of a kept draft the server already holds, and starts from the server's version", () => {
+    // The page was left while the save was on its way: it landed (version 4),
+    // and the device still has the draft on version 3.
+    const now = { ...server, version: 4, data: { ...server.data, level: 7 }, locked_paths: ["xp.spent"] };
+    const restored = { base: 3, draft: { data: { level: 7 }, visibility: {}, locks: { "xp.spent": true }, entries: {}, creation: {} } };
+    const s = editorReducer(initialEditor, { type: "reset", sheet: { ...now, access: { ...now.access, can_lock: true } }, restored });
+    expect(s.draft).toEqual({ data: {}, visibility: {}, locks: {}, entries: {}, creation: {} });
+    expect(s.base).toBe(4);
+    expect(saveBody(s, (a) => a)).toEqual({ expected_version: 4 });
+  });
+
+  it("keeps the rest of a kept draft on the version it was typed on, so a real change elsewhere is still said", () => {
+    const now = { ...server, version: 4, data: { ...server.data, level: 7 } };
+    const restored = { base: 3, draft: { data: { level: 7, name: "Ossian" }, visibility: {}, locks: {} } };
+    const s = editorReducer(initialEditor, { type: "reset", sheet: now, restored });
+    expect(s.draft.data).toEqual({ name: "Ossian" });
+    expect(s.base).toBe(3);
+  });
+
+  it("lets go of a step's choices and a row's fields the server already holds", () => {
+    const row = { id: "row-1", field: "inventory", fields: { qty: 2 } };
+    const now = {
+      ...server,
+      version: 9,
+      entries: [row],
+      creation: { methods: { "abilities.*.mod": "boosts" }, boosts: { "abilities.*.mod": { free: ["str"], flaws: [] } }, picked: {} },
+    };
+    const restored = {
+      base: 8,
+      draft: {
+        data: {},
+        visibility: {},
+        locks: {},
+        entries: { "row-1": { qty: 2 }, "row-gone": null },
+        creation: { methods: { "abilities.*.mod": "boosts" }, boosts: { "abilities.*.mod": { free: ["str"], flaws: [] } } },
+      },
+    };
+    const s = editorReducer(initialEditor, { type: "reset", sheet: now, restored });
+    expect(s.base).toBe(9);
+    expect(saveBody(s, (a) => a)).toEqual({ expected_version: 9 });
+    // A row's field typed since is still a draft.
+    const more = { ...restored, draft: { ...restored.draft, entries: { "row-1": { qty: 3 } } } };
+    expect(editorReducer(initialEditor, { type: "reset", sheet: now, restored: more }).draft.entries).toEqual({ "row-1": { qty: 3 } });
   });
 
   it("keeps what was typed while a save was on the way", () => {

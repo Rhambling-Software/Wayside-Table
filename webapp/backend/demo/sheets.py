@@ -82,9 +82,24 @@ class When:
 
 
 @dataclass(frozen=True)
+class LevelUp:
+    """A level reached on the sheet's own Level up (routes #23, #27, #28;
+    wave B): the die the server rolled for its hit points (D85: the seed
+    says what it came to, and the roll is kept with the sheet as any is),
+    and what its steps chose."""
+
+    to: int
+    #: What the hit-point die came to; ``None`` where the system rolls none.
+    hp_roll: int | None = None
+    choices: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Step:
     """One save: *data* keys set to the sheet's final values, *rows* added,
-    audiences chosen (``{key: wire}``), paths locked."""
+    audiences chosen (``{key: wire}``), paths locked. Or, with ``level_up``,
+    one Reach level n: the version before it, the level, and its milestone
+    (D210)."""
 
     at: When
     by: str
@@ -93,6 +108,35 @@ class Step:
     visibility: dict = field(default_factory=dict)
     locks: tuple[str, ...] = ()
     summary: str = ""
+    level_up: LevelUp | None = None
+
+
+@dataclass(frozen=True)
+class Started:
+    """A character somebody began and has not finished (route #22, wave B):
+    a sheet with ``status='creating'`` and no page yet (D202), waiting on
+    Members as "Carry on with …" (D249).
+
+    ``content`` is what its steps chose from the mini pack, by field —
+    ``{"ancestry": "elf"}`` — each bringing what the page's picker brings
+    (the ancestry's hit points, the class's, a background's skill) and kept
+    in ``creation.picked``. ``boosts`` is Pathfinder's grid by source.
+    ``rolls`` are the dice the server rolled for a generator, one list of
+    dice per roll (D85); ``assigned`` is which of those totals have been
+    given to a field so far."""
+
+    key: str
+    name: str
+    for_: str
+    at: When
+    data: dict = field(default_factory=dict)
+    content: dict = field(default_factory=dict)
+    rows: tuple[Row, ...] = ()
+    boosts: dict = field(default_factory=dict)
+    #: (generator, method id, the step it was rolled on, the dice of each roll)
+    rolls: tuple[tuple[str, str, str, tuple[tuple[int, ...], ...]], ...] = ()
+    #: {field path: index of the roll it was given}
+    assigned: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -143,10 +187,23 @@ _OSSIAN_NOTES = {
     "notes.private": "The name he gave the Tidewright was his brother's.",
 }
 
+#: XP from the ledger (D204). A Pathfinder sheet's XP is every award to the
+#: character, or to their party, since the sheet was made, less what its levels
+#: have spent. The Irregulars' sheets were made after Session 1 and the ledger
+#: has given the party 2,700 since, so each has spent 1,800 of it on the levels
+#: behind them: Wren stands at 900 of 1,000, Bastian and Quill at 930, Hollis
+#: at 980 — and Ossian, whose own awards (:data:`demo.world.XP_BONUSES`) make
+#: up the difference, at exactly 1,000: **Level 7 is waiting**.
+PARTY_XP_SPENT = 1800
+
 OSSIAN = SheetSpec(
     key="ossian",
     page="ossian-vale",
-    data={**_data("pf2e", "ossian-vale-level-6"), **_OSSIAN_NOTES},
+    data={
+        **_data("pf2e", "ossian-vale-level-6"),
+        **_OSSIAN_NOTES,
+        "xp.spent": PARTY_XP_SPENT,
+    },
     rows=(
         Row(
             "rapier",
@@ -289,6 +346,7 @@ WREN = SheetSpec(
     page="wren-halloway",
     data={
         **_data("pf2e", "wren-halloway-druid-spells"),
+        "xp.spent": PARTY_XP_SPENT,
         "languages": ["Common", "Druidic"],
         "personality.likes": "Storms seen from indoors; Pike, most days.",
         "campaign.allies": "Pike. The ferrymen of the Sallow Reach, on a good day.",
@@ -376,6 +434,7 @@ BASTIAN = SheetSpec(
         "class": "Fighter",
         "class.key_attribute": "str",
         "class.hp": 10,
+        "xp.spent": PARTY_XP_SPENT,
         "size": "Medium",
         "speed.base": 25,
         "languages": ["Common", "Littoral cant"],
@@ -474,6 +533,7 @@ QUILL = SheetSpec(
         "class.subclass": "Cloistered",
         "class.key_attribute": "wis",
         "class.hp": 8,
+        "xp.spent": PARTY_XP_SPENT,
         "deity": "The Drowned Saint",
         "size": "Medium",
         "speed.base": 25,
@@ -620,7 +680,7 @@ HOLLIS = SheetSpec(
         "size": "Medium",
         "speed.base": 25,
         "languages": ["Common", "Littoral cant", "Company shorthand"],
-        "xp.spent": 0,
+        "xp.spent": PARTY_XP_SPENT,
         "abilities.str.mod": 0,
         "abilities.dex.mod": 3,
         "abilities.con.mod": 1,
@@ -1115,6 +1175,26 @@ CONVERTED = (
 
 BLOCKS: tuple[SheetSpec, ...] = (ODILE, SEXTON, TIDEWRIGHT)
 
+#: Wave B: a second character the owner's seat began two evenings ago and left
+#: at Attributes — an elf rogue from the loaded content, two of the four free
+#: boosts still to place. Members says "Carry on with Perrin Loake" (D249); it
+#: has no page yet (D202), and is its player's and the GMs' alone.
+PERRIN = Started(
+    key="perrin",
+    name="Perrin Loake",
+    for_=MEMBER,
+    at=When(days_ago=2, hours=21),
+    content={"ancestry": "elf", "background": "criminal", "class": "rogue"},
+    boosts={
+        "ancestry": ["dex", "int", "wis"],
+        "background": ["dex", "cha"],
+        "class": ["dex"],
+        "free": ["dex", "con"],
+    },
+)
+
+STARTED: tuple[Started, ...] = (PERRIN,)
+
 
 # ── Hollow & Ash: D&D 5e (SRD 5.2.1) ─────────────────────────────────────────
 
@@ -1145,9 +1225,11 @@ TAM = SheetSpec(
     made=_d(70),
     made_by=MEMBER,
     steps=(
-        Step(
-            _d(21), MEMBER, data=("level", "hp_levels"), summary="Level 3: rolled a 7"
-        ),
+        # Level 3, on the sheet's own Level up (wave B): 900 XP is level 3's
+        # threshold, so it was waiting for him; the d10 came to 7 and is kept
+        # with the sheet; and "Tam Ridley reached level 3" is a milestone in
+        # the campaign's history (D210).
+        Step(_d(21), MEMBER, level_up=LevelUp(to=3, hp_roll=7)),
         Step(_d(20, 9), GM, locks=("xp.base",)),
     ),
     # The drawing's still: 24 of 31, 2 of 3 Hit Point Dice left.
@@ -1429,6 +1511,41 @@ PELL = SheetSpec(
 )
 
 HOLLOW_CHARACTERS: tuple[SheetSpec, ...] = (TAM, WYNN, OSWIN, NELL, PELL)
+
+#: Wave B: the dice kept with a sheet (D85). A second character of the
+#: owner's, begun and left at Ability scores: 4d6, drop the lowest, six times
+#: — every die kept, the dropped one marked — and the method allows no second
+#: roll. Three of the six are placed. Members says "Carry on with Corwin Hale".
+CORWIN = Started(
+    key="corwin",
+    name="Corwin Hale",
+    for_=MEMBER,
+    at=_d(3, 21),
+    rows=(Row("class", "class", "rogue"),),
+    rolls=(
+        (
+            "abilities.*.score",
+            "roll",
+            "abilities",
+            # 15, 14, 15, 12, 12 and 8.
+            (
+                (6, 4, 5, 2),
+                (3, 5, 5, 4),
+                (6, 6, 1, 3),
+                (2, 4, 3, 5),
+                (1, 6, 2, 4),
+                (3, 3, 2, 1),
+            ),
+        ),
+    ),
+    assigned={
+        "abilities.dex.score": 0,
+        "abilities.con.score": 1,
+        "abilities.int.score": 3,
+    },
+)
+
+HOLLOW_STARTED: tuple[Started, ...] = (CORWIN,)
 
 _CAPTAIN = dict(fixture("dnd5e", "creature-watch-captain")["data"])
 _CAPTAIN["name"] = "Maren Oake"

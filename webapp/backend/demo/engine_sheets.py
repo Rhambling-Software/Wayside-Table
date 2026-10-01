@@ -15,13 +15,21 @@ it adds, from :mod:`demo.sheets`:
   party (D206), one wholly the GMs', and Hesper's sheet projected into an
   NPC's block (IS-421);
 * **Hollow & Ash**, the thin 5e campaign (D248): Tomás's table, the owner
-  playing Tam Ridley, four more characters and two blocks.
+  playing Tam Ridley, four more characters and two blocks;
+* **wave B**: a level reached on the sheet's own Level up (Tam's third:
+  the die rolled and kept, the version before it, the milestone, D210), and
+  a character begun and left in each campaign — ``status='creating'``, no
+  page yet (D202), "Carry on with …" on Members (D249), one of them with
+  its 4d6 kept (D85). "Level 7 is waiting" on Ossian's sheet is not written
+  here at all: it is the XP ledger's doing (D204; :mod:`demo.sheets`).
 
 **Through the sheet services, not around them.** Unlike the rest of the seed,
 which writes rows, every sheet here is made and changed by the functions the
 routes call — ``create_sheet`` (route #4), ``patch_sheet`` (#5, autosave),
 ``apply_resources`` (#7, the hot half), ``sheet_reveal.show`` (#16),
-``convert_legacy_page`` (D205) and ``make_sheet`` — so each value passes the
+``convert_legacy_page`` (D205), ``make_sheet``, and wave B's
+``sheet_creation.start`` (#22) and ``roll`` (#23) and
+``sheet_levelup.apply`` (#28) — so each value passes the
 definition's own checks, each save is a version, and each page's ``stats`` is
 the projection the server writes. None of them notifies: Show the table only
 reaches anyone while a session is being played, and the seed checks that none
@@ -58,11 +66,19 @@ from app.models.lore_entry import (
     LoreEntryOwnerRole,
     LoreType,
 )
+from app.models.milestone import Milestone
 from app.models.party import Party, PartyMember
 from app.models.reference_entry import ReferenceEntry
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.models.user import User
-from app.schemas.sheets import ResourcesIn, SheetCreate, SheetPatch
+from app.schemas.sheets import (
+    CreationStart,
+    LevelApplyIn,
+    ResourcesIn,
+    RollIn,
+    SheetCreate,
+    SheetPatch,
+)
 from demo import sheets, world
 from demo.ids import did
 
@@ -71,27 +87,66 @@ class SheetSeedError(RuntimeError):
     """A seeded sheet the services refused: the seed's data is wrong."""
 
 
+class _NextIds:
+    """The ids the next rows a service makes are to have, where the row
+    itself can't say: a character being started has no page to be named
+    after, and a level's milestone is made inside Reach level n."""
+
+    started: uuid.UUID | None = None
+    milestone: uuid.UUID | None = None
+
+
 @contextlib.contextmanager
 def stable_sheet_ids(report):
     """While open, every sheet and sheet version inserted gets a stable id
-    (see the module docstring) and is recorded in *report*."""
+    (see the module docstring) and is recorded in *report*; so does the
+    milestone a level-up makes. Yields the :class:`_NextIds` to name a
+    page-less sheet and a milestone by."""
+    following = _NextIds()
 
     def sheet_id(_mapper, _connection, target: CharacterSheet) -> None:
         if target.lore_entry_id is not None:
             target.id = did(f"sheet:{target.lore_entry_id}")
+        elif following.started is not None:
+            target.id, following.started = following.started, None
         report.ids["character_sheets"].add(target.id)
 
     def version_id(_mapper, _connection, target: CharacterSheetVersion) -> None:
         target.id = did(f"sheet-version:{target.sheet_id}:{target.number}")
         report.ids["character_sheet_versions"].add(target.id)
 
+    def milestone_id(_mapper, _connection, target: Milestone) -> None:
+        if following.milestone is None:
+            return  # a milestone the seed wrote itself, under its own id
+        target.id, following.milestone = following.milestone, None
+        report.ids["milestones"].add(target.id)
+
     event.listen(CharacterSheet, "before_insert", sheet_id)
     event.listen(CharacterSheetVersion, "before_insert", version_id)
+    event.listen(Milestone, "before_insert", milestone_id)
     try:
-        yield
+        yield following
     finally:
         event.remove(CharacterSheet, "before_insert", sheet_id)
         event.remove(CharacterSheetVersion, "before_insert", version_id)
+        event.remove(Milestone, "before_insert", milestone_id)
+
+
+class _Dice:
+    """The dice a seeded roll comes to (D85): the server rolls through
+    ``sheet_creation.RNG``, which the seed sets to these for one roll, so a
+    rebuild keeps the same dice with the sheet."""
+
+    def __init__(self, values) -> None:
+        self.values = list(values)
+
+    def randint(self, low: int, high: int) -> int:
+        if not self.values:
+            raise SheetSeedError("A seeded roll asked for more dice than it has")
+        value = self.values.pop(0)
+        if not low <= value <= high:
+            raise SheetSeedError(f"A seeded die of {value} is not a d{high}")
+        return value
 
 
 HOLLOW_ID = did(f"campaign:{world.HOLLOW_KEY}")
@@ -146,9 +201,11 @@ class SheetsMixin:
         pages[sheets.HESPER_BLOCK_PAGE] = self.hesper_block_id
         await self._no_session_in_play(self.main_id)
         self._sheet_dates: dict = {}
-        with stable_sheet_ids(self.report):
+        with stable_sheet_ids(self.report) as self._following:
             for spec in sheets.CHARACTERS:
                 await self._sheet(spec, self.main_id, pages, records, self.gm)
+            for begun in sheets.STARTED:
+                await self._started(begun, self.main_id, records, self.gm)
             await self._project(
                 sheets.HESPER,
                 pages,
@@ -277,9 +334,11 @@ class SheetsMixin:
         await self.flush()
         await self._no_session_in_play(HOLLOW_ID)
         self._sheet_dates = {}
-        with stable_sheet_ids(self.report):
+        with stable_sheet_ids(self.report) as self._following:
             for spec in (*sheets.HOLLOW_CHARACTERS, *sheets.HOLLOW_BLOCKS):
                 await self._sheet(spec, HOLLOW_ID, pages, records, gm)
+            for begun in sheets.HOLLOW_STARTED:
+                await self._started(begun, HOLLOW_ID, records, gm)
         await self._settle()
 
     # ── the mini packs ────────────────────────────────────────────────────────
@@ -526,11 +585,15 @@ class SheetsMixin:
         campaign_id: uuid.UUID,
         gm: uuid.UUID,
     ) -> None:
-        """One autosave (route #5) by one person, dated to its moment."""
+        """One autosave (route #5) by one person, dated to its moment — or
+        one Reach level n."""
         from app.services import sheet_service
 
         user = await self._user(self._who(step.by, gm))
         at = self.when(step.at)
+        if step.level_up is not None:
+            await self._level_up(sheet, step.level_up, spec, campaign_id, user, at)
+            return
         ctx = await sheet_service.open_sheet(self.db, campaign_id, sheet.id, user)
         body: dict = {"expected_version": ctx.sheet.version}
         if step.data:
@@ -613,6 +676,222 @@ class SheetsMixin:
         await sheet_service._save(
             self.db, ctx, change, kind="save", summary="; ".join(change.summary)
         )
+
+    # ── wave B: dice, a level reached, a character begun ─────────────────────
+
+    async def _roll(self, ctx, body: dict, dice: list[int], at: datetime) -> dict:
+        """Route #23: the server rolls *dice* (the seed's, through the
+        service's own injectable RNG) and keeps them with the sheet. The
+        kept roll gets a stable id and its moment."""
+        from app.services import sheet_creation
+
+        ours, before = _Dice(dice), sheet_creation.RNG
+        sheet_creation.RNG = ours
+        try:
+            await sheet_creation.roll(
+                self.db, ctx, RollIn.model_validate(body).model_dump()
+            )
+        finally:
+            sheet_creation.RNG = before
+        if ours.values:
+            raise SheetSeedError(f"A seeded roll left {len(ours.values)} dice unrolled")
+        log = copy.deepcopy(ctx.sheet.rolls_log or [])
+        index = len(log) - 1
+        log[index] = {
+            **log[index],
+            "id": str(did(f"sheet-roll:{ctx.sheet.id}:{index}")),
+            "at": at.isoformat(),
+        }
+        ctx.sheet.rolls_log = log
+        await self.db.flush()
+        return log[index]
+
+    async def _level_up(
+        self,
+        sheet: CharacterSheet,
+        up: sheets.LevelUp,
+        spec: sheets.SheetSpec,
+        campaign_id: uuid.UUID,
+        user: User,
+        at: datetime,
+    ) -> None:
+        """Reach level n (routes #23 and #28), as the Level up page does it:
+        the hit-point die rolled and kept, then the level — the version
+        before it, the level's own, and the milestone (D210)."""
+        from app.models.content_pack import utcnow
+        from app.services import sheet_levelup, sheet_service
+
+        body: dict = {"to_level": up.to, "choices": copy.deepcopy(up.choices)}
+        if up.hp_roll is not None:
+            ctx = await sheet_service.open_sheet(
+                self.db, campaign_id, sheet.id, user, for_update=True
+            )
+            hp = sheet_levelup.level_spec(ctx, up.to, None).get("hp") or {}
+            if not isinstance(hp, dict) or not hp.get("generator"):
+                raise SheetSeedError(f"{spec.key}: level {up.to} rolls no hit points")
+            kept = await self._roll(
+                ctx,
+                {
+                    "generator": hp["generator"],
+                    "method": "roll",
+                    "level": up.to,
+                    "step": "hp",
+                },
+                [up.hp_roll],
+                at,
+            )
+            body["hp"] = {"method": kept["method"], "roll_id": kept["id"]}
+        ctx = await sheet_service.open_sheet(
+            self.db, campaign_id, sheet.id, user, for_update=True
+        )
+        body["expected_version"] = ctx.sheet.version
+        milestone_id = self.did(f"milestone:level:{spec.key}:{up.to}")
+        self._following.milestone = milestone_id
+        await sheet_levelup.apply(
+            self.db, ctx, LevelApplyIn.model_validate(body).model_dump()
+        )
+        # When it happened: the milestone, the level's own note, and both of
+        # the versions the level made (the sheet as it was, then the level).
+        milestone = await self.db.get(Milestone, milestone_id)
+        if milestone is None:
+            raise SheetSeedError(f"{spec.key}: level {up.to} made no milestone")
+        milestone.created_at = milestone.milestone_date = at
+        levels = copy.deepcopy((ctx.sheet.source_ref or {}).get("levels") or {})
+        levels[str(up.to)] = {**levels.get(str(up.to), {}), "at": at.isoformat()}
+        ctx.sheet.source_ref = {**(ctx.sheet.source_ref or {}), "levels": levels}
+        made = (
+            (
+                await self.db.execute(
+                    select(CharacterSheetVersion)
+                    .where(CharacterSheetVersion.sheet_id == sheet.id)
+                    .order_by(CharacterSheetVersion.number.desc())
+                    .limit(2)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for version in made:
+            self._sheet_dates[("version", version.id)] = at
+            version.created_at = version.updated_at = utcnow() - timedelta(days=1)
+        self._sheet_dates[("updated", sheet.id)] = at
+        await self.db.flush()
+
+    async def _started(
+        self,
+        begun: sheets.Started,
+        campaign_id: uuid.UUID,
+        records: dict[tuple[str, str], uuid.UUID],
+        gm: uuid.UUID,
+    ) -> None:
+        """A character begun and left (routes #22, #5 and #23): started by
+        its player, its steps' choices saved as the page saves them, the dice
+        rolled by the server — and not finished, so it has no page (D202)
+        and waits on Members (D249)."""
+        from app.services import sheet_creation, sheet_service
+        from app.services.sheet_service import SheetError
+
+        user = await self._user(self._who(begun.for_, gm))
+        at = self.when(begun.at)
+        self._following.started = self.did(f"sheet-started:{begun.key}")
+        try:
+            answer, _made = await sheet_creation.start(
+                self.db,
+                campaign_id,
+                user,
+                CreationStart(name=begun.name).model_dump(exclude_unset=True),
+            )
+            sheet_id = uuid.UUID(str(answer["sheet"]["id"]))
+
+            async def opened(for_update: bool = False):
+                return await sheet_service.open_sheet(
+                    self.db, campaign_id, sheet_id, user, for_update=for_update
+                )
+
+            ctx = await opened()
+            data = copy.deepcopy(begun.data)
+            creation: dict = {}
+            flaws: list[str] = []
+            for path, slug in begun.content.items():
+                record_id = records.get((path, slug))
+                record = (
+                    await self.db.get(ReferenceEntry, record_id) if record_id else None
+                )
+                if record is None:
+                    raise SheetSeedError(f"No {path} {slug!r} in the mini pack")
+                found = record.fields or {}
+                data[path] = record.name
+                data.update(
+                    {
+                        k: v
+                        for k, v in _from_content(path, found).items()
+                        if k in ctx.fields
+                    }
+                )
+                flaws += [str(k) for k in found.get("flaws") or []]
+                creation.setdefault("picked", {})[path] = {
+                    "entry_id": str(record.id),
+                    "name": record.name,
+                    "kind": record.kind,
+                    "fields": {
+                        k: found[k]
+                        for k in ("boosts", "flaws", "key_attribute")
+                        if k in found
+                    },
+                }
+            if begun.boosts:
+                generator = next(
+                    (
+                        key
+                        for key, methods in sheet_creation.generators(
+                            ctx.definition
+                        ).items()
+                        if any(m.get("kind") == "boosts" for m in methods)
+                    ),
+                    None,
+                )
+                if generator is None:
+                    raise SheetSeedError(f"{begun.key}: this system has no boosts")
+                creation["boosts"] = {
+                    generator: {**copy.deepcopy(begun.boosts), "flaws": flaws}
+                }
+            body: dict = {"expected_version": ctx.sheet.version}
+            if data:
+                body["data"] = data
+            if begun.rows:
+                body["entries"] = {
+                    "add": [self._row_item(row, records) for row in begun.rows]
+                }
+            if creation:
+                body["creation"] = creation
+            if len(body) > 1:
+                await sheet_service.patch_sheet(
+                    self.db, ctx, _as_the_api_takes(SheetPatch, body)
+                )
+            for generator, method, step, dice in begun.rolls:
+                kept = await self._roll(
+                    await opened(for_update=True),
+                    {"generator": generator, "method": method, "step": step},
+                    [value for roll in dice for value in roll],
+                    at,
+                )
+                totals = [result["total"] for result in kept["results"]]
+                given = {path: totals[i] for path, i in begun.assigned.items()}
+                if given:
+                    ctx = await opened()
+                    await sheet_service.patch_sheet(
+                        self.db,
+                        ctx,
+                        _as_the_api_takes(
+                            SheetPatch,
+                            {"expected_version": ctx.sheet.version, "data": given},
+                        ),
+                    )
+        except SheetError as exc:
+            raise SheetSeedError(
+                f"{begun.key}: {exc.detail} {json.dumps(exc.errors or [])}"
+            ) from None
+        await self._dated(sheet_id, at, made=True)
 
     async def _project(
         self,
@@ -762,6 +1041,40 @@ def _as_the_api_takes(schema, body: dict) -> dict:
     """*body* as the route hands it to the service: parsed by the route's own
     request schema, then dumped as the route dumps it."""
     return schema.model_validate(body).model_dump(exclude_unset=True)
+
+
+def _from_content(field: str, found: dict) -> dict:
+    """What choosing *field* from the loaded content sets beside the name, as
+    Start a character's picker does (``creation.js``'s ``valuesFromContent``):
+    an ancestry's hit points, size, speed, languages, senses and traits; a
+    class's hit points and its key attribute when it has one; a background's
+    trained skill and Lore. Without these a sheet has a class's name and not
+    its numbers."""
+    out: dict = {}
+    if field == "ancestry":
+        languages = found.get("languages")
+        if isinstance(languages, dict):
+            languages = languages.get("given")
+        out = {
+            "ancestry.hp": found.get("hp"),
+            "size": found.get("size"),
+            "speed.base": found.get("speed"),
+            "languages": languages,
+            "senses": [found["vision"]] if found.get("vision") else None,
+            "traits": found.get("traits"),
+        }
+    elif field == "class":
+        key = found.get("key_attribute")
+        out = {
+            "class.hp": found.get("hp"),
+            "class.key_attribute": key[0]
+            if isinstance(key, list) and len(key) == 1
+            else None,
+        }
+    elif field == "background":
+        out = {f"skills.{skill}.rank": 1 for skill in found.get("skills") or []}
+        out["lores"] = [{"name": name, "rank": 1} for name in found.get("lore") or []]
+    return {k: v for k, v in out.items() if v not in (None, [], "")}
 
 
 def _field_kind(field: str) -> str:

@@ -4,8 +4,10 @@ D204, D210; IS-418, IS-437, IS-461, IS-462).
 **XP comes from the ledger (D204).** ``@ext.xp_awarded`` is every award
 since the sheet was made — to a character whose page this is, or to a party
 that character is in now (an award with no party is the main party's; a
-character in no party at all still gets it, so a table that never sorted out
-its parties is not left behind). The definition turns it into ``xp.current``
+character who has never been in any party still gets it, so a table that
+never sorted out its parties is not left behind — but one who was in a party
+and has left it, retired or dead, gets no party's awards any more). The
+definition turns it into ``xp.current``
 and ``xp.next``; **Level n is waiting** when the one reaches the other, the
 campaign levels by XP (Settings → General, IS-461), and the sheet is below
 its last level. A campaign that levels by milestones has no waiting: its GM
@@ -114,11 +116,26 @@ async def xp_awarded(db: AsyncSession, sheet, entry) -> int:
         select(Party.id).where(Party.campaign_id == sheet.campaign_id, Party.is_main)
     )
     party_terms = [XpAward.party_id.in_(parties)] if parties else []
-    if not parties or main is None or main in parties:
-        party_terms.append(XpAward.party_id.is_(None))
-    to = [and_(XpAward.scope == XpAwardScope.party, or_(*party_terms))]
+    if parties:
+        if main is None or main in parties:
+            party_terms.append(XpAward.party_id.is_(None))
+    else:
+        # In no party now. One who never was in any is a table that never
+        # sorted its parties out, and still gets the party's awards; one who
+        # was and has left (retired, died, moved on) gets no party's — or a
+        # retired character's sheet would go on saying a level is waiting.
+        ever = await db.scalar(
+            select(func.count()).select_from(PartyMember).where(or_(*who))
+        )
+        if not ever:
+            party_terms.append(XpAward.party_id.is_(None))
+    to = []
+    if party_terms:
+        to.append(and_(XpAward.scope == XpAwardScope.party, or_(*party_terms)))
     if chars:
         to.append(XpAward.character_id.in_(chars))
+    if not to:
+        return 0
     total = await db.scalar(
         select(func.coalesce(func.sum(XpAward.amount), 0)).where(
             XpAward.campaign_id == sheet.campaign_id,

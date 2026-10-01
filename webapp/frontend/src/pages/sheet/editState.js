@@ -152,19 +152,68 @@ export const fieldOfPath = (path) => String(path).split(/[[.]/)[0];
 export const problemsFor = (problems, path) =>
   problems.filter((p) => p.path === path || p.path.startsWith(`${path}[`) || p.path.startsWith(`${path}.`));
 
+/**
+ * A draft this device kept, less what *sheet* already holds.
+ *
+ * A save can land without this window ever hearing so: the page was left (or
+ * closed, or reloaded) while it was on its way, and leaving sends whatever is
+ * waiting. The server kept the words and moved the version on; the device kept
+ * the draft, on the version before. Put back as it stood, that draft would be
+ * sent again on the old version and refused as "someone else changed this
+ * sheet" — by the person's own save (found by J7, #737).
+ *
+ * So what the sheet already says is not a draft any more: a value the same as
+ * the server's, a lock already as asked, a row's field already so, a row
+ * already gone, a step's choice already kept. An audience is left as it is
+ * (the draft holds it in the picker's shape, the sheet in the wire's).
+ */
+export function unsavedOf(draft, sheet) {
+  const data = Object.fromEntries(
+    Object.entries(draft.data ?? {}).filter(([path, value]) => !same(value, sheet?.data?.[path])),
+  );
+  const locked = new Set(sheet?.locked_paths ?? []);
+  const locks = Object.fromEntries(Object.entries(draft.locks ?? {}).filter(([key, on]) => locked.has(key) !== Boolean(on)));
+  const rows = new Map((sheet?.entries ?? []).map((e) => [e.id, e]));
+  const entries = {};
+  for (const [id, fields] of Object.entries(draft.entries ?? {})) {
+    const row = rows.get(id);
+    if (fields === null) {
+      if (row) entries[id] = null;
+      continue;
+    }
+    const left = Object.fromEntries(Object.entries(fields ?? {}).filter(([key, value]) => !same(value, row?.fields?.[key])));
+    if (Object.keys(left).length) entries[id] = left;
+  }
+  const creation = {};
+  for (const [part, chosen] of Object.entries(draft.creation ?? {})) {
+    const left = Object.fromEntries(
+      Object.entries(chosen ?? {}).filter(([key, value]) => !same(value, sheet?.creation?.[part]?.[key])),
+    );
+    if (Object.keys(left).length) creation[part] = left;
+  }
+  return { data, visibility: draft.visibility ?? {}, locks, entries, creation };
+}
+
 export function editorReducer(state, action) {
   switch (action.type) {
-    case "reset":
+    case "reset": {
+      // What this device kept, less any field locked since (as "adopt" does)
+      // and less what the server already holds: a save that landed after the
+      // page was left is not typed again, on a version it has moved past.
+      const kept = action.restored?.draft
+        ? unsavedOf(withoutLocked(action.restored.draft, action.sheet), action.sheet)
+        : EMPTY_DRAFT;
+      const unsaved = draftSize(kept) > 0;
       return {
         ...initialEditor,
         server: action.sheet,
         from: action.sheet,
-        base: action.restored?.base ?? action.sheet?.version ?? null,
-        // What this device kept, less any field locked since (as "adopt" does).
-        draft: action.restored?.draft ? withoutLocked(action.restored.draft, action.sheet) : EMPTY_DRAFT,
+        base: (unsaved ? action.restored?.base : null) ?? action.sheet?.version ?? null,
+        draft: unsaved ? kept : EMPTY_DRAFT,
         // Nothing is said as saved until something is saved in this sitting.
         savedAt: null,
       };
+    }
 
     case "edit": {
       const { path, value } = action;

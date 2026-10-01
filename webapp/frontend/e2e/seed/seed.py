@@ -31,6 +31,7 @@ what ``make journeys`` does before it starts Playwright.
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
@@ -39,6 +40,7 @@ import struct
 import sys
 import time
 import wave
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -60,6 +62,10 @@ SMTP_PORT = int(os.environ.get("E2E_SMTP_PORT", "1025"))
 SMTP_FROM = os.environ.get("E2E_SMTP_FROM", "quest-board@e2e.invalid")
 MAILPIT = os.environ.get("E2E_MAILPIT_ORIGIN", "http://mailpit:8025").rstrip("/")
 IDENTITIES_PATH = Path(os.environ.get("E2E_IDENTITIES_PATH", "/e2e/identities.json"))
+# The backend's own tree. This image is built from the backend's (Dockerfile,
+# `e2e-fakes`), so the mini character packs and the built-in sheet fixtures are
+# read where the backend keeps them rather than copied here.
+BACKEND_ROOT = Path(os.environ.get("E2E_BACKEND_ROOT", "/app"))
 
 FICTION = json.loads(IDENTITIES_PATH.read_text(encoding="utf-8"))
 CAMPAIGN = FICTION["campaign"]
@@ -1582,6 +1588,180 @@ def seed_prep(dana: httpx.Client) -> dict:
     return campaign
 
 
+# ── J7's campaign: a character, from the first step to level 2 (#737) ─────────
+
+
+def mini_pack(name: str) -> tuple[bytes, str, int]:
+    """A mini character pack as the ``.qbpack`` a GM would upload.
+
+    Read from the backend's own tree (``tests/fixtures/packs/<name>/``,
+    which this image carries: it is built from the backend's), zipped here.
+    One source for the backend's tests, the demo seed and this — a copy under
+    ``e2e/`` would be a second set of rules to keep in step.
+    """
+    folder = BACKEND_ROOT / "tests" / "fixtures" / "packs" / name
+    if not (folder / "manifest.json").is_file():
+        fail(
+            f"no mini character pack at {folder}. The seed's image is built from "
+            "the backend's (Dockerfile, `e2e-fakes`), which carries tests/."
+        )
+    records = (folder / "records.jsonl").read_text(encoding="utf-8")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for member in ("manifest.json", "records.jsonl"):
+            archive.writestr(member, (folder / member).read_bytes())
+    count = sum(1 for line in records.splitlines() if line.strip())
+    return buffer.getvalue(), f"{name}.qbpack", count
+
+
+def seed_sheets(dana: httpx.Client, priya: httpx.Client, priya_user_id: str) -> dict:
+    """The Blackfen Warrant: where J7 starts a character and levels it up.
+
+    A campaign of its own for the reasons ``identities.json``'s ``sheets``
+    block gives. What is here is what a table has before anyone starts a
+    character: Pathfinder 2e from the registry (a sheet's definition is its
+    system's), a Discord server of its own (an evening is started by starting
+    its recording), the mini character pack imported through the GM's own
+    import with the affirmation, and Odile Marsh's page with her block —
+    made through the sheet's own route, from the built-in definition's
+    fixture, with nothing shown.
+
+    It ends by reading what J7 depends on: the rules search finds the class
+    J7 chooses, and Priya is handed Odile's page with no block on it.
+    """
+    spec = FICTION["sheets"]
+    info = spec["campaign"]
+    existing = find_campaign(dana, info["name"])
+    if existing:
+        log(f"campaign {info['name']!r} already exists — leaving it alone")
+        return existing
+
+    systems = expect(dana.get(f"{APP}/api/game-systems"), 200)
+    system = next((s for s in systems if s.get("key") == info["game_system_key"]), None)
+    if system is None:
+        fail(
+            f"no {info['game_system_key']!r} game system in the registry, and a "
+            "character's sheet is its system's"
+        )
+    campaign = expect(
+        dana.post(
+            f"{APP}/api/campaigns",
+            json={
+                "name": info["name"],
+                "description": info["description"],
+                "timezone": info["timezone"],
+                "reminder_offsets_minutes": [1440, 60],
+                "game_system_id": system["id"],
+                "game_system": system["name"],
+            },
+        ),
+        201,
+    )
+    cid = campaign["id"]
+    # The create drops the Discord fields (see `seed_campaign`).
+    campaign = expect(
+        dana.patch(
+            f"{APP}/api/campaigns/{cid}",
+            json={
+                "guild_id": info["guild_id"],
+                "notification_channel_id": info["notification_channel_id"],
+            },
+        ),
+        200,
+    )
+    expect(
+        dana.post(
+            f"{APP}/api/campaigns/{cid}/members", json={"user_id": priya_user_id}
+        ),
+        201,
+    )
+
+    # The character content, through the GM's own import.
+    data, filename, count = mini_pack(spec["pack"])
+    affirmation = expect(dana.get(f"{APP}/api/content-packs/affirmation"), 200)
+    imported = expect(
+        dana.post(
+            f"{APP}/api/campaigns/{cid}/content-packs",
+            files={"file": (filename, data, "application/zip")},
+            data={
+                "system_key": info["game_system_key"],
+                "affirmed": "true",
+                "affirmation_version": affirmation["version"],
+                "default_visibility": "members",
+            },
+        ),
+        201,
+    )
+    got = (imported.get("pack") or {}).get("counts", {}).get("records")
+    if got != count:
+        fail(f"the character pack imported {got} record(s), not {count}")
+
+    # Odile Marsh: a page the table reads, and her block, which it does not.
+    block = spec["block"]
+    page = expect(
+        dana.post(
+            f"{APP}/api/campaigns/{cid}/lore",
+            json={
+                "entry_type": block["entry_type"],
+                "title": block["title"],
+                "pronouns": block["pronouns"],
+                "body": block["body"],
+                "audience": {"kind": "table"},
+            },
+        ),
+        201,
+    )
+    fixture = json.loads(
+        (BACKEND_ROOT / "app" / "sheets" / "builtin" / block["fixture"]).read_text(
+            encoding="utf-8"
+        )
+    )
+    sheet = expect(
+        dana.post(
+            f"{APP}/api/campaigns/{cid}/lore/{page['id']}/sheet",
+            json={"data": fixture["data"]},
+        ),
+        201,
+    )
+    if sheet.get("entity_kind") != "creature":
+        fail(f"{block['title']}'s sheet is a {sheet.get('entity_kind')!r}, not a block")
+    groups = expect(
+        dana.get(f"{APP}/api/campaigns/{cid}/sheets/{sheet['id']}/reveal"), 200
+    )
+    labels = {g["label"] for g in groups.get("groups", [])}
+    offered = (*block["show"], *block["keep"], block["never"])
+    missing = [g for g in offered if g not in labels]
+    if missing or any(g.get("shown") for g in groups.get("groups", [])):
+        fail(
+            f"{block['title']}'s block should offer {missing} to show, with "
+            f"nothing shown yet: {groups}"
+        )
+
+    # What J7 depends on, read the way J7 will meet it.
+    wanted = spec["character"]["class"]
+    found = expect(
+        dana.get(
+            f"{APP}/api/campaigns/{cid}/search-all",
+            params={"q": wanted, "kinds": "rule"},
+        ),
+        200,
+    )
+    if wanted not in {item.get("title") for item in found.get("items", [])}:
+        fail(f"the rules search cannot find the class {wanted!r} in {info['name']!r}")
+    theirs = expect(priya.get(f"{APP}/api/campaigns/{cid}/lore/{page['id']}"), 200)
+    seen = json.dumps(theirs)
+    secret = (*block["shown"], *block["hidden"], block["gm_note"])
+    leaked = [phrase for phrase in secret if phrase in seen]
+    if leaked:
+        fail(f"Priya is handed {leaked} of a block nobody has shown her")
+    log(
+        f"created campaign {info['name']!r} ({system['short_name']}, guild "
+        f"{info['guild_id']}), Priya playing: {got} character records, and "
+        f"{block['title']!r} with a block the table has not been shown"
+    )
+    return campaign
+
+
 def main() -> None:
     log(f"app={APP} oidc={OIDC}")
 
@@ -1637,6 +1817,8 @@ def main() -> None:
     seed_table(dana)
     # J3's, which numbers its own sessions too.
     seed_prep(dana)
+    # J7's: the character content, and a block nobody has been shown.
+    seed_sheets(dana, priya, priya_id)
     # J2's own player, for the Discord DM and the email she stops.
     seed_notified(J2_PLAYER)
 

@@ -560,6 +560,85 @@
       "empty": "The coast road"
     }
   },
+  "sheets": {
+    "_comment": [
+      "J7's campaign: a character, from the first step to level 2 (#737, lane",
+      "11). A fourth campaign, Dana's, with Priya playing, because everything",
+      "J7 does would move another journey's scenery if it happened in The",
+      "Amberwake Accord: Reach level 2 adds a milestone to the campaign's",
+      "history, and J6 counts the timeline's rows; the block is shown at the",
+      "table, which needs an evening being played, and J0, J2 and J6 assert",
+      "Session 3 and Session 2 on that campaign's calendar; and an XP award",
+      "to the party would be Ossian Vale's too.",
+      "",
+      "Priya, as the contract says, and not a player of J7's own: her bell",
+      "gains a few rows here (an evening is on, a block was shown), and J2",
+      "finds the rows it reads by what they say, not by where they sit",
+      "(#887).",
+      "",
+      "The seed makes what the table has before anyone starts a character:",
+      "the campaign on Pathfinder 2e from the registry, connected to an",
+      "invented Discord server of its own (an evening is started by starting",
+      "its recording, D116, and the fake bot records per server); the mini",
+      "character pack (`tests/fixtures/packs/pf2e-characters`, the one source",
+      "the backend's tests and the demo seed read too) imported through the",
+      "GM's own import, so there are ancestries, backgrounds, classes and",
+      "feats to choose; and Odile Marsh's page, the table's to read, with her",
+      "block — the built-in definition's own fixture, the drawing's numbers —",
+      "of which nothing is shown yet.",
+      "",
+      "J7 makes the rest, one of each per project: the character (`character`",
+      "is what it chooses, under a name unique to the run), the evening, and",
+      "the XP. `show` is the reveal groups Dana ticks; `shown` is what the",
+      "players must then read and `hidden` what they must not — each a",
+      "phrase of the fixture's, so a spec can assert the strings. `never` is",
+      "the group no GM can tick, and `gm_note` a phrase of what it holds:",
+      "the GM's notes are on the block's sheet, never on the block.",
+      "",
+      "Every line is invented for this fixture; the mechanics are the",
+      "Pathfinder Player Core's (ORC), as the mini pack's notice says."
+    ],
+    "campaign": {
+      "name": "The Blackfen Warrant",
+      "description": "A Tidewatch surveyor carries a warrant with the party's names on it, and the Blackfen has one road out.",
+      "timezone": "Europe/London",
+      "game_system_key": "pf2e",
+      "guild_id": "900000000000000021",
+      "notification_channel_id": "900000000000000022"
+    },
+    "player": "priya",
+    "pack": "pf2e-characters",
+    "block": {
+      "title": "Odile Marsh",
+      "entry_type": "npc",
+      "pronouns": "she/her",
+      "body": "A surveyor for the Tidewatch Company, with a brass rod, a satchel of blank warrants, and a habit of writing down every name she hears.",
+      "fixture": "pf2e/fixtures/odile-marsh-block.json",
+      "show": ["Name, level and traits", "AC, saves and HP", "Strikes: names only"],
+      "keep": ["Strikes: attack and damage", "Abilities"],
+      "shown": ["Creature 4", "AC 20", "HP 58", "Survey rod"],
+      "hidden": ["1d8+4 bludgeoning", "Take Your Name"],
+      "never": "GM notes",
+      "gm_note": "Reports to the Provost"
+    },
+    "character": {
+      "name": "Corin Ashdown",
+      "ancestry": "Human",
+      "background": "Sailor",
+      "class": "Fighter",
+      "boosts": {
+        "Ancestry: Human": ["Strength", "Constitution"],
+        "Background: Sailor": ["Strength", "Wisdom"],
+        "Class: Fighter": ["Strength"],
+        "Four free": ["Strength", "Dexterity", "Constitution", "Wisdom"]
+      },
+      "modifiers": ["+4", "+1", "+2", "+0", "+2", "+0"],
+      "class_feat": "Sudden Charge",
+      "skill_feat": "Quick Jump",
+      "skill_feat_not_yet": "Cat Fall",
+      "xp": 1000
+    }
+  },
   "prep": {
     "_comment": [
       "J3's campaign: a GM prepping the next session (#732, lane 6). A third",

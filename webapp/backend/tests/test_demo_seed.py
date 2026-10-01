@@ -983,7 +983,9 @@ async def _sheets_are_seeded(db, counts: dict[str, int], member: User) -> None:
         len(sheets.CHARACTERS) + 1 + len(sheets.CONVERTED) + len(sheets.BLOCKS)
     )  # + Hesper's projected block
     hollow = len(sheets.HOLLOW_CHARACTERS) + len(sheets.HOLLOW_BLOCKS)
-    assert counts["character_sheets"] == AMBERWAKES * amberwake + hollow
+    # Wave B: and a character begun and not finished, in each.
+    begun = AMBERWAKES * len(sheets.STARTED) + len(sheets.HOLLOW_STARTED)
+    assert counts["character_sheets"] == AMBERWAKES * amberwake + hollow + begun
     assert len(sheets.CHARACTERS) >= 6 and amberwake - len(sheets.CHARACTERS) >= 5
     assert len(sheets.HOLLOW_CHARACTERS) == 5
 
@@ -1221,7 +1223,10 @@ async def _sheets_are_seeded(db, counts: dict[str, int], member: User) -> None:
     hollow_sheets = (
         (
             await db.execute(
-                select(CharacterSheet).where(CharacterSheet.campaign_id == hollow_id)
+                select(CharacterSheet).where(
+                    CharacterSheet.campaign_id == hollow_id,
+                    CharacterSheet.status == "active",
+                )
             )
         )
         .scalars()
@@ -1235,6 +1240,153 @@ async def _sheets_are_seeded(db, counts: dict[str, int], member: User) -> None:
     )
     assert party_view is not None
     assert len(party_view["block"]) < len(page.stats["block"])
+
+    await _wave_b_is_seeded(db, member, read, sheet_of)
+
+
+async def _wave_b_is_seeded(db, member: User, read, sheet_of) -> None:
+    """Lane 11's wave B (#737): XP from the ledger and one level waiting, a
+    level reached on the sheet with its die and its milestone, and two
+    characters begun and left — one with its dice."""
+    from app.models.milestone import Milestone
+    from app.models.sheet import CharacterSheet, CharacterSheetVersion
+    from app.services import sheet_creation, sheet_service
+    from demo import sheets
+
+    main, hollow_id = engine.MAIN_ID, engine.HOLLOW_ID
+    dana = engine.did("user:dana")
+    priya = engine.did("user:priya")
+
+    # ── XP is the ledger's (D204), and only Ossian's level is waiting ────
+    stand = {}
+    for title in (
+        "Ossian Vale",
+        "Wren Halloway",
+        "Bastian Crowe",
+        "Sister Quill",
+        "Hollis Fenwright",
+        "Brother Aldous Penn",
+    ):
+        sheet, _page = await sheet_of(main, title)
+        out = await read(main, sheet, dana)
+        stand[title] = (
+            out["values"]["xp.current"],
+            out["advancement"]["level_waiting"],
+        )
+        # Every one has its class's own figures: Hit Points are worked out.
+        assert out["data"]["class.hp"] >= 6 and out["values"]["hp.max"] >= 40, title
+    assert stand == {
+        "Ossian Vale": (1000, True),
+        "Wren Halloway": (900, False),
+        "Bastian Crowe": (930, False),
+        "Sister Quill": (930, False),
+        "Hollis Fenwright": (980, False),
+        # Retired at Session 15: out of the party, so only his own award.
+        "Brother Aldous Penn": (30, False),
+    }
+    ossian, _page = await sheet_of(main, "Ossian Vale")
+    assert ossian.data["xp.spent"] == sheets.PARTY_XP_SPENT
+    theirs = await read(main, ossian, priya)
+    assert theirs["advancement"]["next_level"] == 7
+    assert theirs["access"]["can_level"] is True
+    # Hollis's level is the GM's to raise (IS-407), waiting or not.
+    hollis, _page = await sheet_of(main, "Hollis Fenwright")
+    assert (await read(main, hollis, member.id))["access"]["can_level"] is False
+
+    # ── Tam reached level 3 on the sheet: the die, the versions, the milestone
+    tam, _page = await sheet_of(hollow_id, "Tam Ridley")
+    (kept,) = tam.rolls_log
+    assert (kept["generator"], kept["level"], kept["kind"]) == ("hp_levels", 3, "roll")
+    assert kept["results"] == [
+        {"dice": [{"sides": 10, "value": 7, "dropped": False}], "total": 7}
+    ]
+    assert tam.data["hp_levels"][-1] == {"level": 3, "method": "roll", "value": 7}
+    assert tam.source_ref["levels"]["3"]["hp"]["roll_id"] == kept["id"]
+    history = (
+        (
+            await db.execute(
+                select(CharacterSheetVersion.kind)
+                .where(CharacterSheetVersion.sheet_id == tam.id)
+                .order_by(CharacterSheetVersion.number)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert history == ["creation", "level_before", "level_up", "save"]
+    reached = (
+        (
+            await db.execute(
+                select(Milestone).where(
+                    Milestone.campaign_id == hollow_id,
+                    Milestone.title == "Tam Ridley reached level 3",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(reached) == 1 and reached[0].created_by == member.id
+    assert reached[0].milestone_date < NOW  # Hollow & Ash has no session to put it on
+    assert reached[0].session_id is None
+
+    # ── Begun and left: "Carry on with …" on Members (D249) ──────────────
+    async def waiting(campaign_id, who) -> list[dict]:
+        # As Members asks. The service clears what has waited 30 days by the
+        # real clock, and the seed's clock here is NOW.
+        clock, sheet_creation.utcnow = sheet_creation.utcnow, lambda: NOW
+        try:
+            return await sheet_creation.waiting(
+                db, campaign_id, await db.get(User, who)
+            )
+        finally:
+            sheet_creation.utcnow = clock
+
+    (perrin,) = await waiting(main, member.id)
+    assert perrin["name"] == "Perrin Loake" and perrin["for_user_id"] == member.id
+    assert perrin["lore_entry_id"] is None  # no page until Finish (D202)
+    assert [w["name"] for w in await waiting(main, dana)] == ["Perrin Loake"]
+    assert await waiting(main, priya) == []  # somebody else's
+    sheet = await db.get(CharacterSheet, perrin["sheet_id"])
+    out = await read(main, sheet, member.id)
+    assert sheet.status == "creating" and sheet.rolls_log == []
+    blocking = {s["id"]: s.get("blocking") for s in out["creation"]["steps"]}
+    assert blocking["attributes"] == "Place the last 2 free boosts first."
+    assert [k for k, why in blocking.items() if why] == ["attributes"]
+    # From the loaded content, with the class's own figures (not a typed name).
+    assert out["data"]["class"] == "Rogue" and out["data"]["class.hp"] == 8
+    assert out["data"]["ancestry.hp"] == 6 and out["values"]["hp.max"] == 14
+    assert set(out["creation"]["picked"]) == {"ancestry", "background", "class"}
+    # The GM copy has it too, for Dana in the owner's seat; the owner reads it as GM.
+    (copied,) = await waiting(engine.GM_COPY_ID, member.id)
+    assert copied["for_user_id"] == dana and copied["sheet_id"] != perrin["sheet_id"]
+
+    # ── And the dice kept with a 5e sheet (D85): 4d6, the lowest dropped ─
+    (corwin,) = await waiting(hollow_id, member.id)
+    assert corwin["name"] == "Corwin Hale"
+    sheet = await db.get(CharacterSheet, corwin["sheet_id"])
+    (rolled,) = sheet.rolls_log
+    assert (rolled["generator"], rolled["expr"]) == ("abilities.*.score", "4d6kh3")
+    assert [r["total"] for r in rolled["results"]] == [15, 14, 15, 12, 12, 8]
+    for result in rolled["results"]:
+        assert len(result["dice"]) == 4
+        assert sum(1 for d in result["dice"] if d["dropped"]) == 1
+        low = min(d["value"] for d in result["dice"])
+        assert next(d for d in result["dice"] if d["dropped"])["value"] == low
+    out = await read(hollow_id, sheet, member.id)
+    blocking = {s["id"]: s.get("blocking") for s in out["creation"]["steps"]}
+    assert blocking["abilities"] == "Assign the last 3 rolls first."
+    # The method allows no second roll.
+    ctx = await sheet_service.open_sheet(
+        db, hollow_id, sheet.id, member, for_update=True
+    )
+    with pytest.raises(sheet_service.SheetError) as refused:
+        await sheet_creation.roll(
+            db,
+            ctx,
+            {"generator": "abilities.*.score", "method": "roll", "step": "abilities"},
+        )
+    assert refused.value.status == 409
 
 
 async def test_every_seeded_sheet_validates_and_reads_for_its_gm_and_its_player(
@@ -1257,6 +1409,24 @@ async def test_every_seeded_sheet_validates_and_reads_for_its_gm_and_its_player(
     for sheet in seeded:
         roster = await load_roster(db, sheet.campaign_id)
         gm = next(iter(roster.gm_ids))
+        if sheet.status == "creating":
+            # A character being started (wave B) has no page yet: it is its
+            # player's and the GMs' alone, and nobody else knows of it.
+            theirs = uuid.UUID(sheet.source_ref["creation"]["for_user_id"])
+            assert sheet.lore_entry_id is None
+            for who, role in ((gm, "gm"), (theirs, "owner")):
+                ctx = await sheet_service.open_sheet(
+                    db, sheet.campaign_id, sheet.id, await db.get(User, who)
+                )
+                out = await sheet_service.sheet_out(db, ctx)
+                assert out["access"]["role"] == role and out["creation"]["steps"]
+            other = min(u for u in roster.people if u not in (*roster.gm_ids, theirs))
+            with pytest.raises(sheet_service.SheetError) as hidden:
+                await sheet_service.open_sheet(
+                    db, sheet.campaign_id, sheet.id, await db.get(User, other)
+                )
+            assert hidden.value.status == 404
+            continue
         players = (
             (
                 await db.execute(

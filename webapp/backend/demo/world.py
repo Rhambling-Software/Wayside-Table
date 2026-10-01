@@ -2235,6 +2235,9 @@ XP_BONUSES: tuple[XpBonus, ...] = (
     XpBonus(21, "ossian", 40, "Gave the Tidewright a name, and not his own"),
     XpBonus(23, "hollis", 40, "Read the secret survey in time"),
     XpBonus(23, "nix", 30, "Timed the gate to slack water"),
+    # The award that takes Ossian's sheet to its thousand (lane 11, D204):
+    # "Level 7 is waiting" comes from the ledger, not from the sheet.
+    XpBonus(23, "ossian", 60, "Walked the twelfth landing in the dark, and counted"),
 )
 
 

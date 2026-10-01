@@ -553,7 +553,7 @@ describe("choices from the loaded content, typed or chosen (D250)", () => {
     });
     open();
     await screen.findByRole("heading", { level: 1, name: "Class" });
-    expect(screen.getByRole("button", { name: "Choose from the loaded content" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose from the loaded content: Class" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Class, by name" }), "Rogue");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalled());
@@ -581,7 +581,10 @@ describe("choices from the loaded content, typed or chosen (D250)", () => {
     open();
     await screen.findByRole("heading", { level: 1, name: "Ancestry" });
     expect(screen.getByRole("textbox", { name: "Ancestry" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Choose from the loaded content" }).length).toBeGreaterThanOrEqual(2);
+    // One for each thing the step chooses, each saying which (found by J7: three buttons, one name).
+    for (const what of ["Ancestry", "Heritage", "ancestry feat"]) {
+      expect(screen.getByRole("button", { name: `Choose from the loaded content: ${what}` })).toHaveTextContent(/^Choose from the loaded content$/);
+    }
   });
 });
 

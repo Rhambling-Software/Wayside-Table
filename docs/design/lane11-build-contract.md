@@ -622,7 +622,7 @@ current parties, NULL = main). `xp.current` / `xp.next` are definition computed 
 subtracts `xp.spent`; 5e cumulative `step("xp_thresholds", level+1)`); `xp.start` is a GM-locked source field.
 
 **As built in PR 16** (`app/services/sheet_levelup.py`): a NULL-party award also counts for a character in
-no party at all; `xp.start` was not added (PF2e's `xp.current` is overridable, 5e keeps `xp.base`).
+no party at all (PR 17: one who has never been in any; a character who left their party gets none); `xp.start` was not added (PF2e's `xp.current` is overridable, 5e keeps `xp.base`).
 `advancement` gains `next_level`, `max_level` and `level_why` (the sentence for why this reader can't level
 the sheet now, the same one route #27 refuses with; null when they can — the page shows it instead of asking
 #27 when `access.can_level` is false); `level_waiting` = XP campaign ∧ `xp_current ≥ xp_next` ∧
@@ -720,6 +720,54 @@ creature card on Session 24's shelf with its own HP (D207); version histories of
 campaign (Q6): **Hollow & Ash** (the prototype's), thin, with Tam Ridley (Fighter 3) + 4 more, the owner a player.
 Wave B — a `creating` sheet waiting ("Carry on"), rolls kept on a 5e sheet (4d6 with dropped dice, an HP roll),
 Ossian with "Level 7 is waiting" (XP awards reach 1,000), a level-up milestone on Tam.
+
+**As built in PR 17.**
+
+*J7* (`e2e/j7-a-character.spec.js`, six acts × desktop / phone / keyboard, axe on every page and dialog it
+reaches, no baseline entry needed). It runs in a campaign of its own, **The Blackfen Warrant** (`identities.json`
+`sheets`), not in The Amberwake Accord: Reach level 2 adds a milestone (J6 counts the timeline), showing a block at
+the table needs an evening in progress (J0/J2/J6 assert that calendar), and a party award would be Ossian's too.
+The seed gives it the PF2e mini pack through the GM's import (read from `tests/fixtures/packs/`, one source) and
+Odile Marsh's page and block (the built-in fixture, through route #4), nothing shown. Each project makes its own
+character and evening; J7 puts the campaign back before and after (take-back, characters, the XP it awarded, the
+evening). The evening is started through the API (J4 walks Start). The brief's J7 says "its dice kept"; the
+journey follows this contract's risk table instead (PF2e, no dice) and asserts `rolls_log == []`; the dice are
+the backend suites'.
+
+*Found by J7, fixed here* (frontend, with unit tests): **a kept draft the server already holds was sent again.**
+Leaving a sheet while its autosave was on the way (or within the 800 ms before it, since leaving sends what is
+waiting) left the draft in `localStorage` on the old version; on return it was restored, PATCHed with the stale
+`expected_version`, and refused 409 — "Someone else changed this sheet", by the person's own save.
+`editState.unsavedOf` now drops from a restored draft whatever the server's sheet already says (values, locks,
+row fields, removed rows, a step's choices) and starts from the server's version when nothing is left; a draft
+that still differs keeps its old base, so a real change elsewhere is still said. A leave-save that lands also
+clears the device's copy. And each of a step's "Choose from the loaded content" buttons now says what it chooses
+in its accessible name ("…: Ancestry", "…: Heritage", "…: ancestry feat"): the Ancestry step had three with one name.
+
+*Found by the demo seed, fixed here* (`sheet_levelup.xp_awarded`, with a unit test): PR 16's "a character in no
+party at all still gets the NULL-party awards" also caught a character who **had been** in a party and left it
+(retired Aldous kept collecting the party's XP: "Level 5 is waiting"). The fallback is now only for a character
+who has never been in any party.
+
+*Demo seed wave B* (`demo/sheets.py`, `demo/engine_sheets.py`), each through the service the route calls:
+- **XP from the ledger**: with PR 16's `@ext.xp_awarded` every PF2e sheet read the whole ledger (2,700+) and all
+  of them were waiting. Each now carries `xp.spent` 1,800; one more member award (Session 23, 60 XP) takes Ossian
+  to exactly 1,000 — "Level 7 is waiting" — and nobody else (Wren 900, Bastian/Quill 930, Hollis 980 and locked).
+- **Tam's level 3** is `sheet_creation.roll` (level 3's d10, the seed's die through the injectable RNG: 7) then
+  `sheet_levelup.apply`: `level_before` + `level_up` versions, the roll in `rolls_log`, the granted feature, and the
+  milestone "Tam Ridley reached level 3" — with `session_id` NULL, since Hollow & Ash has no sessions.
+- **Two `creating` sheets** (`sheet_creation.start`, then route #5's `creation` choices as the page sends them):
+  Perrin Loake in Amberwake (PF2e, from the loaded content, two free boosts left) and Corwin Hale in Hollow & Ash
+  (5e, 4d6kh3 × 6 rolled and kept, three placed). So the 4d6 and the HP roll are on two 5e sheets, not one: the
+  only place the product *shows* kept 4d6 is a character still being started, and Tam is the drawing's finished
+  sheet. Both are cleared 30 days after the seed's date by the product (D249); `--reset` puts them back.
+
+*Not changed: a converted public block is the **table**'s, not the party's.* §3.1's migration row says
+`public→party`; PR 7 built `public→table` on purpose (`app/sheets/legacy.py` `AUDIENCE_OF`, mirrored in
+migration `11b2c3d4e5f6`, and `test_stat_block_conversion.py` asserts members outside the party still read a
+public block): the old `public` envelope was readable by every member, and `party` would take a block away from a
+member with no active character at upgrade. Changing it now means changing a merged migration's behaviour and a
+visibility rule, so it is left as built and put to the owner.
 
 ---
 

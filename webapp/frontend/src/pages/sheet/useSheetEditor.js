@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { toWire, useLeaveGuard } from "../../ui/index.js";
 import { fetchSheet, patchSheet } from "../../api/sheets.js";
-import { DEBOUNCE, editorReducer, initialEditor, isDirty, readDraft, saveBody, writeDraft } from "./editState.js";
+import { DEBOUNCE, EMPTY_DRAFT, editorReducer, initialEditor, isDirty, readDraft, same, saveBody, writeDraft } from "./editState.js";
 import { liveSheet } from "./live.js";
 
 const BACKOFF_MAX = 30_000;
@@ -126,7 +126,16 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true, re
   useEffect(
     () => () => {
       const s = ref.current;
-      if (canSave(s)) patchSheet(campaignId, s.server.id, saveBody(s, toWire)).catch(() => {});
+      if (!canSave(s)) return;
+      const id = s.server.id;
+      patchSheet(campaignId, id, saveBody(s, toWire))
+        .then(() => {
+          // It landed, and no page is left to hear so: the device's copy of
+          // these words is done with, unless they have been typed over since.
+          const kept = readDraft(id);
+          if (kept && kept.base === s.base && same(kept.draft, s.draft)) writeDraft(id, null, EMPTY_DRAFT);
+        })
+        .catch(() => {});
     },
     [campaignId],
   );
