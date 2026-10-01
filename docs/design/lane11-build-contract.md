@@ -220,7 +220,7 @@ that row (summary appended, capped 200 chars); every other kind is always its ow
 | Id | PR | Down revision | Does |
 |---|---|---|---|
 | `11a1b2c3d4e5` | 3 | current head at merge (`10e5f6a7b8c9` today) | creates the three tables + the four column/constraint changes above. No data |
-| `11b2c3d4e5f6` | 7 | `11a1b2c3d4e5` | **D205**: (1) inserts builtin rows for pf2e/dnd5e/generic character+creature v1 from `app/sheets/builtin/**` (digest computed); (2) explodes each **non-builtin** `game_system_schemas` row's `creature`/`npc` section into one `generated` creature v1 definition (groups → fields, int/str/enum map 1:1; `views.block` = one `property` per field); (3) for every `lore_entries` row with `stats IS NOT NULL`, `deleted_at` any, `entry_type IN (npc, creature)` and a legacy envelope (`schema_version` key present): inserts a creature sheet with `data` from an **inline frozen copy** of the 12-key legacy map, `field_visibility {"*": public→party, gm→gm, player_private→gm}`, `source_ref {"legacy": <old envelope>}`, version 1 + one `conversion` version row. Leaves `stats` untouched (projection rebuilt lazily, §3.4). Downgrade: deletes `source='generated'` definitions and sheets with `source_ref ? 'legacy'` |
+| `11b2c3d4e5f6` | 7 | `11a1b2c3d4e5` | **D205**: (1) inserts builtin rows for pf2e/dnd5e/generic character+creature v1 from `app/sheets/builtin/**` (digest computed); (2) explodes each **non-builtin** `game_system_schemas` row's `creature`/`npc` section into one `generated` creature v1 definition (groups → fields, int/str/enum map 1:1; `views.block` = one `property` per field); (3) for every `lore_entries` row with `stats IS NOT NULL`, `deleted_at` any, `entry_type IN (npc, creature)` and a legacy envelope (`schema_version` key present): inserts a creature sheet with `data` from an **inline frozen copy** of the 12-key legacy map, `field_visibility {"*": public→table, gm→gm, player_private→gm}` (D259), `source_ref {"legacy": <old envelope>}`, version 1 + one `conversion` version row. Leaves `stats` untouched (projection rebuilt lazily, §3.4). Downgrade: deletes `source='generated'` definitions and sheets with `source_ref ? 'legacy'` |
 | `11c3d4e5f6a7` | reserved | — | only if Wave B finds it needs a column |
 | `11d4e5f6a7b8` | 12 | `11c3d4e5f6a7` | `shelf_reveals.kind` TEXT NOT NULL DEFAULT 'handout' CHECK IN ('handout','stat_block'): a stat block's live showing (D206) opens nothing else on its page; `piece_label` "Stat block" is display only |
 | next free | next release | — | cleanup: drop `game_system_schemas`, the legacy envelope shim (was reserved as `11d4e5f6a7b8`) |
@@ -779,7 +779,8 @@ who has never been in any party.
 migration `11b2c3d4e5f6`, and `test_stat_block_conversion.py` asserts members outside the party still read a
 public block): the old `public` envelope was readable by every member, and `party` would take a block away from a
 member with no active character at upgrade. Changing it now means changing a merged migration's behaviour and a
-visibility rule, so it is left as built and put to the owner.
+visibility rule, so it was left as built and put to the owner, who confirmed it on 2026-10-01 (D259); the
+contract's row is corrected.
 
 ---
 
@@ -787,6 +788,9 @@ visibility rule, so it is left as built and put to the owner.
 
 **Answered 2026-09-30, every one as recommended:** Q1–Q10 are recorded as **D243–D252**, and the Hit Points
 wording question (L11 on the morning page) as **D253** (`docs/design/redesign-surfaces/sources/intro.md`).
+
+**Answered 2026-10-01:** the later build questions L12–L19 are recorded as **D254–D261**. Two went against what
+was built: L13 (D255, built in #1007) and L19 (D261, built in #1008).
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|

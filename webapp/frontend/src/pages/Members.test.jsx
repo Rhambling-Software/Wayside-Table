@@ -741,6 +741,30 @@ describe("Members · the name search, in its four states (CA-033, D56)", () => {
     expect(api.searchNonMembers.mock.calls[0].slice(0, 2)).toEqual([CAMPAIGN, "jon"]);
   });
 
+  it("does not ask for one letter, and says nothing about it (#702)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const box = await openAdd(user);
+
+    fireEvent.change(box, { target: { value: "j" } });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    expect(api.searchNonMembers).not.toHaveBeenCalled();
+    expect(screen.queryByText("Looking…")).not.toBeInTheDocument();
+    expect(screen.queryByText("The search did not answer.")).not.toBeInTheDocument();
+  });
+
+  it("asks at two letters (#702)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const box = await openAdd(user);
+
+    fireEvent.change(box, { target: { value: " jo " } });
+
+    await waitFor(() => expect(api.searchNonMembers).toHaveBeenCalledTimes(1));
+    expect(api.searchNonMembers.mock.calls[0].slice(0, 2)).toEqual([CAMPAIGN, "jo"]);
+  });
+
   it("never shows an older answer as the answer to what is typed now", async () => {
     const user = userEvent.setup();
     let answerJo;
