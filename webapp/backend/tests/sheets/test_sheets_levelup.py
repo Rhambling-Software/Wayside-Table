@@ -408,6 +408,128 @@ async def test_pf2e_feats_the_step_may_take_and_why_not(api, world, db):
     assert _step(p, "feat_general")["done"] is True
 
 
+async def _class_sheet(api, world, db, *, class_name: str, level: int = 6):
+    ids = await _import(db, "pf2e")
+    data = _data("pf2e/fixtures/ossian-vale-level-6.json")
+    data["class"] = class_name
+    data["level"] = level
+    sheet = await _character_sheet(api, world, db, "pf2e", data)
+    return sheet, ids
+
+
+async def test_a_class_feat_step_shows_another_classes_feat_unavailable(api, world, db):
+    """D261: the feats carry their class as a trait, not a prerequisite, so a
+    Rogue was offered a Fighter's feat as if they could take it."""
+    sheet, _ids = await _class_sheet(api, world, db, class_name="Rogue")
+    out = await _options(api, "dana", world, sheet, category="class")
+    by_name = {o["name"]: o for o in out}
+    assert by_name["Sudden Charge"]["eligible"] is False
+    assert by_name["Sudden Charge"]["why"] == "A fighter feat."
+    assert by_name["Reactive Shield"]["why"] == "A fighter feat."
+    # Their own class's, and one that names no class at all, are as before.
+    assert by_name["Gang Up"]["eligible"] is True
+    assert "why" not in by_name["Gang Up"]
+    # Offered first, the ones that can be taken, then the rest.
+    flags = [o["eligible"] for o in out]
+    assert flags == sorted(flags, reverse=True)
+
+    # A Fighter sees it the other way round.
+    r = await api(
+        "dana",
+        "PATCH",
+        f"{_base(world)}/sheets/{sheet['id']}",
+        json={"expected_version": sheet["version"], "data": {"class": "Fighter"}},
+    )
+    assert r.status_code == 200, r.text
+    fighter = r.json()
+    out = await _options(api, "dana", world, fighter, category="class")
+    by_name = {o["name"]: o for o in out}
+    assert by_name["Sudden Charge"]["eligible"] is True
+    assert "why" not in by_name["Sudden Charge"]
+    assert by_name["Skirmish Strike"] == {
+        **by_name["Skirmish Strike"],
+        "eligible": False,
+        "why": "A rogue feat.",
+    }
+    # Only a class feat step minds: a general slot has no class feats at all,
+    # and a skill feat carries no class trait.
+    skill = await _options(api, "dana", world, fighter, category="skill")
+    assert {o["why"] for o in skill if not o["eligible"]}.isdisjoint({"A rogue feat."})
+
+
+async def test_a_class_feat_chosen_for_another_class_holds_the_step_and_the_apply(
+    api, world, db
+):
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=7)
+    p = await _preview(
+        api,
+        "dana",
+        world,
+        sheet,
+        choices={"feat_class": {"entry_id": ids["feat/sudden-charge"]}},
+    )
+    step = _step(p, "feat_class")
+    assert step["done"] is False
+    assert step["blocking"] == "A fighter feat."
+    r = await _apply(
+        api,
+        "dana",
+        world,
+        sheet,
+        status=422,
+        choices={"feat_class": {"entry_id": ids["feat/sudden-charge"]}},
+    )
+    assert r["detail"].startswith("Some steps aren't finished yet:")
+    assert "feat_class" in {e["path"] for e in r["errors"]}
+
+    # A feat typed by name is kept as a name (D250), whatever class it is.
+    p = await _preview(
+        api, "dana", world, sheet, choices={"feat_class": {"name": "Sudden Charge"}}
+    )
+    assert _step(p, "feat_class")["done"] is True
+
+
+async def test_no_class_record_means_no_class_grounds_for_refusing(api, world, db):
+    """A class typed by hand that the content doesn't have: nothing is another
+    class's feat to a character who has none."""
+    sheet, ids = await _class_sheet(api, world, db, class_name="Gunslinger", level=7)
+    out = await _options(api, "dana", world, sheet, category="class")
+    assert out
+    assert not [o for o in out if str(o.get("why", "")).endswith(" feat.")]
+    p = await _preview(
+        api,
+        "dana",
+        world,
+        sheet,
+        choices={"feat_class": {"entry_id": ids["feat/sudden-charge"]}},
+    )
+    assert _step(p, "feat_class")["done"] is True
+
+
+def test_the_reason_takes_an_article_and_every_class_a_feat_names():
+    rule = {
+        "own": {"fighter"},
+        "all": {
+            "fighter": "fighter",
+            "rogue": "rogue",
+            "alchemist": "alchemist",
+            "ranger": "ranger",
+        },
+    }
+
+    def why(traits):
+        return sheet_levelup._other_class_why(rule, {"traits": traits})
+
+    assert why(["alchemist", "uncommon"]) == "An alchemist feat."
+    assert why(["rogue"]) == "A rogue feat."
+    assert why(["rogue", "ranger"]) == "A rogue or ranger feat."
+    # Available when any of the classes is the character's; or none is named.
+    assert why(["rogue", "fighter"]) is None
+    assert why(["flourish", "open"]) is None
+    assert why([]) is None
+    assert sheet_levelup._other_class_why(None, {"traits": ["rogue"]}) is None
+
+
 async def test_pf2e_reach_level_7_keeps_a_version_first_and_adds_a_milestone(
     api, world, db
 ):
