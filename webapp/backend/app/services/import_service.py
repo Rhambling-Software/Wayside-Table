@@ -854,6 +854,12 @@ async def import_campaign(
             )
         )
 
+    # Every page's row is written here, the binned ones with their stamp, so
+    # that what names a page below (a relationship, a thread, a card, a name
+    # target) finds its row: nothing orders a thread's INSERT after its
+    # page's but the page already being there.
+    await db.flush()
+
     # ── Lore relationships ────────────────────────────────────────────────────
     for r in relationships_data:
         from_entry = lore_by_key.get(str(r.get("from_key", "")))

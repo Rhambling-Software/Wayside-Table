@@ -1,21 +1,30 @@
-"""What is in the bin stays out of a campaign's export, and out of an import
-(#990).
+"""What a campaign's export and import do with what is in a bin (#990, #1009).
 
 A GM bins a wiki page: a player now gets a 404 for it. The export wrote the
-page anyway, the import has no way to set ``deleted_at``, and so the page came
-back **live** in the new campaign, for the audience it last had. These tests
-bin one row of every soft-deletable kind the export walks, hang off the binned
-page everything that can hang off a page, and then look three ways:
+page anyway, the import had no way to set ``deleted_at``, and so the page came
+back **live** in the new campaign, for the audience it last had. #990 left
+every binned row out of the file. #1009 (the owner's D262) brings the wiki
+page back into it, **into the bin**: it travels in ``wiki_bin``, and an import
+writes it already binned, with the time it went in.
 
-* the **file**, every member of the zip read as text: no binned row, none of
-  its words, and no key left pointing at where it was;
-* the **new campaign**, walked as a player and as a GM through the ordinary
-  read routes: nothing of it anywhere, and no ghost in the bin;
-* a **hand-made file** whose rows say they were deleted: none comes in live.
+These tests bin one row of every soft-deletable kind the export walks, hang
+off the binned page everything that can hang off a page, and then look:
 
-The last test is the guard: it lists every table with a soft-delete column and
-fails when a new one turns up without a line saying what the export does with
-it. ``app/services/archive_bin.py`` has the rule in words.
+* at the **file**, every member of the zip read as text: the page is in
+  ``data.json``'s ``wiki_bin`` and in nothing a person reads; no other binned
+  row is anywhere; and no key points at a row the file does not hold;
+* at the **new campaign**, walked as a player and as a GM through the ordinary
+  read routes, side by side with the old one: the page is in the bin with its
+  original time, a player reads nothing of it in either, and Restore brings
+  back the same page in both;
+* at **the rows as they are inserted**: the page is never live, not even
+  inside the import's transaction, and a failed import leaves nothing;
+* at a **hand-made file**: a row marked deleted anywhere but ``wiki_bin`` is
+  still skipped, and an older file imports as it always did.
+
+The last tests are the guard: they list every table with a soft-delete column
+and fail when a new one turns up without a line saying what the export does
+with it. ``app/services/archive_bin.py`` has the rule in words.
 
 The table is the discussions tests' (:mod:`tests.discussions.world`): Dana runs
 *The Amberwake Accord*, Priya plays in it. Everything else is invented here.
@@ -33,10 +42,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import event, select
 
 from app.database import Base
-from app.models.campaign import CampaignMember, MemberRole
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_arc import CampaignArc
 from app.models.discussion import DiscussionPost, DiscussionThread
 from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
@@ -45,6 +55,7 @@ from app.models.lore_entry import (
     LoreEntryAlias,
     LoreEntryOwner,
     LoreEntryOwnerRole,
+    LoreLink,
     LoreNameTarget,
     LoreRelationship,
     LoreSessionAppearance,
@@ -60,27 +71,45 @@ from app.models.session import Session
 from app.models.shelf_card import ShelfCard
 from app.models.shelf_pin import ShelfPin
 from app.models.shelf_reveal import ShelfReveal
+from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
+from app.models.unlinked_member import UnlinkedMember
 from app.routers import campaigns as campaigns_router
 from app.services import (
+    archive_bin,
     discussion_archive,
     image_service,
+    import_service,
     prep_shelf_archive,
     safety_service,
+    wiki_links,
 )
+from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
 
 # ── The binned page, and everything that says something about it ─────────────
 
 TITLE = "The burnt chart"
-BODY = "The reef passage is inked in vermilion."
+BODY = "The reef passage is inked in crimson lake."
+#: The binned page's own link, to a page that stays.
+BODY_LINK = "Entered in [[The Tidewatch Ledger]]."
 GM_BLOCK = "Hesper Lune sold the true chart to the Survey Office."
+#: A section of its own, under a heading.
+SECTION = "Six fathoms off the Saltmaw bar."
 SUMMARY = "Half a chart of the Saltmaw reef."
 ALIAS = "Cinderchart"
-NAME_TARGET = "the vermilion chart"
 FACT = "Drawn by Hesper Lune"
 TIMELINE = "Pulled out of the assay-house fire"
 LABEL_OUT = "was copied from"
 LABEL_IN = "is the fair copy of"
-PICTURE = b"\x89PNG-the-binned-picture"
+
+#: A name a GM pointed at the page (D72), and the live page that links to it
+#: by that name. The name is the live page's own word, so it is not among the
+#: words nobody may read: while the chart is binned it is a link to nothing.
+NAME_TARGET = "the vermilion chart"
+LINKER = "A note on the reef"
+LINKER_BODY = f"Ask the harbour office about [[{NAME_TARGET}]]."
+
+#: The page the world itself bins (``tests.discussions.world``).
+TORN = "A torn page"
 
 #: Each other soft-deletable row the export walks, by what it says.
 ARC = "An arc nobody will run"
@@ -93,19 +122,23 @@ GOLD = "The bribe that never changed hands"
 THREAD = "A thread the GM deleted"
 THREAD_BODY = "Words nobody should read again."
 
-#: Nothing here may be in any file of the archive, or in anything the new
-#: campaign says to anybody.
-FORBIDDEN = (
+#: The binned page's words. In the file they are in ``data.json`` and in
+#: nothing a person reads; a player of either campaign reads none of them.
+PAGE_WORDS = (
     TITLE,
     BODY,
     GM_BLOCK,
+    SECTION,
     SUMMARY,
     ALIAS,
-    NAME_TARGET,
     FACT,
     TIMELINE,
     LABEL_OUT,
     LABEL_IN,
+)
+
+#: The other bins' words: in no file of the archive at all.
+OTHER_BINS = (
     ARC,
     SCENE,
     PREP_ITEM,
@@ -116,6 +149,17 @@ FORBIDDEN = (
     THREAD,
     THREAD_BODY,
 )
+
+#: Nothing here may be in anything either campaign says to a player.
+FORBIDDEN = (*PAGE_WORDS, *OTHER_BINS)
+
+#: The live pages, which are all ``lore_entries`` holds and all ``wiki/`` has.
+LIVE_TITLES = {
+    "The Tidewatch Ledger",
+    "Where Sister Quill has been",
+    "The Survey Office's debt",
+    LINKER,
+}
 
 #: What stays, though it stood next to the binned page.
 TALK = "What does the red ink mean?"
@@ -180,7 +224,7 @@ def _everything(archive: zipfile.ZipFile) -> dict[str, str]:
     }
 
 
-async def _seed(api, world, db) -> dict:
+async def _seed(api, world, db, picture: bytes) -> dict:
     """One binned row of every kind the export walks, the page last: it is
     live while everything is hung off it, and binned through the API."""
     w = world
@@ -193,7 +237,10 @@ async def _seed(api, world, db) -> dict:
         campaign_id=w.campaign.id,
         entry_type=LoreType.document,
         title=TITLE,
-        body=f"{BODY}\n\n:::gm\n{GM_BLOCK}\n:::\n",
+        body=(
+            f"{BODY}\n\n{BODY_LINK}\n\n:::gm\n{GM_BLOCK}\n:::\n\n"
+            f"## Soundings\n\n{SECTION}\n"
+        ),
         summary=SUMMARY,
         audience_kind="table",
         sidebar_fields=[{"id": str(uuid.uuid4()), "label": "Hand", "value": FACT}],
@@ -260,11 +307,32 @@ async def _seed(api, world, db) -> dict:
     ]
     # Ossian's own page, as far as the roster knows.
     w.characters["Ossian Vale"].lore_entry_id = page.id
-    # Its picture.
-    picture_dir = image_service._media_dir(w.campaign.id, page.id)
-    picture_dir.mkdir(parents=True, exist_ok=True)
-    (picture_dir / "picture.png").write_bytes(PICTURE)
+    # Its picture, uploaded as a GM uploads one.
+    await _ok(
+        await api(
+            "dana",
+            "POST",
+            f"{base}/lore/{page.id}/image",
+            files={"file": ("chart.png", picture, "image/png")},
+        )
+    )
+    # A live page that links to it, by the name a GM pointed at it; and both
+    # pages' links on record, as a save of either would have left them.
+    linker = LoreEntry(
+        campaign_id=w.campaign.id,
+        entry_type=LoreType.document,
+        title=LINKER,
+        body=LINKER_BODY,
+        audience_kind="table",
+        created_by=w.id("dana"),
+    )
+    db.add(linker)
     await db.flush()
+    names = await wiki_links.load_names(db, w.campaign.id)
+    await wiki_links.index_page(db, page, names)
+    await wiki_links.index_page(db, linker, names)
+    await db.flush()
+    assert await _link_targets(db, linker.id) == [page.id]
 
     # ── Talk: a thread on the page, an answer made canon in it, a hidden post ──
     talk = await api.start(
@@ -448,7 +516,27 @@ async def _seed(api, world, db) -> dict:
     # ── And now the page goes in the bin ──────────────────────────────────
     assert (await api("dana", "DELETE", f"{base}/lore/{page.id}")).status_code == 204
     assert (await api("priya", "GET", f"{base}/lore/{page.id}")).status_code == 404
-    return {"page": page, "talk": talk, "filed": filed}
+    await db.refresh(page)
+    return {"page": page, "talk": talk, "filed": filed, "linker": linker}
+
+
+async def _link_targets(db, from_entry_id) -> list:
+    """Where the links written in one page's text point today."""
+    return list(
+        (
+            await db.scalars(
+                select(LoreLink.to_entry_id)
+                .where(LoreLink.from_entry_id == from_entry_id)
+                .order_by(LoreLink.position)
+            )
+        ).all()
+    )
+
+
+def _bin_key(data: dict, title: str = TITLE) -> str:
+    """The file's key for the binned page."""
+    [page] = [p for p in data["wiki_bin"]["pages"] if p["title"] == title]
+    return page["key"]
 
 
 #: Where a key in ``data.json`` points, by the name it is written under.
@@ -481,7 +569,8 @@ _KEYSPACES = {
 def _dangling(data: dict) -> list[str]:
     """Every reference in the file that names a row the file does not hold."""
     known = {
-        "lore": {e["key"] for e in data["lore_entries"]},
+        "lore": {e["key"] for e in data["lore_entries"]}
+        | {p["key"] for p in data["wiki_bin"]["pages"]},
         "session": {s["key"] for s in data["sessions"]},
         "milestone": {m["key"] for m in data["milestones"]},
         "member": {m["key"] for m in data["members"]},
@@ -504,7 +593,7 @@ def _dangling(data: dict) -> list[str]:
 
     walk(data, "data")
     for key in ("session_appearances",):
-        for entry in data["lore_entries"]:
+        for entry in [*data["lore_entries"], *data["wiki_bin"]["pages"]]:
             found += [
                 f"lore[{entry['key']}].{key} = {k!r}"
                 for k in entry[key]
@@ -516,61 +605,114 @@ def _dangling(data: dict) -> list[str]:
 # ── The file ─────────────────────────────────────────────────────────────────
 
 
-async def test_nothing_in_the_bin_is_in_any_file_of_the_archive(
-    api, world, db, media_root
+async def test_a_binned_page_is_in_the_wiki_bin_and_in_nothing_a_person_reads(
+    api, world, db, media_root, tiny_png_bytes
 ):
-    seeded = await _seed(api, world, db)
+    seeded = await _seed(api, world, db, tiny_png_bytes)
     _, archive, data = await _export(api, world)
+    assert data["schema_version"] == "16"
+    key = _bin_key(data)
 
+    # ── What a person reads: none of the page, and none of any other bin ──
     for name, text in _everything(archive).items():
-        for words in FORBIDDEN:
+        for words in OTHER_BINS:
             assert words not in text, f"{words!r} is in {name}"
-        assert PICTURE not in archive.read(name), name
-        assert "burnt" not in name.lower() and not name.startswith("media/"), name
-    # No id of the page's either: the file names rows by its own keys.
-    raw = archive.read("data.json").decode()
-    assert str(seeded["page"].id) not in raw
+        assert "burnt" not in name.lower(), name
+        if name == "data.json":
+            continue
+        for words in PAGE_WORDS:
+            assert words not in text, f"{words!r} is in {name}"
+    # Its picture is the only one, and it is named apart from a live page's.
+    assert [n for n in archive.namelist() if n.startswith("media/")] == [
+        f"media/bin/lore/{key}.png"
+    ]
+    stored = image_service.get_entry_image_path(world.campaign.id, seeded["page"].id)
+    assert archive.read(f"media/bin/lore/{key}.png") == stored.read_bytes()
+    # The page is not counted or written up; the README says the bin is there.
+    readme = archive.read("README.md").decode()
+    assert f"{len(LIVE_TITLES)} wiki entry/entries" in readme
+    assert "2 wiki page(s) were in the bin" in readme
+    assert len([n for n in archive.namelist() if n.startswith("wiki/")]) == len(
+        LIVE_TITLES
+    )
+
+    # ── data.json: the page is in the bin's section, and only there ───────
+    assert {e["title"] for e in data["lore_entries"]} == LIVE_TITLES
+    for live in data["lore_entries"]:
+        assert "deleted_at" not in live and "deleted_by_member_key" not in live
+    bin_section = data["wiki_bin"]
+    assert bin_section["audience"] == {"kind": "gm"}
+    assert {p["title"] for p in bin_section["pages"]} == {TITLE, TORN}
+    assert not {p["key"] for p in bin_section["pages"]} & {
+        e["key"] for e in data["lore_entries"]
+    }
+    page = next(p for p in bin_section["pages"] if p["title"] == TITLE)
+    members = {m["display_name"]: m["key"] for m in data["members"]}
+    sessions = {s["title"]: s["key"] for s in data["sessions"]}
+    # When it went in the bin, and who put it there.
+    assert page["deleted_at"] == seeded["page"].deleted_at.isoformat()
+    assert page["deleted_by_member_key"] == members["Dana"]
+    # The world's own binned page was binned by nobody on record.
+    torn = next(p for p in bin_section["pages"] if p["title"] == TORN)
+    assert torn["deleted_at"] and torn["deleted_by_member_key"] is None
+    # It is written as any page is.
+    assert BODY in page["body"] and GM_BLOCK in page["body"]
+    assert page["summary"] == SUMMARY and page["audience"] == {"kind": "table"}
+    assert [a["alias"] for a in page["aliases"]] == [ALIAS]
+    assert [f["value"] for f in page["sidebar_fields"]] == [FACT]
+    assert [(t["title"], t["session_key"]) for t in page["timeline_events"]] == [
+        (TIMELINE, sessions[world.played.title])
+    ]
+    assert page["stats"]["values"] == {"note": FACT}
+    assert page["owners"] == [{"member_key": members["Priya"], "owner_role": "primary"}]
+    assert page["session_appearances"] == [sessions[world.played.title]]
+    assert page["image_asset_path"] == f"media/bin/lore/{key}.png"
+    # No id of the old campaign's: the file names rows by its own keys.
+    assert str(seeded["page"].id) not in archive.read("data.json").decode()
     assert _dangling(data) == []
 
-    # The page is not counted, listed, or written up.
-    titles = {e["title"] for e in data["lore_entries"]}
-    assert titles == {
-        "The Tidewatch Ledger",
-        "Where Sister Quill has been",
-        "The Survey Office's debt",
-    }
-    assert f"{len(titles)} wiki entry/entries" in archive.read("README.md").decode()
-    assert len([n for n in archive.namelist() if n.startswith("wiki/")]) == len(titles)
-    assert data["lore_relationships"] == []
-    assert data["wiki"]["name_targets"] == []
-    for member in data["members"]:
-        assert member["character_lore_entry_key"] is None
-        assert all(c["lore_entry_key"] is None for c in member["characters"])
-
-    # A live page that pointed at it keeps its own words and loses the pointer.
-    ledger = next(e for e in data["lore_entries"] if e["title"].endswith("Ledger"))
+    # ── What points at it names it, as it does in the campaign ────────────
+    ledger_key = next(
+        e["key"] for e in data["lore_entries"] if e["title"].endswith("Ledger")
+    )
+    assert sorted(
+        (r["from_key"], r["relation_label"], r["to_key"])
+        for r in data["lore_relationships"]
+    ) == sorted([(key, LABEL_OUT, ledger_key), (ledger_key, LABEL_IN, key)])
+    assert data["wiki"]["name_targets"] == [{"name": NAME_TARGET, "entry_key": key}]
+    priya = next(m for m in data["members"] if m["display_name"] == "Priya")
+    assert priya["character_lore_entry_key"] == key
+    assert [c["lore_entry_key"] for c in priya["characters"]] == [key]
+    ledger = next(e for e in data["lore_entries"] if e["key"] == ledger_key)
     assert [(f["value"], f["related_entry_key"]) for f in ledger["sidebar_fields"]] == [
-        (LIVE_FACT, None)
+        (LIVE_FACT, key)
     ]
-    assert [e["related_entry_key"] for e in ledger["timeline_events"]] == [None]
+    assert [e["related_entry_key"] for e in ledger["timeline_events"]] == [key]
 
-    # Its card (on both shelves), its pin, its prep item and its reveal: gone.
+    # Its card (on both shelves), its pin, its prep item and its reveal.
     shelf, prep = data["shelf"], data["prep"]
-    assert [c["card_kind"] for c in shelf["cards"]] == ["note"]
-    assert shelf["pins"] == []
-    assert shelf["reveals"] == []
-    assert prep["items"] == []
+    assert sorted((c["card_kind"], c["lore_key"]) for c in shelf["cards"]) == [
+        ("lore", key),
+        ("lore", key),
+        ("note", None),
+    ]
+    assert [p["lore_key"] for p in shelf["pins"]] == [key]
+    assert [(r["lore_key"], r["audience"]["kind"]) for r in shelf["reveals"]] == [
+        (key, "table")
+    ]
+    assert [(i["kind"], i["lore_key"]) for i in prep["items"]] == [("lore", key)]
+    [sheet] = prep["sheets"]
+    [scene_part] = sheet["plan"]["scenes"]
+    assert scene_part["text"] == "The chart room"
+    assert scene_part["shelf_card_key"] in {c["key"] for c in shelf["cards"]}
+    assert sheet["plan"]["npcs"][0]["lore_key"] == key
+
+    # ── The other bins: as they were (#990) ───────────────────────────────
     # The card that was filed in the deleted scene goes unfiled.
     assert shelf["scenes"] == []
-    assert shelf["cards"][0]["scene_key"] is None
-    # The plan keeps the GM's words, and neither link.
-    [sheet] = prep["sheets"]
-    assert sheet["plan"]["scenes"] == [
-        {"text": "The chart room", "shelf_card_key": None}
+    assert [c["scene_key"] for c in shelf["cards"] if c["card_kind"] == "note"] == [
+        None
     ]
-    assert sheet["plan"]["npcs"][0]["name"] == "The cartographer"
-    assert sheet["plan"]["npcs"][0]["lore_key"] is None
-
     assert data["story_arcs"]["arcs"] == []
     assert [r["text"] for r in data["table_rules"]] == ["Harm to children"]
     assert [entry["name"] for entry in data["loot_entries"]] == [
@@ -579,34 +721,36 @@ async def test_nothing_in_the_bin_is_in_any_file_of_the_archive(
     assert data["xp_awards"] == [] and data["gold_entries"] == []
 
 
-async def test_what_is_ended_but_not_binned_still_travels(api, world, db, media_root):
-    """The other half of the rule: nothing is left out for standing near the
-    bin. The thread on the binned page is still the table's thread in the old
-    campaign, about nothing; so it is in the file, about nothing."""
-    await _seed(api, world, db)
+async def test_what_stands_beside_the_bin_still_travels(
+    api, world, db, media_root, tiny_png_bytes
+):
+    """Nothing is left out for standing near a bin. The thread on the binned
+    page is still the table's thread in the old campaign, where it reads as
+    about nothing; it is in the file, naming its page, which is in the bin."""
+    await _seed(api, world, db, tiny_png_bytes)
     _, _, data = await _export(api, world)
+    key = _bin_key(data)
 
     assert {s["title"]: s["status"] for s in data["sessions"]}[
         "The flooded crossing"
     ] == "cancelled"
     [talk] = data["discussions"]
     assert talk["title"] == TALK
-    assert talk["about"] == {"session_key": None, "lore_key": None}
+    assert talk["about"] == {"session_key": None, "lore_key": key}
     assert talk["audience"]["kind"] == "table"
     assert [p["body"] for p in talk["posts"]] == ["Anyone?", TALK_ANSWER, HIDDEN]
     assert talk["answer_post"] == 1
-    # The answer travels; that it was made canon in the binned page does not.
-    assert talk["posts"][1]["canon_lore_key"] is None
+    assert talk["posts"][1]["canon_lore_key"] == key
     assert talk["posts"][2]["hidden"] is True
 
 
-async def test_a_card_reveal_of_a_binned_page_travels_as_the_table_saw_it(
+async def test_a_card_shown_from_a_page_later_binned_stays_shown(
     api, world, db, media_root
 ):
-    """A card's reveal is the session's, and the whole table's: the text the
-    GM chose to show. Binning the page does not take it back in the old
-    campaign (only "Take it back" does), so it is not left out of the file.
-    It comes back with no card and no page behind it."""
+    """D265: a card shown at the table stays shown until a GM takes it back,
+    whatever becomes of its page. Binning the page does not take it back in
+    the old campaign, so it is in the file, and it is still shown after the
+    move, to the same people, in the same words."""
     w = world
     page = LoreEntry(
         campaign_id=w.campaign.id,
@@ -645,12 +789,14 @@ async def test_a_card_reveal_of_a_binned_page_travels_as_the_table_saw_it(
     )
     assert [r["player_text"] for r in before] == ["A scrap of chart, held up."]
 
-    content, archive, data = await _export(api, w)
-    assert data["shelf"]["cards"] == []
+    content, _, data = await _export(api, w)
+    key = _bin_key(data)
+    [out_card] = data["shelf"]["cards"]
+    assert (out_card["card_kind"], out_card["lore_key"]) == ("lore", key)
     [reveal] = data["shelf"]["reveals"]
-    assert reveal["card_key"] is None and reveal["lore_key"] is None
+    assert reveal["card_key"] == out_card["key"] and reveal["lore_key"] is None
     assert reveal["player_text"] == "A scrap of chart, held up."
-    assert BODY not in archive.read("data.json").decode()
+    assert reveal["taken_back"] is False
 
     new_id = await _import(api, content)
     await _join(db, w, new_id, "priya")
@@ -661,33 +807,260 @@ async def test_a_card_reveal_of_a_binned_page_travels_as_the_table_saw_it(
     assert [(r["title"], r["player_text"]) for r in after] == [
         (r["title"], r["player_text"]) for r in before
     ]
-    assert TITLE not in {e.title for e in await _rows(db, LoreEntry, new_id)}
+    # And the page itself came back where it was: in the bin, and the GMs'.
+    [chart] = [e for e in await _rows(db, LoreEntry, new_id) if e.title == TITLE]
+    assert chart.deleted_at is not None and chart.audience_kind == "gm"
+    assert (
+        await api("priya", "GET", f"/api/campaigns/{new_id}/lore/{chart.id}")
+    ).status_code == 404
 
 
 # ── The new campaign ─────────────────────────────────────────────────────────
 
 
-async def test_an_import_brings_nothing_out_of_the_bin(api, world, db, media_root):
-    seeded = await _seed(api, world, db)
+class _Inserts:
+    """Every wiki page row as it is INSERTed, and every later change to its
+    ``deleted_at``: what "never live" means below the API."""
+
+    def __init__(self) -> None:
+        self.inserted: list[tuple[str, object]] = []
+        self.restamped: list[str] = []
+
+    def _insert(self, mapper, connection, target) -> None:
+        self.inserted.append((target.title, target.deleted_at))
+
+    def _update(self, mapper, connection, target) -> None:
+        from sqlalchemy import inspect as sa_inspect
+
+        if sa_inspect(target).attrs.deleted_at.history.has_changes():
+            self.restamped.append(target.title)
+
+    def __enter__(self) -> "_Inserts":
+        event.listen(LoreEntry, "before_insert", self._insert)
+        event.listen(LoreEntry, "before_update", self._update)
+        return self
+
+    def __exit__(self, *exc) -> None:
+        event.remove(LoreEntry, "before_insert", self._insert)
+        event.remove(LoreEntry, "before_update", self._update)
+
+
+def _player_urls(base: str, campaign_id, pages, sessions, thread_id, binned) -> list:
+    """Every route a player can read a page, or of a page, through."""
+    return [
+        f"{base}/lore",
+        f"{base}/lore/quests",
+        f"{base}/lore/relationships",
+        f"{base}/lore/by-name/{TITLE}",
+        f"{base}/lore/by-name/{ALIAS}",
+        f"{base}/lore/by-name/{NAME_TARGET}",
+        f"{base}/wiki/recent",
+        f"{base}/timeline",
+        f"{base}/search?q=burnt+chart",
+        f"{base}/search?q=crimson",
+        f"{base}/search?q=Cinderchart",
+        f"{base}/search-all?q=burnt+chart",
+        f"{base}/handouts",
+        f"{base}/loot",
+        f"{base}/xp",
+        f"{base}/gold",
+        f"{base}/milestones",
+        f"{base}/npcs",
+        f"{base}/members",
+        f"/api/campaigns/{campaign_id}/discussions",
+        f"/api/campaigns/{campaign_id}/safety",
+        f"/api/discussions/{thread_id}",
+        *(f"{base}/lore/{e.id}" for e in pages),
+        *(f"{base}/lore/relationships?entry_id={e.id}" for e in pages),
+        *(f"/api/sessions/{s.id}" for s in sessions),
+        *(f"/api/sessions/{s.id}/revealed" for s in sessions),
+        # The binned page itself, by its id, through every door a page has.
+        *(
+            f"{base}/lore/{binned.id}{door}"
+            for door in (
+                "",
+                "/image",
+                "/versions",
+                "/owners",
+                "/sections/0",
+                "/notes",
+                "/attachments",
+                "/reveals",
+                "/quest",
+                "/draft",
+                "/custody",
+            )
+        ),
+    ]
+
+
+async def _walk_as_a_player(api, urls: list, binned_id) -> None:
+    answered = 0
+    for url in urls:
+        response = await api("priya", "GET", url)
+        assert response.status_code < 500, (url, response.text)
+        answered += response.status_code == 200
+        if f"/lore/{binned_id}" in url:
+            assert response.status_code in (403, 404), (url, response.status_code)
+        for words in FORBIDDEN:
+            assert words not in response.text, (url, words)
+    # The walk means something only if the routes answered.
+    assert answered >= 15, answered
+
+
+def _as_read(article: dict) -> dict:
+    """A page as one reader reads it (``GET /lore/{id}``), without what
+    differs between any two campaigns: ids, times and who made it."""
+    page = article["entry"]
+    return {
+        "relationships": sorted(
+            (r["from_entry_title"], r["relation_label"], r["to_entry_title"])
+            for r in article["relationships"]
+        ),
+        "sessions": sorted(s["title"] for s in article["sessions"]),
+        "mentioned_in": [m["title"] for m in article["mentioned_in"]],
+        "links": [(link["title"], link["state"]) for link in article["links"]],
+        "title": page["title"],
+        "entry_type": page["entry_type"],
+        "body": page["body"],
+        "text": page["text"],
+        "summary": page["summary"],
+        "audience": (page["audience"] or {}).get("kind"),
+        "aliases": sorted(a["alias"] for a in page["aliases"]),
+        "facts": [(f["label"], f["value"]) for f in page["sidebar_fields"]],
+        "timeline": [t["title"] for t in page["timeline_events"]],
+        "stats": page["stats"],
+        "has_picture": bool(page["image_url"]),
+        "sections": [s.get("title") for s in page["sections"]],
+    }
+
+
+async def test_a_binned_page_comes_back_in_the_bin_and_restore_brings_it_back_whole(
+    api, world, db, media_root, tiny_png_bytes
+):
+    seeded = await _seed(api, world, db, tiny_png_bytes)
+    old = seeded["page"]
+    old_base = f"/api/campaigns/{world.campaign.id}"
     content, _, _ = await _export(api, world)
-    new_id = await _import(api, content)
+
+    with _Inserts() as rows:
+        new_id = await _import(api, content)
     await _join(db, world, new_id, "priya")
     base = f"/api/campaigns/{new_id}"
 
-    # ── The rows ──────────────────────────────────────────────────────────
+    # ── Never live: binned in the INSERT, and never stamped afterwards ────
+    at_insert = dict(rows.inserted)
+    assert set(at_insert) == LIVE_TITLES | {TITLE, TORN}
+    assert at_insert[TITLE] == old.deleted_at
+    assert at_insert[TORN] == world.trashed_article.deleted_at
+    assert all(at_insert[title] is None for title in LIVE_TITLES)
+    assert rows.restamped == []
+
+    # ── The rows: the page is in the bin, with the time it went in ────────
     pages = await _rows(db, LoreEntry, new_id)
-    assert {e.title for e in pages} == {
-        "The Tidewatch Ledger",
-        "Where Sister Quill has been",
-        "The Survey Office's debt",
-    }
-    assert all(e.deleted_at is None for e in pages)
-    assert await _rows(db, LoreRelationship, new_id) == []
-    assert await _rows(db, LoreNameTarget, new_id) == []
+    live = [e for e in pages if e.deleted_at is None]
+    assert {e.title for e in live} == LIVE_TITLES
+    assert {e.title for e in pages if e.deleted_at is not None} == {TITLE, TORN}
+    chart = next(e for e in pages if e.title == TITLE)
+    ledger = next(e for e in pages if e.title.endswith("Ledger"))
+    linker = next(e for e in pages if e.title == LINKER)
+    assert chart.deleted_at == old.deleted_at
+    # Nobody the file names has an account here, so nobody binned it.
+    assert chart.deleted_by_id is None
+    assert chart.audience_kind == "table" and chart.proposed_by_bot is False
+    assert GM_BLOCK in chart.body and chart.summary == SUMMARY
+
+    # What hangs off it came with it.
+    assert [
+        a.alias
+        for a in (
+            await db.scalars(
+                select(LoreEntryAlias).where(LoreEntryAlias.lore_entry_id == chart.id)
+            )
+        ).all()
+    ] == [ALIAS]
+    assert [
+        a.session_id
+        for a in (
+            await db.scalars(
+                select(LoreSessionAppearance).where(
+                    LoreSessionAppearance.lore_entry_id == chart.id
+                )
+            )
+        ).all()
+    ] != []
+    assert image_service.get_entry_image_path(new_id, chart.id) is not None
+    assert sorted(
+        (r.from_entry_id, r.relation_label, r.to_entry_id)
+        for r in await _rows(db, LoreRelationship, new_id)
+    ) == sorted([(chart.id, LABEL_OUT, ledger.id), (ledger.id, LABEL_IN, chart.id)])
+    assert [
+        (t.name, t.lore_entry_id) for t in await _rows(db, LoreNameTarget, new_id)
+    ] == [(NAME_TARGET, chart.id)]
+    stub = next(
+        s for s in await _rows(db, UnlinkedMember, new_id) if s.display_name == "Priya"
+    )
+    # Still Ossian's page, as it is in the old campaign; his name is his own.
+    assert stub.character_lore_entry_id == chart.id
+    assert stub.character_name == "Ossian Vale"
+    assert [
+        o.unlinked_member_id
+        for o in (
+            await db.scalars(
+                select(UnlinkedLoreEntryOwner).where(
+                    UnlinkedLoreEntryOwner.lore_entry_id == chart.id
+                )
+            )
+        ).all()
+    ] == [stub.id]
+    # A live page's pointer at it is kept, for when it comes back.
+    assert [f["related_entry_id"] for f in ledger.sidebar_fields] == [str(chart.id)]
+    assert [e["related_entry_id"] for e in ledger.timeline_events] == [str(chart.id)]
+
+    # Links, as binning leaves them (``lore_service.delete_lore_entry``): a
+    # link to its name finds no page, and its own links stay on record.
+    assert await _link_targets(db, seeded["linker"].id) == [None]
+    assert await _link_targets(db, linker.id) == [None]
+    assert await _link_targets(db, old.id) == [world.article.id]
+    assert await _link_targets(db, chart.id) == [ledger.id]
+
+    # The shelf, the sheet and what was shown.
+    sessions = await _rows(db, Session, new_id)
+    session_ids = [s.id for s in sessions]
+    cards = (
+        await db.scalars(select(ShelfCard).where(ShelfCard.session_id.in_(session_ids)))
+    ).all()
+    assert sorted((c.card_kind, c.lore_entry_id == chart.id) for c in cards) == [
+        ("lore", True),
+        ("lore", True),
+        ("note", False),
+    ]
+    assert [p.lore_entry_id for p in await _rows(db, ShelfPin, new_id)] == [chart.id]
+    assert [i.lore_entry_id for i in await _rows(db, PrepItem, new_id)] == [chart.id]
+    [reveal] = (
+        await db.scalars(
+            select(ShelfReveal).where(ShelfReveal.lore_entry_id == chart.id)
+        )
+    ).all()
+    assert (reveal.audience_kind, reveal.revoked_at) == ("table", None)
+    [thread] = await _rows(db, DiscussionThread, new_id)
+    assert (thread.title, thread.lore_entry_id) == (TALK, chart.id)
+    posts = (
+        await db.scalars(
+            select(DiscussionPost)
+            .where(DiscussionPost.thread_id == thread.id)
+            .order_by(DiscussionPost.created_at)
+        )
+    ).all()
+    assert [(p.body, p.canon_lore_entry_id) for p in posts] == [
+        ("Anyone?", None),
+        (TALK_ANSWER, chart.id),
+        (HIDDEN, None),
+    ]
+
+    # The other bins brought nothing (#990).
     assert await _rows(db, CampaignArc, new_id) == []
     assert await _rows(db, Scene, new_id) == []
-    assert await _rows(db, ShelfPin, new_id) == []
-    assert await _rows(db, PrepItem, new_id) == []
     assert [r.text for r in await _rows(db, SafetyEntry, new_id)] == [
         "Harm to children"
     ]
@@ -696,119 +1069,402 @@ async def test_an_import_brings_nothing_out_of_the_bin(api, world, db, media_roo
     ]
     assert await _rows(db, XpAward, new_id) == []
     assert await _rows(db, GoldLedgerEntry, new_id) == []
-    sessions = await _rows(db, Session, new_id)
-    session_ids = [s.id for s in sessions]
-    page_ids = [e.id for e in pages]
-    assert (
-        await db.scalars(
-            select(LoreEntryAlias).where(LoreEntryAlias.lore_entry_id.in_(page_ids))
-        )
-    ).all() == []
-    assert (
-        await db.scalars(
-            select(ShelfReveal).where(
-                ShelfReveal.session_id.in_(session_ids)
-                | ShelfReveal.lore_entry_id.in_(page_ids)
-            )
-        )
-    ).all() == []
-    cards = (
-        await db.scalars(select(ShelfCard).where(ShelfCard.session_id.in_(session_ids)))
-    ).all()
-    assert [(c.card_kind, c.lore_entry_id, c.scene_id) for c in cards] == [
-        ("note", None, None)
-    ]
-    threads = await _rows(db, DiscussionThread, new_id)
-    assert [(t.title, t.lore_entry_id, t.deleted_at) for t in threads] == [
-        (TALK, None, None)
-    ]
-    posts = (
-        await db.scalars(
-            select(DiscussionPost)
-            .where(DiscussionPost.thread_id == threads[0].id)
-            .order_by(DiscussionPost.created_at)
-        )
-    ).all()
-    assert [(p.body, p.canon_lore_entry_id) for p in posts] == [
-        ("Anyone?", None),
-        (TALK_ANSWER, None),
-        (HIDDEN, None),
-    ]
-    assert threads[0].answer_post_id == posts[1].id
-    assert posts[2].hidden_at is not None
 
-    # ── The routes, as a player and as a GM ───────────────────────────────
-    def urls(gm: bool) -> list[str]:
-        out = [
-            f"{base}/lore",
-            f"{base}/lore/quests",
-            f"{base}/lore/by-name/{TITLE}",
-            f"{base}/lore/by-name/{ALIAS}",
-            f"{base}/lore/by-name/{NAME_TARGET}",
-            f"{base}/wiki/recent",
-            f"{base}/timeline",
-            f"{base}/search?q=burnt+chart",
-            f"{base}/search?q=vermilion",
-            f"{base}/handouts",
-            f"{base}/loot",
-            f"{base}/xp",
-            f"{base}/gold",
-            f"{base}/milestones",
-            f"{base}/npcs",
-            f"{base}/members",
-            f"/api/campaigns/{new_id}/discussions",
-            f"/api/campaigns/{new_id}/safety",
-            f"/api/discussions/{threads[0].id}",
-            *(f"{base}/lore/{e.id}" for e in pages),
-            *(f"/api/sessions/{s.id}" for s in sessions),
-            *(f"/api/sessions/{s.id}/revealed" for s in sessions),
-        ]
-        if gm:
-            out += [
-                f"{base}/lore-trash",
-                f"{base}/lore/name-targets",
-                f"{base}/lore/proposals",
-                f"{base}/wiki/health",
-                f"{base}/planning/arcs",
-                f"{base}/scenes",
-                f"{base}/prep/later",
-                *(f"/api/sessions/{s.id}/shelf" for s in sessions),
-                *(f"/api/sessions/{s.id}/prep" for s in sessions),
-            ]
-        return out
-
-    for who in ("priya", "dana"):
-        answered = 0
-        for url in urls(gm=who == "dana"):
-            response = await api(who, "GET", url)
-            assert response.status_code < 500, (who, url, response.text)
-            answered += response.status_code == 200
-            for words in FORBIDDEN:
-                assert words not in response.text, (who, url, words)
-        # The walk means something only if the routes answered.
-        assert answered >= 15, (who, answered)
-
-    # No ghost: the new campaign's bin is empty, and so are the GMs' rooms.
-    assert await _ok(await api("dana", "GET", f"{base}/lore-trash")) == []
-    assert await _ok(await api("dana", "GET", f"{base}/planning/arcs")) == []
-    assert await _ok(await api("dana", "GET", f"{base}/scenes")) == []
-    upcoming = next(s for s in sessions if s.title == world.upcoming.title)
-    assert (
-        await _ok(await api("dana", "GET", f"/api/sessions/{upcoming.id}/shelf")) == []
+    # ── A player reads nothing of it, in the new campaign or the old ──────
+    old_pages = [
+        e
+        for e in await _rows(db, LoreEntry, world.campaign.id)
+        if e.deleted_at is None and not e.proposed_by_bot
+    ]
+    old_sessions = await _rows(db, Session, world.campaign.id)
+    await _walk_as_a_player(
+        api,
+        _player_urls(
+            old_base,
+            world.campaign.id,
+            old_pages,
+            old_sessions,
+            seeded["talk"]["id"],
+            old,
+        ),
+        old.id,
     )
-    sheet = await _ok(await api("dana", "GET", f"/api/sessions/{upcoming.id}/prep"))
-    assert sheet["items"] == [] and sheet["carried"] == []
-    assert sheet["plan"]["npcs"][0]["lore_entry_id"] is None
-    assert sheet["plan"]["scenes"][0]["shelf_card_id"] is None
+    await _walk_as_a_player(
+        api, _player_urls(base, new_id, live, sessions, thread.id, chart), chart.id
+    )
+    # The thread is the table's, as it was, and about nothing, as it reads
+    # there while its page is in the bin.
+    for thread_id in (seeded["talk"]["id"], thread.id):
+        talk = await _ok(await api("priya", "GET", f"/api/discussions/{thread_id}"))
+        assert talk["about"] is None
+        assert [p["body"] for p in talk["posts"]] == ["Anyone?", TALK_ANSWER, None]
+        assert all(p["canon"] is None for p in talk["posts"])
+    # Nothing is shown to her: a reveal of a binned page opens nothing.
+    assert await _ok(await api("priya", "GET", f"{base}/handouts")) == []
+    assert await _ok(await api("priya", "GET", f"{old_base}/handouts")) == []
+    # The bin is a GM's to read.
+    assert (await api("priya", "GET", f"{base}/lore-trash")).status_code == 403
+    assert (
+        await api("priya", "POST", f"{base}/lore/{chart.id}/restore")
+    ).status_code == 403
 
-    # The thread is the table's, as it was, and about nothing, as it read.
-    talk = await _ok(await api("priya", "GET", f"/api/discussions/{threads[0].id}"))
-    assert talk["about"] is None
-    assert [p["body"] for p in talk["posts"]] == ["Anyone?", TALK_ANSWER, None]
-    assert all(p["canon"] is None for p in talk["posts"])
-    # And the old campaign still has its page, in its bin.
-    old = await db.get(LoreEntry, seeded["page"].id)
-    assert old.deleted_at is not None
+    # ── A GM sees it in the bin, with the days it had left ────────────────
+    for url in (
+        f"{base}/lore",
+        f"{base}/lore-trash",
+        f"{base}/lore/name-targets",
+        f"{base}/lore/proposals",
+        f"{base}/lore/relationships",
+        f"{base}/wiki/health",
+        f"{base}/wiki/recent",
+        f"{base}/timeline",
+        f"{base}/unlinked-members",
+        f"{base}/planning/arcs",
+        f"{base}/scenes",
+        f"{base}/prep/later",
+        *(f"/api/sessions/{s.id}/shelf" for s in sessions),
+        *(f"/api/sessions/{s.id}/prep" for s in sessions),
+    ):
+        response = await api("dana", "GET", url)
+        assert response.status_code == 200, (url, response.text)
+    # To a GM too it is not a page until it is restored.
+    assert (await api("dana", "GET", f"{base}/lore/{chart.id}")).status_code == 404
+    assert TITLE not in (await api("dana", "GET", f"{base}/lore")).text
+
+    def binned(listing: list) -> list:
+        return sorted(
+            (e["title"], e["entry_type"], e["deleted_at"], e["purge_at"])
+            for e in listing
+        )
+
+    there = await _ok(await api("dana", "GET", f"{old_base}/lore-trash"))
+    here = await _ok(await api("dana", "GET", f"{base}/lore-trash"))
+    assert binned(here) == binned(there)
+    assert {e["title"] for e in here} == {TITLE, TORN}
+    in_bin = next(e for e in here if e["title"] == TITLE)
+    assert in_bin["id"] == str(chart.id)
+    assert in_bin["deleted_at"] == old.deleted_at.isoformat()
+
+    # ── Restore, in both: the same page comes back ────────────────────────
+    await _ok(await api("dana", "POST", f"{base}/lore/{chart.id}/restore"))
+    await _ok(await api("dana", "POST", f"{old_base}/lore/{old.id}/restore"))
+    for who in ("priya", "dana"):
+        was = await _ok(await api(who, "GET", f"{old_base}/lore/{old.id}"))
+        now = await _ok(await api(who, "GET", f"{base}/lore/{chart.id}"))
+        assert _as_read(now) == _as_read(was), who
+        read = _as_read(now)
+        assert BODY in read["text"] and SECTION in read["text"]
+        assert "Soundings" in read["sections"]
+        assert (GM_BLOCK in read["text"]) == (who == "dana")
+        assert read["aliases"] == [ALIAS] and read["has_picture"]
+        assert read["facts"] == [("Hand", FACT)] and read["timeline"] == [TIMELINE]
+        assert read["stats"]["values"] == {"note": FACT}
+        assert read["mentioned_in"] == [LINKER]
+        assert read["links"] == [("The Tidewatch Ledger", "page")]
+        assert read["sessions"] == [world.played.title]
+        assert [label for _, label, _ in read["relationships"]] == sorted(
+            [LABEL_IN, LABEL_OUT]
+        )
+    assert {e["title"] for e in await _ok(await api("dana", "GET", f"{base}/lore-trash"))} == {
+        TORN
+    }
+    # Its names find it again, and so does the link that was a link to nothing.
+    for name in (TITLE, ALIAS, NAME_TARGET):
+        found = await _ok(await api("priya", "GET", f"{base}/lore/by-name/{name}"))
+        assert [p["id"] for p in found] == [str(chart.id)], name
+    assert await _link_targets(db, linker.id) == [chart.id]
+    assert await _link_targets(db, seeded["linker"].id) == [old.id]
+    # Its relationships read again, from either end.
+    for page_id in (chart.id, ledger.id):
+        rels = await _ok(
+            await api("priya", "GET", f"{base}/lore/relationships?entry_id={page_id}")
+        )
+        assert sorted(r["relation_label"] for r in rels) == sorted(
+            [LABEL_OUT, LABEL_IN]
+        )
+    # The thread is about its page again, and its answer is canon in it.
+    for thread_id, page_id in ((seeded["talk"]["id"], old.id), (thread.id, chart.id)):
+        talk = await _ok(await api("priya", "GET", f"/api/discussions/{thread_id}"))
+        assert talk["about"]["id"] == str(page_id)
+        assert talk["posts"][1]["canon"] is not None
+    # What was shown is shown again, to the same reader.
+    shown_there = await _ok(await api("priya", "GET", f"{old_base}/handouts"))
+    shown_here = await _ok(await api("priya", "GET", f"{base}/handouts"))
+    assert [[h["lore_entry_id"] for h in g["handouts"]] for g in shown_here] == [
+        [str(chart.id)]
+    ]
+    assert [[h["lore_entry_id"] for h in g["handouts"]] for g in shown_there] == [
+        [str(old.id)]
+    ]
+
+
+async def test_a_page_past_the_bins_days_arrives_in_the_bin_and_the_next_sweep_takes_it(
+    api, world, db, media_root, tiny_png_bytes, same_task_session
+):
+    """The bin's clock is not started again by a move. A page already past
+    the bin's days when the file is imported is not destroyed by the import;
+    it is in the bin, restorable, until the nightly purge runs, and then it
+    goes by the ordinary rule."""
+    seeded = await _seed(api, world, db, tiny_png_bytes)
+    long_ago = datetime.now(timezone.utc) - timedelta(days=200)
+    seeded["page"].deleted_at = long_ago
+    world.trashed_article.deleted_at = datetime.now(timezone.utc) - timedelta(days=2)
+    await db.flush()
+    content, _, _ = await _export(api, world)
+    # Only the new campaign's bin is being watched.
+    seeded["page"].deleted_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    new_id = await _import(api, content)
+    base = f"/api/campaigns/{new_id}"
+    here = {
+        e["title"]: e for e in await _ok(await api("dana", "GET", f"{base}/lore-trash"))
+    }
+    assert set(here) == {TITLE, TORN}
+    assert here[TITLE]["deleted_at"] == long_ago.isoformat()
+    # Overdue, and said so: the countdown is the purge's own arithmetic.
+    assert datetime.fromisoformat(here[TITLE]["purge_at"]) < datetime.now(timezone.utc)
+    assert datetime.fromisoformat(here[TORN]["purge_at"]) > datetime.now(timezone.utc)
+
+    counts = await _purge_trashed_lore_entries_async()
+    assert counts["purged"] == 1
+    left = {
+        e["title"] for e in await _ok(await api("dana", "GET", f"{base}/lore-trash"))
+    }
+    assert left == {TORN}
+    assert TITLE not in {e.title for e in await _rows(db, LoreEntry, new_id)}
+    # What pointed at it reads as it does when any binned page is purged.
+    for url in (f"{base}/lore", f"{base}/lore/relationships", f"{base}/wiki/health"):
+        assert (await api("dana", "GET", url)).status_code == 200, url
+
+
+# ── A failed import ──────────────────────────────────────────────────────────
+
+
+def _bin_file(**extra) -> dict:
+    """A hand-made schema 16 file: one live page, and pages for the bin."""
+    return {
+        "schema_version": "16",
+        "campaign": {"name": "The Tuesday Tide, moved"},
+        "members": [{"key": "0", "display_name": "Wren", "role": "player"}],
+        "sessions": [{"key": "0", "title": "The first night", "status": "completed"}],
+        "milestones": [],
+        "npcs": [],
+        "lore_entries": [
+            {
+                "key": "0",
+                "entry_type": "document",
+                "title": "The sealed writ",
+                "body": f"For the table. See [[{TITLE}]].",
+                "audience": {"kind": "table"},
+                "sidebar_fields": [
+                    {"label": "See", "value": "Another paper", "related_entry_key": "1"}
+                ],
+            },
+        ],
+        "wiki_bin": {
+            "audience": {"kind": "gm"},
+            "pages": [
+                {
+                    "key": "1",
+                    "entry_type": "document",
+                    "title": TITLE,
+                    "body": BODY,
+                    "audience": {"kind": "table"},
+                    "deleted_at": "2026-09-30T10:00:00+00:00",
+                    "aliases": [{"alias": ALIAS}],
+                    "session_appearances": ["0"],
+                }
+            ],
+        },
+        "lore_relationships": [
+            {"from_key": "0", "to_key": "1", "relation_label": LABEL_IN}
+        ],
+        "wiki": {"name_targets": [{"name": NAME_TARGET, "entry_key": "1"}]},
+        **extra,
+    }
+
+
+async def test_a_failed_import_leaves_no_page_live_or_binned(api, world, db):
+    """The import is one transaction. This file fails after its pages are
+    written (an NPC with no key), so at the moment it fails the binned page's
+    row exists: it is in the bin already, and then it is not there at all."""
+    content = _zip(_bin_file(npcs=[{"name": "An NPC with no key"}]))
+    before = set((await db.scalars(select(Campaign.id))).all())
+
+    # The transaction as it stands when the import gives up.
+    with _Inserts() as rows:
+        async with db.begin_nested() as attempt:
+            with pytest.raises(import_service.ImportError):
+                await import_service.import_campaign(content, world.users["dana"], db)
+            written = (
+                await db.scalars(select(LoreEntry).where(LoreEntry.title == TITLE))
+            ).all()
+            assert [e.deleted_at is not None for e in written] == [True]
+            await attempt.rollback()
+    assert dict(rows.inserted)[TITLE] is not None and rows.restamped == []
+
+    # And through the route. ``get_db`` commits when the route returns and
+    # rolls back when it raises; a savepoint stands for its transaction here.
+    async def _get_db():
+        attempt = await db.begin_nested()
+        try:
+            yield db
+            await attempt.commit()
+        except Exception:
+            await attempt.rollback()
+            raise
+        finally:
+            if attempt.is_active:
+                await attempt.rollback()
+
+    from app.database import get_db
+    from app.main import app
+
+    app.dependency_overrides[get_db] = _get_db
+    response = await api(
+        "dana",
+        "POST",
+        "/api/campaigns/import",
+        files={"file": ("export.zip", content, "application/zip")},
+    )
+    assert response.status_code == 422, response.text
+    assert set((await db.scalars(select(Campaign.id))).all()) == before
+    for title in (TITLE, "The sealed writ"):
+        assert (
+            await db.scalars(select(LoreEntry).where(LoreEntry.title == title))
+        ).all() == []
+
+
+# ── A hand-made file for the bin ─────────────────────────────────────────────
+
+
+async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
+    api, world, db
+):
+    """Being in ``wiki_bin`` is what bins a page. A time nobody can read, no
+    time at all, and a time that has not come yet all mean "now": never live,
+    and never longer in the bin than the bin gives."""
+    stamp = "2026-09-30T10:00:00+00:00"
+    page = _bin_file()["wiki_bin"]["pages"][0]
+    data = _bin_file()
+    data["wiki_bin"]["pages"] = [
+        page,
+        {**page, "key": "2", "title": "No time at all", "deleted_at": None},
+        {**page, "key": "3", "title": "Not a time", "deleted_at": "yes"},
+        {**page, "key": "4", "title": "Next year", "deleted_at": "2099-01-01T00:00:00Z"},
+        {**page, "key": "5", "title": "No time zone", "deleted_at": "2026-09-30T10:00:00"},
+        # A key a live page has: the live page keeps it, and this is binned.
+        {**page, "key": "0", "title": "A claim on a live page's key"},
+        "not a page",
+    ]
+    # Marked deleted, but not in the bin's section: skipped, as it always was.
+    data["lore_entries"].append(
+        {
+            "key": "9",
+            "entry_type": "document",
+            "title": "Marked, and in the wrong list",
+            "body": BODY,
+            "deleted_at": stamp,
+        }
+    )
+    started = datetime.now(timezone.utc)
+    new_id = await _import(api, _zip(data))
+    await _join(db, world, new_id, "priya")
+    base = f"/api/campaigns/{new_id}"
+
+    pages = {e.title: e for e in await _rows(db, LoreEntry, new_id)}
+    assert set(pages) == {
+        "The sealed writ",
+        TITLE,
+        "No time at all",
+        "Not a time",
+        "Next year",
+        "No time zone",
+        "A claim on a live page's key",
+    }
+    assert [t for t, e in pages.items() if e.deleted_at is None] == ["The sealed writ"]
+    assert pages[TITLE].deleted_at == datetime.fromisoformat(stamp)
+    assert pages["No time zone"].deleted_at == datetime.fromisoformat(stamp)
+    for title in ("No time at all", "Not a time", "Next year"):
+        at = pages[title].deleted_at
+        assert started <= at <= datetime.now(timezone.utc), title
+    # The live page's pointer and relationship name the page the key meant.
+    writ = pages["The sealed writ"]
+    assert [f["related_entry_id"] for f in writ.sidebar_fields] == [str(pages[TITLE].id)]
+    [rel] = await _rows(db, LoreRelationship, new_id)
+    assert (rel.from_entry_id, rel.to_entry_id) == (writ.id, pages[TITLE].id)
+    # Its link to the binned page's title is a link to nothing.
+    assert await _link_targets(db, writ.id) == [None]
+
+    listed = await _ok(await api("priya", "GET", f"{base}/lore"))
+    assert [e["title"] for e in listed] == ["The sealed writ"]
+    for url in (
+        f"{base}/lore/by-name/{TITLE}",
+        f"{base}/lore/by-name/{ALIAS}",
+        f"{base}/lore/by-name/{NAME_TARGET}",
+        f"{base}/lore/relationships",
+        f"{base}/search?q=crimson",
+        f"{base}/timeline",
+        f"{base}/wiki/recent",
+        f"{base}/lore/{writ.id}",
+    ):
+        response = await api("priya", "GET", url)
+        assert response.status_code in (200, 404), (url, response.text)
+        for words in (BODY, ALIAS, LABEL_IN, "No time", "Not a time", "Next year"):
+            assert words not in response.text, (url, words)
+    assert len(await _ok(await api("dana", "GET", f"{base}/lore-trash"))) == 6
+
+
+async def test_an_older_file_has_no_bin_and_imports_as_it_always_did(api, world, db):
+    """Schema 15 said "nothing in the bin is in the file". A file that claims
+    15 and carries a ``wiki_bin`` all the same gets no page out of it, live or
+    binned."""
+    new_id = await _import(api, _zip(_bin_file(schema_version="15")))
+    pages = await _rows(db, LoreEntry, new_id)
+    assert [(e.title, e.deleted_at) for e in pages] == [("The sealed writ", None)]
+    assert [f["related_entry_id"] for f in pages[0].sidebar_fields] == [None]
+    assert await _rows(db, LoreRelationship, new_id) == []
+    assert await _rows(db, LoreNameTarget, new_id) == []
+    assert (
+        await _ok(await api("dana", "GET", f"/api/campaigns/{new_id}/lore-trash")) == []
+    )
+
+
+async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
+    newest = max(int(v) for v in import_service.SUPPORTED_SCHEMA_VERSIONS)
+    assert str(newest) == campaigns_router.EXPORT_SCHEMA_VERSION
+    response = await api(
+        "dana",
+        "POST",
+        "/api/campaigns/import",
+        files={
+            "file": (
+                "export.zip",
+                _zip(_bin_file(schema_version=str(newest + 1))),
+                "application/zip",
+            )
+        },
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert f"version {newest + 1}" in detail and f"up to version {newest}" in detail
+    assert "Update this Quest Board" in detail
+    # Anything else that is not a version this one reads.
+    response = await api(
+        "dana",
+        "POST",
+        "/api/campaigns/import",
+        files={
+            "file": (
+                "export.zip",
+                _zip(_bin_file(schema_version="one")),
+                "application/zip",
+            )
+        },
+    )
+    assert response.status_code == 422
+    assert f"Supported versions: 2 to {newest}" in response.json()["detail"]
 
 
 # ── A file that says a row was deleted ───────────────────────────────────────
@@ -1008,8 +1664,13 @@ def _marked(**extra) -> dict:
     }
 
 
-async def test_a_row_a_file_marks_deleted_is_not_imported_live(api, world, db):
-    new_id = await _import(api, _zip(_marked()))
+@pytest.mark.parametrize("schema_version", ["15", "16"])
+async def test_a_row_a_file_marks_deleted_is_not_imported_live(
+    api, world, db, schema_version
+):
+    """In an older file, and in one of today's: a mark on a row is not what
+    puts a page in the bin (``wiki_bin`` is), so a marked row is skipped."""
+    new_id = await _import(api, _zip(_marked(schema_version=schema_version)))
     await _join(db, world, new_id, "priya")
     base = f"/api/campaigns/{new_id}"
 
@@ -1147,12 +1808,44 @@ class NotExported:
     why: str
 
 
+@dataclass(frozen=True)
+class IntoTheBin:
+    """The export writes the binned rows apart from the live ones, each with
+    when it was binned, and the import writes them already binned.
+
+    Five things in the source have to stay true for that: the live list still
+    leaves the binned rows out (*live*); the binned ones are selected on
+    purpose (*binned*); they are written with their time (*mark*) under their
+    own section (*section*); and the import makes the row with the stamp on it
+    rather than adding one afterwards (*stamp*, in *importer*'s source)."""
+
+    why: str
+    where: object
+    live: str
+    binned: str
+    mark: str
+    section: str
+    importer: object
+    stamp: str
+
+
 #: Every table with a soft-delete column, and what a campaign's export does
 #: about it. A new one fails the test below until it has a line here — and
-#: the line has to be true: see the three checks.
-LEDGER: dict[str, Filtered | Travels | NotExported] = {
-    "lore_entries": Filtered(
-        campaigns_router.export_campaign, "LoreEntry.deleted_at.is_(None)"
+#: the line has to be true: see the checks.
+LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
+    "lore_entries": IntoTheBin(
+        "The owner's decision (D262, #1009): a wiki page in the bin travels, "
+        "and an import puts it straight into the bin, for the GMs only until "
+        "one restores it, with the time it was binned so the bin's days do "
+        "not start again. It is in data.json's wiki_bin and in nothing a "
+        "person reads, and the row is inserted with deleted_at already set.",
+        campaigns_router.export_campaign,
+        live="LoreEntry.deleted_at.is_(None)",
+        binned="LoreEntry.deleted_at.is_not(None)",
+        mark='"deleted_at": _iso(e.deleted_at)',
+        section='data["wiki_bin"]',
+        importer=import_service.import_campaign,
+        stamp="deleted_at=binned_at",
     ),
     "loot_entries": Filtered(
         campaigns_router.export_campaign, "LootEntry.deleted_at.is_(None)"
@@ -1295,7 +1988,8 @@ def test_every_soft_deletable_table_says_what_the_export_does_with_it():
         f"{unlisted} can be soft-deleted and the export's ledger does not say "
         "what a campaign export does with a deleted row. A row in the bin must "
         "not travel (#990): filter it in the export, or say here why it is not "
-        "exported. See app/services/archive_bin.py."
+        "exported. The wiki page is the one exception, and it took an owner's "
+        "decision (#1009). See app/services/archive_bin.py."
     )
     assert not sorted(
         set(LEDGER) - set(tables)
@@ -1311,6 +2005,21 @@ def test_every_soft_deletable_table_says_what_the_export_does_with_it():
             ), f"the export no longer filters {table} with {entry.predicate}"
         elif isinstance(entry, Travels):
             assert entry.mark in inspect.getsource(entry.where), table
+        elif isinstance(entry, IntoTheBin):
+            source = inspect.getsource(entry.where)
+            for said in (entry.live, entry.binned):
+                assert said.startswith(f"{model}."), table
+                assert said in source, f"the export no longer has {said}"
+            assert entry.mark in source and entry.section in source, table
+            reader = inspect.getsource(entry.importer)
+            assert entry.stamp in reader, (
+                f"the import no longer writes {table} with its bin stamp in "
+                "the row's own INSERT"
+            )
+            # And the section is the only way in: the import still skips a
+            # row that is merely marked deleted.
+            assert '_live(data, "lore_entries")' in reader
+            assert "archive_bin.binned_pages(data)" in reader
         elif table != "campaigns":
             # Not exported, so the export must not have started reading it.
             assert f"{model}" not in exported, (
