@@ -144,7 +144,7 @@ const CAUGHT = [
   { id: "s2", title: "The assayer’s ledger", date: "2019-04-06T19:00:00Z" },
   { id: "s1", title: "The drowned road", date: "2019-03-02T19:00:00Z" },
 ];
-const NOTHING = { audio: [], transcripts: [] };
+const NOTHING = { audio: [], transcripts: [], bin_days: 7 };
 
 /**
  * A stand-in for the sweep: a window of 60 days or less, binning on approval,
@@ -156,7 +156,12 @@ function sweepStandIn(_campaignId, pair) {
     pair.audio_mode === "trash_after_approval" ||
     (pair.audio_mode === "retain_days" && pair.audio_days <= 60);
   const words = pair.transcript_mode === "retain_months" && pair.transcript_months <= 12;
-  return Promise.resolve({ audio: audio ? CAUGHT : [], transcripts: words ? CAUGHT : [] });
+  return Promise.resolve({
+    audio: audio ? CAUGHT : [],
+    transcripts: words ? CAUGHT : [],
+    // How long the instance's bin keeps either (#680).
+    bin_days: 7,
+  });
 }
 
 const broke = (message = "Server error") => Object.assign(new Error(message), { status: 500 });
@@ -646,12 +651,16 @@ describe("Recording · the server refuses an over-cap override (D24)", () => {
 });
 
 describe("Recording · transcripts (CA-074)", () => {
-  it("says there is no bin behind a deleted one", async () => {
+  it("says a transcript that goes waits in a bin first (#680)", async () => {
     renderPage();
     await settled();
     expect(
-      screen.getByText(/There is no bin behind a deleted transcript, the way there is for audio\./),
+      screen.getByText(
+        /A transcript that goes waits in a bin first, as audio does, and you are told three days before it goes for good\./,
+      ),
     ).toBeInTheDocument();
+    // What it used to say, and is no longer true.
+    expect(screen.queryByText(/There is no bin behind/)).toBeNull();
   });
 
   it("sends the months only in the mode that has them", async () => {
@@ -788,12 +797,15 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     const ask = await screen.findByRole("dialog", { name: "Shorten both?" });
     expect(ask).toHaveTextContent(
-      "Transcripts: three sessions’ go for good — Kettlebridge, The assayer’s ledger and The drowned road. There is no bin behind a transcript.",
+      "Transcripts: three sessions’ go to the bin — Kettlebridge, The assayer’s ledger and The drowned road.",
     );
+    expect(ask).toHaveTextContent("Recordings: three sessions’ audio goes to the bin as well.");
     expect(ask).toHaveTextContent(
-      "Recordings: three sessions’ audio goes to the bin for a week, with three days’ warning before it goes for good.",
+      "Both stay in the bin a week, and you are told three days before they go for good. Until then nobody can read or search a transcript in the bin, and a GM can restore it from its session’s Review tab.",
     );
-    // Transcripts first: they are the part that cannot come back.
+    expect(ask).not.toHaveTextContent("for good —");
+    expect(ask).not.toHaveTextContent("There is no bin");
+    // Transcripts first: where the audio has gone they are the only record.
     expect(ask.textContent.indexOf("Transcripts:")).toBeLessThan(
       ask.textContent.indexOf("Recordings:"),
     );
@@ -813,14 +825,45 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     const ask = await screen.findByRole("dialog", { name: "Keep transcripts for 3 months?" });
     expect(ask).toHaveTextContent(
-      "Three sessions have transcripts older than that — Kettlebridge, The assayer’s ledger and The drowned road. They go the next time the nightly clean-up runs.",
+      "Three sessions have transcripts older than that — Kettlebridge, The assayer’s ledger and The drowned road. They go to the bin the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
-      "A deleted transcript is gone. There is no bin behind it the way there is for a recording.",
+      "They stay in the bin a week, and you are told three days before they go for good. Until then nobody can read or search them, and a GM can restore one from its session’s Review tab. The summaries are not touched.",
+    );
+    expect(ask).not.toHaveTextContent("A deleted transcript is gone");
+    expect(ask).not.toHaveTextContent("There is no bin");
+    // D12's tier is unchanged by the bin: still the danger button.
+    expect(within(ask).getByRole("button", { name: "Keep for 3 months" })).toHaveClass("btn--danger");
+  });
+
+  it("says how long the bin keeps them in the instance's own number", async () => {
+    // An administrator made the bin's grace a fortnight: the question says so,
+    // rather than "a week".
+    api.previewRetention.mockImplementation(async (id, pair) => ({
+      ...(await sweepStandIn(id, pair)),
+      transcripts: [CAUGHT[0]],
+      bin_days: 14,
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    await settled();
+
+    await user.click(transcriptModes().getByRole("radio", { name: "Keep for" }));
+    const months = screen.getByLabelText("Months to keep transcripts");
+    await user.clear(months);
+    await user.type(months, "3");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const ask = await screen.findByRole("dialog", { name: "Keep transcripts for 3 months?" });
+    expect(ask).toHaveTextContent(
+      "One session has a transcript older than that — Kettlebridge. It goes to the bin the next time the nightly clean-up runs.",
+    );
+    expect(ask).toHaveTextContent(
+      "It stays in the bin 14 days, and you are told three days before it goes for good. Until then nobody can read or search it, and a GM can restore it from its session’s Review tab. The summaries are not touched.",
     );
   });
 
-  it("offers a copy before the irreversible side goes", async () => {
+  it("offers a copy before the transcripts go", async () => {
     const user = userEvent.setup();
     renderPage();
     await settled();

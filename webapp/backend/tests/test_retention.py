@@ -559,10 +559,28 @@ async def test_retain_days_deletes_unapproved_audio_past_window(engine):
             await _cleanup(campaign.id, user.id)
 
 
-# ── 3. retain_months: transcript + FTS cleared, cache purged, summary kept ─────
+# ── 3. retain_months: the bin first (#680), then transcript + FTS cleared, ────
+#       cache purged, summary kept
+
+
+async def _age_the_transcript_bin(session_id, *, days: int) -> None:
+    """Move a binned transcript's stamp back, as if it was binned *days* ago."""
+    async with AsyncSessionLocal() as db:
+        session = await db.get(Session, session_id)
+        assert session.transcript_trashed_at is not None
+        session.transcript_trashed_at = datetime.now(timezone.utc) - timedelta(
+            days=days
+        )
+        await db.commit()
 
 
 async def test_retain_months_clears_transcript_fts_and_cache_keeps_summary(engine):
+    """An expired transcript is binned, and destroyed only after the grace (#680).
+
+    The first sweep after the window elapses destroys nothing: the words, the
+    FTS index and the lore-extract cache are all as they were, and the row is
+    stamped. Only a sweep that runs after the bin's grace clears them.
+    """
     user = campaign = None
     fts_word = "zzqxdragonword"
     try:
@@ -609,9 +627,37 @@ async def test_retain_months_clears_transcript_fts_and_cache_keeps_summary(engin
 
         await _enforce_retention_async()
 
+        # Binned, not destroyed: every word and every derived row is still there.
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.transcript == (
+                f"The bard sang about the {fts_word} at length."
+            )
+            assert refreshed.transcript_trashed_at is not None
+            cache = await db.execute(
+                select(func.count())
+                .select_from(LoreExtractCache)
+                .where(LoreExtractCache.session_id == session_id)
+            )
+            assert cache.scalar_one() == 1
+            binned_at = refreshed.transcript_trashed_at
+
+        # The next night, still inside the grace: nothing moves, and the
+        # grace is not restarted.
+        await _enforce_retention_async()
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.transcript is not None
+            assert refreshed.transcript_trashed_at == binned_at
+
+        # Past the grace (7 days, floored): now it goes.
+        await _age_the_transcript_bin(session_id, days=8)
+        await _enforce_retention_async()
+
         async with AsyncSessionLocal() as db:
             refreshed = await db.get(Session, session_id)
             assert refreshed.transcript is None
+            assert refreshed.transcript_trashed_at is None
             # Summary and other content are untouched.
             assert refreshed.summary == "A memorable summary that must survive."
 
@@ -679,6 +725,21 @@ async def test_retain_months_also_deletes_the_transcript_rows(engine):
             await db.commit()
             session_id = session.id
 
+        await _enforce_retention_async()
+
+        # In the bin, the rows are kept with the text (#680): a restore has
+        # to bring back the structure too.
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.transcript is not None
+            rows = await db.execute(
+                select(func.count())
+                .select_from(TranscriptSegment)
+                .where(TranscriptSegment.session_id == session_id)
+            )
+            assert rows.scalar_one() == 1
+
+        await _age_the_transcript_bin(session_id, days=8)
         await _enforce_retention_async()
 
         async with AsyncSessionLocal() as db:
@@ -921,6 +982,8 @@ async def test_retention_does_not_expire_a_trashed_campaigns_transcript(engine):
             assert refreshed.transcript == (
                 "Everything the party said, still recoverable."
             )
+            # Not even binned: the campaign comes back as it was (#680).
+            assert refreshed.transcript_trashed_at is None
     finally:
         if campaign is not None:
             await _cleanup(campaign.id, user.id)

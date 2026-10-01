@@ -653,6 +653,10 @@ You said you're in", or "· Are you in?" to someone with no answer — only the
 last reminder before a session is in the bell), `feedback_requested` (sessions;
 the star-and-wish ask, D161, never in the bell), and the GM-only
 `session_at_risk` and `audio_deletion_pending` (gm_tasks, D151).
+`audio_deletion_pending` also carries the warning for a transcript in the
+bin (#680): one row per session, whose sentence names what is about to go —
+“…'s recording”, “…'s transcript” or “…'s recording and transcript will be
+deleted soon”.
 
 `calendar_invites` is the grid's mail-only row (SH-133): the self-updating
 `.ics` a confirmed or rescheduled session sends, stored as
@@ -1175,8 +1179,10 @@ on the campaign. Nothing is written.
 The answer is the nightly `enforce_retention` sweep's **own selection**, run
 with that pair (resolved and clamped to the cap exactly as the sweep resolves
 a stored one): the sessions whose audio would go to the bin, and those whose
-transcript would be cleared, the next time it runs. Audio already in the bin
-and transcripts already gone are not in it. Under `trash_after_approval` the
+transcript would (#680), the next time it runs. Audio or a transcript already
+in its bin, and transcripts already gone, are not in it. `bin_days` is how
+long either bin keeps what goes into it before the sweep deletes it for good:
+the instance's `audio_trash_retention_days`, one grace for both. Under `trash_after_approval` the
 audio side is every already-approved recording regardless of age (#834); a
 recording nobody has approved yet is never in it, however old, and neither is
 a failed run inside its usual `audio_days` debug grace — only one older than
@@ -1185,7 +1191,8 @@ made if it never had a time.
 
 ```json
 { "audio": [ { "id": "…", "title": "Kettlebridge", "date": "2019-05-04T19:00:00Z" } ],
-  "transcripts": [] }
+  "transcripts": [],
+  "bin_days": 7 }
 ```
 
 **Error responses:** `400` — the pair is over the instance cap; the `detail` is
@@ -2076,6 +2083,8 @@ Returns full session details including time slots and transcript data. Requires 
   "transcript": "string | null",
   "summary": "string | null",
   "transcript_updated_at": "datetime | null",
+  "transcript_trashed_at": "datetime | null",
+  "transcript_permanent_deletion_at": "datetime | null",
   "audio_processing_status": "processing | ready | failed | trashed | approved | null",
   "audio_processing_error": "string | null",
   "post_session_tasks": {
@@ -2126,6 +2135,17 @@ It is **GM-only**: a counts object for a GM (zeros before anyone has answered)
 and `null` for everyone else. `my_feedback` is the caller's own answer —
 `"accurate" | "issues" | "wrong"`, or `null` if they have not given one — for
 any member. Both are set on the session **detail** endpoint only.
+
+**A transcript in the bin (#680).** The retention sweep puts an expired
+transcript in a bin instead of destroying it. While it is there `transcript`
+is null for everyone, GMs included; a GM also gets `transcript_trashed_at`
+(since when) and `transcript_permanent_deletion_at` (when the sweep destroys
+it, unless it is restored or the campaign's window is lengthened first).
+Both are null for anyone who is not a GM of the campaign, and for a
+transcript that is not in the bin. A binned transcript is in no search, no
+export and no prompt, and `PATCH /api/sessions/{id}` answers `409` to a
+non-null `transcript` while it is there. The summary, the highlights and the
+event log are unaffected.
 
 `processing_wait` is null except while this session's processing is queued
 behind a provider's concurrency cap (#356) — the ordinary case is null. It is
@@ -5237,6 +5257,30 @@ Tells the bot to stop the active recording and begin processing (transcription +
 Approves a processed transcript, moving the audio file to trash (recoverable for the configured retention period). Requires `audio_processing_status` to be `ready`.
 
 **Response `200`:** Updated `SessionResponse`.
+
+---
+
+### `POST /api/sessions/{session_id}/transcript/restore`
+
+Takes the session's transcript back out of the bin (#680). **GMs of the
+campaign** — not an administrator, as restoring trashed audio is: the window
+that binned it is the campaign's own setting. The transcript comes back as it
+was (text, structured lines, search, citations); nothing is rebuilt. Audited
+as `session.transcript_restored`.
+
+A restore does not change the window. `returns_to_bin` is `true` when the
+campaign still keeps transcripts for less time than this one is old, in which
+case the next nightly sweep bins it again with a fresh grace; lengthening the
+window is what keeps it (and lets every binned transcript the new window no
+longer reaches back out by itself, on the next sweep).
+
+**Response `200`:**
+```json
+{ "detail": "The transcript was restored.", "returns_to_bin": false }
+```
+
+**Error responses:** `403` — not a GM of the campaign · `409` — the
+transcript is not in the bin
 
 ---
 

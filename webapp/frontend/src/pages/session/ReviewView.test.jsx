@@ -62,6 +62,7 @@ vi.mock("../../api/sessions.js", () => ({
   unapproveSessionContent: vi.fn(),
   updateSession: vi.fn(),
   retryAudio: vi.fn(),
+  restoreTranscript: vi.fn(),
   generateLoreProposals: vi.fn(),
   fetchLatestSummarisationRun: vi.fn(),
   savePendingCorrections: vi.fn(),
@@ -141,6 +142,7 @@ beforeEach(() => {
   sessionsApi.unapproveSessionContent.mockResolvedValue({ detail: "Session content approval withdrawn." });
   sessionsApi.updateSession.mockResolvedValue(reviewSession());
   sessionsApi.retryAudio.mockResolvedValue({});
+  sessionsApi.restoreTranscript.mockResolvedValue({ returns_to_bin: false });
   sessionsApi.generateLoreProposals.mockResolvedValue({});
   sessionsApi.discardPendingCorrections.mockResolvedValue(undefined);
   sessionsApi.recomposeSummary.mockResolvedValue({ status: "pending" });
@@ -413,6 +415,106 @@ describe("the recording", () => {
     expect(within(rec).queryByRole("button", { name: "Edit the transcript" })).not.toBeInTheDocument();
     // …and no tally: the question closed when it was approved.
     expect(within(rec).queryByText("From the table:")).not.toBeInTheDocument();
+  });
+});
+
+/* ── A transcript in the bin (#680) ───────────────────────────────────────── */
+
+describe("a transcript in the bin", () => {
+  // What the server sends for one: no words, the stamp, and the day it goes.
+  const BINNED = {
+    transcript: null,
+    transcript_trashed_at: "2026-09-09T05:00:00Z",
+    transcript_permanent_deletion_at: "2026-09-16T05:00:00Z",
+  };
+
+  it("says it is there and until when, in place of the transcript", async () => {
+    withSession(BINNED);
+    renderReview();
+    const rec = await section("The recording");
+
+    const bin = within(rec).getByText("The transcript is in the bin").closest(".banner");
+    expect(bin).toHaveTextContent(
+      "It is deleted for good on Wed, Sep 16. Until then nobody can read or search it.",
+    );
+    // A state, not an alarm: it is there on every visit until it is restored.
+    expect(bin).toHaveAttribute("role", "status");
+    expect(within(bin).getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    // None of its words are on the page, and nothing asks for its speakers.
+    expect(within(rec).queryByText("The full transcript")).not.toBeInTheDocument();
+    expect(within(rec).queryByText("Who the recording heard")).not.toBeInTheDocument();
+    expect(sessionsApi.fetchSpeakerStats).not.toHaveBeenCalled();
+  });
+
+  it("says nothing about a bin for a transcript that is not in one", async () => {
+    renderReview();
+    const rec = await section("The recording");
+    expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
+    expect(within(rec).queryByText("The transcript is in the bin")).not.toBeInTheDocument();
+    expect(within(rec).queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+  });
+
+  it("restores it, and the transcript is back", async () => {
+    withSession(BINNED);
+    renderReview();
+    const rec = await section("The recording");
+    // The page reads the session again once it is restored.
+    withSession();
+
+    await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
+
+    expect(sessionsApi.restoreTranscript).toHaveBeenCalledWith("s-13");
+    const done = (await within(rec).findByText("The transcript is restored")).closest(".banner");
+    // The window was lengthened, so there is nothing more to say.
+    expect(done).toHaveTextContent(/^The transcript is restored$/);
+    expect(within(rec).queryByText("The transcript is in the bin")).not.toBeInTheDocument();
+    expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
+  });
+
+  it("says so when the window has not changed and it will be binned again", async () => {
+    withSession(BINNED);
+    sessionsApi.restoreTranscript.mockResolvedValue({ returns_to_bin: true });
+    renderReview();
+    const rec = await section("The recording");
+    withSession();
+
+    await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
+
+    const done = (await within(rec).findByText("The transcript is restored")).closest(".banner");
+    expect(done).toHaveTextContent(
+      "It is older than this campaign keeps transcripts, so the nightly clean-up puts it back in the bin unless they are kept for longer.",
+    );
+  });
+
+  it("catches up, without an error, when it was restored somewhere else", async () => {
+    withSession(BINNED);
+    sessionsApi.restoreTranscript.mockRejectedValue(new ApiError("Not in the bin", 409));
+    renderReview();
+    const rec = await section("The recording");
+    withSession();
+
+    await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
+
+    expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
+    expect(within(rec).queryByText("The transcript was not restored")).not.toBeInTheDocument();
+  });
+
+  it("says a restore that failed, with the transcript still in the bin", async () => {
+    withSession(BINNED);
+    sessionsApi.restoreTranscript.mockRejectedValue(new Error("offline"));
+    renderReview();
+    const rec = await section("The recording");
+
+    await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
+
+    const failed = (await within(rec).findByText("The transcript was not restored")).closest(".banner");
+    expect(failed).toHaveTextContent("It is still in the bin — try again.");
+    expect(within(rec).getByText("The transcript is in the bin")).toBeInTheDocument();
+
+    sessionsApi.restoreTranscript.mockResolvedValue({ returns_to_bin: false });
+    withSession();
+    await userEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(await within(rec).findByText("The transcript is restored")).toBeInTheDocument();
   });
 });
 

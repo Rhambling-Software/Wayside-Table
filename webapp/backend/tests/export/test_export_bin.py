@@ -26,6 +26,7 @@ from __future__ import annotations
 import inspect
 import io
 import json
+import re
 import uuid
 import zipfile
 from dataclasses import dataclass
@@ -1203,6 +1204,70 @@ LEDGER: dict[str, Filtered | Travels | NotExported] = {
     "reputation_changes": NotExported("The party's standing is not in the file."),
     "downtime_entries": NotExported("Downtime is not in the file."),
 }
+
+
+@dataclass(frozen=True)
+class FieldLeftOut:
+    """A bin for *part* of a row (#680): the row travels, and the export writes
+    the binned part through *reader*, which answers nothing while it is in the
+    bin. *written* is the line in *where*'s source that does so."""
+
+    where: object
+    written: str
+    why: str
+
+
+#: Every column that puts part of a row in a bin — ``<what>_trashed_at`` — and
+#: what a campaign's export does with that part. The row-level ledger above
+#: cannot say it: the row itself is not deleted and does travel.
+FIELD_BINS: dict[tuple[str, str], FieldLeftOut | NotExported] = {
+    ("sessions", "transcript_trashed_at"): FieldLeftOut(
+        campaigns_router.export_campaign,
+        '"transcript": readable_transcript(s)',
+        "A transcript in the bin is left out of its session, in data.json and "
+        "in the session's Markdown file; the session and its summary travel, "
+        "and the import has no bin to put a transcript in.",
+    ),
+    ("sessions", "audio_trashed_at"): NotExported(
+        "A recording is never in the file, in its bin or out of it: the "
+        "export reads no audio path and no audio state."
+    ),
+}
+
+
+def _field_bins() -> set[tuple[str, str]]:
+    return {
+        (mapper.local_table.name, column)
+        for mapper in Base.registry.mappers
+        for column in mapper.local_table.columns.keys()
+        if column.endswith("_trashed_at")
+    }
+
+
+def test_every_binned_field_says_what_the_export_does_with_it():
+    found = _field_bins()
+    unlisted = sorted(found - set(FIELD_BINS))
+    assert not unlisted, (
+        f"{unlisted} bins part of a row and the export's ledger does not say "
+        "what a campaign export does with that part. What is in the bin must "
+        "not travel (#990, #680): leave it out of the export, or say here why "
+        "it is not exported. See app/services/archive_bin.py."
+    )
+    assert not sorted(set(FIELD_BINS) - found), "the ledger names a column that is gone"
+
+    exported = "\n".join(inspect.getsource(fn) for fn in EXPORT_SOURCES)
+    for (table, column), entry in FIELD_BINS.items():
+        # The bin's own stamp never travels: a file cannot say "in the bin".
+        assert column not in exported, (table, column)
+        if isinstance(entry, FieldLeftOut):
+            assert entry.written in inspect.getsource(
+                entry.where
+            ), f"the export no longer writes {table}'s binned part through its reader"
+    # And nothing in the export reads a session's transcript past the reader.
+    assert re.search(r"\.transcript(?![A-Za-z0-9_])", exported) is None
+    assert ".audio_file_path" not in exported
+    assert ".audio_processing_status" not in exported
+
 
 #: Every function a campaign's export is written in.
 EXPORT_SOURCES = (

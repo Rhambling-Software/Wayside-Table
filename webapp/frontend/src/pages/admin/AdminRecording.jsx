@@ -262,8 +262,8 @@ function RetentionForm({ policy, trashDays }) {
           unlimitedMode="retain_indefinitely"
         />
         <p className="form__hint">
-          <Icon name="warning" /> There is no bin behind a transcript. A cap shorter than what a campaign keeps
-          now asks before anything goes.
+          A transcript that goes waits in a bin first, for as long as the bin keeps audio. A cap shorter
+          than what a campaign keeps now asks before anything goes.
         </p>
       </Section>
 
@@ -297,7 +297,7 @@ function RetentionForm({ policy, trashDays }) {
           <b className="modal__danger">
             {affected?.length === 1 ? "One campaign keeps more than this today." : `${affected?.length} campaigns keep more than this today.`}
           </b>{" "}
-          Under the new cap, the sessions below go the next time the nightly clean-up runs.
+          Under the new cap, the sessions below go to the bin the next time the nightly clean-up runs.
         </p>
         <ul className="ownlist">
           {affected?.map((c) => (
