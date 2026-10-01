@@ -27,7 +27,7 @@ from __future__ import annotations
 import uuid
 from typing import Iterable
 
-from sqlalchemy import ColumnElement, delete, select
+from sqlalchemy import ColumnElement, and_, case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audience import (
@@ -100,7 +100,10 @@ def is_unidentified(entry) -> bool:
 def title_for(entry, viewer: Viewer) -> str:
     """The page's title as *viewer* reads it: an unidentified item's
     ``player_title`` for anyone but a GM (lane 8 PR 3, IS-122). Every
-    player-facing title of a page goes through here."""
+    player-facing title of a page goes through here, or through
+    :func:`table_title` when the words are written once for everyone;
+    ``tests/wiki/test_title_readers.py`` lists every read that doesn't
+    (#877). *entry* may be a row with the three columns."""
     if not viewer.is_gm and is_unidentified(entry):
         return entry.player_title
     return entry.title
@@ -110,6 +113,29 @@ def table_title(entry) -> str:
     """The title everyone at the table reads: for a model's prompt, the
     transcriber's vocabulary, a summary."""
     return entry.player_title if is_unidentified(entry) else entry.title
+
+
+def sql_table_title() -> ColumnElement[str]:
+    """:func:`table_title` as a column, for a query that selects a page's
+    name without loading the page, or sorts by it: the party's name for an
+    unidentified item, else the title (#877)."""
+    return case(
+        (
+            and_(
+                LoreEntry.identified_at.is_(None),
+                func.coalesce(LoreEntry.player_title, "") != "",
+            ),
+            LoreEntry.player_title,
+        ),
+        else_=LoreEntry.title,
+    )
+
+
+def sql_title_for(viewer: Viewer) -> ColumnElement[str]:
+    """:func:`title_for` as a column. A list sorted by the true title would
+    tell a player where an unidentified item's real name falls in the
+    alphabet, so the ORDER BY goes through here too (#877)."""
+    return LoreEntry.title if viewer.is_gm else sql_table_title()
 
 
 def can_see_page(viewer: Viewer, entry: LoreEntry) -> bool:
@@ -466,6 +492,8 @@ __all__ = [
     "set_page_audience",
     "sql_page_visible",
     "sql_table_pages",
+    "sql_table_title",
+    "sql_title_for",
     "table_text",
     "table_title",
     "title_for",

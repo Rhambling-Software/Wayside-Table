@@ -67,7 +67,12 @@ class QuestPage:
 
 _COLUMNS = (
     LoreEntry.id,
+    # The three columns ``wiki_audience.title_for`` reads: a quest page can
+    # be an unidentified one too (IS-122, #877), and :func:`_page` names it
+    # for its reader.
     LoreEntry.title,
+    LoreEntry.player_title,
+    LoreEntry.identified_at,
     QuestDetails.status,
     LoreEntry.summary,
     LoreEntry.audience_kind,
@@ -78,10 +83,10 @@ _COLUMNS = (
 )
 
 
-def _page(row) -> QuestPage:
+def _page(row, viewer: Viewer) -> QuestPage:
     return QuestPage(
         id=row.id,
-        title=row.title,
+        title=wiki_audience.title_for(row, viewer),
         status=row.status,
         summary=row.summary,
         audience_kind=row.audience_kind,
@@ -160,7 +165,7 @@ async def list_quests_for_viewer(
         )
         .order_by(_closed_last(), LoreEntry.created_at, LoreEntry.id)
     )
-    return [_page(r) for r in rows]
+    return [_page(r, viewer) for r in rows]
 
 
 async def list_open_quests(db: AsyncSession, campaign_id: uuid.UUID) -> list[QuestPage]:
@@ -175,7 +180,7 @@ async def list_open_quests(db: AsyncSession, campaign_id: uuid.UUID) -> list[Que
         )
         .order_by(LoreEntry.updated_at.desc())
     )
-    return [_page(r) for r in rows]
+    return [_page(r, wiki_text.GM_VIEWER) for r in rows]
 
 
 async def list_open_quest_titles(
@@ -183,9 +188,10 @@ async def list_open_quest_titles(
 ) -> list[str]:
     """Open quest titles the whole table may read — the pre-session
     reminder's "open threads" (never a GM-only quest, since the reminder
-    posts to the players' Discord channel)."""
+    posts to the players' Discord channel), each by the name the table
+    reads (#877)."""
     rows = await db.execute(
-        select(LoreEntry.title)
+        select(wiki_audience.sql_table_title())
         .select_from(LoreEntry)
         .join(QuestDetails, QuestDetails.lore_entry_id == LoreEntry.id)
         .where(
@@ -250,9 +256,12 @@ async def list_active_table_quests(
     """Active, table-audience quests for one campaign — the bot's ``/quests``
     (#115), once ``bot_guild_quests`` has resolved which of a guild's
     campaigns is meant (O9). Same shape as before the move: title, status,
-    the page's summary. Never a GM-only quest."""
+    the page's summary. Never a GM-only quest, and each by the name the
+    table reads (#877): the answer is posted to a channel."""
     rows = await db.execute(
-        select(LoreEntry.title, QuestDetails.status, LoreEntry.summary)
+        select(
+            wiki_audience.sql_table_title(), QuestDetails.status, LoreEntry.summary
+        )
         .select_from(LoreEntry)
         .join(QuestDetails, QuestDetails.lore_entry_id == LoreEntry.id)
         .where(

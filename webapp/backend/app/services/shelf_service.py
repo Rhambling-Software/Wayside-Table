@@ -1403,10 +1403,15 @@ async def cold_open(
     if not gm_view:
         thread_query = thread_query.where(LoreEntry.audience_kind == AUDIENCE_TABLE)
     rows = await db.execute(thread_query.order_by(LoreEntry.updated_at.desc()))
+    from app.services import wiki_audience
+
+    # The players' cold open names a page as the table reads it (#877); the
+    # GM's is their own.
+    reader = wiki_text.GM_VIEWER if gm_view else wiki_text.TABLE_VIEWER
     open_loops = [
         {
             "id": entry.id,
-            "title": entry.title,
+            "title": wiki_audience.title_for(entry, reader),
             "status": details.status.value
             if hasattr(details.status, "value")
             else str(details.status),
