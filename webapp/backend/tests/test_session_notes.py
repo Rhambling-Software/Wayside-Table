@@ -637,7 +637,7 @@ async def test_the_export_carries_the_three_audiences(
     zf = await _export(gm_client, campaign_with_player)
     data = json.loads(zf.read("data.json"))
 
-    assert data["schema_version"] == "14"
+    assert data["schema_version"] == "15"
     [session] = data["sessions"]
     assert "session_notes" not in session
     notes = {n["visibility"]: n for n in session["notes"]}

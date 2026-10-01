@@ -116,6 +116,10 @@ PAGE_TITLES = {
         "a reveal's own title: a card's snapshot or a handout's, both written "
         "with table_title",
     ),
+    ("services/prep_shelf_archive.py", "_reveals_out", "r"): (
+        1,
+        "a reveal's own title, as above, into the GM's export file (#830)",
+    ),
     # Compared, matched or sorted; the result is never shown.
     ("routers/search.py", "_wiki", "entry"): (
         1,
@@ -387,6 +391,7 @@ NOT_A_PAGE = {
     ("services/campaign_service.py", "list_user_campaigns", "prep[campaign.id]"),
     ("services/capability_service.py", "as_dict", "self"),
     ("services/discussion_archive.py", "export_threads", "thread"),
+    ("services/prep_shelf_archive.py", "export_sections", "a"),
     ("services/discussion_service.py", "_about_view", "s"),
     ("services/discussion_service.py", "_load_things", "Session"),
     ("services/discussion_service.py", "_summary", "thread"),
