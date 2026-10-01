@@ -141,9 +141,17 @@ PAGE_TITLES = {
         1,
         "an equality check against an imported character's name",
     ),
-    ("services/lore_service.py", "_entry_entity_keys", "entry"): (
+    ("services/lore_service.py", "_entry_name_keys", "entry"): (
         1,
-        "matches a proposal to the page it is about",
+        "matches a proposal to the page it is about by its own name; the "
+        "table's name for an unidentified item is added beside it "
+        "(_entry_table_key), and the match is never shown",
+    ),
+    ("services/lore_service.py", "title_to_write", "target"): (
+        2,
+        "an approved proposal keeps its page's own title where the proposal "
+        "is named by the players' name for it: a GM's approval, and the "
+        "title is the one the page already has",
     ),
     ("services/prep_service.py", "_wiki_names", "LoreEntry"): (
         1,
@@ -230,11 +238,8 @@ PAGE_TITLES = {
     ),
     ("services/draft_service.py", "start_merge_draft", "proposal"): (
         1,
-        "a GM's draft (require_gm): the title an approval writes back",
-    ),
-    ("services/draft_service.py", "start_merge_draft", "target"): (
-        1,
-        "a GM's draft (require_gm): the title an approval writes back",
+        "a proposal's own title, passed to title_to_write, which keeps the "
+        "page's title where it is the players' name for it",
     ),
     ("services/draft_service.py", "start_append_draft", "entry"): (
         1,
@@ -310,12 +315,6 @@ PAGE_TITLES = {
     ("tasks/reminder_tasks.py", "_purge_trashed_lore_entries_async", "e"): (
         1,
         "the audit log: the only record a purged page existed",
-    ),
-    # A model's prompt whose answer is a proposal only a GM reads.
-    ("tasks/reminder_tasks.py", "_propose_lore_relationships_async", "e"): (
-        1,
-        "relationship proposals: the answer is two page ids and a label, "
-        "waiting for a GM",
     ),
 }
 
@@ -574,7 +573,8 @@ def test_no_prompt_module_reads_a_title_raw_but_the_listed():
         ("services/quest_service.py", "<module>"),
         ("services/vocabulary_service.py", "_lore_candidates"),
         ("services/vocabulary_service.py", "campaign_person_names"),
-        ("services/lore_service.py", "_entry_entity_keys"),
+        ("services/lore_service.py", "_entry_name_keys"),
+        ("services/lore_service.py", "title_to_write"),
         ("services/lore_service.py", "_prepare_lore_proposals"),
         ("services/lore_service.py", "approve_lore_proposal"),
         ("services/lore_service.py", "list_bot_proposals"),

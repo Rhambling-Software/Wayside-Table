@@ -323,25 +323,73 @@ async def notify_reveal_taken_back(
     )
 
 
+def _broker_unreachable(exc: BaseException) -> bool:
+    """True if ``exc`` says the broker cannot be reached at all (#841).
+
+    That is a fact about the connection, not about the one message: the next
+    recipient's publish would wait out the same timeout and fail the same way.
+    Anything else (an unserialisable payload, say) is about that message alone.
+    Celery wraps connection failures in kombu's ``OperationalError``; the raw
+    socket and redis-py errors are listed for the paths that do not go through
+    kombu.
+    """
+    from kombu.exceptions import OperationalError
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from redis.exceptions import TimeoutError as RedisTimeoutError
+
+    return isinstance(
+        exc,
+        (
+            OperationalError,
+            RedisConnectionError,
+            RedisTimeoutError,
+            ConnectionError,
+            TimeoutError,
+            OSError,
+        ),
+    )
+
+
 def _queue_deliveries(notification_ids: list[uuid.UUID]) -> None:
-    """``_queue_delivery`` for each row. Blocking: call it through ``off_loop``."""
-    for notification_id in notification_ids:
-        _queue_delivery(notification_id)
+    """``_queue_delivery`` for each row. Blocking: call it through ``off_loop``.
+
+    Stops at the first publish that fails because the broker is unreachable:
+    with N recipients and a dead broker, trying each would cost N timeouts, one
+    after another, on the single publish thread. The in-app rows are already
+    written, so the skipped recipients lose only the outbound message — as the
+    one that failed did. A failure that is not about connectivity does not stop
+    the others.
+    """
+    for index, notification_id in enumerate(notification_ids):
+        if _queue_delivery(notification_id) is False:
+            skipped = len(notification_ids) - index - 1
+            if skipped:
+                logger.warning(
+                    "Broker unreachable; not queueing delivery for the remaining "
+                    "%d notification(s) in this batch",
+                    skipped,
+                )
+            return
 
 
-def _queue_delivery(notification_id: uuid.UUID) -> None:
+def _queue_delivery(notification_id: uuid.UUID) -> bool:
     """Hand one row to the delivery task, logging a broker refusal rather than
     raising it — the in-app row is already written and is the part that matters.
+
+    Returns ``False`` when the broker was unreachable (the caller should stop
+    trying), ``True`` otherwise, including for a failure specific to this row.
 
     Blocking (a Celery publish): from async code, go through ``off_loop``."""
     try:
         from app.tasks.notifications import deliver_notification
 
         deliver_notification.delay(str(notification_id))
-    except Exception as exc:  # pragma: no cover — broker failure
+    except Exception as exc:
         logger.warning(
             "Could not queue delivery for notification %s: %s", notification_id, exc
         )
+        return not _broker_unreachable(exc)
+    return True
 
 
 # ── Reading ───────────────────────────────────────────────────────────────────

@@ -366,12 +366,16 @@ async def start_merge_draft(
     if await get_draft_for_entry(db, target.id) is not None:
         raise DraftAlreadyExistsError(f"Entry {target.id} already has a draft")
 
+    from app.services import lore_service
+
     draft = LoreEntryDraft(
         lore_entry_id=target.id,
         source_proposal_id=proposal.id,
         status=LoreDraftStatus.generating,
         mode=LoreDraftMode.merge,
-        current_title=proposal.title or target.title,
+        # The title an approval writes back: never an unidentified item's
+        # player title (#993).
+        current_title=lore_service.title_to_write(target, proposal.title),
         current_pronouns=proposal.pronouns or target.pronouns,
         # Seed with target body — the worker will replace this with the merged
         # result, using proposal.body as the new content. If the worker fails
