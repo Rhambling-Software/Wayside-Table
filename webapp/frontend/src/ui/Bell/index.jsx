@@ -37,6 +37,10 @@
  *   settingsHref  where the foot goes
  *   loading       the list has not arrived
  *   error/onRetry it did not arrive
+ *   onMore        "Show older" at the foot of the list; absent when there is
+ *                 nothing older. Focus moves to the first row it adds.
+ *   moreBusy      the older rows are on their way
+ *   moreError     they did not arrive; the button stays so it can be tried again
  */
 
 import { useEffect, useId, useRef } from "react";
@@ -45,6 +49,7 @@ import { Icon } from "../Icon/index.jsx";
 import { Button } from "../Button/index.jsx";
 import { Busy } from "../Busy/index.jsx";
 import { Banner } from "../Banner/index.jsx";
+import { InlineError } from "../InlineError/index.jsx";
 import { useOnClickOutside } from "../useOnClickOutside.js";
 /* The panel's shape is Menu's, deliberately: the kit draws one popover and the
    three things in the app bar hang it in three ways. Only the rows and the
@@ -135,6 +140,9 @@ export function Bell({
   loading = false,
   error,
   onRetry,
+  onMore,
+  moreBusy = false,
+  moreError = false,
   className,
 }) {
   const panelId = useId();
@@ -146,6 +154,24 @@ export function Bell({
 
   const known = items.filter((n) => NOTE_ICON[n.kind]);
   const count = unread ?? known.filter((n) => n.unread).length;
+
+  // "Show older" remembers how many rows there were when it was pressed, and
+  // once more have arrived focus goes to the first of them, so a keyboard or
+  // screen-reader reader is not thrown back to the top of the panel.
+  const listRef = useRef(null);
+  const focusFrom = useRef(null);
+  const shown = known.length;
+  useEffect(() => {
+    const from = focusFrom.current;
+    if (from == null || shown <= from) return;
+    focusFrom.current = null;
+    const row = listRef.current?.children[from];
+    if (row) (row.querySelector("a, button") ?? row).focus();
+  }, [shown]);
+  const showOlder = () => {
+    focusFrom.current = shown;
+    onMore?.();
+  };
 
   useOnClickOutside(anchorRef, onClose, open);
 
@@ -210,11 +236,21 @@ export function Bell({
     );
   } else {
     body = (
-      <ul className="notes">
-        {known.map((n) => (
-          <Row key={n.id} item={n} onRead={onRead} />
-        ))}
-      </ul>
+      <>
+        <ul className="notes" ref={listRef}>
+          {known.map((n) => (
+            <Row key={n.id} item={n} onRead={onRead} />
+          ))}
+        </ul>
+        {onMore && (
+          <div className="notes__more">
+            {moreError && <InlineError>The older notifications could not be loaded.</InlineError>}
+            <Button size="sm" busy={moreBusy} onClick={showOlder}>
+              {moreBusy ? "Loading…" : "Show older"}
+            </Button>
+          </div>
+        )}
+      </>
     );
   }
 

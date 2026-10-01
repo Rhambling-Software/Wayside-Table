@@ -927,6 +927,117 @@ describe("the bell", () => {
     expect(within(panel).queryByText("It is raining")).not.toBeInTheDocument();
   });
 
+  describe("Show older (#1000)", () => {
+    const page = (from, n, next) => ({
+      items: Array.from({ length: n }, (_, i) => ({
+        id: `n${from + i}`,
+        kind: "vote",
+        what: `Note ${from + i}`,
+        meta: "a while ago",
+        href: `/sessions/s${from + i}`,
+        unread: false,
+      })),
+      unread: 2,
+      next_before: next,
+    });
+    const openBell = async (user) => {
+      api.fetchUnreadCount.mockResolvedValue({ unread: 2 });
+      renderAt("/dashboard");
+      await user.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+      return screen.findByRole("dialog", { name: "Notifications" });
+    };
+
+    it("appends the next twenty with the cursor and moves focus to the first new row", async () => {
+      const user = userEvent.setup();
+      api.fetchNotifications
+        .mockResolvedValueOnce(page(1, 20, "c20"))
+        .mockResolvedValueOnce(page(21, 5, null));
+      const panel = await openBell(user);
+      await within(panel).findByText("Note 20");
+
+      await user.click(within(panel).getByRole("button", { name: "Show older" }));
+      expect(api.fetchNotifications).toHaveBeenLastCalledWith({ limit: 20, before: "c20" });
+      expect(await within(panel).findByText("Note 25")).toBeInTheDocument();
+      expect(within(panel).getByText("Note 1")).toBeInTheDocument();
+      expect(within(panel).getAllByRole("listitem")).toHaveLength(25);
+      expect(within(panel).getByRole("link", { name: /Note 21/ })).toHaveFocus();
+      // Nothing older is left, so the button goes.
+      expect(within(panel).queryByRole("button", { name: /Show older|Loading/ })).not.toBeInTheDocument();
+    });
+
+    it("has no button when the server says there is nothing older", async () => {
+      const user = userEvent.setup();
+      api.fetchNotifications.mockResolvedValue(page(1, 3, null));
+      const panel = await openBell(user);
+      await within(panel).findByText("Note 3");
+      expect(within(panel).queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    });
+
+    it("is disabled and says Loading… while the older rows are on their way", async () => {
+      const user = userEvent.setup();
+      let release;
+      api.fetchNotifications
+        .mockResolvedValueOnce(page(1, 20, "c20"))
+        .mockReturnValueOnce(new Promise((r) => (release = r)));
+      const panel = await openBell(user);
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+      const busy = await within(panel).findByRole("button", { name: "Loading…" });
+      expect(busy).toHaveAttribute("aria-busy", "true");
+      await user.click(busy);
+      expect(api.fetchNotifications).toHaveBeenCalledTimes(2);
+      await act(async () => release(page(21, 1, null)));
+      expect(await within(panel).findByText("Note 21")).toBeInTheDocument();
+    });
+
+    it("says so when the older rows did not come, and keeps the button", async () => {
+      const user = userEvent.setup();
+      api.fetchNotifications
+        .mockResolvedValueOnce(page(1, 20, "c20"))
+        .mockRejectedValueOnce(new Error("down"))
+        .mockResolvedValueOnce(page(21, 2, null));
+      const panel = await openBell(user);
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+      expect(await within(panel).findByRole("alert")).toHaveTextContent(
+        "The older notifications could not be loaded.",
+      );
+      expect(within(panel).getByText("Note 20")).toBeInTheDocument();
+      await user.click(within(panel).getByRole("button", { name: "Show older" }));
+      expect(await within(panel).findByText("Note 22")).toBeInTheDocument();
+      expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("goes back to the newest twenty when the bell is closed and reopened", async () => {
+      const user = userEvent.setup();
+      api.fetchNotifications
+        .mockResolvedValueOnce(page(1, 20, "c20"))
+        .mockResolvedValueOnce(page(21, 5, null))
+        .mockResolvedValueOnce(page(1, 20, "c20"));
+      let panel = await openBell(user);
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+      await within(panel).findByText("Note 25");
+
+      await user.click(screen.getByRole("button", { name: /^Notifications/ }));
+      await user.click(screen.getByRole("button", { name: /^Notifications/ }));
+      panel = await screen.findByRole("dialog", { name: "Notifications" });
+      await within(panel).findByText("Note 20");
+      expect(within(panel).queryByText("Note 25")).not.toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: "Show older" })).toBeInTheDocument();
+      expect(api.fetchNotifications).toHaveBeenLastCalledWith({ limit: 20 });
+    });
+
+    it("still marks an appended row read", async () => {
+      const user = userEvent.setup();
+      const second = page(21, 1, null);
+      second.items[0].unread = true;
+      api.fetchNotifications.mockResolvedValueOnce(page(1, 20, "c20")).mockResolvedValueOnce(second);
+      api.markRead.mockResolvedValue(null);
+      const panel = await openBell(user);
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+      await user.click(await within(panel).findByRole("button", { name: /Mark as read: Note 21/ }));
+      expect(api.markRead).toHaveBeenCalledWith("n21");
+    });
+  });
+
   it("says it did not load, but only once somebody has asked", async () => {
     const user = userEvent.setup();
     api.fetchNotifications.mockImplementation(notFound);

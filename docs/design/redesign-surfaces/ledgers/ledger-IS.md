@@ -224,6 +224,7 @@ Scope read:
 | IS-160 | Mark one notification read, or mark all read | user | #655 | — | SH-5 |
 | IS-161 | Notification text is built when opened, from the subject and the reader's current permissions | user | #655 | — | SH-5 |
 | IS-162 | A notification whose subject the reader can no longer see reads "no longer available" instead of the old text | user | #655 | unavailable state | SH-5 |
+| IS-465 | "Show older" at the foot of the bell's list, when there may be more than the newest twenty; it adds the next twenty beneath and moves focus to the first of them, reads "Loading…" while it works, says so if the older ones did not come and stays to be tried again, and is gone when nothing older is left (#1000) | user | #1000 | more / loading / failed / none left | SH-5 |
 | IS-163 | Personal delivery settings: choose email / Discord DM / in-app for each notification category | user | #655 | — | HOME-6 |
 | IS-164 | Notification categories: Sessions, Discussions, Wiki, GM tasks | user | #655 | — | HOME-6 |
 | IS-165 | Mute notifications per campaign | user | #655 | — | HOME-6 |

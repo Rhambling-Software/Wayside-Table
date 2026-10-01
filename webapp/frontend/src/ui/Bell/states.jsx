@@ -94,6 +94,17 @@ export default {
       render: () => <Demo items={[]} error="The server did not answer." onRetry={() => {}} />,
     },
     {
+      name: "Show older",
+      note: "the last thing in the list, when there may be more; it reads Loading… while it works, and a failure keeps it",
+      render: () => (
+        <div className="row">
+          <Demo items={NOTES} onRead={() => {}} onMore={() => {}} />
+          <Demo items={NOTES} onRead={() => {}} onMore={() => {}} moreBusy />
+          <Demo items={NOTES} onRead={() => {}} onMore={() => {}} moreError />
+        </div>
+      ),
+    },
+    {
       name: "Closed, with three waiting",
       note: "what sits in the app bar",
       render: () => (
