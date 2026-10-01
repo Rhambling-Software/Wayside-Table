@@ -190,13 +190,20 @@ function ChooseContent({ campaignId, sheetId, field, label, onChosen, onClose })
   );
 }
 
+/**
+ * A step has one "Choose from the loaded content" for each thing it chooses
+ * (Ancestry, Heritage and an ancestry feat on one screen), so each says which
+ * it is for: the words on the button first, then what it chooses.
+ */
+const chooseFor = (what) => `${CHOOSE_FROM_THE_LOADED_CONTENT}: ${what}`;
+
 /** A choice from the loaded content (an `enum` with `from`): the field typed, or chosen from the content. */
 function ContentField({ model, path, ed, onChoose }) {
   const spec = model.spec(path);
   return (
     <div className="sc__content">
       <SourceField model={model} path={path} ed={ed} />
-      <Button size="sm" variant="ghost" onClick={() => onChoose(path, spec.label ?? path)}>
+      <Button size="sm" variant="ghost" aria-label={chooseFor(spec.label ?? path)} onClick={() => onChoose(path, spec.label ?? path)}>
         {CHOOSE_FROM_THE_LOADED_CONTENT}
       </Button>
     </div>
@@ -268,7 +275,7 @@ function EntriesField({ model, path, ed, onAddNamed }) {
       {add.failed && (
         <InlineError id={errId}>{add.error?.message ?? "It was not added. Try again."}</InlineError>
       )}
-      <Button size="sm" variant="ghost" className="sc__choosebtn" onClick={() => ed.addFrom(path)}>
+      <Button size="sm" variant="ghost" className="sc__choosebtn" aria-label={chooseFor(label)} onClick={() => ed.addFrom(path)}>
         {CHOOSE_FROM_THE_LOADED_CONTENT}
       </Button>
     </div>
@@ -351,7 +358,12 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
               </span>
             </div>
             {field && (
-              <Button size="sm" variant="ghost" onClick={() => ed.addFrom(field)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={chooseFor([c.from.category, c.from.kind].filter(Boolean).join(" "))}
+                onClick={() => ed.addFrom(field)}
+              >
                 {CHOOSE_FROM_THE_LOADED_CONTENT}
               </Button>
             )}

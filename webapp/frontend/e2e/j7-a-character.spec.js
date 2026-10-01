@@ -118,6 +118,8 @@ test.describe("J7 a character", () => {
     await activate(project, page.getByRole("link", { name: "Start a character", exact: true }));
     await page.waitForURL(/\/sheets\/[0-9a-f-]{36}\/start$/);
     const sheetId = /\/sheets\/([0-9a-f-]{36})\/start$/.exec(new URL(page.url()).pathname)[1];
+    // Each step saves itself (D40); `kept` waits until the server has it.
+    const kept = (has) => saved(page, `/api/campaigns/${campaignId}/sheets/${sheetId}/creation`, has);
 
     // ── Concept: the system's first step, and Next says why it waits ──────
     const steps = page.getByRole("list", { name: "Steps" });
@@ -139,7 +141,7 @@ test.describe("J7 a character", () => {
 
     await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
     await expect(toAncestry).not.toHaveAttribute("aria-disabled", "true");
-    await saved(page);
+    await kept((sheet) => sheet.data.name === name);
     await activate(project, toAncestry);
 
     // ── Ancestry, from the loaded content ─────────────────────────────────
@@ -147,7 +149,7 @@ test.describe("J7 a character", () => {
     await chooseContent(page, project, "Ancestry", HERO.ancestry);
     // What the ancestry brings is on the step, from the pack.
     await expect(page.getByRole("spinbutton", { name: "Ancestry Hit Points" })).toHaveValue("8");
-    await saved(page);
+    await kept((sheet) => sheet.data.ancestry === HERO.ancestry && sheet.data["ancestry.hp"] === 8);
     await scan(page);
 
     // ── Left half-made, it waits on Members (D249) ────────────────────────
@@ -169,7 +171,7 @@ test.describe("J7 a character", () => {
     await activate(project, page.getByRole("button", { name: "Next: background" }));
     await expect(page.getByRole("heading", { level: 1, name: "Background" })).toBeFocused();
     await chooseContent(page, project, "Background", HERO.background);
-    await saved(page);
+    await kept((sheet) => sheet.data.background === HERO.background);
 
     const toClass = page.getByRole("button", { name: "Next: class" });
     await activate(project, toClass);
@@ -178,7 +180,7 @@ test.describe("J7 a character", () => {
     await expect(toAttributes).toHaveAccessibleDescription("Class is still empty.");
     await chooseContent(page, project, "Class", HERO.class);
     await expect(page.getByRole("spinbutton", { name: "Class Hit Points per level" })).toHaveValue("10");
-    await saved(page);
+    await kept((sheet) => sheet.data.class === HERO.class && sheet.data["class.hp"] === 10);
     await activate(project, toAttributes);
 
     // ── Attributes: boosts by source, and nothing rolled ──────────────────
@@ -203,7 +205,11 @@ test.describe("J7 a character", () => {
     // A source that has given all it gives says so, in words.
     await expect(page.getByText(/^Not available now: /)).toContainText("Class: Fighter gives one boost");
     await expect(toSkills).not.toHaveAttribute("aria-disabled", "true");
-    await saved(page);
+    // The server works the modifiers out from the boosts it was sent: the same six.
+    const modifiers = HERO.modifiers.map(Number);
+    await kept((sheet) =>
+      ["str", "dex", "con", "int", "wis", "cha"].every((key, i) => sheet.data[`abilities.${key}.mod`] === modifiers[i]),
+    );
     await scan(page);
 
     // ── The rest: nothing more is required of a first character ───────────
@@ -596,9 +602,20 @@ async function settled(page) {
   await expect(page.getByRole("status").filter({ hasText: /^(Loading|Opening|Working)/ })).toHaveCount(0);
 }
 
-/** The step has saved itself (D40): the page says so, and nothing is in flight. */
-async function saved(page) {
-  await expect(page.getByRole("status").filter({ hasText: /^Saved/ })).toBeVisible();
+/**
+ * The step has saved itself (D40): the server has what was chosen, and the
+ * page says so.
+ *
+ * Asked of the server rather than read off "Saved at …": the page says that
+ * of the save before this one too, for the 800 ms it waits before it sends
+ * the next, so the words alone cannot tell "saved" from "about to save".
+ * `has(sheet)` is what must be true of the character as the server holds it.
+ */
+async function saved(page, url, has) {
+  await expect
+    .poll(async () => has((await api(page, "GET", url)).sheet), { message: "the step should save itself" })
+    .toBe(true);
+  await expect(page.getByRole("status").filter({ hasText: /^Saved at/ })).toBeVisible();
 }
 
 /**
@@ -608,8 +625,8 @@ async function saved(page) {
 async function chooseContent(page, project, field, wanted) {
   const input = page.getByRole("textbox", { name: field, exact: true });
   await expect(input).toBeVisible();
-  // TEMP until the frontend is rebuilt: the first such button on the step.
-  const door = page.getByRole("button", { name: /^Choose from the loaded content/ }).first();
+  // A step has one such button for each thing it chooses; each says which.
+  const door = page.getByRole("button", { name: `Choose from the loaded content: ${field}`, exact: true });
   await activate(project, door);
   const dialog = page.getByRole("dialog", { name: `${field}: choose from the loaded content` });
   await expect(dialog).toBeVisible();
@@ -665,6 +682,9 @@ async function putBack(gm, player, { campaignId, priyaId, odile }) {
     await api(gm, "POST", `/api/sessions/${left.id}/complete`);
   }
   await api(gm, "POST", `/api/campaigns/${campaignId}/sheets/${odile.sheetId}/reveal/take-back`, {});
+  for (const award of await api(gm, "GET", `/api/campaigns/${campaignId}/xp`)) {
+    await api(gm, "DELETE", `/api/campaigns/${campaignId}/xp/${award.id}`);
+  }
   for (const begun of await api(player, "GET", `/api/campaigns/${campaignId}/sheets/creations`)) {
     await api(player, "DELETE", `/api/campaigns/${campaignId}/sheets/${begun.sheet_id}`);
   }
