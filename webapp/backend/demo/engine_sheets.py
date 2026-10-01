@@ -15,13 +15,21 @@ it adds, from :mod:`demo.sheets`:
   party (D206), one wholly the GMs', and Hesper's sheet projected into an
   NPC's block (IS-421);
 * **Hollow & Ash**, the thin 5e campaign (D248): Tomás's table, the owner
-  playing Tam Ridley, four more characters and two blocks.
+  playing Tam Ridley, four more characters and two blocks;
+* **wave B**: a level reached on the sheet's own Level up (Tam's third:
+  the die rolled and kept, the version before it, the milestone, D210), and
+  a character begun and left in each campaign — ``status='creating'``, no
+  page yet (D202), "Carry on with …" on Members (D249), one of them with
+  its 4d6 kept (D85). "Level 7 is waiting" on Ossian's sheet is not written
+  here at all: it is the XP ledger's doing (D204; :mod:`demo.sheets`).
 
 **Through the sheet services, not around them.** Unlike the rest of the seed,
 which writes rows, every sheet here is made and changed by the functions the
 routes call — ``create_sheet`` (route #4), ``patch_sheet`` (#5, autosave),
 ``apply_resources`` (#7, the hot half), ``sheet_reveal.show`` (#16),
-``convert_legacy_page`` (D205) and ``make_sheet`` — so each value passes the
+``convert_legacy_page`` (D205), ``make_sheet``, and wave B's
+``sheet_creation.start`` (#22) and ``roll`` (#23) and
+``sheet_levelup.apply`` (#28) — so each value passes the
 definition's own checks, each save is a version, and each page's ``stats`` is
 the projection the server writes. None of them notifies: Show the table only
 reaches anyone while a session is being played, and the seed checks that none

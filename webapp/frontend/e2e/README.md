@@ -429,6 +429,17 @@ What it makes:
   left it"), two open quests, one of them the players', and a rules pack with a
   creature and a rule imported through the GM's own import. It ends by asking the
   rules search for the creature. See "The prep" below.
+- **The Blackfen Warrant**, J7's campaign (the `sheets` block, lane 11, #737):
+  Dana's, with Priya playing, Pathfinder 2e from the registry and an invented
+  Discord server of its own. The **mini character pack**
+  (`webapp/backend/tests/fixtures/packs/pf2e-characters`, read out of the
+  backend's own tree, which the seed's image carries) imported through the GM's
+  own import, so there are ancestries, backgrounds, classes and feats to choose;
+  and **Odile Marsh**'s page, the table's to read, with her block made through
+  the sheet's own route from the built-in definition's fixture — and nothing of
+  it shown. It ends by asking the rules search for the class J7 chooses, and by
+  reading Odile's page as Priya, who must be handed no line of the block. See
+  "The character" below.
 - **Ines**, J2's own player (lane 10): signed in for the first time, her pronouns
   and zone set, and her Discord linked the way Priya's is. In no campaign — J2 adds
   her to the ones it makes — because J2 turns her Sessions × Discord DM on and stops
@@ -555,6 +566,37 @@ PR 2). The rest of the tools get a minimal instance of their schema, as before. 
 asserts the invisible half of a refused Read-aloud — nothing reached the model — with
 `aiRequests()`.
 
+### The character (J7's campaign)
+
+J7 is "a character: started, shown a block at the table, and levelled up" (#737,
+lane 11). Reach level 2 adds a milestone to the campaign's history, and J6 counts
+the timeline's rows; a block is shown at the table only while an evening is being
+played, which moves the calendar; an XP award to the party would be Ossian Vale's
+too. So it happens in a campaign of its own, and **each project makes the
+character it levels**, under a name unique to the run, and the evening it shows
+the block in (started through the API: J4 walks Start).
+
+**Pathfinder, so no dice.** PF2e's attributes are boosts and its hit points a
+sum, so nothing J7 asserts depends on what a die came to. The dice — 4d6 drop the
+lowest, a level's hit-point die — are the backend's unit tests', where the RNG is
+injected.
+
+Three things one project does would be in the next one's way, so J7 **puts the
+campaign back** before it starts and after it ends, through the API the pages
+use: a block shown is shown for good (D206), so it is taken back; a player's
+first character is the one she plays and a second is not (and so is in no party
+to be awarded anything), so Priya's characters here are removed, and anything
+she left half-made is thrown away; the XP it awarded is removed from the ledger;
+and an evening still on is ended, with the fake bot reset.
+
+**A save is awaited from the server, not read off "Saved at …".** The step
+saves itself 800 ms after the last change, and for those 800 ms the page still
+says "Saved at" of the save *before*. A spec that trusted the words left the
+page while the save was on its way — which is how J7 found that a draft the
+server already held was sent again on return and refused as "someone else
+changed this sheet" (`editState.js`, `unsavedOf`). J7's `saved()` asks the
+server for the character and waits until it has what was chosen.
+
 It is deliberately not a reconciler: run against a stack whose volumes survived,
 it finds what exists and leaves it alone, but it will not repair a half-seeded
 one. `make journeys` starts from `down -v` every time, so that is the only case
@@ -656,7 +698,8 @@ as the fixture's `page` is. J2 uses it for Dana and Priya taking turns, signed
 in once each for the whole act: a sign-out and back in at every turn would cost
 a sign-in per turn against the limiter.
 
-Also exported: `expect`, `people`, `campaign`, `canon`, `recording`, `fiction`, `signOut(page)`, and
+Also exported: `expect`, `people`, `campaign`, `canon`, `recording`, `fiction` (J3's, J4's and
+J7's blocks are read off it: `fiction.prep`, `fiction.table`, `fiction.sheets`), `signOut(page)`, and
 the origins (`FAKEBOT_ORIGIN`, `FAKE_AI_ORIGIN`, `MAILPIT_ORIGIN`, and
 `OIDC_ORIGIN` for a journey that signs in through a page's own door).
 
