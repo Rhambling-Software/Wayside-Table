@@ -328,7 +328,7 @@ async def readiness_check() -> dict:
     import asyncio
     from sqlalchemy import text
     from app.database import engine
-    import redis.asyncio as aioredis
+    from app import redis_pool
 
     errors: dict[str, str] = {}
 
@@ -341,9 +341,8 @@ async def readiness_check() -> dict:
 
     # Check Redis
     try:
-        r = aioredis.from_url(settings.redis_url, decode_responses=True)
-        await asyncio.wait_for(r.ping(), timeout=3.0)
-        await r.aclose()
+        async with redis_pool.adhoc_client() as r:
+            await asyncio.wait_for(r.ping(), timeout=3.0)
     except Exception as exc:
         errors["redis"] = str(exc)
 

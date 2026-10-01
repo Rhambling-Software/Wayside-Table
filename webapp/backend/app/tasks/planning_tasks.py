@@ -43,11 +43,10 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
     async def _run() -> dict:
         import json
 
-        import redis.asyncio as aioredis
         from sqlalchemy import select
         from sqlalchemy.orm import selectinload
 
-        from app.config import settings
+        from app import redis_pool
         from app.database import task_session
         from app.models.campaign import Campaign
         from app.services import audio_service, game_system_service, settings_service
@@ -55,7 +54,7 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
         lock_key = f"name_prefetch_lock:{campaign_id}"
         results: dict[str, str] = {}
 
-        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+        async with redis_pool.adhoc_client() as r:
             acquired = await r.set(lock_key, "1", ex=300, nx=True)
             if not acquired:
                 logger.info(
@@ -164,9 +163,7 @@ def prefetch_workbench_pool(self, campaign_id: str, tool_id: str) -> dict:
     """
 
     async def _run() -> dict:
-        import redis.asyncio as aioredis
-
-        from app.config import settings
+        from app import redis_pool
         from app.database import task_session
         from app.services import (
             generation_service,
@@ -179,7 +176,7 @@ def prefetch_workbench_pool(self, campaign_id: str, tool_id: str) -> dict:
             return {"skipped": True, "reason": "not_prefetchable"}
 
         lock_key = _WB_PREFETCH_LOCK.format(campaign_id=campaign_id, tool_id=tool_id)
-        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+        async with redis_pool.adhoc_client() as r:
             acquired = await r.set(lock_key, "1", ex=300, nx=True)
             if not acquired:
                 logger.info(
