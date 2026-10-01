@@ -1807,6 +1807,10 @@ async def options(
         }
         if why:
             item["why"] = why
+            # Another class's feat never becomes takeable, so the list must
+            # not say "not yet" beside it (D261).
+            if by_class and why == _other_class_why(by_class, record):
+                item["other_class"] = True
         out.append(item)
         if len(out) >= OPTIONS_LIMIT:
             break

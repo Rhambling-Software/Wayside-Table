@@ -426,6 +426,7 @@ async def test_a_class_feat_step_shows_another_classes_feat_unavailable(api, wor
     assert by_name["Sudden Charge"]["eligible"] is False
     assert by_name["Sudden Charge"]["why"] == "A fighter feat."
     assert by_name["Reactive Shield"]["why"] == "A fighter feat."
+    assert by_name["Sudden Charge"]["other_class"] is True
     # Their own class's, and one that names no class at all, are as before.
     assert by_name["Gang Up"]["eligible"] is True
     assert "why" not in by_name["Gang Up"]
