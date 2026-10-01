@@ -26,6 +26,15 @@ describe("Table", () => {
     expect(screen.getByText("Session log")).toBeInTheDocument();
   });
 
+  it("makes the scroll container a focusable, named region only when asked", () => {
+    const { container, unmount } = render(<Table columns={columns} rows={rows} />);
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(container.querySelector(".scroll-x")).not.toHaveAttribute("tabindex");
+    unmount();
+    render(<Table columns={columns} rows={rows} label="Session log" />);
+    expect(screen.getByRole("region", { name: "Session log" })).toHaveAttribute("tabindex", "0");
+  });
+
   it("wraps in a scroll-x container", () => {
     const { container } = render(<Table columns={columns} rows={rows} />);
     expect(container.querySelector(".scroll-x")).toContainElement(screen.getByRole("table"));

@@ -29,6 +29,7 @@ import {
   Busy,
   Button,
   Chip,
+  Choices,
   Field,
   Form,
   FormActions,
@@ -47,6 +48,7 @@ import { settingsSection } from "../shell/settingsSections.js";
 import { fetchConvertStatsQueue, startLoreDraft, updateCampaign } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 import { ENTRY_TYPE_LABELS } from "../entryTypes.js";
+import { LEVELS_BY_MILESTONE, LEVELS_BY_XP } from "../vocabulary.js";
 
 const SECTION = settingsSection("general");
 const LEAD =
@@ -86,8 +88,25 @@ function seed(campaign) {
     reminders: (campaign.reminder_offsets_minutes ?? []).map(minutesToReminder),
     quorum: campaign.quorum_min_players == null ? "" : String(campaign.quorum_min_players),
     voteHours: campaign.vote_auto_close_hours == null ? "" : String(campaign.vote_auto_close_hours),
+    advancement: campaign.advancement === "milestone" ? "milestone" : "xp",
   };
 }
+
+/* ── How characters level (D204, IS-461) ──────────────────────────────────── */
+
+const ADVANCEMENT_OPTIONS = [
+  {
+    value: "xp",
+    title: LEVELS_BY_XP,
+    description:
+      "A character’s XP is what the campaign’s XP awards give them. Their sheet offers Level up when it reaches the next level.",
+  },
+  {
+    value: "milestone",
+    title: LEVELS_BY_MILESTONE,
+    description: "No XP. You say when a character reaches a level, with Level up on their sheet.",
+  },
+];
 
 /* ── The timezone list ────────────────────────────────────────────────────── */
 
@@ -470,6 +489,7 @@ function GeneralForm({ campaignId, campaign }) {
       reminder_offsets_minutes: minutes.length > 0 ? minutes : null,
       quorum_min_players: quorum > 0 ? quorum : null,
       vote_auto_close_hours: hours > 0 ? hours : null,
+      advancement: form.advancement,
     });
     // What the server made of it is what the form now holds, so the next
     // "unsaved" is measured against what was actually stored.
@@ -558,6 +578,15 @@ function GeneralForm({ campaignId, campaign }) {
               hint="Hours. Blank means it stays open until you confirm one."
             />
           </FormTwo>
+
+          <Choices
+            legend="How characters level"
+            name="advancement"
+            options={ADVANCEMENT_OPTIONS}
+            value={form.advancement}
+            onChange={(advancement) => set({ advancement })}
+            side
+          />
 
           {save.failed && (
             <InlineError>

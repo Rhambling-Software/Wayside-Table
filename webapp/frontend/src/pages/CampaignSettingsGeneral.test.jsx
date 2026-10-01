@@ -235,6 +235,35 @@ describe("General · the registry-match nudge (CA-018)", () => {
   });
 });
 
+describe("General · how characters level (IS-461, D204)", () => {
+  it("is levels by XP until the GM chooses milestones, and each says what it means", async () => {
+    renderPage();
+    const byXp = await screen.findByRole("radio", { name: /Levels by XP/ });
+    expect(byXp).toBeChecked();
+    expect(screen.getByRole("group", { name: "How characters level" })).toBeInTheDocument();
+    expect(screen.getByText(/what the campaign’s XP awards give them/)).toBeInTheDocument();
+    expect(screen.getByText(/No XP\. You say when a character reaches a level/)).toBeInTheDocument();
+  });
+
+  it("sends milestone on Save, and reads back what the server kept", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("radio", { name: /Levels by milestone/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advancement: "milestone" })),
+    );
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Levels by milestone/ })).toBeChecked();
+  });
+
+  it("opens on milestones for a campaign that plays by them", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ advancement: "milestone" }));
+    renderPage();
+    expect(await screen.findByRole("radio", { name: /Levels by milestone/ })).toBeChecked();
+  });
+});
+
 describe("General · saving (CA-075)", () => {
   it("sends what the form holds, and nothing the section does not own", async () => {
     const user = userEvent.setup();
@@ -259,6 +288,7 @@ describe("General · saving (CA-075)", () => {
       reminder_offsets_minutes: [4320, 120],
       quorum_min_players: 4,
       vote_auto_close_hours: 48,
+      advancement: "xp",
     });
     // Discord, retention and the rest of the campaign are other sections'.
     expect(Object.keys(body)).not.toContain("discord_webhook_url");

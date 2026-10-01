@@ -513,7 +513,7 @@ describe("Add to the sheet", () => {
     const card = dialog.querySelector(".picker__card");
     expect(card).toHaveTextContent("1d8 slashing");
     expect(card).toHaveTextContent("versatile p");
-    expect(card).toHaveTextContent("martial · sword · weapon");
+    expect(card).toHaveTextContent("Martial · sword · weapon");
     expect(card).toHaveTextContent("1 gp");
     expect(card).toHaveTextContent("Pathfinder Player Core, ORC");
     fireEvent.change(within(dialog).getByLabelText("Quantity"), { target: { value: "2" } });

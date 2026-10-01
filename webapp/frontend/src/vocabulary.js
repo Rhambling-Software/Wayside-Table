@@ -198,6 +198,13 @@ export const GENERIC_SHEET = "The generic sheet";
 export const LEVEL_UP = "Level up";
 /** The preview shown before a level applies (D78). */
 export const WHAT_CHANGES = "What changes";
+/** Level up (lane 11 PR 16; IS-418, IS-437, IS-461, IS-462). */
+export const levelIsWaiting = (n) => `Level ${n} is waiting`;
+export const reachLevel = (n) => `Reach level ${n}`;
+export const NOT_YET = "Not yet";
+/** Settings → General (D204, IS-461): how the campaign's characters level. */
+export const LEVELS_BY_XP = "Levels by XP";
+export const LEVELS_BY_MILESTONE = "Levels by milestone";
 
 /** Editing a sheet (lane 11 PR 10; IS-406 to IS-408, IS-425). */
 export const EDIT_THE_SHEET = "Edit";

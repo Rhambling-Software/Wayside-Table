@@ -665,6 +665,14 @@ async def roll(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict[st
             422,
             [{"path": "generator", "message": "is not a generator of this sheet"}],
         )
+    if ctx.sheet.status != "creating":
+        # Levelling (lane 11 PR 16): the level being reached, by someone who
+        # may level the character, its own hit-point die only.
+        from app.services import sheet_levelup
+
+        found = await S.resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
+        now = S.run(ctx, S._state(ctx.sheet), found).get("values") or {}
+        sheet_levelup.check_roll(ctx, int(level), generator, now)
     method = method_of(ctx.definition, generator, body.get("method"))
     if method is None:
         raise S.SheetError(

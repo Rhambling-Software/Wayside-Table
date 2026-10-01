@@ -228,6 +228,9 @@ class CampaignUpdate(BaseModel):
     narrative_style: str | None = Field(default=None, max_length=200)
     transcription_language: str | None = Field(default=None, max_length=20)
     recap_in_reminder: bool | None = None
+    # D204 (IS-461): levels by XP from the ledger, or by milestone. Absent
+    # leaves it alone; null is refused (the column has no "unset").
+    advancement: Literal["xp", "milestone"] | None = None
     audio_retention_mode: str | None = None
     audio_retention_days: int | None = Field(default=None, ge=1)
     transcript_retention_mode: str | None = None
@@ -248,6 +251,14 @@ class CampaignUpdate(BaseModel):
                 "Say how many minutes before the start a recording may begin "
                 f"(0 to {RECORDING_START_WINDOW_MAX_MINUTES})."
             )
+        return v
+
+    @field_validator("advancement")
+    @classmethod
+    def validate_advancement(cls, v: str | None) -> str:
+        # Runs only for a value the request sent: None is an explicit null.
+        if v is None:
+            raise ValueError("Say whether characters level by XP or by milestone.")
         return v
 
     @field_validator("discord_webhook_url")
@@ -561,6 +572,8 @@ class CampaignResponse(BaseModel):
     highlights_in_discord: bool = True
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose
     narrative_style: str | None
+    # D204: "xp" (from the campaign's XP ledger) or "milestone" (IS-461).
+    advancement: str = "xp"
     recap_in_reminder: bool = True
     # D123: how many minutes before a session's confirmed start a recording
     # may begin (Settings → Recording, retention & AI).

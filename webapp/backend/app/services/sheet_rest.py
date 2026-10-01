@@ -612,6 +612,7 @@ async def session_started(
         )
         if SESSION not in rests_of(cd.definition):
             continue
+        ctx = await S.with_ext(db, ctx)
         state = S._state(sheet)
         resolved = await S.resolve_entries(db, campaign_id, state["entries"])
         w, _answer = plan(ctx, state, resolved, SESSION)

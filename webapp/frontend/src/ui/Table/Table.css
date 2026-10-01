@@ -14,6 +14,12 @@
   border-bottom: 1px solid var(--rule);
   vertical-align: top;
 }
+/* The caption sits over the first column, not centred over the table (the
+   browser's default), so it stays in view when a wide table scrolls. */
+.tbl caption {
+  text-align: left;
+  padding: 0 0.4rem 0.3rem;
+}
 .tbl th {
   font-weight: 600;
   color: var(--ink-soft);

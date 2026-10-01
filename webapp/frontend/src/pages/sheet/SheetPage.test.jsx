@@ -901,3 +901,31 @@ describe("Make a block (IS-421)", () => {
     expect(screen.queryByRole("button", { name: "Make a block…" })).not.toBeInTheDocument();
   });
 });
+
+/* ── Level n is waiting (lane 11 PR 16, IS-437, D204) ─────────────────────── */
+
+describe("The header's level (IS-437)", () => {
+  const ADV = { mode: "xp", xp_current: 1000, xp_next: 1000, level: 6, next_level: 7, max_level: 20, level_waiting: true };
+
+  beforeEach(() => localStorage.clear());
+
+  it("says Level 7 is waiting to the player once the XP awards reach it", async () => {
+    serve({ with: ossian({ advancement: ADV, access: { ...MEMBER, role: "owner", can_edit: true, can_level: true } }) });
+    open();
+    expect(await screen.findByText("Level 7 is waiting")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Level up" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/entry-1/sheet/level-up",
+    );
+    expect(screen.getByRole("button", { name: "Not yet" })).toBeInTheDocument();
+  });
+
+  it("offers a player who can't level nothing, and a milestone campaign's line no XP", async () => {
+    serve({ with: ossian({ advancement: { ...ADV, mode: "milestone", level_waiting: false }, access: MEMBER }) });
+    open();
+    expect(
+      await screen.findByText("Rogue (Thief) · Human (Versatile) · Sailor · Level 6 · Medium · played by Priya"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Level up" })).toBeNull();
+  });
+});

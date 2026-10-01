@@ -169,3 +169,29 @@ class RollIn(BaseModel):
 
 class FinishIn(BaseModel):
     expected_version: int
+
+
+class LevelHpIn(BaseModel):
+    """A level's hit points (IS-418): the generator's method, and the roll
+    it was (route #23 with ``level``) when it was rolled."""
+
+    method: str | None = Field(default=None, max_length=60)
+    roll_id: str | None = Field(default=None, max_length=64)
+
+
+class LevelUpIn(BaseModel):
+    """Route #27, level up's preview (lane 11 PR 16): the level to reach
+    (the next one) and what its steps chose, ``{step id: value}`` — a feat
+    ``{entry_id}`` or ``{name}``, a skill's key, boosts' keys, an
+    improvement ``{mode: "asi", plus: {key: n}}`` or ``{mode: "feat", …}``."""
+
+    to_level: int | None = Field(default=None, ge=2, le=30)
+    choices: dict[str, Any] = Field(default_factory=dict, max_length=40)
+    hp: LevelHpIn | None = None
+
+
+class LevelApplyIn(LevelUpIn):
+    """Route #28, Reach level n: the preview's body, on the version the page
+    loaded."""
+
+    expected_version: int

@@ -267,6 +267,7 @@
     max-width: none;
   }
   body.printing-sheet .charsheet .cs__acts,
+  body.printing-sheet .charsheet .cs__level,
   body.printing-sheet .charsheet .cs__titlerow .save,
   body.printing-sheet .charsheet .cs__versions,
   body.printing-sheet .charsheet .cs__conflict,
@@ -1071,4 +1072,62 @@
   .charsheet.sc .boost__t {
     min-width: var(--touch);
   }
+}
+
+/* ── Level up (lane 11 PR 16, #737; lane9.html's "Levelling up") ─────────────
+   The same one column as Start a character (`.sc`); what is its own: the
+   header's "Level 7 is waiting", the chosen feat, 5e's six scores to raise. */
+.charsheet .cs__level {
+  align-items: center;
+  gap: var(--sp-2);
+}
+.charsheet.lu .lu__chosen {
+  margin: 0;
+}
+.charsheet.lu .lu__feat,
+.charsheet.lu .lu__hp {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.charsheet.lu .lu__rolled {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+}
+.charsheet.lu .lu__rolled b {
+  font-size: var(--step-1);
+}
+.charsheet.lu .lu__feat .sc__typed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.charsheet.lu .lu__abil {
+  list-style: none;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: var(--sp-2);
+}
+.charsheet.lu .lu__abil li {
+  display: grid;
+  gap: 0.15rem;
+  padding: var(--sp-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}
+.charsheet.lu .lu__abil li.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.charsheet.lu .lu__abil b {
+  font-size: var(--step-1);
+}
+.charsheet.lu .lu__abil .btn {
+  min-width: 44px;
+  min-height: 44px;
 }
