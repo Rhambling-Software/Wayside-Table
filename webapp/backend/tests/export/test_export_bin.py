@@ -1426,6 +1426,75 @@ async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
     assert len(await _ok(await api("dana", "GET", f"{base}/lore-trash"))) == 6
 
 
+async def test_a_binned_unidentified_item_keeps_its_true_name_from_the_players(
+    api, world, db, media_root
+):
+    """An item the party has not named (IS-122) that is in the bin travels
+    like any binned page, and its true name reaches nobody new on the way:
+    it is unidentified in the bin, it lends its title to no character, and
+    it is still unidentified when a GM restores it."""
+    true_name, party_name = "The Drowned King's signet", "A ring of green brass"
+    ring = LoreEntry(
+        campaign_id=world.campaign.id,
+        entry_type=LoreType.artifact,
+        title=true_name,
+        player_title=party_name,
+        body="It is cold to the touch.",
+        audience_kind="table",
+        created_by=world.id("dana"),
+    )
+    db.add(ring)
+    await db.flush()
+    # Somebody's character page, in a file that gives the character no name:
+    # the import names such a character after its page, when the page is live.
+    world.characters["Ossian Vale"].lore_entry_id = ring.id
+    await db.flush()
+    old_base = f"/api/campaigns/{world.campaign.id}"
+    assert (
+        await api("dana", "DELETE", f"{old_base}/lore/{ring.id}")
+    ).status_code == 204
+
+    content, archive, data = await _export(api, world)
+    for name in archive.namelist():
+        if name != "data.json":
+            assert true_name not in archive.read(name).decode("utf-8", "replace"), name
+    page = next(p for p in data["wiki_bin"]["pages"] if p["title"] == true_name)
+    assert page["player_title"] == party_name and page["identified_at"] is None
+    for member in data["members"]:
+        member["character_name"] = None
+        member.pop("characters", None)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("data.json", json.dumps(data))
+
+    new_id = await _import(api, buf.getvalue())
+    await _join(db, world, new_id, "priya")
+    base = f"/api/campaigns/{new_id}"
+    [new_ring] = [e for e in await _rows(db, LoreEntry, new_id) if e.title == true_name]
+    assert new_ring.deleted_at is not None
+    assert (new_ring.player_title, new_ring.identified_at) == (party_name, None)
+    stub = next(
+        s for s in await _rows(db, UnlinkedMember, new_id) if s.display_name == "Priya"
+    )
+    assert stub.character_lore_entry_id == new_ring.id
+    assert stub.character_name is None
+
+    await _ok(await api("dana", "POST", f"{base}/lore/{new_ring.id}/restore"))
+    for url in (
+        f"{base}/lore",
+        f"{base}/lore/{new_ring.id}",
+        f"{base}/lore/by-name/{true_name}",
+        f"{base}/search?q=signet",
+        f"{base}/wiki/recent",
+        f"{base}/members",
+    ):
+        response = await api("priya", "GET", url)
+        assert response.status_code in (200, 404), (url, response.text)
+        assert true_name not in response.text, url
+    read = await _ok(await api("priya", "GET", f"{base}/lore/{new_ring.id}"))
+    assert read["entry"]["title"] == party_name and read["entry"]["unidentified"]
+
+
 def test_the_bins_time_is_never_none_and_never_in_the_future():
     """None is "live", so the reader of a binned page's time never answers
     it, whatever the file says."""
