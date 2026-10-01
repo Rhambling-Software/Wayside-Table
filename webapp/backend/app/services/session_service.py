@@ -15,6 +15,7 @@ from app.models.session_attendance import SessionAttendance
 from app.models.timeslot import TimeSlot
 from app.models.transcript_feedback import TranscriptRating
 from app.models.user import User
+from app.retention import readable_transcript
 from app.schemas.session import (
     RippleMoveItem,
     RipplePreview,
@@ -321,6 +322,7 @@ async def build_session_response(
     audio_permanent_deletion_at: datetime | None = None,
     processing_wait: dict | None = None,
     viewer_id: uuid.UUID | None = None,
+    transcript_permanent_deletion_at: datetime | None = None,
 ) -> SessionResponse:
     """Build a SessionResponse from a Session ORM object.
 
@@ -370,7 +372,9 @@ async def build_session_response(
         series_occurrence_date=session.series_occurrence_date,
         time_slots=list(session.time_slots),
         recording_url=session.recording_url,
-        transcript=session.transcript if is_gm else None,
+        # Null while it is in the bin (#680), for a GM as for anyone: a binned
+        # transcript is not read, only restored.
+        transcript=readable_transcript(session) if is_gm else None,
         # Same gate as transcript, for the same reason (#454): this endpoint is
         # member-readable and beat notes are the GM's plan for the evening.
         beat_notes=session.beat_notes if is_gm else None,
@@ -417,6 +421,11 @@ async def build_session_response(
         # Passed in rather than computed here (#402): the deadline depends on
         # the configured trash grace, and this function has no db handle.
         audio_permanent_deletion_at=audio_permanent_deletion_at,
+        # The transcript's bin (#680), the GM's alone, as the transcript is.
+        transcript_trashed_at=session.transcript_trashed_at if is_gm else None,
+        transcript_permanent_deletion_at=(
+            transcript_permanent_deletion_at if is_gm else None
+        ),
         processing_wait=processing_wait,
         at_risk=at_risk,
         cancel_reason=session.cancel_reason,
@@ -794,6 +803,11 @@ async def update_session_with_plan(
     # Not a field to apply — the caller's concurrency token, already checked by
     # the router before we got here (#403).
     updates.pop("expected_updated_at", None)
+    # Nothing is written through the transcript's bin (#680). A GM reads a
+    # binned transcript as null, so a form that sends that null back must not
+    # turn "in the bin" into "gone"; the router has already refused new words.
+    if session.transcript_trashed_at is not None:
+        updates.pop("transcript", None)
 
     # Handle proposed_times — the slots a vote or a pencilled-in session offers
     if "proposed_times" in updates:

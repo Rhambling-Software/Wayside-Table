@@ -254,6 +254,25 @@ class Session(Base):
     audio_received_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # When the retention sweep put this transcript in the bin (#680). While it
+    # is set the words are still here and in ``transcript_segments`` — nothing
+    # has been destroyed — but every reader treats the transcript as absent
+    # (``app.retention.readable_transcript``): it is not served, searched or
+    # sent to a model. The sweep destroys it once the bin's grace has passed,
+    # the same ``audio_trash_retention_days`` trashed audio waits out; until
+    # then a GM can restore it, and the sweep lets it out by itself if the
+    # campaign's window is lengthened so that it no longer catches it. NULL
+    # means "not in the bin". A member erase still scrubs a transcript in the
+    # bin, and never moves this stamp.
+    transcript_trashed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # When the "this transcript is about to be deleted" warning went out —
+    # the sent-marker ``audio_deletion_warned_at`` is for audio (#402), and
+    # cleared the same way whenever the transcript leaves the bin.
+    transcript_deletion_warned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # True for sessions transcribed before the recording-clock fix (#320/#328).
     # Those recordings were captured before per-speaker tracks shared a session
     # clock, so their event ordering and speaker attribution are unreliable —

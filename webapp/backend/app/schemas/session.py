@@ -340,6 +340,16 @@ class SessionResponse(BaseModel):
     # the countdown — least of all for a failed transcription, where the audio
     # is the only copy of anything for that session.
     audio_permanent_deletion_at: datetime | None = None
+    # A transcript in the bin (#680). The retention sweep puts an expired
+    # transcript there rather than destroying it: ``transcript`` is then null
+    # for everyone, GMs included, ``transcript_trashed_at`` says since when,
+    # and ``transcript_permanent_deletion_at`` when it is destroyed unless a
+    # GM restores it (``POST /sessions/{id}/transcript/restore``) or the
+    # campaign's window is lengthened. Both are the GM's, like ``transcript``
+    # itself: null for anyone else, and null when the transcript is not in
+    # the bin. The date is filled by ``GET /sessions/{id}`` only.
+    transcript_trashed_at: datetime | None = None
+    transcript_permanent_deletion_at: datetime | None = None
     # GM sign-off on the transcript/summary content — independent of
     # audio_processing_status (see app.models.session.Session).
     content_approved_at: datetime | None = None

@@ -23,7 +23,13 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.concurrency import require_unmodified_since
-from app.retention import permanent_deletion_at
+from app.retention import (
+    permanent_deletion_at,
+    readable_transcript,
+    transcript_in_bin,
+    transcript_permanent_deletion_at,
+    transcript_window_catches,
+)
 from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
@@ -214,6 +220,8 @@ async def get_session(
     # shown a different deadline from the one the sweep enforces.
     bin_days = await settings_service.get_audio_trash_retention_days(db)
     deletion_at = permanent_deletion_at(session, bin_days)
+    # The same for a transcript in the bin (#680): one grace, one arithmetic.
+    transcript_deletion_at = transcript_permanent_deletion_at(session, bin_days)
     # "Queued behind other sessions" rather than an unexplained spinner (#356).
     # One Redis GET, and read_session_wait swallows its own failures — a Redis
     # hiccup costs the note, never the page.
@@ -227,6 +235,7 @@ async def get_session(
         audio_permanent_deletion_at=deletion_at,
         processing_wait=processing_wait,
         viewer_id=current_user.id,
+        transcript_permanent_deletion_at=transcript_deletion_at,
     )
     # Facts about the reader and the campaign rather than the session, so they
     # are set here, on the page's own read, and nowhere else (#730): the zone
@@ -303,6 +312,14 @@ async def update_session(
     require_unmodified_since(
         session.updated_at, data.expected_updated_at, what="session"
     )
+    # A transcript in the bin is not edited (#680): the GM was shown none, so
+    # words sent here would replace ones they could not read. A null is what
+    # they were shown, and the service leaves the stored words alone for it.
+    if transcript_in_bin(session) and data.transcript is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This transcript is in the bin. Restore it before changing it.",
+        )
     try:
         updated, plan = await session_service.update_session_with_plan(
             db, session, data, actor_id=current_user.id
@@ -540,7 +557,8 @@ async def generate_lore_proposals(
     from app.models.session import LoreGenerationStatus
     from app.tasks.reminder_tasks import generate_lore_proposals as lore_task
 
-    if not (session.summary or session.transcript):
+    # A transcript in the bin is not there to analyse (#680).
+    if not (session.summary or readable_transcript(session)):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This session does not have a summary or transcript to analyse yet.",
@@ -1377,7 +1395,7 @@ async def approve_session_content(
     # lore extraction — see this endpoint's docstring for why this only
     # fires when nothing has run for this session yet.
     if session.lore_generation_status is None and (
-        session.summary or session.transcript
+        session.summary or readable_transcript(session)
     ):
         from app.models.session import LoreGenerationStatus
         from app.tasks.reminder_tasks import generate_lore_proposals as lore_task
@@ -1580,6 +1598,68 @@ async def approve_audio(
     return await approve_session_content(
         session_id, session=session, current_user=current_user, db=db
     )
+
+
+@router.post(
+    "/sessions/{session_id}/transcript/restore", status_code=status.HTTP_200_OK
+)
+async def restore_transcript(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Take a session's transcript back out of the bin (GM only, #680).
+
+    The retention sweep puts an expired transcript in the bin instead of
+    destroying it, and destroys it only once the bin's grace has passed. Until
+    then this brings it back exactly as it was — the words never left the row
+    or ``transcript_segments``, so there is nothing to rebuild: the text, the
+    structured lines, search and the citations into it all work again at once.
+
+    The campaign's GMs, not an administrator as for trashed audio: the window
+    that binned it is the campaign's own setting, which a GM sets, so the GM
+    who shortened it can also take a transcript back.
+
+    **A restore does not change the window.** If the campaign still keeps
+    transcripts for less time than this one is old, the next nightly sweep
+    puts it back in the bin with a fresh grace — the same as restoring trashed
+    audio under a day window. ``returns_to_bin`` says whether that is so, so
+    the page can say it; lengthening the window is what keeps a transcript.
+
+    409 when the transcript is not in the bin.
+    """
+    if not transcript_in_bin(session):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This session's transcript is not in the bin.",
+        )
+
+    session.transcript_trashed_at = None
+    # Re-warn if it goes back to the bin, as restored audio is (#402).
+    session.transcript_deletion_warned_at = None
+
+    policy = await settings_service.get_effective_retention(
+        db, await db.get(Campaign, session.campaign_id)
+    )
+    returns_to_bin = transcript_window_catches(
+        session, policy, datetime.now(timezone.utc)
+    )
+
+    await audit_service.log_event(
+        db,
+        event="session.transcript_restored",
+        description="Transcript restored from the bin",
+        actor_id=current_user.id,
+        campaign_id=session.campaign_id,
+        target_type="session",
+        target_id=str(session_id),
+    )
+    await db.commit()
+    return {
+        "detail": "The transcript was restored.",
+        "returns_to_bin": returns_to_bin,
+    }
 
 
 # ── Session highlights / quote board (#116) ───────────────────────────────────
@@ -2296,7 +2376,10 @@ async def list_summarisation_runs(
     not. A client should read empty as "no record", not as "no events".
     """
     runs = await session_beat_service.list_runs(db, session.id)
-    return [session_beat_service.to_response(run, session.transcript) for run in runs]
+    # Citations resolve against a transcript that can be read: one in the
+    # bin resolves none of them until it is restored (#680).
+    transcript = readable_transcript(session)
+    return [session_beat_service.to_response(run, transcript) for run in runs]
 
 
 @router.get(
@@ -2322,7 +2405,7 @@ async def get_latest_summarisation_run(
                 "Sessions summarised before this was tracked have none."
             ),
         )
-    return session_beat_service.to_response(run, session.transcript)
+    return session_beat_service.to_response(run, readable_transcript(session))
 
 
 @router.get(
@@ -2623,4 +2706,8 @@ async def get_speaker_transcript_stats(
     rows, including every session recorded before #335 (rows were
     deliberately not backfilled).
     """
+    # Nothing about a transcript in the bin, not even its shape (#680): the
+    # rows are still there, and come back with it on a restore.
+    if transcript_in_bin(session):
+        return []
     return await transcript_qa_service.get_speaker_transcript_stats(db, session.id)
