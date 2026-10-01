@@ -82,7 +82,9 @@ from app.services import (
     image_service,
     import_service,
     prep_shelf_archive,
+    quest_archive,
     safety_service,
+    sheet_archive,
     wiki_links,
 )
 from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
@@ -612,7 +614,7 @@ async def test_a_binned_page_is_in_the_wiki_bin_and_in_nothing_a_person_reads(
 ):
     seeded = await _seed(api, world, db, tiny_png_bytes)
     _, archive, data = await _export(api, world)
-    assert data["schema_version"] == "16"
+    assert data["schema_version"] == "17"
     key = _bin_key(data)
 
     # ── What a person reads: none of the page, and none of any other bin ──
@@ -2009,7 +2011,7 @@ def _marked(**extra) -> dict:
     }
 
 
-@pytest.mark.parametrize("schema_version", ["15", "16"])
+@pytest.mark.parametrize("schema_version", ["15", "16", "17"])
 async def test_a_row_a_file_marks_deleted_is_not_imported_live(
     api, world, db, schema_version
 ):
@@ -2207,8 +2209,10 @@ LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
     "discussion_threads": Filtered(
         discussion_archive.export_threads, "DiscussionThread.deleted_at.is_(None)"
     ),
+    # One list for the arcs' section and for the keys a quest names its arc
+    # by (#991): both leave a deleted arc out.
     "campaign_arcs": Filtered(
-        prep_shelf_archive.export_sections, "CampaignArc.deleted_at.is_(None)"
+        prep_shelf_archive.live_arcs, "CampaignArc.deleted_at.is_(None)"
     ),
     "scenes": Filtered(
         prep_shelf_archive.export_sections, "Scene.deleted_at.is_(None)"
@@ -2311,9 +2315,17 @@ def test_every_binned_field_says_what_the_export_does_with_it():
 EXPORT_SOURCES = (
     campaigns_router.export_campaign,
     discussion_archive.export_threads,
+    prep_shelf_archive.live_arcs,
     prep_shelf_archive.export_sections,
     prep_shelf_archive._reveals_out,
     prep_shelf_archive._plan_out,
+    # A page's quest details and its sheet (#991). None of their tables can
+    # be soft-deleted: they go where their page goes, into the bin with it.
+    quest_archive.export_quests,
+    sheet_archive.export_sheets,
+    sheet_archive.projection_out,
+    sheet_archive.readable,
+    sheet_archive._source_ref_out,
 )
 
 

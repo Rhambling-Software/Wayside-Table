@@ -520,9 +520,7 @@ def _number(value: Any) -> bool:
 
 def _counter(value: Any) -> bool:
     """A whole number an ``INTEGER`` column can hold."""
-    return (
-        isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**31
-    )
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**31
 
 
 def _definition_in(raw: Any, what: str) -> dict:
@@ -720,9 +718,7 @@ def plan(raw: Any, page: str) -> SheetPlan | None:
             raise J.Refused(f"{what}: the override of '{path}' must be a number.")
         J.text(override.get("reason") or "", f"{what}: why '{path}' is overridden")
 
-    visibility = J.obj(
-        sheet.get("field_visibility") or {}, f"{what}: field_visibility"
-    )
+    visibility = J.obj(sheet.get("field_visibility") or {}, f"{what}: field_visibility")
     locked = sheet.get("locked_paths") or []
     if not isinstance(locked, list) or not all(isinstance(p, str) for p in locked):
         raise J.Refused(f"{what}: locked_paths must be a list of field names.")

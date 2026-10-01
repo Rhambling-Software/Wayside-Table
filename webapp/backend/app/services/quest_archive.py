@@ -353,5 +353,3 @@ def write(
         objective.audience_people = []
         details.objectives.append(objective)
     db.add(details)
-
-
