@@ -81,6 +81,7 @@ from app.services import (
     discussion_archive,
     image_service,
     import_service,
+    party_archive,
     prep_shelf_archive,
     quest_archive,
     safety_service,
@@ -2326,6 +2327,9 @@ EXPORT_SOURCES = (
     sheet_archive.projection_out,
     sheet_archive.readable,
     sheet_archive._source_ref_out,
+    # The parties and their members (#991): a span that has ended travels as
+    # ended (``left_at``); no party is ever soft-deleted.
+    party_archive.export_parties,
 )
 
 

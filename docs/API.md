@@ -5185,8 +5185,8 @@ Before schema 17 a quest came back as a plain page (no status, giver, reward or 
 - **What travels**: the sheet as it stands (`data`, `entries`, `overrides`, the audiences and the locks), the hot half (`resources`: hit points, conditions, slots), the kept rolls (`rolls_log`), and where it came from (`source_ref`: an old stat block's envelope, what creation and each level-up chose, and the page a creature was made from, by its key). `created_at` travels because a character's XP is the ledger's awards since the sheet was made, and for the same reason an import of a schema 17 file keeps each XP award's `created_at` (never later than now).
 - **Whose it is.** A character's sheet is its player's through the character's page, which a member's placeholder already carries (`characters[].lore_entry_key`): when the GM gives the placeholder to an account, that person owns the sheet again. Whoever added a row, made a roll or levelled the character is a member key in the file and nobody in the new campaign; `created_by` and `updated_by` are the importer.
 - **Audiences are never widened.** A field's audience is `{kind, member_keys?, characters?}`. `table` and `party` (the main party) come back as they were, so what "Show the table" showed stays shown. `mine`, `chosen` and a party other than the main one come back as `gm` (D263). A narrowed audience is written as `gm`, never dropped: dropping it would hand the field back to its default, which for a character is the party's. The page's printed block (`stats`) carries each line's audience the same way and is narrowed the same way, in a file of any schema version; it is then written again from the sheet.
-- **History starts again.** `character_sheet_versions` does not travel, as no history in a campaign's export does. The sheet arrives with one version of kind `import`, and `history.versions_left_behind` says how many stayed behind.
-- **A character still being started** (`status: creating`) does not travel: it is its player's unfinished work and is tied to their account.
+- **A sheet's version history does not travel.** The sheet arrives with one version, "Imported with the campaign" (kind `import`), and "Put back" has nothing older to offer. No history in a campaign's export travels (not a page's, a summary's or a note's); `history.versions_left_behind` says how many versions stayed on the old server.
+- **A character still being started does not travel** (`status: creating`): it is its player's unfinished work and is tied to their account. Its player starts it again in the new campaign.
 - **Rows from content** keep their `ref` and `snapshot`. On a server without the pack the row reads from its snapshot and its name, marked as removed, as it does when a pack is taken away; on the server the file came from it finds its record again if the new campaign may use that pack.
 - **The definition is matched, never substituted.** A built-in definition is found by system, kind, version and key. Any other is found by system, kind, version and **digest**: only the same document (a generated one is made first if this server has that system's schema). **The import installs no definition**: only an administrator's content pack may bring one to a server. A sheet whose definition is not found is left out; its page arrives with the block it printed, as it did before schema 17, and the import's response names it:
 
@@ -5198,7 +5198,31 @@ Before schema 17 a quest came back as a plain page (no status, giver, reward or 
   Loading those rules on this server and importing the file again brings the sheet. `sheets_left_out` is `[]` when every sheet came in.
 - The new campaign is linked to the system `game_system_key` names when this server has it and it is active, and levels the way `advancement` says.
 
-**A part that is not what it should be refuses the import** with the ordinary `422` `{"detail": "…"}` naming the page: a `quest` or `sheet` that is not an object, a status no quest has, rows that are not objects, two rows of a sheet with one `id`, text PostgreSQL cannot hold (a NUL, half a surrogate pair), a number JSON cannot (`NaN`, `Infinity`), or nesting deeper than 64. Each sheet that comes in is also read once, as a GM's page reads it, before the import answers; one that cannot be read refuses the import. A file from before schema 17 has neither key, and a `quest` or `sheet` in a file that says it is older is not read.
+**Parties, and whose an XP award is.** A sheet's XP is its own awards plus its party's: an award to the party the character is in now, an award to no party for a character who has never been in one, and none of a party's for a character who has left. So a schema 17 file carries what that is worked out from, and an import no longer makes every award the one party's (which lit "Level n is waiting" on every sheet):
+
+```json
+"parties": [
+  {"key": "0", "name": "The party", "is_main": true, "lore_key": null, "home_lore_key": null,
+   "members": [
+     {"character": {"member_key": "3", "name": "Ossian Vale", "lore_key": "7"}, "lore_key": null,
+      "role": "member", "joined_session_key": null, "joined_at": "…", "joined_reason": "joined",
+      "left_session_key": null, "left_at": null, "left_reason": null, "place_lore_key": null, "note": null}
+   ]}
+],
+"xp_awards": [
+  {"amount": 500, "scope": "party", "party_key": "1", "character": null, "created_at": "…"},
+  {"amount": 80, "scope": "member", "party_key": null,
+   "character": {"member_key": "3", "name": "Ossian Vale", "lore_key": "7"}, "created_at": "…"}
+]
+```
+
+- **Every party comes back**, the main one as the new campaign's main party and each other by name, with every span of every member. An import makes no characters (members arrive as placeholders), so a character's spans are written against **the character's page**, which is what a sheet's total looks at. When the GM gives a placeholder to an account the character is made and those spans become the character's, *before* it is made active: it is in the party it was in, and a character who had left or retired is not put back in the main party. A member with no page, or a second current span for one page, is left out.
+- **An award to a party is that party's**, by `party_key` (`null`: no party's, as it was). One whose `party_key` names no party in the file is nobody's (`member` scope, nobody named), never the main party's.
+- **An award to one character stays one character's** (`member` scope). Until the character's placeholder is claimed it names nobody and counts toward no sheet; on the claim it is the character's again, if the character's page has a sheet (the sheet keeps the list until then). An award to a character with no page, or to somebody not in the file, stays in the ledger as a `member` award to nobody.
+- Being in a party as a page gives nobody anything to read. A page, post or field whose audience was a party other than the main one still comes back as `gm`.
+- A file from before schema 17 has no `parties`, and its awards all come back as the party's, as they did.
+
+**A part that is not what it should be refuses the import** with the ordinary `422` `{"detail": "…"}` naming the page: a page's `stats` whose lines are not lines or whose values are not a map (in a file of any schema version: it is stored as it arrives, and used to come in and then fail whenever the page was opened); `parties` that is not a list of named parties; a `quest` or `sheet` that is not an object, a status no quest has, rows that are not objects, two rows of a sheet with one `id`, text PostgreSQL cannot hold (a NUL, half a surrogate pair), a number JSON cannot (`NaN`, `Infinity`), or nesting deeper than 64. Each sheet that comes in is also read once, as a GM's page reads it, before the import answers; one that cannot be read refuses the import. A file from before schema 17 has neither key, and a `quest` or `sheet` in a file that says it is older is not read.
 
 #### What is in any other bin does not travel (#990)
 
