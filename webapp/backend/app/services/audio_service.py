@@ -52,7 +52,7 @@ from app.providers.registry import (
     resolve_asr_provider,
     resolve_llm_provider,
 )
-from app.services import beat_service, provider_slots
+from app.services import beat_service, pronoun_context, provider_slots
 from app.services.provider_slots import raise_for_rate_limit
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
@@ -4479,6 +4479,7 @@ def summary_header(
     game_system: str | None,
     canonical_names: list[dict] | None,
     speaker_legend: str,
+    pronoun_notes: str = "",
 ) -> str:
     """The context every summarisation prompt opens with.
 
@@ -4487,12 +4488,19 @@ def summary_header(
     writing the same session's summary again from corrected beats. A header that
     differed between them would make "the GM's corrections changed the summary"
     and "the prompt changed" indistinguishable.
+
+    *pronoun_notes* is ``pronoun_context.notes``: the pronouns of the players,
+    their characters and the wiki's people the transcript names, each kind
+    labelled, with the instruction not to guess anyone else's (#999). After
+    the legend, because the legend says who the labels are and this says what
+    to call them. Empty when nobody has given any.
     """
     context = campaign_name + (f" ({game_system})" if game_system else "")
     return (
         f"Campaign: {context}\n\n"
         f"{_format_canonical_names_context(canonical_names)}"
         f"{speaker_legend}"
+        f"{pronoun_notes}"
     )
 
 
@@ -4506,6 +4514,7 @@ async def summarise(
     identities: list | None = None,
     record: "SummarisationRecord | None" = None,
     use_beats: bool = True,
+    pronoun_notes: str = "",
 ) -> str:
     """Return a summary string for *transcript*.
 
@@ -4518,6 +4527,11 @@ async def summarise(
     itself and to guess which GM lines were NPCs speaking (#329). Labels in the
     transcript are now already correct, so the legend is descriptive rather than
     instructive.
+
+    *pronoun_notes* comes from ``pronoun_context.notes`` and rides in the
+    header beside the legend, so every prompt this makes — each window's event
+    extraction, the compose, the prose fallback — is told the same pronouns
+    (#999).
 
     Raises RuntimeError on failure.
     """
@@ -4555,7 +4569,9 @@ async def summarise(
     # Everything that precedes the transcript. Repeated on every window in the
     # chunked path, so each excerpt is read with the same campaign context and
     # the same speaker legend as the whole.
-    header = summary_header(campaign_name, game_system, canonical_names, speaker_legend)
+    header = summary_header(
+        campaign_name, game_system, canonical_names, speaker_legend, pronoun_notes
+    )
 
     prompt = (
         f"{header}" f"Transcript:\n{transcript}\n\n" f"Write the session summary now."
@@ -4868,6 +4884,7 @@ async def extract_highlights(
     target: LLMConfig,
     *,
     max_quotes: int = 5,
+    pronoun_notes: str = "",
 ) -> HighlightsExtraction:
     """Extract validated quotes + key moments from a diarized *transcript*.
 
@@ -4919,11 +4936,18 @@ async def extract_highlights(
     attempted) is logged, counted in ``failed_windows``, and skipped — this
     returns whatever was validated (possibly ``[]``) even when every window
     failed. The transcript itself is never logged.
+
+    *pronoun_notes* (``pronoun_context.notes``, #999) is for the key moments,
+    which are sentences about people; a quote is copied, not written. It sits
+    in the header, so it is counted in the budget each window is sized by.
     """
     if max_quotes < 0:
         max_quotes = 0
     context = campaign_name + (f" ({game_system})" if game_system else "")
-    header = f"Campaign: {context}\nReturn at most {max_quotes} quotes.\n\n"
+    header = (
+        f"Campaign: {context}\nReturn at most {max_quotes} quotes.\n\n"
+        f"{pronoun_notes}"
+    )
 
     # The window this call is actually budgeted against, resolved the same way
     # every other path here resolves it (#336, #337): an explicit setting wins,
@@ -5330,13 +5354,18 @@ def _format_canonical_names_context(canonical_names: list[dict] | None) -> str:
 async def extract_lore_from_chunk(
     chunk: str,
     target: LLMConfig,
+    *,
+    pronoun_notes: str = "",
 ) -> list[dict]:
     """Phase 1 — extract candidate lore entities from one transcript chunk.
 
     Returns a list of dicts with 'title', 'entry_type', 'description' keys.
+
+    *pronoun_notes* (``pronoun_context.notes``, #999): a description is a
+    sentence about somebody, and it becomes a wiki page.
     """
     raw = await generate_structured_text(
-        f"Session chunk:\n{chunk}",
+        f"{pronoun_notes}Session chunk:\n{chunk}",
         target,
         system_prompt=_LORE_EXTRACT_SYSTEM_PROMPT,
         max_tokens=None,
@@ -5415,11 +5444,16 @@ async def match_extracts_to_lore(
     candidates: list[dict],
     existing_entries: list[dict],
     target: LLMConfig,
+    *,
+    pronoun_notes: str = "",
 ) -> list[dict]:
     """Phase 4 — match candidates for one category against existing lore.
 
     *candidates*: list of {title, entry_type, description}
-    *existing_entries*: list of {id, title, body} for existing approved entries
+    *existing_entries*: list of {id, title, body} for existing approved
+    entries, each with a ``pronouns`` key when its page gives some (#999)
+    *pronoun_notes*: the campaign's characters' pronouns
+    (``pronoun_context.notes``); the bodies written here are wiki text.
 
     Returns a list of proposal dicts with entry_type, title, body,
     proposed_for_entry_id (uuid str or None).
@@ -5428,7 +5462,8 @@ async def match_extracts_to_lore(
         return []
 
     prompt = (
-        "Candidates:\n"
+        pronoun_notes
+        + "Candidates:\n"
         + json.dumps(candidates, ensure_ascii=False)
         + "\n\nExisting wiki entries:\n"
         + json.dumps(existing_entries, ensure_ascii=False)
@@ -5467,18 +5502,24 @@ async def merge_lore_entry_body(
     new_content: str,
     entry_title: str,
     target: LLMConfig,
+    *,
+    pronouns: str | None = None,
 ) -> str:
     """Merge new session-extracted content into an existing wiki entry body.
 
     Calls the LLM to incorporate genuinely new information, skip duplicates,
     and produce a coherent result in the same voice as the existing entry.
     Falls back to a simple append if the LLM call fails.
+
+    *pronouns* are the page's own, when it gives any (#999).
     """
-    prompt = (
-        f"Entry title: {entry_title}\n\n"
-        f"Existing entry:\n{existing_body}\n\n"
-        f"New addition from latest session:\n{new_content}"
-    )
+    sections = [
+        f"Entry title: {entry_title}",
+        pronoun_context.of_page(entry_title, pronouns),
+        f"Existing entry:\n{existing_body}",
+        f"New addition from latest session:\n{new_content}",
+    ]
+    prompt = "\n\n".join(section for section in sections if section)
     try:
         merged = await generate_structured_text(
             prompt,
@@ -5506,6 +5547,7 @@ async def rephrase_lore_entry_body(
     *,
     directives: str | None = None,
     feedback: str | None = None,
+    pronouns: str | None = None,
 ) -> str:
     """Rephrase / clean up a wiki entry body without changing its meaning.
 
@@ -5514,7 +5556,12 @@ async def rephrase_lore_entry_body(
     Raises RuntimeError if the LLM returns an empty result — unlike the merge
     function there is no sensible silent fallback for a rephrase pass.
     """
-    sections = [f"Entry title: {entry_title}", f"Current body:\n{current_body}"]
+    sections = [
+        f"Entry title: {entry_title}",
+        pronoun_context.of_page(entry_title, pronouns),
+        f"Current body:\n{current_body}",
+    ]
+    sections = [section for section in sections if section]
     if directives and directives.strip():
         sections.append(f"Directives:\n{directives.strip()}")
     if feedback and feedback.strip():
@@ -5544,6 +5591,8 @@ async def expand_lore_entry_backstory(
     game_system: str | None,
     directives: str | None,
     target: LLMConfig,
+    *,
+    pronouns: str | None = None,
 ) -> str:
     """Return a fuller backstory for an NPC/creature entry (append-only prose).
 
@@ -5557,8 +5606,10 @@ async def expand_lore_entry_backstory(
     sections = [
         f"Entry title: {title}",
         f"Context: {context}",
+        pronoun_context.of_page(title, pronouns),
         f"Current body:\n{current_body}",
     ]
+    sections = [section for section in sections if section]
     if directives and directives.strip():
         sections.append(f"Directives:\n{directives.strip()}")
     prompt = "\n\n".join(sections)
@@ -5584,6 +5635,8 @@ async def promote_lore_entry_body(
     entry_type: str,
     system_context: str | None,
     target: LLMConfig,
+    *,
+    pronouns: str | None = None,
 ) -> str:
     """Turn a shelf card's scratch content into a clean wiki entry body (#247).
 
@@ -5603,8 +5656,10 @@ async def promote_lore_entry_body(
     sections = [
         f"Entry title: {title}",
         f"Context: {context}",
+        pronoun_context.of_page(title, pronouns),
         f"Existing entry body:\n{existing_body or '(empty)'}",
     ]
+    sections = [section for section in sections if section]
     if new_material and new_material.strip():
         sections.append(f"New material captured this session:\n{new_material.strip()}")
     prompt = "\n\n".join(sections)
@@ -6400,11 +6455,15 @@ async def answer_question(
     campaign_name: str,
     target: LLMConfig,
     lore_entries: list[dict] | None = None,
+    *,
+    pronoun_notes: str = "",
 ) -> QaAnswer:
     """Answer *question* using session summaries and optionally lore entries as context.
 
     Each item in session_summaries must have "title" and "summary" keys.
-    Each item in lore_entries must have "type", "title", and "body" keys.
+    Each item in lore_entries must have "type", "title", and "body" keys, and
+    may have "pronouns": the page's own, printed beside its title (#999).
+    *pronoun_notes* is ``pronoun_context.notes`` for the campaign's characters.
 
     The context is bounded (#340) — see the budget constants above. Callers may
     pass everything they have; what does not fit is dropped here, and the count
@@ -6442,8 +6501,16 @@ async def answer_question(
         lore_lines = []
         for e in used_lore:
             body = truncate(e.get("body"), _ASK_LORE_BODY_CHARS)
-            lore_lines.append(f"[{e['type'].upper()}] {e['title']}\n{body}")
+            pronouns = pronoun_context.clean(e.get("pronouns"))
+            lore_lines.append(
+                f"[{e['type'].upper()}] {e['title']}"
+                + (f" ({pronouns})" if pronouns else "")
+                + f"\n{body}"
+            )
         prompt_parts.append("Campaign wiki:\n" + "\n\n".join(lore_lines))
+
+    if pronoun_notes.strip():
+        prompt_parts.append(pronoun_notes.strip())
 
     prompt_parts.append(f"Question: {question}\n\nAnswer:")
     prompt = "\n\n".join(prompt_parts)
