@@ -3219,6 +3219,14 @@ class Builder(WikiMixin, SheetsMixin):
                 False,
             ),
         ]
+        # Older write-ups, already read, so the owner's bell holds more than
+        # one page of twenty and "Show older" (#1000) has something to reach.
+        rows += [
+            (m, "summary_ready", "session", self.sid(number), 14 + 3 * i, True)
+            for i, number in enumerate(
+                range(world.LAST_PLAYED - 3, world.LAST_PLAYED - 16, -1)
+            )
+        ]
         if self.variant.swap_seats:
             # The GM copy (#951) is for reviewing the GM's side, so its GM
             # also has the two GM-only warnings the original's bell has no

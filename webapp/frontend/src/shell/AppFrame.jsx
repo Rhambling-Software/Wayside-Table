@@ -161,6 +161,8 @@ const ADMIN_PATH = /^\/admin\/([^/]+)$/;
 /** The page's `<main>`, which the skip link names. One frame, so one id. */
 const MAIN_ID = "main";
 const UNREAD_EVERY = 60_000;
+/** How many rows the bell brings back, and how many "Show older" adds. */
+const NOTES_PAGE = 20;
 const LIVE_EVERY = 30_000;
 const SEARCH_DEBOUNCE = 250;
 
@@ -389,24 +391,67 @@ function useNotifications() {
   }, []);
   usePoll(refreshCount, UNREAD_EVERY);
 
+  // The cursor for "Show older" (#1000): the page's `next_before`, null when
+  // the server says there is nothing older. `epoch` stamps each fresh open so
+  // an older page that lands after a re-open is dropped rather than appended
+  // to a list it does not belong to.
+  const [next, setNext] = useState(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const epoch = useRef(0);
+
   const load = useCallback(() => {
+    const mine = ++epoch.current;
     setLoading(true);
-    fetchNotifications({ limit: 20 })
+    setNext(null);
+    setLoadingMore(false);
+    setMoreFailed(false);
+    fetchNotifications({ limit: NOTES_PAGE })
       .then((d) => {
+        if (mine !== epoch.current) return;
         setItems(
           Array.isArray(d?.items)
             ? d.items.map((n) => ({ ...n, kind: NOTE_KIND[n.kind] ?? n.kind }))
             : [],
         );
+        setNext(d?.next_before ?? null);
         if (d?.unread != null) setUnread(Number(d.unread) || 0);
         setFailed(false);
       })
       .catch(() => {
+        if (mine !== epoch.current) return;
         setItems([]);
         setFailed(true);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (mine === epoch.current) setLoading(false);
+      });
   }, []);
+
+  const loadMore = useCallback(() => {
+    if (next == null) return;
+    const mine = epoch.current;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    fetchNotifications({ limit: NOTES_PAGE, before: next })
+      .then((d) => {
+        if (mine !== epoch.current) return;
+        const more = Array.isArray(d?.items)
+          ? d.items.map((n) => ({ ...n, kind: NOTE_KIND[n.kind] ?? n.kind }))
+          : [];
+        setItems((list) => {
+          const have = new Set(list.map((n) => n.id));
+          return [...list, ...more.filter((n) => !have.has(n.id))];
+        });
+        setNext(d?.next_before ?? null);
+      })
+      .catch(() => {
+        if (mine === epoch.current) setMoreFailed(true);
+      })
+      .finally(() => {
+        if (mine === epoch.current) setLoadingMore(false);
+      });
+  }, [next]);
 
   const onRead = useCallback(
     (id) => {
@@ -423,7 +468,18 @@ function useNotifications() {
     markAllRead().catch(refreshCount);
   }, [refreshCount]);
 
-  return { unread, items, loading, failed, load, onRead, onMarkAll };
+  return {
+    unread,
+    items,
+    loading,
+    failed,
+    load,
+    onRead,
+    onMarkAll,
+    onMore: next != null ? loadMore : undefined,
+    loadingMore,
+    moreFailed,
+  };
 }
 
 /**
@@ -768,6 +824,9 @@ export default function AppFrame() {
             loading={notes.loading}
             error={notes.failed}
             onRetry={notes.load}
+            onMore={notes.onMore}
+            moreBusy={notes.loadingMore}
+            moreError={notes.moreFailed}
           />
         }
         me={

@@ -94,6 +94,22 @@ export default {
       render: () => <Demo items={[]} error="The server did not answer." onRetry={() => {}} />,
     },
     {
+      name: "Show older",
+      note: "the last thing in the list, when there may be more",
+      // Two rows, so the foot of the list is in view without scrolling.
+      render: () => <Demo items={NOTES.slice(0, 2)} onRead={() => {}} onMore={() => {}} />,
+    },
+    {
+      name: "Show older, working",
+      note: "it reads Loading… and will not fire twice",
+      render: () => <Demo items={NOTES.slice(0, 2)} onRead={() => {}} onMore={() => {}} moreBusy />,
+    },
+    {
+      name: "Show older, failed",
+      note: "the failure is said above the button, which stays to be tried again",
+      render: () => <Demo items={NOTES.slice(0, 2)} onRead={() => {}} onMore={() => {}} moreError />,
+    },
+    {
       name: "Closed, with three waiting",
       note: "what sits in the app bar",
       render: () => (

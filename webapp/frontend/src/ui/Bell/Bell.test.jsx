@@ -161,6 +161,24 @@ describe("Bell", () => {
     expect(screen.getByText(/Nothing needs you/)).toHaveClass("menu__empty");
   });
 
+  it("offers Show older only when it is given a way to fetch them", async () => {
+    const onMore = vi.fn();
+    const { rerender } = render(<Demo />);
+    await openIt();
+    expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    rerender(<Demo onMore={onMore} />);
+    await userEvent.click(screen.getByRole("button", { name: "Show older" }));
+    expect(onMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Loading… on a busy Show older, and does not fire it again", async () => {
+    const onMore = vi.fn();
+    render(<Demo onMore={onMore} moreBusy />);
+    await openIt();
+    await userEvent.click(screen.getByRole("button", { name: "Loading…" }));
+    expect(onMore).not.toHaveBeenCalled();
+  });
+
   it("says it is loading", async () => {
     render(<Demo items={[]} loading />);
     await openIt("Notifications");
