@@ -866,7 +866,10 @@ async def test_a_pages_own_reveal_in_a_session_stays_on_that_session_while_binne
     key = _bin_key(data, true_name)
     sessions = {s["title"]: s["key"] for s in data["sessions"]}
     [reveal] = data["shelf"]["reveals"]
-    assert (reveal["lore_key"], reveal["session_key"]) == (key, sessions[w.played.title])
+    assert (reveal["lore_key"], reveal["session_key"]) == (
+        key,
+        sessions[w.played.title],
+    )
     assert reveal["title"] == party_name and reveal["taken_back"] is False
 
     new_id = await _import(api, content)
@@ -884,9 +887,7 @@ async def test_a_pages_own_reveal_in_a_session_stays_on_that_session_while_binne
     # It opens nothing, and it is not among her handouts, until a GM restores
     # the page.
     assert await _ok(await api("priya", "GET", f"{base}/handouts")) == []
-    assert (
-        await api("priya", "GET", f"{base}/lore/{new_ring.id}")
-    ).status_code == 404
+    assert (await api("priya", "GET", f"{base}/lore/{new_ring.id}")).status_code == 404
 
 
 # ── The new campaign ─────────────────────────────────────────────────────────
@@ -1668,21 +1669,28 @@ async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
     # Anything else that is not a version this one reads: a word, a digit
     # that is not a number ("²" is one to ``str.isdigit``), digits of another
     # script, nothing at all.
+    # Asked of the import itself (the route allows five a minute); the route
+    # turns its ``ImportError`` into the 422 above, and anything else is a 500.
     for odd in ("one", "²", "١٧", "", "16.5", None, 0):
-        response = await api(
-            "dana",
-            "POST",
-            "/api/campaigns/import",
-            files={
-                "file": (
-                    "export.zip",
-                    _zip(_bin_file(schema_version=odd)),
-                    "application/zip",
-                )
-            },
-        )
-        assert response.status_code == 422, (odd, response.text)
-        assert f"Supported versions: 2 to {newest}" in response.json()["detail"], odd
+        with pytest.raises(import_service.ImportError) as refused:
+            await import_service.import_campaign(
+                _zip(_bin_file(schema_version=odd)), world.users["dana"], db
+            )
+        assert f"Supported versions: 2 to {newest}" in str(refused.value), odd
+    response = await api(
+        "dana",
+        "POST",
+        "/api/campaigns/import",
+        files={
+            "file": (
+                "export.zip",
+                _zip(_bin_file(schema_version="²")),
+                "application/zip",
+            )
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert f"Supported versions: 2 to {newest}" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(
