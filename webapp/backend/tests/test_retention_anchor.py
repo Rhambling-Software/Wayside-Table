@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app import retention
 from app.config import settings
@@ -166,6 +166,42 @@ def test_a_failed_run_still_counts_from_its_last_update():
     assert not retention.audio_window_catches(session, sixty, REF)
     # Binning on success does not take it at once; it waits out its window.
     assert not retention.transcribed_successfully(session)
+
+
+def test_a_failed_run_counts_from_when_its_audio_arrived_not_its_last_update():
+    """#798: ``audio_received_at`` outranks ``updated_at``, which any write moves."""
+    session = _session(
+        audio_file_path="/audio/failed",
+        audio_processing_status=AudioProcessingStatus.failed,
+        audio_received_at=REF - timedelta(days=50),
+        updated_at=REF - timedelta(days=1),
+    )
+
+    assert retention.audio_retention_anchor(session) == REF - timedelta(days=50)
+    assert retention.audio_window_catches(
+        session, {**EVERY_POLICY[0], "audio_days": 30}, REF
+    )
+
+
+def test_a_processed_session_keeps_its_processing_anchor_over_audio_received_at():
+    session = _session(
+        audio_file_path="/audio/ready",
+        audio_processing_status=AudioProcessingStatus.ready,
+        audio_processed_at=REF - timedelta(days=10),
+        audio_received_at=REF - timedelta(days=50),
+        updated_at=REF - timedelta(days=1),
+    )
+
+    assert retention.audio_retention_anchor(session) == REF - timedelta(days=10)
+
+
+def test_a_failed_row_with_neither_stamp_falls_back_to_updated_at():
+    session = _session(
+        audio_processing_status=AudioProcessingStatus.failed,
+        updated_at=REF - timedelta(days=7),
+    )
+
+    assert retention.audio_retention_anchor(session) == REF - timedelta(days=7)
 
 
 _STAMP = REF - timedelta(days=3)
@@ -424,3 +460,82 @@ async def test_erasing_a_member_does_not_restart_everyone_elses_clock(
         .all()
     )
     assert remaining == []
+
+
+# ── 4. A failed run: a write to its row must not restart its clock (#798) ─────
+
+
+async def _seed_failed_session(db, campaign: Campaign, gm: User, audio_dir: Path):
+    """The shared session, but its processing only ever failed (25 days ago)."""
+    session, ade = await _seed_shared_session(db, campaign, gm, audio_dir)
+    await db.execute(
+        delete(TranscriptSegment).where(TranscriptSegment.session_id == session.id)
+    )
+    session.transcript = None
+    session.transcript_updated_at = None
+    session.audio_processed_at = None
+    session.audio_processing_status = AudioProcessingStatus.failed
+    session.audio_received_at = PROCESSED
+    session.updated_at = PROCESSED
+    await db.flush()
+    return session, ade
+
+
+async def _assert_failed_clock_unmoved(db, gm_client, campaign, session, clock):
+    session_id = str(session.id)
+    # Day 25 of a 30-day window: nothing yet.
+    assert await _previewed(gm_client, campaign) == (set(), set())
+    # A week on: day 32 since the audio arrived, and the preview says so...
+    clock["now"] = REF + timedelta(days=7)
+    assert await _previewed(gm_client, campaign) == ({session_id}, set())
+    # ...and the sweep agrees.
+    await _enforce_retention_async()
+    await db.refresh(session)
+    assert session.audio_processing_status == AudioProcessingStatus.trashed
+
+
+async def test_erasing_a_member_from_a_failed_run_does_not_restart_its_clock(
+    db,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    gm_user: User,
+    same_task_session,
+    monkeypatch,
+    audio_dir,
+):
+    clock = {"now": REF}
+    monkeypatch.setattr(retention, "retention_now", lambda: clock["now"])
+    session, ade = await _seed_failed_session(db, campaign, gm_user, audio_dir)
+
+    result = await run_member_erasure(db, campaign.id, ade.id)
+
+    assert result["wavs_deleted"] == 1
+    await db.refresh(session)
+    assert not (audio_dir / f"{ADE_DISCORD}.wav").exists()
+    assert session.erasure_notes
+    # The erase wrote to the row, which is what used to restart the clock.
+    assert session.updated_at > PROCESSED
+    assert session.audio_received_at == PROCESSED
+    await _assert_failed_clock_unmoved(db, gm_client, campaign, session, clock)
+
+
+async def test_editing_a_failed_runs_title_does_not_restart_its_clock(
+    db,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    gm_user: User,
+    same_task_session,
+    monkeypatch,
+    audio_dir,
+):
+    clock = {"now": REF}
+    monkeypatch.setattr(retention, "retention_now", lambda: clock["now"])
+    session, _ = await _seed_failed_session(db, campaign, gm_user, audio_dir)
+
+    session.title = "The drowned road, renamed"
+    await db.flush()
+    await db.refresh(session)
+
+    assert session.updated_at > PROCESSED
+    assert session.audio_received_at == PROCESSED
+    await _assert_failed_clock_unmoved(db, gm_client, campaign, session, clock)
