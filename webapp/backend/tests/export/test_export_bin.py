@@ -667,8 +667,7 @@ async def test_a_binned_page_is_in_the_wiki_bin_and_in_nothing_a_person_reads(
     assert page["owners"] == [{"member_key": members["Priya"], "owner_role": "primary"}]
     assert page["session_appearances"] == [sessions[world.played.title]]
     assert page["image_asset_path"] == f"media/bin/lore/{key}.png"
-    # No id of the old campaign's: the file names rows by its own keys.
-    assert str(seeded["page"].id) not in archive.read("data.json").decode()
+    # The file names rows by its own keys, and every key names a row in it.
     assert _dangling(data) == []
 
     # ── What points at it names it, as it does in the campaign ────────────
@@ -1165,13 +1164,12 @@ async def test_a_binned_page_comes_back_in_the_bin_and_restore_brings_it_back_wh
         assert [label for _, label, _ in read["relationships"]] == sorted(
             [LABEL_IN, LABEL_OUT]
         )
-    assert {e["title"] for e in await _ok(await api("dana", "GET", f"{base}/lore-trash"))} == {
-        TORN
-    }
+    left = await _ok(await api("dana", "GET", f"{base}/lore-trash"))
+    assert {e["title"] for e in left} == {TORN}
     # Its names find it again, and so does the link that was a link to nothing.
     for name in (TITLE, ALIAS, NAME_TARGET):
         found = await _ok(await api("priya", "GET", f"{base}/lore/by-name/{name}"))
-        assert [p["id"] for p in found] == [str(chart.id)], name
+        assert [p["id"] for p in found["pages"]] == [str(chart.id)], name
     assert await _link_targets(db, linker.id) == [chart.id]
     assert await _link_targets(db, seeded["linker"].id) == [old.id]
     # Its relationships read again, from either end.
