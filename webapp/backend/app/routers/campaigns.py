@@ -41,6 +41,7 @@ from app.concurrency import require_unmodified_since
 from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
+from app.retention import readable_transcript
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.lore_entry import LoreAttachment
 from app.models.notification import NotificationKind
@@ -1524,7 +1525,8 @@ async def retention_preview(
     PATCH; one left out is "the instance's", as a null is on the campaign. The
     answer is the nightly sweep's own selection (``retention.
     select_retention_catch``) run with that pair: the sessions whose audio would
-    go to the bin, and those whose transcript would be cleared.
+    go to the bin, and those whose transcript would (#680) — with how many
+    days the bin keeps either before it is deleted for good.
 
     An over-cap pair is refused with the same 400 and the same sentence
     ``PATCH /api/campaigns/{id}`` gives, so the page can say so before anyone
@@ -1554,6 +1556,7 @@ async def retention_preview(
     return RetentionPreviewResponse(
         audio=newest_first(catch.audio),
         transcripts=newest_first(catch.transcripts),
+        bin_days=await settings_service.get_audio_trash_retention_days(db),
     )
 
 
@@ -2568,7 +2571,7 @@ async def set_member_role(
 @router.get("/{campaign_id}/members/search", response_model=list[dict])
 async def search_non_members(
     campaign_id: uuid.UUID,
-    q: str = Query(default="", min_length=1),
+    q: str = Query(default="", max_length=200),
     _: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
@@ -2580,7 +2583,15 @@ async def search_non_members(
 
     *current_user* is the searcher, whose own campaigns decide the
     `played_with` scope and each result's `shared_campaign`.
+
+    Fewer than two characters (after trimming) finds nobody (#702): a letter
+    would otherwise list a slice of every account on the instance. It answers
+    ``[]`` rather than 422, as the session search does for a blank query, so a
+    client that asks early is never shown an error.
     """
+    q = q.strip()
+    if len(q) < 2:
+        return []
     results = await campaign_service.search_non_members(
         db, campaign_id, q, current_user.id
     )
@@ -2685,6 +2696,9 @@ async def search_session_memory(
                 .where(
                     Session.campaign_id == campaign_id,
                     Session.transcript.is_not(None),
+                    # Not one in the bin (#680): it is still stored, and
+                    # still indexed, until the sweep destroys it.
+                    Session.transcript_trashed_at.is_(None),
                     Session.transcript_search_vector.op("@@")(ts_query),
                 )
                 .order_by(occurred_at.desc())
@@ -7989,7 +8003,10 @@ async def export_campaign(
                 "confirmed_time": _iso(s.confirmed_time),
                 "end_time": _iso(s.end_time),
                 "recording_url": s.recording_url,
-                "transcript": s.transcript,
+                # What is in the bin does not travel (#680): a binned
+                # transcript is left out, so an import cannot bring back
+                # as live what the retention window had already taken.
+                "transcript": readable_transcript(s),
                 "summary": s.summary,
                 "canonical_names": s.canonical_names or [],
                 "transcript_updated_at": _iso(s.transcript_updated_at),
@@ -8349,8 +8366,8 @@ async def export_campaign(
                 lines += ["", s.description]
             if s.summary:
                 lines += ["", "## Summary", "", s.summary]
-            if s.transcript:
-                lines += ["", "## Transcript", "", s.transcript]
+            if readable_transcript(s):
+                lines += ["", "## Transcript", "", readable_transcript(s)]
             table_note = table_note_by_session.get(s.id)
             if table_note is not None:
                 lines += ["", "## Notes", "", table_note.content]

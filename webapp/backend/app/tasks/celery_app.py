@@ -194,7 +194,9 @@ celery_app.conf.update(
             # Scheduled ahead of enforce-retention in this table for readability
             # only — they are independent, and the warning's lead time is what
             # actually keeps it ahead of the sweep. Idempotent per trip through
-            # the trash via audio_deletion_warned_at.
+            # the trash via audio_deletion_warned_at. It warns about a
+            # transcript in the bin as well (#680), on the same lead, with
+            # transcript_deletion_warned_at as that marker.
             "task": "app.tasks.reminder_tasks.warn_before_audio_deletion",
             "schedule": 86400.0,  # every 24 hours
         },

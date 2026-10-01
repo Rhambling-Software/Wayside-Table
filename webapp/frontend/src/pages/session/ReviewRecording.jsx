@@ -14,11 +14,17 @@
  * - Folded: **who the recording heard**, and **the full transcript**, which
  *   can be corrected until it is approved, and which an event's citation
  *   opens at its line (`jump`, D104).
+ * - **A transcript in the bin** (#680): the retention window put it there, and
+ *   the server sends none of its words while it is. In place of the two folds
+ *   the page says so, until when, and offers **Restore** — the transcript's
+ *   counterpart of the state line's "the recording is in the bin", except
+ *   that a GM can take this one back without an admin.
  */
 
 import { Banner, Button, Icon, useAsync } from "../../ui/index.js";
-import { retryAudio } from "../../api/sessions.js";
+import { restoreTranscript, retryAudio } from "../../api/sessions.js";
 import { useMinute } from "../../utils/when.js";
+import { slotDay } from "./sessionText.js";
 import ErasureNotes from "./ErasureNotes.jsx";
 import TranscriptState from "./TranscriptState.jsx";
 import ReviewSpeakers from "./ReviewSpeakers.jsx";
@@ -66,6 +72,59 @@ export function ApprovalFailed({ approve, children }) {
   );
 }
 
+/**
+ * The transcript's bin (#680): that it is there and until when, **Restore**,
+ * and what a restore did. `restore` is the page's `useAsync`, so the line
+ * that follows a restore outlives the banner it replaces.
+ */
+export function TranscriptBin({ session, restore }) {
+  const binned = Boolean(session.transcript_trashed_at);
+  const day = session.transcript_permanent_deletion_at
+    ? slotDay(session.transcript_permanent_deletion_at)
+    : null;
+  return (
+    <>
+      {binned && (
+        <Banner
+          kind="quiet"
+          icon="clock"
+          className="sess-rev__bin"
+          title="The transcript is in the bin"
+          actions={
+            <Button size="sm" busy={restore.busy} onClick={() => restore.run()}>
+              Restore
+            </Button>
+          }
+        >
+          {day ? `It is deleted for good on ${day}.` : "It is to be deleted for good."} Until then
+          nobody can read or search it.
+        </Banner>
+      )}
+      {!binned && restore.status === "done" && (
+        <Banner kind="quiet" className="sess-rev__bin" title="The transcript is restored">
+          {restore.result?.returns_to_bin
+            ? "It is older than this campaign keeps transcripts, so the nightly clean-up puts it back in the bin unless they are kept for longer."
+            : null}
+        </Banner>
+      )}
+      {restore.failed && (
+        <Banner
+          kind="warn"
+          className="sess-rev__failed"
+          title="The transcript was not restored"
+          actions={
+            <Button size="sm" busy={restore.busy} onClick={restore.retry}>
+              Try again
+            </Button>
+          }
+        >
+          It is still in the bin — try again.
+        </Banner>
+      )}
+    </>
+  );
+}
+
 export default function ReviewRecording({
   session,
   members,
@@ -87,6 +146,20 @@ export default function ReviewRecording({
     await retryAudio(session.id);
     await onChanged?.();
     return true;
+  });
+
+  const restore = useAsync(async () => {
+    let answer = null;
+    try {
+      answer = await restoreTranscript(session.id);
+    } catch (e) {
+      // Out of the bin already — another GM, another tab, or the nightly
+      // clean-up after the window was lengthened. Nothing failed; the page
+      // only has to catch up.
+      if (e?.status !== 409) throw e;
+    }
+    await onChanged?.();
+    return answer ?? {};
   });
 
   return (
@@ -134,6 +207,7 @@ export default function ReviewRecording({
         </div>
       )}
 
+      <TranscriptBin session={session} restore={restore} />
       <ReviewSpeakers read={speakers} members={members} />
       <ReviewTranscript
         session={session}

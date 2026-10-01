@@ -627,8 +627,8 @@ function RetentionStep({ foot, registerSave }) {
               />
             )}
             <p className="form__hint">
-              There is no bin behind a transcript. Where audio has already gone, it is the
-              only record of a session.
+              A transcript that goes waits in a bin first, as audio does. Where audio has already
+              gone, it is the only record of a session.
             </p>
           </div>
         </div>
