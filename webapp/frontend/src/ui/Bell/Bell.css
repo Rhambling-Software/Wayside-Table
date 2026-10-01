@@ -115,3 +115,19 @@
 .notes__state {
   padding: var(--sp-4);
 }
+
+/* On a phone the bell is not the last thing in the bar (Contents sits to its
+   right), so a 24rem panel hung from the bell's right edge ran off the
+   screen's left: the heading read "ications" (#1000's render check). The
+   panel hangs from the bar instead, inside its 16px gutters, as the search's
+   results do. */
+@container app (max-width: 640px) {
+  .appbar .anchor.bell-anchor {
+    position: static;
+  }
+  .appbar .bell-anchor > .menu {
+    top: 100%;
+    right: var(--sp-4);
+    width: min(24rem, calc(100% - 2 * var(--sp-4)));
+  }
+}

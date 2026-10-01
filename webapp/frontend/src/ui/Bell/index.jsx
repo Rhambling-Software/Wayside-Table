@@ -255,7 +255,7 @@ export function Bell({
   }
 
   return (
-    <span className={cx("anchor", className)} ref={anchorRef}>
+    <span className={cx("anchor", "bell-anchor", className)} ref={anchorRef}>
       <button
         type="button"
         ref={triggerRef}
