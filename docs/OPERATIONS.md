@@ -836,7 +836,9 @@ you started your inference server, not a preference — same class of setting as
 If Redis is unreachable the caps are skipped and everything runs uncapped, with
 a warning per call. The cap governs how fast a backlog drains, not whether the
 output is correct, and an outage that also froze every transcription would be
-much worse than a briefly oversubscribed GPU.
+much worse than a briefly oversubscribed GPU. The app's own Redis clients give
+up after 2 s (connect and per-command), so a paused or unreachable Redis fails
+a request fast instead of hanging it.
 
 ### Seeing the queue
 

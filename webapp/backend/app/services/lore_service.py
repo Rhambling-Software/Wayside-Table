@@ -761,12 +761,10 @@ async def collect_relationship_focus(campaign_id: uuid.UUID) -> set[uuid.UUID]:
     import logging
 
     try:
-        import redis.asyncio as aioredis
-
-        from app.config import settings
+        from app import redis_pool
 
         key = f"lore_rel_focus:{campaign_id}"
-        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+        async with redis_pool.adhoc_client() as r:
             members = await r.smembers(key)
             await r.delete(key)
         return {uuid.UUID(m) for m in members}
@@ -809,14 +807,12 @@ async def schedule_relationship_proposals(
     import logging
 
     try:
-        import redis.asyncio as aioredis
-
-        from app.config import settings
+        from app import redis_pool
         from app.tasks.reminder_tasks import propose_lore_relationships
 
         key = f"lore_rel_pending:{campaign_id}"
         focus_key = f"lore_rel_focus:{campaign_id}"
-        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+        async with redis_pool.adhoc_client() as r:
             # Record what was approved before deciding whether to schedule, so
             # the approvals that arrive *inside* an open window still steer the
             # pass they are folded into rather than being invisible to it.

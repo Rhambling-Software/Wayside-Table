@@ -79,7 +79,12 @@ BOT_EVENTS_MAXLEN = 10000
 # task a connection whose loop is closed. That is #573, and its shape here would
 # have been quieter still than in the slot service — ``detect_unread_trim``
 # reads any failure as "no stream yet" and reports *no data loss*.
-_sync_pool = redis.ConnectionPool.from_url(settings.redis_url, decode_responses=True)
+#
+# It carries the same connect/read timeouts as the async pool (#841): its only
+# command is a non-blocking ``XADD``, so nothing here waits on Redis for data.
+_sync_pool = redis.ConnectionPool.from_url(
+    settings.redis_url, decode_responses=True, **redis_pool.TIMEOUT_KWARGS
+)
 
 
 def recording_channel(guild_id: str) -> str:
@@ -400,7 +405,11 @@ async def subscribe_recording_status(guild_id: str) -> AsyncIterator[dict]:
     is seen the moment it is published rather than being missed and leaving a
     clean stop reading as ``stale``.
     """
-    redis_client = redis_pool.client()
+    # The one blocking reader in the backend: the SSE stream waits on a
+    # subscription for up to 30 s per ``get_message``. A client with a 2 s read
+    # timeout (#841) would raise on every quiet gap, so this one has no read
+    # timeout; ``get_message(timeout=30.0)`` is what bounds the wait.
+    redis_client = redis_pool.blocking_client()
     pubsub = redis_client.pubsub()
     try:
         await pubsub.subscribe(recording_channel(guild_id))
