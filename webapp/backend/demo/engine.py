@@ -3659,6 +3659,7 @@ class Builder(WikiMixin, SheetsMixin):
                     status=SessionStatus.completed,
                     recorded_seconds=3600,
                     audio_processing_status=AudioProcessingStatus.failed,
+                    audio_received_at=end + timedelta(minutes=5),
                     audio_processing_error=(
                         "The transcriber answered with an error: model not loaded"
                     ),

@@ -131,21 +131,21 @@ def audio_retention_anchor(session: Session) -> datetime | None:
     """When an audio retention window starts counting for this session.
 
     The first successful processing for a processed session
-    (:func:`first_processed_at`); the last update for a run whose processing
-    has only ever failed, which has no such stamp. That second anchor is
-    unchanged by #791: ``updated_at`` moves on any write to the row, but a
-    failed run is kept so it can be reprocessed, and it always counted from
-    there. ``None`` for anything else — still uploading, say — which no window
-    catches.
+    (:func:`first_processed_at`); for a run whose processing has only ever
+    failed, when its audio was first received (``audio_received_at``, #798).
+    Both are write-once. ``updated_at`` is the last fallback, for a failed row
+    carrying neither (one imported from an older export): it moves on any
+    write to the row, so it is never preferred. ``None`` for anything else —
+    still uploading, say — which no window catches.
     """
     processed_at = first_processed_at(session)
     if processed_at is not None:
         return processed_at
-    if (
-        session.audio_processing_status == AudioProcessingStatus.failed
-        and session.updated_at is not None
-    ):
-        return session.updated_at
+    if session.audio_processing_status == AudioProcessingStatus.failed:
+        if session.audio_received_at is not None:
+            return session.audio_received_at
+        if session.updated_at is not None:
+            return session.updated_at
     return None
 
 
