@@ -430,12 +430,19 @@ class RetentionPreviewResponse(BaseModel):
     """What a proposed retention pair would take, per side (#778, IS-313).
 
     ``audio`` is the sessions whose recordings would go to the bin, and
-    ``transcripts`` those whose transcripts would be cleared, the next time the
+    ``transcripts`` those whose transcripts would (#680), the next time the
     nightly sweep runs — decided by the sweep's own selection. Newest first.
+    Neither list holds what is already in its bin: a window cannot take that
+    twice.
+
+    ``bin_days`` is how long either bin keeps what goes into it before the
+    sweep deletes it for good — the instance's ``audio_trash_retention_days``,
+    one grace for both — so the page can say when that would be.
     """
 
     audio: list[RetentionPreviewSession]
     transcripts: list[RetentionPreviewSession]
+    bin_days: int
 
 
 # ── Output schemas ────────────────────────────────────────────────────────────

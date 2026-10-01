@@ -27,6 +27,15 @@ threw away has no business being in it.
   scene goes unfiled, which is how it read.
 * **A removed prep item, line or veil** is left out.
 * **A deleted loot, XP or gold entry** is left out.
+* **A transcript in the bin** (#680) is left out of its session. This one
+  is a *field's* bin, not a row's: the retention sweep stamps
+  ``sessions.transcript_trashed_at`` and keeps the words until the bin's
+  grace has passed. The session travels — its summary, its notes, and the
+  dates its retention clock counts from — with ``transcript`` null and no
+  ``## Transcript`` in its Markdown file, exactly as it reads once the
+  sweep has destroyed the words. The stamp itself is not written. (The
+  structured ``transcript_segments`` rows were never in the file.) A
+  recording never travels at all, in its bin or out of it.
 
 **What is ended but not binned keeps travelling, as what it is:** a cancelled
 session; a hidden post, as hidden; a reveal taken back, as taken back; a card
@@ -46,12 +55,17 @@ Board that some day does, must not get a live row out of it. Everything that
 names the skipped row by key then finds no row, and degrades as a missing key
 always has.
 
+A session that says its transcript was in the bin keeps its other fields and
+comes in with no transcript: :func:`transcript_binned`. The exporter never
+writes that either, for the same reason.
+
 A file made **before** this fix can hold a binned page with nothing to mark
 it. That cannot be told apart from a live page, and it imports live: the cure
 is to export again.
 
 ``tests/export/test_export_bin.py`` holds the ledger of every soft-deletable
-table and fails when a new one appears without a line here.
+table, and of every column that bins part of a row, and fails when a new one
+appears without a line here.
 """
 
 from __future__ import annotations
@@ -62,6 +76,20 @@ DELETED_MARKS = ("deleted_at", "deleted")
 #: The same, for a row whose Remove is its delete (a prep item, a table rule).
 #: Not a shelf card: ``removed_at`` there is "off this shelf", which travels.
 REMOVED_MARKS = (*DELETED_MARKS, "removed_at")
+
+
+#: The key a session in ``data.json`` can say "my transcript was in the bin"
+#: with (#680). The column's own name, which is what a file would carry.
+TRANSCRIPT_BIN_MARK = "transcript_trashed_at"
+
+
+def transcript_binned(row) -> bool:
+    """Whether *row* (one session from ``data.json``) says its transcript was
+    in the bin, and so must not come in as a live one.
+
+    Anything truthy counts, as in :func:`marked_deleted`.
+    """
+    return isinstance(row, dict) and bool(row.get(TRANSCRIPT_BIN_MARK))
 
 
 def marked_deleted(row, marks: tuple[str, ...] = DELETED_MARKS) -> bool:

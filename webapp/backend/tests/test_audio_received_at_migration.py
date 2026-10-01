@@ -30,14 +30,14 @@ def _module():
     return module
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (it moved here from
-    ``tests/sheets/test_sheets_reveal.py`` with ``a798c0d1e2f3``)."""
+def test_this_migration_sits_where_it_was_written():
+    """Its place in the chain. The "one head" pin follows the newest
+    migration, and moved on to ``tests/test_transcript_bin_migration.py``
+    with ``b680d1e2f3a4`` (#680)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a798c0d1e2f3"]
     assert scripts.get_revision("a798c0d1e2f3").down_revision == "11d4e5f6a7b8"
 
 

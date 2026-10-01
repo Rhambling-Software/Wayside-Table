@@ -817,6 +817,10 @@ p.sess-tally {
 .sess-rev__failed {
   margin-top: var(--sp-3);
 }
+/* A transcript in the bin (#680): where its two folds would be. */
+.sess-rev__bin {
+  margin-top: var(--sp-3);
+}
 .sess-rev__busy {
   margin: 0 0 var(--sp-3);
 }

@@ -167,7 +167,7 @@ bot is down is delivered when it comes back rather than lost.
 | `session_cancelled` | A session is cancelled |
 | `session_completed` | A session auto-transitions to completed |
 | `session_at_risk` | A confirmed session is likely below quorum, **and no GM of the campaign can be told by DM** (D151) — otherwise it goes only to the GMs |
-| `audio_deletion_pending` | A trashed recording is about to be deleted for good, with the same rule as `session_at_risk` |
+| `audio_deletion_pending` | A trashed recording is about to be deleted for good, with the same rule as `session_at_risk`. A transcript in the bin (#680) is warned about in Quest Board only, and never posts here |
 | `notification_dm` | Not a post: one person's notification, sent to them as a Discord DM (see below) |
 | `session_summarised` | No longer sent since D96. It posted a draft summary, with 👍/⚠️/❌ accuracy reactions, when processing finished |
 | `session_summary_approved` | The GM approves the summary — since D96 the first and only time a summary is posted |

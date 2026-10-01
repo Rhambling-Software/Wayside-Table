@@ -770,7 +770,13 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     )
                     return
 
-                if not (session.summary or session.transcript):
+                # A transcript in the bin is sent to no model (#680): the
+                # run reads the summary alone, as it does for a session
+                # whose transcript has gone.
+                from app.retention import readable_transcript
+
+                transcript = readable_transcript(session)
+                if not (session.summary or transcript):
                     session.lore_generation_status = LoreGenerationStatus.failed
                     session.lore_generation_error = (
                         "No summary or transcript available."
@@ -835,20 +841,26 @@ def generate_lore_proposals(self, session_id: str) -> None:
 
                     from app.models.transcript_segment import TranscriptSegment
 
-                    segment_rows = list(
-                        (
-                            await db.execute(
-                                _seg_select(TranscriptSegment).where(
-                                    TranscriptSegment.session_id
-                                    == _uuid.UUID(session_id)
+                    segment_rows = (
+                        list(
+                            (
+                                await db.execute(
+                                    _seg_select(TranscriptSegment).where(
+                                        TranscriptSegment.session_id
+                                        == _uuid.UUID(session_id)
+                                    )
                                 )
                             )
+                            .scalars()
+                            .all()
                         )
-                        .scalars()
-                        .all()
+                        # The rows are the transcript too (#335), so a
+                        # binned one's are not read either (#680).
+                        if transcript is not None
+                        else []
                     )
                     chunks = lore_service.chunk_transcript_for_extraction(
-                        session.summary, session.transcript, segment_rows
+                        session.summary, transcript, segment_rows
                     )
 
                     if not chunks:
@@ -4685,6 +4697,13 @@ def warn_before_audio_deletion() -> None:
     Runs daily via Celery Beat. Idempotent per trip through the trash: the
     ``audio_deletion_warned_at`` marker stops a daily re-announcement, which
     would train a GM to ignore precisely the message they must not ignore.
+
+    A transcript in the bin is warned about by the same task, on the same lead
+    and to the same people (#680), with ``transcript_deletion_warned_at`` as
+    its marker. A session whose recording and transcript are both due gets one
+    warning that names both. Only the recording's warning can reach a Discord
+    channel, as it always could; a transcript's is the GMs' bell (and whatever
+    their own notification settings send on from it).
     """
     import asyncio
 
@@ -4694,16 +4713,18 @@ def warn_before_audio_deletion() -> None:
 async def _warn_before_audio_deletion_async(
     lead_days: int = AUDIO_DELETION_WARNING_LEAD_DAYS,
 ) -> int:
-    """Return the number of warnings sent. Separated for testing."""
+    """Return the number of warnings sent, one per session. Separated for testing."""
     import logging
     from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import select
 
+    from app import retention as retention_rules
     from app.database import task_session
+    from app.models.campaign import Campaign
     from app.models.notification import NotificationKind
     from app.models.session import AudioProcessingStatus, Session
-    from app.retention import permanent_deletion_at
+    from app.retention import permanent_deletion_at, transcript_permanent_deletion_at
     from app.services import (
         audit_service,
         notification_service,
@@ -4714,10 +4735,52 @@ async def _warn_before_audio_deletion_async(
 
     logger = logging.getLogger(__name__)
     sent = 0
+    recordings_warned = 0
+    transcripts_warned = 0
 
     async with task_session() as db:
         retention_days = await settings_service.get_audio_trash_retention_days(db)
         horizon = datetime.now(timezone.utc) + timedelta(days=lead_days)
+
+        # ── Transcripts in the bin that are about to be destroyed (#680) ──────
+        # Worked out first, so the recordings' loop below can fold a session's
+        # transcript into the warning it is already sending. Only a transcript
+        # the sweep would really destroy: not one whose campaign is in the
+        # trash (the sweep leaves those alone, and a restore brings them back),
+        # not one a run is in flight on, and not one the campaign's window no
+        # longer reaches — the sweep lets that one out of the bin instead, and
+        # "will be deleted soon" about it would be untrue.
+        transcripts_due: dict = {}
+        binned_transcripts = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.transcript_trashed_at.isnot(None),
+                        Session.transcript.isnot(None),
+                        Session.transcript_deletion_warned_at.is_(None),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for session in binned_transcripts:
+            transcript_deletion_at = transcript_permanent_deletion_at(
+                session, retention_days
+            )
+            if transcript_deletion_at is None or transcript_deletion_at > horizon:
+                continue
+            if retention_rules.in_flight(session):
+                continue
+            owner = await db.get(Campaign, session.campaign_id)
+            if owner is not None and owner.deleted_at is not None:
+                continue
+            policy = await settings_service.get_effective_retention(db, owner)
+            if not retention_rules.transcript_window_elapsed(
+                session, policy, retention_rules.retention_now()
+            ):
+                continue
+            transcripts_due[session.id] = session
 
         candidates = (
             (
@@ -4748,6 +4811,13 @@ async def _warn_before_audio_deletion_async(
             # the marker is that this message stays rare enough to be read.
             session.audio_deletion_warned_at = datetime.now(timezone.utc)
             sent += 1
+            recordings_warned += 1
+            # Its transcript is due as well: one warning, naming both (#680).
+            # The bell's sentence reads the two markers, so stamping this one
+            # here is what makes the row below say "recording and transcript".
+            if transcripts_due.pop(session.id, None) is not None:
+                session.transcript_deletion_warned_at = session.audio_deletion_warned_at
+                transcripts_warned += 1
 
             # The GMs' bell first, delivered by DM or email per their own
             # settings (D151, #736). With or without Discord.
@@ -4809,13 +4879,36 @@ async def _warn_before_audio_deletion_async(
                     session.id,
                 )
 
+        # ── Transcripts with no recording warned about beside them (#680) ─────
+        # The GMs' bell, and nothing to the channel: the channel post is the
+        # recording's, and nothing new goes to Discord for a transcript.
+        for session in transcripts_due.values():
+            # Marked before notifying, for the recording's reason above.
+            session.transcript_deletion_warned_at = datetime.now(timezone.utc)
+            sent += 1
+            transcripts_warned += 1
+            await notification_service.notify_campaign(
+                db,
+                kind=NotificationKind.audio_deletion_pending,
+                campaign_id=session.campaign_id,
+                subject_type="session",
+                subject_id=session.id,
+                gm_only=True,
+            )
+            logger.info(
+                "warn_before_audio_deletion: session %s's transcript warned in "
+                "the GMs' bell",
+                session.id,
+            )
+
         if sent:
             await audit_service.log_event(
                 db,
                 event="audio.deletion_warned",
                 description=(
-                    f"Warned about {sent} recording(s) due for permanent deletion "
-                    f"within {lead_days} day(s)"
+                    f"Warned about {recordings_warned} recording(s) and "
+                    f"{transcripts_warned} transcript(s) due for permanent "
+                    f"deletion within {lead_days} day(s)"
                 ),
             )
         await db.commit()
@@ -4864,6 +4957,8 @@ async def _enforce_retention_async() -> None:
 
     audio_dirs = 0
     audio_trashed = 0
+    transcripts_trashed = 0
+    transcripts_released = 0
     transcripts_cleared = 0
     cache_rows = 0
 
@@ -4916,7 +5011,7 @@ async def _enforce_retention_async() -> None:
             if _delete_session_audio_dir(session, logger):
                 audio_dirs += 1
 
-        # ── 2 and 3: what the policy windows catch (#778) ─────────────────────
+        # ── 2 and 4: what the policy windows catch (#778) ─────────────────────
         # Decided by `retention.select_retention_catch` and nothing else, the
         # same function the campaign's retention preview calls with the policy
         # a GM has typed — so the sentence a GM confirms before shortening a
@@ -4924,13 +5019,13 @@ async def _enforce_retention_async() -> None:
         #
         # Selected after pass 1 has run, as it always was: pass 1 only ever
         # clears audio that is already in the trash, which pass 2 skips
-        # anyway. Pass 2's changes (status, trashed_at) are not read by pass
-        # 3's test, so selecting both sides at once decides exactly what the
-        # two loops used to decide one after the other.
+        # anyway. And before pass 3, which only ever touches transcripts that
+        # are already in the bin — which this selection never holds — so
+        # selecting both sides here decides exactly what selecting each just
+        # before its own loop would.
         #
         # A session in a trashed campaign is skipped on both sides (#405): a
-        # campaign in the bin must come back whole if it is restored, and a
-        # NULLed transcript is not recoverable by restoring the campaign.
+        # campaign in the bin must come back whole if it is restored.
         catch = await retention_rules.select_retention_catch(
             db,
             now=now,
@@ -4969,11 +5064,57 @@ async def _enforce_retention_async() -> None:
                 policy["audio_days"],
             )
 
-        # ── 3. Transcript: retain_months expiry ───────────────────────────────
-        # NULL the transcript (FTS tsvector auto-clears) and purge the session's
-        # LoreExtractCache rows. Summaries and wiki/lore entries are untouched.
-        for session in catch.transcripts:
+        # ── 3. Transcript: the bin's grace (#680) ─────────────────────────────
+        # Every transcript already in the bin, before pass 4 adds tonight's.
+        # Three outcomes, and the first two destroy nothing:
+        #
+        # - **Left alone** — its campaign is in the trash (#405: a restored
+        #   campaign must come back whole), or a run is in flight on it (#791).
+        # - **Let out** — its campaign's window no longer reaches it. The only
+        #   way into this bin is the window, so a GM who shortened it by
+        #   mistake and put it back gets every transcript back without having
+        #   to restore them one by one, and nothing is destroyed under a
+        #   policy that says to keep it. Audio has no such rule because audio
+        #   reaches its bin by other roads as well (a GM's approval).
+        # - **Destroyed** — the window still reaches it and the grace has
+        #   passed. The same grace as audio's, `audio_trash_retention_days`.
+        #   This is what pass 3 used to do on the first tick: NULL the text
+        #   (the FTS tsvector clears with it), delete the structured rows, and
+        #   purge the session's LoreExtractCache. Summaries, highlights and
+        #   wiki entries are untouched.
+        binned = (
+            (
+                await db.execute(
+                    select(Session).where(Session.transcript_trashed_at.isnot(None))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for session in binned:
+            if session.campaign_id in trashed_campaign_ids:
+                continue
+            if retention_rules.in_flight(session):
+                continue
+            policy = await effective_for(session.campaign_id)
+            if not retention_rules.transcript_window_elapsed(session, policy, now):
+                # Also the way out for a stamp with no transcript under it,
+                # which nothing writes but which would otherwise sit for ever.
+                session.transcript_trashed_at = None
+                session.transcript_deletion_warned_at = None
+                if session.transcript is not None:
+                    transcripts_released += 1
+                    logger.info(
+                        "Retention: window no longer reaches it, transcript let "
+                        "out of the bin for session=%s",
+                        session.id,
+                    )
+                continue
+            if session.transcript_trashed_at >= trash_cutoff:
+                continue
             session.transcript = None
+            session.transcript_trashed_at = None
+            session.transcript_deletion_warned_at = None
             transcripts_cleared += 1
             # The structured rows hold the same words as the column (#335), so
             # clearing only the column would leave the transcript intact in the
@@ -4989,8 +5130,38 @@ async def _enforce_retention_async() -> None:
                 )
             )
             cache_rows += result.rowcount or 0
+            logger.info(
+                "Retention: bin grace elapsed, transcript deleted for session=%s",
+                session.id,
+            )
 
-        changed = bool(audio_dirs or audio_trashed or transcripts_cleared or cache_rows)
+        # ── 4. Transcript: retain_months expiry ───────────────────────────────
+        # Bin, do not destroy (#680) — what pass 2 does for audio, for the
+        # same reason: a window expiring should give the GM a last chance to
+        # notice, not delete the only record of what was said on a Beat tick.
+        # The words stay where they are; the stamp is what every reader checks
+        # (`retention.readable_transcript`). The effective lifetime of a
+        # transcript under retain_months is therefore N months + the bin's
+        # grace. `catch.transcripts` never holds one that is already in the
+        # bin, so the grace is stamped once and is not restarted nightly.
+        for session in catch.transcripts:
+            session.transcript_trashed_at = now
+            session.transcript_deletion_warned_at = None
+            transcripts_trashed += 1
+            logger.info(
+                "Retention: window elapsed, transcript moved to the bin for "
+                "session=%s",
+                session.id,
+            )
+
+        changed = bool(
+            audio_dirs
+            or audio_trashed
+            or transcripts_trashed
+            or transcripts_released
+            or transcripts_cleared
+            or cache_rows
+        )
         if changed:
             # Single audit entry per run that changed anything — counts only,
             # never any transcript text. Trashing is recorded separately from
@@ -5001,12 +5172,17 @@ async def _enforce_retention_async() -> None:
                 event="retention.enforced",
                 description=(
                     f"Retention sweep deleted {audio_dirs} audio dir(s), moved "
-                    f"{audio_trashed} to trash, cleared {transcripts_cleared} "
-                    f"transcript(s), purged {cache_rows} lore-extract cache row(s)"
+                    f"{audio_trashed} to trash, moved {transcripts_trashed} "
+                    f"transcript(s) to the bin, let {transcripts_released} back "
+                    f"out, deleted {transcripts_cleared} transcript(s), purged "
+                    f"{cache_rows} lore-extract cache row(s)"
                 ),
                 context={
                     "audio_dirs": audio_dirs,
                     "audio_trashed": audio_trashed,
+                    "transcripts_trashed": transcripts_trashed,
+                    "transcripts_released": transcripts_released,
+                    # Destroyed for good — the name it has always had here.
                     "transcripts_cleared": transcripts_cleared,
                     "cache_rows": cache_rows,
                 },
@@ -5014,9 +5190,12 @@ async def _enforce_retention_async() -> None:
             await db.commit()
             logger.info(
                 "enforce_retention: audio_dirs=%d audio_trashed=%d "
+                "transcripts_trashed=%d transcripts_released=%d "
                 "transcripts_cleared=%d cache_rows=%d",
                 audio_dirs,
                 audio_trashed,
+                transcripts_trashed,
+                transcripts_released,
                 transcripts_cleared,
                 cache_rows,
             )

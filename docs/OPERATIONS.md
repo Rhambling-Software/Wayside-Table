@@ -1234,6 +1234,41 @@ docker compose exec backend alembic upgrade head
   > instance during a restore. Retention behaviour moved underneath the
   > sentence and the sentence did not move with it.
 
+### How retention removes recordings and transcripts
+
+The nightly `enforce_retention` task is the only thing that removes either,
+and it never removes anything on the night its window runs out. Both go
+through a bin first, with the same grace: **Admin → Recording & retention →
+The bin keeps audio for** (`audio_trash_retention_days`, never less than 7).
+
+| | Recording (audio) | Transcript |
+|---|---|---|
+| Goes to the bin when | its campaign's audio window runs out, or a GM approves it under "bin once approved" | its campaign's transcript window runs out (#680) |
+| While it is in the bin | the files stay on the `audio_temp` volume | the words stay in the database, but nobody can read or search them, they are in no export and are sent to no model |
+| Who can take it back | an administrator (Admin → Recording & retention) | a GM of the campaign (the session's Review tab) |
+| Warned about | three days before it is deleted, to the campaign's GMs | the same, in the same notification when both are due together |
+| Deleted for good | once the bin's grace has passed | once the bin's grace has passed **and** the campaign's window still reaches it |
+
+Three things worth knowing before changing a window or the cap:
+
+- **Lengthening a transcript window empties the bin of what it no longer
+  reaches.** A GM (or an administrator, with the cap) who shortened a window
+  by mistake puts it back, and on the next nightly run every transcript the
+  new window keeps is let out again, however long it had been in the bin.
+  Restoring one transcript by hand does not change the window, so it is
+  binned again the next night with a fresh grace.
+- **A campaign in the trash is left alone.** Nothing of it is binned,
+  released or deleted until it is restored or purged. The bin's clock keeps
+  running meanwhile, so a transcript binned before the campaign was trashed
+  can be deleted on the first sweep after a late restore.
+- **Erasing a member still reaches a transcript in the bin**, and moves
+  neither the retention clock nor the bin's.
+
+A transcript that has been deleted for good is recoverable only from a
+database backup taken before the sweep that deleted it. The audit log's
+`retention.enforced` entry counts, per run, what went to each bin, what was
+let out and what was deleted.
+
 > A dump you have never restored is an untested backup. Rehearse the restore
 > below on a throwaway host at least once, and after any change to the DB roles
 > or the compose stack.

@@ -57,19 +57,65 @@ def permanent_deletion_at(
     return session.audio_trashed_at + timedelta(days=trash_retention_days)
 
 
+# ── A transcript in the bin (#680) ────────────────────────────────────────────
+#
+# An expired transcript goes to the bin before it is destroyed, as audio has
+# since #427. "In the bin" is one stamp, ``Session.transcript_trashed_at``: the
+# words are still in ``sessions.transcript`` and ``transcript_segments`` (so a
+# restore is whole, and nothing has to be copied anywhere), and every reader
+# asks :func:`readable_transcript` instead of the column, so a transcript in the
+# bin is served to nobody, found by no search and sent to no model. The two
+# things that must still reach the stored words read the column itself, on
+# purpose: the sweep that finally destroys them, and a member erase, which a
+# bin must never be a way round.
+
+
+def transcript_in_bin(session: Session) -> bool:
+    """Has the retention sweep put this session's transcript in the bin?"""
+    return session.transcript_trashed_at is not None
+
+
+def readable_transcript(session: Session) -> str | None:
+    """The transcript a reader may have: ``None`` while it is in the bin.
+
+    Every reader that serves the transcript, searches it, cites it or hands it
+    to a model goes through this, so "in the bin" means the same thing
+    everywhere. It does not mean "gone" — see :func:`transcript_in_bin`.
+    """
+    if transcript_in_bin(session):
+        return None
+    return session.transcript
+
+
+def transcript_permanent_deletion_at(
+    session: Session, trash_retention_days: int
+) -> datetime | None:
+    """When this session's binned transcript becomes eligible for destruction.
+
+    The same shape, and the same grace, as :func:`permanent_deletion_at`: the
+    date a GM is shown, the warning's deadline and the sweep's cutoff are one
+    piece of arithmetic. ``None`` when the transcript is not in the bin —
+    never "delete it now".
+    """
+    if session.transcript_trashed_at is None:
+        return None
+    return session.transcript_trashed_at + timedelta(days=trash_retention_days)
+
+
 # ── What a retention window catches — the sweep and its preview (#778) ─────────
 #
 # The nightly ``enforce_retention`` sweep and the campaign's retention preview
-# ask the same question: *given this policy, which sessions lose their audio,
-# and which lose their transcript?* The sweep acts on the answer; the preview
+# ask the same question: *given this policy, which sessions' audio goes to the
+# bin, and which sessions' transcripts?* The sweep acts on the answer; the preview
 # shows it to a GM before they save a shorter window. They share the functions
 # below and nothing else decides it, because a preview that can disagree with
 # the sweep is worse than no preview: it is the sentence in front of deleting
 # people's recorded voices, and it is believed.
 #
-# Only the two *policy-driven* passes are here. The sweep's first pass — the
-# grace period for audio that is already in the trash — does not read the
-# campaign's policy at all, so no retention change can add to or take from it.
+# Only the two *policy-driven* passes are here. The sweep's grace passes — for
+# audio and for transcripts already in the bin — are not a selection a GM
+# previews: audio's does not read the campaign's policy at all, and the
+# transcripts' reads it only to let a transcript back out (#680).
 
 
 def retention_now() -> datetime:
@@ -226,20 +272,20 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     return anchor < now - timedelta(days=policy["audio_days"])
 
 
-def transcript_window_catches(session: Session, policy: dict, now: datetime) -> bool:
-    """Would this policy clear this session's transcript at *now*?
+def transcript_window_elapsed(session: Session, policy: dict, now: datetime) -> bool:
+    """Is this session's transcript older than this policy keeps one, at *now*?
 
-    Only a session that still has transcript text: the sweep selects on the
-    column, and clears the structured rows alongside it. The window counts
-    from :func:`first_processed_at` — the same anchor as the audio's, so an
-    erase or a reprocess restarts neither (#791) — and a session in flight is
-    never caught, since a reprocess is about to rewrite this transcript.
+    The window alone: whether the transcript is already in the bin, and whether
+    a run is in flight, are the callers' questions. Two callers ask it —
+    :func:`transcript_window_catches`, for a transcript that is not in the bin
+    yet, and the sweep, which lets a transcript back **out** of the bin when
+    its campaign's window has been lengthened so that this is no longer true
+    (#680). The window counts from :func:`first_processed_at` — the same anchor
+    as the audio's, so an erase or a reprocess restarts neither (#791).
     """
     from app.services.settings_service import TRANSCRIPT_RETENTION_RETAIN_MONTHS
 
     if session.transcript is None:
-        return False
-    if in_flight(session):
         return False
     anchor = first_processed_at(session)
     if anchor is None:
@@ -247,6 +293,25 @@ def transcript_window_catches(session: Session, policy: dict, now: datetime) -> 
     if policy["transcript_mode"] != TRANSCRIPT_RETENTION_RETAIN_MONTHS:
         return False
     return anchor < subtract_months(now, policy["transcript_months"])
+
+
+def transcript_window_catches(session: Session, policy: dict, now: datetime) -> bool:
+    """Would this policy move this session's transcript to the bin at *now*?
+
+    Only a session that still has transcript text, and whose transcript is
+    **not already in the bin**: a binned transcript belongs to the grace-period
+    pass, not to the window, exactly as trashed audio does (#427) — otherwise
+    the sweep would re-stamp it every night and its grace would never end.
+    A session in flight is never caught, since a reprocess is about to rewrite
+    this transcript. The window itself is :func:`transcript_window_elapsed`.
+    """
+    if session.transcript is None:
+        return False
+    if transcript_in_bin(session):
+        return False
+    if in_flight(session):
+        return False
+    return transcript_window_elapsed(session, policy, now)
 
 
 @dataclass
@@ -265,15 +330,16 @@ async def select_retention_catch(
     campaign_id=None,
     skip_campaign_ids: frozenset | set = frozenset(),
 ) -> RetentionCatch:
-    """Which sessions lose their audio, and which their transcript, at *now*.
+    """Which sessions' audio, and which sessions' transcripts, go to the bin at *now*.
 
     The one decision both callers make (#778):
 
     - ``enforce_retention`` passes every campaign's **effective** policy
       (``get_effective_retention``, clamped to the instance cap) and the ids
       of campaigns in the trash, whose sessions nothing may touch while they
-      can still be restored whole (#405). It then trashes the audio and clears
-      the transcripts this returns.
+      can still be restored whole (#405). It then puts the audio and the
+      transcripts this returns in their bins (#427, #680); neither is
+      destroyed until the bin's grace has also passed.
     - The retention preview passes one campaign and the policy a GM has
       *typed* — resolved and clamped by the same
       ``settings_service.effective_retention_from`` — and shows the result.
@@ -285,7 +351,9 @@ async def select_retention_catch(
     # no longer filters on a date column, because its anchor is
     # :func:`first_processed_at`, which reads two.
     audio_query = select(Session).where(Session.audio_file_path.isnot(None))
-    transcript_query = select(Session).where(Session.transcript.isnot(None))
+    transcript_query = select(Session).where(
+        Session.transcript.isnot(None), Session.transcript_trashed_at.is_(None)
+    )
     if campaign_id is not None:
         audio_query = audio_query.where(Session.campaign_id == campaign_id)
         transcript_query = transcript_query.where(Session.campaign_id == campaign_id)

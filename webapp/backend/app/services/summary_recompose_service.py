@@ -499,9 +499,14 @@ async def _compose(
     # transcript edited since can move the boundaries; an index that no longer
     # exists is skipped, as it is there.
     missing_ranges: list[str] = []
-    if source.windows_failed and (session.transcript or "").strip():
+    # Not from a transcript in the bin (#680): the stretches are then
+    # simply not named, as for a session whose transcript has gone.
+    from app.retention import readable_transcript
+
+    transcript = readable_transcript(session)
+    if source.windows_failed and (transcript or "").strip():
         windows = audio_service.extraction_windows(
-            audio_service.compact_transcript(session.transcript),
+            audio_service.compact_transcript(transcript),
             header,
             audio_service.resolve_window(llm_cfg.context_tokens),
         )

@@ -161,6 +161,8 @@ export const playedSession = (o = {}) =>
     audio_processing_status: null,
     audio_processing_error: null,
     audio_permanent_deletion_at: null,
+    transcript_trashed_at: null,
+    transcript_permanent_deletion_at: null,
     audio_deleted_at: null,
     audio_retention_days: null,
     processing_wait: null,
