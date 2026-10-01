@@ -51,10 +51,13 @@ import "./Sheet.css";
 
 const shell = "qb qb-wiki charsheet sc lu";
 const signed = (n) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
+const CANT_LEVEL = "This character can't level up now.";
 
 /* ── Hit points (IS-418) ──────────────────────────────────────────────────── */
 
-function HpStep({ campaignId, sheetId, step, toLevel, hp, onHp, hpChange }) {
+const hitPoints = (n) => `${n} Hit Point${n === 1 ? "" : "s"}`;
+
+function HpStep({ campaignId, sheetId, step, toLevel, hp, onHp }) {
   const roll = useAsync(async (method) => {
     const answer = await rollForSheet(campaignId, sheetId, {
       generator: step.generator,
@@ -66,11 +69,15 @@ function HpStep({ campaignId, sheetId, step, toLevel, hp, onHp, hpChange }) {
     return answer;
   });
   if (step.mode === "none") return <p className="muted">This level brings no hit points of its own.</p>;
+  // The figures are the server's, and What changes' own: the sheet's Hit Points
+  // before the level and after all of it, this level's boosts included.
+  const moved = step.before != null && step.after != null ? `Max HP ${step.before} → ${step.after}` : null;
   if (step.mode === "formula") {
+    const sum = [moved, step.why].filter(Boolean).join(": ");
     return (
       <p className="muted">
-        {typeof step.gain === "number" ? `Level ${toLevel} brings ${step.gain} Hit Points` : `Level ${toLevel} brings its Hit Points`}
-        {step.why ? `: ${step.why}.` : "."} Nothing to choose.
+        {typeof step.gain === "number" ? `Level ${toLevel} brings ${hitPoints(step.gain)}.` : `Level ${toLevel} brings its Hit Points.`}
+        {sum ? ` ${sum}.` : ""} Nothing to choose.
       </p>
     );
   }
@@ -79,7 +86,8 @@ function HpStep({ campaignId, sheetId, step, toLevel, hp, onHp, hpChange }) {
   const fixed = methods.find((m) => m.kind === "fixed");
   const die = rolling?.die ? `d${rolling.die}` : "die";
   const rolled = step.rolled ?? null;
-  const gained = hpChange ? `Max HP ${hpChange.before} → ${hpChange.after}.` : "";
+  const dice = rolled?.results?.[0]?.dice ?? [];
+  const total = rolled?.results?.[0]?.total;
   return (
     <div className="lu__hp">
       <p className="muted">
@@ -88,12 +96,14 @@ function HpStep({ campaignId, sheetId, step, toLevel, hp, onHp, hpChange }) {
         {fixed ? `take the fixed ${fixed.value ?? "value"}` : null}. Constitution adds on top either way.
       </p>
       {rolled ? (
-        <div className="row-wrap">
-          <span className="slot is-set">
-            <Dice dice={rolled.results?.[0]?.dice ?? []} total={rolled.results?.[0]?.total} />
-            <small>rolled</small>
+        // One die is its own total: the picture is the die, and the words say
+        // it once ("7 rolled"). Several dice are each read out, then the total.
+        <p className="lu__rolled">
+          <Dice dice={dice} aria-hidden={dice.length === 1 ? "true" : undefined} />
+          <span>
+            <b>{total}</b> rolled
           </span>
-        </div>
+        </p>
       ) : (
         <div className="row-wrap">
           {rolling && (
@@ -115,7 +125,8 @@ function HpStep({ campaignId, sheetId, step, toLevel, hp, onHp, hpChange }) {
       {roll.failed && <InlineError>{roll.error?.message ?? "The die was not rolled."}</InlineError>}
       {step.done && (
         <p className="form__hint" role="status">
-          {step.method === rolling?.id ? "Rolled" : "Taken"}: {signed(hpChange ? hpChange.gain : step.value)} HP. {gained}
+          {step.method === rolling?.id ? "Rolled" : "Taken"}: {signed(typeof step.gain === "number" ? step.gain : step.value)} HP.
+          {moved ? ` ${moved}.` : ""}
           {rolled ? " The die is kept with the sheet, and the roll stands." : ""}
         </p>
       )}
@@ -184,7 +195,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
                 {r.name} <Chip>{r.kind}</Chip>
               </h4>
               {full?.summary ? <p className="cs__cardsum">{full.summary}</p> : null}
-              <KV rows={full ? [...cardLines(full), ["From", full.source?.pack_name ?? null]].filter(([, v]) => v) : []} />
+              <KV rows={full ? cardLines(full) : []} />
               {full && !full.eligible && <p className="rem">{full.why}</p>}
             </>
           );
@@ -410,12 +421,15 @@ export default function LevelUp() {
   const asking = useAsync((body) => previewLevelUp(campaignId, sheetId, body));
   const { run: runAsk, retry: retryAsk } = asking;
   const body = useMemo(() => ({ choices, ...(hp ? { hp } : {}) }), [choices, hp]);
+  // A reader the sheet already says can't level it is told why from the sheet
+  // (`advancement.level_why`), and the server is not asked to refuse.
+  const barred = sheet?.access?.can_level === false;
   useEffect(() => {
-    if (!sheetId) return;
+    if (!sheetId || barred) return;
     runAsk(body).then((answer) => {
       if (answer) setPreview(answer);
     });
-  }, [runAsk, sheetId, body]);
+  }, [runAsk, sheetId, barred, body]);
   const ask = useCallback(
     () =>
       retryAsk().then((answer) => {
@@ -464,6 +478,17 @@ export default function LevelUp() {
     );
   }
 
+  if (barred) {
+    return (
+      <Doc className={shell} label={label} title={LEVEL_UP}>
+        <p className="muted">{sheet.advancement?.level_why ?? CANT_LEVEL}</p>
+        <Link className="btn btn--ghost btn--sm" to={sheetUrl}>
+          Back to the sheet
+        </Link>
+      </Doc>
+    );
+  }
+
   if (load.status === "idle" || load.busy || (sheet && !preview && !previewError)) {
     return (
       <Doc className={shell} label={label} title={LEVEL_UP}>
@@ -478,7 +503,7 @@ export default function LevelUp() {
     return (
       <Doc className={shell} label={label} title={LEVEL_UP}>
         {refused ? (
-          <p className="muted">{error?.message ?? "This character can't level up now."}</p>
+          <p className="muted">{error?.message ?? CANT_LEVEL}</p>
         ) : (
           <Banner kind="warn" title="The level would not load" actions={<Button onClick={() => (load.failed ? load.retry() : ask())}>Try again</Button>}>
             The sheet is as it was. Try again in a moment.
@@ -494,13 +519,6 @@ export default function LevelUp() {
   const choose = (id) => (value) => setChoices((c) => ({ ...c, [id]: value }));
   const next = steps[index + 1] ?? null;
   const why = step?.done === false ? step.blocking : null;
-  const hpChange = (() => {
-    const row = (preview.changes ?? []).find((c) => c.path === "hp.max");
-    if (!row) return null;
-    const before = Number(row.before);
-    const after = Number(row.after);
-    return { before: row.before, after: row.after, gain: after - before };
-  })();
   const unfinished = steps.filter((s) => s.done === false).map((s) => s.label);
   const problem = (preview.problems ?? [])[0]?.message ?? null;
 
@@ -526,7 +544,7 @@ export default function LevelUp() {
         <section className="sc__step" aria-labelledby="lu-step-h">
           <div className="sc__body">
             {step.kind === "hp" && (
-              <HpStep campaignId={campaignId} sheetId={sheet.id} step={step} toLevel={preview.to_level} hp={hp} onHp={setHp} hpChange={hpChange} />
+              <HpStep campaignId={campaignId} sheetId={sheet.id} step={step} toLevel={preview.to_level} hp={hp} onHp={setHp} />
             )}
             {step.kind === "grants" && <GrantsStep step={step} toLevel={preview.to_level} />}
             {step.kind === "feat" && (

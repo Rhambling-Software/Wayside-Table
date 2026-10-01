@@ -56,7 +56,7 @@ export function cardLines(result) {
     ["Level", typeof result.level === "number" && result.kind !== "item" ? plain(result.level) : null],
     ["Damage", damageText(weapon.damage ?? f.damage)],
     ["Traits", traits.length ? [...new Set(traits)].map(traitText).join(", ") : null],
-    ["Category", category.length ? [...new Set(category)].join(" · ") : null],
+    ["Category", category.length ? capitalise([...new Set(category)].join(" · ")) : null],
     ["AC", typeof armor.ac_bonus === "number" ? `+${plain(armor.ac_bonus)}` : typeof armor.base_ac === "number" ? plain(armor.base_ac) : null],
     ["Bulk", f.bulk !== undefined && f.bulk !== null ? bulkText(f.bulk) : null],
     ["Weight", typeof f.weight_lb === "number" ? `${plain(f.weight_lb)} lb` : null],

@@ -21,6 +21,19 @@ describe("WhatChanges", () => {
     expect(within(row).getByText("Con 2 x 3")).toBeInTheDocument();
   });
 
+  it("says a dash where a row has nothing before it", () => {
+    render(<WhatChanges rows={[{ label: "Every other skill", before: "", after: "+1", why: "the level" }]} beforeLabel="Level 6" afterLabel="Level 7" />);
+    const row = screen.getByRole("row", { name: /Every other skill/ });
+    expect(within(row).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Every other skill", "—", "+1", "the level"]);
+  });
+
+  it("scrolls in a region a keyboard can reach, named as the table is", () => {
+    render(<WhatChanges rows={ROWS} beforeLabel="Level 6" afterLabel="Level 7" caption="What changes for Ossian Vale" />);
+    const region = screen.getByRole("region", { name: "What changes for Ossian Vale" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toContainElement(screen.getByRole("table", { name: "What changes for Ossian Vale" }));
+  });
+
   it("draws with one row", () => {
     render(<WhatChanges rows={ROWS.slice(0, 1)} beforeLabel="Level 1" afterLabel="Level 2" />);
     expect(screen.getAllByRole("row")).toHaveLength(2);

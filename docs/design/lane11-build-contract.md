@@ -567,7 +567,7 @@ All errors `{"detail": "…"}` (validation may add `"errors": [{path, message}]`
   "visibility": {path: audience_wire} | null,          // editors only (to_wire, with names)
   "locked_paths", "rolls_log": [...] | null,           // editors only
   "prose": { "<wiki_section>": "markdown" },           // D81, read from the page, filtered like the page
-  "advancement": {"mode":"xp"|"milestone","xp_current","xp_next","level","level_waiting": bool} | null,
+  "advancement": {"mode":"xp"|"milestone","xp_current","xp_next","level","level_waiting": bool,"level_why": str|null} | null,
   "access": {"role","can_edit","can_edit_visibility","can_lock","can_level","can_project","can_reveal","can_rest"},
   "version", "resources_rev", "updated_at", "updated_by": {"id","name"} | null,
   "notices": [ {"licence_id","text"} ] }               // definition + entries' licences (D64)
@@ -623,8 +623,12 @@ subtracts `xp.spent`; 5e cumulative `step("xp_thresholds", level+1)`); `xp.start
 
 **As built in PR 16** (`app/services/sheet_levelup.py`): a NULL-party award also counts for a character in
 no party at all; `xp.start` was not added (PF2e's `xp.current` is overridable, 5e keeps `xp.base`).
-`advancement` gains `next_level` and `max_level`; `level_waiting` = XP campaign ∧ `xp_current ≥ xp_next` ∧
-below the last level, and is not an `@ext` input. `access.can_level` is live: a GM always (a character), the
+`advancement` gains `next_level`, `max_level` and `level_why` (the sentence for why this reader can't level
+the sheet now, the same one route #27 refuses with; null when they can — the page shows it instead of asking
+#27 when `access.can_level` is false); `level_waiting` = XP campaign ∧ `xp_current ≥ xp_next` ∧
+below the last level, and is not an `@ext` input. Route #27's `hp` step carries `before`, `after` and `gain`
+(the sheet's `hp.max` before the level and after all of it, the working What changes reads) and, for a
+formula, `why` = the after sum as the sheet words it (D253). `access.can_level` is live: a GM always (a character), the
 owner only while waiting and `level` is not GM-locked. Route #23 on an active sheet rolls only `level =
 current + 1`, only the level's `hp.generator`, only for someone who may level; once rolled, that roll is the
 level's (`hp.method` fixed is refused). Route #27's step ids: `hp`, `features` (class `grants`), then per

@@ -1090,6 +1090,15 @@
   gap: var(--sp-3);
   min-width: 0;
 }
+.charsheet.lu .lu__rolled {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+}
+.charsheet.lu .lu__rolled b {
+  font-size: var(--step-1);
+}
 .charsheet.lu .lu__feat .sc__typed {
   display: flex;
   flex-wrap: wrap;

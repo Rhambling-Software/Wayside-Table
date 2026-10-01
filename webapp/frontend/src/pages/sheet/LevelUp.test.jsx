@@ -51,7 +51,7 @@ function ossianPreview(body) {
   const general = c.feat_general?.entry_id === FLEET ? { entry_id: FLEET, name: "Fleet" } : null;
   const skill = c.skill_increase ?? null;
   const steps = [
-    { id: "hp", kind: "hp", label: "Hit points", mode: "formula", gain: 10, why: "Class 8 + Con 2", done: true },
+    { id: "hp", kind: "hp", label: "Hit points", mode: "formula", before: 68, after: 78, gain: 10, why: "Ancestry 8 + 7 levels 70 (Class 8 + Con 2 each)", done: true },
     {
       id: "features",
       kind: "grants",
@@ -98,7 +98,7 @@ function ossianPreview(body) {
 }
 
 const GENERAL_OPTIONS = [
-  { entry_id: FLEET, name: "Fleet", kind: "feat", level: 1, summary: "Your Speed increases by 5 feet.", fields: { category: "general" }, source: { pack_name: "Player Core" }, eligible: true },
+  { entry_id: FLEET, name: "Fleet", kind: "feat", level: 1, summary: "Your Speed increases by 5 feet.", fields: { category: "general" }, source: { pack_name: "Player Core", licence: { id: "orc", name: "ORC License" } }, eligible: true },
   { entry_id: WALL_JUMP, name: "Wall Jump", kind: "feat", level: 7, summary: "Jump off a wall.", fields: { category: "skill" }, source: { pack_name: "Player Core" }, eligible: false, why: "Needs master in Athletics." },
 ];
 
@@ -127,7 +127,10 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
       "Skill increase",
       "What changes",
     ]);
-    expect(screen.getByText(/Level 7 brings 10 Hit Points: Class 8 \+ Con 2\. Nothing to choose\./)).toBeInTheDocument();
+    // The sum is the sheet's own wording (D253).
+    expect(
+      screen.getByText("Level 7 brings 10 Hit Points. Max HP 68 → 78: Ancestry 8 + 7 levels 70 (Class 8 + Con 2 each). Nothing to choose."),
+    ).toBeInTheDocument();
     expect(sheets.previewLevelUp).toHaveBeenCalledWith("c1", "sheet-ossian", { choices: {} });
 
     await user.click(screen.getByRole("button", { name: "Next: class features" }));
@@ -158,6 +161,10 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(take).toHaveAttribute("aria-disabled", "true");
 
     await user.click(screen.getByRole("button", { name: /^Fleet/ }));
+    // The card says where the feat is from once, and its category as a label.
+    expect(screen.getAllByText("From")).toHaveLength(1);
+    expect(screen.getByText("Player Core, ORC License")).toBeInTheDocument();
+    expect(screen.getByText("Category").nextElementSibling).toHaveTextContent(/^General$/);
     await user.click(screen.getByRole("button", { name: "Choose Fleet" }));
     await waitFor(() =>
       expect(sheets.previewLevelUp).toHaveBeenLastCalledWith("c1", "sheet-ossian", {
@@ -211,7 +218,13 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(deception).toHaveTextContent("+11");
     expect(deception).toHaveTextContent("+14");
     expect(deception).toHaveTextContent("skill increase: master");
-    expect(within(table).getByRole("row", { name: /Every other skill/ })).toHaveTextContent("+1");
+    // A row with nothing before it says so with a dash, not an empty cell.
+    const every = within(table).getByRole("row", { name: /Every other skill/ });
+    expect(within(every).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Every other skill", "—", "+1", "the level"]);
+    // Too wide for a phone: its region scrolls, and a keyboard can reach it.
+    const region = screen.getByRole("region", { name: /What changes for Ossian Vale/ });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toContainElement(table);
     expect(screen.getByText(/The sheet at level 6 is kept as a version first\. Reaching level 7 adds a milestone/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Reach level 7" }));
@@ -243,11 +256,41 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(screen.getByRole("button", { name: /Next: what changes/ })).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("counts a Constitution boost taken at this level, and says 1 Hit Point", async () => {
+    const hp = { id: "hp", kind: "hp", label: "Hit points", mode: "formula", done: true };
+    const level = (step) => ({ ...ossianPreview({}), from_level: 4, to_level: 5, steps: [{ ...hp, ...step }, { id: "review", kind: "review", label: "What changes" }] });
+    // Con 2 to 3 at level 5 is +1 for each of five levels, on top of the level's own ten.
+    sheets.previewLevelUp.mockResolvedValue(level({ before: 48, after: 63, gain: 15, why: "Ancestry 8 + 5 levels 55 (Class 8 + Con 3 each)" }));
+    const first = renderAt();
+    expect(
+      await screen.findByText("Level 5 brings 15 Hit Points. Max HP 48 → 63: Ancestry 8 + 5 levels 55 (Class 8 + Con 3 each). Nothing to choose.", {}, WAIT),
+    ).toBeInTheDocument();
+    first.unmount();
+    sheets.previewLevelUp.mockResolvedValue(level({ before: 4, after: 5, gain: 1, why: "5 levels 5 (Class 0 + Con 1 each)" }));
+    renderAt();
+    expect(await screen.findByText(/^Level 5 brings 1 Hit Point\. Max HP 4 → 5: /, {}, WAIT)).toBeInTheDocument();
+  });
+
   it("says why a player can't level yet, and goes back to the sheet", async () => {
     sheets.previewLevelUp.mockRejectedValue(refused(403, "This character isn't ready to level up yet."));
     renderAt();
     expect(await screen.findByText("This character isn't ready to level up yet.", {}, WAIT)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the sheet" })).toHaveAttribute("href", "/campaigns/c1/wiki/entry-1/sheet");
+  });
+
+  it("asks the server nothing when the sheet says this reader can't level it, and says why", async () => {
+    const why = "In this campaign the GM says when a character reaches a level.";
+    sheets.fetchSheet.mockResolvedValue({
+      ...OSSIAN,
+      advancement: { mode: "milestone", level: 6, next_level: 7, max_level: 20, level_waiting: false, level_why: why },
+      access: { role: "owner", can_edit: true, can_level: false },
+    });
+    renderAt();
+    expect(await screen.findByText(why, {}, WAIT)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Level up" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the sheet" })).toHaveAttribute("href", "/campaigns/c1/wiki/entry-1/sheet");
+    expect(sheets.previewLevelUp).not.toHaveBeenCalled();
+    expect(sheets.fetchLevelOptions).not.toHaveBeenCalled();
   });
 
   it("warns, with Try again, when the level would not load", async () => {
@@ -366,7 +409,9 @@ function tamPreview(body) {
           { id: "fixed", kind: "fixed", label: "Take the fixed value", value: 6 },
         ],
         ...(rolled ? { rolled: ROLL } : {}),
-        ...(value ? { done: true, method: hp.method, value, why: `${rolled ? "Rolled" : "Fixed"} ${value} + Con 2` } : { done: false, blocking: "Roll the die or take the fixed value first." }),
+        ...(value
+          ? { done: true, method: hp.method, value, before: 31, after: 31 + value + 2, gain: value + 2, why: `${rolled ? "Rolled" : "Fixed"} ${value} + Con 2` }
+          : { done: false, blocking: "Roll the die or take the fixed value first." }),
       },
       { id: "features", kind: "grants", label: "Class features", source: "Fighter", grants: [{ name: "Ability Score Improvement" }], done: true },
       {
@@ -416,6 +461,11 @@ describe("Level up · D&D 5e, Tam reaches level 4", () => {
       }),
     );
     expect(await screen.findByText(/Rolled: \+9 HP\. Max HP 31 → 40\./)).toBeInTheDocument();
+    // The die and what it came to, a space between: "7 rolled", said once.
+    const said = document.querySelector(".lu__rolled");
+    expect(said).toHaveTextContent(/^7\s*7 rolled$/);
+    expect(said.querySelector(".dice")).toHaveAttribute("aria-hidden", "true");
+    expect(said.querySelector(".dice + span")).toHaveTextContent(/^7 rolled$/);
     // Rolled: no second roll, and no taking the fixed value instead.
     expect(screen.queryByRole("button", { name: /Roll the d10/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Take 6" })).toBeNull();

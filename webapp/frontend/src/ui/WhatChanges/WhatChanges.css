@@ -1,0 +1,5 @@
+/* Wide enough that "Why" is a line or two, not a column of single words; on a
+   phone the Table's region scrolls sideways instead of squeezing it. */
+.tbl--changes {
+  min-width: 34rem;
+}
