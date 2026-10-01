@@ -346,6 +346,8 @@ export default function AdminUsers() {
         <Busy>Loading everyone…</Busy>
       ) : (
         <Section first>
+          {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
           <div className="tscroll" role="region" aria-label="Everyone on this server" tabIndex={0}>
             <table className="atbl atbl--wide">
               <thead>

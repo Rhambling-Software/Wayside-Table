@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enqueue import enqueue
 from app.auth.dependencies import require_admin
 from app.database import get_db
-from app.retention import audio_expires_at, permanent_deletion_at
+from app.retention import audio_expires_at, permanent_deletion_at, trash_purge_at
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ai_settings import CampaignAiSettings
 from app.models.session import AudioProcessingStatus, Session
@@ -1596,6 +1596,9 @@ class AdminCampaignListItem(BaseModel):
     is_archived: bool
     created_at: datetime
     deleted_at: datetime | None  # null unless include_deleted surfaced it
+    # When a campaign in the bin goes for good: ``retention.trash_purge_at``,
+    # the function the purge itself uses (#872). Null unless it is in the bin.
+    purge_at: datetime | None = None
 
 
 _RETENTION_OVERRIDE_FIELDS = (
@@ -1721,6 +1724,16 @@ async def list_all_campaigns(
             AdminCampaignGm(id=user.id, display_name=user.effective_display_name)
         )
 
+    from app.services.settings_service import get_trash_retention_days
+
+    # Read only when a campaign in the bin is listed, so the common case stays
+    # at two queries (the bin's days are one more, never one per campaign).
+    trash_days = (
+        await get_trash_retention_days(db)
+        if any(row[0].deleted_at is not None for row in rows)
+        else 0
+    )
+
     return [
         AdminCampaignListItem(
             id=campaign.id,
@@ -1751,6 +1764,7 @@ async def list_all_campaigns(
             is_archived=campaign.is_archived,
             created_at=campaign.created_at,
             deleted_at=campaign.deleted_at,
+            purge_at=trash_purge_at(campaign.deleted_at, trash_days),
         )
         for campaign, n_members, n_gms, n_sessions, own_ai, owner in rows
     ]

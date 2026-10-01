@@ -433,7 +433,7 @@ All twelve are recorded here with the rest.
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
 | [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 43 | 1 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
-| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
+| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 6 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
 | [ADMIN-4](#admin-4) | Bot, AI & hardware | 47 | 2 | 1 | 3 |
 | [ADMIN-5](#admin-5) | Data retention | 7 | 0 | 1 | 1 |
@@ -4123,7 +4123,7 @@ _Today:_ new UI (#437; backend shipped)
 | API-014 | Every campaign on the instance regardless of the admin's own membership: owner, GMs, member/session counts, Discord wiring, retention overrides, archived/deleted state (`GET /api/admin/campaigns`) | admin | `admin.py:890`. This is the example named in the sweep brief — confirmed still true; `ADMIN-2` in `SKELETON.md` already notes "backend shipped" |  |
 | API-015 | Reassign a campaign's owner without an offer — the only recovery when an owner has disappeared (`PUT /api/admin/campaigns/{id}/owner`) | admin | `admin.py:1009`. The *only* place this is surfaced today is a sentence of plain text in the admin user-delete confirmation dialog telling the operator to call it by hand: `pages/Admin.jsx:2486` — "…an admin can reassign it with PUT /api/admin/campaigns/{id}/owner" | also: CAMP-11 |
 
-**Planned** (5)
+**Planned** (6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4132,6 +4132,7 @@ _Today:_ new UI (#437; backend shipped)
 | IS-249 | Campaigns with more than one GM visibly distinguished | admin | #437 | — |
 | IS-250 | Discord delivery-failing indicator per campaign | admin | #437 | untested reads as false |
 | IS-395 | A campaign with no channel of its own gets nothing on Discord — there is no instance-wide fallback — and Admin's Campaigns lists it as None | GM, admin | #659 owner review 2026-09-20 (D67) | — · also: CAMP-12 |
+| IS-471 | Admin → Campaigns on a server with no campaigns says so ("No campaigns on this server yet.") where the table would be, rather than drawing a table with only its header (#872) | admin | #872; built without a drawing | no campaigns |
 
 **Also shown or reached here** (1): AD-014 (ADMIN-1)
 
@@ -5020,12 +5021,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 467 | 467 |
+| IS | 468 | 468 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1736** | **1736** |
+| **Total** | **1737** | **1737** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

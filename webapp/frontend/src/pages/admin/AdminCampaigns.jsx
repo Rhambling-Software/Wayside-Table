@@ -52,8 +52,8 @@ function keepsText(c) {
 function HandOnModal({ campaign, open, onClose, onDone }) {
   const members = useAsync(() => fetchAdminCampaignMembers(campaign.id), { immediate: open });
   const [to, setTo] = useState("");
-  const reassign = useAsync(async () => {
-    await reassignAdminCampaignOwner(campaign.id, to);
+  const reassign = useAsync(async (userId) => {
+    await reassignAdminCampaignOwner(campaign.id, userId);
     onDone();
   });
 
@@ -69,7 +69,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
       confirmLabel={reassign.busy ? "Handing it on…" : "Hand it on"}
       confirmVariant="primary"
       busy={reassign.busy}
-      onConfirm={() => reassign.run()}
+      onConfirm={() => reassign.run(to || pickable[0]?.user_id)}
     >
       <p style={{ margin: 0 }}>
         {campaign.owner.display_name} owns it and {sinceText(campaign.owner_last_seen_at)}, so it cannot be
@@ -93,8 +93,16 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
   );
 }
 
+/** The drawing lists a campaign in the bin in the same table, dimmed ("In the
+ *  bin, gone 3 October"), so the page always asks for them. */
+const fetchEveryCampaign = () => fetchAdminCampaigns({ includeDeleted: true });
+
+function fmtDay(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+}
+
 export default function AdminCampaigns() {
-  const load = useAsync(fetchAdminCampaigns, { immediate: true });
+  const load = useAsync(fetchEveryCampaign, { immediate: true });
   const [handingOn, setHandingOn] = useState(null);
 
   return (
@@ -108,8 +116,12 @@ export default function AdminCampaigns() {
         </Banner>
       ) : load.status !== "done" ? (
         <Busy>Loading every campaign…</Busy>
+      ) : load.result.length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>No campaigns on this server yet.</p>
       ) : (
         <Section first>
+          {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
           <div className="tscroll" role="region" aria-label="Every campaign on this server" tabIndex={0}>
             <table className="atbl atbl--wider">
               <thead>
@@ -130,7 +142,9 @@ export default function AdminCampaigns() {
                     <td>
                       <b>{c.name}</b>
                       {c.deleted_at ? (
-                        <span className="atbl__sub2">In the bin</span>
+                        <span className="atbl__sub2">
+                          {c.purge_at ? `In the bin, gone ${fmtDay(c.purge_at)}` : "In the bin"}
+                        </span>
                       ) : c.is_archived ? (
                         <span className="atbl__sub2">Archived</span>
                       ) : null}

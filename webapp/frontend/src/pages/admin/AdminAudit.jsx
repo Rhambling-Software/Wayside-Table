@@ -247,6 +247,8 @@ export default function AdminAudit() {
           <p className="muted" style={{ margin: 0 }}>Nothing matches these filters.</p>
         ) : (
           <>
+            {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
             <div className="tscroll" role="region" aria-label="The audit log" tabIndex={0}>
               <table className="atbl atbl--wide">
                 <thead>

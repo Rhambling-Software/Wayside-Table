@@ -5531,7 +5531,8 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
     "retention_overrides": { "audio_retention_mode": "retain_days", "audio_retention_days": 90 },
     "is_archived": false,
     "created_at": "datetime",
-    "deleted_at": null
+    "deleted_at": null,
+    "purge_at": null
   }
 ]
 ```
@@ -5548,6 +5549,7 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 | `uses_own_ai` | `true` when a `campaign_ai_settings` row gives this campaign its own LLM or ASR endpoint, independent of whether `allow_campaign_ai_overrides` currently makes that endpoint effective |
 | `retention_overrides` | Only the per-campaign retention fields that are actually set (`audio_retention_mode`, `audio_retention_days`, `transcript_retention_mode`, `transcript_retention_months`). `{}` means the campaign inherits the instance defaults |
 | `deleted_at` | Always present; `null` unless `include_deleted` surfaced a trashed campaign |
+| `purge_at` | Always present; when a campaign in the bin goes for good (`deleted_at` plus the bin's days, from `retention.trash_purge_at`, the purge's own arithmetic); `null` unless the campaign is in the bin (#872) |
 
 **Error responses:**
 - `403` — Caller is not an admin
