@@ -110,8 +110,8 @@ export default function AdminCampaigns() {
         <Busy>Loading every campaign…</Busy>
       ) : (
         <Section first>
-          <div className="tscroll">
-            <table className="atbl">
+          <div className="tscroll" role="region" aria-label="Every campaign on this server" tabIndex={0}>
+            <table className="atbl atbl--wider">
               <thead>
                 <tr>
                   <th>Campaign</th>
@@ -135,12 +135,12 @@ export default function AdminCampaigns() {
                         <span className="atbl__sub2">Archived</span>
                       ) : null}
                     </td>
-                    <td>{c.owner.display_name}</td>
+                    <td className="atbl__nowrap">{c.owner.display_name}</td>
                     <td>
                       {c.gms.map((g) => g.display_name).join(", ") || <span className="faint">None</span>}
                       {c.gm_count > 1 && <Chip>{c.gm_count} GMs</Chip>}
                     </td>
-                    <td>
+                    <td className="atbl__nowrap">
                       {c.member_count} · {c.session_count}
                     </td>
                     <td>

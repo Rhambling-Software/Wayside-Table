@@ -198,6 +198,18 @@
   white-space: nowrap;
   min-width: 6.5em;
 }
+/* #872 item 2: the five-plus-column tables (Audit, Users, Campaigns) have no
+   width of their own to hold at 390px, so `width: 100%` shrank every cell
+   and wrapped it over several lines. A minimum width makes `.tscroll` scroll
+   sideways instead; the page never does. Prose columns still wrap inside it;
+   dates and short status cells are `nowrap`. At 1024 and up the viewport is
+   already wider than these, so nothing changes there. */
+.qb-adm .atbl--wide {
+  min-width: 40rem;
+}
+.qb-adm .atbl--wider {
+  min-width: 52rem;
+}
 .qb-adm .atbl__sub td {
   padding-top: 0;
   padding-bottom: var(--sp-3);

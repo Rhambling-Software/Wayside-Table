@@ -346,8 +346,8 @@ export default function AdminUsers() {
         <Busy>Loading everyone…</Busy>
       ) : (
         <Section first>
-          <div className="tscroll">
-            <table className="atbl">
+          <div className="tscroll" role="region" aria-label="Everyone on this server" tabIndex={0}>
+            <table className="atbl atbl--wide">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -383,10 +383,10 @@ export default function AdminUsers() {
                           </span>
                           {u.display_name_override && <span className="atbl__sub2">account {u.display_name}</span>}
                         </td>
-                        <td>{u.email ?? "—"}</td>
+                        <td className="atbl__nowrap">{u.email ?? "—"}</td>
                         <td className="atbl__date">{fmt(u.last_login_at)}</td>
                         <td className="atbl__date">{fmt(u.created_at)}</td>
-                        <td>{u.is_admin && <Chip kind="on">Administrator</Chip>}</td>
+                        <td className="atbl__nowrap">{u.is_admin && <Chip kind="on">Administrator</Chip>}</td>
                         <td className="rowacts" onClick={(e) => e.stopPropagation()}>
                           {isMe ? (
                             u.is_server_owner ? (

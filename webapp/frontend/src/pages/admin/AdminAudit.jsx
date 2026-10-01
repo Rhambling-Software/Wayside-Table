@@ -133,7 +133,9 @@ function AuditRow({ entry, open, onToggle }) {
           )}{" "}
           {fmtWhen(entry.created_at)}
         </td>
-        <td>{entry.actor_id ? entry.actor_name : <span className="faint">{entry.actor_name}</span>}</td>
+        <td className="atbl__nowrap">
+          {entry.actor_id ? entry.actor_name : <span className="faint">{entry.actor_name}</span>}
+        </td>
         <td>
           <b>{whatHappened(entry.event)}</b>
         </td>
@@ -245,8 +247,8 @@ export default function AdminAudit() {
           <p className="muted" style={{ margin: 0 }}>Nothing matches these filters.</p>
         ) : (
           <>
-            <div className="tscroll">
-              <table className="atbl">
+            <div className="tscroll" role="region" aria-label="The audit log" tabIndex={0}>
+              <table className="atbl atbl--wide">
                 <thead>
                   <tr>
                     <th className="atbl__date">When</th>
