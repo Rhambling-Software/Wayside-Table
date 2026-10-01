@@ -46,6 +46,7 @@ A = {
     'IS-150': (B, 'who is notified'), 'IS-151': (B, 'followers'), 'IS-159': (D, 'the panel'),
     'IS-160': (D, 'Mark all read; each unread row'), 'IS-161': (B, 'built when opened'),
     'IS-162': (D, 'A thread that was deleted'), 'IS-158': (D, 'the badge'), 'IS-198': (D, 'the bell in the bar'),
+    'IS-467': (B, 'WIKI-19, #1007: the row "Level 4 is waiting for Tam Ridley" (D255); one more kind in the panel, not drawn'),
   },
   'SH-6': {
     'IS-304': (D, 'the live bar'), 'IS-305': (D, 'the session and the running time'),

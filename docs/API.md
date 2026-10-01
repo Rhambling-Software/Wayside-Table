@@ -504,7 +504,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -1798,6 +1798,47 @@ characters after trimming, or the same entry twice (case-insensitively); with
 `400` for an entry equal to the character's own name, or to another character's
 name in the same campaign — that is a typo, not a rule, and honouring it would
 rewrite every mention of the other character.
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-waiting`
+
+A GM of a campaign that levels by milestones marks a character's **next level as
+waiting**, so its player can run Level up themselves (#1007). One level at a
+time: the mark names the level after the sheet's own and counts only while it
+does. No request body.
+
+It is table state, not sheet content: the sheet's `version` does not move, no
+sheet version is recorded, and no export carries it. The character's player
+gets a `level_waiting` notification in the bell and nowhere else (no email, no
+Discord). Calling it again while that level is already waiting changes nothing
+and notifies nobody.
+
+**Response `200`:** the sheet, as the reader sees it. `advancement.level_waiting`
+is `true` for the GM and for the player; the player's `access.can_level` is then
+`true` unless the GM has locked Level, and `advancement.level_why` says why not
+when it is not. `access.can_offer_level` tells a client whether this reader may
+call this route at all.
+
+Reaching the level clears the mark, whether the player does it or a GM does
+(`POST …/level-up/apply`).
+
+**Error responses:**
+- `403` — not a GM: `"Only a GM says when a character can level up."`
+- `409` — the campaign levels by XP; the character is at its last level; nobody
+  plays the character; or the sheet is not a finished character's
+
+### `DELETE /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-waiting`
+
+The GM takes the mark back. Nothing is waiting, the player's Level up is
+refused again (`403`, `"In this campaign the GM says when a character reaches a
+level."`), and the bell's unread row about it is marked read. Taking back what
+is not waiting is a `200` too.
+
+**Response `200`:** the sheet.
+
+**Error responses:**
+- `403` — not a GM
 
 ---
 

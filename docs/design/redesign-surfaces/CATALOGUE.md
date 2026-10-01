@@ -349,7 +349,7 @@ All twelve are recorded here with the rest.
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
 | [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 1 |
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 2 |
-| [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 2 |
+| [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 3 |
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
 | [SH-7](#sh-7) | Shared patterns | 6 | 0 | 11 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 1 | 0 |
@@ -415,7 +415,7 @@ All twelve are recorded here with the rest.
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 43 | 1 |
+| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 45 | 1 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
@@ -950,7 +950,7 @@ _Today:_ new (#655)
 | IS-161 | Notification text is built when opened, from the subject and the reader's current permissions | user | #655 | — |
 | IS-162 | A notification whose subject the reader can no longer see reads "no longer available" instead of the old text | user | #655 | unavailable state |
 
-**Also shown or reached here** (2): IS-158 (SH-1), IS-198 (SH-1)
+**Also shown or reached here** (3): IS-158 (SH-1), IS-198 (SH-1), IS-467 (WIKI-19)
 
 <a id="sh-6"></a>
 ### SH-6 · Live-session bar
@@ -3983,7 +3983,7 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 - **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
 - **Decided (D74 to D85, 2026-09-21):** lane 9 drawn from the research: a sheet is its own document with source values, entries with provenance and hot resources, computed from a **definition that is data in a pack** — two per system, character and creature — with per-field visibility, the system's own creation steps and generators, declarative modifiers, prose left on the page, Foundry both ways and Pathbuilder in, versioned definitions and the block as the card's face at the table (`IS-404` to `IS-436`). The shape is `docs/design/character-sheets-spec.md`. **Reviewed by the owner the same day** ("Looks great"): Q11 to Q14 yes; levelling up added to the sheet (`IS-437`, D78); every derivation shown once with its components beneath; rolling during play is Foundry's, not Quest Board's (D85 amended).
 
-**Planned** (43)
+**Planned** (45)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4030,6 +4030,8 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 | IS-462 | Reaching a level adds a milestone ("Ossian Vale reached level 7") tied to the campaign's last played session and shown on the campaign's history as milestones are today; the recap is not promised to say it (D210) | member | lane 11 PR 0 (D210); built in lane 11 PR 16 | a level reached; no session played yet |
 | IS-463 | "Make a sheet" on a person's or a creature's page that has none, from the page and from its sheet address: the GM on any of them, a character's own player on theirs; it opens the sheet it makes (IS-426 says what a page with no sheet says) | GM, char-owner | lane 11 PR 10 (D202, IS-426); built in lane 11 PR 10 | the button; making; refused by the server, with Try again · also: WIKI-3 |
 | IS-464 | "Carry on with …" on Members & characters: a character begun and left, kept for 30 days and offered under the person it is for, the GM seeing every one; the same on the page a sheet is being started for, where the sheet is not shown until it is finished (Q7) | GM, player | lane 11 PR 15 (Q7, D202); built in lane 11 PR 15 | a character with a name; one with none yet; cleared after 30 days · also: CAMP-8 |
+| IS-466 | A milestone campaign's GM hands the next level to the player: beside Level up in the sheet's header, a second, quieter choice, "Let Priya level up", marks the character's next level as waiting; once said, the header reads "Level 4 is waiting for Priya" with **Take it back**. The GM can still level the character, and reaching the level either way clears the mark. One level at a time, no version of the sheet, nothing to Discord (D255) | GM | #1007 (D255), on IS-437; built without a drawing, from the header's own pieces (the "Level n is waiting" chip and its ghost buttons) | not said: Level up and "Let Priya level up"; saying it; said: "Level 4 is waiting for Priya", Level up and Take it back; a character nobody plays, the last level, or an XP campaign: Level up alone; refused, in the server's words, with Dismiss |
+| IS-467 | A milestone campaign's player, once the GM has said so: the same "Level 4 is waiting", Level up and Not yet that an XP campaign's player sees at the threshold, and a row in the bell, "Level 4 is waiting for Tam Ridley", that opens the sheet (the bell's only: never an email or a Discord message). Until the GM says so, and after it is taken back, Level up says "In this campaign the GM says when a character reaches a level."; a lock on Level stops the player all the same (D255, D256) | char-owner | #1007 (D255, D256), on IS-437; built without a drawing: the player's state is IS-437's own | waiting; Not yet; not said, or taken back: no cue, and the sentence on Level up; Level locked by the GM; the bell's row while it waits; the bell's row once the level is reached or taken back ("A level was waiting for Tam Ridley", read) · also: SH-5 |
 
 **Also shown or reached here** (1): IS-461 (CAMP-9)
 
@@ -4997,12 +4999,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 465 | 465 |
+| IS | 467 | 467 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1734** | **1734** |
+| **Total** | **1736** | **1736** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
