@@ -28,6 +28,13 @@ Design invariants:
   which is all they can be. A reveal comes back never wider than it was shown,
   and one taken back comes back taken back; nothing of Discord's and no
   Workbench run travels (``prep_shelf_archive``).
+- Nothing comes back out of the bin (#990). The export leaves a soft-deleted
+  row out; a row in a file that says it was deleted (``deleted_at``,
+  ``deleted``; ``removed_at`` on a prep item or a table rule) is skipped, and
+  what names it finds no row. An import has no way to put a row in the bin,
+  so the alternative is a page the GM threw away, live for the table. A file
+  from before the fix can hold a binned page with no mark on it, and that one
+  does import live: export again (``archive_bin``).
 """
 
 import io
@@ -65,7 +72,7 @@ from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.schemas.safety import SAFETY_ENTRY_TEXT_MAX
-from app.services import wiki_text
+from app.services import archive_bin, wiki_text
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
 from app.services.session_note_service import combine
@@ -111,6 +118,18 @@ def _require(obj: dict, key: str, context: str):
     if key not in obj:
         raise ImportError(f"Missing required field '{key}' in {context}")
     return obj[key]
+
+
+def _live(
+    data: dict, key: str, marks: tuple[str, ...] = archive_bin.DELETED_MARKS
+) -> list:
+    """One of the file's lists, without the rows that say they were deleted
+    (#990). A missing list is empty; anything else that isn't a list is left
+    for the code that reads it to refuse, as it always was."""
+    rows = data.get(key, [])
+    if not isinstance(rows, list):
+        return rows
+    return [row for row in rows if not archive_bin.marked_deleted(row, marks)]
 
 
 def _plan_session_numbers(
@@ -184,6 +203,8 @@ def _plan_notes(s: dict, stub_by_key: dict) -> dict[str, str]:
     if isinstance(s.get("session_notes"), str):
         table.append((SESSION_NOTES_LABEL, s["session_notes"], False))
     for n in s.get("notes", []):
+        if archive_bin.marked_deleted(n):
+            continue
         audience = str(n.get("visibility") or "private")
         author = stub_by_key.get(str(n.get("author_member_key", "")))
         name = author.display_name if author else None
@@ -303,12 +324,18 @@ async def import_campaign(
     blocks_in_body = int(schema_version) >= 14
 
     campaign_data = _require(data, "campaign", "root")
-    members_data: list[dict] = data.get("members", [])
-    sessions_data: list[dict] = data.get("sessions", [])
-    milestones_data: list[dict] = data.get("milestones", [])
-    lore_data: list[dict] = data.get("lore_entries", [])
-    relationships_data: list[dict] = data.get("lore_relationships", [])
-    npcs_data: list[dict] = data.get("npcs", [])
+    # A row that says it was deleted is left out before anything reads it
+    # (#990). There is no importing into the bin, so the only other thing to
+    # do with it is bring it back live, with whatever audience the file gives
+    # it. Whatever names it by key then finds nothing, as a missing key always
+    # has. The export never writes such a row: this is for a file made by
+    # hand, or by a Quest Board that one day does. See ``archive_bin``.
+    members_data: list[dict] = _live(data, "members")
+    sessions_data: list[dict] = _live(data, "sessions")
+    milestones_data: list[dict] = _live(data, "milestones")
+    lore_data: list[dict] = _live(data, "lore_entries")
+    relationships_data: list[dict] = _live(data, "lore_relationships")
+    npcs_data: list[dict] = _live(data, "npcs")
     storyline_data: dict | None = data.get("storyline")
 
     name = _require(campaign_data, "name", "campaign")
@@ -630,7 +657,7 @@ async def import_campaign(
                 )
         for alias in e.get("aliases", []):
             alias_text = alias.get("alias")
-            if not alias_text:
+            if not alias_text or archive_bin.marked_deleted(alias):
                 continue
             start_session = (
                 session_by_key.get(str(alias.get("start_session_key")))
@@ -830,7 +857,7 @@ async def import_campaign(
     # member references are dropped (NULL = party pool / party fund) and the
     # creator is set to the importing user. session_id is remapped via the
     # session key. v7-and-earlier zips simply omit these keys → empty ledgers.
-    for loot in data.get("loot_entries", []):
+    for loot in _live(data, "loot_entries"):
         name = loot.get("name")
         if not name:
             continue
@@ -854,7 +881,7 @@ async def import_campaign(
             )
         )
 
-    for award in data.get("xp_awards", []):
+    for award in _live(data, "xp_awards"):
         try:
             amount = int(award.get("amount"))
         except (TypeError, ValueError):
@@ -876,7 +903,7 @@ async def import_campaign(
             )
         )
 
-    for gold in data.get("gold_entries", []):
+    for gold in _live(data, "gold_entries"):
         try:
             amount = Decimal(str(gold.get("amount")))
         except (TypeError, ValueError, InvalidOperation):
@@ -898,7 +925,10 @@ async def import_campaign(
     # The table's lines and veils (v12, #121), written by the importer, who is
     # the GM. A kind this version doesn't know, or an empty line, is skipped
     # rather than failing the whole import.
-    for position, rule in enumerate(data.get("table_rules", [])):
+    # A removed line is an undo, not a rule, so one marked removed stays out.
+    for position, rule in enumerate(
+        _live(data, "table_rules", archive_bin.REMOVED_MARKS)
+    ):
         if not isinstance(rule, dict):
             continue
         kind = rule.get("kind")

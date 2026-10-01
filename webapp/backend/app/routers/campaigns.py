@@ -7619,6 +7619,9 @@ async def export_campaign(
     - npcs.md    — NPC roster
     - milestones.md
     - members.md
+
+    Nothing in the bin is in any of them (#990): a soft-deleted row, and what
+    hangs off it, stays behind. ``archive_bin`` has the rule, table by table.
     """
     import json
     from sqlalchemy import select as sel
@@ -7713,6 +7716,11 @@ async def export_campaign(
                 .where(
                     LoreEntry.campaign_id == campaign_id,
                     LoreEntry.proposed_by_bot == False,  # noqa: E712
+                    # A page in the bin does not travel (#990): the import
+                    # could only bring it back live. Everything below that is
+                    # keyed on a page is keyed on these, so what hangs off a
+                    # binned one stays behind with it. See ``archive_bin``.
+                    LoreEntry.deleted_at.is_(None),
                 )
                 .order_by(LoreEntry.entry_type, LoreEntry.title)
             )
@@ -7721,6 +7729,20 @@ async def export_campaign(
         .all()
     )
     lore_key: dict[uuid.UUID, str] = {e.id: str(i) for i, e in enumerate(lore_entries)}
+    # The pages in the bin, for the rows that would otherwise carry a copy of
+    # one: a wiki card's snapshot is its page's title, text and stat block.
+    binned_lore_ids: set[uuid.UUID] = set(
+        (
+            await db.execute(
+                sel(LoreEntry.id).where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.deleted_at.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
 
     lore_ids = [e.id for e in lore_entries]
     relationships: list[LoreRelationship] = []
@@ -8236,7 +8258,8 @@ async def export_campaign(
         ],
         # Discussions (v13, #654): threads, posts, audiences and canon
         # references. Not follows or reads (one person's), nor a deleted
-        # thread. See ``discussion_archive``.
+        # thread. A thread about a binned page goes as about nothing (#990),
+        # which is how it reads here. See ``discussion_archive``.
         "discussions": await discussion_archive.export_threads(
             db,
             campaign_id,
@@ -8257,6 +8280,7 @@ async def export_campaign(
             session_key=session_key,
             lore_key=lore_key,
             main_party=main_party,
+            binned_lore_ids=binned_lore_ids,
         )
     )
 

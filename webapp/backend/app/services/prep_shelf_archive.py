@@ -41,6 +41,12 @@ table was shown, so each reveal carries the audience it was shown to.
 * A reveal of a page that is in the bin, or that the file does not carry, is
   left out: with no page to hang its audience on it would read as a card's
   reveal, and a card's reveal is the whole table's.
+* **Nothing of a page in the bin travels (#990).** A wiki card, pin or prep
+  item whose page is binned is left out: its snapshot is a copy of the page's
+  title, text and stat block, and the page itself is not in the file
+  (``archive_bin``). A plan's part that named such a card keeps its text and
+  loses the link; a card's reveal that named it comes back with no card, as
+  the table's record of what it was shown.
 
 **What does not travel, and why**
 
@@ -93,7 +99,7 @@ from app.models.shelf_reveal import (
 )
 from app.schemas.prep import WANT_MAX, PrepPlanIn
 from app.schemas.scene import SCENE_NAME_MAX, clean_scene_name
-from app.services import scene_service, shelf_service
+from app.services import archive_bin, scene_service, shelf_service
 
 #: How each section says whose it is.
 GM_ONLY = {"kind": AUDIENCE_GM}
@@ -122,6 +128,12 @@ def _dict(value) -> dict:
 
 def _rows(value) -> list[dict]:
     return [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
+
+
+def _live_rows(value, marks: tuple[str, ...] = archive_bin.DELETED_MARKS) -> list[dict]:
+    """The file's rows, without any that says it was deleted (#990): there is
+    no importing a row into the bin, so it must not come back live."""
+    return [r for r in _rows(value) if not archive_bin.marked_deleted(r, marks)]
 
 
 def _text(value) -> str | None:
@@ -181,13 +193,18 @@ async def export_sections(
     session_key: dict[uuid.UUID, str],
     lore_key: dict[uuid.UUID, str],
     main_party: uuid.UUID | None,
+    binned_lore_ids: set[uuid.UUID] | frozenset = frozenset(),
 ) -> dict:
     """``story_arcs``, ``prep`` and ``shelf`` for ``data.json``.
 
     *sessions* and *lore_entries* are the rows the export already wrote, and
-    the three ``*_key`` maps the keys it gave them.
+    the three ``*_key`` maps the keys it gave them. *binned_lore_ids* are the
+    campaign's pages in the bin, which the export did not write (#990).
     """
     session_ids = list(session_key)
+
+    def of_a_binned_page(row) -> bool:
+        return row.lore_entry_id is not None and row.lore_entry_id in binned_lore_ids
 
     arcs = (
         await db.scalars(
@@ -216,8 +233,13 @@ async def export_sections(
             .order_by(ShelfPin.created_at, ShelfPin.id)
         )
     ).all()
-    # A pin whose first session the file does not carry has nowhere to start.
-    pins = [p for p in pins if p.start_session_id in session_key]
+    # A pin whose first session the file does not carry has nowhere to start,
+    # and a pin of a binned page is a copy of that page (#990).
+    pins = [
+        p
+        for p in pins
+        if p.start_session_id in session_key and not of_a_binned_page(p)
+    ]
     pin_key = {p.id: str(i) for i, p in enumerate(pins)}
 
     cards: list[ShelfCard] = []
@@ -231,6 +253,9 @@ async def export_sections(
                 )
             ).all()
         )
+    # A binned page's card goes with its page (#990), taken off the shelf or
+    # not: its pin is left out too, so there is nothing for it to stand for.
+    cards = [c for c in cards if not of_a_binned_page(c)]
     card_key = {c.id: str(i) for i, c in enumerate(cards)}
 
     # The adoptions the next read of each shelf would make (see the module's
@@ -273,7 +298,8 @@ async def export_sections(
                 .order_by(PrepItem.created_at, PrepItem.id)
             )
         ).all()
-        if i.session_id is None or i.session_id in session_key
+        if (i.session_id is None or i.session_id in session_key)
+        and not of_a_binned_page(i)
     ]
 
     return {
@@ -380,12 +406,12 @@ async def export_sections(
             "reveals": await _reveals_out(
                 db,
                 campaign_id,
-                lore_entries=lore_entries,
                 member_key=member_key,
                 session_key=session_key,
                 lore_key=lore_key,
                 card_key=card_key,
                 main_party=main_party,
+                binned_lore_ids=binned_lore_ids,
             ),
         },
     }
@@ -395,12 +421,12 @@ async def _reveals_out(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     *,
-    lore_entries: list,
     member_key: dict,
     session_key: dict,
     lore_key: dict,
     card_key: dict,
     main_party: uuid.UUID | None,
+    binned_lore_ids: set[uuid.UUID] | frozenset,
 ) -> list[dict]:
     if not session_key and not lore_key:
         return []
@@ -419,7 +445,6 @@ async def _reveals_out(
     ).all()
     if not reveals:
         return []
-    in_the_bin = {e.id for e in lore_entries if e.deleted_at is not None}
     characters = {
         c.id: c
         for c in (
@@ -435,7 +460,7 @@ async def _reveals_out(
     for r in reveals:
         if r.lore_entry_id is not None:
             # A page's reveal needs its page: see the module docstring.
-            if r.lore_entry_id not in lore_key or r.lore_entry_id in in_the_bin:
+            if r.lore_entry_id not in lore_key or r.lore_entry_id in binned_lore_ids:
                 continue
         elif r.session_id not in session_key:
             continue
@@ -569,7 +594,9 @@ async def import_sections(
         return _parse(raw.get("created_at")) or now + timedelta(microseconds=index)
 
     # ── Story arcs ────────────────────────────────────────────────────────
-    for position, raw in enumerate(_rows(_dict(data.get("story_arcs")).get("arcs"))):
+    for position, raw in enumerate(
+        _live_rows(_dict(data.get("story_arcs")).get("arcs"))
+    ):
         title = _text(raw.get("title"))
         if title is None:
             continue
@@ -599,7 +626,7 @@ async def import_sections(
     # "the same name", so a second one is found by asking it, and files its
     # cards in the first.
     scene_by_key: dict[str, Scene] = {}
-    for position, raw in enumerate(_rows(shelf.get("scenes"))):
+    for position, raw in enumerate(_live_rows(shelf.get("scenes"))):
         key = _key(raw.get("key"))
         name = clean_scene_name(raw["name"]) if isinstance(raw.get("name"), str) else ""
         if key is None or not name or len(name) > SCENE_NAME_MAX:
@@ -629,7 +656,7 @@ async def import_sections(
 
     # ── Pins ──────────────────────────────────────────────────────────────
     pin_by_key: dict[str, ShelfPin] = {}
-    for position, raw in enumerate(_rows(shelf.get("pins"))):
+    for position, raw in enumerate(_live_rows(shelf.get("pins"))):
         key = _key(raw.get("key"))
         start = session_for(raw.get("start_session_key"))
         if key is None or start is None or raw.get("card_kind") not in SHELF_CARD_KINDS:
@@ -663,7 +690,9 @@ async def import_sections(
     # A shelf has one card of a page (``uq_shelf_cards_session_lore``); a
     # second in the file stands for the first.
     page_cards: dict[tuple[uuid.UUID, uuid.UUID], ShelfCard] = {}
-    for position, raw in enumerate(_rows(shelf.get("cards"))):
+    # ``removed_at`` is not a deletion here: a card taken off its shelf comes
+    # in, taken off. ``deleted_at`` is.
+    for position, raw in enumerate(_live_rows(shelf.get("cards"))):
         key = _key(raw.get("key"))
         session = session_for(raw.get("session_key"))
         if (
@@ -705,7 +734,7 @@ async def import_sections(
     await db.flush()
 
     # ── Reveals ───────────────────────────────────────────────────────────
-    for raw in _rows(shelf.get("reveals")):
+    for raw in _live_rows(shelf.get("reveals")):
         kind = raw.get("kind") or REVEAL_KIND_HANDOUT
         if kind not in REVEAL_KINDS:
             continue
@@ -754,7 +783,7 @@ async def import_sections(
     # ── Prep ──────────────────────────────────────────────────────────────
     prep = _dict(data.get("prep"))
     seen_sheets: set[uuid.UUID] = set()
-    for raw in _rows(prep.get("sheets")):
+    for raw in _live_rows(prep.get("sheets")):
         session = session_for(raw.get("session_key"))
         if session is None or session.id in seen_sheets:
             continue
@@ -782,7 +811,9 @@ async def import_sections(
             )
         )
 
-    for position, raw in enumerate(_rows(prep.get("items"))):
+    for position, raw in enumerate(
+        _live_rows(prep.get("items"), archive_bin.REMOVED_MARKS)
+    ):
         if (
             raw.get("kind") not in PREP_ITEM_KINDS
             or raw.get("section") not in PREP_ITEM_SECTIONS
