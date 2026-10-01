@@ -23,6 +23,8 @@ choose is done as it stands.
 out from the level. A generator (5e) is rolled or taken fixed, per the
 system (IS-418); a roll is the server's and is kept in ``rolls_log`` with
 every die (D85), and once the die is rolled for a level, the roll stands.
+What the step says the level brings (``gain``, ``before``, ``after``) is
+What changes' own Hit Points row, so the two can't disagree.
 
 **What changes** is worked out by evaluating the sheet as each part of the
 level is added, so each number that moves says what moved it ("the level",
@@ -749,6 +751,52 @@ def _hp_note(evaluation: Mapping) -> str | None:
     return None
 
 
+def _sum_text(derivation: Any) -> str | None:
+    """A sum as the sheet prints it (D253): "Ancestry 8 + 7 levels 70 (Class
+    8 + Con 2 each)". ``None`` for a total set by hand, which its terms
+    would not add up to."""
+    if not isinstance(derivation, Mapping) or derivation.get("override"):
+        return None
+    parts = []
+    for term in derivation.get("terms") or []:
+        if not isinstance(term, Mapping) or not term.get("value"):
+            continue
+        number = sheet_projection._fmt(term["value"], None, {})
+        label = str(term.get("label") or "").strip()
+        text = f"{label} {number}" if label and label != number else number
+        note = term.get("note")
+        parts.append(f"{text} ({note})" if isinstance(note, str) and note else text)
+    for mod in derivation.get("modifiers") or []:
+        if isinstance(mod, Mapping) and mod.get("applied") and mod.get("value"):
+            number = sheet_projection._fmt(mod["value"], None, {})
+            parts.append(f"{mod.get('label') or ''} {number}".strip())
+    return " + ".join(parts) or None
+
+
+def _hp_figures(plan: Plan, runs: list[Mapping[str, Any]]) -> None:
+    """What the Hit points step says the level brings, from the same
+    working as What changes: the sheet's Hit Points before the level and
+    after all of it. A boost to Constitution taken at this level counts for
+    every level, so the figure is not the level's own formula alone."""
+    step = next((s for s in plan.steps if s.get("kind") == "hp"), None)
+    if step is None or not step.get("done") or step.get("mode") == "none":
+        return
+    before = (runs[0].get("values") or {}).get("hp.max")
+    after = (runs[-1].get("values") or {}).get("hp.max")
+    if not (_num(before) and _num(after)):
+        return
+    step.update(
+        before=sheet_values._normal(before),
+        after=sheet_values._normal(after),
+        gain=sheet_values._normal(after - before),
+    )
+    if step.get("mode") == "formula":
+        step.pop("why", None)
+        whole = _sum_text((runs[-1].get("derivations") or {}).get("hp.max"))
+        if whole:
+            step["why"] = whole
+
+
 async def _hp_step(db, ctx, plan: Plan, spec, chosen, values, before_eval) -> None:
     from app.services import sheet_creation
 
@@ -1246,24 +1294,30 @@ def _singular(title: str) -> str:
     return word[:-1] if word.endswith("s") and len(word) > 3 else word
 
 
-def what_changes(
-    ctx: S.Ctx,
-    plan: Plan,
-    before: Mapping[str, Any],
-    resolved: S.Resolved,
-) -> list[dict[str, Any]]:
-    """Every number the sheet shows that the level moves, and why."""
+def stage_runs(
+    ctx: S.Ctx, plan: Plan, before: Mapping[str, Any], resolved: S.Resolved
+) -> list[Mapping[str, Any]]:
+    """The sheet evaluated as it was, then after each part of the level."""
     reference = {**resolved.reference, **plan.reference}
     base = {
         "resources": dict(ctx.sheet.resources or {}),
         "overrides": dict(ctx.sheet.overrides or {}),
     }
-    evaluated = [before.get("values") or {}]
+    runs: list[Mapping[str, Any]] = [before]
     for _reason, data, entries in plan.stages:
-        run = evaluate(
-            ctx.cd, {**base, "data": data, "entries": entries}, reference, ctx.ext
+        runs.append(
+            evaluate(
+                ctx.cd, {**base, "data": data, "entries": entries}, reference, ctx.ext
+            )
         )
-        evaluated.append(run.get("values") or {})
+    return runs
+
+
+def what_changes(
+    ctx: S.Ctx, plan: Plan, runs: list[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Every number the sheet shows that the level moves, and why."""
+    evaluated = [run.get("values") or {} for run in runs]
     first, last = evaluated[0], evaluated[-1]
     rows: list[dict[str, Any]] = []
     groups: dict[tuple, list[dict]] = {}
@@ -1390,7 +1444,9 @@ def _steps_out(plan: Plan) -> list[dict]:
 
 async def preview(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict:
     plan, resolved, before = await build(db, ctx, body)
-    changes = what_changes(ctx, plan, before, resolved)
+    runs = stage_runs(ctx, plan, before, resolved)
+    changes = what_changes(ctx, plan, runs)
+    _hp_figures(plan, runs)
     missing = plan.missing
     return {
         "from_level": plan.before_level,

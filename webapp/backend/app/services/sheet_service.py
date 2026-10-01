@@ -862,6 +862,8 @@ def _advancement(ctx: Ctx, values: Mapping[str, Any], reader: Reader) -> dict | 
         else None,
         "max_level": top,
         "level_waiting": sheet_levelup.waiting(ctx, values),
+        # Why this reader can't level it now, in a sentence; None when they can.
+        "level_why": sheet_levelup.why_not(ctx, values),
     }
 
 

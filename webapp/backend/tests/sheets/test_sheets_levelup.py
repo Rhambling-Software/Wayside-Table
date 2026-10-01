@@ -147,6 +147,7 @@ async def test_the_ledgers_awards_since_the_sheet_was_made_are_its_xp(api, world
     assert body["values"]["xp.current"] == 0
     assert body["advancement"]["level_waiting"] is False
     assert body["advancement"]["next_level"] == 7
+    assert body["advancement"]["level_why"] == sheet_levelup.NOT_YET
     assert body["access"]["can_level"] is False
 
     # The party's award (no party named: the main one) and Ossian's own.
@@ -162,11 +163,13 @@ async def test_the_ledgers_awards_since_the_sheet_was_made_are_its_xp(api, world
         "next_level": 7,
         "max_level": 20,
         "level_waiting": True,
+        "level_why": None,
     }
     assert body["access"]["can_level"] is True
     # Another player reads that Ossian is waiting, and can't level him.
     marcus = await _read(api, "marcus", world, sheet)
     assert marcus["access"]["can_level"] is False
+    assert marcus["advancement"]["level_why"] == "You can't edit this sheet."
     await _preview(api, "marcus", world, sheet, status=403)
 
 
@@ -217,8 +220,17 @@ async def test_a_milestone_campaign_has_no_xp_waiting_and_the_gm_says_when(
     assert body["advancement"]["mode"] == "milestone"
     assert body["advancement"]["level_waiting"] is False
     assert body["access"]["can_level"] is False
+    # The page is told why before it asks (it does not ask); a GM is named by
+    # no name (D174). Asking all the same is still refused.
+    assert body["advancement"]["level_why"] == sheet_levelup.BY_MILESTONE
+    assert body["advancement"]["level_why"] == (
+        "In this campaign the GM says when a character reaches a level."
+    )
     r = await _preview(api, "priya", world, sheet, status=403)
     assert r["detail"] == sheet_levelup.BY_MILESTONE
+    gm = await _read(api, "dana", world, sheet)
+    assert gm["access"]["can_level"] is True
+    assert gm["advancement"]["level_why"] is None
     await _preview(api, "dana", world, sheet)
 
 
@@ -249,6 +261,7 @@ async def test_a_level_the_gm_locked_is_the_gms_to_raise(api, world, db):
     body = await _read(api, "priya", world, sheet)
     assert body["advancement"]["level_waiting"] is True
     assert body["access"]["can_level"] is False
+    assert body["advancement"]["level_why"] == "Level is locked by the GM."
     r = await _preview(api, "priya", world, sheet, status=403)
     assert r["detail"] == "Level is locked by the GM."
 
@@ -268,11 +281,12 @@ async def test_pf2e_level_7_walks_the_rogues_level_in_order(api, world, db):
         "Hit points", "Class features", "Skill feat", "General feat",
         "Skill increase", "What changes",
     ]  # fmt: skip
-    # Nothing to choose: the formula's hit points and the Rogue's own.
+    # Nothing to choose: the formula's hit points and the Rogue's own. The
+    # sum is worded as the sheet words it (D253).
     hp = _step(p, "hp")
-    assert (hp["mode"], hp["gain"], hp["why"], hp["done"]) == (
-        "formula", 10, "Class 8 + Con 2", True,
-    )  # fmt: skip
+    assert (hp["mode"], hp["done"]) == ("formula", True)
+    assert (hp["before"], hp["after"], hp["gain"]) == (68, 78, 10)
+    assert hp["why"] == "Ancestry 8 + 7 levels 70 (Class 8 + Con 2 each)"
     features = _step(p, "features")
     assert features["done"] is True
     assert [g["name"] for g in features["grants"]] == [
@@ -494,6 +508,10 @@ async def test_pf2e_attribute_boosts_at_level_5_are_partial_above_4(api, world, 
         "eligible": True,
     }  # fmt: skip
     assert options["con"]["to"] == 3 and options["con"]["partial"] is False
+    # Before any boost: the level's own ten.
+    hp = _step(p, "hp")
+    assert (hp["before"], hp["after"], hp["gain"]) == (48, 58, 10)
+    assert hp["why"] == "Ancestry 8 + 5 levels 50 (Class 8 + Con 2 each)"
     p = await _preview(
         api, "dana", world, sheet, choices={"boost": ["dex", "con", "con"]}
     )
@@ -508,7 +526,16 @@ async def test_pf2e_attribute_boosts_at_level_5_are_partial_above_4(api, world, 
     }
     p = await _preview(api, "dana", world, sheet, choices=choices)
     assert p["valid"] is True, p["missing"]
+    # A boost to Constitution at this level counts for every level: the Hit
+    # points step says what What changes says, not the level's formula alone.
+    hp = _step(p, "hp")
+    assert (hp["before"], hp["after"], hp["gain"]) == (48, 63, 15)
+    assert hp["why"] == "Ancestry 8 + 5 levels 55 (Class 8 + Con 3 each)"
+    row = _change(p, "Hit Points")
+    assert (row["before"], row["after"]) == ("48", "63")
+    assert row["why"] == "Class 8 + Con 2; attribute boosts"
     out = await _apply(api, "dana", world, sheet, choices=choices)
+    assert out["values"]["hp.max"] == 63
     assert out["data"]["abilities.dex.mod"] == 4
     assert out["data"]["abilities.dex.partial"] is True
     assert out["data"]["abilities.con.mod"] == 3
@@ -593,6 +620,7 @@ async def test_5e_hit_points_roll_the_die_and_the_roll_stands(api, world, db, rn
     )
     hp = _step(p, "hp")
     assert (hp["done"], hp["value"], hp["why"]) == (True, 7, "Rolled 7 + Con 2")
+    assert (hp["before"], hp["after"], hp["gain"]) == (31, 40, 9)
     assert hp["rolled"]["id"] == rolled["id"]
     assert _change(p, "Hit Points")["before"] == "31"
     assert _change(p, "Hit Points")["after"] == "40"
