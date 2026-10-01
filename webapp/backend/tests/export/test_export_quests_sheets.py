@@ -1389,3 +1389,75 @@ async def test_a_sheet_that_cannot_be_read_once_written_refuses_the_import(
         await import_service.import_campaign(_zip(_file()), world.users["dana"], db)
     assert "The sheet of page 'The pilot' could not be read" in str(refused.value)
     assert "nothing was imported" in str(refused.value)
+
+
+async def test_a_generated_definition_is_made_again_where_the_schema_is_and_matched(
+    api, world, db
+):
+    """A pack's system with an old stat schema gets its creature definition
+    generated from that schema (D205). The same schema makes the same
+    document, so a server that has the system and has not made the definition
+    yet makes it, and the digest says it is the one the sheet was made under."""
+    from sqlalchemy import delete
+
+    from tests.sheets.test_stat_block_conversion import _starfall
+
+    starfall = await _starfall(db)
+    world.campaign.game_system_id = starfall.id
+    await db.flush()
+    page = await _page(db, world, "Void Skiff", LoreType.creature)
+    made = await _ok(
+        await api(
+            "dana", "POST", f"{_base(world.campaign.id)}/lore/{page.id}/sheet", json={}
+        ),
+        201,
+    )
+    content, _archive, data = await _export(api, world)
+    [carried] = data["sheet_definitions"]
+    assert carried["source"] == "generated" and carried["document"]["sheet"]
+
+    # The other server: the system and its schema, no sheet and no definition.
+    old_definition = uuid.UUID(made["definition"]["id"])
+    await db.execute(
+        delete(CharacterSheet).where(CharacterSheet.id == uuid.UUID(made["id"]))
+    )
+    await db.execute(
+        delete(SheetDefinition).where(SheetDefinition.id == old_definition)
+    )
+    await db.flush()
+
+    report: dict = {}
+    campaign = await import_service.import_campaign(
+        content, world.users["dana"], db, report
+    )
+    assert report == {"sheets_left_out": []}
+    [sheet] = await _rows(db, CharacterSheet, campaign.id)
+    definition = await db.get(SheetDefinition, sheet.definition_id)
+    assert definition.id != old_definition and definition.source == "generated"
+    assert definition.digest == carried["digest"]
+    assert definition.system_id == starfall.id
+
+    # A file that says its sheet was made under another document of the same
+    # name gets no sheet: the one this server generates is not that one.
+    other = copy.deepcopy(data)
+    _file_page(other, "Void Skiff")["sheet"]["definition"]["digest"] = "f" * 64
+    report = {}
+    campaign = await import_service.import_campaign(
+        _zip(other), world.users["dana"], db, report
+    )
+    assert [left["page"] for left in report["sheets_left_out"]] == ["Void Skiff"]
+    assert await _rows(db, CharacterSheet, campaign.id) == []
+
+
+async def test_a_sheet_on_a_page_that_is_not_a_persons_reads_without_a_500(
+    api, world, db
+):
+    """Only a person's or a creature's page gets a sheet through the routes,
+    but a page's kind can be changed afterwards, and a file can say anything."""
+    file = _file()
+    file["lore_entries"][0]["sheet"] = copy.deepcopy(GOOD_SHEET)
+    new_id = await _import(api, _zip(file))
+    page = (await _pages(db, new_id))["The sealed writ"]
+    for url in (f"/lore/{page.id}", f"/lore/{page.id}/sheet", "/lore", "/lore/quests"):
+        response = await api("dana", "GET", _base(new_id) + url)
+        assert response.status_code == 200, (url, response.text)
