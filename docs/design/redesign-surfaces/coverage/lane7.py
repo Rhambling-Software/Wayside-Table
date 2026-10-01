@@ -92,6 +92,7 @@ A = {
     'AD-084': bin_, 'AD-085': (D, 'On disk now: status, who binned it and when it goes; nothing on disk; loading'),
     'AD-086': (D, 'Hollow & Ash Session 8’s error, under it'), 'AD-087': (D, 'Put it back; Putting back…'),
     'AD-088': (D, 'Try again; Starting…'),
+    'IS-470': (X, '#872, built: the drawn “Kept 90 days, as the campaign asks: until 23 November”; its other wordings (the instance’s, the cap’s, kept for good, approved) are not drawn yet'),
   },
   'ADMIN-7': {
     'AD-089': (D, 'Loading'), 'AD-090': (D, 'Back up every night'), 'AD-091': (D, 'On this machine, in'),

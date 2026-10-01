@@ -5469,6 +5469,24 @@ Returns a user's profile, campaign memberships, and attendance stats.
 
 ---
 
+### `GET /api/admin/recordings`
+
+Every session with audio on disk (processing, ready, failed or in the bin),
+admin only. Besides the status and bin fields, each row says when the nightly
+retention sweep will bin the audio (#872):
+
+| Field | Meaning |
+|---|---|
+| `audio_expires_at` | The instant the sweep's window catches this audio, from `retention.audio_expires_at` (the function `audio_window_catches` itself uses). `null` when the mode keeps audio for good, when it bins on approval and the session is not approved, when it is already in the bin, in flight, has no audio, or its campaign is in the bin |
+| `audio_retention_mode` | The campaign's effective mode (after the instance cap): `trash_after_approval`, `retain_days` or `retain_indefinitely` |
+| `audio_retention_days` | The effective number of days (meaningful for `retain_days`) |
+| `audio_retention_source` | Whose setting that is: `campaign` (its own), `instance` (it uses the instance's) or `cap` (its own was longer than the instance cap and was narrowed) |
+| `content_approved` | Whether a GM has approved the session's summary |
+
+The five fields are additive; existing fields are unchanged.
+
+---
+
 ### `GET /api/admin/campaigns`
 
 Every campaign on the instance, regardless of the caller's membership. Campaign
