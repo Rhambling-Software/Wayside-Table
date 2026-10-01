@@ -443,6 +443,22 @@ def _subject(session: Session | None) -> str:
     return _title(session.title if session else None)
 
 
+def _page_name(notification: Notification, ctx: "_Context") -> str:
+    """How a row names a wiki page to *this* reader: its title to a GM of
+    the campaign, and to anyone else the name everyone at the table reads —
+    an unidentified item's ``player_title`` (IS-122, #877). The same
+    sentence is the bell's line, the email's and the Discord message's."""
+    from app.services import wiki_audience, wiki_text
+
+    entry = ctx.lore_entries.get(notification.subject_id)
+    if entry is None:
+        return "A handout"
+    is_gm = ctx.roles.get(notification.campaign_id) == MemberRole.gm
+    return wiki_audience.title_for(
+        entry, wiki_text.GM_VIEWER if is_gm else wiki_text.TABLE_VIEWER
+    )
+
+
 @dataclass
 class _Context:
     """Everything ``render`` needs, fetched once for a whole page of rows."""
@@ -830,8 +846,7 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         if notification.subject_type == "lore_entry":
             # A handout's own take-back (#896): named at its page, not a
             # session — a handout may be shown between sessions at all.
-            entry = ctx.lore_entries.get(notification.subject_id)
-            name = entry.title if entry is not None else "A handout"
+            name = _page_name(notification, ctx)
             return (
                 f"A reveal was taken back · {name}",
                 f"/wiki/{notification.subject_id}",
@@ -840,9 +855,9 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
 
     if kind is NotificationKind.handout_shown:
         # The title only — never anything derived from the page's body, which
-        # may hold blocks this reader cannot see (§3.8).
-        entry = ctx.lore_entries.get(notification.subject_id)
-        name = entry.title if entry is not None else "A handout"
+        # may hold blocks this reader cannot see (§3.8) — and the title as
+        # this reader knows it (#877).
+        name = _page_name(notification, ctx)
         return f"{name} was shared with you", f"/wiki/{notification.subject_id}"
 
     if kind in DISCUSSION_KINDS:

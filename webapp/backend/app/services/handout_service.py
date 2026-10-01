@@ -168,7 +168,10 @@ async def create_reveal(
         lore_entry_id=entry.id,
         piece_label=piece_label,
         kind=kind,
-        title=entry.title,
+        # What the people it is shown to call it: the row is read by the
+        # table and posted to Discord, so an unidentified item goes by the
+        # party's name (IS-122, #877).
+        title=wiki_audience.table_title(entry),
         player_text="",
         targets=[],
         audience_kind=audience.kind,
@@ -267,7 +270,9 @@ async def dispatch_discord(
 
     url = app_url_for(f"/wiki/{entry.id}")
     extra = {
-        "title": entry.title,
+        # A channel post or a player's DM (a GM is never a recipient): the
+        # name the table reads, never an unidentified item's own (#877).
+        "title": wiki_audience.table_title(entry),
         "file_id": str(attachment_id) if attachment_id else None,
         # ``reveal.id`` exists before the INSERT (:func:`create_reveal`
         # flushes it), so it travels with the very first post. The bot
