@@ -55,7 +55,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign_character import CampaignCharacter
@@ -318,17 +318,18 @@ async def _settle_the_bell(db: AsyncSession, ctx: S.Ctx) -> None:
     badging for it."""
     if ctx.entry is None:
         return
-    await db.execute(
-        update(Notification)
-        .where(
+    rows = await db.scalars(
+        select(Notification).where(
             Notification.campaign_id == ctx.campaign.id,
             Notification.kind == NotificationKind.level_waiting.value,
             Notification.subject_id == ctx.entry.id,
             Notification.read_at.is_(None),
         )
-        .values(read_at=utcnow())
-        .execution_options(synchronize_session=False)
     )
+    now = utcnow()
+    for row in rows.all():
+        row.read_at = now
+    await db.flush()
 
 
 async def clear_mark(db: AsyncSession, ctx: S.Ctx) -> bool:
@@ -355,13 +356,61 @@ async def offer(db: AsyncSession, ctx: S.Ctx) -> dict:
     if why:
         raise _refuse(why)
     if not offered(ctx, values):
-        from app.services import notification_service
-
         sheet = ctx.sheet
         sheet.level_waiting_to = current_level(ctx, values) + 1
         sheet.level_waiting_at = utcnow()
         sheet.level_waiting_by = ctx.user.id
         await db.flush()
+        await _tell(db, ctx)
+    return await S.sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)
+
+
+async def _tell(db: AsyncSession, ctx: S.Ctx) -> None:
+    """The bell, for the character's players: **one row a player and a page**,
+    however many times the GM says so and takes it back.
+
+    A player who already has a row about this page has that row made news
+    again — unread, dated now, so it rises to the top — rather than a second
+    one beside it. That is also what keeps the sentence honest: it is read off
+    the sheet's mark as it stands (``notification_service``), so two rows
+    about one page would always say the same thing, and a row settled by an
+    earlier take-back would read "Level n is waiting" again the moment a later
+    mark was set. With one row there is no earlier row to flip. Rows an older
+    build left piled up are folded into the newest here.
+
+    The sheet's row is locked by the route, so two marks cannot race to
+    insert a row each."""
+    from app.services import notification_service
+
+    now = utcnow()
+    unheard: list[uuid.UUID] = []
+    for player in players(ctx):
+        if player == ctx.user.id:
+            continue  # nobody is told about their own action
+        rows = (
+            await db.scalars(
+                select(Notification)
+                .where(
+                    Notification.user_id == player,
+                    Notification.campaign_id == ctx.campaign.id,
+                    Notification.kind == NotificationKind.level_waiting.value,
+                    Notification.subject_type == "lore_entry",
+                    Notification.subject_id == ctx.entry.id,
+                )
+                .order_by(Notification.created_at.desc(), Notification.id)
+            )
+        ).all()
+        if not rows:
+            unheard.append(player)
+            continue
+        kept, *older = rows
+        kept.read_at = None
+        kept.created_at = now
+        kept.in_bell = True
+        for row in older:
+            await db.delete(row)
+    await db.flush()
+    if unheard:
         await notification_service.notify_campaign(
             db,
             kind=NotificationKind.level_waiting,
@@ -369,9 +418,8 @@ async def offer(db: AsyncSession, ctx: S.Ctx) -> dict:
             subject_type="lore_entry",
             subject_id=ctx.entry.id,
             actor_id=ctx.user.id,
-            recipients=players(ctx),
+            recipients=unheard,
         )
-    return await S.sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)
 
 
 async def take_back(db: AsyncSession, ctx: S.Ctx) -> dict:

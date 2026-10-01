@@ -1827,7 +1827,9 @@ It is table state, not sheet content: the sheet's `version` does not move, no
 sheet version is recorded, and no export carries it. The character's player
 gets a `level_waiting` notification in the bell and nowhere else (no email, no
 Discord). Calling it again while that level is already waiting changes nothing
-and notifies nobody.
+and notifies nobody. There is at most **one** such row per player and
+character: marking again after a take-back (or for a later level) makes the
+existing row unread and dates it now, rather than adding another.
 
 **Response `200`:** the sheet, as the reader sees it. `advancement.level_waiting`
 is `true` for the GM and for the player; the player's `access.can_level` is then

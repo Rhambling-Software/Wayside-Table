@@ -10,17 +10,23 @@ else.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from unittest.mock import patch
 
 from sqlalchemy import select
 
+from app.models.content_pack import utcnow
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.milestone import Milestone
 from app.models.notification import Notification
+from app.models.session import SessionStatus
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.services import notification_service, sheet_levelup
 from tests.sheets.test_sheets_levelup import (
     _apply,
     _award,
     _base,
+    _data,
     _ossian,
     _preview,
     _read,
@@ -363,10 +369,196 @@ async def test_a_level_no_longer_waiting_stops_badging_the_bell(api, world, db):
     ]
     # Said again, it is news again; and reaching the level settles it too.
     await _let(api, "dana", world, sheet)
-    assert [n.read_at is None for n in await _told(db, sheet)].count(True) == 1
+    assert [n.read_at is None for n in await _refreshed(db, sheet)] == [True]
     fresh = await _read(api, "priya", world, sheet)
     await _apply(api, "priya", world, fresh, hp=FIXED, choices=IMPROVE)
-    assert all(n.read_at is not None for n in await _refreshed(db, sheet))
+    assert [n.read_at is not None for n in await _refreshed(db, sheet)] == [True]
+
+
+async def _bell(api, who) -> list[dict]:
+    r = await api(who, "GET", BELL)
+    assert r.status_code == 200, r.text
+    return [x for x in r.json()["items"] if x["kind"] == "level_waiting"]
+
+
+async def test_one_row_a_player_and_a_character_however_often_it_is_said(
+    api, world, db
+):
+    """Mark, take back, mark again: the row there already is news again —
+    unread, and dated now so it is at the top — not a second row beside it."""
+    sheet, _ids = await _tam(api, world, db)
+    await _milestone(api, world)
+    await _let(api, "dana", world, sheet)
+    (first,) = await _told(db, sheet)
+    first_id = first.id
+    # As if it were said a while ago, and read since.
+    long_ago = utcnow() - timedelta(days=3)
+    first.created_at = long_ago
+    await db.flush()
+    await _take_back(api, "dana", world, sheet)
+    assert [(x["what"], x["unread"]) for x in await _bell(api, "priya")] == [
+        ("A level was waiting for Tam Ridley", False)
+    ]
+
+    for _again in range(4):
+        await _let(api, "dana", world, sheet)
+        await _take_back(api, "joss", world, sheet)
+    await _let(api, "dana", world, sheet)
+
+    (row,) = await _refreshed(db, sheet)
+    assert row.id == first_id
+    assert row.read_at is None
+    assert row.created_at > long_ago + timedelta(days=2)
+    assert [(x["what"], x["unread"]) for x in await _bell(api, "priya")] == [
+        ("Level 4 is waiting for Tam Ridley", True)
+    ]
+
+
+async def test_the_sentence_names_the_level_that_is_waiting_now(api, world, db):
+    """The sentence is read off the sheet's mark as it stands. With one row a
+    page there is no older, settled row for a later mark to wake up: the one
+    row says the level waiting now, or that one was."""
+    sheet, _ids = await _tam(api, world, db)
+    await _milestone(api, world)
+    await _let(api, "dana", world, sheet)
+    assert [x["what"] for x in await _bell(api, "priya")] == [
+        "Level 4 is waiting for Tam Ridley"
+    ]
+    # The GM levels him instead: level 4 is reached, and the row is settled.
+    gm = await _read(api, "dana", world, sheet)
+    await _apply(api, "dana", world, gm, hp=FIXED, choices=IMPROVE)
+    assert [(x["what"], x["unread"]) for x in await _bell(api, "priya")] == [
+        ("A level was waiting for Tam Ridley", False)
+    ]
+    # Level 5, later: the same row, about the level waiting now.
+    await _let(api, "dana", world, sheet)
+    assert [(x["what"], x["unread"]) for x in await _bell(api, "priya")] == [
+        ("Level 5 is waiting for Tam Ridley", True)
+    ]
+    assert len(await _told(db, sheet)) == 1
+
+
+async def test_rows_piled_up_by_an_older_build_fold_into_one(api, world, db):
+    sheet, _ids = await _tam(api, world, db)
+    await _milestone(api, world)
+    page = uuid.UUID(sheet["lore_entry_id"])
+    for days in (5, 4, 3):
+        db.add(
+            Notification(
+                user_id=world.id("priya"),
+                campaign_id=world.campaign.id,
+                kind="level_waiting",
+                subject_type="lore_entry",
+                subject_id=page,
+                created_at=utcnow() - timedelta(days=days),
+                read_at=utcnow() - timedelta(days=days),
+            )
+        )
+    await db.flush()
+    assert len(await _bell(api, "priya")) == 3
+    await _let(api, "dana", world, sheet)
+    assert [(x["what"], x["unread"]) for x in await _bell(api, "priya")] == [
+        ("Level 4 is waiting for Tam Ridley", True)
+    ]
+
+
+async def test_two_characters_are_two_rows(api, world, db):
+    """One row a player *and a character*: another character's level is its
+    own news, to its own player, with its own level."""
+    sheet, _ids = await _tam(api, world, db)
+    await _milestone(api, world)
+    page = LoreEntry(
+        campaign_id=world.campaign.id,
+        entry_type=LoreType.player_character,
+        title="Wren Halloway",
+        body="",
+    )
+    db.add(page)
+    await db.flush()
+    world.characters["Wren Halloway"].lore_entry_id = page.id
+    await db.flush()
+    data = {**_data("dnd5e/fixtures/tam-ridley-level-3.json"), "name": "Wren Halloway"}
+    r = await api(
+        "marcus", "POST", f"{_base(world)}/lore/{page.id}/sheet", json={"data": data}
+    )
+    assert r.status_code == 201, r.text
+    wren = r.json()
+    r = await api(
+        "dana",
+        "PATCH",
+        f"{_base(world)}/sheets/{wren['id']}",
+        json={"expected_version": wren["version"], "data": {"level": 5}},
+    )
+    assert r.status_code == 200, r.text
+
+    await _let(api, "dana", world, sheet)
+    await _let(api, "dana", world, wren)
+    await _take_back(api, "dana", world, wren)
+    await _let(api, "dana", world, wren)
+
+    assert [(n.user_id, n.read_at) for n in await _told(db, sheet)] == [
+        (world.id("priya"), None)
+    ]
+    assert [(n.user_id, n.read_at) for n in await _refreshed(db, wren)] == [
+        (world.id("marcus"), None)
+    ]
+    assert [x["what"] for x in await _bell(api, "priya")] == [
+        "Level 4 is waiting for Tam Ridley"
+    ]
+    assert [x["what"] for x in await _bell(api, "marcus")] == [
+        "Level 6 is waiting for Wren Halloway"
+    ]
+    # Taking one back settles that one alone.
+    await _take_back(api, "dana", world, sheet)
+    assert [x["unread"] for x in await _bell(api, "priya")] == [False]
+    assert [x["unread"] for x in await _bell(api, "marcus")] == [True]
+
+
+# ── The level's milestone (D210) ─────────────────────────────────────────────
+
+
+async def test_a_level_the_mark_allowed_adds_its_milestone_like_any_other(
+    api, world, db
+):
+    """The milestone "Tam Ridley reached level 4", on the last session
+    played, by the player who reached it: what Reach level n does for a GM's
+    level-up and for an XP campaign's."""
+    sheet, _ids = await _tam(api, world, db)
+    await _milestone(api, world)
+    await _let(api, "dana", world, sheet)
+    mine = await _read(api, "priya", world, sheet)
+    out = await _apply(api, "priya", world, mine, hp=FIXED, choices=IMPROVE)
+    assert out["milestone"]["title"] == "Tam Ridley reached level 4"
+    assert out["milestone"]["session_id"] == str(world.played.id)
+    assert out["milestone"]["session_title"] == world.played.title
+    rows = (
+        await db.scalars(
+            select(Milestone).where(
+                Milestone.campaign_id == world.campaign.id,
+                Milestone.title == "Tam Ridley reached level 4",
+            )
+        )
+    ).all()
+    assert [(m.id, m.session_id, m.created_by) for m in rows] == [
+        (uuid.UUID(out["milestone"]["id"]), world.played.id, world.id("priya"))
+    ]
+
+
+async def test_a_level_the_mark_allowed_with_no_session_played_yet(api, world, db):
+    """The milestone is written all the same, on no session — so the page
+    that says the level is reached has no session to name."""
+    sheet, _ids = await _tam(api, world, db)
+    await _milestone(api, world)
+    world.played.status = SessionStatus.cancelled
+    await db.flush()
+    await _let(api, "dana", world, sheet)
+    mine = await _read(api, "priya", world, sheet)
+    out = await _apply(api, "priya", world, mine, hp=FIXED, choices=IMPROVE)
+    assert out["milestone"]["title"] == "Tam Ridley reached level 4"
+    assert out["milestone"]["session_id"] is None
+    assert out["milestone"]["session_title"] is None
+    row = await db.get(Milestone, uuid.UUID(out["milestone"]["id"]))
+    assert (row.session_id, row.created_by) == (None, world.id("priya"))
 
 
 async def _refreshed(db, sheet) -> list[Notification]:

@@ -66,8 +66,8 @@ A = {
     'IS-463': (B, '"Make a sheet" on a page that has none (D202, IS-426); not drawn, built in lane 11 PR 10'),
     'IS-464': (B, '"Carry on with …" on Members and on the page a sheet is being started for (Q7); not drawn, built in lane 11 PR 15'),
     'IS-437': (D, 'Level 7 is waiting; the class\u2019s own, then a general feat; Skill increase; What changes; 5e: an improvement or a feat'),
-    'IS-466': (B, 'a milestone campaign\u2019s GM: "Let Priya level up" beside Level up, then "Level 4 is waiting for Priya" and Take it back (D255, #1007); not drawn, built from the header\u2019s own pieces'),
-    'IS-467': (B, 'a milestone campaign\u2019s player, once the GM has said so: IS-437\u2019s own Level n is waiting, and a row in the bell (D255, #1007); not drawn'),
+    'IS-467': (B, 'a milestone campaign\u2019s GM: "Let Priya level up" beside Level up, then "Level 4 is waiting for Priya" and Take it back (D255, #1007); not drawn, built from the header\u2019s own pieces'),
+    'IS-468': (B, 'a milestone campaign\u2019s player, once the GM has said so: IS-437\u2019s own Level n is waiting, and a row in the bell (D255, #1007); not drawn'),
   },
 }
 n = collections.Counter(); unc = []; extra = []
