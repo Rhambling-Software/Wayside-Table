@@ -370,7 +370,9 @@ function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty
   const [answer, setAnswer] = useState({ key: null });
 
   const typed = q.trim();
-  const key = typed ? `${attempt}|${typed}` : null;
+  // Two letters before it asks (#702): the server answers nothing to fewer,
+  // and one letter would only be a slice of everyone.
+  const key = typed.length >= 2 ? `${attempt}|${typed}` : null;
 
   // One request once the typing stops, not one per keystroke (#778): the app
   // bar's SEARCH_DEBOUNCE, and a newer keystroke aborts the older request.
