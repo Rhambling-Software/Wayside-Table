@@ -328,7 +328,13 @@ async def import_campaign(
     schema_version = str(data.get("schema_version", ""))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         newest = max(int(v) for v in SUPPORTED_SCHEMA_VERSIONS)
-        if schema_version.isdigit() and int(schema_version) > newest:
+        # ASCII digits only: "²" is a digit to ``str.isdigit`` and not a
+        # number to ``int``.
+        if (
+            schema_version.isascii()
+            and schema_version.isdigit()
+            and int(schema_version) > newest
+        ):
             # The one refusal a GM moving a campaign is likely to meet, so it
             # says what to do about it.
             raise ImportError(
@@ -594,7 +600,10 @@ async def import_campaign(
 
     # ── Lore entries ──────────────────────────────────────────────────────────
     lore_by_key: dict[str, LoreEntry] = {}
-    imported_lore_owner_refs: list[tuple[str, str, str]] = []
+    # A page's owners, with the page itself and not its key: a key can name
+    # another page (one in the bin that claims a live page's key, or two live
+    # pages that share one), and an owner is the page's it was written on.
+    imported_lore_owner_refs: list[tuple[LoreEntry, str, str]] = []
     # Every page the file holds, with the time it went into the bin: None for
     # a live page. The binned ones (#1009) are written by the same code as
     # the live ones, so each gets what a live page gets and nothing is done
@@ -602,6 +611,16 @@ async def import_campaign(
     # row is made with ``deleted_at`` on it. It is never inserted live and
     # then stamped.
     arrived = datetime.now(timezone.utc)
+    # ``data.json`` is text anyone can edit. A ``lore_entries`` that is not a
+    # list, or a row in it that is not an object, is refused as a row with no
+    # key always was, before anything below asks it for one.
+    if lore_data == {}:
+        # An empty object held no page and was never refused.
+        lore_data = []
+    if not isinstance(lore_data, list) or not all(
+        isinstance(e, dict) for e in lore_data
+    ):
+        raise ImportError("Missing required field 'key' in lore_entry")
     pages_in: list[tuple[dict, datetime | None, uuid.UUID]] = [
         (e, None, uuid.uuid4()) for e in lore_data
     ] + [
@@ -614,6 +633,8 @@ async def import_campaign(
     # Each page's new id, by its key, before any page is written: a fact or a
     # timeline row can name a page further down the file, and one in the bin
     # is always further down. (Before #1009 such a pointer was dropped.)
+    # Two live pages that share a key are both written; the key names the
+    # later one, as it always has, and each keeps what is written on it.
     page_id_by_key: dict[str, uuid.UUID] = {}
     for e, binned_at, page_id in pages_in:
         if binned_at is None or str(e.get("key")) not in live_keys:
@@ -822,7 +843,7 @@ async def import_campaign(
             owner_role = owner.get("owner_role")
             if member_key is None or owner_role is None:
                 continue
-            imported_lore_owner_refs.append((key, str(member_key), str(owner_role)))
+            imported_lore_owner_refs.append((entry, str(member_key), str(owner_role)))
 
     for member_key, lore_key_ref in stub_character_lore_key.items():
         stub = stub_by_key.get(member_key)
@@ -834,15 +855,19 @@ async def import_campaign(
                 stub.character_name = stub.character_name or entry.title
             stub.character_lore_entry_id = entry.id
 
-    for lore_key_ref, member_key, owner_role_str in imported_lore_owner_refs:
-        entry = lore_by_key.get(lore_key_ref)
+    # One row per page and member (the table's key): a member a file lists
+    # twice on a page is its owner once, in the first role given.
+    owned: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    for owned_entry, member_key, owner_role_str in imported_lore_owner_refs:
+        entry = owned_entry
         stub = stub_by_key.get(member_key)
-        if not entry or not stub:
+        if not stub or (entry.id, stub.id) in owned:
             continue
         try:
             owner_role = LoreEntryOwnerRole(owner_role_str)
         except ValueError:
             continue
+        owned.add((entry.id, stub.id))
         db.add(
             UnlinkedLoreEntryOwner(
                 lore_entry_id=entry.id,

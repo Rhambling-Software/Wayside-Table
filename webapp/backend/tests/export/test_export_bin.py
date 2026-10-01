@@ -18,7 +18,9 @@ off the binned page everything that can hang off a page, and then look:
   original time, a player reads nothing of it in either, and Restore brings
   back the same page in both;
 * at **the rows as they are inserted**: the page is never live, not even
-  inside the import's transaction, and a failed import leaves nothing;
+  inside the import's transaction, and a failed import leaves no row (a
+  picture it had already written stays in the private store, with no row to
+  serve it by, as a live page's does);
 * at a **hand-made file**: a row marked deleted anywhere but ``wiki_bin`` is
   still skipped, and an older file imports as it always did.
 
@@ -814,6 +816,79 @@ async def test_a_card_shown_from_a_page_later_binned_stays_shown(
     ).status_code == 404
 
 
+async def test_a_pages_own_reveal_in_a_session_stays_on_that_session_while_binned(
+    api, world, db, media_root
+):
+    """D265 again, for the page's *own* reveal: a handout shown with a session
+    on it is on that session's "Shown at the table"
+    (``shelf_service.list_reveals``, which asks the reveal's audience and
+    never its page), so binning the page does not take it down there. That is
+    so in the old campaign, and with the page travelling it is so in the new
+    one: the same player reads the same line. The handouts list drops it in
+    both, and the title is the one it was shown with: the table's, never an
+    unidentified item's true name."""
+    w = world
+    true_name, party_name = "The Drowned King's signet", "A ring of green brass"
+    old_base = f"/api/campaigns/{w.campaign.id}"
+    ring = LoreEntry(
+        campaign_id=w.campaign.id,
+        entry_type=LoreType.artifact,
+        title=true_name,
+        player_title=party_name,
+        body="It is cold to the touch.",
+        audience_kind="gm",
+        created_by=w.id("dana"),
+    )
+    db.add(ring)
+    await db.flush()
+    await _ok(
+        await api(
+            "dana",
+            "POST",
+            f"{old_base}/lore/{ring.id}/reveals",
+            json={"audience": {"kind": "table"}, "session_id": str(w.played.id)},
+        ),
+        201,
+    )
+    assert (
+        await api("dana", "DELETE", f"{old_base}/lore/{ring.id}")
+    ).status_code == 204
+
+    def shown(listing: list) -> list:
+        return [(r["title"], r["player_text"], r.get("kind")) for r in listing]
+
+    there = await api("priya", "GET", f"/api/sessions/{w.played.id}/revealed")
+    assert there.status_code == 200 and true_name not in there.text
+    assert [title for title, _, _ in shown(there.json())] == [party_name]
+    assert await _ok(await api("priya", "GET", f"{old_base}/handouts")) == []
+
+    content, _, data = await _export(api, w)
+    key = _bin_key(data, true_name)
+    sessions = {s["title"]: s["key"] for s in data["sessions"]}
+    [reveal] = data["shelf"]["reveals"]
+    assert (reveal["lore_key"], reveal["session_key"]) == (key, sessions[w.played.title])
+    assert reveal["title"] == party_name and reveal["taken_back"] is False
+
+    new_id = await _import(api, content)
+    await _join(db, w, new_id, "priya")
+    base = f"/api/campaigns/{new_id}"
+    played = next(
+        s for s in await _rows(db, Session, new_id) if s.title == w.played.title
+    )
+    [new_ring] = [e for e in await _rows(db, LoreEntry, new_id) if e.title == true_name]
+    assert new_ring.deleted_at is not None
+
+    here = await api("priya", "GET", f"/api/sessions/{played.id}/revealed")
+    assert here.status_code == 200 and true_name not in here.text
+    assert shown(here.json()) == shown(there.json())
+    # It opens nothing, and it is not among her handouts, until a GM restores
+    # the page.
+    assert await _ok(await api("priya", "GET", f"{base}/handouts")) == []
+    assert (
+        await api("priya", "GET", f"{base}/lore/{new_ring.id}")
+    ).status_code == 404
+
+
 # ── The new campaign ─────────────────────────────────────────────────────────
 
 
@@ -1363,8 +1438,19 @@ async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
             "deleted_at": "2026-09-30T10:00:00",
         },
         # A key a live page has: the live page keeps it, and this is binned.
-        {**page, "key": "0", "title": "A claim on a live page's key"},
+        # Its owner is its own, though the live page names the same member.
+        {
+            **page,
+            "key": "0",
+            "title": "A claim on a live page's key",
+            "owners": [{"member_key": "0", "owner_role": "secondary"}],
+        },
         "not a page",
+    ]
+    # Listed twice on the live page: its owner once, in the first role given.
+    data["lore_entries"][0]["owners"] = [
+        {"member_key": "0", "owner_role": "primary"},
+        {"member_key": "0", "owner_role": "secondary"},
     ]
     # Marked deleted, but not in the bin's section: skipped, as it always was.
     data["lore_entries"].append(
@@ -1406,6 +1492,21 @@ async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
     assert (rel.from_entry_id, rel.to_entry_id) == (writ.id, pages[TITLE].id)
     # Its link to the binned page's title is a link to nothing.
     assert await _link_targets(db, writ.id) == [None]
+    # Each page's owner is the one written on it, whichever page the key names.
+    [wren] = await _rows(db, UnlinkedMember, new_id)
+    owners = (
+        await db.scalars(
+            select(UnlinkedLoreEntryOwner).where(
+                UnlinkedLoreEntryOwner.unlinked_member_id == wren.id
+            )
+        )
+    ).all()
+    assert sorted((o.lore_entry_id, o.owner_role.value) for o in owners) == sorted(
+        [
+            (writ.id, "primary"),
+            (pages["A claim on a live page's key"].id, "secondary"),
+        ]
+    )
 
     listed = await _ok(await api("priya", "GET", f"{base}/lore"))
     assert [e["title"] for e in listed] == ["The sealed writ"]
@@ -1510,6 +1611,17 @@ def test_the_bins_time_is_never_none_and_never_in_the_future():
     for unreadable in (None, "", "yes", True, 5, {}, "2099-01-01T00:00:00+00:00"):
         assert archive_bin.binned_time({"deleted_at": unreadable}, now) == now
     assert archive_bin.binned_time({}, now) == now
+    # A time no bin is old enough for, and one that is not a moment in UTC
+    # at all (turning it into one overflows): "now", not an error.
+    for absurd in (
+        "0001-01-01T00:00:00+14:00",
+        "9999-12-31T23:59:59-14:00",
+        "0001-01-01T00:00:00",
+        "1999-12-31T23:59:59+00:00",
+    ):
+        assert archive_bin.binned_time({"deleted_at": absurd}, now) == now
+    first = archive_bin.EARLIEST_BINNED
+    assert archive_bin.binned_time({"deleted_at": first.isoformat()}, now) == first
 
     assert archive_bin.binned_pages(
         {"wiki_bin": {"pages": [{"key": "1"}, "not a page", None]}}
@@ -1553,7 +1665,44 @@ async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
     detail = response.json()["detail"]
     assert f"version {newest + 1}" in detail and f"up to version {newest}" in detail
     assert "Update this Quest Board" in detail
-    # Anything else that is not a version this one reads.
+    # Anything else that is not a version this one reads: a word, a digit
+    # that is not a number ("²" is one to ``str.isdigit``), digits of another
+    # script, nothing at all.
+    for odd in ("one", "²", "١٧", "", "16.5", None, 0):
+        response = await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={
+                "file": (
+                    "export.zip",
+                    _zip(_bin_file(schema_version=odd)),
+                    "application/zip",
+                )
+            },
+        )
+        assert response.status_code == 422, (odd, response.text)
+        assert f"Supported versions: 2 to {newest}" in response.json()["detail"], odd
+
+
+@pytest.mark.parametrize(
+    "lore_entries",
+    [
+        ["x"],
+        [{"key": "0", "entry_type": "document", "title": "A page"}, "x"],
+        [None],
+        [["key"]],
+        {"key": "0", "entry_type": "document", "title": "Not a list"},
+        "key",
+        5,
+    ],
+)
+async def test_a_page_list_that_is_not_one_is_the_imports_ordinary_refusal(
+    api, world, db, lore_entries
+):
+    """``data.json`` is text anyone can edit: a row that is not an object, or
+    a ``lore_entries`` that is not a list, is refused as a row with no key
+    is. Never a 500."""
     response = await api(
         "dana",
         "POST",
@@ -1561,13 +1710,98 @@ async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
         files={
             "file": (
                 "export.zip",
-                _zip(_bin_file(schema_version="one")),
+                _zip(_bin_file(lore_entries=lore_entries)),
                 "application/zip",
             )
         },
     )
-    assert response.status_code == 422
-    assert f"Supported versions: 2 to {newest}" in response.json()["detail"]
+    assert response.status_code == 422, response.text
+    assert "Missing required field 'key'" in response.json()["detail"]
+
+
+# ── Pointers between live pages ──────────────────────────────────────────────
+
+
+def _two_pages(first_key: str, second_key: str) -> dict:
+    """A file with two live pages, the first pointing at the second."""
+    return {
+        "schema_version": "16",
+        "campaign": {"name": "The Tuesday Tide, moved"},
+        "members": [{"key": "0", "display_name": "Wren", "role": "player"}],
+        "sessions": [],
+        "milestones": [],
+        "npcs": [],
+        "lore_entries": [
+            {
+                "key": first_key,
+                "entry_type": "document",
+                "title": "The first page",
+                "body": "First.",
+                "sidebar_fields": [
+                    {"label": "See", "value": "Further down", "related_entry_key": "b"}
+                ],
+                "timeline_events": [{"title": "Filed", "related_entry_key": "b"}],
+                "owners": [{"member_key": "0", "owner_role": "primary"}],
+            },
+            {
+                "key": second_key,
+                "entry_type": "document",
+                "title": "The second page",
+                "body": "Second.",
+                "sidebar_fields": [
+                    {"label": "See", "value": "Further up", "related_entry_key": "a"}
+                ],
+                "owners": [{"member_key": "0", "owner_role": "secondary"}],
+            },
+        ],
+        "lore_relationships": [
+            {"from_key": first_key, "to_key": second_key, "relation_label": "precedes"}
+        ],
+    }
+
+
+async def test_a_fact_that_names_a_page_further_down_the_file_keeps_its_pointer(
+    api, world, db
+):
+    """Live to live, and nothing to do with the bin: before #1009 a fact's or
+    a timeline row's related page was found only among the pages already
+    read, so one further down the file was dropped. Both directions hold."""
+    new_id = await _import(api, _zip(_two_pages("a", "b")))
+    pages = {e.title: e for e in await _rows(db, LoreEntry, new_id)}
+    first, second = pages["The first page"], pages["The second page"]
+    assert [f["related_entry_id"] for f in first.sidebar_fields] == [str(second.id)]
+    assert [e["related_entry_id"] for e in first.timeline_events] == [str(second.id)]
+    assert [f["related_entry_id"] for f in second.sidebar_fields] == [str(first.id)]
+
+
+async def test_two_live_pages_that_share_a_key_both_come_in(api, world, db):
+    """A file made by hand can give two pages one key. Both are written. The
+    key names the later one, as it always has, so what names it (a fact, a
+    relationship) means the later page; and each page keeps the owner written
+    on it, where both used to be put on the later page (one member on both
+    was a row twice, and a 500)."""
+    new_id = await _import(api, _zip(_two_pages("b", "b")))
+    pages = {e.title: e for e in await _rows(db, LoreEntry, new_id)}
+    assert set(pages) == {"The first page", "The second page"}
+    first, second = pages["The first page"], pages["The second page"]
+    assert first.deleted_at is None and second.deleted_at is None
+    assert [f["related_entry_id"] for f in first.sidebar_fields] == [str(second.id)]
+    # "a" names no page in this file.
+    assert [f["related_entry_id"] for f in second.sidebar_fields] == [None]
+    [rel] = await _rows(db, LoreRelationship, new_id)
+    assert (rel.from_entry_id, rel.to_entry_id) == (second.id, second.id)
+    owners = (
+        await db.scalars(
+            select(UnlinkedLoreEntryOwner).where(
+                UnlinkedLoreEntryOwner.lore_entry_id.in_([first.id, second.id])
+            )
+        )
+    ).all()
+    assert sorted((o.lore_entry_id, o.owner_role.value) for o in owners) == sorted(
+        [(first.id, "primary"), (second.id, "secondary")]
+    )
+    listed = await _ok(await api("dana", "GET", f"/api/campaigns/{new_id}/lore"))
+    assert sorted(e["title"] for e in listed) == ["The first page", "The second page"]
 
 
 # ── A file that says a row was deleted ───────────────────────────────────────

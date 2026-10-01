@@ -48,6 +48,14 @@ table was shown, so each reveal carries the audience it was shown to.
   is where they are in the old campaign: the card and the item read from
   their snapshot until the page is restored, and the handouts list leaves the
   reveal out until then (``handout_service.list_revealed_to``).
+* **A page's own reveal that has a session on it stays on that session's
+  "Shown at the table" while its page is in the bin** (a handout shown with a
+  session, a stat block shown during play): ``shelf_service.list_reveals``
+  asks the reveal's audience and never its page. That is D265 on the old
+  server, and it travels: the player who read it under the session there
+  reads it under the session here, by the title it was shown with (the
+  table's, never an unidentified item's true name). Only the handouts list
+  drops it; only "Take it back" removes it.
 * **A proposal in the bin is not (#990)**, like every proposal. A card, pin
   or item of one is left out: its snapshot is a copy of a page the file does
   not hold (``archive_bin``).

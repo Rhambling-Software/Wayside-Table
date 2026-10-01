@@ -38,7 +38,9 @@ bin, for the GMs only until one restores it, with the days it had left.
 * Every page in ``wiki_bin.pages`` is written with ``deleted_at`` set in the
   same INSERT as the row: :func:`binned_time`. It is never live and then
   stamped, and the whole import is one transaction, so a failure leaves no
-  row at all.
+  row at all. (A picture already written to the private store when the
+  import fails is left there, for a live page as for a binned one: a file
+  with no row, which no route can serve.)
 * It gets what a live page gets, from the same code, and the two steps that
   ask "which pages are live" answer as they do on the old server: links to
   its name find no page (``wiki_links.load_names``), and its own links are
@@ -141,6 +143,11 @@ def binned_pages(data) -> list[dict]:
     return [p for p in pages if isinstance(p, dict)] if isinstance(pages, list) else []
 
 
+#: No page went into a bin before this: an older ``deleted_at`` in a file is
+#: a mistake or a trick, and is read as "now".
+EARLIEST_BINNED = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
 def binned_time(row: dict, now: datetime) -> datetime:
     """When a page from :func:`binned_pages` went into the bin: the file's
     ``deleted_at``, so the bin's days carry on from where they were.
@@ -148,19 +155,23 @@ def binned_time(row: dict, now: datetime) -> datetime:
     Never None, because None is "live". A time that cannot be read becomes
     *now*, and so does one in the future: a file must not be able to buy a
     page longer in the bin than the bin gives, and a page that reads as
-    binned next year is no less binned today.
+    binned next year is no less binned today. So does a time before
+    :data:`EARLIEST_BINNED`, or one that is not a moment in UTC at all
+    (``0001-01-01T00:00:00+14:00``): no bin is that old, and the database
+    and the purge's arithmetic are owed a time they can hold.
     """
     value = row.get("deleted_at")
-    at = None
-    if isinstance(value, str):
-        try:
-            at = datetime.fromisoformat(value.rstrip("Z"))
-        except ValueError:
-            at = None
-    if at is None:
+    if not isinstance(value, str):
         return now
-    if at.tzinfo is None:
-        at = at.replace(tzinfo=timezone.utc)
+    try:
+        at = datetime.fromisoformat(value.rstrip("Z"))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        at = at.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return now
+    if at < EARLIEST_BINNED:
+        return now
     return min(at, now)
 
 

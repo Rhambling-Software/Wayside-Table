@@ -8,8 +8,12 @@
   rather than a fresh count. What stood
   beside it comes back as it stood (its aliases, owners, relationships, name
   targets, picture, shelf cards and prep items, the thread about it), so
-  Restore brings back what it would have in the old campaign; a card shown at
-  the table from it stays shown. A binned page is in nothing a person reads:
+  Restore brings back what it would have in the old campaign. What was shown
+  at the table stays shown until a GM takes it back, as it does where it came
+  from: a card shown from the page, and the page's own reveal when it was
+  shown in a session, are still listed under that session for the people they
+  were shown to, by the title they were shown with; a player's handouts list
+  leaves the page out until it is restored. A binned page is in nothing a person reads:
   no file under `wiki/`, no count in `README.md`, its picture under
   `media/bin/lore/`. **A page already past the bin's days when the file is
   imported is deleted by the next daily purge**, as it would have been where
