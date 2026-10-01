@@ -8559,9 +8559,7 @@ async def get_cached_name_options(
     """
     import json
 
-    import redis.asyncio as aioredis
-
-    from app.config import settings
+    from app import redis_pool
     from app.services import (
         generation_result_service,
         generation_service,
@@ -8578,7 +8576,7 @@ async def get_cached_name_options(
 
     cache_key = _NAME_CACHE_KEY.format(campaign_id=campaign_id, category=category)
 
-    async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+    async with redis_pool.adhoc_client() as r:
         cached = await r.get(cache_key)
 
     if cached:
@@ -8626,7 +8624,7 @@ async def get_cached_name_options(
         )
     options = (row.output or {}).get("options", [])
 
-    async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+    async with redis_pool.adhoc_client() as r:
         await r.set(cache_key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
 
     return {"options": options, "cached": False, "result_id": str(row.id)}

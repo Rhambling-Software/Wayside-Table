@@ -45,6 +45,40 @@ import redis.asyncio as aioredis
 
 from app.config import settings
 
+#: Seconds to wait for a TCP connect to Redis (#841). Matches the Celery broker
+#: (``app.tasks.celery_app``), so a dead Redis costs the same everywhere.
+CONNECT_TIMEOUT_SECONDS = 2.0
+
+#: Seconds to wait for a reply to one command (#841). Without it a paused or
+#: black-holed Redis leaves the request that touched it hanging forever — it does
+#: not block the event loop, but it never answers.
+#:
+#: Longer than the connect timeout on purpose. On an async client the wait is
+#: measured on the event loop, so a loop that stalls for a few seconds under
+#: load (#841 measured such stalls) would count against it, and a session
+#: lookup that timed out is an error on every signed-in request. Ten seconds
+#: still ends a request against a hung Redis; it is not there to catch a slow
+#: one.
+#:
+#: **Never use it for a blocking read.** A ``socket_timeout`` also caps how long
+#: ``BLPOP`` / ``XREAD BLOCK`` / ``pubsub.listen()`` may wait for data, so any
+#: client that blocks must come from :func:`blocking_client` instead.
+SOCKET_TIMEOUT_SECONDS = 10.0
+
+#: Keyword arguments for every client that sends only short commands.
+TIMEOUT_KWARGS: dict[str, float] = {
+    "socket_connect_timeout": CONNECT_TIMEOUT_SECONDS,
+    "socket_timeout": SOCKET_TIMEOUT_SECONDS,
+}
+
+#: Keyword arguments for a client that holds a blocking read open. The connect
+#: timeout still applies; the read timeout is deliberately absent (``None``)
+#: because the caller bounds its own wait (``get_message(timeout=…)``).
+BLOCKING_TIMEOUT_KWARGS: dict[str, float | None] = {
+    "socket_connect_timeout": CONNECT_TIMEOUT_SECONDS,
+    "socket_timeout": None,
+}
+
 #: Live pools, keyed by the loop their connections belong to.
 #:
 #: Keyed by the loop object rather than ``id(loop)`` because a freed loop's id
@@ -54,10 +88,39 @@ from app.config import settings
 #: is retained, and only until somebody asks for a client.
 _pools: dict[asyncio.AbstractEventLoop, aioredis.ConnectionPool] = {}
 
+#: The same, for :func:`blocking_client` — a separate pool so a blocking read
+#: never inherits the read timeout.
+_blocking_pools: dict[asyncio.AbstractEventLoop, aioredis.ConnectionPool] = {}
+
 
 def _new_pool() -> aioredis.ConnectionPool:
     """A pool for Redis DB 0 — the app's own; never DB 1/2, which are Celery's."""
-    return aioredis.ConnectionPool.from_url(settings.redis_url, decode_responses=True)
+    return aioredis.ConnectionPool.from_url(
+        settings.redis_url, decode_responses=True, **TIMEOUT_KWARGS
+    )
+
+
+def _new_blocking_pool() -> aioredis.ConnectionPool:
+    return aioredis.ConnectionPool.from_url(
+        settings.redis_url, decode_responses=True, **BLOCKING_TIMEOUT_KWARGS
+    )
+
+
+def _pool_for_loop(
+    cache: dict[asyncio.AbstractEventLoop, aioredis.ConnectionPool], build
+) -> aioredis.ConnectionPool:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return build()
+
+    for dead in [known for known in cache if known.is_closed()]:
+        cache.pop(dead, None)
+
+    existing = cache.get(loop)
+    if existing is None:
+        existing = cache[loop] = build()
+    return existing
 
 
 def pool() -> aioredis.ConnectionPool:
@@ -67,18 +130,7 @@ def pool() -> aioredis.ConnectionPool:
     returns an unshared pool rather than caching one, because there is no loop
     to key it to and guessing wrong is how #573 happened.
     """
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return _new_pool()
-
-    for dead in [known for known in _pools if known.is_closed()]:
-        _pools.pop(dead, None)
-
-    existing = _pools.get(loop)
-    if existing is None:
-        existing = _pools[loop] = _new_pool()
-    return existing
+    return _pool_for_loop(_pools, _new_pool)
 
 
 def client() -> aioredis.Redis:
@@ -86,6 +138,31 @@ def client() -> aioredis.Redis:
 
     Cheap: the client is a wrapper that checks a connection out per command and
     returns it. Closing one (``async with``) releases the client without tearing
-    down the shared pool.
+    down the shared pool. Commands time out after :data:`SOCKET_TIMEOUT_SECONDS`
+    with ``redis.exceptions.TimeoutError``.
     """
     return aioredis.Redis(connection_pool=pool())
+
+
+def blocking_client() -> aioredis.Redis:
+    """A client for code that waits on Redis for data (pub/sub, ``BLPOP``, …).
+
+    Same as :func:`client` but with no read timeout, so a legitimate long wait is
+    not cut short by the read timeout. The caller must bound its own wait.
+    """
+    return aioredis.Redis(
+        connection_pool=_pool_for_loop(_blocking_pools, _new_blocking_pool)
+    )
+
+
+def adhoc_client() -> aioredis.Redis:
+    """A throw-away client for Redis DB 0 that carries the standard timeouts.
+
+    For call sites that open and close their own connection
+    (``async with redis_pool.adhoc_client() as r``). Use this rather than
+    ``aioredis.from_url(settings.redis_url, …)`` so no site can forget the
+    timeouts (#841). Not cached, so it is safe on any loop.
+    """
+    return aioredis.from_url(
+        settings.redis_url, decode_responses=True, **TIMEOUT_KWARGS
+    )
