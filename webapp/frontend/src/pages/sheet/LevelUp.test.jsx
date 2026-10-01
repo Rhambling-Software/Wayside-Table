@@ -220,8 +220,8 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(deception).toHaveTextContent("skill increase: master");
     // A row with nothing before it says so with a dash, not an empty cell.
     const every = within(table).getByRole("row", { name: /Every other skill/ });
-    expect(within(every).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Every other skill", "—", "+1", "the level"]);
-    // Too wide for a phone: its region scrolls, and a keyboard can reach it.
+    expect(within(every).getAllByRole("cell").slice(1).map((c) => c.textContent)).toEqual(["—", "+1", "the level"]);
+    // On a phone the reason sits under the label; its box is a region a keyboard can reach.
     const region = screen.getByRole("region", { name: /What changes for Ossian Vale/ });
     expect(region).toHaveAttribute("tabindex", "0");
     expect(region).toContainElement(table);
