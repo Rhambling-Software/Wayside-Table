@@ -1,0 +1,579 @@
+"""Who reads a wiki page's title raw (#877; lane 8 PR 3, IS-122).
+
+A page can be an unidentified item: it has a ``player_title`` ("A tarnished
+silver ring"), and until a GM identifies it nobody but a GM may learn its
+``title``. So the stored title is no more public than the stored text
+(:mod:`tests.wiki.test_body_readers`): every path that names a page to a
+person, a model or Discord goes through ``wiki_audience.title_for`` (one
+reader), ``wiki_audience.table_title`` (words written once for everyone: a
+bell row, a Discord post, a milestone, a prompt) or their column forms,
+``sql_title_for`` and ``sql_table_title``.
+
+This test lists **every** ``.title`` read under ``app/`` by module, function
+and the expression read from, and fails on any new one. An AST can't know
+what a name holds, so it lists them all: most are a session's, a thread's or
+a request's own title, and they are listed so that a new ``entry.title`` in
+an unlisted function can't hide among them. A page's title is also counted:
+a second ``entry.title`` in a function that already has one is a new read.
+
+Adding a row here is a decision, not a fix for a red test. A raw read of a
+page's title belongs only in: the helpers, and a query that hands them their
+columns; a comparison, a match or a sort key whose result is never shown; the
+writer's side (a save, a restore, a merge, an import); and a route only a GM
+can call. Words that can reach anyone else use the helper — and words read by
+a mixed audience use the table's name, GMs included.
+
+What this can't see, so a reviewer must: a title read without the attribute
+(``row["title"]``, ``**row._mapping``, a schema with ``from_attributes``
+validated from a page, SQL in a string); a title already copied somewhere
+else and read from there under another name (a reveal's, a milestone's, a
+sheet's own name, a loot line's — each is written through a helper, and each
+is a row below or was checked by hand in #877); and a page's other names,
+its aliases, which ``_lore_response`` and the searches hide for the same
+reason.
+"""
+
+from __future__ import annotations
+
+import ast
+from collections import Counter
+from pathlib import Path
+
+APP = Path(__file__).resolve().parents[2] / "app"
+
+#: (module, function, what ``.title`` is read from) → (how many times, why
+#: it may). Every one of these is, or carries, a wiki page's title.
+PAGE_TITLES = {
+    # The readers themselves.
+    ("services/wiki_audience.py", "title_for", "entry"): (1, "the reader"),
+    ("services/wiki_audience.py", "table_title", "entry"): (1, "the table's"),
+    ("services/wiki_audience.py", "sql_table_title", "LoreEntry"): (
+        1,
+        "the table's, as a column",
+    ),
+    ("services/wiki_audience.py", "sql_title_for", "LoreEntry"): (
+        1,
+        "the reader's, as a column: the true title for a GM only",
+    ),
+    ("services/discussion_service.py", "title_for", "self"): (
+        2,
+        "a thread's page: the true title for a GM, else the table's",
+    ),
+    # A query that hands a reader its columns (title, player_title,
+    # identified_at), and the rows it is read from.
+    ("services/discussion_service.py", "_load_things", "LoreEntry"): (
+        1,
+        "selected with player_title for _Page.title_for",
+    ),
+    ("services/discussion_service.py", "_load_things", "row"): (
+        1,
+        "kept beside table_title on _Page, which names it per reader",
+    ),
+    ("services/wiki_links.py", "load_names", "LoreEntry"): (
+        1,
+        "selected with player_title for NameIndex",
+    ),
+    ("services/wiki_links.py", "load_names", "row"): (
+        1,
+        "NameIndex: named by NameIndex.title_for, hidden by hidden_from",
+    ),
+    ("services/wiki_links.py", "mentioned_in", "LoreEntry"): (
+        2,
+        "selected for title_for; the ORDER BY is re-sorted by the shown name",
+    ),
+    ("services/timeline_service.py", "_wiki", "LoreEntry"): (
+        1,
+        "load_only, with player_title, for title_for",
+    ),
+    ("services/quest_service.py", "<module>", "LoreEntry"): (
+        1,
+        "_COLUMNS, with player_title, for title_for in _page",
+    ),
+    ("services/sheet_service.py", "editable_sheets", "LoreEntry"): (
+        1,
+        "selected with player_title for title_for",
+    ),
+    ("services/vocabulary_service.py", "_lore_candidates", "LoreEntry"): (
+        1,
+        "the transcriber's vocabulary: the WHERE leaves unidentified items out",
+    ),
+    # Already named for its reader: the title came through a helper, and is
+    # carried on a row of another kind.
+    ("routers/bot.py", "bot_guild_quests", "q"): (
+        1,
+        "a BotQuest, named by sql_table_title",
+    ),
+    ("routers/campaigns.py", "_quest_page_response", "q"): (
+        1,
+        "a QuestPage, named by title_for in quest_service._page",
+    ),
+    ("routers/campaigns.py", "get_wiki_recent", "c"): (
+        1,
+        "a wiki_feed change, named by title_for",
+    ),
+    ("services/shelf_service.py", "_dispatch_discord", "reveal"): (
+        1,
+        "a reveal's own title: a card's snapshot or a handout's, both written "
+        "with table_title",
+    ),
+    # Compared, matched or sorted; the result is never shown.
+    ("routers/search.py", "_wiki", "entry"): (
+        1,
+        "compared with title_for's answer, to know the name is hidden",
+    ),
+    ("services/lore_service.py", "list_lore_entries", "entry"): (
+        1,
+        "compared with title_for's answer, to know the name is hidden",
+    ),
+    ("routers/bot.py", "ask_lore_context", "LoreEntry"): (
+        1,
+        "an ORDER BY under a LIMIT; each page is named by table_title",
+    ),
+    ("services/campaign_character_service.py", "_ensure_lore_link", "LoreEntry"): (
+        1,
+        "finds a character's own page by name, to link it",
+    ),
+    ("services/campaign_service.py", "assign_unlinked_member", "entry"): (
+        1,
+        "an equality check against an imported character's name",
+    ),
+    ("services/lore_service.py", "_entry_entity_keys", "entry"): (
+        1,
+        "matches a proposal to the page it is about",
+    ),
+    ("services/prep_service.py", "_wiki_names", "LoreEntry"): (
+        1,
+        "the GM's plan: a name to a page id",
+    ),
+    ("services/prep_service.py", "_wiki_names", "entry"): (
+        1,
+        "the GM's plan: a name to a page id",
+    ),
+    ("services/vocabulary_service.py", "campaign_person_names", "LoreEntry"): (
+        1,
+        "the names the hallucination filter leaves alone: never sent to the "
+        "transcriber, never logged (a count is)",
+    ),
+    ("services/wiki_links.py", "title_clash", "LoreEntry"): (
+        1,
+        "a name clash: an unidentified item is never one for a player",
+    ),
+    ("services/wiki_links.py", "title_clash", "row"): (
+        1,
+        "a name clash: an unidentified item is never one for a player",
+    ),
+    ("routers/campaigns.py", "_settle_name", "other"): (
+        4,
+        "title_clash's page: a GM's, or one that isn't unidentified",
+    ),
+    ("routers/campaigns.py", "_settle_name", "taken"): (
+        1,
+        "title_clash's page: a GM's, or one that isn't unidentified",
+    ),
+    # The writer's side: the stored title is kept, moved or written back.
+    ("routers/campaigns.py", "update_lore_entry", "entry"): (
+        7,
+        "a save: a player can't send a title for an unidentified item (#912), "
+        "and a suggestion's draft is the GMs'",
+    ),
+    ("services/lore_service.py", "update_lore_entry", "entry"): (
+        4,
+        "the version snapshot, and the old title kept as an alias",
+    ),
+    ("services/lore_service.py", "restore_lore_version", "version"): (
+        1,
+        "a GM's restore (a player's moves only the text)",
+    ),
+    ("services/lore_service.py", "approve_lore_proposal", "entry"): (
+        1,
+        "a proposal's own title, written to its page on a GM's approval",
+    ),
+    ("services/lore_service.py", "_prepare_lore_proposals", "target"): (
+        1,
+        "a proposal takes its page's title: proposals are the GMs' only",
+    ),
+    ("services/wiki_merge.py", "merge_pages", "source"): (
+        3,
+        "a GM's merge: the old title becomes an alias",
+    ),
+    ("services/wiki_merge.py", "merge_pages", "target"): (
+        3,
+        "a GM's merge: the old title becomes an alias",
+    ),
+    ("services/import_service.py", "import_campaign", "entry"): (
+        1,
+        "an import, into a new campaign whose only member is its GM",
+    ),
+    ("services/draft_service.py", "start_rephrase_draft", "entry"): (
+        1,
+        "a GM's draft (require_gm): the title an approval writes back",
+    ),
+    ("services/draft_service.py", "start_expand_backstory_draft", "entry"): (
+        1,
+        "a GM's draft (require_gm): the title an approval writes back",
+    ),
+    ("services/draft_service.py", "start_promote_draft", "entry"): (
+        1,
+        "a GM's draft (require_gm): the title an approval writes back",
+    ),
+    ("services/draft_service.py", "start_generate_statblock_draft", "entry"): (
+        1,
+        "a GM's draft (require_gm): the title an approval writes back",
+    ),
+    ("services/draft_service.py", "start_convert_stats_draft", "entry"): (
+        1,
+        "a GM's draft (require_gm): the title an approval writes back",
+    ),
+    ("services/draft_service.py", "start_merge_draft", "proposal"): (
+        1,
+        "a GM's draft (require_gm): the title an approval writes back",
+    ),
+    ("services/draft_service.py", "start_merge_draft", "target"): (
+        1,
+        "a GM's draft (require_gm): the title an approval writes back",
+    ),
+    ("services/draft_service.py", "start_append_draft", "entry"): (
+        1,
+        "a GM's draft (require_gm): the title an approval writes back",
+    ),
+    # A GM's own: the route is require_gm, or the reader is checked first.
+    ("routers/campaigns.py", "list_lore_versions", "v"): (
+        1,
+        "History: an old title, for a GM or once the item is identified; "
+        "else title_for",
+    ),
+    ("routers/campaigns.py", "list_unlinked_members", "assignment.lore_entry"): (
+        1,
+        "require_gm",
+    ),
+    ("routers/campaigns.py", "list_unlinked_members", "owner.lore_entry"): (
+        1,
+        "require_gm (a sort key)",
+    ),
+    ("routers/campaigns.py", "list_lore_suggestions", "entry"): (1, "require_gm"),
+    ("routers/campaigns.py", "list_lore_trash", "e"): (1, "require_gm"),
+    ("routers/campaigns.py", "list_convert_stats_queue", "LoreEntry"): (
+        1,
+        "require_gm",
+    ),
+    ("routers/campaigns.py", "list_convert_stats_queue", "e"): (1, "require_gm"),
+    ("routers/campaigns.py", "export_campaign", "LoreEntry"): (
+        1,
+        "the GM's export (player_title travels beside it)",
+    ),
+    ("routers/campaigns.py", "export_campaign", "e"): (
+        1,
+        "the GM's export (player_title travels beside it)",
+    ),
+    ("routers/campaigns.py", "export_campaign", "entry"): (2, "the GM's export"),
+    ("services/lore_service.py", "list_bot_proposals", "LoreEntry"): (
+        1,
+        "proposals are the GMs' only",
+    ),
+    ("services/generation_service.py", "lore_context", "entry"): (
+        1,
+        "the GM's Prep: a GM reads every page by its own name",
+    ),
+    ("services/quest_service.py", "gm_open_quests_context", "entry"): (
+        1,
+        "the GM's Prep",
+    ),
+    ("services/planning_service.py", "planning_view", "entry"): (
+        1,
+        "the GM's own Planning page (require_gm)",
+    ),
+    ("services/wiki_health.py", "_page_out", "entry"): (1, "Wiki health is GM-only"),
+    ("services/wiki_health.py", "_live_pages", "LoreEntry"): (
+        1,
+        "Wiki health is GM-only",
+    ),
+    ("services/wiki_health.py", "_unlinked_mentions", "p"): (
+        1,
+        "Wiki health is GM-only",
+    ),
+    ("services/wiki_health.py", "_possible_duplicates", "a"): (
+        1,
+        "Wiki health is GM-only",
+    ),
+    ("services/wiki_health.py", "_possible_duplicates", "b"): (
+        1,
+        "Wiki health is GM-only",
+    ),
+    # The audit log, which only an instance admin reads (require_admin).
+    ("routers/campaigns.py", "delete_lore_entry", "entry"): (1, "the audit log"),
+    ("routers/campaigns.py", "restore_lore_entry", "entry"): (1, "the audit log"),
+    ("routers/campaigns.py", "restore_lore_version", "entry"): (1, "the audit log"),
+    ("tasks/reminder_tasks.py", "_purge_trashed_lore_entries_async", "e"): (
+        1,
+        "the audit log: the only record a purged page existed",
+    ),
+    # A model's prompt whose answer is a proposal only a GM reads.
+    ("tasks/reminder_tasks.py", "_propose_lore_relationships_async", "e"): (
+        1,
+        "relationship proposals: the answer is two page ids and a label, "
+        "waiting for a GM",
+    ),
+}
+
+#: ``.title`` reads that are not a wiki page's title: a session's, a
+#: thread's, a milestone's, an arc's, a card's, a section heading's, a
+#: request's own field, or ``str.title()``.
+NOT_A_PAGE = {
+    ("reference/adapters/fivetools.py", "_size_label", "code"),
+    ("reference/adapters/foundry.py", "_enricher_text", "statistic.replace('-', ' ')"),
+    ("reference/adapters/foundry_maps/dnd5e.py", "_creature_type", "value"),
+    ("reference/adapters/foundry_maps/dnd5e.py", "_proficient_skills", "key"),
+    (
+        "reference/adapters/foundry_maps/pf2e.py",
+        "_languages_text",
+        "value.replace('-', ' ')",
+    ),
+    (
+        "reference/adapters/foundry_maps/pf2e.py",
+        "_skills_text",
+        "key.replace('-', ' ')",
+    ),
+    ("reference/adapters/open5e.py", "_bonus_line", "key.replace('_', ' ')"),
+    ("reference/adapters/orcbrew.py", "_record", "_titled(entity_id) or entity_id"),
+    ("routers/admin.py", "list_recordings", "session"),
+    ("routers/bot.py", "_session_summary_response", "session"),
+    ("routers/bot.py", "bot_ask_question", "s"),
+    ("routers/bot.py", "bot_guild_next_session", "session"),
+    ("routers/bot.py", "bot_guild_recordable_sessions", "s"),
+    ("routers/bot.py", "bot_guild_session_history", "s"),
+    ("routers/bot.py", "bot_guild_session_list", "s"),
+    ("routers/bot.py", "bot_session_timeslots", "session"),
+    ("routers/bot.py", "bot_upcoming_sessions", "session"),
+    ("routers/campaigns.py", "_lore_response", "s"),  # a section's heading
+    ("routers/campaigns.py", "_normalise_timeline_events", "event"),
+    ("routers/campaigns.py", "_preview_session", "session"),
+    ("routers/campaigns.py", "_settle_name", "choice"),  # the writer's own words
+    ("routers/campaigns.py", "create_arc", "data"),
+    ("routers/campaigns.py", "create_lore_entry", "data"),  # the request's
+    ("routers/campaigns.py", "create_milestone", "data"),
+    ("routers/campaigns.py", "create_quest_page", "data"),  # the request's
+    ("routers/campaigns.py", "export_campaign", "m"),
+    ("routers/campaigns.py", "export_campaign", "s"),
+    ("routers/campaigns.py", "export_campaign", "sessions[idx]"),
+    ("routers/campaigns.py", "get_campaign_live", "session"),
+    ("routers/campaigns.py", "list_my_handouts", "getattr(s)"),  # a session
+    ("routers/campaigns.py", "get_lore_entry", "s"),  # a session
+    ("routers/campaigns.py", "get_lore_section", "found[0]"),  # a heading
+    ("routers/campaigns.py", "list_campaign_quotes", "Session"),
+    ("routers/campaigns.py", "search_session_memory", "Session"),
+    ("routers/campaigns.py", "search_session_memory", "row"),
+    ("routers/campaigns.py", "update_arc", "data"),
+    ("routers/content_packs.py", "make_reference_entry_ours", "body"),  # the request's
+    ("routers/email.py", "describe_answer", "session"),
+    ("routers/search.py", "_sessions", "Session"),
+    ("routers/search.py", "_sessions", "session"),
+    ("routers/search.py", "_spoken", "session"),
+    ("routers/session_review.py", "put_back_summary_version", "session"),
+    ("routers/sessions.py", "approve_session_content", "session"),
+    ("routers/sessions.py", "download_ics", "session"),
+    ("routers/sessions.py", "recompose_summary", "session"),
+    ("routers/sessions.py", "restore_previous_summary", "session"),
+    ("routers/sessions.py", "unapprove_session_content", "session"),
+    ("routers/sessions.py", "uncancel_session", "session"),
+    ("routers/sessions.py", "uncomplete_session", "session"),
+    ("routers/sheets.py", "make_a_block", "payload"),  # the request's
+    ("routers/timeslots.py", "_announce_slate_change", "session"),
+    ("schemas/prep.py", "_require_source", "self"),
+    ("schemas/shelf.py", "_require_source", "self"),
+    ("services/attention_service.py", "_sort_key", "item"),
+    ("services/attention_service.py", "get_attention_items", "Session"),
+    ("services/attention_service.py", "get_attention_items", "row"),
+    ("services/calendar_service.py", "_build_vevent", "session"),
+    ("services/calendar_service.py", "build_itip_invite", "session"),
+    ("services/campaign_service.py", "list_user_campaigns", "prep[campaign.id]"),
+    ("services/capability_service.py", "as_dict", "self"),
+    ("services/discussion_archive.py", "export_threads", "thread"),
+    ("services/discussion_service.py", "_about_view", "s"),
+    ("services/discussion_service.py", "_load_things", "Session"),
+    ("services/discussion_service.py", "_summary", "thread"),
+    ("services/discussion_service.py", "create_thread", "payload"),
+    ("services/discussion_service.py", "make_canon", "payload"),
+    ("services/discussion_service.py", "open_thread_titles", "T"),
+    ("services/discussion_service.py", "open_thread_titles", "row"),
+    ("services/discussion_service.py", "update_thread", "payload"),
+    ("services/discussion_telling.py", "_line", "thread"),
+    ("services/discussion_telling.py", "needs_you", "T"),
+    ("services/discussion_telling.py", "needs_you", "row"),
+    ("services/generation_service.py", "_series_prev_session_context", "prev"),
+    ("services/generation_service.py", "_session_prep_notes_context", "session"),
+    ("services/generation_service.py", "arcs_context", "arc"),
+    ("services/generation_service.py", "recent_sessions_context", "session"),
+    ("services/home_service.py", "_this_week_for", "session"),
+    ("services/home_service.py", "get_home", "played"),
+    ("services/lore_service.py", "generate_session_lore_proposals", "session"),
+    ("services/notification_service.py", "_sentence", "session"),
+    ("services/notification_service.py", "_subject", "session"),
+    ("services/planning_service.py", "planning_view", "a"),
+    ("services/planning_service.py", "planning_view", "s"),
+    ("services/prep_service.py", "_session_view", "session"),
+    ("services/prep_service.py", "insert_item", "payload"),
+    ("services/recording_presence.py", "describe_other", "Session"),
+    ("services/safety_service.py", "waiting", "Session"),
+    ("services/series_service.py", "list_series_sessions", "session"),
+    ("services/session_feedback_service.py", "get_prompts", "Session"),
+    ("services/session_note_service.py", "get_campaign_notes", "session"),
+    ("services/session_service.py", "_send_confirmation_notice", "session"),
+    ("services/session_service.py", "_session_name", "session"),
+    ("services/session_service.py", "build_session_response", "session"),
+    ("services/session_service.py", "cancel_session", "session"),
+    ("services/session_service.py", "complete_session", "session"),
+    ("services/session_service.py", "create_session", "data"),
+    ("services/session_service.py", "create_session", "session"),
+    ("services/session_service.py", "reopen_session_for_voting", "session"),
+    ("services/session_service.py", "ripple_preview", "m.session"),
+    ("services/session_service.py", "ripple_preview", "s"),
+    ("services/sheet_levelup.py", "_label_of", "key.replace('_', ' ')"),
+    # The milestone just written, named with table_title.
+    ("services/sheet_levelup.py", "_milestone", "row"),
+    ("services/sheet_levelup.py", "_milestone", "session"),
+    (
+        "services/sheet_rest.py",
+        "_condition_name",
+        "slug.replace('_', ' ').replace('-', ' ')",
+    ),
+    ("services/sheet_service.py", "_prose", "section"),  # a heading
+    (
+        "services/shelf_service.py",
+        "_generation_snapshot_fields",
+        "(tool_id or 'generation').replace('_', ' ')",
+    ),
+    ("services/shelf_service.py", "_recap", "previous"),
+    ("services/shelf_service.py", "_session_label", "session"),
+    ("services/shelf_service.py", "_session_ref", "session"),
+    ("services/shelf_service.py", "add_card", "payload"),  # the GM's own words
+    ("services/shelf_service.py", "update_card", "payload"),  # the GM's own words
+    ("services/this_week_service.py", "get_this_week", "played"),
+    ("services/this_week_service.py", "get_this_week", "session"),
+    ("services/timeline_service.py", "_milestones", "m"),
+    ("services/timeline_service.py", "_sessions", "Session"),
+    ("services/timeline_service.py", "_sessions", "s"),
+    ("services/usage_service.py", "_load_rows", "Session"),
+    ("services/vote_service.py", "notify_vote_cast", "session"),
+    # A link as written in a page's text: the name typed, not a page's title.
+    ("services/wiki_links.py", "index_page", "link"),
+    ("services/wiki_links.py", "links_for", "link"),
+    ("services/wiki_links.py", "references_for", "Session"),
+    ("tasks/reminder_tasks.py", "_auto_complete_sessions_async", "session"),
+    ("tasks/reminder_tasks.py", "_build", "session"),
+    ("tasks/reminder_tasks.py", "_chapter", "s"),
+    ("tasks/reminder_tasks.py", "_fetch", "session"),
+    ("tasks/reminder_tasks.py", "_generate_session_title_suggestions_async", "s"),
+    ("tasks/reminder_tasks.py", "_poll_session_at_risk_async", "session"),
+    ("tasks/reminder_tasks.py", "_poll_session_reminders_async", "session"),
+    ("tasks/reminder_tasks.py", "_send_vote_nonresponders_reminder_async", "session"),
+    ("tasks/reminder_tasks.py", "_warn_before_audio_deletion_async", "session"),
+}
+
+#: What a page is usually called in this codebase. A read from one of these
+#: is never "not a page" without a second look.
+PAGE_NAMES = {"LoreEntry", "LoreEntryVersion", "entry", "ctx.entry", "lore_entry"}
+
+
+def _is_getattr_title(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and len(node.args) >= 2
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value == "title"
+    )
+
+
+def _title_reads() -> Counter:
+    """Every ``x.title`` read (and ``getattr(x, "title")``, as
+    ``"getattr(x)"``) under ``app/``, counted by module, function and ``x``."""
+    found: Counter = Counter()
+    for path in sorted(APP.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        rel = str(path.relative_to(APP)).replace("\\", "/")
+
+        def walk(node, function):
+            for child in ast.iter_child_nodes(node):
+                name = function
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    name = child.name
+                if (
+                    isinstance(child, ast.Attribute)
+                    and child.attr == "title"
+                    and isinstance(child.ctx, ast.Load)
+                ):
+                    found[(rel, name, ast.unparse(child.value))] += 1
+                elif _is_getattr_title(child):
+                    base = ast.unparse(child.args[0])
+                    found[(rel, name, f"getattr({base})")] += 1
+                walk(child, name)
+
+        walk(tree, "<module>")
+    return found
+
+
+def test_every_read_of_a_title_is_listed():
+    unlisted = set(_title_reads()) - set(PAGE_TITLES) - NOT_A_PAGE
+    assert not unlisted, (
+        "A new .title read. If it is a wiki page's title, read it through "
+        "wiki_audience.title_for / table_title instead (see this module's "
+        f"docstring): {sorted(unlisted)}"
+    )
+
+
+def test_no_function_reads_a_pages_title_more_often_than_listed():
+    """A second ``entry.title`` beside a listed one is a new read: the
+    reason given for the first doesn't cover it."""
+    reads = _title_reads()
+    changed = {
+        key: (reads[key], count)
+        for key, (count, _why) in PAGE_TITLES.items()
+        if key in reads and reads[key] != count
+    }
+    assert not changed, (
+        "The number of page-title reads here has changed (found, listed). "
+        "Check each one against this module's docstring, then update the "
+        f"count: {changed}"
+    )
+
+
+def test_the_lists_are_current():
+    """A row for a read that has gone is a row nobody is checking."""
+    reads = set(_title_reads())
+    assert set(PAGE_TITLES) <= reads, sorted(set(PAGE_TITLES) - reads)
+    assert NOT_A_PAGE <= reads, sorted(NOT_A_PAGE - reads)
+    assert not set(PAGE_TITLES) & NOT_A_PAGE
+
+
+def test_nothing_called_a_page_is_listed_as_not_one():
+    """The second list is for sessions, threads and requests. A read from
+    ``entry`` or the model itself always gives its reason."""
+    assert not {key for key in NOT_A_PAGE if key[2] in PAGE_NAMES}
+
+
+def test_every_reason_is_given():
+    assert all(why.strip() and count > 0 for count, why in PAGE_TITLES.values())
+
+
+def test_no_prompt_module_reads_a_title_raw_but_the_listed():
+    """The modules that build prompts (lane 7's list) name a page through
+    the helpers; what is left is the GM's own Prep, matching, and the
+    writer's side."""
+    from tests.test_discussions_no_ai import AI_MODULES
+
+    raw = {(m, f) for (m, f, _base) in PAGE_TITLES if m in AI_MODULES}
+    assert raw <= {
+        ("services/generation_service.py", "lore_context"),
+        ("services/quest_service.py", "gm_open_quests_context"),
+        ("services/quest_service.py", "<module>"),
+        ("services/vocabulary_service.py", "_lore_candidates"),
+        ("services/vocabulary_service.py", "campaign_person_names"),
+        ("services/lore_service.py", "_entry_entity_keys"),
+        ("services/lore_service.py", "_prepare_lore_proposals"),
+        ("services/lore_service.py", "approve_lore_proposal"),
+        ("services/lore_service.py", "list_bot_proposals"),
+        ("services/lore_service.py", "list_lore_entries"),
+        ("services/lore_service.py", "update_lore_entry"),
+        ("services/lore_service.py", "restore_lore_version"),
+    }, raw

@@ -57,7 +57,7 @@ from app.models.party import Party, PartyMember
 from app.models.reference_entry import ReferenceEntry
 from app.models.session import Session, SessionStatus
 from app.reference.slugs import slugify
-from app.services import sheet_projection, sheet_values
+from app.services import sheet_projection, sheet_values, wiki_audience
 from app.services import sheet_service as S
 from app.sheets.evaluator import evaluate
 from app.sheets.expr import ExprError, evaluate_in_context
@@ -1626,8 +1626,10 @@ async def apply(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict:
 
 async def _milestone(db: AsyncSession, ctx: S.Ctx, n: int, now) -> dict[str, Any]:
     """D210: "Ossian Vale reached level 7", on the last played session."""
+    # A milestone is on the campaign's timeline for everyone: the page by
+    # the name the table reads (#877).
     name = (
-        ctx.entry.title
+        wiki_audience.table_title(ctx.entry)
         if ctx.entry is not None
         else str((ctx.sheet.data or {}).get("name") or "A character")
     )

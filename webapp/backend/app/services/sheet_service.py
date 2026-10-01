@@ -2763,7 +2763,10 @@ async def editable_sheets(
                 CharacterSheet.lore_entry_id,
                 CharacterSheet.entity_kind,
                 CharacterSheet.definition_id,
+                # What ``wiki_audience.title_for`` reads (#877).
                 LoreEntry.title,
+                LoreEntry.player_title,
+                LoreEntry.identified_at,
             )
             .join(LoreEntry, LoreEntry.id == CharacterSheet.lore_entry_id)
             .where(
@@ -2795,7 +2798,7 @@ async def editable_sheets(
             {
                 "sheet_id": row.id,
                 "lore_entry_id": row.lore_entry_id,
-                "title": row.title,
+                "title": wiki_audience.title_for(row, viewer),
                 "entity_kind": row.entity_kind,
                 "mine": is_owner,
                 "fields": lists,

@@ -5298,6 +5298,10 @@ async def list_lore_versions(
             detail="You cannot view edit history for this lore entry",
         )
     versions = await lore_service.list_lore_versions(db, entry_id)
+    # A version keeps the page's true title as it was. Until the item is
+    # identified a player reads the party's name for every one of them, as
+    # they do on the page itself (IS-122, #877).
+    hides_title = not reader.is_gm and wiki_audience.is_unidentified(entry)
     newer_view = wiki_feed.reader_view(
         entry.body,
         entry.sidebar_fields,
@@ -5324,7 +5328,9 @@ async def list_lore_versions(
             {
                 "id": str(v.id),
                 "entry_type": v.entry_type,
-                "title": v.title,
+                "title": wiki_audience.title_for(entry, reader.viewer)
+                if hides_title
+                else v.title,
                 "pronouns": v.pronouns,
                 "body": split.body,
                 "gm_notes": split.gm_notes if reader.is_gm else None,
