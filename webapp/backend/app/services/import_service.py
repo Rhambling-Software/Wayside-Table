@@ -405,18 +405,29 @@ async def import_campaign(
     # unread, as it always was.
     from app.models.campaign import ADVANCEMENT_MODES
     from app.models.game_system import GameSystem
-    from app.services import game_system_service, quest_archive, sheet_archive
+    from app.services import (
+        game_system_service,
+        party_archive,
+        quest_archive,
+        sheet_archive,
+    )
 
     carries_sheets = int(schema_version) >= QUESTS_AND_SHEETS_SINCE
     page_plans: dict[int, tuple] = {}
-    if carries_sheets:
-        for page in [
-            *(lore_data if isinstance(lore_data, list) else []),
-            *binned_lore_data,
-        ]:
-            if not isinstance(page, dict):
-                continue
-            label = str(page.get("title") or page.get("key") or "with no title")
+    # The parties and who was in them (v17): what a sheet's XP is worked out
+    # from. See ``party_archive``.
+    party_plans = party_archive.plan(data.get("parties")) if carries_sheets else []
+    for page in [
+        *(lore_data if isinstance(lore_data, list) else []),
+        *binned_lore_data,
+    ]:
+        if not isinstance(page, dict):
+            continue
+        label = str(page.get("title") or page.get("key") or "with no title")
+        # A page's ``stats`` is stored as it arrives, whatever the file's
+        # version: one its readers could not read is refused here.
+        sheet_archive.check_stats(page.get("stats"), label)
+        if carries_sheets:
             page_plans[id(page)] = (
                 quest_archive.plan(page.get("quest"), label),
                 sheet_archive.plan(page.get("sheet"), label),
@@ -476,7 +487,10 @@ async def import_campaign(
     # The main party (lane 8 PR 3, D168): an imported "party" audience is it.
     from app.models.party import Party
 
-    db.add(Party(campaign_id=campaign.id, name="The party", is_main=True))
+    main_party = Party(
+        id=uuid.uuid4(), campaign_id=campaign.id, name="The party", is_main=True
+    )
+    db.add(main_party)
 
     # ── Member stubs ──────────────────────────────────────────────────────────
     stub_by_key: dict[str, UnlinkedMember] = {}
@@ -952,6 +966,20 @@ async def import_campaign(
     # page's but the page already being there.
     await db.flush()
 
+    # ── Parties (v17, #991) ──────────────────────────────────────────────────
+    # After the pages: a member comes back as its page (``party_archive``).
+    # An older file has none, and every award below is the one party's, as
+    # it always was.
+    party_by_key = party_archive.write(
+        db,
+        campaign.id,
+        main_party,
+        party_plans,
+        page_id_by_key=page_id_by_key,
+        session_by_key=session_by_key,
+    )
+    await db.flush()
+
     # ── Lore relationships ────────────────────────────────────────────────────
     for r in relationships_data:
         from_entry = lore_by_key.get(str(r.get("from_key", "")))
@@ -1044,6 +1072,9 @@ async def import_campaign(
             )
         )
 
+    # The awards that were one character's, by the character's page: kept on
+    # that page's sheet until the character is claimed (v17, below).
+    awards_waiting: dict[uuid.UUID, list[uuid.UUID]] = {}
     for award in _live(data, "xp_awards"):
         try:
             amount = int(award.get("amount"))
@@ -1057,12 +1088,45 @@ async def import_campaign(
             amount=amount,
             # A member-scoped award's recipient (member_user_id) can't be
             # resolved to a real user (members import as stubs), so every
-            # imported award collapses to party scope.
+            # imported award collapses to party scope. (Before schema 17.
+            # Since, see below.)
             scope=XpAwardScope.party,
             member_user_id=None,
             note=award.get("note"),
             created_by_id=importing_user.id,
         )
+        if carries_sheets:
+            # A sheet's XP is its own awards plus its party's (D204), and the
+            # sheets are here now: an award must not become everybody's
+            # (#991). It keeps what it was.
+            #
+            # * One character's stays one character's (``member`` scope). It
+            #   names nobody yet, since an import makes no characters, and so
+            #   counts toward no sheet; it is the character's again when the
+            #   placeholder is claimed, if the character's page has a sheet
+            #   to keep it for (``sheet_archive.claim_awards``).
+            # * A party's is that party's, by the file's key: the main one,
+            #   or another, which the file carries with its members. With no
+            #   party named it is no party's, as it was (D254).
+            # * One for a party the file does not hold is nobody's, not the
+            #   main party's: ``member`` scope, with nobody named.
+            character = award.get("character")
+            party_ref = archive_json.key(award.get("party_key"))
+            if award.get("scope") == XpAwardScope.member.value:
+                xp_award.scope = XpAwardScope.member
+                page_id = (
+                    page_id_by_key.get(archive_json.key(character.get("lore_key")))
+                    if isinstance(character, dict)
+                    else None
+                )
+                if page_id is not None:
+                    awards_waiting.setdefault(page_id, []).append(xp_award.id)
+            elif party_ref is not None:
+                party = party_by_key.get(party_ref)
+                if party is not None:
+                    xp_award.party_id = party.id
+                else:
+                    xp_award.scope = XpAwardScope.member
         # A sheet's XP is the ledger's awards since the sheet was made (D204),
         # so in a file that carries sheets an award keeps the day it was
         # given (#991): all given "now" would be all after every sheet, or
@@ -1163,7 +1227,12 @@ async def import_campaign(
             sheets_in.append((entry, sheet))
     await db.flush()
     left_out = await sheet_archive.import_sheets(
-        db, campaign, importing_user, sheets_in, page_id_by_key=page_id_by_key
+        db,
+        campaign,
+        importing_user,
+        sheets_in,
+        page_id_by_key=page_id_by_key,
+        awards_waiting=awards_waiting,
     )
     if report is not None:
         report["sheets_left_out"] = left_out

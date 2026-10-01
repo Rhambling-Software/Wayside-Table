@@ -1461,3 +1461,411 @@ async def test_a_sheet_on_a_page_that_is_not_a_persons_reads_without_a_500(
     for url in (f"/lore/{page.id}", f"/lore/{page.id}/sheet", "/lore", "/lore/quests"):
         response = await api("dana", "GET", _base(new_id) + url)
         assert response.status_code == 200, (url, response.text)
+
+
+# ── XP after a move (D204, D254, D260) ───────────────────────────────────────
+
+WATCH = "The Tuesday Watch"
+
+
+async def _seed_xp(api, world, db) -> dict[str, uuid.UUID]:
+    """Four characters with PF2e sheets, in four places: Ossian in the main
+    party, Wren moved to a second one, Bastian Crowe retired from the main
+    one, Old Bastian never in any. Then five awards, one of each kind.
+    Returns each character's page."""
+    from app.models.party import Party, PartyMember
+    from app.services import game_system_service, party_service
+
+    systems = await game_system_service.ensure_builtin_systems(db)
+    world.campaign.game_system_id = systems["pf2e"].id
+    pages = {}
+    for name in ("Ossian Vale", "Wren Halloway", "Bastian Crowe", "Old Bastian"):
+        page = await _page(db, world, name, LoreType.player_character)
+        world.characters[name].lore_entry_id = page.id
+        pages[name] = page.id
+        await db.flush()
+        await _ok(
+            await api(
+                "dana",
+                "POST",
+                f"{_base(world.campaign.id)}/lore/{page.id}/sheet",
+                json={"data": {"level": 1}},
+            ),
+            201,
+        )
+
+    # The main party takes every active character never placed: Ossian, Wren
+    # and Bastian Crowe. (Old Bastian is not active, and is in none.)
+    main = await party_service.ensure_main_party(db, world.campaign.id)
+    watch = Party(campaign_id=world.campaign.id, name=WATCH)
+    db.add(watch)
+    await db.flush()
+
+    async def span(name: str) -> PartyMember:
+        return await db.scalar(
+            select(PartyMember).where(
+                PartyMember.character_id == world.characters[name].id,
+                PartyMember.left_at.is_(None),
+            )
+        )
+
+    now = utcnow()
+    moved = await span("Wren Halloway")
+    moved.left_at, moved.left_reason = now, "left"
+    retired = await span("Bastian Crowe")
+    retired.left_at, retired.left_reason = now, "retired"
+    await db.flush()
+    db.add(
+        PartyMember(
+            party_id=watch.id, character_id=world.characters["Wren Halloway"].id
+        )
+    )
+    await db.flush()
+
+    def award(amount: int, note: str, **kw) -> None:
+        db.add(
+            XpAward(
+                campaign_id=world.campaign.id,
+                amount=amount,
+                note=note,
+                created_at=utcnow(),
+                **kw,
+            )
+        )
+
+    award(300, "to no party", scope=XpAwardScope.party)
+    award(200, "to the main party", scope=XpAwardScope.party, party_id=main.id)
+    award(500, "to the Watch", scope=XpAwardScope.party, party_id=watch.id)
+    award(
+        1100,
+        "to Ossian alone",
+        scope=XpAwardScope.member,
+        character_id=world.characters["Ossian Vale"].id,
+        member_user_id=world.id("priya"),
+    )
+    award(
+        150,
+        "to Bastian alone",
+        scope=XpAwardScope.member,
+        character_id=world.characters["Bastian Crowe"].id,
+        member_user_id=world.id("tomas"),
+    )
+    await db.flush()
+    return pages
+
+
+async def _xp_as(api, campaign_id, pages: dict) -> dict[str, tuple]:
+    """Each character's XP and whether a level is waiting, as the GM's page
+    reads its sheet."""
+    out = {}
+    for name, page_id in pages.items():
+        body = await _sheet_as(api, "dana", campaign_id, page_id)
+        out[name] = (
+            body["values"]["xp.current"],
+            body["advancement"]["level_waiting"],
+        )
+    return out
+
+
+async def test_every_character_has_the_xp_it_had_and_no_level_waits_that_did_not(
+    api, world, db
+):
+    from app.models.campaign_character import CampaignCharacter
+    from app.models.party import Party, PartyMember
+    from app.services.audience_service import load_roster
+
+    old_pages = await _seed_xp(api, world, db)
+    was = await _xp_as(api, world.campaign.id, old_pages)
+    assert was == {
+        # No party's, the main party's, and his own: a level is waiting.
+        "Ossian Vale": (1600, True),
+        # The Watch's only: she left the main party.
+        "Wren Halloway": (500, False),
+        # His own only: a retired character gets none of the party's (D260).
+        "Bastian Crowe": (150, False),
+        # In no party, ever: what was given to no party (D254).
+        "Old Bastian": (300, False),
+    }
+
+    content, _archive, data = await _export(api, world)
+    assert [(p["name"], p["is_main"]) for p in data["parties"]] == [
+        ("The party", True),
+        (WATCH, False),
+    ]
+    assert sorted(
+        (a["note"], a["scope"], a["party_key"], (a["character"] or {}).get("name"))
+        for a in data["xp_awards"]
+    ) == [
+        ("to Bastian alone", "member", None, "Bastian Crowe"),
+        ("to Ossian alone", "member", None, "Ossian Vale"),
+        ("to no party", "party", None, None),
+        ("to the Watch", "party", "1", None),
+        ("to the main party", "party", "0", None),
+    ]
+
+    new_id = await _import(api, content)
+    found = await _pages(db, new_id)
+    new_pages = {name: found[name].id for name in old_pages}
+
+    # The ledger holds each award as what it was: never all the one party's.
+    parties = {p.id: p.name for p in await _rows(db, Party, new_id)}
+    awards = {a.note: a for a in await _rows(db, XpAward, new_id)}
+    assert {
+        note: (a.scope.value, parties.get(a.party_id)) for note, a in awards.items()
+    } == {
+        "to no party": ("party", None),
+        "to the main party": ("party", "The party"),
+        "to the Watch": ("party", WATCH),
+        "to Ossian alone": ("member", None),
+        "to Bastian alone": ("member", None),
+    }
+
+    # Before anybody is claimed: a character's own award is nobody's yet, so
+    # it counts for no sheet (and never for every sheet). The rest is right
+    # already, by each character's page.
+    assert await _xp_as(api, new_id, new_pages) == {
+        "Ossian Vale": (500, False),
+        "Wren Halloway": (500, False),
+        "Bastian Crowe": (0, False),
+        "Old Bastian": (300, False),
+    }
+
+    # The GM gives the placeholders to their accounts.
+    for who in ("priya", "marcus", "tomas"):
+        await _claim(api, world, new_id, who)
+    assert await _xp_as(api, new_id, new_pages) == was
+
+    # Each character is where it was: Ossian in the main party, Wren in the
+    # Watch, Bastian Crowe retired from the main one and not put back in it.
+    spans = (
+        await db.execute(
+            select(Party.name, PartyMember)
+            .join(PartyMember, PartyMember.party_id == Party.id)
+            .where(Party.campaign_id == new_id)
+        )
+    ).all()
+    names = {
+        c.id: c.name
+        for c in (
+            await db.scalars(
+                select(CampaignCharacter).where(CampaignCharacter.campaign_id == new_id)
+            )
+        ).all()
+    }
+    assert sorted(
+        (names[m.character_id], party, m.left_reason or "")
+        for party, m in spans
+        if m.character_id is not None
+    ) == [
+        ("Bastian Crowe", "The party", "retired"),
+        ("Ossian Vale", "The party", ""),
+        ("Wren Halloway", WATCH, ""),
+        ("Wren Halloway", "The party", "left"),
+    ]
+    assert all(m.lore_entry_id is None for _party, m in spans)
+    # And the awards that waited are the characters' again.
+    for note, name in (
+        ("to Ossian alone", "Ossian Vale"),
+        ("to Bastian alone", "Bastian Crowe"),
+    ):
+        await db.refresh(awards[note])
+        assert names[awards[note].character_id] == name
+    sheet = await db.scalar(
+        select(CharacterSheet).where(
+            CharacterSheet.lore_entry_id == new_pages["Ossian Vale"]
+        )
+    )
+    await db.refresh(sheet)
+    assert sheet_archive.AWARDS_WAITING not in sheet.source_ref
+    # Marcus, in the Watch, is not in the main party for what it may read.
+    roster = await load_roster(db, new_id)
+    assert roster.viewer(world.id("priya")).in_party is True
+    assert roster.viewer(world.id("marcus")).in_party is False
+
+
+async def test_an_award_to_a_party_the_file_does_not_hold_is_nobodys(api, world, db):
+    """A file made by hand, or one whose party was left out: the award must
+    not become the main party's. It is in the ledger, and in no sheet."""
+    file = _file()
+    file["lore_entries"][1].update(entry_type="player_character")
+    file["lore_entries"][1]["sheet"]["definition"].update(
+        entity_kind="character", key="generic-character"
+    )
+    file["lore_entries"][1]["sheet"]["source_ref"] = {
+        sheet_archive.AWARDS_WAITING: [str(uuid.uuid4())]
+    }
+    file["parties"] = [{"key": "0", "name": "The party", "is_main": True}]
+    file["xp_awards"] = [
+        {"amount": 40, "scope": "party", "party_key": "7", "note": "gone party"},
+        {"amount": 50, "scope": "party", "party_key": "0", "note": "main"},
+        {"amount": 60, "scope": "member", "note": "somebody not in the file"},
+        {"amount": 70, "scope": "member", "character": {"lore_key": "9"}, "note": "x"},
+    ]
+    new_id = await _import(api, _zip(file))
+    awards = {a.note: a for a in await _rows(db, XpAward, new_id)}
+    assert awards["gone party"].scope == XpAwardScope.member
+    assert awards["gone party"].party_id is None
+    assert awards["main"].scope == XpAwardScope.party and awards["main"].party_id
+    assert awards["somebody not in the file"].scope == XpAwardScope.member
+    assert all(
+        a.character_id is None and a.member_user_id is None for a in awards.values()
+    )
+    sheet = await db.scalar(
+        select(CharacterSheet).where(CharacterSheet.campaign_id == new_id)
+    )
+    # A file cannot say which awards a sheet is waiting for.
+    assert sheet_archive.AWARDS_WAITING not in sheet.source_ref
+    page = (await _pages(db, new_id))["The pilot"]
+    body = await _sheet_as(api, "dana", new_id, page.id)
+    assert body["status"] == "active"
+
+
+BAD_PARTIES = [
+    "x",
+    {"name": "The party"},
+    ["x"],
+    [{"name": 5}],
+    [{"name": "  "}],
+    [{}],
+    [{"name": "The party", "members": "x"}],
+    [{"name": "The party", "members": ["x"]}],
+    [{"name": NUL}],
+]
+
+
+@pytest.mark.parametrize("parties", BAD_PARTIES, ids=lambda p: json.dumps(p)[:40])
+async def test_parties_that_are_not_parties_are_the_imports_ordinary_refusal(
+    world, db, parties
+):
+    file = _file()
+    file["parties"] = parties
+    with pytest.raises(import_service.ImportError):
+        await import_service.import_campaign(_zip(file), world.users["dana"], db)
+    assert not db.new and not db.dirty
+
+
+async def test_odd_members_of_a_party_are_left_out_and_never_a_500(api, world, db):
+    from app.models.party import Party, PartyMember
+
+    file = _file()
+    member = {"lore_key": "1"}
+    file["parties"] = [
+        {
+            "key": "0",
+            "name": "The party",
+            "is_main": True,
+            "lore_key": {"a": 1},
+            "members": [
+                member,
+                # A second current span for one page: one party at a time.
+                member,
+                {"lore_key": "nowhere"},
+                {"character": {"name": "No page"}},
+                {"character": "x", "lore_key": 1, "left_at": "never", "role": 5},
+                {"lore_key": "0", "left_reason": "eaten", "joined_reason": []},
+            ],
+        },
+        {"key": "0", "name": "A second main", "is_main": True, "members": [member]},
+    ]
+    new_id = await _import(api, _zip(file))
+    parties = await _rows(db, Party, new_id)
+    assert sorted((p.name, p.is_main) for p in parties) == [
+        ("A second main", False),
+        ("The party", True),
+    ]
+    spans = (
+        await db.scalars(
+            select(PartyMember).where(PartyMember.party_id.in_([p.id for p in parties]))
+        )
+    ).all()
+    assert sorted((m.left_reason or "", m.role) for m in spans) == [
+        ("", "member"),
+        ("left", "member"),
+        ("left", "member"),
+    ]
+    response = await api("dana", "GET", f"{_base(new_id)}/parties")
+    assert response.status_code == 200, response.text
+
+
+# ── A page's stats, in a file somebody edited ────────────────────────────────
+
+BAD_STATS = [
+    "AC 20",
+    ["ac", 20],
+    7,
+    {"kind": "sheet", "block": "x"},
+    {"kind": "sheet", "block": ["x"]},
+    {"kind": "sheet", "block": [{"fields": "name"}]},
+    {"kind": "sheet", "block": [{"fields": [5]}]},
+    {"kind": "sheet", "block": [{"fields": ["s"], "rows": ["x"], "columns": ["a"]}]},
+    {"kind": "sheet", "block": [{"fields": ["s"], "rows": [], "columns": 5}]},
+    {"kind": "sheet", "block": [{"type": "list", "items": "a, b"}]},
+    {"kind": "sheet", "block": [], "values": ["ac"]},
+    {"kind": "sheet", "block": [], "summary": ["x"]},
+    {"kind": "sheet", "block": [], "hot": "full"},
+    {"schema_version": 1, "values": "ac 20"},
+    {"schema_version": 1, "values": {}, "visibility": 5},
+    {"schema_version": 1, "values": {"note": NUL}},
+    {"kind": "sheet", "block": [{"text": float("nan")}]},
+]
+
+
+@pytest.mark.parametrize("version", ["16", "17"])
+@pytest.mark.parametrize("stats", BAD_STATS, ids=lambda s: json.dumps(s)[:50])
+async def test_a_stat_block_that_is_not_one_is_the_imports_ordinary_refusal(
+    world, db, stats, version
+):
+    """``stats`` is older than the sheets, and was stored as it arrived: a
+    block whose lines are not lines came in, and the page then failed every
+    time it was opened."""
+    file = _file(version)
+    file["lore_entries"][1].pop("sheet")
+    file["lore_entries"][1]["stats"] = stats
+    with pytest.raises(import_service.ImportError) as refused:
+        await import_service.import_campaign(_zip(file), world.users["dana"], db)
+    assert "The stat block of page 'The pilot'" in str(refused.value)
+    assert not db.new and not db.dirty
+
+
+ODD_STATS = [
+    {},
+    {"kind": "sheet"},
+    {"kind": "sheet", "block": [{}, {"type": 5, "text": {"a": 1}, "label": []}]},
+    {
+        "kind": "sheet",
+        "block": [{"fields": ["x"], "rows": [{"a": []}], "columns": ["a"]}],
+    },
+    {
+        "kind": "sheet",
+        "block": [{"fields": ["x"]}],
+        "visibility": {"x": {"kind": "table"}},
+    },
+    {"schema_version": "one", "values": {"ac": []}, "visibility": {"ac": 5}},
+    {"schema_version": 1, "system": 5, "values": {"armor_class": "high"}},
+    {"something": "else"},
+]
+
+
+@pytest.mark.parametrize("stats", ODD_STATS, ids=lambda s: json.dumps(s)[:50])
+async def test_odd_stats_that_come_in_are_read_without_a_500(api, world, db, stats):
+    from tests.export.test_export_bin import _join
+
+    file = _file("16")
+    file["lore_entries"][1]["stats"] = stats
+    response = await api(
+        "dana",
+        "POST",
+        "/api/campaigns/import",
+        files={"file": ("export.zip", _zip(file), "application/zip")},
+    )
+    assert response.status_code in (201, 422), response.text
+    if response.status_code == 422:
+        assert "The pilot" in response.json()["detail"]
+        return
+    new_id = uuid.UUID(response.json()["id"])
+    await _join(db, world, new_id, "priya")
+    page = (await _pages(db, new_id))["The pilot"]
+    for who in ("dana", "priya"):
+        for url in (f"/lore/{page.id}", "/lore", f"/lore/{page.id}/sheet"):
+            read = await api(who, "GET", _base(new_id) + url)
+            assert read.status_code in (200, 404), (who, url, read.text)

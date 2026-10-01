@@ -163,6 +163,13 @@ REF_KEYS = ("pack_id", "entry_id", "slug", "name", "kind", "pack_name", "licence
 
 GM_ONLY = {"kind": AUDIENCE_GM}
 
+#: Where an imported sheet keeps the XP awards that were its character's in
+#: the old campaign, until the character exists here (:func:`claim_awards`).
+#: An award names a character by a row an import does not make; the sheet is
+#: on the character's page, which is what the placeholder's claim finds.
+#: Never exported: ``_source_ref_out`` carries only the keys it lists.
+AWARDS_WAITING = "imported_xp_awards"
+
 
 def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt is not None else None
@@ -801,10 +808,13 @@ async def import_sheets(
     pages: list[tuple[LoreEntry, SheetPlan]],
     *,
     page_id_by_key: dict[str, uuid.UUID],
+    awards_waiting: dict[uuid.UUID, list[uuid.UUID]] | None = None,
 ) -> list[dict]:
     """Add the archive's sheets to the new campaign, inside the caller's
     transaction. *pages* are the pages already written (a binned one with its
-    stamp) and each one's plan. Returns the sheets left out, as
+    stamp) and each one's plan; *awards_waiting* the XP awards that were each
+    page's character's, kept on its sheet until the character is claimed
+    (:data:`AWARDS_WAITING`). Returns the sheets left out, as
     ``[{"page", "rules"}]``: those whose definition this server does not
     have. Raises :class:`~app.services.archive_json.Refused` for a sheet that
     cannot be read once it is written."""
@@ -883,6 +893,14 @@ async def import_sheets(
             },
         }
 
+    for entry, _wanted, sheet in made:
+        waiting = (awards_waiting or {}).get(entry.id)
+        if waiting and sheet.entity_kind == "character":
+            sheet.source_ref = {
+                **sheet.source_ref,
+                AWARDS_WAITING: [str(award_id) for award_id in waiting],
+            }
+
     db.add_all([sheet for _entry, _wanted, sheet in made])
     await db.flush()
     for _entry, _wanted, sheet in made:
@@ -914,3 +932,92 @@ async def import_sheets(
                 "by hand, that sheet is where to look."
             ) from exc
     return left_out
+
+
+# ── When a placeholder is claimed ────────────────────────────────────────────
+
+
+async def claim_awards(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    page_id: uuid.UUID,
+    character_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> int:
+    """A character has just been made for a page whose sheet came in with a
+    campaign: the XP awards that were that character's in the old campaign
+    (kept on the sheet as ``source_ref.imported_xp_awards``, since an award
+    can only name a character that exists) are the character's again.
+    Returns how many. Until this runs they count for nobody's sheet."""
+    from sqlalchemy import update
+
+    from app.models.loot import XpAward, XpAwardScope
+
+    sheet = await db.scalar(
+        select(CharacterSheet).where(
+            CharacterSheet.campaign_id == campaign_id,
+            CharacterSheet.lore_entry_id == page_id,
+        )
+    )
+    waiting = (sheet.source_ref or {}).get(AWARDS_WAITING) if sheet else None
+    if not isinstance(waiting, list):
+        return 0
+    ids = [found for found in (_uuid(value) for value in waiting) if found]
+    moved = 0
+    if ids:
+        result = await db.execute(
+            update(XpAward)
+            .where(
+                XpAward.id.in_(ids),
+                XpAward.campaign_id == campaign_id,
+                XpAward.scope == XpAwardScope.member,
+                XpAward.character_id.is_(None),
+            )
+            .values(character_id=character_id, member_user_id=user_id)
+            .execution_options(synchronize_session=False)
+        )
+        moved = result.rowcount or 0
+    sheet.source_ref = {
+        k: v for k, v in (sheet.source_ref or {}).items() if k != AWARDS_WAITING
+    }
+    await db.flush()
+    return moved
+
+
+# ── A page's ``stats``, checked ──────────────────────────────────────────────
+
+
+def check_stats(stats: Any, page: str) -> None:
+    """Refuse a page's ``stats`` that its readers could not read. It is
+    stored as it arrives, in a file of any schema version: a sheet's printed
+    block (lane 11) or an old stat envelope (#139). A block whose lines are
+    not objects, or values that are not a map, used to come in and then fail
+    every time the page was opened."""
+    if stats is None:
+        return
+    what = f"The stat block of page '{page}'"
+    block = J.obj(stats, what)
+    J.check(block, what)
+    for name in ("values", "legacy", "hot"):
+        J.opt_obj(block.get(name), f"{what}: {name}")
+    if not sheet_projection.is_projection(block):
+        visibility = block.get("visibility")
+        if visibility is not None and not isinstance(visibility, (str, dict)):
+            raise J.Refused(f"{what}: visibility must be text or an object.")
+        return
+    J.obj(block.get("values") or {}, f"{what}: values")
+    if block.get("summary") is not None:
+        J.text(block["summary"], f"{what}: summary")
+    for line in J.rows(block.get("block"), f"{what}: block"):
+        for name in ("fields", "columns"):
+            listed = line.get(name)
+            if listed is not None and (
+                not isinstance(listed, list)
+                or not all(isinstance(item, str) for item in listed)
+            ):
+                raise J.Refused(f"{what}: a line's {name} must be a list of names.")
+        if line.get("rows") is not None:
+            J.rows(line["rows"], f"{what}: a line's rows")
+        for name in ("items", "adjusted"):
+            if line.get(name) is not None and not isinstance(line[name], list):
+                raise J.Refused(f"{what}: a line's {name} must be a list.")

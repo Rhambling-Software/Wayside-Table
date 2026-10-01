@@ -7708,6 +7708,7 @@ async def export_campaign(
     from app.models.game_system import GameSystem
     from app.services import (
         discussion_archive,
+        party_archive,
         prep_shelf_archive,
         quest_archive,
         safety_service,
@@ -8029,6 +8030,16 @@ async def export_campaign(
         lore_key=lore_key,
         member_key=member_key,
         main_party=main_party,
+    )
+    # The parties and who was in them (v17, #991): what a sheet's XP is worked
+    # out from, so an award below can say which party or character it was
+    # for. See ``party_archive``.
+    parties_out, party_key, character_out = await party_archive.export_parties(
+        db,
+        campaign_id,
+        lore_key=lore_key,
+        session_key=session_key,
+        member_key=member_key,
     )
     # The registry system the campaign is linked to (#133), by its key: an
     # id means nothing on another server.
@@ -8374,6 +8385,11 @@ async def export_campaign(
                 "member_key": member_key.get(award.member_user_id)
                 if award.member_user_id
                 else None,
+                # v17 (#991): the party it was for (none: no party's), and
+                # the character a ``member`` award was for. An import keeps
+                # each what it was; it used to make them all the party's.
+                "party_key": party_key.get(award.party_id),
+                "character": character_out.get(award.character_id),
                 "created_at": _iso(award.created_at),
             }
             for award in xp_awards_data
@@ -8437,6 +8453,7 @@ async def export_campaign(
     # a definition that is not built in carries its document, so the file
     # still says what its sheets mean. See ``sheet_archive``.
     data["sheet_definitions"] = sheet_definitions
+    data["parties"] = parties_out
     # Story arcs, prep sheets and the shelf (v15, #830): the GMs', and marked
     # so. See ``prep_shelf_archive`` for what travels and what does not.
     data.update(
