@@ -236,9 +236,7 @@ async def export_sections(
     # A pin whose first session the file does not carry has nowhere to start,
     # and a pin of a binned page is a copy of that page (#990).
     pins = [
-        p
-        for p in pins
-        if p.start_session_id in session_key and not of_a_binned_page(p)
+        p for p in pins if p.start_session_id in session_key and not of_a_binned_page(p)
     ]
     pin_key = {p.id: str(i) for i, p in enumerate(pins)}
 

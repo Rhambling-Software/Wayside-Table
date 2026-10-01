@@ -12,21 +12,21 @@ is not built, because a file is a copy nobody can take back, and a row the GM
 threw away has no business being in it.
 
 **On the way out** (``export_campaign``, ``discussion_archive``,
-``prep_shelf_archive``), per table:
+``prep_shelf_archive``):
 
-* ``lore_entries``: a binned page is left out of ``data.json``, of
-  ``wiki/*.md`` and of ``media/lore/``. Its aliases, owners, appearances, name
-  targets and relationships (either end) go with it. A reference to it from a
-  row that stays is written as no key: a fact's or a timeline row's related
-  page, a member's character page, a thread's article, an answer's canon page,
-  a plan NPC's page. A **wiki card, pin or prep item of it is left out**,
-  since its snapshot is a copy of the page's title, text and stat block. A
-  reveal of the page is left out.
-* ``discussion_threads``: a deleted thread is left out, with its posts.
-* ``campaign_arcs`` and ``scenes``: left out. A card filed in a deleted scene
-  goes unfiled, which is how it read.
-* ``prep_items`` and ``safety_entries``: a removed one is left out.
-* ``loot_entries``, ``xp_awards`` and ``gold_ledger_entries``: left out.
+* **A wiki page** in the bin is left out of ``data.json``, of ``wiki/*.md``
+  and of ``media/lore/``. Its aliases, owners, appearances, name targets and
+  relationships (either end) go with it. A reference to it from a row that
+  stays is written as no key: a fact's or a timeline row's related page, a
+  member's character page, a thread's article, an answer's canon page, a plan
+  NPC's page. A **wiki card, pin or prep item of it is left out**, since its
+  snapshot is a copy of the page's title, text and stat block. A reveal of
+  the page is left out.
+* **A deleted thread** is left out, with its posts.
+* **A deleted story arc or scene** is left out. A card filed in a deleted
+  scene goes unfiled, which is how it read.
+* **A removed prep item, line or veil** is left out.
+* **A deleted loot, XP or gold entry** is left out.
 
 **What is ended but not binned keeps travelling, as what it is:** a cancelled
 session; a hidden post, as hidden; a reveal taken back, as taken back; a card

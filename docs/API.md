@@ -5048,12 +5048,32 @@ Downloads a zip archive of all campaign data. Requires GM role. No request body.
 The archive contains:
 - `data.json` — everything, for `POST /api/campaigns/import` (schema version 15: `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–14, including 2–10's `private`/`public` notes and `session_notes`)
 - `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
-- `wiki/<type>_<title>.md` — one file per approved lore entry
+- `wiki/<type>_<title>.md` — one file per approved lore entry that is not in the bin
 - `milestones.md` — all milestones in chronological order
 - `members.md` — member roster with roles, character names, and sheet URLs
 - `README.md` — campaign overview
 
 **Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"`.
+
+#### What is in the bin does not travel (#990)
+
+A soft-deleted row is left out of the archive — `data.json`, the Markdown files and `media/` alike — and so is everything in the file that hangs off it. An import cannot put a row in the bin, so a binned row in a file could only come back live, for whatever audience it last had.
+
+| Left out | And with it |
+|----------|-------------|
+| A wiki page in the bin | its `wiki/*.md` file and picture; its aliases, owners, session appearances, name targets, and every relationship either end of which it is; any reveal of it; and every wiki card, pin and prep item of it, because their `snapshot` is a copy of the page's title, text and stat block |
+| A deleted thread | its posts |
+| A deleted story arc, a deleted scene | (a card filed in the scene goes unfiled) |
+| A removed prep item, a removed line or veil | |
+| A deleted loot, XP or gold entry | |
+
+A row that stays and pointed at a binned page keeps its own words and loses the link, exactly as it reads in the old campaign: a fact's or a timeline row's `related_entry_key`, a member's and a character's `lore_entry_key`, a thread's `about.lore_key` (the thread comes back about nothing, with its own audience), an answer's `canon_lore_key`, a plan NPC's `lore_key` and a plan part's `shelf_card_key` are `null`. No key in the file names a row the file does not hold.
+
+What is **ended but not binned** travels as what it is, and an import keeps it ended: a cancelled session, a hidden post (as hidden), a reveal taken back (as taken back), a card taken off a shelf (with `removed_at`), a relationship or alias whose span has closed. A card's reveal travels even when the card was a binned page's: it is the text the GM chose to show the table, the table still reads it under its session in the old campaign, and only taking it back removes it there. It comes back with no card.
+
+**On import**, a row that says it was deleted is skipped rather than imported live: any object carrying a truthy `deleted_at` or `deleted` (and `removed_at` on a prep item or a table rule; on a shelf card `removed_at` still means "off this shelf"). Whatever names the skipped row by key finds nothing, as a missing key always has. A thread whose opening post is marked deleted is skipped whole; `answer_post` counts posts as the file lists them, so skipping one does not move the answer. A post with a `hidden_at` comes in hidden whether or not `hidden` is set. The export never writes such a row — this is for a file made by hand.
+
+> **Archives made before this fix may contain binned wiki pages**, with nothing to mark them: such a page cannot be told from a live one and **imports live**, with the audience it had when it was binned. Export the campaign again rather than importing an older archive; if the old archive is all there is, review the imported wiki and delete those pages before anyone joins.
 
 #### Prep, story arcs and the shelf in `data.json` (schema 15, #830)
 
@@ -5063,10 +5083,10 @@ Three sections, each an object carrying `"audience": {"kind": "gm"}`. They are t
 |---------|-------|
 | `story_arcs.arcs` | `{title, status, sort_order, notes, created_at}` for each arc that is not deleted |
 | `prep.sheets` | one per session with a sheet or beats: `{session_key, want, beat_notes, plan, plan_drafted_at, inputs_changed_at, version, updated_at}`. `plan` is `{strong_start, scenes[], secrets[], npcs[], loose_ends[]}`; a part names its card as `shelf_card_key` and an NPC its page as `lore_key`. `version` is `null` for a session that has beats and no sheet yet |
-| `prep.items` | every live item: `{session_key, section, kind, lore_key, snapshot, pin_key, sort, created_at}`. `session_key: null` is For later |
+| `prep.items` | every live item: `{session_key, section, kind, lore_key, snapshot, pin_key, sort, created_at}`. `session_key: null` is For later. Not an item of a wiki page in the bin (#990) |
 | `shelf.scenes` | live scenes: `{key, name, sort, made_for_session_key, created_at}` |
-| `shelf.pins` | `{key, card_kind, lore_key, snapshot, scene_key, start_session_key, shelf_start_session_key, end_session_key, created_at}` |
-| `shelf.cards` | every card, on its session: `{key, session_key, card_kind, lore_key, snapshot, resources, position, tonight_notes, scene_key, player_text, pin_key, notes_harvested_at, removed_at, created_at}` |
+| `shelf.pins` | `{key, card_kind, lore_key, snapshot, scene_key, start_session_key, shelf_start_session_key, end_session_key, created_at}`. Not a pin of a wiki page in the bin (#990) |
+| `shelf.cards` | every card, on its session: `{key, session_key, card_kind, lore_key, snapshot, resources, position, tonight_notes, scene_key, player_text, pin_key, notes_harvested_at, removed_at, created_at}`. Not a card of a wiki page in the bin (#990) |
 | `shelf.reveals` | `{session_key, card_key, lore_key, piece_label, kind, audience, title, player_text, targets, revealed_at, taken_back, taken_back_at}` |
 
 Sessions, pages, scenes, pins and cards are named by the file's own keys, and an import gives each a new id. A key that names nothing comes back as no link.
