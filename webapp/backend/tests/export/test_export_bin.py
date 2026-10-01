@@ -1201,7 +1201,7 @@ async def test_a_page_past_the_bins_days_arrives_in_the_bin_and_the_next_sweep_t
 ):
     """The bin's clock is not started again by a move. A page already past
     the bin's days when the file is imported is not destroyed by the import;
-    it is in the bin, restorable, until the nightly purge runs, and then it
+    it is in the bin, restorable, until the daily purge runs, and then it
     goes by the ordinary rule."""
     seeded = await _seed(api, world, db, tiny_png_bytes)
     long_ago = datetime.now(timezone.utc) - timedelta(days=200)
@@ -1350,8 +1350,18 @@ async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
         page,
         {**page, "key": "2", "title": "No time at all", "deleted_at": None},
         {**page, "key": "3", "title": "Not a time", "deleted_at": "yes"},
-        {**page, "key": "4", "title": "Next year", "deleted_at": "2099-01-01T00:00:00Z"},
-        {**page, "key": "5", "title": "No time zone", "deleted_at": "2026-09-30T10:00:00"},
+        {
+            **page,
+            "key": "4",
+            "title": "Next year",
+            "deleted_at": "2099-01-01T00:00:00Z",
+        },
+        {
+            **page,
+            "key": "5",
+            "title": "No time zone",
+            "deleted_at": "2026-09-30T10:00:00",
+        },
         # A key a live page has: the live page keeps it, and this is binned.
         {**page, "key": "0", "title": "A claim on a live page's key"},
         "not a page",
@@ -1389,7 +1399,9 @@ async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
         assert started <= at <= datetime.now(timezone.utc), title
     # The live page's pointer and relationship name the page the key meant.
     writ = pages["The sealed writ"]
-    assert [f["related_entry_id"] for f in writ.sidebar_fields] == [str(pages[TITLE].id)]
+    assert [f["related_entry_id"] for f in writ.sidebar_fields] == [
+        str(pages[TITLE].id)
+    ]
     [rel] = await _rows(db, LoreRelationship, new_id)
     assert (rel.from_entry_id, rel.to_entry_id) == (writ.id, pages[TITLE].id)
     # Its link to the binned page's title is a link to nothing.
@@ -1412,6 +1424,30 @@ async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
         for words in (BODY, ALIAS, LABEL_IN, "No time", "Not a time", "Next year"):
             assert words not in response.text, (url, words)
     assert len(await _ok(await api("dana", "GET", f"{base}/lore-trash"))) == 6
+
+
+def test_the_bins_time_is_never_none_and_never_in_the_future():
+    """None is "live", so the reader of a binned page's time never answers
+    it, whatever the file says."""
+    now = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
+    then = datetime(2026, 9, 30, 10, tzinfo=timezone.utc)
+    for written in (
+        "2026-09-30T10:00:00+00:00",
+        "2026-09-30T10:00:00Z",
+        "2026-09-30T10:00:00",
+        "2026-09-30T12:00:00+02:00",
+    ):
+        assert archive_bin.binned_time({"deleted_at": written}, now) == then
+    for unreadable in (None, "", "yes", True, 5, {}, "2099-01-01T00:00:00+00:00"):
+        assert archive_bin.binned_time({"deleted_at": unreadable}, now) == now
+    assert archive_bin.binned_time({}, now) == now
+
+    assert archive_bin.binned_pages(
+        {"wiki_bin": {"pages": [{"key": "1"}, "not a page", None]}}
+    ) == [{"key": "1"}]
+    for odd in ({}, {"wiki_bin": None}, {"wiki_bin": []}, {"wiki_bin": {"pages": {}}}):
+        assert archive_bin.binned_pages(odd) == []
+    assert archive_bin.binned_pages(None) == []
 
 
 async def test_an_older_file_has_no_bin_and_imports_as_it_always_did(api, world, db):

@@ -45,7 +45,7 @@ bin, for the GMs only until one restores it, with the days it had left.
   recorded for when it comes back. Restore then does what it does anywhere:
   clears the stamp and relinks.
 * **The bin's clock does not start again.** A page already past the bin's
-  days when it arrives is not destroyed by the import; the next nightly
+  days when it arrives is not destroyed by the import; the next daily
   ``purge_trashed_lore_entries`` treats it as it treats any page that old.
 * Being in ``wiki_bin`` is the only way in. A row marked deleted anywhere
   else, a wiki page under ``lore_entries`` included, is still skipped, and a

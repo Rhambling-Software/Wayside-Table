@@ -358,9 +358,7 @@ async def import_campaign(
     # *in* the bin, and this section is the only way to say it. A marked row
     # anywhere else is still skipped, above and below.
     binned_lore_data: list[dict] = (
-        archive_bin.binned_pages(data)
-        if int(schema_version) >= WIKI_BIN_SINCE
-        else []
+        archive_bin.binned_pages(data) if int(schema_version) >= WIKI_BIN_SINCE else []
     )
     relationships_data: list[dict] = _live(data, "lore_relationships")
     npcs_data: list[dict] = _live(data, "npcs")
@@ -607,8 +605,7 @@ async def import_campaign(
     pages_in: list[tuple[dict, datetime | None, uuid.UUID]] = [
         (e, None, uuid.uuid4()) for e in lore_data
     ] + [
-        (e, archive_bin.binned_time(e, arrived), uuid.uuid4())
-        for e in binned_lore_data
+        (e, archive_bin.binned_time(e, arrived), uuid.uuid4()) for e in binned_lore_data
     ]
     # A live page keeps its key if the bin holds a page that claims the same
     # one: a file made by hand must not be able to turn a link to a live page

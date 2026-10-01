@@ -12,8 +12,8 @@
   the table from it stays shown. A binned page is in nothing a person reads:
   no file under `wiki/`, no count in `README.md`, its picture under
   `media/bin/lore/`. **A page already past the bin's days when the file is
-  imported is deleted by the next nightly purge**, as it would have been
-  where it came from, so restore it the day you import. Every other bin still
+  imported is deleted by the next daily purge**, as it would have been where
+  it came from, so restore it as soon as you have imported. Every other bin still
   stays behind, and an archive from before this release imports as it did. A
   Quest Board older than this one refuses a schema 16 file by its version;
   this one now says "made by a newer Quest Board … update, then import it
