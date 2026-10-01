@@ -5046,7 +5046,7 @@ Returns the edit history for a lore entry, newest first. Requires GM role.
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `data.json` — everything, for `POST /api/campaigns/import` (schema version 13: `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–12, including 2–10's `private`/`public` notes and `session_notes`)
+- `data.json` — everything, for `POST /api/campaigns/import` (schema version 15: `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–14, including 2–10's `private`/`public` notes and `session_notes`)
 - `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
 - `wiki/<type>_<title>.md` — one file per approved lore entry
 - `milestones.md` — all milestones in chronological order
@@ -5054,6 +5054,33 @@ The archive contains:
 - `README.md` — campaign overview
 
 **Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"`.
+
+#### Prep, story arcs and the shelf in `data.json` (schema 15, #830)
+
+Three sections, each an object carrying `"audience": {"kind": "gm"}`. They are the GMs' in every Quest Board, and the mark says so to whoever opens the file; an import can only write them where a GM reads them. They are in `data.json` only, not in the Markdown files.
+
+| Section | Holds |
+|---------|-------|
+| `story_arcs.arcs` | `{title, status, sort_order, notes, created_at}` for each arc that is not deleted |
+| `prep.sheets` | one per session with a sheet or beats: `{session_key, want, beat_notes, plan, plan_drafted_at, inputs_changed_at, version, updated_at}`. `plan` is `{strong_start, scenes[], secrets[], npcs[], loose_ends[]}`; a part names its card as `shelf_card_key` and an NPC its page as `lore_key`. `version` is `null` for a session that has beats and no sheet yet |
+| `prep.items` | every live item: `{session_key, section, kind, lore_key, snapshot, pin_key, sort, created_at}`. `session_key: null` is For later |
+| `shelf.scenes` | live scenes: `{key, name, sort, made_for_session_key, created_at}` |
+| `shelf.pins` | `{key, card_kind, lore_key, snapshot, scene_key, start_session_key, shelf_start_session_key, end_session_key, created_at}` |
+| `shelf.cards` | every card, on its session: `{key, session_key, card_kind, lore_key, snapshot, resources, position, tonight_notes, scene_key, player_text, pin_key, notes_harvested_at, removed_at, created_at}` |
+| `shelf.reveals` | `{session_key, card_key, lore_key, piece_label, kind, audience, title, player_text, targets, revealed_at, taken_back, taken_back_at}` |
+
+Sessions, pages, scenes, pins and cards are named by the file's own keys, and an import gives each a new id. A key that names nothing comes back as no link.
+
+What an import does with them:
+
+- **A reveal is never wider than it was shown.** `audience` is `{kind, member_keys, characters}`. `table` and `party` (the main party) come back as they were; `chosen`, `mine`, and a party other than the main one come back as `gm`, because nobody they name has an account in the new campaign. `taken_back: true` comes back taken back. A page's reveal is dropped when its page is in the bin or is not in the file, and a card's reveal marked for anybody but the table is dropped: a card's reveal is always read by the whole table.
+- **A card taken off a shelf travels, with `removed_at`.** It still stands for its pin on that session, so the pin does not put it back.
+- **A pin's three session keys are its whole span**, so it rides the later sheets and shelves as it did. Where a pin would have taken up a hand-added card of the same source on the next read of a shelf, that card's `pin_key` already says so.
+- **A Workbench run does not travel, nor does a content pack's record.** A `generation` or `rule` card, pin or item comes back with no live link and reads from its `snapshot`, as it does when a run is swept or a pack is re-imported. A rules creature's hit points and conditions (`resources`) are kept. The plan keeps its text, not the run that drafted it.
+
+What is left out: Discord message and channel ids (a reveal comes back shown in Quest Board only, with `discord` dropped from `targets`), Workbench runs and History, removed prep items, deleted arcs and deleted scenes (a card filed in one comes back unfiled).
+
+An archive from before schema 15 has none of these sections and imports as it always did. A section that is missing, empty or malformed is skipped, row by row.
 
 ---
 

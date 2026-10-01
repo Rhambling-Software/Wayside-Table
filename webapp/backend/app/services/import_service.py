@@ -24,6 +24,10 @@ Design invariants:
   audience; a ``chosen`` page comes back as the GMs'. Older archives' notes are
   moved into the text as blocks, their private notes as the GMs' (the owners
   are placeholders), and their bodies' ``:::`` lines escaped.
+- Story arcs, prep sheets and the shelf (v15, #830) come back as the GMs',
+  which is all they can be. A reveal comes back never wider than it was shown,
+  and one taken back comes back taken back; nothing of Discord's and no
+  Workbench run travels (``prep_shelf_archive``).
 """
 
 import io
@@ -81,6 +85,7 @@ SUPPORTED_SCHEMA_VERSIONS = {
     "12",
     "13",
     "14",
+    "15",
 }
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
@@ -921,6 +926,19 @@ async def import_campaign(
         db,
         campaign.id,
         data.get("discussions", []),
+        session_by_key=session_by_key,
+        lore_by_key=lore_by_key,
+    )
+
+    # Story arcs, prep sheets and the shelf (v15, #830). An older archive has
+    # none of them. See ``prep_shelf_archive``.
+    from app.services import prep_shelf_archive
+
+    await prep_shelf_archive.import_sections(
+        db,
+        campaign.id,
+        data,
+        importing_user_id=importing_user.id,
         session_by_key=session_by_key,
         lore_by_key=lore_by_key,
     )

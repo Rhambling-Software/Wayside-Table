@@ -7572,7 +7572,13 @@ async def regenerate_session_title_suggestions(
 # Not additive: an older Quest Board would show the blocks to everyone as
 # text, so it must refuse the archive. The import still takes 2–13's notes,
 # and escapes their bodies' ``:::`` lines so nothing old becomes a block.
-EXPORT_SCHEMA_VERSION = "14"
+#
+# 15 (#830): ``story_arcs``, ``prep`` (each session's sheet, its beats and its
+# items) and ``shelf`` (scenes, pins, cards and reveals). Additive — an older
+# Quest Board ignores the keys — and each section says it is the GMs'. A
+# reveal carries the audience it was shown to and whether it was taken back;
+# nothing of Discord's, and no Workbench run. See ``prep_shelf_archive``.
+EXPORT_SCHEMA_VERSION = "15"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -7605,7 +7611,8 @@ async def export_campaign(
     """Download a zip archive of all campaign data (GM only).
 
     The archive contains:
-    - data.json  — complete lossless export used by the import endpoint
+    - data.json  — everything the import endpoint restores, the GMs' prep,
+      story arcs and shelf included (``prep_shelf_archive``)
     - README.md  — human-readable campaign overview
     - sessions/  — one Markdown file per non-cancelled session
     - wiki/      — one Markdown file per approved lore entry
@@ -7632,7 +7639,7 @@ async def export_campaign(
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
     from app.models.user import User as UserModel
-    from app.services import discussion_archive, safety_service
+    from app.services import discussion_archive, prep_shelf_archive, safety_service
     from app.services.image_service import get_entry_image_path
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
@@ -8236,6 +8243,20 @@ async def export_campaign(
             lore_key=lore_key,
         ),
     }
+    # Story arcs, prep sheets and the shelf (v15, #830): the GMs', and marked
+    # so. See ``prep_shelf_archive`` for what travels and what does not.
+    data.update(
+        await prep_shelf_archive.export_sections(
+            db,
+            campaign_id,
+            sessions=sessions,
+            lore_entries=lore_entries,
+            member_key=member_key,
+            session_key=session_key,
+            lore_key=lore_key,
+            main_party=main_party,
+        )
+    )
 
     # ── Build zip in memory ───────────────────────────────────────────────────
 
