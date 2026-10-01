@@ -10,6 +10,7 @@ the fact behind the relationship line the page prints under each name.
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -233,6 +234,110 @@ async def test_the_unlinked_member_attach_search_follows_the_same_scope(
     by every test above."""
     resp = await gm_client.get(_search_url(campaign, "zzz-nobody-matches"))
     assert resp.status_code == 200
+    # …and so the two-character floor and the refusals below cover it as well.
+
+
+# ── Two characters before it finds anyone (#702) ───────────────────────────────
+
+
+@pytest.mark.parametrize("scope", ["anyone", "played_with"])
+@pytest.mark.parametrize("q", ["", "M", " M ", "  ", "%", "_"])
+async def test_a_query_under_two_characters_finds_nobody(
+    gm_client: AsyncClient, db, campaign, gm_user, scope, q
+):
+    """Empty, one letter, or only whitespace: `[]` with a 200, never a 422 (the
+    page would print an error for typing one letter) and never a listing. Both
+    scopes, including one where the searcher has a genuine shared campaign."""
+    await settings_service.set_setting(
+        db, settings_service.KEY_MEMBER_SEARCH_SCOPE, {"scope": scope}
+    )
+    marcus = await _user(db, "Marcus Vane")
+    shared = await _campaign(db, gm_user, name="Low Tide")
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, marcus, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, q.replace(" ", "%20")))
+
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_a_missing_query_finds_nobody(gm_client: AsyncClient, db, campaign):
+    await _user(db, "Marcus Vane")
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/members/search")
+
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_two_characters_are_enough(gm_client: AsyncClient, db, campaign):
+    await _user(db, "Marcus Vane")
+
+    resp = await gm_client.get(_search_url(campaign, "Ma"))
+
+    assert [r["display_name"] for r in resp.json()] == ["Marcus Vane"]
+
+
+async def test_surrounding_whitespace_does_not_count_toward_the_two(
+    gm_client: AsyncClient, db, campaign
+):
+    await _user(db, "Marcus Vane")
+
+    resp = await gm_client.get(_search_url(campaign, "%20M%20"))
+
+    assert resp.json() == []
+
+
+async def test_wildcard_characters_are_literal_not_a_way_to_list_everyone(
+    gm_client: AsyncClient, db, campaign
+):
+    await _user(db, "Marcus Vane")
+
+    for q in ("%25%25", "__"):
+        resp = await gm_client.get(_search_url(campaign, q))
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+
+async def test_an_overlong_query_is_refused(gm_client: AsyncClient, campaign):
+    resp = await gm_client.get(_search_url(campaign, "a" * 201))
+
+    assert resp.status_code == 422
+
+
+# ── Who may ask (the same rule for Add someone and Attach to an account) ───────
+
+
+async def test_a_plain_player_may_not_search(
+    player_client: AsyncClient, db, campaign_with_player
+):
+    await _user(db, "Marcus Vane")
+
+    resp = await player_client.get(_search_url(campaign_with_player, "Marcus"))
+
+    assert resp.status_code == 403
+
+
+async def test_a_non_member_may_not_search(player_client: AsyncClient, db, campaign):
+    """Not a member at all: the same 403 `require_campaign_member` gives the
+    campaign's other routes, and no sign of who is on the instance."""
+    await _user(db, "Marcus Vane")
+
+    resp = await player_client.get(_search_url(campaign, "Marcus"))
+
+    assert resp.status_code == 403
+    assert "Marcus" not in resp.text
+
+
+async def test_an_unauthenticated_caller_may_not_search(
+    anon_client: AsyncClient, db, campaign
+):
+    await _user(db, "Marcus Vane")
+
+    resp = await anon_client.get(_search_url(campaign, "Marcus"))
+
+    assert resp.status_code == 401
 
 
 # ── The scope is readable on the campaign, before any search ───────────────────

@@ -2571,7 +2571,7 @@ async def set_member_role(
 @router.get("/{campaign_id}/members/search", response_model=list[dict])
 async def search_non_members(
     campaign_id: uuid.UUID,
-    q: str = Query(default="", min_length=1),
+    q: str = Query(default="", max_length=200),
     _: Campaign = Depends(require_membership_manager),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
@@ -2583,7 +2583,15 @@ async def search_non_members(
 
     *current_user* is the searcher, whose own campaigns decide the
     `played_with` scope and each result's `shared_campaign`.
+
+    Fewer than two characters (after trimming) finds nobody (#702): a letter
+    would otherwise list a slice of every account on the instance. It answers
+    ``[]`` rather than 422, as the session search does for a blank query, so a
+    client that asks early is never shown an error.
     """
+    q = q.strip()
+    if len(q) < 2:
+        return []
     results = await campaign_service.search_non_members(
         db, campaign_id, q, current_user.id
     )

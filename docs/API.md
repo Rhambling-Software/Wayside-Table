@@ -1737,6 +1737,21 @@ Lists all members of a campaign. Requires campaign membership.
 
 ---
 
+### `GET /api/campaigns/{campaign_id}/members/search?q=`
+
+Finds accounts not yet in the campaign, for "Add someone" and "Attach to an
+account". The campaign's GMs and owner only (`403` otherwise). Which accounts
+it can find follows the instance's `member_search_scope` (`anyone` or
+`played_with`).
+
+`q` is a fragment of a display name, at most 200 characters (`422` beyond
+that). Under two characters after trimming it answers `200` with `[]`, in either
+scope, so a one-letter query never lists accounts; `%` and `_` match
+themselves. At most 10 results, each
+`{user_id, display_name, avatar_url, shared_campaign}`.
+
+---
+
 ### `PATCH /api/campaigns/{campaign_id}/members/{user_id}`
 
 Updates a member's character name. Members can only update their own record.

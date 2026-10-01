@@ -1141,11 +1141,14 @@ async def search_non_members(
     from sqlalchemy import not_, or_
 
     scope = await settings_service.get_member_search_scope(db)
-    pattern = f"%{query}%"
+    # The query is a name fragment, not a pattern: "%%" or "__" must not match
+    # every account (#702).
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    pattern = f"%{escaped}%"
     conditions = [
         or_(
-            User.display_name_override.ilike(pattern),
-            User.display_name.ilike(pattern),
+            User.display_name_override.ilike(pattern, escape="\\"),
+            User.display_name.ilike(pattern, escape="\\"),
         ),
         # Never surface the reserved "Deleted user" tombstone (#117).
         User.is_system.is_(False),
