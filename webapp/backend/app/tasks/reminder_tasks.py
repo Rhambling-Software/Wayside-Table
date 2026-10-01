@@ -6186,7 +6186,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
     import logging
     from app.models.lore_entry import LoreEntry
     from app.models.lore_entry_draft import LoreDraftStatus, LoreEntryDraft
-    from app.services import settings_service
+    from app.services import settings_service, wiki_audience
     from sqlalchemy import select
 
     logger = logging.getLogger(__name__)
@@ -6211,6 +6211,14 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
         return
 
     mode_value = draft.mode.value if hasattr(draft.mode, "value") else str(draft.mode)
+
+    # What the model is called the page: an unidentified item by the name the
+    # table knows it by (#993). ``draft.current_title`` stays the page's own,
+    # because it is what an approval writes back.
+    prompt_title = draft.current_title
+    page = await db.scalar(select(LoreEntry).where(LoreEntry.id == draft.lore_entry_id))
+    if page is not None and wiki_audience.is_unidentified(page):
+        prompt_title = wiki_audience.table_title(page)
 
     try:
         if mode_value in ("expand_backstory", "generate_statblock"):
@@ -6262,7 +6270,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
 
                 new_body = await expand_lore_entry_backstory(
                     base_body,
-                    draft.current_title,
+                    prompt_title,
                     entry_type,
                     system_context,
                     draft.last_directive,
@@ -6286,7 +6294,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
 
                     result = await generate_lore_entry_statblock_targeted(
                         base_body,
-                        draft.current_title,
+                        prompt_title,
                         entry_type,
                         fields,
                         system_context,
@@ -6300,7 +6308,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
 
                     result = await generate_lore_entry_statblock(
                         base_body,
-                        draft.current_title,
+                        prompt_title,
                         entry_type,
                         system_context,
                         draft.last_directive,
@@ -6390,7 +6398,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             result = await convert_lore_entry_stats(
                 wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
                 entry.sidebar_fields or [],
-                draft.current_title,
+                prompt_title,
                 entry_type,
                 fields,
                 system_context,
@@ -6448,7 +6456,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 await promote_lore_entry_body(
                     wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
                     draft.last_directive or "",
-                    draft.current_title,
+                    prompt_title,
                     entry_type,
                     system_context,
                     llm_cfg,
@@ -6471,7 +6479,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             merged = await merge_lore_entry_body(
                 _draft_view(draft).strip(),
                 wiki_text.escape_markers(proposal.body or "").strip(),
-                draft.current_title,
+                prompt_title,
                 llm_cfg,
             )
             draft.current_body = _draft_merge(draft, merged)
@@ -6484,7 +6492,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             is_first_pass = (draft.iteration_count or 0) == 0
             rewritten = await rephrase_lore_entry_body(
                 _draft_view(draft),
-                draft.current_title,
+                prompt_title,
                 llm_cfg,
                 directives=draft.last_directive if is_first_pass else None,
                 feedback=draft.last_directive if not is_first_pass else None,
@@ -6642,7 +6650,7 @@ def propose_lore_relationships(self, campaign_id: str) -> None:
 async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
     import uuid as _uuid
 
-    from app.services import lore_service
+    from app.services import lore_service, wiki_audience
     from app.services.relationship_service import create_bot_relationship_proposals
     from app.models.lore_entry import LoreEntry
     from sqlalchemy import select
@@ -6692,7 +6700,8 @@ async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
         )
 
     entry_lines = [
-        f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {e.title}"
+        # An unidentified item by the name the table knows it by (#993).
+        f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {wiki_audience.table_title(e)}"
         + (" [newly approved]" if e.id in focus_ids else "")
         for e in entries
     ]

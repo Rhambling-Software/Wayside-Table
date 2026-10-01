@@ -85,12 +85,45 @@ def _coerce_uuid(value: str | None) -> uuid.UUID | None:
         return None
 
 
-def _entry_entity_keys(entry: LoreEntry) -> set[str]:
+def _entry_name_keys(entry: LoreEntry) -> set[str]:
+    """A page's own names: its title and its aliases."""
     keys = {_normalise_entity_key(entry.title)}
     for alias in getattr(entry, "aliases", []) or []:
         keys.add(_normalise_entity_key(alias.alias))
     keys.discard("")
     return keys
+
+
+def _entry_table_key(entry: LoreEntry) -> str | None:
+    """The name the model is shown for an unidentified item (#993): the
+    players' name for it, which is not among its title or aliases."""
+    if not wiki_audience.is_unidentified(entry):
+        return None
+    return _normalise_entity_key(wiki_audience.table_title(entry)) or None
+
+
+def _entry_entity_keys(entry: LoreEntry) -> set[str]:
+    """Every name a proposal may call this page by: its own names, and for
+    an unidentified item the table's name for it as well (#993)."""
+    keys = _entry_name_keys(entry)
+    table_key = _entry_table_key(entry)
+    if table_key:
+        keys.add(table_key)
+    return keys
+
+
+def title_to_write(target: LoreEntry, proposed_title: str | None) -> str:
+    """The title an approved proposal writes to *target* (#993).
+
+    A proposal about an unidentified item may be named by the players' name
+    for it, which the model was shown; writing that would rename the page
+    and lose its true title, so the page keeps its own."""
+    proposed = (proposed_title or "").strip()
+    if not proposed:
+        return target.title
+    if _entry_table_key(target) == _normalise_entity_key(proposed):
+        return target.title
+    return proposed
 
 
 def _find_existing_lore_match(
@@ -102,9 +135,18 @@ def _find_existing_lore_match(
     if not key:
         return None
     for entry in approved_entries:
-        if entry.entry_type == entry_type and key in _entry_entity_keys(entry):
+        if entry.entry_type == entry_type and key in _entry_name_keys(entry):
             return entry
-    return None
+    # Only the players' name matched, which two items can share ("A dusty
+    # potion"). Unlike a title, that is not a mistake, so nothing is guessed:
+    # an ambiguous name is no match, and the proposal is offered as new (the
+    # model can still name a page by its id).
+    named = [
+        entry
+        for entry in approved_entries
+        if entry.entry_type == entry_type and _entry_table_key(entry) == key
+    ]
+    return named[0] if len(named) == 1 else None
 
 
 def _prepare_lore_proposals(
@@ -1194,7 +1236,7 @@ async def approve_lore_proposal(
                 target,
                 {
                     "entry_type": entry.entry_type,
-                    "title": entry.title,
+                    "title": title_to_write(target, entry.title),
                     "body": merged_body,
                     "linked_session_id": entry.linked_session_id,
                 },
