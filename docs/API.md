@@ -5081,12 +5081,12 @@ Returns the edit history for a lore entry, newest first. Requires GM role.
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `data.json` — everything, for `POST /api/campaigns/import` (schema version 16: `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–15, including 2–10's `private`/`public` notes and `session_notes`)
+- `data.json` — everything, for `POST /api/campaigns/import` (schema version 17: each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–16, including 2–10's `private`/`public` notes and `session_notes`)
 - `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
-- `wiki/<type>_<title>.md` — one file per approved lore entry that is not in the bin
+- `wiki/<type>_<title>.md` — one file per approved lore entry that is not in the bin. A quest's file has a `## Quest` section (status, main or side, who gave it, the reward, the sessions it started and ended in, and its objectives), and a page with a sheet a `## Stat block` section (the block as the page prints it). Both are the GM's own view: an objective or a line the table does not read is there, followed by `  - Visibility: <kind>`, as a fact is
 - `media/lore/<key>.<ext>` — a live page's picture; `media/bin/lore/<key>.<ext>` — the picture of a page in the bin
 - `milestones.md` — all milestones in chronological order
-- `members.md` — member roster with roles, character names, and sheet URLs
+- `members.md` — member roster: each member's name and role on one line, and their character under it (`  - Character: *Name* (the character's pronouns: …)`), then sheet URL and notes. The pronouns are the character's and say so; a player's own pronouns are never in the archive
 - `README.md` — campaign overview; it counts the live pages, and says how many pages are in the bin
 
 **Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"`.
@@ -5120,7 +5120,7 @@ Each page has every field a page in `lore_entries` has, plus `deleted_at` (when 
 
 | Travels, naming the page by its key | Where |
 |---|---|
-| its text, blocks and all; its summary, audience, facts, timeline rows, stat block (`stats`), aliases, owners, session appearances and picture | the page's own object in `wiki_bin.pages` |
+| its text, blocks and all; its summary, audience, facts, timeline rows, stat block (`stats`), aliases, owners, session appearances and picture; its quest details (`quest`) and its sheet (`sheet`), since schema 17 | the page's own object in `wiki_bin.pages` |
 | a relationship either end of which it is | `lore_relationships` |
 | a name a GM pointed at it | `wiki.name_targets` |
 | a fact's or a timeline row's related page, on a page that is live | that page's `related_entry_key` |
@@ -5129,7 +5129,7 @@ Each page has every field a page in `lore_entries` has, plus `deleted_at` (when 
 | a wiki card, a pin and a prep item of it; a plan NPC's page | `shelf.cards`, `shelf.pins`, `prep.items`, `plan.npcs[].lore_key` |
 | a reveal of it, and a reveal of its card | `shelf.reveals` |
 
-What a wiki page has that no page's export carries stays behind, for a binned page as for a live one: its history, drafts and suggestions, attached files, its sheet (the `stats` projection travels, the sheet's own rows do not), quest details, map pins, the wiki's feed, and each person's own notes.
+What a wiki page has that no page's export carries stays behind, for a binned page as for a live one: its history, drafts and suggestions, attached files, map pins, the wiki's feed, and each person's own notes; and of its sheet, the sheet's own history and a character still being started (below).
 
 **On import** every page in `wiki_bin.pages` is written with `deleted_at` already set, in the same INSERT as the row. It is never live and then binned, and the import is one transaction, so a failed import leaves no row at all. (A page's picture already written to the private store when an import fails is left there, for a live page as for a binned one: a file with no row behind it, which no route serves.) Then:
 
@@ -5138,6 +5138,67 @@ What a wiki page has that no page's export carries stays behind, for a binned pa
 - **Everything else is as it is beside a binned page in the old campaign.** A link to its name finds no page; its own links are recorded for when it comes back. A relationship to it, a fact that points at it, a thread about it and an answer made canon in it are kept and read as they do there: a player is shown no relationship, a fact whose page they cannot open, a thread about nothing. Its card and prep item read from their snapshot. A reveal of it opens nothing until the page is restored and is not in a player's handouts list; but **what was shown at the table stays shown** until a GM takes it back (D265). That is a card shown from it, and also the page's own reveal when it has a session on it (a handout shown with a session, a stat block shown during play): `GET /api/sessions/{session_id}/revealed` lists it for the people it was shown to while the page is in the bin, in the old campaign and in the new one, by the title it was shown with (the table's name for it, never an unidentified item's true one).
 - **Restore** is the ordinary `POST /api/campaigns/{campaign_id}/lore/{entry_id}/restore`, and brings back what it would have in the old campaign.
 - A file from before schema 16 has no `wiki_bin`; a `wiki_bin` in a file that says it is older is not read.
+
+#### A page's quest details and its sheet (schema 17, #991)
+
+Before schema 17 a quest came back as a plain page (no status, giver, reward or objectives, and so not in the quest log), and a character or a stat block as the block its page printed, with no sheet behind it. Both now travel **on the page's own object**, in `lore_entries` or, for a page in the bin, in `wiki_bin.pages`. So each goes where its page goes (into the bin with a binned page, where no player reads it), and a page has one of each and never two.
+
+```json
+{
+  "key": "4", "entry_type": "quest", "title": "…",
+  "quest": {
+    "status": "active", "main": true,
+    "giver_lore_key": "9", "giver_note": "…", "reward": "…",
+    "started_session_key": "2", "ended_session_key": null, "arc_key": "0",
+    "posted_by": {"member_key": "3", "name": "Priya"},
+    "objectives": [
+      {"text": "…", "note": null, "done_session_key": "2",
+       "audience": {"kind": "table", "member_keys": [], "characters": []}}
+    ]
+  },
+  "sheet": null
+}
+```
+
+```json
+"sheet": {
+  "definition": {"system": "pf2e", "system_name": "…", "entity_kind": "character",
+                 "version": 1, "key": "pf2e-character", "name": "…",
+                 "source": "builtin", "digest": "…"},
+  "data": {}, "entries": [], "resources": {}, "overrides": {},
+  "field_visibility": {"ancestry": {"kind": "mine", "member_keys": ["3"]}},
+  "locked_paths": ["level"],
+  "rolls_log": [{"id": "…", "generator": "hp", "results": [], "by": {"member_key": "3", "name": "Priya"}}],
+  "source_ref": {},
+  "version": 12, "resources_rev": 40,
+  "created_at": "…", "updated_at": "…",
+  "history": {"versions_left_behind": 9}
+}
+```
+
+`quest` and `sheet` are `null` on a page that has none. Beside them, at the top of the file: `sheet_definitions`, one `{system, system_name, entity_kind, version, key, name, source, digest, licence, document}` for each definition a sheet in the file was made under (`document` is `null` for a built-in one, and the whole definition for a pack's or a generated one); and on `campaign`, `game_system_key` (the registry system it is linked to, or `null`) and `advancement` (`xp` or `milestone`).
+
+**A quest.** Its giver, sessions and arc are named by the file's keys; a key that names nothing comes back as no link. A giver in the bin is kept: the quest reads as having no giver while that page is binned, and has it again when a GM restores the page. Whoever may read the page reads the quest's facts, in the old campaign and the new. **An objective keeps its own audience only if it was the table's or the main party's**; a hidden one comes back hidden, and one for named people or for one person comes back as `gm` (D263). `posted_by` (who started the rumour the quest was made from) is in the file and is not imported: members arrive as placeholders with no account.
+
+**A sheet.**
+
+- **What travels**: the sheet as it stands (`data`, `entries`, `overrides`, the audiences and the locks), the hot half (`resources`: hit points, conditions, slots), the kept rolls (`rolls_log`), and where it came from (`source_ref`: an old stat block's envelope, what creation and each level-up chose, and the page a creature was made from, by its key). `created_at` travels because a character's XP is the ledger's awards since the sheet was made, and for the same reason an import of a schema 17 file keeps each XP award's `created_at` (never later than now).
+- **Whose it is.** A character's sheet is its player's through the character's page, which a member's placeholder already carries (`characters[].lore_entry_key`): when the GM gives the placeholder to an account, that person owns the sheet again. Whoever added a row, made a roll or levelled the character is a member key in the file and nobody in the new campaign; `created_by` and `updated_by` are the importer.
+- **Audiences are never widened.** A field's audience is `{kind, member_keys?, characters?}`. `table` and `party` (the main party) come back as they were, so what "Show the table" showed stays shown. `mine`, `chosen` and a party other than the main one come back as `gm` (D263). A narrowed audience is written as `gm`, never dropped: dropping it would hand the field back to its default, which for a character is the party's. The page's printed block (`stats`) carries each line's audience the same way and is narrowed the same way, in a file of any schema version; it is then written again from the sheet.
+- **History starts again.** `character_sheet_versions` does not travel, as no history in a campaign's export does. The sheet arrives with one version of kind `import`, and `history.versions_left_behind` says how many stayed behind.
+- **A character still being started** (`status: creating`) does not travel: it is its player's unfinished work and is tied to their account.
+- **Rows from content** keep their `ref` and `snapshot`. On a server without the pack the row reads from its snapshot and its name, marked as removed, as it does when a pack is taken away; on the server the file came from it finds its record again if the new campaign may use that pack.
+- **The definition is matched, never substituted.** A built-in definition is found by system, kind, version and key. Any other is found by system, kind, version and **digest**: only the same document (a generated one is made first if this server has that system's schema). **The import installs no definition**: only an administrator's content pack may bring one to a server. A sheet whose definition is not found is left out; its page arrives with the block it printed, as it did before schema 17, and the import's response names it:
+
+```json
+{"id": "…", "name": "…", "unlinked_member_count": 3,
+ "sheets_left_out": [{"page": "The harbour pilot", "rules": "Saltmaw creature, version 2"}]}
+```
+
+  Loading those rules on this server and importing the file again brings the sheet. `sheets_left_out` is `[]` when every sheet came in.
+- The new campaign is linked to the system `game_system_key` names when this server has it and it is active, and levels the way `advancement` says.
+
+**A part that is not what it should be refuses the import** with the ordinary `422` `{"detail": "…"}` naming the page: a `quest` or `sheet` that is not an object, a status no quest has, rows that are not objects, two rows of a sheet with one `id`, text PostgreSQL cannot hold (a NUL, half a surrogate pair), a number JSON cannot (`NaN`, `Infinity`), or nesting deeper than 64. Each sheet that comes in is also read once, as a GM's page reads it, before the import answers; one that cannot be read refuses the import. A file from before schema 17 has neither key, and a `quest` or `sheet` in a file that says it is older is not read.
 
 #### What is in any other bin does not travel (#990)
 
@@ -5166,7 +5227,7 @@ Three sections, each an object carrying `"audience": {"kind": "gm"}`. They are t
 
 | Section | Holds |
 |---------|-------|
-| `story_arcs.arcs` | `{title, status, sort_order, notes, created_at}` for each arc that is not deleted |
+| `story_arcs.arcs` | `{key, title, status, sort_order, notes, created_at}` for each arc that is not deleted. `key` (schema 17) is what a quest names its arc by |
 | `prep.sheets` | one per session with a sheet or beats: `{session_key, want, beat_notes, plan, plan_drafted_at, inputs_changed_at, version, updated_at}`. `plan` is `{strong_start, scenes[], secrets[], npcs[], loose_ends[]}`; a part names its card as `shelf_card_key` and an NPC its page as `lore_key`. `version` is `null` for a session that has beats and no sheet yet |
 | `prep.items` | every live item: `{session_key, section, kind, lore_key, snapshot, pin_key, sort, created_at}`. `session_key: null` is For later. An item of a wiki page in the bin travels with its page (#1009); one of a binned proposal does not (#990) |
 | `shelf.scenes` | live scenes: `{key, name, sort, made_for_session_key, created_at}` |

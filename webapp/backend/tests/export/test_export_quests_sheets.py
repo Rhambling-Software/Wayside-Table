@@ -232,9 +232,9 @@ async def test_a_quest_comes_back_as_the_quest_it_was_for_a_gm_and_for_players(
     written = _file_page(data, world.quest.title)["quest"]
     assert written["status"] == "completed" and written["main"] is True
     assert written["giver_lore_key"] == _file_page(data, GIVER)["key"]
-    assert [a["title"] for a in data["story_arcs"]["arcs"]][int(written["arc_key"])] == (
-        ARC
-    )
+    assert [a["title"] for a in data["story_arcs"]["arcs"]][
+        int(written["arc_key"])
+    ] == (ARC)
     assert [o["audience"]["kind"] for o in written["objectives"]] == [
         "table",
         "party",
@@ -337,8 +337,9 @@ async def test_a_giver_in_the_bin_is_kept_and_found_again_on_restore(api, world,
     content, archive, data = await _export(api, world)
 
     binned = {p["title"]: p for p in data["wiki_bin"]["pages"]}
-    assert _file_page(data, world.quest.title)["quest"]["giver_lore_key"] == (
-        binned[GIVER]["key"]
+    assert (
+        _file_page(data, world.quest.title)["quest"]["giver_lore_key"]
+        == (binned[GIVER]["key"])
     )
     assert binned[world.secret_quest.title]["quest"]["status"] == "rumored"
     assert all(e["title"] != world.secret_quest.title for e in data["lore_entries"])
@@ -361,9 +362,7 @@ async def test_a_giver_in_the_bin_is_kept_and_found_again_on_restore(api, world,
     ]
     for title in (GIVER, world.secret_quest.title):
         await _ok(
-            await api(
-                "dana", "POST", f"{_base(new_id)}/lore/{pages[title].id}/restore"
-            )
+            await api("dana", "POST", f"{_base(new_id)}/lore/{pages[title].id}/restore")
         )
     assert (await _quest_as(api, db, "dana", new_id, quest.id))["giver"] == GIVER
     assert len(await _log_as(api, "dana", new_id)) == 2
@@ -474,7 +473,13 @@ def _sheet_view(body: dict) -> dict:
         "resources": body["resources"],
         "overrides": body["overrides"],
         "entries": [
-            (r["name"], r["field"], r["fields"], r["gone"], (r["entry"] or {}).get("name"))
+            (
+                r["name"],
+                r["field"],
+                r["fields"],
+                r["gone"],
+                (r["entry"] or {}).get("name"),
+            )
             for r in body["entries"]
         ],
         "locked": body["locked_paths"],
@@ -485,7 +490,9 @@ def _sheet_view(body: dict) -> dict:
 
 
 async def _sheet_as(api, who: str, campaign_id, page_id) -> dict:
-    return await _ok(await api(who, "GET", f"{_base(campaign_id)}/lore/{page_id}/sheet"))
+    return await _ok(
+        await api(who, "GET", f"{_base(campaign_id)}/lore/{page_id}/sheet")
+    )
 
 
 async def test_a_characters_sheet_comes_back_whole_for_its_player_and_the_gm(
@@ -850,9 +857,10 @@ async def test_an_unidentified_creatures_true_name_reaches_no_player(api, world,
         response = await api("priya", "GET", _base(new_id) + url)
         assert response.status_code == 200, response.text
         assert "the forger" not in response.text, url
-    assert "A hooded cartographer" in (
-        await api("priya", "GET", f"{_base(new_id)}/lore/{page.id}")
-    ).text
+    assert (
+        "A hooded cartographer"
+        in (await api("priya", "GET", f"{_base(new_id)}/lore/{page.id}")).text
+    )
 
 
 # ── A definition that is not built in ────────────────────────────────────────
@@ -891,8 +899,9 @@ async def test_a_sheet_under_a_packs_definition_comes_in_under_that_definition_o
 
     # Every server has the built-in ones (here, written on first use).
     await sheet_definitions_service.ensure_builtin(db)
-    definitions, systems = await _count(db, SheetDefinition), await _count(
-        db, GameSystem
+    definitions, systems = (
+        await _count(db, SheetDefinition),
+        await _count(db, GameSystem),
     )
     # On a server that has it (this one): the same definition, by its digest.
     report: dict = {}
@@ -943,9 +952,10 @@ async def test_a_sheet_under_a_packs_definition_comes_in_under_that_definition_o
         # before schema 17; the GM reads it, and it has no sheet.
         page = (await _pages(db, new_id))["The harbour pilot"]
         read = await _ok(await api("dana", "GET", f"{_base(new_id)}/lore/{page.id}"))
-        assert read["entry"]["stats"]["kind"] == "sheet" and read["entry"]["stats"][
-            "block"
-        ]
+        assert (
+            read["entry"]["stats"]["kind"] == "sheet"
+            and read["entry"]["stats"]["block"]
+        )
         assert read["entry"]["sheet"] is None
         missing = await api("dana", "GET", f"{_base(new_id)}/lore/{page.id}/sheet")
         assert missing.status_code == 404
@@ -1235,7 +1245,9 @@ BAD_SHEETS = [
         ]
     ),
     _sheet(
-        rolls_log=[{"id": str(i), "generator": "hp", "method": "roll"} for i in range(201)]
+        rolls_log=[
+            {"id": str(i), "generator": "hp", "method": "roll"} for i in range(201)
+        ]
     ),
     _sheet(source_ref="legacy"),
     _sheet(source_ref={"legacy": "x"}),
@@ -1289,7 +1301,13 @@ ODD_VALUES = [
     {"data": {"name": 5, "concept": {"a": [1, 2]}, "attributes": "strong"}},
     {"data": {"attributes": [5, None, {"label": 7, "value": []}], "tracks": {"x": 1}}},
     {"data": {"no.such.field": {"deep": [[[]]]}, "": 0, "resources": [{"max": "x"}]}},
-    {"resources": {"hp": "full", "no-such": [1], "conditions": {"dead": {"value": []}}}},
+    {
+        "resources": {
+            "hp": "full",
+            "no-such": [1],
+            "conditions": {"dead": {"value": []}},
+        }
+    },
     {"entries": [{**ROW, "kind": "item", "fields": {"qty": "many"}, "ref": {}}]},
     {"entries": [{**ROW, "field": "no-such-list", "snapshot": {"fields": {"a": 1}}}]},
     {"field_visibility": {"no-such-field": {"kind": "table"}, "*": {"kind": "party"}}},
