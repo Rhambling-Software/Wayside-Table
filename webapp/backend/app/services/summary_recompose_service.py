@@ -473,11 +473,28 @@ async def _compose(
         )
 
     identities = identities_from_legend(source.speaker_legend)
+    # Pronouns are read now, not taken from the source run (#999): the run
+    # never stored any, on purpose, and someone who has changed theirs since
+    # should be written about as they are now. A member who has left is not
+    # in the roster, so the legend's old name for them brings nothing back.
+    from app.retention import readable_transcript
+    from app.services import pronoun_context
+
+    # A transcript in the bin (#680) is read for nothing, this included: the
+    # pages it names are then not looked up, and people's own pronouns still go.
+    transcript = readable_transcript(session)
     header = audio_service.summary_header(
         campaign_name,
         game_system,
         session.canonical_names or [],
         format_legend(identities),
+        await pronoun_context.notes(
+            db,
+            session.campaign_id,
+            world_text=transcript,
+            identities=identities,
+            context=f"recompose session={session.id}",
+        ),
     )
 
     # The stretches the source run never read are still unread: the beats are
@@ -488,9 +505,6 @@ async def _compose(
     missing_ranges: list[str] = []
     # Not from a transcript in the bin (#680): the stretches are then
     # simply not named, as for a session whose transcript has gone.
-    from app.retention import readable_transcript
-
-    transcript = readable_transcript(session)
     if source.windows_failed and (transcript or "").strip():
         windows = audio_service.extraction_windows(
             audio_service.compact_transcript(transcript),

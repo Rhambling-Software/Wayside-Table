@@ -24,7 +24,14 @@ from app.models.lore_entry import (
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
-from app.services import audio_service, wiki_audience, wiki_feed, wiki_links, wiki_text
+from app.services import (
+    audio_service,
+    pronoun_context,
+    wiki_audience,
+    wiki_feed,
+    wiki_links,
+    wiki_text,
+)
 from app.services.audience_service import Audience, Roster, Viewer
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
@@ -1203,6 +1210,8 @@ async def approve_lore_proposal(
                     # the model writes goes straight into the table's view.
                     wiki_audience.table_title(target),
                     llm_cfg,
+                    # The page's own, for the prose about its subject (#999).
+                    pronouns=target.pronouns,
                 )
             elif existing_body and new_body:
                 # Degraded merge: a blind append instead of an LLM merge. Better
@@ -1630,6 +1639,13 @@ async def generate_session_lore_proposals(
                     f"Type: {entry.entry_type.value}",
                     # An unidentified item by the name the table knows it by.
                     f"Title: {wiki_audience.table_title(entry)}",
+                    # The page's own pronouns, on its own entry (#999), read
+                    # by the rule its text is: the table's pages only.
+                    *(
+                        [f"Pronouns: {pronoun_context.page_pronouns(entry)}"]
+                        if pronoun_context.page_pronouns(entry)
+                        else []
+                    ),
                     # The table's view only: a GM block in the prompt could
                     # come back as a public suggestion (lane 8).
                     "Body: "
@@ -1696,6 +1712,15 @@ async def generate_session_lore_proposals(
         "Approved lore entries:\n"
         + ("\n\n".join(approved_lines) if approved_lines else "(none yet)")
     )
+    # Whose pronouns the editor is told (#999): the players the transcript
+    # names and the characters they play, each kind labelled. The wiki's
+    # people carry theirs on their own entries above, so none are repeated
+    # here.
+    pronoun_notes = await pronoun_context.notes(
+        db, session.campaign_id, context=f"session={session.id}"
+    )
+    if pronoun_notes:
+        prompt_parts.append(pronoun_notes.strip())
     prompt_parts.append(
         "Return JSON only. Use existing IDs for updates when the session materially changes an "
         "existing lore entry. Use null for proposed_for_entry_id for genuinely new lore. "

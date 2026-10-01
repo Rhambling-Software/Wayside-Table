@@ -1116,6 +1116,7 @@ def lore_chunk_extract(
         from app.services import (
             audio_service,
             lore_service,
+            pronoun_context,
             session_service,
             settings_service,
         )
@@ -1140,10 +1141,20 @@ def lore_chunk_extract(
                 llm_cfg = await settings_service.require_llm_config(
                     db, campaign_id=campaign_id
                 )
+                # Whose pronouns the extractor is told (#999): the players',
+                # their characters', and those of the table's wiki pages this
+                # chunk names. A description written here becomes a page.
+                pronoun_notes = await pronoun_context.notes(
+                    db,
+                    campaign_id,
+                    world_text=chunk_text,
+                    context=f"session={session_id} chunk={chunk_index}",
+                )
                 try:
                     extracts = await audio_service.extract_lore_from_chunk(
                         chunk_text,
                         llm_cfg,
+                        pronoun_notes=pronoun_notes,
                     )
                 except ContextWindowExceededError as exc:
                     _logger.warning(
@@ -1175,7 +1186,7 @@ def lore_chunk_extract(
                     for sub in sub_chunks:
                         try:
                             sub_extracts = await audio_service.extract_lore_from_chunk(
-                                sub, llm_cfg
+                                sub, llm_cfg, pronoun_notes=pronoun_notes
                             )
                         except Exception as retry_exc:  # noqa: BLE001
                             _logger.warning(
@@ -1371,6 +1382,7 @@ def lore_match_category(
         from app.services import (
             audio_service,
             lore_service,
+            pronoun_context,
             settings_service,
             wiki_audience,
         )
@@ -1401,6 +1413,8 @@ def lore_match_category(
                         # An unidentified item by the name the table knows.
                         "title": wiki_audience.table_title(e),
                         "body": wiki_audience.table_text(e)[:800],
+                        # The page's own pronouns, on its own entry (#999).
+                        **pronoun_context.page_field(e),
                     }
                     for e in same_type
                 ]
@@ -1438,10 +1452,20 @@ def lore_match_category(
                     db, campaign_id=session.campaign_id
                 )
 
+                # The bodies written here are wiki text about the fiction, and
+                # there is no transcript in this prompt: the characters'
+                # pronouns, and no player's (#999). A page's own ride on its
+                # entry above.
                 proposals = await audio_service.match_extracts_to_lore(
                     candidates,
                     existing_for_prompt,
                     llm_cfg,
+                    pronoun_notes=await pronoun_context.notes(
+                        db,
+                        session.campaign_id,
+                        players=False,
+                        context=f"session={session_id} type={entry_type}",
+                    ),
                 )
                 _logger.info(
                     "lore_match_category: session=%s type=%s %d candidates→%d proposals",
@@ -3505,6 +3529,22 @@ def process_audio(
                     # they changed the setting.
                     vocabulary_style=vocabulary_style,
                 )
+                # ── Whose pronouns the writer is told (#999) ─────────────────
+                # The players', their characters' and those of the wiki's
+                # people this transcript names, each kind labelled, read now
+                # rather than stored: nothing of it is kept on the run, so a
+                # change or a deleted account leaves no copy here. Never
+                # raises — a recap without it is the recap every release
+                # before this one wrote.
+                from app.services import pronoun_context
+
+                pronoun_notes = await pronoun_context.notes(
+                    db,
+                    session.campaign_id,
+                    world_text=transcript,
+                    identities=identities,
+                    context=f"session={session_id_str}",
+                )
                 # ── Usage telemetry: the LLM phase (#357) ────────────────────
                 # Everything under this scope is counted — beat extraction, the
                 # critic, every chunk of prose — without any of them knowing.
@@ -3523,6 +3563,7 @@ def process_audio(
                         use_beats=(
                             await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
                         ),
+                        pronoun_notes=pronoun_notes,
                     )
                 # ─────────────────────────────────────────────────────────────
 
@@ -3604,6 +3645,8 @@ def process_audio(
                             game_system,
                             llm_cfg,
                             max_quotes=max_quotes,
+                            # A key moment is a sentence about someone (#999).
+                            pronoun_notes=pronoun_notes,
                         )
                     highlights = highlights_result.highlights
                     if highlights_result.failed_windows:
@@ -6230,6 +6273,15 @@ def _table_title(entry) -> str:
     return wiki_audience.table_title(entry)
 
 
+def _page_pronouns(entry) -> str:
+    """The page's own pronouns as a paragraph of a prompt about that page,
+    or ``""`` (#999)."""
+    from app.services import pronoun_context
+
+    line = pronoun_context.of_page(_table_title(entry), entry.pronouns)
+    return f"{line}\n\n" if line else ""
+
+
 @celery_app.task(
     name="app.tasks.reminder_tasks.generate_lore_entry_summary",
     bind=True,
@@ -6285,6 +6337,9 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
         # The summary is shown to everyone: an unidentified item is summarised
         # under the name the party knows it by (lane 8 PR 3, IS-122).
         f"Title: {_table_title(entry)}\n\n"
+        # The page's own pronouns, for the two sentences about its subject
+        # (#999). Whoever reads this summary reads them on the page.
+        f"{_page_pronouns(entry)}"
         f"{text}"
     )
 
@@ -6398,6 +6453,12 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
     page = await db.scalar(select(LoreEntry).where(LoreEntry.id == draft.lore_entry_id))
     if page is not None and wiki_audience.is_unidentified(page):
         prompt_title = wiki_audience.table_title(page)
+    # The page's own pronouns, for the prose written about its subject (#999):
+    # the draft's if the review has set some, else the page's. One line beside
+    # the title; nobody else's are in these prompts.
+    prompt_pronouns = draft.current_pronouns or (
+        page.pronouns if page is not None else None
+    )
 
     try:
         if mode_value in ("expand_backstory", "generate_statblock"):
@@ -6454,6 +6515,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                     system_context,
                     draft.last_directive,
                     llm_cfg,
+                    pronouns=prompt_pronouns,
                 )
                 draft.current_body = wiki_text.escape_markers(new_body)
             else:  # generate_statblock
@@ -6639,6 +6701,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                     entry_type,
                     system_context,
                     llm_cfg,
+                    pronouns=prompt_pronouns,
                 )
             )
         elif mode_value == "merge" or draft.source_proposal_id is not None:
@@ -6660,6 +6723,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 wiki_text.escape_markers(proposal.body or "").strip(),
                 prompt_title,
                 llm_cfg,
+                pronouns=prompt_pronouns,
             )
             draft.current_body = _draft_merge(draft, merged)
         else:
@@ -6675,6 +6739,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 llm_cfg,
                 directives=draft.last_directive if is_first_pass else None,
                 feedback=draft.last_directive if not is_first_pass else None,
+                pronouns=prompt_pronouns,
             )
             draft.current_body = _draft_merge(draft, rewritten)
 
