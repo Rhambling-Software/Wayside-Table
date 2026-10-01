@@ -406,7 +406,7 @@ async def subscribe_recording_status(guild_id: str) -> AsyncIterator[dict]:
     clean stop reading as ``stale``.
     """
     # The one blocking reader in the backend: the SSE stream waits on a
-    # subscription for up to 30 s per ``get_message``. A client with a 2 s read
+    # subscription for up to 30 s per ``get_message``. A client with a read
     # timeout (#841) would raise on every quiet gap, so this one has no read
     # timeout; ``get_message(timeout=30.0)`` is what bounds the wait.
     redis_client = redis_pool.blocking_client()

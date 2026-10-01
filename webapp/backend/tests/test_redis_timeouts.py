@@ -29,23 +29,23 @@ from app.services import bot_pubsub, lore_service, notification_service
 def test_the_shared_pool_has_connect_and_read_timeouts():
     kwargs = redis_pool.pool().connection_kwargs
     assert kwargs["socket_connect_timeout"] == 2.0
-    assert kwargs["socket_timeout"] == 2.0
+    assert kwargs["socket_timeout"] == 10.0
 
 
 def test_the_adhoc_factory_has_connect_and_read_timeouts():
     kwargs = redis_pool.adhoc_client().connection_pool.connection_kwargs
     assert kwargs["socket_connect_timeout"] == 2.0
-    assert kwargs["socket_timeout"] == 2.0
+    assert kwargs["socket_timeout"] == 10.0
 
 
 def test_the_sync_pool_has_connect_and_read_timeouts():
     kwargs = bot_pubsub._sync_pool.connection_kwargs
     assert kwargs["socket_connect_timeout"] == 2.0
-    assert kwargs["socket_timeout"] == 2.0
+    assert kwargs["socket_timeout"] == 10.0
 
 
 def test_the_blocking_client_has_a_connect_timeout_but_no_read_timeout():
-    """pub/sub waits for data; a 2 s read timeout would break it on every quiet gap."""
+    """pub/sub waits for data; a read timeout would break it on every quiet gap."""
     kwargs = redis_pool.blocking_client().connection_pool.connection_kwargs
     assert kwargs["socket_connect_timeout"] == 2.0
     assert kwargs["socket_timeout"] is None

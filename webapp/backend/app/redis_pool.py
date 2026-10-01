@@ -51,13 +51,19 @@ CONNECT_TIMEOUT_SECONDS = 2.0
 
 #: Seconds to wait for a reply to one command (#841). Without it a paused or
 #: black-holed Redis leaves the request that touched it hanging forever — it does
-#: not block the event loop, but it never answers. Every command the app sends is
-#: sub-millisecond, so 2 s is a generous ceiling, and it matches the broker.
+#: not block the event loop, but it never answers.
+#:
+#: Longer than the connect timeout on purpose. On an async client the wait is
+#: measured on the event loop, so a loop that stalls for a few seconds under
+#: load (#841 measured such stalls) would count against it, and a session
+#: lookup that timed out is an error on every signed-in request. Ten seconds
+#: still ends a request against a hung Redis; it is not there to catch a slow
+#: one.
 #:
 #: **Never use it for a blocking read.** A ``socket_timeout`` also caps how long
 #: ``BLPOP`` / ``XREAD BLOCK`` / ``pubsub.listen()`` may wait for data, so any
 #: client that blocks must come from :func:`blocking_client` instead.
-SOCKET_TIMEOUT_SECONDS = 2.0
+SOCKET_TIMEOUT_SECONDS = 10.0
 
 #: Keyword arguments for every client that sends only short commands.
 TIMEOUT_KWARGS: dict[str, float] = {
@@ -83,7 +89,7 @@ BLOCKING_TIMEOUT_KWARGS: dict[str, float | None] = {
 _pools: dict[asyncio.AbstractEventLoop, aioredis.ConnectionPool] = {}
 
 #: The same, for :func:`blocking_client` — a separate pool so a blocking read
-#: never inherits the 2 s read timeout.
+#: never inherits the read timeout.
 _blocking_pools: dict[asyncio.AbstractEventLoop, aioredis.ConnectionPool] = {}
 
 
@@ -142,7 +148,7 @@ def blocking_client() -> aioredis.Redis:
     """A client for code that waits on Redis for data (pub/sub, ``BLPOP``, …).
 
     Same as :func:`client` but with no read timeout, so a legitimate long wait is
-    not cut short at 2 s. The caller must bound its own wait.
+    not cut short by the read timeout. The caller must bound its own wait.
     """
     return aioredis.Redis(
         connection_pool=_pool_for_loop(_blocking_pools, _new_blocking_pool)
