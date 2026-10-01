@@ -2257,7 +2257,7 @@ async def ask_lore_context(db: AsyncSession, campaign_id) -> list[dict]:
     from sqlalchemy import select
 
     from app.models.lore_entry import LoreEntry
-    from app.services import wiki_audience
+    from app.services import pronoun_context, wiki_audience
 
     rows = await db.execute(
         select(LoreEntry)
@@ -2276,6 +2276,10 @@ async def ask_lore_context(db: AsyncSession, campaign_id) -> list[dict]:
             "type": e.entry_type,
             "title": wiki_audience.table_title(e),
             "body": wiki_audience.table_text(e),
+            # The page's own pronouns, beside its title in the prompt (#999).
+            # These are all the table's pages, so each is what any player
+            # reads on the page itself.
+            **pronoun_context.page_field(e),
         }
         for e in rows.scalars().all()
     ]
@@ -2382,6 +2386,16 @@ async def bot_ask_question(
 
     lore_entries = await ask_lore_context(db, campaign.id)
 
+    # The characters' pronouns (#999): the summaries an answer is drawn from
+    # are about them. No player's — there is no transcript here, the answer is
+    # about the story, and it is posted to a channel. A wiki page's own are on
+    # its entry.
+    from app.services import pronoun_context
+
+    pronoun_notes = await pronoun_context.notes(
+        db, campaign.id, players=False, context=f"ask guild_id={guild_id}"
+    )
+
     try:
         result = await answer_question(
             data.question,
@@ -2389,6 +2403,7 @@ async def bot_ask_question(
             campaign_name,
             llm_cfg,
             lore_entries=lore_entries or None,
+            pronoun_notes=pronoun_notes,
         )
     except Exception:
         # The exception text can carry internal endpoint URLs and config.

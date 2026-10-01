@@ -468,7 +468,9 @@ def _scripted_recap(prompt: str) -> str | None:
 #: How each of the wiki run's three calls opens its user turn
 #: (``audio_service.extract_lore_from_chunk``, ``deduplicate_extracts``,
 #: ``match_extracts_to_lore``). They ask for JSON by prompt, with no schema, so
-#: they are recognised by what they are handed.
+#: they are recognised by what they are handed. A prompt may carry the
+#: pronouns note in front of it (#999), so the marker is looked for at the
+#: start of a line, not only at the start of the prompt.
 _LORE_CHUNK = "Session chunk:\n"
 _LORE_DEDUP = "Candidate extracts:\n"
 _LORE_MATCH = "Candidates:\n"
@@ -481,6 +483,21 @@ def _json_list(text: str) -> list:
     except ValueError:
         return []
     return value if isinstance(value, list) else []
+
+
+def _from_marker(prompt: str, markers: tuple[str, ...]) -> str:
+    """*prompt* from the first of *markers* that begins a line in it.
+
+    The prompt unchanged when it already opens with one, or holds none.
+    """
+    starts = []
+    for marker in markers:
+        if prompt.startswith(marker):
+            return prompt
+        at = prompt.find("\n" + marker)
+        if at >= 0:
+            starts.append(at + 1)
+    return prompt[min(starts) :] if starts else prompt
 
 
 def _scripted_lore(prompt: str) -> dict | None:
@@ -500,6 +517,7 @@ def _scripted_lore(prompt: str) -> dict | None:
     # The new page, and (lane 8's journeys) an update to a page the wiki
     # already has, each from the chunk that mentions its ``cite``.
     scripted = [w for w in (wiki, RECORDING.get("wiki_update")) if w]
+    prompt = _from_marker(prompt, (_LORE_CHUNK, _LORE_DEDUP, _LORE_MATCH))
     if prompt.startswith(_LORE_CHUNK):
         return {
             "extracts": [

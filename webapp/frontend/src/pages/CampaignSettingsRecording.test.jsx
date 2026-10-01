@@ -782,7 +782,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     ).toBeInTheDocument();
   });
 
-  it("leads with the transcripts when both are shortened, and arms the danger button", async () => {
+  it("leads with the transcripts when both are shortened, as an ordinary confirmation", async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -809,7 +809,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     expect(ask.textContent.indexOf("Transcripts:")).toBeLessThan(
       ask.textContent.indexOf("Recordings:"),
     );
-    expect(within(ask).getByRole("button", { name: "Shorten both" })).toHaveClass("btn--danger");
+    // D268: both sides have a bin, so nothing in the question is red.
+    expect(within(ask).getByRole("button", { name: "Shorten both" })).not.toHaveClass("btn--danger");
+    expect(ask.querySelector(".modal__danger")).toBeNull();
+    expect(within(ask).getByRole("button", { name: /Export the campaign/ })).toBeInTheDocument();
   });
 
   it("names the sessions it would take, not only how many", async () => {
@@ -832,8 +835,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     );
     expect(ask).not.toHaveTextContent("A deleted transcript is gone");
     expect(ask).not.toHaveTextContent("There is no bin");
-    // D12's tier is unchanged by the bin: still the danger button.
-    expect(within(ask).getByRole("button", { name: "Keep for 3 months" })).toHaveClass("btn--danger");
+    // D12's ordinary tier now that a transcript has a bin behind it (D268).
+    expect(within(ask).getByRole("button", { name: "Keep for 3 months" })).not.toHaveClass(
+      "btn--danger",
+    );
   });
 
   it("says how long the bin keeps them in the instance's own number", async () => {

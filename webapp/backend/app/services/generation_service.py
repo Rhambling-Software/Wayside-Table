@@ -45,7 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign
-from app.services import audio_service, game_system_service
+from app.services import audio_service, game_system_service, pronoun_context
 from app.services.llm_service import (
     extract_json_object,
     generate_structured_text,
@@ -149,9 +149,14 @@ async def lore_context(
             if hasattr(entry.entry_type, "value")
             else str(entry.entry_type)
         )
+        # The page's own pronouns beside its name (#999). These are the GM's
+        # tools and read each page as the GM does, so every page's are given,
+        # like its text; a page with none set adds nothing.
+        pronouns = pronoun_context.clean(entry.pronouns)
         lines.append(
-            f"- [{entry_type}] {entry.title}: "
-            f"{_truncate(entry.body, _DEFAULT_LORE_BODY_CHARS)}"
+            f"- [{entry_type}] {entry.title}"
+            + (f" ({pronouns})" if pronouns else "")
+            + f": {_truncate(entry.body, _DEFAULT_LORE_BODY_CHARS)}"
         )
     return "Existing wiki entries:\n" + "\n".join(lines)
 

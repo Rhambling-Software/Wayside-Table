@@ -119,7 +119,7 @@ def test_a_rejected_chunk_is_rechunked_and_retried_once(
 
     calls: list[str] = []
 
-    async def _extract(chunk, target):
+    async def _extract(chunk, target, *, pronoun_notes=""):
         calls.append(chunk)
         if len(calls) == 1:
             raise _rejection(estimated_tokens=200, n_prompt_tokens=4000)
@@ -145,7 +145,7 @@ def test_a_rejected_chunk_whose_retry_also_fails_re_raises(
     session_id = str(uuid.uuid4())
     chunk_text = "\n\n".join(f"Paragraph {i} of table talk." for i in range(200))
 
-    async def _always_rejects(chunk, target):
+    async def _always_rejects(chunk, target, *, pronoun_notes=""):
         raise _rejection(estimated_tokens=200, n_prompt_tokens=4000)
 
     monkeypatch.setattr(audio_service, "extract_lore_from_chunk", _always_rejects)
@@ -170,7 +170,7 @@ def test_the_rejection_calibrates_the_endpoint(fake_db, llm_target, monkeypatch)
 
     calls: list[str] = []
 
-    async def _extract(chunk, target):
+    async def _extract(chunk, target, *, pronoun_notes=""):
         calls.append(chunk)
         if len(calls) == 1:
             raise _rejection(estimated_tokens=200, n_prompt_tokens=8000)

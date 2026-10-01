@@ -54,11 +54,10 @@
  * instance's grace — a week unless an administrator made it longer; the
  * preview says how long — with a warning three days out, and a transcript can
  * be restored from its session's Review tab until then. The confirmation
- * still leads with transcripts when both are involved, and that shape keeps
- * the danger button and the offer to take a copy first: where the audio has
- * already gone, the transcript is the only record of what was said. (Whether
- * D12's tier should drop to an ordinary confirmation now that there is a bin
- * is the owner's to say; it is unchanged here.)
+ * still leads with transcripts when both are involved, and keeps the offer to
+ * take a copy first: where the audio has already gone, the transcript is the
+ * only record of what was said. It is D12's ordinary tier (D268, #1010): with
+ * a bin behind both sides the change can be undone, so nothing here is red.
  *
  * **The count is the sweep's own (#778).** `GET …/retention-preview` runs the
  * nightly sweep's selection — `retention.select_retention_catch`, the function
@@ -520,7 +519,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
           ? `Keep recordings for ${plural(Number(audio.days), "day")}?`
           : "Change how long recordings are kept?";
   // The action says what it does, not "Confirm": the button is the last thing
-  // read before something is destroyed.
+  // read before the change is saved.
   const confirmLabel = both
     ? "Shorten both"
     : transcripts
@@ -547,7 +546,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
       title={title}
       tier="confirm"
       confirmLabel={confirmLabel}
-      confirmVariant={transcripts ? "danger" : "primary"}
+      confirmVariant="primary"
       busy={busy}
       onConfirm={onConfirm}
     >
@@ -559,7 +558,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
           {/* Transcripts lead whenever they are involved: under the default
               posture the audio is often already gone, so the transcript is
               the only record of what was said. */}
-          <p className="modal__danger">
+          <p>
             <b>
               Transcripts: {sessionsOf(trN).toLowerCase()} {trN === 1 ? "goes" : "go"} to the bin
             </b>{" "}
