@@ -178,3 +178,49 @@ export const draftSheetBlock = (campaignId, entryId, { note = null } = {}, optio
 /** Route #21: every sheet definition on the instance, for Admin → Content packs (IS-430). */
 export const fetchAdminSheetDefinitions = (options = {}) =>
   request(`/api/admin/sheet-definitions`, { cache: false, ...options });
+
+/* ── Start a character (lane 11 PR 15; routes #22–25) ─────────────────────── */
+
+/**
+ * Route #22: start a character — `{for_user_id?, character_id?, name?,
+ * lore_entry_id?}`. → `{sheet, steps}` (201; 200 when the page already had one
+ * being started, carried on).
+ */
+export const startCharacter = (campaignId, body = {}, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/creations`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...options,
+  });
+
+/** Members' "Carry on with …" (Q7): the characters still being started this reader may carry on. */
+export const fetchCreations = (campaignId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/creations`, { cache: false, ...options });
+
+/** A character being started, as route #22 answers: `{sheet, steps}`. */
+export const fetchCreation = (campaignId, sheetId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/creation`, { cache: false, ...options });
+
+/**
+ * Route #23: the server rolls a generator's method and keeps it (D85: only
+ * while a character is started or levels up). → `{roll, reroll_allowed}`;
+ * 409 "This method allows one roll."
+ */
+export const rollForSheet = (campaignId, sheetId, body, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/roll`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...options,
+  });
+
+/** Route #24: finish. 422 names the steps still to do (`errors: [{path: step id, message}]`). */
+export const finishCharacter = (campaignId, sheetId, expectedVersion, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/finish`, {
+    method: "POST",
+    body: JSON.stringify({ expected_version: expectedVersion }),
+    ...options,
+  });
+
+/** Route #25: throw away a character still being started (409 once finished). */
+export const deleteStartedCharacter = (campaignId, sheetId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}`, { method: "DELETE", ...options });

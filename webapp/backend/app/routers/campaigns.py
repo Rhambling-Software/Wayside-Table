@@ -969,28 +969,17 @@ def _stats_for(entry, reader: _PageReader, owner_role: str | None) -> dict | Non
     return _filter_stats(stats, reader.is_gm, owner_role)
 
 
-def _sheet_refusal(exc: "sheet_service.SheetError") -> HTTPException:
-    """A sheet's refusal as the old stat-block editor knew them: a 400 with
-    one line (#139), other statuses as they are."""
-    detail = exc.detail
-    if exc.errors:
-        first = exc.errors[0]
-        detail = f"'{first['path']}' {first['message']}"
-    return HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST if exc.status == 422 else exc.status,
-        detail=detail,
-    )
+# The page's stat block is edited on its sheet (lane 11 PR 13, D205): a
+# ``stats`` on a page save is a 422, not a value to translate.
+STATS_ON_THE_SHEET = "Stats are edited on the sheet."
 
 
-async def _write_legacy_stats(
-    db: AsyncSession, campaign, entry, user, envelope
-) -> None:
-    """``LoreEntryCreate/Update.stats``, the compat shim (D205, until PR 13):
-    written into the page's creature sheet, never raw into ``stats``."""
-    try:
-        await sheet_service.write_legacy_stats(db, campaign, entry, user, envelope)
-    except sheet_service.SheetError as exc:
-        raise _sheet_refusal(exc) from None
+def _refuse_stats(data) -> None:
+    if data.stats is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=STATS_ON_THE_SHEET,
+        )
 
 
 async def _with_sheets(
@@ -3967,6 +3956,8 @@ async def create_lore_entry(
     """
     from app.models.lore_entry import LoreType
 
+    _refuse_stats(data)
+
     try:
         entry_type = LoreType(data.entry_type)
     except ValueError:
@@ -4058,17 +4049,6 @@ async def create_lore_entry(
         await wiki_links.index_page(db, proposal)
         await db.commit()
         return _suggested(entry_id=proposal.id).response
-    stats_envelope = campaign_obj = None
-    if data.stats is not None:
-        campaign_obj = await campaign_service.get_campaign(db, campaign_id)
-        try:
-            stats_envelope = await game_system_service.validate_entry_stats(
-                db, campaign_obj, entry_type, data.stats.model_dump()
-            )
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-            )
     entry = await lore_service.create_lore_entry(
         db,
         campaign_id=campaign_id,
@@ -4084,9 +4064,6 @@ async def create_lore_entry(
         linked_session_id=data.linked_session_id,
         audience=audience,
     )
-    if stats_envelope is not None:
-        # The compat shim (D205, until PR 13): a stat block is a sheet.
-        await _write_legacy_stats(db, campaign_obj, entry, current_user, stats_envelope)
     if other is not None and other_title:
         # D72: the other page carries its kind too, and its bare name is an
         # alias of neither — it opens the disambiguation page.
@@ -5590,8 +5567,8 @@ async def update_lore_entry(
     ``player_private_notes``), which are read out of and written back into
     the text. Either way every block the writer can't see is put back where
     it was (``wiki_text.merge_edit``), and a block they may not write is a
-    422 with its line. The facts, the timeline and (until lane 11) the stat
-    block save in the same request. ``audience`` is the GM's to set.
+    422 with its line. The facts and the timeline save in the same request; the stat
+    block is the sheet's (a ``stats`` here is a 422). ``audience`` is the GM's to set.
 
     **Who may** is the campaign's Who may edit (lane 8 PR 2a,
     ``wiki_edit``). Where players suggest, a player's save is kept as a
@@ -5605,6 +5582,8 @@ async def update_lore_entry(
     old name (IS-037).
     """
     from app.models.lore_entry import LoreEntry, LoreType
+
+    _refuse_stats(data)
 
     reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await _readable_entry(db, campaign_id, entry_id, reader)
@@ -5781,33 +5760,6 @@ async def update_lore_entry(
                 )
             except _JSONAnswer as exc:
                 return exc.response
-    # The stat block is a sheet now (D205): the old editor's ``stats`` goes
-    # through the compat shim into the page's sheet, after the page's own
-    # save, never raw into ``stats`` (until PR 13).
-    stats_envelope = campaign_obj = None
-    clear_sheet_stats = False
-    if "stats" in updates:
-        campaign_obj = await campaign_service.get_campaign(db, campaign_id)
-        if data.stats is None:
-            # Explicit null clears the stat block — its sheet, if it has one.
-            updates.pop("stats")
-            if await sheet_service.page_sheets(db, [entry.id]):
-                clear_sheet_stats = True
-            else:
-                updates["stats"] = None
-        else:
-            updates.pop("stats")
-            # Validate against the entry's effective type — the new type if it
-            # is being changed in this same request, else the current type.
-            entry_type_for_stats = updates.get("entry_type", entry.entry_type)
-            try:
-                stats_envelope = await game_system_service.validate_entry_stats(
-                    db, campaign_obj, entry_type_for_stats, data.stats.model_dump()
-                )
-            except ValueError as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-                )
     if "entry_type" in updates:
         try:
             updates["entry_type"] = LoreType(updates["entry_type"])
@@ -5830,15 +5782,6 @@ async def update_lore_entry(
         entry = await lore_service.update_lore_entry(
             db, entry, updates, editor_id=current_user.id
         )
-    if stats_envelope is not None:
-        await _write_legacy_stats(db, campaign_obj, entry, current_user, stats_envelope)
-    elif clear_sheet_stats:
-        try:
-            await sheet_service.clear_legacy_stats(
-                db, campaign_obj, entry, current_user
-            )
-        except sheet_service.SheetError as exc:
-            raise _sheet_refusal(exc) from None
     if other is not None and other_title:
         # D72: the other page carries its kind too; its bare name is an
         # alias of neither, and opens the disambiguation page.

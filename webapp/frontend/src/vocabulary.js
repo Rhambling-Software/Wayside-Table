@@ -220,6 +220,15 @@ export const REFOCUS = "Refocus";
 export const ADD_A_CONDITION = "Add a condition";
 export const EXPENDED = "expended";
 
+/** Start a character (lane 11 PR 15; IS-403, IS-416, IS-417; Q7). */
+export const START_A_CHARACTER = "Start a character";
+export const NEW_CHARACTER = "New character";
+export const CARRY_ON_WITH = "Carry on with";
+export const CHOOSE_FROM_THE_LOADED_CONTENT = "Choose from the loaded content";
+export const FINISH_THE_CHARACTER = "Finish";
+export const THROW_IT_AWAY = "Throw this character away";
+export const WRITE_THE_PAGE = "Write the page";
+
 /** The block, the reveal, and the table (lane 11 PR 12; IS-419 to IS-422, D206, D207). */
 export const SHOW_THE_TABLE = "Show the table…";
 export const SHOW_IT = "Show it";

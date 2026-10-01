@@ -30,7 +30,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Banner, Busy, Button, Icon, SectionBoundary } from "../../ui/index.js";
-import { statFieldLabel } from "../../components/StatBlockEditor.jsx";
+import { statFieldLabel } from "../../wiki/statSchema.js";
 import {
   addShelfCard,
   copyShelfFrom,

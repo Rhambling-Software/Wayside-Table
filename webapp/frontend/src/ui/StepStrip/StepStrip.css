@@ -10,6 +10,10 @@
   font-size: var(--step--1);
 }
 .wiz li {
+  /* A step not reached yet is text, not a button: the row stretches it to the
+     buttons' height, so its words are centred in it, as theirs are. */
+  display: inline-flex;
+  align-items: center;
   padding: 0.2rem 0.6rem;
   border: 1px solid var(--rule);
   border-radius: 999px;
@@ -35,6 +39,26 @@
   color: inherit;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .wiz__btn {
+    min-height: var(--touch);
+  }
+}
+
+/* A step you can go back to is a 24 px target at least (WCAG 2.5.8): the pill's
+   own padding moves onto the button so the button is the pill. */
+.wiz li:has(> .wiz__btn) {
+  padding: 0;
+}
+.wiz__btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+/* After the 24 px rule above, so it is the one that applies on a phone. */
 @media (pointer: coarse) {
   .wiz__btn {
     min-height: var(--touch);

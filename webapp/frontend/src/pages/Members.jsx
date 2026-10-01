@@ -82,7 +82,8 @@ import {
   useLeaveGuard,
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { MEMBERS, OPEN_THE_SHEET } from "../vocabulary.js";
+import { CARRY_ON_WITH, MEMBERS, OPEN_THE_SHEET, START_A_CHARACTER } from "../vocabulary.js";
+import { fetchCreations } from "../api/sheets.js";
 import {
   activateCharacter,
   addMember,
@@ -463,7 +464,7 @@ const fieldsFrom = (c) => ({
  * text otherwise — a resolvable entry, not merely a stored id, because a link
  * to a page that has been deleted is a dead end with a character's name on it.
  */
-function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing }) {
+function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing, startHref }) {
   const past = character.is_active === false;
   const aka = character.heard_as?.length ? `also heard as ${character.heard_as.join(", ")}` : null;
   const meta = [character.pronouns, aka].filter(Boolean).join(" · ");
@@ -493,8 +494,13 @@ function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing })
       )}
       {/* One group, so a narrow row wraps it whole rather than leaving a link
           at the left and its neighbours at the right. */}
-      {(canEdit || (character.sheetHref && !past)) && (
+      {(canEdit || startHref || (character.sheetHref && !past)) && (
         <span className="char__acts">
+          {startHref && (
+            <Link className="btn btn--ghost btn--sm" to={startHref} aria-label={`${START_A_CHARACTER} for ${character.name}`}>
+              {START_A_CHARACTER}
+            </Link>
+          )}
           {character.sheetHref && !past && (
             <Link className="btn btn--ghost btn--sm" to={character.sheetHref} aria-label={`${OPEN_THE_SHEET}, ${character.name}`}>
               {OPEN_THE_SHEET}
@@ -648,11 +654,13 @@ export default function Members() {
     const [campaign, members] = await Promise.all([fetchCampaign(campaignId), fetchMembers(campaignId)]);
     const mine = (members ?? []).find((m) => m.user_id === user?.id);
     const manage = mine?.role === "gm" || Boolean(campaign?.is_owner);
-    const [offer, requests, stubs, entries] = await Promise.all([
+    const [offer, requests, stubs, entries, waiting] = await Promise.all([
       manage ? fetchOwnershipOffer(campaignId).catch(() => null) : null,
       manage ? listJoinRequests(campaignId).catch(() => []) : [],
       mine?.role === "gm" ? fetchUnlinkedMembers(campaignId).catch(() => []) : [],
       fetchLoreEntries(campaignId, { entryType: "player_character" }).catch(() => []),
+      // Characters begun and not finished, kept to carry on with (Q7).
+      fetchCreations(campaignId).catch(() => []),
     ]);
     setData({
       campaign,
@@ -661,6 +669,7 @@ export default function Members() {
       requests: requests ?? [],
       stubs: stubs ?? [],
       entries: entries ?? [],
+      waiting: Array.isArray(waiting) ? waiting : [],
     });
   });
 
@@ -677,6 +686,7 @@ export default function Members() {
   const campaign = data?.campaign ?? null;
   const members = data?.members ?? [];
   const entries = data?.entries ?? [];
+  const waiting = data?.waiting ?? [];
   const mine = members.find((m) => m.user_id === user?.id) ?? null;
   const isGm = mine?.role === "gm";
   const isOwner = Boolean(campaign?.is_owner);
@@ -929,9 +939,13 @@ export default function Members() {
       return {
         ...c,
         wikiHref: entry ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}` : null,
-        // CAMP-8 (lane 11 PR 14): the members list names a finished sheet;
-        // its page has to be one this reader can open.
-        sheetHref: entry && c.sheet_id ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}/sheet` : null,
+        // The page says whether it has a finished sheet (lane 11 PR 15) — the
+        // one source for CAMP-8's "Open the sheet", so a page this reader
+        // can't open offers none.
+        sheetHref:
+          entry?.sheet && entry.sheet.status !== "creating"
+            ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}/sheet`
+            : null,
       };
     });
   };
@@ -942,6 +956,20 @@ export default function Members() {
     const owns = member.user_id === ownerId;
     const canEdit = isGm || you;
     const chars = characterLines(member);
+    // Q7: what was begun for this person; a begun character that names one of their lines sits under it.
+    const begun = waiting.filter((w) => w.for_user_id === member.user_id);
+    const namesLine = (w, c) =>
+      Boolean(w.character_id && w.character_id === c.id) ||
+      Boolean(w.lore_entry_id && w.lore_entry_id === c.lore_entry_id);
+    const waitingFor = (c) => begun.filter((w) => namesLine(w, c));
+    const loose = begun.filter((w) => !chars.some((c) => namesLine(w, c)));
+    const carryOn = (w) => (
+      <div key={w.sheet_id} className="char char__carry">
+        <Link className="btn btn--ghost btn--sm qb-mem__flush" to={`/campaigns/${campaignId}/sheets/${w.sheet_id}/start`}>
+          {CARRY_ON_WITH} {w.name ?? "a new character"}
+        </Link>
+      </div>
+    );
     const editingHere = editing?.userId === member.user_id;
 
     const acts = [];
@@ -1052,7 +1080,13 @@ export default function Members() {
                 playing={busyOn(c.id, "play")}
                 onPlay={() => play(member, c)}
                 onEdit={() => startEdit(member, c)}
+                startHref={
+                  canEdit && c.is_active !== false && !c.sheetHref && waitingFor(c).length === 0
+                    ? `/campaigns/${campaignId}/characters/new?character=${c.id}${you ? "" : `&for=${member.user_id}`}`
+                    : null
+                }
               />
+              {waitingFor(c).map((w) => carryOn(w))}
               {editing?.userId === member.user_id && editing?.characterId === c.id && (
                 <CharacterForm
                   fields={fields}
@@ -1080,11 +1114,20 @@ export default function Members() {
               onCancel={() => setEditing(null)}
             />
           )}
+          {/* Q7: a begun character with no line of its own yet. */}
+          {loose.map((w) => carryOn(w))}
           {canEdit && !editingHere && (
-            <div>
+            <div className="row-wrap">
               <Button variant="ghost" size="sm" className="qb-mem__flush" onClick={() => startEdit(member, null)}>
                 + Add a character
               </Button>
+              <Link
+                className="btn btn--ghost btn--sm qb-mem__flush"
+                to={`/campaigns/${campaignId}/characters/new${you ? "" : `?for=${member.user_id}`}`}
+                aria-label={you ? START_A_CHARACTER : `${START_A_CHARACTER} for ${member.display_name}`}
+              >
+                {START_A_CHARACTER}
+              </Link>
             </div>
           )}
         </div>

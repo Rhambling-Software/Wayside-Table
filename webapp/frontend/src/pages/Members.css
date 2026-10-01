@@ -124,15 +124,13 @@
   font-weight: 600;
   font-size: var(--step-0);
 }
-.qb-mem .char--off {
-  opacity: 0.6;
-}
 .qb-mem .char__meta {
   color: var(--ink-soft);
 }
 .qb-mem .char__acts {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
 }
 .qb-mem .char__name--link {
@@ -242,4 +240,35 @@
 }
 .qb-mem__banners {
   margin-top: var(--sp-4);
+}
+
+/* A past character is set apart by a dashed rule and its chip, not by fading
+   its words: faded text fell under 4.5:1 in both themes. */
+.qb-mem .char--off {
+  opacity: 1;
+  padding-left: var(--sp-2);
+  border-left: 3px dashed var(--rule-strong);
+}
+.qb-mem .char__carry {
+  margin-top: var(--sp-1);
+}
+.qb-mem .btn.qb-mem__flush {
+  min-height: 1.5rem;
+}
+.qb-mem .chars .row-wrap {
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+}
+
+/* On a phone every one of these is a 44 px target. */
+@media (pointer: coarse) {
+  .qb-mem .btn.qb-mem__flush,
+  .qb-mem .char__carry .btn {
+    min-height: var(--touch);
+  }
+}
+@media (pointer: coarse) {
+  .qb-mem .char .btn {
+    min-height: var(--touch);
+  }
 }

@@ -145,6 +145,9 @@ const WikiArticlePage = lazy(() => import("./pages/wiki/Article.jsx"));
 const WikiHistoryPage = lazy(() => import("./pages/wiki/History.jsx"));
 // A character's or a creature's sheet, read (lane 11 PR 9, #737, WIKI-19).
 const SheetPage = lazy(() => import("./pages/sheet/SheetPage.jsx"));
+// Start a character (lane 11 PR 15, #737, WIKI-19): from Members, or carried on.
+const StartCharacter = lazy(() => import("./pages/sheet/StartCharacter.jsx"));
+const NewCharacter = lazy(() => import("./pages/sheet/StartCharacter.jsx").then((m) => ({ default: m.NewCharacter })));
 const WikiRecentPage = lazy(() => import("./pages/wiki/Recent.jsx"));
 const WikiDeletedPage = lazy(() => import("./pages/wiki/Deleted.jsx"));
 // The party and the quest log (WIKI-12, WIKI-13, lane 8 PR P5, #734),
@@ -437,6 +440,8 @@ export const routes = createRoutesFromElements(
       {/* Every member reads it; the GM's and the owner's controls are inline
           on the rows they affect (CAMP-8, #656). */}
       <Route path="/campaigns/:id/members" element={<Members />} />
+      <Route path="/campaigns/:id/characters/new" element={<NewCharacter />} />
+      <Route path="/campaigns/:id/sheets/:sheetId/start" element={<StartCharacter />} />
       <Route path="/campaigns/:id/safety" element={<TableRules />} />
       <Route path="/campaigns/:id/settings" element={<CampaignSettings />} />
       <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
