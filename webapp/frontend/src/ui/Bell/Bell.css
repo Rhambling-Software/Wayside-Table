@@ -122,6 +122,15 @@
    panel hangs from the bar instead, inside its 16px gutters, as the search's
    results do. */
 @container app (max-width: 640px) {
+  /* Inside the shell the bar is `position: static` (AppBar.css), so it has to
+     be made the panel's containing block here, or `top: 100%` is measured
+     from the whole frame and the panel opens below the screen. `z-index:
+     auto` keeps the bar from becoming a stacking context: the panel's own
+     z-index goes on competing where it always has. */
+  .app .appbar:has(.bell-anchor) {
+    position: relative;
+    z-index: auto;
+  }
   .appbar .anchor.bell-anchor {
     position: static;
   }
