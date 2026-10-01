@@ -384,7 +384,7 @@ All twelve are recorded here with the rest.
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 6 | 16 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 1 | 14 |
-| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 18 | 16 |
+| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 19 | 16 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 2 | 7 |
@@ -1894,7 +1894,7 @@ _Today:_ CampaignAiSettings, retention overrides, recap/journal toggles
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-312 | The campaign retention form names the instance default it is departing from and the cap it cannot pass, so a GM can see the room they have before they use it | GM | #659 lane 2b scoping (with `IS-311`) | using the default; own value within range; at the cap |
-| IS-313 | Shortening a retention window asks first, naming how much it would destroy and whether that is recoverable — audio goes to a trash with a grace period, a transcript is gone (#680) | GM | #659 lane 2b scoping; D12; today the change is silent and the nightly sweep acts on it | nothing old enough to be affected (no prompt); audio only; transcripts only; both |
+| IS-313 | Shortening a retention window asks first, naming how much it would take and where it goes — audio and transcripts both go to a bin with a grace period and a warning; a transcript can be restored by a GM until then (#680) | GM | #659 lane 2b scoping; D12; today the change is silent and the nightly sweep acts on it | nothing old enough to be affected (no prompt); audio only; transcripts only; both |
 | IS-314 | When an admin turns per-campaign AI overrides off instance-wide, the panel says the campaign's own endpoints and keys are kept and will apply again if it is turned back on — rather than vanishing and leaving a GM to conclude their configuration was lost | GM | #659 lane 2b scoping; `campaign_ai_settings` makes overrides inert without deleting them, and `CA-076` removes the panel entirely | never configured (no panel); configured then switched off (the new state); switched back on |
 | IS-440 | How early recording may start: a minutes-before-confirmed-start field in Recording, retention & AI, default 30, ranging 0–1440; an in-progress session is never blocked, whichever door the start comes through (the web panel, Table mode, or Discord's `/record start`) | GM | #731 lane 5 scoping (D123, amending D116); before lane 5 nothing checked this at all, so a "test" start days early attached audio, a transcript and a draft summary to a game not yet played | at the default; a campaign that opens the window wider or to zero; the refusal, naming when it opens |
 | IS-443 | "Test the bot" in campaign Settings → Recording, retention & AI, under the start window in "Starting a recording": one line of what it does, a fixed 30-second sample in the campaign's voice channel, "Afterwards: Delete the results when I close them" (the default) or "Keep them as a test run", and Test the bot; the audio is always deleted once transcribed; not in Table mode, not in Admin | GM | #824, #736 lane 10 PR 0 (D124, D146, D149, D150); drawn in `lane8.html?only=testbot` | ready; keeping the results; asking the bot; the section in its page; on a phone |
@@ -2398,7 +2398,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | API-025 | Per-speaker transcript stats (segment counts vs. spoken duration) for spotting a speaker whose track under-transcribed (`GET /api/sessions/{id}/transcript-qa/speakers`) | GM | `sessions.py:1955` |  |
 | API-027 | Deprecated shim for `POST /api/sessions/{id}/approve` (content approval), kept only so old bookmarks/clients don't 404 (`POST /api/sessions/{id}/audio/approve`) | GM | `sessions.py:1108`; the code comment in `api/sessions.js:166-171` explains there is deliberately no wrapper for it. Not a design gap — `approveSessionContent` (matched) is the real, current path |  |
 
-**Planned** (18)
+**Planned** (19)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2420,6 +2420,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | IS-246 | Async status while regenerating: busy, then success/failure shown, never swallowed | GM | #424 | — |
 | IS-317 | Pending event corrections survive a reload. A GM’s strikes, rewrites, relabels and emphasis are held server-side until Regenerate is pressed, instead of living in one browser tab | GM | #659 lane 3 scoping (D31); today they are local state only and a reload discards them silently, with `SE-154`’s leave-page guard as the only net | no pending corrections; pending and saved; pending, then regenerated; a second tab or device showing the same pending set |
 | IS-379 | Every version of a session’s summary is listed under it — when, and what made it (first write, rewrite after corrections, a GM’s edit) — and any version can be put back | GM | #659 lane 3 backfill (D51); `API-024` | one version; several; putting one back |
+| IS-465 | A transcript in the bin: on the Review tab, where the transcript and its speakers would be, a line saying it is in the bin, the day it is deleted for good and that nobody can read or search it until then, with **Restore**; after a restore, that it is restored, and whether the campaign's window will bin it again (#680) | GM | #680; built without a drawing, in the words of SE-057's state line. A GM restores it, where trashed audio needs an admin: the window is the campaign's own setting | in the bin, with its date; restoring; restored; restored and going back unless transcripts are kept for longer; a restore that failed |
 
 **Also shown or reached here** (16): IS-133 (WIKI-3), SE-001 (SESS-2), SE-002 (SESS-2), SE-004 (TABLE-1), SE-015 (SESS-2), SE-028 (SESS-3), SE-048 (SESS-3), SE-051 (SESS-3), SE-052 (SESS-3), SE-054 (WIKI-10), SE-057 (SESS-3), SE-069 (SESS-3), SE-071 (SESS-3), SE-072 (SESS-3), SE-094 (SESS-2), SH-044 (HOME-1)
 
@@ -4996,12 +4997,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 464 | 464 |
+| IS | 465 | 465 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1733** | **1733** |
+| **Total** | **1734** | **1734** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

@@ -297,7 +297,7 @@ function RetentionForm({ policy, trashDays }) {
           <b className="modal__danger">
             {affected?.length === 1 ? "One campaign keeps more than this today." : `${affected?.length} campaigns keep more than this today.`}
           </b>{" "}
-          Under the new cap, the sessions below go the next time the nightly clean-up runs.
+          Under the new cap, the sessions below go to the bin the next time the nightly clean-up runs.
         </p>
         <ul className="ownlist">
           {affected?.map((c) => (
