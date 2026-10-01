@@ -14,9 +14,7 @@ functions directly instead of mocking the raw client.
 import json
 import logging
 
-import redis.asyncio as aioredis
-
-from app.config import settings
+from app import redis_pool
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +30,13 @@ def _pool_key(campaign_id: str, tool_id: str) -> str:
 
 async def pool_size(campaign_id: str, tool_id: str) -> int:
     """Return the number of items currently buffered for a campaign+tool."""
-    async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+    async with redis_pool.adhoc_client() as r:
         return int(await r.llen(_pool_key(campaign_id, tool_id)))
 
 
 async def draw_from_pool(campaign_id: str, tool_id: str) -> dict | None:
     """Atomically pop the next buffered item, or None if the pool is empty."""
-    async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+    async with redis_pool.adhoc_client() as r:
         raw = await r.lpop(_pool_key(campaign_id, tool_id))
     if not raw:
         return None
@@ -57,7 +55,7 @@ async def fill_pool(campaign_id: str, tool_id: str, items: list[dict]) -> int:
     if not items:
         return await pool_size(campaign_id, tool_id)
     key = _pool_key(campaign_id, tool_id)
-    async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+    async with redis_pool.adhoc_client() as r:
         current = int(await r.llen(key))
         room = max(0, _MAX_POOL - current)
         to_add = items[:room]
