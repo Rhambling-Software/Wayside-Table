@@ -365,7 +365,7 @@ All twelve are recorded here with the rest.
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
 | [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 1 |
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 2 |
-| [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 2 |
+| [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 7 | 2 |
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
 | [SH-7](#sh-7) | Shared patterns | 6 | 0 | 11 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 1 | 0 |
@@ -955,7 +955,7 @@ _Today:_ new (#655)
 - **Opens:** nothing beyond the list itself — mark-one/mark-all-read are inline actions.
 - **Watch for:** notification text is generated fresh each time it's opened, from the subject and the reader's *current* permissions — so the same notification can read differently for two people, or differently over time as permissions change.
 
-**Planned** (6)
+**Planned** (7)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -965,6 +965,7 @@ _Today:_ new (#655)
 | IS-160 | Mark one notification read, or mark all read | user | #655 | — |
 | IS-161 | Notification text is built when opened, from the subject and the reader's current permissions | user | #655 | — |
 | IS-162 | A notification whose subject the reader can no longer see reads "no longer available" instead of the old text | user | #655 | unavailable state |
+| IS-466 | "Show older" at the foot of the bell's list, when there may be more than the newest twenty; it adds the next twenty beneath and moves focus to the first of them, reads "Loading…" while it works, says so if the older ones did not come and stays to be tried again, and is gone when nothing older is left (#1000) | user | #1000 | more / loading / failed / none left |
 
 **Also shown or reached here** (2): IS-158 (SH-1), IS-198 (SH-1)
 
@@ -5013,12 +5014,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 465 | 465 |
+| IS | 466 | 466 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1734** | **1734** |
+| **Total** | **1735** | **1735** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

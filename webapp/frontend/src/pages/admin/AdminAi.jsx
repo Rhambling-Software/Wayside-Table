@@ -53,6 +53,7 @@ import {
 import { fetchAdminCampaigns } from "../../api/admin.js";
 import { fetchLorePipelineMode, setLorePipelineMode } from "../../api/sessions.js";
 import { AdminDoc } from "./AdminDoc.jsx";
+import { ContextWindowField } from "./ContextWindowField.jsx";
 
 const ASR_PROVIDER_LABELS = {
   local_whisper: "Bundled WhisperX (local)",
@@ -333,21 +334,10 @@ function LlmSection({ form, set, settings }) {
         value={form.llm_api_key}
         onChange={(e) => set("llm_api_key")(e.target.value)}
       />
-      <Field
-        label="How much it can read at once"
-        type="number"
-        min="0"
+      <ContextWindowField
         value={form.llm_context_tokens}
-        onChange={(e) => set("llm_context_tokens")(Number(e.target.value) || 0)}
-        hint={
-          <>
-            Tokens. 0 works it out from the model's name. Set it explicitly for a self-hosted llama.cpp server: its
-            usable window is <code>--ctx-size</code> divided by <code>--parallel</code>.
-            {settings.llm_context_tokens ? (
-              <> Currently in effect: <b>{settings.llm_context_tokens.toLocaleString()}</b> tokens.</>
-            ) : null}
-          </>
-        }
+        onChange={set("llm_context_tokens")}
+        current={settings.llm_context_tokens}
       />
       <TestRow
         run={() =>
