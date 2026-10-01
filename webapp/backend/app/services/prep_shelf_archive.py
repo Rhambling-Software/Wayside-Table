@@ -38,15 +38,19 @@ table was shown, so each reveal carries the audience it was shown to.
   shown to named people, to one person, or to a party other than the main one
   comes back as **the GMs'**: nobody it names has an account in the new
   campaign (``discussion_archive`` has the same rule).
-* A reveal of a page that is in the bin, or that the file does not carry, is
-  left out: with no page to hang its audience on it would read as a card's
-  reveal, and a card's reveal is the whole table's.
-* **Nothing of a page in the bin travels (#990).** A wiki card, pin or prep
-  item whose page is binned is left out: its snapshot is a copy of the page's
-  title, text and stat block, and the page itself is not in the file
-  (``archive_bin``). A plan's part that named such a card keeps its text and
-  loses the link; a card's reveal that named it comes back with no card, as
-  the table's record of what it was shown.
+* A reveal of a page the file does not carry is left out: with no page to
+  hang its audience on it would read as a card's reveal, and a card's reveal
+  is the whole table's.
+* **A page in the bin is in the file (#1009), so what is made of it is too.**
+  A wiki card, a pin and a prep item of a binned page travel, naming it by
+  its key, and so does a reveal of it (D265: what was shown stays shown until
+  a GM takes it back). They come back beside a page that is in the bin, which
+  is where they are in the old campaign: the card and the item read from
+  their snapshot until the page is restored, and the handouts list leaves the
+  reveal out until then (``handout_service.list_revealed_to``).
+* **A proposal in the bin is not (#990)**, like every proposal. A card, pin
+  or item of one is left out: its snapshot is a copy of a page the file does
+  not hold (``archive_bin``).
 
 **What does not travel, and why**
 
@@ -198,8 +202,9 @@ async def export_sections(
     """``story_arcs``, ``prep`` and ``shelf`` for ``data.json``.
 
     *sessions* and *lore_entries* are the rows the export already wrote, and
-    the three ``*_key`` maps the keys it gave them. *binned_lore_ids* are the
-    campaign's pages in the bin, which the export did not write (#990).
+    the three ``*_key`` maps the keys it gave them; *lore_key* names the
+    pages in the bin as well, which travel (#1009). *binned_lore_ids* are
+    what is in the bin and was not written: the proposals (#990).
     """
     session_ids = list(session_key)
 
@@ -234,7 +239,8 @@ async def export_sections(
         )
     ).all()
     # A pin whose first session the file does not carry has nowhere to start,
-    # and a pin of a binned page is a copy of that page (#990).
+    # and a pin of a binned proposal is a copy of a page the file does not
+    # hold (#990). A binned page's pin travels with its page (#1009).
     pins = [
         p for p in pins if p.start_session_id in session_key and not of_a_binned_page(p)
     ]
@@ -251,8 +257,8 @@ async def export_sections(
                 )
             ).all()
         )
-    # A binned page's card goes with its page (#990), taken off the shelf or
-    # not: its pin is left out too, so there is nothing for it to stand for.
+    # The same for a card: one of a binned proposal is left out (#990), taken
+    # off the shelf or not, since its pin is left out too.
     cards = [c for c in cards if not of_a_binned_page(c)]
     card_key = {c.id: str(i) for i, c in enumerate(cards)}
 

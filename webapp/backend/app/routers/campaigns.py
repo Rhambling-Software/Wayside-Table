@@ -7590,7 +7590,17 @@ async def regenerate_session_title_suggestions(
 # Quest Board ignores the keys — and each section says it is the GMs'. A
 # reveal carries the audience it was shown to and whether it was taken back;
 # nothing of Discord's, and no Workbench run. See ``prep_shelf_archive``.
-EXPORT_SCHEMA_VERSION = "15"
+#
+# 16 (#1009, D262): ``wiki_bin``, the wiki pages in the bin, each with the
+# time it was binned; an import puts them straight back in the bin. Not
+# additive: 15 said "nothing in the bin is in the file", and keys all over
+# the file now name pages that only this section holds. See ``archive_bin``.
+EXPORT_SCHEMA_VERSION = "16"
+
+#: Where a page's picture goes in the archive. A binned page's is named apart
+#: from the live pages', as its page is.
+_EXPORT_LIVE_MEDIA = "media/lore"
+_EXPORT_BIN_MEDIA = "media/bin/lore"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -7624,7 +7634,8 @@ async def export_campaign(
 
     The archive contains:
     - data.json  — everything the import endpoint restores, the GMs' prep,
-      story arcs and shelf included (``prep_shelf_archive``)
+      story arcs and shelf included (``prep_shelf_archive``), and the wiki's
+      bin (``wiki_bin``)
     - README.md  — human-readable campaign overview
     - sessions/  — one Markdown file per non-cancelled session
     - wiki/      — one Markdown file per approved lore entry
@@ -7632,8 +7643,11 @@ async def export_campaign(
     - milestones.md
     - members.md
 
-    Nothing in the bin is in any of them (#990): a soft-deleted row, and what
-    hangs off it, stays behind. ``archive_bin`` has the rule, table by table.
+    Nothing in a bin is in any of them (#990): a soft-deleted row, and what
+    hangs off it, stays behind. The one exception is a wiki page (#1009,
+    D262): it travels in ``data.json`` only, with the time it was binned, and
+    an import puts it back in the bin. It is in none of the files a person
+    reads. ``archive_bin`` has the rule, table by table.
     """
     import json
     from sqlalchemy import select as sel
@@ -7728,10 +7742,8 @@ async def export_campaign(
                 .where(
                     LoreEntry.campaign_id == campaign_id,
                     LoreEntry.proposed_by_bot == False,  # noqa: E712
-                    # A page in the bin does not travel (#990): the import
-                    # could only bring it back live. Everything below that is
-                    # keyed on a page is keyed on these, so what hangs off a
-                    # binned one stays behind with it. See ``archive_bin``.
+                    # The live pages: the only ones in ``lore_entries``, in
+                    # ``wiki/*.md`` and in the counts. See ``archive_bin``.
                     LoreEntry.deleted_at.is_(None),
                 )
                 .order_by(LoreEntry.entry_type, LoreEntry.title)
@@ -7740,9 +7752,33 @@ async def export_campaign(
         .scalars()
         .all()
     )
-    lore_key: dict[uuid.UUID, str] = {e.id: str(i) for i, e in enumerate(lore_entries)}
-    # The pages in the bin, for the rows that would otherwise carry a copy of
-    # one: a wiki card's snapshot is its page's title, text and stat block.
+    # The pages in the bin (#1009, D262). They travel, in ``wiki_bin`` and in
+    # nothing a person reads, and an import puts them back in the bin with
+    # the time they went in. A proposal a GM threw away is not a page, and
+    # stays behind as every proposal does.
+    binned_pages = list(
+        (
+            await db.execute(
+                sel(LoreEntry)
+                .where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.proposed_by_bot == False,  # noqa: E712
+                    LoreEntry.deleted_at.is_not(None),
+                )
+                .order_by(LoreEntry.deleted_at, LoreEntry.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # Live pages first, so their keys are what they always were. What hangs
+    # off a page (below, and in ``discussion_archive`` and
+    # ``prep_shelf_archive``) is keyed on both, as it is in the campaign.
+    all_pages = [*lore_entries, *binned_pages]
+    lore_key: dict[uuid.UUID, str] = {e.id: str(i) for i, e in enumerate(all_pages)}
+    # What is in the bin and does not travel (a binned proposal), for the
+    # rows that would otherwise carry a copy of one: a wiki card's snapshot
+    # is its page's title, text and stat block.
     binned_lore_ids: set[uuid.UUID] = set(
         (
             await db.execute(
@@ -7754,9 +7790,9 @@ async def export_campaign(
         )
         .scalars()
         .all()
-    )
+    ) - set(lore_key)
 
-    lore_ids = [e.id for e in lore_entries]
+    lore_ids = [e.id for e in all_pages]
     relationships: list[LoreRelationship] = []
     lore_owners: dict[uuid.UUID, list[dict]] = {}
     lore_aliases: dict[uuid.UUID, list[dict]] = {}
@@ -8051,6 +8087,10 @@ async def export_campaign(
         "lore_entries": [
             {
                 "key": lore_key[e.id],
+                # Set on a page in the bin only, and such a page is moved to
+                # ``wiki_bin`` below: nothing in ``lore_entries`` has either.
+                "deleted_at": _iso(e.deleted_at),
+                "deleted_by_member_key": member_key.get(e.deleted_by_id),
                 "entry_type": e.entry_type.value,
                 "title": e.title,
                 "pronouns": e.pronouns,
@@ -8069,7 +8109,8 @@ async def export_campaign(
                 "summary": e.summary,
                 "image_url": e.image_url,
                 "image_asset_path": (
-                    f"media/lore/{lore_key[e.id]}{image_path.suffix.lower()}"
+                    (_EXPORT_LIVE_MEDIA if e.deleted_at is None else _EXPORT_BIN_MEDIA)
+                    + f"/{lore_key[e.id]}{image_path.suffix.lower()}"
                     if (image_path := get_entry_image_path(campaign.id, e.id))
                     is not None
                     else None
@@ -8151,7 +8192,7 @@ async def export_campaign(
                     if member_key.get(owner["user_id"]) is not None
                 ],
             }
-            for e in lore_entries
+            for e in all_pages
         ],
         "lore_relationships": [
             {
@@ -8273,8 +8314,9 @@ async def export_campaign(
         ],
         # Discussions (v13, #654): threads, posts, audiences and canon
         # references. Not follows or reads (one person's), nor a deleted
-        # thread. A thread about a binned page goes as about nothing (#990),
-        # which is how it reads here. See ``discussion_archive``.
+        # thread. A thread about a binned page still names it (#1009), and
+        # reads as about nothing while the page is in the bin, there as
+        # here. See ``discussion_archive``.
         "discussions": await discussion_archive.export_threads(
             db,
             campaign_id,
@@ -8282,6 +8324,24 @@ async def export_campaign(
             session_key=session_key,
             lore_key=lore_key,
         ),
+    }
+    # The wiki's bin (v16, #1009, D262). Every page was written above the
+    # same way; the binned ones are moved out of ``lore_entries`` here, so the
+    # list a reader takes for "the wiki" holds no page a GM threw away, and a
+    # live page carries neither mark. The GMs', and marked so, like the
+    # sections below: only a GM reads a bin.
+    written_pages = data["lore_entries"]
+    data["lore_entries"] = [
+        {
+            name: value
+            for name, value in page.items()
+            if name not in ("deleted_at", "deleted_by_member_key")
+        }
+        for page in written_pages[: len(lore_entries)]
+    ]
+    data["wiki_bin"] = {
+        "audience": {"kind": "gm"},
+        "pages": written_pages[len(lore_entries) :],
     }
     # Story arcs, prep sheets and the shelf (v15, #830): the GMs', and marked
     # so. See ``prep_shelf_archive`` for what travels and what does not.
@@ -8309,12 +8369,15 @@ async def export_campaign(
         # data.json — machine-readable, used by import
         zf.writestr("data.json", json.dumps(data, ensure_ascii=False, indent=2))
 
-        for entry in lore_entries:
+        for entry in all_pages:
             image_path = get_entry_image_path(campaign.id, entry.id)
             if image_path is None:
                 continue
+            folder = (
+                _EXPORT_LIVE_MEDIA if entry.deleted_at is None else _EXPORT_BIN_MEDIA
+            )
             zf.writestr(
-                f"media/lore/{lore_key[entry.id]}{image_path.suffix.lower()}",
+                f"{folder}/{lore_key[entry.id]}{image_path.suffix.lower()}",
                 image_path.read_bytes(),
             )
 
@@ -8332,6 +8395,15 @@ async def export_campaign(
             "",
             "_This archive contains a `data.json` file that can be imported back into Quest Board._",
         ]
+        if binned_pages:
+            # Said, not shown: a page in the bin has no file under wiki/ and
+            # is in no count above.
+            readme_lines += [
+                "",
+                f"_{len(binned_pages)} wiki page(s) were in the bin when this "
+                "was exported. They are in `data.json` only, and an import puts "
+                "them back in the bin, with the time left that they had._",
+            ]
         zf.writestr("README.md", "\n".join(readme_lines))
 
         # sessions/<date>_<title>.md

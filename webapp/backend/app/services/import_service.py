@@ -31,10 +31,16 @@ Design invariants:
 - Nothing comes back out of the bin (#990). The export leaves a soft-deleted
   row out; a row in a file that says it was deleted (``deleted_at``,
   ``deleted``; ``removed_at`` on a prep item or a table rule) is skipped, and
-  what names it finds no row. An import has no way to put a row in the bin,
-  so the alternative is a page the GM threw away, live for the table. A file
-  from before the fix can hold a binned page with no mark on it, and that one
-  does import live: export again (``archive_bin``).
+  what names it finds no row. A file from before the fix can hold a binned
+  page with no mark on it, and that one does import live: export again
+  (``archive_bin``).
+- A wiki page in the bin comes back **in the bin** (v16, #1009, D262), from
+  ``wiki_bin.pages`` and from nowhere else. Its row is written with
+  ``deleted_at`` already on it, the time it went into the old campaign's bin
+  (never later than now, and now if the file's time cannot be read), so it is
+  not live for an instant and the bin's clock does not start again. What
+  hangs off it and points at it comes back as it stood beside a binned page
+  there, so Restore finds what it would have found. See ``archive_bin``.
 """
 
 import io
@@ -93,7 +99,12 @@ SUPPORTED_SCHEMA_VERSIONS = {
     "13",
     "14",
     "15",
+    "16",
 }
+
+#: The first version whose ``wiki_bin`` an import reads (#1009). An older
+#: file never had one, and imports as it always did.
+WIKI_BIN_SINCE = 16
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
 #: shared a note with others (migration ``e9a0b1c2d3f4``).
@@ -316,9 +327,18 @@ async def import_campaign(
 
     schema_version = str(data.get("schema_version", ""))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
+        newest = max(int(v) for v in SUPPORTED_SCHEMA_VERSIONS)
+        if schema_version.isdigit() and int(schema_version) > newest:
+            # The one refusal a GM moving a campaign is likely to meet, so it
+            # says what to do about it.
+            raise ImportError(
+                f"This archive was made by a newer Quest Board (export schema "
+                f"version {schema_version}); this one reads up to version "
+                f"{newest}. Update this Quest Board, then import it again."
+            )
         raise ImportError(
             f"Unsupported export schema version '{schema_version}'. "
-            f"Supported versions: {', '.join(sorted(SUPPORTED_SCHEMA_VERSIONS))}."
+            f"Supported versions: 2 to {newest}."
         )
     # v14 (lane 8): a wiki page's notes are blocks in its body.
     blocks_in_body = int(schema_version) >= 14
@@ -334,6 +354,14 @@ async def import_campaign(
     sessions_data: list[dict] = _live(data, "sessions")
     milestones_data: list[dict] = _live(data, "milestones")
     lore_data: list[dict] = _live(data, "lore_entries")
+    # The wiki's bin (v16, #1009): the one thing a file can say to be put
+    # *in* the bin, and this section is the only way to say it. A marked row
+    # anywhere else is still skipped, above and below.
+    binned_lore_data: list[dict] = (
+        archive_bin.binned_pages(data)
+        if int(schema_version) >= WIKI_BIN_SINCE
+        else []
+    )
     relationships_data: list[dict] = _live(data, "lore_relationships")
     npcs_data: list[dict] = _live(data, "npcs")
     storyline_data: dict | None = data.get("storyline")
@@ -569,7 +597,33 @@ async def import_campaign(
     # ── Lore entries ──────────────────────────────────────────────────────────
     lore_by_key: dict[str, LoreEntry] = {}
     imported_lore_owner_refs: list[tuple[str, str, str]] = []
-    for e in lore_data:
+    # Every page the file holds, with the time it went into the bin: None for
+    # a live page. The binned ones (#1009) are written by the same code as
+    # the live ones, so each gets what a live page gets and nothing is done
+    # for a page that is not also done for the bin, with one difference: its
+    # row is made with ``deleted_at`` on it. It is never inserted live and
+    # then stamped.
+    arrived = datetime.now(timezone.utc)
+    pages_in: list[tuple[dict, datetime | None, uuid.UUID]] = [
+        (e, None, uuid.uuid4()) for e in lore_data
+    ] + [
+        (e, archive_bin.binned_time(e, arrived), uuid.uuid4())
+        for e in binned_lore_data
+    ]
+    # A live page keeps its key if the bin holds a page that claims the same
+    # one: a file made by hand must not be able to turn a link to a live page
+    # into a link to a binned one.
+    live_keys = {str(e.get("key")) for e in lore_data}
+    # Each page's new id, by its key, before any page is written: a fact or a
+    # timeline row can name a page further down the file, and one in the bin
+    # is always further down. (Before #1009 such a pointer was dropped.)
+    page_id_by_key: dict[str, uuid.UUID] = {}
+    for e, binned_at, page_id in pages_in:
+        if binned_at is None or str(e.get("key")) not in live_keys:
+            page_id_by_key[str(e.get("key"))] = page_id
+
+    written_pages: list[LoreEntry] = []
+    for e, binned_at, page_id in pages_in:
         key = str(_require(e, "key", "lore_entry"))
         title = _require(e, "title", f"lore_entry[{key}]")
         type_str = _require(e, "entry_type", f"lore_entry[{key}]")
@@ -600,8 +654,13 @@ async def import_campaign(
             )
         page_kind = audience_in.get("kind") if isinstance(audience_in, dict) else None
         entry = LoreEntry(
-            id=uuid.uuid4(),
+            id=page_id,
             campaign_id=campaign.id,
+            # In the bin from the row's first instant (#1009), with the time
+            # it went in there. Nobody the file names has an account here,
+            # so who binned it is nobody, as a loot line's holder is.
+            deleted_at=binned_at,
+            deleted_by_id=None,
             entry_type=entry_type,
             title=str(title),
             pronouns=e.get("pronouns"),
@@ -632,7 +691,9 @@ async def import_campaign(
             created_by=importing_user.id,
         )
         db.add(entry)
-        lore_by_key[key] = entry
+        written_pages.append(entry)
+        if page_id_by_key[key] == page_id:
+            lore_by_key[key] = entry
 
         image_asset_path = e.get("image_asset_path")
         if image_asset_path:
@@ -687,7 +748,7 @@ async def import_campaign(
             value = field.get("value")
             if not label or not value:
                 continue
-            related_entry = lore_by_key.get(str(field.get("related_entry_key", "")))
+            related_id = page_id_by_key.get(str(field.get("related_entry_key", "")))
             start_session = (
                 session_by_key.get(str(field.get("start_session_key")))
                 if field.get("start_session_key") is not None
@@ -706,9 +767,7 @@ async def import_campaign(
                     "visibility": field.get("visibility")
                     if field.get("visibility") in {"public", "gm", "player_private"}
                     else "public",
-                    "related_entry_id": str(related_entry.id)
-                    if related_entry
-                    else None,
+                    "related_entry_id": str(related_id) if related_id else None,
                     "start_session_id": str(start_session.id)
                     if start_session
                     else None,
@@ -719,7 +778,7 @@ async def import_campaign(
             title_text = event.get("title")
             if not title_text:
                 continue
-            related_entry = lore_by_key.get(str(event.get("related_entry_key", "")))
+            related_id = page_id_by_key.get(str(event.get("related_entry_key", "")))
             linked_session = (
                 session_by_key.get(str(event.get("session_key")))
                 if event.get("session_key") is not None
@@ -750,9 +809,7 @@ async def import_campaign(
                     "visibility": event.get("visibility")
                     if event.get("visibility") in {"public", "gm", "player_private"}
                     else "public",
-                    "related_entry_id": str(related_entry.id)
-                    if related_entry
-                    else None,
+                    "related_entry_id": str(related_id) if related_id else None,
                     "session_id": str(linked_session.id) if linked_session else None,
                     "milestone_id": str(linked_milestone.id)
                     if linked_milestone
@@ -774,7 +831,10 @@ async def import_campaign(
         stub = stub_by_key.get(member_key)
         entry = lore_by_key.get(lore_key_ref)
         if stub and entry:
-            stub.character_name = stub.character_name or entry.title
+            # A page in the bin is still its character's page, as it is in
+            # the old campaign, but it lends nobody its title (#1009).
+            if entry.deleted_at is None:
+                stub.character_name = stub.character_name or entry.title
             stub.character_lore_entry_id = entry.id
 
     for lore_key_ref, member_key, owner_role_str in imported_lore_owner_refs:
@@ -984,9 +1044,14 @@ async def import_campaign(
     # Every page's links and footnotes, read out of its text (lane 8 PR 2a).
     from app.services import wiki_links
 
+    # The names are the live pages' only (``load_names``), read after the
+    # flush that wrote every page with its ``deleted_at``. So a link to a
+    # binned page's name finds no page, and a binned page's own links are
+    # recorded for when it comes back: what ``lore_service.delete_lore_entry``
+    # leaves behind it, which ``restore_lore_entry``'s relink then undoes.
     await db.flush()
     names = await wiki_links.load_names(db, campaign.id)
-    for entry in {id(e): e for e in lore_by_key.values()}.values():
+    for entry in written_pages:
         await wiki_links.index_page(db, entry, names)
 
     return campaign

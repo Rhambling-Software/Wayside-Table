@@ -1,27 +1,59 @@
-"""What is in the bin stays out of a campaign's export, and out of an import
-(#990).
+"""What a campaign's export and import do with a row in a bin (#990, #1009).
 
 A GM who puts a wiki page in the bin has taken it away from the table: a
 player gets a 404 for it. The export used to write the page anyway, and the
-import cannot set ``deleted_at``, so the page came back **live** in the new
+import could not set ``deleted_at``, so the page came back **live** in the new
 campaign with the audience it last had. The bin became a way to publish.
 
 **The rule.** A soft-deleted row does not travel, and neither does anything in
-the file that hangs off it. "Import it into the bin" was the other option; it
-is not built, because a file is a copy nobody can take back, and a row the GM
-threw away has no business being in it.
+the file that hangs off it. **A wiki page is the one exception** (#1009, the
+owner's decision D262): it travels, and an import puts it straight back in the
+bin, for the GMs only until one restores it, with the days it had left.
 
-**On the way out** (``export_campaign``, ``discussion_archive``,
-``prep_shelf_archive``):
+**A wiki page in the bin, on the way out** (``export_campaign``):
 
-* **A wiki page** in the bin is left out of ``data.json``, of ``wiki/*.md``
-  and of ``media/lore/``. Its aliases, owners, appearances, name targets and
-  relationships (either end) go with it. A reference to it from a row that
-  stays is written as no key: a fact's or a timeline row's related page, a
-  member's character page, a thread's article, an answer's canon page, a plan
-  NPC's page. A **wiki card, pin or prep item of it is left out**, since its
-  snapshot is a copy of the page's title, text and stat block. A reveal of
-  the page is left out.
+* It is written to ``data.json`` under ``wiki_bin.pages``, never under
+  ``lore_entries``, in the shape of any other page plus ``deleted_at`` (when
+  it went in the bin) and ``deleted_by_member_key`` (who put it there). So
+  the list a reader takes for "the wiki" holds no page a GM threw away, and a
+  reader that has never heard of the bin does not find one.
+* It is in **nothing a person reads**: no ``wiki/*.md``, no count in
+  ``README.md`` (which says how many pages are in the bin, and no more). Its
+  picture is under ``media/bin/lore/``, not beside the live pages'.
+* **What hangs off it travels as it stands in the campaign**, where binning a
+  page changes one row and no other (``lore_service.delete_lore_entry``): its
+  aliases, owners, appearances, facts, timeline rows and stat block; its name
+  targets; its relationships, either end; a thread about it and an answer
+  made canon in it; a wiki card, a pin and a prep item of it, and a plan's
+  NPC that names it; a reveal of it. Each names the page by its key, as it
+  would a live one, and every reader of those rows already leaves a binned
+  page out, because that is the state they are in on the old server.
+* **What a page has that no page's export carries stays behind**, binned or
+  live: its history, drafts and suggestions, files (``lore_attachments``),
+  sheet, quest details, map pins, the wiki's feed, and each person's own
+  notes. A proposal in the bin stays behind too: no proposal travels.
+
+**And on the way in** (``import_service``, schema 16 on):
+
+* Every page in ``wiki_bin.pages`` is written with ``deleted_at`` set in the
+  same INSERT as the row: :func:`binned_time`. It is never live and then
+  stamped, and the whole import is one transaction, so a failure leaves no
+  row at all.
+* It gets what a live page gets, from the same code, and the two steps that
+  ask "which pages are live" answer as they do on the old server: links to
+  its name find no page (``wiki_links.load_names``), and its own links are
+  recorded for when it comes back. Restore then does what it does anywhere:
+  clears the stamp and relinks.
+* **The bin's clock does not start again.** A page already past the bin's
+  days when it arrives is not destroyed by the import; the next nightly
+  ``purge_trashed_lore_entries`` treats it as it treats any page that old.
+* Being in ``wiki_bin`` is the only way in. A row marked deleted anywhere
+  else, a wiki page under ``lore_entries`` included, is still skipped, and a
+  file older than schema 16 has no such section.
+
+**The other bins, on the way out** (``export_campaign``,
+``discussion_archive``, ``prep_shelf_archive``):
+
 * **A deleted thread** is left out, with its posts.
 * **A deleted story arc or scene** is left out. A card filed in a deleted
   scene goes unfiled, which is how it read.
@@ -43,25 +75,24 @@ taken off a shelf, as taken off (it stands for its pin, #830); a relationship
 or alias whose span has closed. Each is something its readers still see as
 ended in the old campaign, and the import keeps it ended.
 
-A card's reveal (the session's, shown to the whole table) travels even when
-the card was a binned page's: it is the text the GM chose to show, the table
-still reads it under the session in the old campaign, and only "Take it back"
-removes it there. It comes back with no card.
+A card's reveal (the session's, shown to the whole table) travels when the
+card was a binned page's, as any reveal does (D265): it is the text the GM
+chose to show, the table still reads it under the session in the old
+campaign, and only "Take it back" removes it there.
 
-**On the way in** there is nothing a file can say to be imported *into* the
-bin, so a row that says it was deleted is skipped: :func:`marked_deleted`.
-The exporter never writes such a row; a hand-made file, or one from a Quest
-Board that some day does, must not get a live row out of it. Everything that
-names the skipped row by key then finds no row, and degrades as a missing key
-always has.
+**On the way in**, for every bin but the wiki's, there is nothing a file can
+say to be imported *into* it, so a row that says it was deleted is skipped:
+:func:`marked_deleted`. The exporter never writes such a row; a hand-made
+file must not get a live row out of it. Everything that names the skipped row
+by key then finds no row, and degrades as a missing key always has.
 
 A session that says its transcript was in the bin keeps its other fields and
 comes in with no transcript: :func:`transcript_binned`. The exporter never
 writes that either, for the same reason.
 
-A file made **before** this fix can hold a binned page with nothing to mark
-it. That cannot be told apart from a live page, and it imports live: the cure
-is to export again.
+A file made **before** #990 can hold a binned page with nothing to mark it.
+That cannot be told apart from a live page, and it imports live: the cure is
+to export again.
 
 ``tests/export/test_export_bin.py`` holds the ledger of every soft-deletable
 table, and of every column that bins part of a row, and fails when a new one
@@ -69,6 +100,8 @@ appears without a line here.
 """
 
 from __future__ import annotations
+
+from datetime import datetime, timezone
 
 #: The keys a row in ``data.json`` can say "I was deleted" with.
 DELETED_MARKS = ("deleted_at", "deleted")
@@ -90,6 +123,45 @@ def transcript_binned(row) -> bool:
     Anything truthy counts, as in :func:`marked_deleted`.
     """
     return isinstance(row, dict) and bool(row.get(TRANSCRIPT_BIN_MARK))
+
+
+#: The section of ``data.json`` that holds the wiki's bin (#1009, schema 16).
+WIKI_BIN = "wiki_bin"
+
+
+def binned_pages(data) -> list[dict]:
+    """The wiki pages a file says to put in the bin: ``wiki_bin.pages``.
+
+    Being in this list is what says it. A page here with no ``deleted_at``,
+    or one nobody can read, is still a page for the bin: see
+    :func:`binned_time`. Anything that is not a page's object is left out.
+    """
+    section = data.get(WIKI_BIN) if isinstance(data, dict) else None
+    pages = section.get("pages") if isinstance(section, dict) else None
+    return [p for p in pages if isinstance(p, dict)] if isinstance(pages, list) else []
+
+
+def binned_time(row: dict, now: datetime) -> datetime:
+    """When a page from :func:`binned_pages` went into the bin: the file's
+    ``deleted_at``, so the bin's days carry on from where they were.
+
+    Never None, because None is "live". A time that cannot be read becomes
+    *now*, and so does one in the future: a file must not be able to buy a
+    page longer in the bin than the bin gives, and a page that reads as
+    binned next year is no less binned today.
+    """
+    value = row.get("deleted_at")
+    at = None
+    if isinstance(value, str):
+        try:
+            at = datetime.fromisoformat(value.rstrip("Z"))
+        except ValueError:
+            at = None
+    if at is None:
+        return now
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return min(at, now)
 
 
 def marked_deleted(row, marks: tuple[str, ...] = DELETED_MARKS) -> bool:
