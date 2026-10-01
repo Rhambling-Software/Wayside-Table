@@ -648,13 +648,18 @@ async def list_lore_entries(
             q = q.where(LoreEntry.entry_type == LoreType(entry_type))
         except ValueError:
             pass
-    q = q.order_by(LoreEntry.entry_type, LoreEntry.title, LoreEntry.id)
+    reader = viewer or wiki_text.GM_VIEWER
+    # By the title as the reader knows it (#877): sorted by its true name, an
+    # unidentified item's place in a player's list would say where that name
+    # falls in the alphabet.
+    q = q.order_by(
+        LoreEntry.entry_type, wiki_audience.sql_title_for(reader), LoreEntry.id
+    )
     result = await db.execute(q)
     entries = list(result.scalars().all())
     if not search:
         return entries
 
-    reader = viewer or wiki_text.GM_VIEWER
     needle = search.casefold()
     filtered: list[LoreEntry] = []
     for entry in entries:
@@ -1156,7 +1161,9 @@ async def approve_lore_proposal(
                 merged_body = await merge_lore_entry_body(
                     existing_body,
                     new_body,
-                    target.title,
+                    # The name the table reads, as the text is (#877): what
+                    # the model writes goes straight into the table's view.
+                    wiki_audience.table_title(target),
                     llm_cfg,
                 )
             elif existing_body and new_body:
