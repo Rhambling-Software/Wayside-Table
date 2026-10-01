@@ -6,8 +6,14 @@ its audience (members by the export's member key, characters by their player's
 key and name), what it is about (a session or an article by their export keys),
 its answer and verdict, lock, hidden and edited marks, and which article each
 answer was made canon in. **Not** follows or read markers (they are one
-person's), a deleted thread (it is gone for everyone), or a rumour's quest
-(quests are not in the export yet; the thread comes back about nothing).
+person's), or a deleted thread (it is gone for everyone).
+
+**A thread about a page in the bin** goes out about nothing (#990): the page
+is not in the file (``archive_bin``), and "about nothing" is how the thread
+reads in the old campaign while its page is binned — it keeps its own audience
+and loses the "on <page>" chip. The same for an answer made canon in a binned
+page: the answer travels, the canon link does not. A **hidden post** travels
+hidden, body and all, as the GMs' to un-hide; a player reads no body.
 
 **What comes back in** is a new campaign whose only account is the importer's,
 so nobody an audience names exists there yet:
@@ -40,6 +46,7 @@ from app.models.discussion import (
     DiscussionThread,
 )
 from app.models.user import User
+from app.services import archive_bin
 
 #: Audiences an import keeps as they are; any other becomes GMs only.
 KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
@@ -235,9 +242,26 @@ async def import_threads(
     for raw in threads if isinstance(threads, list) else []:
         if not isinstance(raw, dict) or raw.get("kind") not in THREAD_KINDS:
             continue
+        # A thread that says it was deleted is not brought back live (#990):
+        # the export never writes one, and nothing here could put it in the
+        # bin. The same for a post — and a thread whose opening post is the
+        # deleted one would open on a reply, so it stays out whole.
+        if archive_bin.marked_deleted(raw):
+            continue
         title = raw.get("title")
-        posts = [p for p in raw.get("posts") or [] if isinstance(p, dict)]
-        posts = [p for p in posts if isinstance(p.get("body"), str) and p["body"]]
+        raw_posts = raw.get("posts") if isinstance(raw.get("posts"), list) else []
+        if raw_posts and archive_bin.marked_deleted(raw_posts[0]):
+            continue
+        # Each post with its place in the file, which is what ``answer_post``
+        # counts in: leaving one out must not move the answer onto another.
+        posts = [
+            (place, p)
+            for place, p in enumerate(raw_posts)
+            if isinstance(p, dict)
+            and isinstance(p.get("body"), str)
+            and p["body"]
+            and not archive_bin.marked_deleted(p)
+        ]
         if not isinstance(title, str) or not title.strip() or not posts:
             continue
         about = raw.get("about") if isinstance(raw.get("about"), dict) else {}
@@ -264,7 +288,8 @@ async def import_threads(
         )
         db.add(thread)
         made: list[DiscussionPost] = []
-        for i, p in enumerate(posts):
+        by_place: dict[int, DiscussionPost] = {}
+        for i, (place, p) in enumerate(posts):
             kind = (p.get("audience") or {}).get("kind")
             canon = lore_by_key.get(str(p.get("canon_lore_key")))
             post = DiscussionPost(
@@ -275,8 +300,10 @@ async def import_threads(
                 # A note keeps being a note — for the GMs, unless it was for
                 # the table or the party. The opening post never has one.
                 audience_kind=_narrowed(kind) if kind and i else None,
+                # Either mark hides it: a file that says when a post was
+                # hidden and forgets ``hidden`` must not show it (#990).
                 hidden_at=(_parse(p.get("hidden_at")) or now)
-                if p.get("hidden")
+                if p.get("hidden") or p.get("hidden_at")
                 else None,
                 edited_at=_parse(p.get("edited_at")),
                 canon_lore_entry_id=canon.id if canon else None,
@@ -284,19 +311,25 @@ async def import_threads(
                 created_at=_parse(p.get("created_at")) or created,
             )
             made.append(post)
+            if i:
+                by_place[place] = post
         # The posts need the thread's row, and the answer needs the posts'.
         await db.flush()
         db.add_all(made)
         await db.flush()
         answer = raw.get("answer_post")
+        answered = (
+            by_place.get(answer)
+            if isinstance(answer, int) and not isinstance(answer, bool)
+            else None
+        )
         if (
             raw["kind"] == "question"
-            and isinstance(answer, int)
-            and 0 < answer < len(made)
-            and made[answer].audience_kind is None
-            and made[answer].hidden_at is None
+            and answered is not None
+            and answered.audience_kind is None
+            and answered.hidden_at is None
         ):
-            thread.answer_post_id = made[answer].id
+            thread.answer_post_id = answered.id
         count += 1
     return count
 
