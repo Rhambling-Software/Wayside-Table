@@ -5298,6 +5298,10 @@ async def list_lore_versions(
             detail="You cannot view edit history for this lore entry",
         )
     versions = await lore_service.list_lore_versions(db, entry_id)
+    # A version keeps the page's true title as it was. Until the item is
+    # identified a player reads the party's name for every one of them, as
+    # they do on the page itself (IS-122, #877).
+    hides_title = not reader.is_gm and wiki_audience.is_unidentified(entry)
     newer_view = wiki_feed.reader_view(
         entry.body,
         entry.sidebar_fields,
@@ -5324,7 +5328,9 @@ async def list_lore_versions(
             {
                 "id": str(v.id),
                 "entry_type": v.entry_type,
-                "title": v.title,
+                "title": wiki_audience.title_for(entry, reader.viewer)
+                if hides_title
+                else v.title,
                 "pronouns": v.pronouns,
                 "body": split.body,
                 "gm_notes": split.gm_notes if reader.is_gm else None,
@@ -7572,7 +7578,13 @@ async def regenerate_session_title_suggestions(
 # Not additive: an older Quest Board would show the blocks to everyone as
 # text, so it must refuse the archive. The import still takes 2–13's notes,
 # and escapes their bodies' ``:::`` lines so nothing old becomes a block.
-EXPORT_SCHEMA_VERSION = "14"
+#
+# 15 (#830): ``story_arcs``, ``prep`` (each session's sheet, its beats and its
+# items) and ``shelf`` (scenes, pins, cards and reveals). Additive — an older
+# Quest Board ignores the keys — and each section says it is the GMs'. A
+# reveal carries the audience it was shown to and whether it was taken back;
+# nothing of Discord's, and no Workbench run. See ``prep_shelf_archive``.
+EXPORT_SCHEMA_VERSION = "15"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -7605,13 +7617,17 @@ async def export_campaign(
     """Download a zip archive of all campaign data (GM only).
 
     The archive contains:
-    - data.json  — complete lossless export used by the import endpoint
+    - data.json  — everything the import endpoint restores, the GMs' prep,
+      story arcs and shelf included (``prep_shelf_archive``)
     - README.md  — human-readable campaign overview
     - sessions/  — one Markdown file per non-cancelled session
     - wiki/      — one Markdown file per approved lore entry
     - npcs.md    — NPC roster
     - milestones.md
     - members.md
+
+    Nothing in the bin is in any of them (#990): a soft-deleted row, and what
+    hangs off it, stays behind. ``archive_bin`` has the rule, table by table.
     """
     import json
     from sqlalchemy import select as sel
@@ -7632,7 +7648,7 @@ async def export_campaign(
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
     from app.models.user import User as UserModel
-    from app.services import discussion_archive, safety_service
+    from app.services import discussion_archive, prep_shelf_archive, safety_service
     from app.services.image_service import get_entry_image_path
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
@@ -7706,6 +7722,11 @@ async def export_campaign(
                 .where(
                     LoreEntry.campaign_id == campaign_id,
                     LoreEntry.proposed_by_bot == False,  # noqa: E712
+                    # A page in the bin does not travel (#990): the import
+                    # could only bring it back live. Everything below that is
+                    # keyed on a page is keyed on these, so what hangs off a
+                    # binned one stays behind with it. See ``archive_bin``.
+                    LoreEntry.deleted_at.is_(None),
                 )
                 .order_by(LoreEntry.entry_type, LoreEntry.title)
             )
@@ -7714,6 +7735,20 @@ async def export_campaign(
         .all()
     )
     lore_key: dict[uuid.UUID, str] = {e.id: str(i) for i, e in enumerate(lore_entries)}
+    # The pages in the bin, for the rows that would otherwise carry a copy of
+    # one: a wiki card's snapshot is its page's title, text and stat block.
+    binned_lore_ids: set[uuid.UUID] = set(
+        (
+            await db.execute(
+                sel(LoreEntry.id).where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.deleted_at.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
 
     lore_ids = [e.id for e in lore_entries]
     relationships: list[LoreRelationship] = []
@@ -8229,7 +8264,8 @@ async def export_campaign(
         ],
         # Discussions (v13, #654): threads, posts, audiences and canon
         # references. Not follows or reads (one person's), nor a deleted
-        # thread. See ``discussion_archive``.
+        # thread. A thread about a binned page goes as about nothing (#990),
+        # which is how it reads here. See ``discussion_archive``.
         "discussions": await discussion_archive.export_threads(
             db,
             campaign_id,
@@ -8238,6 +8274,21 @@ async def export_campaign(
             lore_key=lore_key,
         ),
     }
+    # Story arcs, prep sheets and the shelf (v15, #830): the GMs', and marked
+    # so. See ``prep_shelf_archive`` for what travels and what does not.
+    data.update(
+        await prep_shelf_archive.export_sections(
+            db,
+            campaign_id,
+            sessions=sessions,
+            lore_entries=lore_entries,
+            member_key=member_key,
+            session_key=session_key,
+            lore_key=lore_key,
+            main_party=main_party,
+            binned_lore_ids=binned_lore_ids,
+        )
+    )
 
     # ── Build zip in memory ───────────────────────────────────────────────────
 

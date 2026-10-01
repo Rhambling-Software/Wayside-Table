@@ -52,7 +52,7 @@ from app.models.user import User
 from app.services import campaign_character_service, sheet_values, wiki_feed
 from app.services import sheet_definitions_service as defs
 from app.services import sheet_service as S
-from app.services import wiki_links
+from app.services import wiki_audience, wiki_links
 from app.services.audience_service import load_roster
 from app.sheets import dice
 from app.sheets.expr import ExprError, evaluate_in_context
@@ -533,7 +533,12 @@ async def start(
             )
             if not found:
                 data[path] = clean
-    name = body.get("name") or (entry.title if entry is not None else None)
+    # The sheet's own name is read by everyone who reads the sheet, so it
+    # starts at what the table calls the page (#877; ``sheet_service`` names
+    # a block the same way).
+    name = body.get("name") or (
+        wiki_audience.table_title(entry) if entry is not None else None
+    )
     name = name or (character.name if character is not None else None)
     name_spec = fields.get("name")
     if name and name_spec is not None and name_spec.get("type") == "str":

@@ -45,7 +45,7 @@ from app.models.lore_entry import LoreEntry
 from app.models.sheet import CharacterSheet
 from app.services import sheet_definitions_service as defs
 from app.services import sheet_service as S
-from app.services import sheet_values
+from app.services import sheet_values, wiki_audience
 from app.sheets import expr as E
 from app.sheets.evaluator import evaluate_expr, glob_match, scope
 from app.sheets.validator import row_columns
@@ -416,7 +416,11 @@ def _available(w: _Work, rest: Mapping[str, Any], name: str) -> tuple[bool, str 
 def _first_name(w: _Work, ctx: S.Ctx) -> str:
     name = w.data.get("name")
     if not (isinstance(name, str) and name.strip()):
-        name = ctx.entry.title if ctx.entry is not None else ""
+        name = (
+            wiki_audience.title_for(ctx.entry, ctx.viewer)
+            if ctx.entry is not None
+            else ""
+        )
     return (name or "This character").split()[0]
 
 
