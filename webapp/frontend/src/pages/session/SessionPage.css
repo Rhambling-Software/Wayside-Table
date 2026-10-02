@@ -787,6 +787,32 @@ p.sess__said {
 p.sess-ck__shelf {
   margin: var(--sp-3) 0 0;
 }
+/* The played session's way back to its table (`ShelfLeft`, IS-476): a
+   sentence, then Sweep the shelf and Open the table.
+   The two are ghost buttons, whose words sit a padding and a border in from
+   the button's own edge; the group is pulled back by that much, so when it
+   wraps under the sentence the words start where the sentence does (they were
+   11px in), and beside the sentence they keep the row's own gap. */
+.sess-shelf__links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-1);
+  margin-left: calc(-0.6rem - 1px);
+}
+/* Each is a 44px target under a finger, beside the sentence or alone: the
+   kit's small button is 34px to a pointer. Said for a touch screen of any
+   width, and for the phone's width whatever points at it. */
+@media (pointer: coarse) {
+  .sess-shelf .btn {
+    min-height: var(--touch);
+  }
+}
+@container app (max-width: 640px) {
+  .sess-shelf .btn {
+    min-height: var(--touch);
+  }
+}
 
 /* The recording: the table's tally, the actions, and the folds under them. */
 p.sess-tally {

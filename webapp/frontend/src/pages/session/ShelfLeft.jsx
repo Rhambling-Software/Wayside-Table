@@ -24,19 +24,25 @@ import { SWEEP_THE_SHELF } from "../../vocabulary.js";
 export default function ShelfLeft({ session, shelf, routed, className }) {
   const left = shelf?.length ?? 0;
   return (
-    <p className={cx("sess__meta", className)}>
+    <p className={cx("sess__meta sess-shelf", className)}>
       {left > 0 && (
-        <>
+        <span>
           {countWordCap(left)} {left === 1 ? "card" : "cards"} from this session{" "}
-          {left === 1 ? "is" : "are"} still on the shelf.{" "}
+          {left === 1 ? "is" : "are"} still on the shelf.
+        </span>
+      )}
+      {/* One group, so the two wrap under the sentence together, and start
+          where the sentence does (SessionPage.css). */}
+      <span className="sess-shelf__links">
+        {left > 0 && (
           <Button size="sm" variant="ghost" {...routed(`/sessions/${session.id}/table?sweep=1`)}>
             {SWEEP_THE_SHELF} <span aria-hidden="true">→</span>
           </Button>
-        </>
-      )}
-      <Button size="sm" variant="ghost" {...routed(`/sessions/${session.id}/table`)}>
-        Open the table <span aria-hidden="true">→</span>
-      </Button>
+        )}
+        <Button size="sm" variant="ghost" {...routed(`/sessions/${session.id}/table`)}>
+          Open the table <span aria-hidden="true">→</span>
+        </Button>
+      </span>
     </p>
   );
 }
