@@ -864,14 +864,20 @@ export default function AppFrame() {
         <div className="qb-legacy flex flex-col bg-white text-gray-900 dark:bg-gray-950 dark:text-white">
           <Outlet />
         </div>
-      </Book>
+        {/* The same six doors the public pages carry, from the same array
+            (`publicLinks.js`): the version, the project, Help, Accessibility,
+            Privacy and Licences & notices. Signed in or out, the accessibility
+            statement and the privacy policy are the same pages, and the
+            footer is the only door either of them has.
 
-      {/* The same six doors the public pages carry, from the same array
-          (`publicLinks.js`): the version, the project, Help, Accessibility,
-          Privacy and Licences & notices. Signed in or out, the accessibility
-          statement and the privacy policy are the same pages, and the footer
-          is the only door either of them has. */}
-      <Footer className="qb" version={version} links={PUBLIC_LINKS} />
+            At the bottom of the page, at every width (#1020): the last thing
+            in the scroller, reached by scrolling to the end, rather than a
+            strip under it that takes the screen's lines for good. It sits
+            under the page's column only — the Contents rail beside it keeps
+            the window's whole height. A `<footer>` inside `<main>` is not a
+            landmark by default, so it says what it is. */}
+        <Footer className="qb" role="contentinfo" version={version} links={PUBLIC_LINKS} />
+      </Book>
 
       <ContentsSheet
         className="qb"

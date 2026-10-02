@@ -35,6 +35,24 @@
 .qb-legacy {
   min-height: 100%;
 }
+/* The footer is the last thing in the scroller (#1020), so the scroller is a
+   column: the page takes what is left over (`flex: 1 0 auto` — it never
+   shrinks below its content, so a long page scrolls the scroller rather than
+   squeezing into it) and the footer sits at the bottom of the window on a
+   short page and at the end of the content on a long one. This replaces the
+   `min-height: 100%` above for the frame's own scroller, where the footer
+   would otherwise always have been a screen below the fold. */
+.qb-frame .book__main {
+  display: flex;
+  flex-direction: column;
+}
+.qb-frame .book__main > .qb-legacy {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+.qb-frame .book__main > .foot {
+  flex: none;
+}
 /* …but around a rebuilt page it is paper (D110). Its `bg-white` used to show
    as a white band beside any document narrower than the Book, which on a wide
    screen was most of the window; now the document is centred, it would be a
