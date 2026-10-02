@@ -39,7 +39,8 @@ import { closingOf } from "../../components/session/PreviouslyOn.jsx";
 import { rsvpOpen } from "../../components/session/roster.js";
 import { fetchRsvps, fetchSession } from "../../api/sessions.js";
 import { addShelfCard, fetchShelf, updateShelfCard } from "../../api/shelf.js";
-import { createScene, fetchScenes, updateScene } from "../../api/scenes.js";
+import { createScene, deleteScene, fetchScenes, restoreScene, updateScene } from "../../api/scenes.js";
+import { countWord } from "../../components/session/words.js";
 import {
   adoptPlanDraft,
   draftPlan,
@@ -316,13 +317,20 @@ function Notice({ notice, where, onDismiss }) {
       title={notice.title}
       actions={
         notice.undo ? (
-          <Button size="sm" onClick={notice.undo}>
+          <Button size="sm" busy={notice.busy} onClick={notice.undo}>
             Undo
           </Button>
         ) : (
-          <Button size="sm" variant="ghost" onClick={onDismiss}>
-            Dismiss
-          </Button>
+          <>
+            {notice.retry && (
+              <Button size="sm" onClick={notice.retry}>
+                Try again
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={onDismiss}>
+              Dismiss
+            </Button>
+          </>
         )
       }
     >
@@ -714,6 +722,67 @@ function Sheet({ sessionId }) {
     }
   };
 
+  /**
+   * Delete a scene (IS-318, #1020): Table mode's delete, from the sheet — the
+   * same route, at once, with an Undo (D12). The server keeps the scene and
+   * what was filed in it, so its cards read as in no scene until the undo
+   * files them back. `n` is how many of this session's cards were in it.
+   */
+  const removeScene = async (scene, n) => {
+    setBusy(`scene:${scene.id}`);
+    try {
+      await deleteScene(campaignId, scene.id);
+    } catch {
+      setNotice({
+        where: "shelf",
+        kind: "warn",
+        title: `${scene.name} was not deleted`,
+        body: "It is still there, with its cards in it.",
+        retry: () => removeScene(scene, n),
+      });
+      return;
+    } finally {
+      setBusy(null);
+    }
+    await reloadShelf();
+    setNotice({
+      where: "shelf",
+      kind: "quiet",
+      title: `${scene.name} is deleted`,
+      body:
+        n === 1
+          ? "Its one card is unfiled, under “No scene yet”."
+          : n
+            ? `Its ${countWord(n)} cards are unfiled, under “No scene yet”.`
+            : null,
+      sceneId: scene.id,
+      undo: () => bringSceneBack(scene, n),
+    });
+  };
+
+  const bringSceneBack = async (scene, n) => {
+    setNotice((was) => (was?.sceneId === scene.id ? { ...was, busy: true } : was));
+    try {
+      await restoreScene(campaignId, scene.id);
+    } catch (e) {
+      setNotice({
+        where: "shelf",
+        kind: "warn",
+        title: `${scene.name} did not come back`,
+        body:
+          e?.status === 409 && e.message
+            ? `${e.message} Rename that one, then try again.`
+            : n
+              ? "It is still deleted, and its cards are still unfiled."
+              : "It is still deleted.",
+        retry: () => bringSceneBack(scene, n),
+      });
+      return;
+    }
+    await reloadShelf();
+    setNotice(null);
+  };
+
   const blockProps = {
     session,
     campaignId,
@@ -908,7 +977,9 @@ function Sheet({ sessionId }) {
                 }
                 await reloadShelf();
               },
+              deleteScene: removeScene,
             }}
+            deletedSceneId={notice?.where === "shelf" && notice.undo ? (notice.sceneId ?? null) : null}
             notice={<Notice notice={notice} where="shelf" onDismiss={dismiss} />}
           />
 

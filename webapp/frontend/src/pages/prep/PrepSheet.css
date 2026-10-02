@@ -707,6 +707,30 @@ ul.plan__list {
 .qb-prep .sg__kind {
   font-weight: 400;
 }
+/* A card's "File it in" menu hangs below its row, and the kit's list clips
+   what leaves it (`overflow: hidden`, for its rounded corners): the menu was
+   drawn inside the list and cut off at its foot, so on a short list only its
+   head and first item could be seen (#1020). The list lets it out, and the
+   end rows carry the corners instead. */
+.qb-prep .sg .list {
+  overflow: visible;
+}
+.qb-prep .sg .list > li:first-child {
+  border-top-left-radius: calc(var(--r-3) - 1px);
+  border-top-right-radius: calc(var(--r-3) - 1px);
+}
+.qb-prep .sg .list > li:last-child {
+  border-bottom-left-radius: calc(var(--r-3) - 1px);
+  border-bottom-right-radius: calc(var(--r-3) - 1px);
+}
+/* Rename and Delete are a line of text's links: on a touch screen each still
+   takes a finger (WCAG 2.5.8's 24px, and room between the two). */
+@media (pointer: coarse) {
+  .qb-prep .sg__meta .linkish {
+    min-height: 1.5rem;
+    padding: 0 var(--sp-1);
+  }
+}
 .qb-prep .sg__empty {
   padding: var(--sp-3) var(--sp-4);
   font-size: var(--step--1);

@@ -93,6 +93,7 @@ A = {
     'IS-354': (D, 'Nothing scheduled: “Plan without a date”'),
     'CA-145': (E, 'CAMP-2, lane 2'),
     'IS-318': (E, 'TABLE-1, lane 4'),
+    'IS-475': (B, 'Delete on a scene in the Shelf section, with Undo, and every scene in a card’s “File it in” menu (#1020); not drawn, built from the owner’s review'),
     'IS-347': planning,
     'IS-348': planning,
     'IS-352': planning,

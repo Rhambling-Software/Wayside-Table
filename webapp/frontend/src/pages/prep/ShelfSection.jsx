@@ -7,13 +7,18 @@
  * it yet"), and it is made *for this session*, which Planning says. A card
  * with no scene waits in its own group, and its menu files it.
  *
+ * A scene is renamed and deleted here too (IS-318, #1020). Deleting is the
+ * delete Table mode's Scenes panel has: at once, with an Undo (D12); the
+ * server keeps the scene and what was filed in it, the cards read as in no
+ * scene ("No scene yet") until then, and the undo files them back.
+ *
  * Two things the drawing has are not here, on the owner's recommendations:
  * a scene's Foundry map (P2, nothing talks to Foundry until v5.0.0), and
  * "Shows at the start" on each card (P6: nothing shows a card to the players
  * by itself, so the row says what the card is and where it was carried from).
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banner, Busy, Button, Icon, Menu, MenuGroup, MenuItem, Section } from "../../ui/index.js";
 import { displayTitle, kindOf } from "../table/cardKinds.js";
 import { cards as cardsWord, numbered } from "./prepText.js";
@@ -71,13 +76,20 @@ export function NameForm({ label, initial = "", action, onSave, onCancel }) {
   );
 }
 
-/** A card's menu: which scene it is filed in. */
+/**
+ * A card's menu: which scene it is filed in. Every scene is offered, with the
+ * one it is in marked — as the card's menu in Table mode has them (#1020: it
+ * used to leave the card's own scene out, so a session with one scene offered
+ * "No scene" and nothing else).
+ */
 function FileMenu({ card, scenes, busy, onFile }) {
   const [open, setOpen] = useState(false);
   const title = displayTitle(card);
-  const others = scenes.filter((s) => s.id !== card.scene_id);
-  // Nowhere else to put it: no menu, rather than an empty one.
-  if (!card.scene_id && !others.length) return null;
+  // A card whose scene was deleted still names it; it reads as in none.
+  const filedIn = scenes.some((s) => s.id === card.scene_id) ? card.scene_id : null;
+  // Nowhere to put it: no menu, rather than one with only "No scene" in it.
+  if (!scenes.length) return null;
+  const mark = <span aria-hidden="true">✓</span>;
   return (
     <Menu
       open={open}
@@ -87,17 +99,26 @@ function FileMenu({ card, scenes, busy, onFile }) {
       head={<b>File it in</b>}
       trigger={({ ref, props }) => (
         <Button ref={ref} size="sm" variant="ghost" busy={busy} aria-label={`File in a scene: ${title}`} {...props}>
-          {card.scene_id ? "Move" : "File it"}
+          {filedIn ? "Move" : "File it"}
         </Button>
       )}
     >
-      <MenuGroup last>
-        {card.scene_id && <MenuItem onSelect={() => onFile(card, null)}>No scene</MenuItem>}
-        {others.map((s) => (
-          <MenuItem key={s.id} onSelect={() => onFile(card, s.id)}>
+      <MenuGroup>
+        {scenes.map((s) => (
+          <MenuItem
+            key={s.id}
+            role="menuitemradio"
+            aria-checked={filedIn === s.id}
+            onSelect={() => filedIn !== s.id && onFile(card, s.id)}
+          >
+            {filedIn === s.id && mark}
             {s.name}
           </MenuItem>
         ))}
+        <MenuItem role="menuitemradio" aria-checked={!filedIn} onSelect={() => filedIn && onFile(card, null)}>
+          {!filedIn && mark}
+          No scene
+        </MenuItem>
       </MenuGroup>
     </Menu>
   );
@@ -124,7 +145,17 @@ function CardRow({ card, sessionId, carriedFrom, scenes, busy, onFile }) {
   );
 }
 
-function SceneGroup({ scene, cards, renaming, onRename, onStartRename, onCancelRename, rowProps }) {
+function SceneGroup({
+  scene,
+  cards,
+  renaming,
+  deleting,
+  onRename,
+  onStartRename,
+  onCancelRename,
+  onDelete,
+  rowProps,
+}) {
   return (
     <div className="sg">
       <div className="sg__head">
@@ -143,6 +174,18 @@ function SceneGroup({ scene, cards, renaming, onRename, onStartRename, onCancelR
               {cards.length ? cardsWord(cards.length) : "Empty"} ·{" "}
               <button type="button" className="linkish" onClick={onStartRename} aria-label={`Rename ${scene.name}`}>
                 Rename
+              </button>{" "}
+              ·{" "}
+              {/* At once, with an Undo (D12, IS-318): the same delete as Table
+                  mode's Scenes panel. Its cards stay, in no scene. */}
+              <button
+                type="button"
+                className="linkish"
+                aria-label={`Delete ${scene.name}`}
+                aria-busy={deleting || undefined}
+                onClick={() => !deleting && onDelete()}
+              >
+                {deleting && <span className="spin" aria-hidden="true" />} Delete
               </button>
             </span>
           </>
@@ -161,10 +204,16 @@ function SceneGroup({ scene, cards, renaming, onRename, onStartRename, onCancelR
   );
 }
 
-export function ShelfSection({ session, shelf, carriedFrom, busy, routed, on, notice }) {
+export function ShelfSection({ session, shelf, carriedFrom, busy, routed, on, notice, deletedSceneId = null }) {
   const [naming, setNaming] = useState(false);
   const [renaming, setRenaming] = useState(null);
   const { cards, scenes, failed } = shelf;
+  // A deleted scene's group, and its Delete with it, is gone: focus goes to
+  // the Undo that brings it back rather than falling to the page.
+  const noticeRef = useRef(null);
+  useEffect(() => {
+    if (deletedSceneId) noticeRef.current?.querySelector("button")?.focus();
+  }, [deletedSceneId]);
   const loaded = cards != null && scenes != null;
   const live = loaded ? cards : [];
   const unfiled = live.filter((c) => !c.scene_id || !scenes.some((s) => s.id === c.scene_id));
@@ -174,7 +223,7 @@ export function ShelfSection({ session, shelf, carriedFrom, busy, routed, on, no
 
   return (
     <Section id="p-shelf" title="Shelf" head={head}>
-      {notice}
+      <div ref={noticeRef}>{notice}</div>
       {/* Their own row, under the heading: beside it, one of the two wrapped
           alone onto the next line (the drawing's render check). */}
       <div className="row-wrap sg__acts">
@@ -219,6 +268,8 @@ export function ShelfSection({ session, shelf, carriedFrom, busy, routed, on, no
             scene={scene}
             cards={live.filter((c) => c.scene_id === scene.id)}
             renaming={renaming === scene.id}
+            deleting={busy === `scene:${scene.id}`}
+            onDelete={() => on.deleteScene(scene, live.filter((c) => c.scene_id === scene.id).length)}
             onStartRename={() => setRenaming(scene.id)}
             onCancelRename={() => setRenaming(null)}
             onRename={async (name) => {

@@ -409,7 +409,7 @@ All twelve are recorded here with the rest.
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 4 | 6 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
-| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 15 | 5 |
+| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 16 | 5 |
 | [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 32 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
@@ -2926,7 +2926,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | SE-003 | "Prep this session" quick link | GM | `SessionDetail.jsx:1766-1773` | carries the session id into the picker · also: SESS-2 |
 | TB-086 | Prep-page "Session Shelf" header link — the entry point from Prep into the shelf | GM | `CampaignPlanning.jsx:1050-1057` | shown only when an eligible upcoming/in-progress session exists; hidden on phone · also: TABLE-1 |
 
-**Planned** (15)
+**Planned** (16)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2945,6 +2945,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | IS-342 | “Suggest a title” beside a recurring session’s name on its sheet, replacing the Series Titles tool | GM | #659 lane 5 | recurring only; suggestions; titled |
 | IS-354 | “Plan without a date” from the no-session state opens this page | GM | #659 lane 5 (D41) | — · also: PREP-4 |
 | IS-442 | "Suggest the next beat": an AI tool that reads what you want, the beats so far, the last recap and the open arcs and quests, and proposes one beat under Beats, with Add and Another; nothing goes in without Add | GM | #732 lane 6 scoping (D184); the button was drawn in Beats and in the Story arcs drawer with no tool behind it | busy; a proposed beat; nothing to suggest from yet · also: PREP-2 |
+| IS-475 | "Delete" beside "Rename" on each scene in the prep sheet's Shelf section: the delete Table mode's Scenes panel has (IS-318), at once and with an Undo (D12). The scene's cards stay on the shelf, under "No scene yet", and the undo files them back. And a card's "File it in" menu there offers every scene, the one it is in marked, then "No scene" (#1020) | GM | #1020; built without a drawing. The sheet could make and rename a scene but not delete one, and a card's menu left out the scene it was in | deleted, with Undo and how many cards went to "No scene yet"; an empty scene deleted; not deleted, with Try again; an undo refused because the name was taken since |
 
 **Also shown or reached here** (5): CA-145 (CAMP-2), IS-318 (TABLE-1), IS-347 (PREP-4), IS-348 (PREP-4), IS-352 (PREP-4)
 
@@ -5014,12 +5015,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 466 | 466 |
+| IS | 467 | 467 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1735** | **1735** |
+| **Total** | **1736** | **1736** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
