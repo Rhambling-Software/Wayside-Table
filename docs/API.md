@@ -83,7 +83,35 @@ To page through a list, request successive `offset` values (`0`, `limit`,
 > Note: on `GET /api/campaigns/{id}/lore`, the `?search=` filter is applied in
 > the application layer (it spans structured fields and aliases), so
 > `X-Total-Count` reflects the post-filter total and pagination slices that
-> filtered result set.
+> filtered result set. The filtered set is ordered before it is sliced — see
+> [Search order](#search-order) — so the page a query names is on the first
+> page whatever `limit` is.
+
+### Search order
+
+Every search a person types into answers in the same order (#1020), written
+once in `app/services/search_rank.py`:
+
+1. the name **is** the query;
+2. the name starts with it;
+3. a word in the name starts with it;
+4. an alias is the query, starts with it, or has a word that starts with it,
+   in that order;
+5. everything else — a match in the text, the summary or the facts.
+
+Inside a tier the rows keep the order that search had before: the wiki's kind
+then title, a session's date, the rules' full-text rank. Case, accents and
+extra spaces are ignored on both sides (`odile marsh` is `Odilé  Marsh`).
+
+It applies to `GET /api/campaigns/{id}/lore?search=`, to every kind of
+[`search-all`](#get-apicampaignscampaign_idsearch-all) and to
+[`GET /api/game-systems/{system_key}/reference`](#get-apigame-systemssystem_keyreference),
+and it is applied **before** any limit, cap or page.
+
+"The name" is the one the reader knows. An unidentified item is matched and
+ranked by what the party calls it for a player, and by its true name only for
+a GM; its aliases are a GM's too. A page the reader may not see is not in the
+results, and nothing about the order or the counts says it matched.
 
 ---
 
@@ -1534,7 +1562,10 @@ One search box over a whole campaign (SH-9, #667). Members only.
 ```
 
 Each kind is capped at **10** rows in `items`; `by_kind` reports the true counts,
-so a client can say "all 40 in Sessions".
+so a client can say "all 40 in Sessions". Inside a kind the rows are in the
+[search order](#search-order), best name match first, and the cap is applied
+after it: the ten shown are the ten best. A client should draw them in the
+order given.
 
 - **session** — title and summary. `line` is the date and the first matching
   phrase.
@@ -4976,7 +5007,7 @@ Returns all approved lore entries for a campaign.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `search` | string | No | Case-insensitive filter applied to title and body (max 200 chars) |
+| `search` | string | No | Case- and accent-insensitive filter over the title, the text, the facts and the aliases the reader may see (max 200 chars). Results come back in the [search order](#search-order): best name match first |
 
 **Response `200`:** Array of lore entry objects:
 ```json
@@ -6309,10 +6340,14 @@ Search the reference content visible to the caller for one game system.
 
 Considers active instance packs for that system, plus the campaign's own active
 packs when `campaign_id` is given and the caller is a member. Records with
-`visibility: "gm"` are returned only to that campaign's GM. Ordered
-name-prefix first, then full-text rank, then name; where a campaign pack and an
+`visibility: "gm"` are returned only to that campaign's GM. Ordered by the
+[search order](#search-order) on the record's name — the record called exactly
+that, then a name that starts with the query, then a name with a word that
+starts with it — then full-text rank, then name; where a campaign pack and an
 instance pack define the same kind and slug, both are returned adjacently with
-the campaign's first.
+the campaign's first, at the better of their two tiers. A record is matched by
+the start of its name, the start of a word in its name, or full-text search of
+the rest. The order is applied before `limit`.
 
 **Query parameters:**
 

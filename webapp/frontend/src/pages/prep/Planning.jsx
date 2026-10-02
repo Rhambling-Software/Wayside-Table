@@ -16,7 +16,7 @@
  * session or a sheet's tool still go to the sheet (`LegacyPlanning.jsx`).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router";
 import { Banner, Busy, Button, Chip, Doc, Icon, Section, Stop, jumpTo } from "../../ui/index.js";
 import { createScene, updateScene } from "../../api/scenes.js";
@@ -34,6 +34,7 @@ import { PrepToolsContext } from "./tools/PrepTools.jsx";
 import { Margin, TOOL_HOME } from "./tools/Margin.jsx";
 import { ToolsSheet } from "./tools/ToolsSheet.jsx";
 import { cards, madeAt, numbered, spanWords, toolName, whenLine } from "./prepText.js";
+import { useScrollerHeight } from "./useScrollerHeight.js";
 import "../../components/session/session.css";
 import "./PrepSheet.css";
 import "./Planning.css";
@@ -142,7 +143,8 @@ export default function Planning() {
   });
   const onTools = useCallback((next) => setTools((t) => ({ ...t, ...next })), []);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const marginRef = useRef(null);
+  // As the prep sheet's: the margin ends inside the screen (#1020).
+  const [marginRef, setMarginRef] = useScrollerHeight();
 
   /* History's Re-open for a run made for no session lands here (?reopen=). */
   const reopenId = params.get("reopen");
@@ -500,7 +502,7 @@ export default function Planning() {
               )}
             </Section>
           </div>
-          <div className="prep__margin" ref={marginRef}>
+          <div className="prep__margin" ref={setMarginRef}>
             {!sheetOpen && <Margin tools={tools} onTools={onTools} />}
           </div>
         </div>

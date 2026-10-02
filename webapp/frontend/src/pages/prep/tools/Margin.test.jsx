@@ -19,6 +19,7 @@ import * as workbenchApi from "../../../api/workbench.js";
 import * as planningApi from "../../../api/planning.js";
 import * as campaignsApi from "../../../api/campaigns.js";
 import * as searchApi from "../../../api/search.js";
+import * as contentPacksApi from "../../../api/contentPacks.js";
 import * as sheetsApi from "../../../api/sheets.js";
 import { ApiError } from "../../../api/client.js";
 
@@ -64,9 +65,11 @@ vi.mock("../../../api/planning.js", () => ({
 vi.mock("../../../api/campaigns.js", () => ({
   fetchLoreEntries: vi.fn(),
   fetchLoreEntriesPage: vi.fn(),
+  fetchLoreEntry: vi.fn(),
   createLoreEntry: vi.fn(),
   startAppendDraft: vi.fn(),
 }));
+vi.mock("../../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
 vi.mock("../../../api/search.js", () => ({ searchCampaign: vi.fn() }));
 vi.mock("../../../api/sheets.js", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -405,6 +408,159 @@ describe("the lookups (IS-171, IS-172)", () => {
     await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search the wiki" }), "kettle");
     await userEvent.click(await within(drawer).findByRole("button", { name: "Insert Kettlebridge" }));
     expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", { kind: "lore", lore_entry_id: "lore-1" });
+  });
+});
+
+describe("reading a result before inserting it (#1020, IS-472)", () => {
+  const RULES = {
+    items: [
+      { id: "ref-1", kind: "rule", title: "Blackfen adder", line: "creature 1 · a marsh snake", gm: true },
+      { id: "ref-2", kind: "rule", title: "Treat Poison", line: "action · treat it", gm: false },
+    ],
+  };
+  const ADDER = {
+    name: "Blackfen adder",
+    kind: "creature",
+    level: 1,
+    summary: "A small amphibious snake that hunts the reed beds.",
+    traits: ["animal", "amphibious"],
+    stats: null,
+  };
+  const WIKI = {
+    items: [
+      { id: "lore-1", kind: "wiki", title: "Odile Marsh", line: "npc · the quartermaster", gm: false },
+      { id: "lore-2", kind: "wiki", title: "Bastian Crowe", line: "player character · owes Odile a favour", gm: false },
+    ],
+  };
+  const ODILE = {
+    entry: {
+      id: "lore-1",
+      entry_type: "npc",
+      title: "Odile Marsh",
+      summary: "Quartermaster of the Amberwake, and nobody's fool.",
+      pronouns: "she/her",
+      stats: null,
+    },
+    relationships: [],
+    sessions: [],
+  };
+
+  async function rulesFound(scope = margin) {
+    searchApi.searchCampaign.mockResolvedValue(RULES);
+    contentPacksApi.fetchReferenceEntry.mockResolvedValue(ADDER);
+    const drawer = within(scope()).getByRole("region", { name: "Rules & bestiary" });
+    await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search rules and bestiary" }), "adder");
+    await within(drawer).findByRole("button", { name: "Preview Blackfen adder" });
+    return drawer;
+  }
+
+  it("draws a creature in the Rules & bestiary drawer, with Insert and a way back", async () => {
+    renderAt();
+    await openDrawer("Rules & bestiary");
+    const drawer = await rulesFound();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Preview Blackfen adder" }));
+
+    // Table mode's own preview, in the results' place, with focus on it.
+    const preview = within(drawer).getByRole("region", { name: "From the rules" });
+    expect(preview).toHaveFocus();
+    expect(contentPacksApi.fetchReferenceEntry).toHaveBeenCalledWith("ref-1", { campaignId: "c-1" });
+    expect(await within(preview).findByText("A small amphibious snake that hunts the reed beds.")).toBeInTheDocument();
+    expect(within(preview).getByText("animal · amphibious")).toBeInTheDocument();
+    expect(within(preview).getByText("GM only")).toBeInTheDocument();
+    // The list is out of the way, and the search box is still there.
+    expect(within(drawer).queryByRole("button", { name: "Insert Treat Poison" })).not.toBeInTheDocument();
+    expect(within(drawer).getByRole("searchbox", { name: "Search rules and bestiary" })).toHaveValue("adder");
+
+    await userEvent.click(within(preview).getByRole("button", { name: "Insert Blackfen adder" }));
+    expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", { kind: "rule", reference_entry_id: "ref-1" });
+    expect(await within(preview).findByText("In the sheet")).toBeInTheDocument();
+
+    await userEvent.click(within(preview).getByRole("button", { name: "Back to results" }));
+    expect(within(drawer).queryByRole("region", { name: "From the rules" })).not.toBeInTheDocument();
+    // Focus is back on the result it was opened from, which says it is in.
+    const back = within(drawer).getByRole("button", { name: "Preview Blackfen adder" });
+    expect(back).toHaveFocus();
+    expect(within(back.closest("li")).getByText("In the sheet")).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Insert Treat Poison" })).toBeInTheDocument();
+  });
+
+  it("draws a wiki page in the Wiki drawer, by keyboard, and Escape goes back to the result", async () => {
+    searchApi.searchCampaign.mockResolvedValue(WIKI);
+    campaignsApi.fetchLoreEntry.mockResolvedValue(ODILE);
+    renderAt();
+    const drawer = await openDrawer("Wiki");
+    await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search the wiki" }), "odile");
+    const title = await within(drawer).findByRole("button", { name: "Preview Odile Marsh" });
+    // The results in the order the server gave them: nothing here re-sorts.
+    expect(within(drawer).getAllByRole("button", { name: /^Preview / }).map((b) => b.textContent)).toEqual([
+      "Odile Marsh",
+      "Bastian Crowe",
+    ]);
+
+    title.focus();
+    await userEvent.keyboard("{Enter}");
+    const preview = within(drawer).getByRole("region", { name: "From the wiki" });
+    expect(preview).toHaveFocus();
+    expect(campaignsApi.fetchLoreEntry).toHaveBeenCalledWith("c-1", "lore-1");
+    expect(await within(preview).findByText("Quartermaster of the Amberwake, and nobody's fool.")).toBeInTheDocument();
+    expect(within(preview).getByRole("button", { name: "Insert Odile Marsh" })).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    expect(within(drawer).queryByRole("region", { name: "From the wiki" })).not.toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Preview Odile Marsh" })).toHaveFocus();
+    expect(prepApi.insertPrepItem).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the results when the search is typed in again", async () => {
+    renderAt();
+    await openDrawer("Rules & bestiary");
+    const drawer = await rulesFound();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Preview Blackfen adder" }));
+    expect(within(drawer).getByRole("region", { name: "From the rules" })).toBeInTheDocument();
+    await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search rules and bestiary" }), "s");
+    expect(within(drawer).queryByRole("region", { name: "From the rules" })).not.toBeInTheDocument();
+    expect(await within(drawer).findByRole("button", { name: "Preview Blackfen adder" })).toBeInTheDocument();
+  });
+
+  it("says a page that would not load, and the way back still works", async () => {
+    searchApi.searchCampaign.mockResolvedValue(WIKI);
+    campaignsApi.fetchLoreEntry.mockRejectedValue(new Error("boom"));
+    renderAt();
+    const drawer = await openDrawer("Wiki");
+    await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search the wiki" }), "odile");
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Preview Odile Marsh" }));
+    const preview = within(drawer).getByRole("region", { name: "From the wiki" });
+    expect(await within(preview).findByText("This would not load")).toBeInTheDocument();
+    expect(within(preview).getByText("Nothing in the sheet changed.")).toBeInTheDocument();
+    await userEvent.click(within(preview).getByRole("button", { name: "Back to results" }));
+    expect(within(drawer).getByRole("button", { name: "Preview Odile Marsh" })).toHaveFocus();
+  });
+
+  it("puts the group of the best match first, as the server ordered them", async () => {
+    searchApi.searchCampaign.mockResolvedValue({ items: [RULES.items[1], RULES.items[0]] });
+    renderAt();
+    const drawer = await openDrawer("Rules & bestiary");
+    await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search rules and bestiary" }), "poison");
+    await within(drawer).findByRole("button", { name: "Preview Treat Poison" });
+    expect(within(drawer).getAllByText(/^(Bestiary|Rules)$/).map((el) => el.textContent)).toEqual(["Rules", "Bestiary"]);
+  });
+
+  it("works in the phone's Tools sheet, where Escape closes the preview and not the sheet", async () => {
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });
+    await userEvent.click(screen.getByRole("button", { name: /^Tools$/ }));
+    const dialog = () => screen.getByRole("dialog", { name: "Tools" });
+    await userEvent.click(within(dialog()).getByRole("button", { name: /^Rules & bestiary/ }));
+    const drawer = await rulesFound(dialog);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Preview Blackfen adder" }));
+    const preview = within(drawer).getByRole("region", { name: "From the rules" });
+    expect(await within(preview).findByText("A small amphibious snake that hunts the reed beds.")).toBeInTheDocument();
+    expect(within(preview).getByRole("button", { name: "Insert Blackfen adder" })).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    expect(within(drawer).queryByRole("region", { name: "From the rules" })).not.toBeInTheDocument();
+    expect(dialog()).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Preview Blackfen adder" })).toHaveFocus();
   });
 });
 

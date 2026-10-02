@@ -3927,7 +3927,9 @@ async def list_lore_entries(
     audience in the WHERE), each with its text rendered for them. ``X-Total-Count``
     is the total after search/type filtering. Because ?search= is applied in Python
     (it spans structured fields and aliases), pagination here slices the filtered
-    result set.
+    result set. With ?search= the list is best name match first (#1020,
+    ``search_rank``), ranked before it is sliced, so the page named by the query
+    is on the first page whatever the limit.
     """
     reader = await _page_reader(db, campaign_id, current_user.id)
     entries = await lore_service.list_lore_entries(

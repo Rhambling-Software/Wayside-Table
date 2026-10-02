@@ -344,6 +344,7 @@ export default function Front() {
             onOpen={openResult}
             placeholder="Search the wiki and the rules"
             label="Search the wiki and the rules"
+            className="wiki-search"
           />
         </Section>
       </Doc>
@@ -365,6 +366,8 @@ export default function Front() {
           onOpen={openResult}
           placeholder="A name, a place, a thing or a rule"
           label="Search the wiki and the rules"
+          // The results open under the box, at its width (Front.css, #1020).
+          className="wiki-search"
         />
       </Section>
       <WhereParty campaignId={campaignId} sessions={sessions} />

@@ -77,6 +77,7 @@ import {
   whenLine,
 } from "./prepText.js";
 import { useSheet } from "./useSheet.js";
+import { useScrollerHeight } from "./useScrollerHeight.js";
 import { PrepToolsContext } from "./tools/PrepTools.jsx";
 import { Margin, TOOL_HOME } from "./tools/Margin.jsx";
 import { ToolsSheet } from "./tools/ToolsSheet.jsx";
@@ -507,7 +508,9 @@ function Sheet({ sessionId }) {
   const onTools = useCallback((next) => setTools((t) => ({ ...t, ...next })), []);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [titling, setTitling] = useState(() => params.get("tool") === "series_titles");
-  const marginRef = useRef(null);
+  // The margin is told how tall the page's scroller is, so a long drawer ends
+  // inside the screen and not behind the footer (#1020).
+  const [marginRef, setMarginRef] = useScrollerHeight();
 
   /* History's Re-open (PREP-3) arrives as ?reopen=<run>: its drawer opens
      with the run in it, once the sheet is here to open it beside. */
@@ -927,7 +930,7 @@ function Sheet({ sessionId }) {
             routed={routed}
           />
         </div>
-        <div className="prep__margin" ref={marginRef}>
+        <div className="prep__margin" ref={setMarginRef}>
           {/* Not mounted on a phone's first paint either way: the container
               query hides it, and its drawers only read once opened. */}
           {!sheetOpen && <Margin tools={tools} onTools={onTools} onBeat={addBeat} />}

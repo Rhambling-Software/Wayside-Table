@@ -8,11 +8,21 @@
  * Rules for everything else. Asking the rules a question (IS-189) is still
  * speculative, so this is search only. There is no "Convert stat blocks in
  * bulk" link (P9): conversion is lane 11's, between sheets.
+ *
+ * **A result can be read before it is inserted** (#1020, IS-472). Its title is
+ * a button, and choosing it draws the entry in the drawer, in the results'
+ * place — Table mode's own preview (`table/Preview.jsx`'s `Peek`: the page as
+ * the GM reads it, a creature as its block, a rule as its text), which is how
+ * Find does it. Insert is there too, and "Back to results" or Escape puts the
+ * list back with focus on the result it came from. The search box stays, and
+ * typing in it is another way back. The results are drawn in the order the
+ * server sent them, which is the best name match first.
  */
 
-import { useEffect, useState } from "react";
-import { Busy, Button } from "../../../ui/index.js";
+import { useEffect, useRef, useState } from "react";
+import { Busy, Button, Chip } from "../../../ui/index.js";
 import { searchCampaign } from "../../../api/search.js";
+import { Peek } from "../../table/Preview.jsx";
 import { Done } from "./ResultActions.jsx";
 import { keepWords, usePrepTools } from "./PrepTools.jsx";
 
@@ -46,75 +56,153 @@ function useSearch(campaignId, kind, q) {
   return { asking: Boolean(key), answered, items: answered ? answer.items : [], failed: answered && answer.failed };
 }
 
-function Hit({ item, body }) {
-  const ctx = usePrepTools();
-  const { insert } = ctx;
-  const words = keepWords(ctx);
-  const [state, setState] = useState("idle");
-  const go = async () => {
-    setState("busy");
-    try {
-      await insert(body);
-      setState("done");
-    } catch {
-      setState("failed");
-    }
-  };
+/** Insert (or Keep, on Planning), and what became of it: on a row and in the preview. */
+function Keep({ item, state, words, onKeep }) {
+  if (state === "done") return <Done>{words.done}</Done>;
+  return (
+    <Button size="sm" busy={state === "busy"} aria-label={`${words.short} ${item.title}`} onClick={onKeep}>
+      {state === "failed" ? "Try again" : words.short}
+    </Button>
+  );
+}
+
+function Hit({ item, state, words, onKeep, onPeek }) {
   const meta = [capital(kindOf(item.line)), item.gm ? "GM only" : null].filter(Boolean).join(" · ");
   return (
     <li className="lk">
       <div>
-        <div className="lk__title">{item.title}</div>
+        {/* The title is the way to read it first. Its name says so, and
+            carries the title it shows (WCAG 2.5.3). */}
+        <button
+          type="button"
+          className="linkish lk__title"
+          data-hit={item.id}
+          aria-label={`Preview ${item.title}`}
+          onClick={onPeek}
+        >
+          {item.title}
+        </button>
         <div className="lk__meta">{meta}</div>
         {restOf(item.line) && <div className="lk__line">{restOf(item.line)}</div>}
       </div>
-      {state === "done" ? (
-        <Done>{words.done}</Done>
-      ) : (
-        <Button size="sm" busy={state === "busy"} aria-label={`${words.short} ${item.title}`} onClick={go}>
-          {state === "failed" ? "Try again" : words.short}
-        </Button>
-      )}
+      <Keep item={item} state={state} words={words} onKeep={onKeep} />
     </li>
   );
 }
 
 function Lookup({ kind, label, placeholder, groupsOf, bodyOf }) {
-  const { campaignId } = usePrepTools();
+  const ctx = usePrepTools();
+  const { campaignId, insert } = ctx;
+  const words = keepWords(ctx);
   const [q, setQ] = useState("");
+  // The result being read, and what became of each Insert: kept here rather
+  // than on the row, so the preview and the row say the same thing.
+  const [peek, setPeek] = useState(null);
+  const [kept, setKept] = useState({});
+  const root = useRef(null);
+  const backTo = useRef(null);
   const found = useSearch(campaignId, kind, q);
   const groups = groupsOf(found.items);
+
+  const keep = async (item) => {
+    setKept((k) => ({ ...k, [item.id]: "busy" }));
+    try {
+      await insert(bodyOf(item));
+      setKept((k) => ({ ...k, [item.id]: "done" }));
+    } catch {
+      setKept((k) => ({ ...k, [item.id]: "failed" }));
+    }
+  };
+
+  const back = () => {
+    backTo.current = peek?.id ?? null;
+    setPeek(null);
+  };
+  // Back from a preview, focus returns to the result it was opened from; if
+  // that result has gone, to the search box.
+  useEffect(() => {
+    if (peek || backTo.current == null) return;
+    const id = backTo.current;
+    backTo.current = null;
+    const hits = Array.from(root.current?.querySelectorAll("[data-hit]") ?? []);
+    (hits.find((el) => el.dataset.hit === String(id)) ?? root.current?.querySelector("input"))?.focus();
+  }, [peek]);
+
   return (
-    <div className="lookup">
+    <div className="lookup" ref={root}>
       <input
         className="field"
         type="search"
         aria-label={label}
         placeholder={placeholder}
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setPeek(null);
+        }}
       />
-      {found.asking && !found.answered && <Busy>Searching…</Busy>}
-      {found.failed && (
-        <p className="tfield__err" role="alert">
-          The search did not answer. Try again in a moment.
-        </p>
+      {peek ? (
+        <Peek
+          target={{ kind, id: peek.id }}
+          campaignId={campaignId}
+          unchanged={ctx.sessionId ? "Nothing in the sheet changed." : "Nothing was kept."}
+          close={
+            <Button size="sm" variant="ghost" onClick={back}>
+              Back to results
+            </Button>
+          }
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            // Escape is the way back to the list. In the phone's Tools sheet
+            // it would otherwise close the whole sheet under the preview.
+            e.preventDefault();
+            e.stopPropagation();
+            back();
+          }}
+        >
+          {() => (
+            <div className="drawer__acts">
+              <Keep item={peek} state={kept[peek.id]} words={words} onKeep={() => keep(peek)} />
+              {peek.gm && (
+                <Chip kind="gm" icon="gm-only">
+                  GM only
+                </Chip>
+              )}
+            </div>
+          )}
+        </Peek>
+      ) : (
+        <>
+          {found.asking && !found.answered && <Busy>Searching…</Busy>}
+          {found.failed && (
+            <p className="tfield__err" role="alert">
+              The search did not answer. Try again in a moment.
+            </p>
+          )}
+          {found.answered && !found.failed && found.items.length === 0 && (
+            <p className="muted" role="status">
+              Nothing matches “{q.trim()}”.
+            </p>
+          )}
+          {groups.map((g) => (
+            <div key={g.label} className="lookup__group">
+              {g.label && <span className="label">{g.label}</span>}
+              <ul className="drawer__rows">
+                {g.items.map((item) => (
+                  <Hit
+                    key={item.id}
+                    item={item}
+                    state={kept[item.id]}
+                    words={words}
+                    onKeep={() => keep(item)}
+                    onPeek={() => setPeek(item)}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </>
       )}
-      {found.answered && !found.failed && found.items.length === 0 && (
-        <p className="muted" role="status">
-          Nothing matches “{q.trim()}”.
-        </p>
-      )}
-      {groups.map((g) => (
-        <div key={g.label} className="lookup__group">
-          {g.label && <span className="label">{g.label}</span>}
-          <ul className="drawer__rows">
-            {g.items.map((item) => (
-              <Hit key={item.id} item={item} body={bodyOf(item)} />
-            ))}
-          </ul>
-        </div>
-      ))}
     </div>
   );
 }
@@ -125,12 +213,18 @@ export function RulesDrawer() {
       kind="rule"
       label="Search rules and bestiary"
       placeholder="poison, concealed, adder…"
-      groupsOf={(items) =>
-        [
-          { label: "Bestiary", items: items.filter((i) => /creature/i.test(kindOf(i.line))) },
-          { label: "Rules", items: items.filter((i) => !/creature/i.test(kindOf(i.line))) },
-        ].filter((g) => g.items.length)
-      }
+      groupsOf={(items) => {
+        // The group of the best match is first (#1020): a rule called what
+        // was typed is not put under a creature that only mentions it.
+        const groups = [];
+        for (const item of items) {
+          const name = /creature/i.test(kindOf(item.line)) ? "Bestiary" : "Rules";
+          const group = groups.find((g) => g.label === name);
+          if (group) group.items.push(item);
+          else groups.push({ label: name, items: [item] });
+        }
+        return groups;
+      }}
       bodyOf={(item) => ({ kind: "rule", reference_entry_id: item.id })}
     />
   );
