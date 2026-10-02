@@ -962,7 +962,7 @@ _Today:_ new (#655)
 | IS-150 | A new group thread notifies every campaign member | member | #654 | — |
 | IS-151 | Replies notify only followers: the thread's starter, anyone who has replied, the GM, anyone who clicked Follow | member | #654 | — |
 | IS-159 | Opening the bell lists every notification, newest first | user | #655 | empty / populated |
-| IS-160 | Mark one notification read, or mark all read | user | #655 | — |
+| IS-160 | Mark one notification read, or mark all read; opening a notification (click, Enter, or a new tab) marks it read too, and the tick beside it marks it without opening | user | #655 | — |
 | IS-161 | Notification text is built when opened, from the subject and the reader's current permissions | user | #655 | — |
 | IS-162 | A notification whose subject the reader can no longer see reads "no longer available" instead of the old text | user | #655 | unavailable state |
 | IS-466 | "Show older" at the foot of the bell's list, when there may be more than the newest twenty; it adds the next twenty beneath and moves focus to the first of them, reads "Loading…" while it works, says so if the older ones did not come and stays to be tried again, and is gone when nothing older is left (#1000) | user | #1000 | more / loading / failed / none left |

@@ -1,7 +1,7 @@
 /**
  * Scroll position across a navigation (#796, part 2).
  *
- * `.book__main` is the one scrollable region inside the frame (`ui/AppShell`)
+ * `.book__scroll` (which holds the `<main>` and the footer) is the one scrollable region inside the frame (`ui/AppShell`)
  * — the frame itself is a fixed height and the window never scrolls — and
  * nothing reset it before this: a new page opened wherever the last one had
  * left the scrollbar. On a **forward navigation** (a new pathname) this puts
@@ -47,7 +47,7 @@ import { HEADING_WAIT, fragmentTarget } from "./useRouteFocus.js";
 const remembered = new Map();
 
 /**
- * @param mainRef  the Book's `<main>`, the container that actually scrolls
+ * @param mainRef  the Book's scroller (`.book__scroll`), the container that actually scrolls
  * @param pathname the address's path; a change of it is a change of page
  * @param hash     the address's fragment, for a navigation into a section
  */

@@ -59,6 +59,17 @@
   color: var(--chrome-accent);
 }
 
+/* The wordmark as a link (#1020): `.appbar a` above would paint the whole of
+   it in the chrome's ink, and the first letters are the accent. One class more
+   than that rule. */
+.appbar a.appbar__brand {
+  color: var(--chrome-accent);
+  text-decoration: none;
+}
+.appbar a.appbar__brand:hover {
+  text-decoration: underline;
+}
+
 /* The breadcrumb: faint, with the campaign in the ink colour. */
 .crumb {
   display: inline-flex;

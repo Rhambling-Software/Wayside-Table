@@ -23,6 +23,21 @@ describe("AppBar", () => {
     expect(tails).toEqual(["uest ", "oard"]);
   });
 
+  it("is a link home, named for where it goes, when it is given an address (#1020)", () => {
+    const { container } = render(<AppBar brandHref="/dashboard" />);
+    const brand = screen.getByRole("link", { name: "Quest Board, home" });
+    expect(brand).toHaveAttribute("href", "/dashboard");
+    expect(brand).toHaveClass("appbar__brand");
+    // Still the same mark inside it, for the container query to shrink.
+    expect([...brand.querySelectorAll(".appbar__word")].map((n) => n.textContent)).toEqual(["uest ", "oard"]);
+    expect(container.querySelectorAll("a.appbar__brand")).toHaveLength(1);
+  });
+
+  it("is a plain mark, not a link, with no address (the kit's bars)", () => {
+    render(<AppBar />);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("gives each crumb segment its full text as a title, for when a long one is cut short", () => {
     render(<AppBar crumb={[{ label: "A very long campaign name", href: "/c/1" }, { label: "The page with a very long name" }]} />);
     const nav = screen.getByRole("navigation", { name: "Breadcrumb" });

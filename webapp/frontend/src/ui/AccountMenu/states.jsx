@@ -7,14 +7,16 @@ function Bed({ children }) {
   return <div style={{ minHeight: "24rem", display: "flex", justifyContent: "flex-end", alignItems: "flex-start" }}>{children}</div>;
 }
 
-/* The stills start open, which is the state worth looking at; the disc still
-   works, so a reviewer can shut one and open it again. The theme is local
-   state here, so picking one does not repaint the reference page. */
+/* The stills are open, which is the state worth looking at, and stay open
+   (#1020): the panel closes on a press anywhere outside it and on Escape, and
+   on this page "outside" is everything else, so pressing anything blanked
+   every one of them. Open is the page's here, and shutting is a no-op. The
+   theme is local state, so picking one does not repaint the reference page. */
 function Demo({ theme: start = "auto", ...rest }) {
   const [theme, setTheme] = useState(start);
   return (
     <Bed>
-      <AccountMenu defaultOpen theme={{ value: theme, onChange: setTheme }} onSignOut={() => {}} {...rest} />
+      <AccountMenu open onOpen={() => {}} onClose={() => {}} theme={{ value: theme, onChange: setTheme }} onSignOut={() => {}} {...rest} />
     </Bed>
   );
 }

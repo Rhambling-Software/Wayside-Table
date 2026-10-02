@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Search } from "./index.jsx";
 
 /* The campaign the whole prototype is set in. Invented, like the rest of the
@@ -88,9 +88,33 @@ const find = (q) => {
 function Demo({ start = "", results, transcripts: hasSwitch = false, deepStart = false, bed = "36rem", ...rest }) {
   const [q, setQ] = useState(start);
   const [deep, setDeep] = useState(deepStart);
+  /* The panel closes on a press anywhere outside it, and on Escape, with its
+     own state — which on this page meant pressing *anything* (another
+     specimen, the Light/Dark switch) blanked every still that was showing a
+     panel, with nothing to bring it back (#1020). The box and its text are
+     this Demo's, so the Demo draws a fresh Search after such a press, and the
+     panel is there again. The component is unchanged. */
+  const [again, setAgain] = useState(0);
+  const bedRef = useRef(null);
+  useEffect(() => {
+    const redraw = () => setAgain((n) => n + 1);
+    const onPress = (e) => {
+      if (!bedRef.current?.contains(e.target)) redraw();
+    };
+    const onKey = (e) => e.key === "Escape" && redraw();
+    document.addEventListener("mousedown", onPress, true);
+    document.addEventListener("touchstart", onPress, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPress, true);
+      document.removeEventListener("touchstart", onPress, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
   return (
-    <div style={{ minHeight: bed, display: "flex", justifyContent: "flex-end", alignItems: "flex-start" }}>
+    <div ref={bedRef} style={{ minHeight: bed, display: "flex", justifyContent: "flex-end", alignItems: "flex-start" }}>
       <Search
+        key={again}
         value={q}
         onChange={setQ}
         results={results ?? find(q)}

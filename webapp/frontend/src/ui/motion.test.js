@@ -34,7 +34,7 @@ describe("the page does not glide on its own", () => {
   // them. A scroll the reader asked for glides through `jumpTo` instead.
   it("sets no stylesheet's scroll-behavior to smooth", () => {
     // Read, not just listed: the Book's own sheet is among them, with its rules.
-    expect(sheets["ui/AppShell/AppShell.css"]).toMatch(/\.book__main\s*\{/);
+    expect(sheets["ui/AppShell/AppShell.css"]).toMatch(/\.book__scroll\s*\{/);
     const smooth = Object.entries(sheets)
       .filter(([, css]) => /scroll-behavior\s*:\s*smooth/.test(css.replace(/\/\*[\s\S]*?\*\//g, "")))
       .map(([file]) => file);
