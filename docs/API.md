@@ -5512,6 +5512,24 @@ Returns a user's profile, campaign memberships, and attendance stats.
 
 ---
 
+### `GET /api/admin/recordings`
+
+Every session with audio on disk (processing, ready, failed or in the bin),
+admin only. Besides the status and bin fields, each row says when the nightly
+retention sweep will bin the audio (#872):
+
+| Field | Meaning |
+|---|---|
+| `audio_expires_at` | The instant the sweep's window catches this audio, from `retention.audio_expires_at` (the function `audio_window_catches` itself uses). `null` when the mode keeps audio for good, when it bins on approval and the session is not approved, when it is already in the bin, in flight, has no audio, or its campaign is in the bin |
+| `audio_retention_mode` | The campaign's effective mode (after the instance cap): `trash_after_approval`, `retain_days` or `retain_indefinitely` |
+| `audio_retention_days` | The effective number of days (meaningful for `retain_days`) |
+| `audio_retention_source` | Whose setting that is: `campaign` (its own), `instance` (it uses the instance's) or `cap` (its own was longer than the instance cap and was narrowed) |
+| `content_approved` | Whether a GM has approved the session's summary |
+
+The five fields are additive; existing fields are unchanged.
+
+---
+
 ### `GET /api/admin/campaigns`
 
 Every campaign on the instance, regardless of the caller's membership. Campaign
@@ -5556,7 +5574,8 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
     "retention_overrides": { "audio_retention_mode": "retain_days", "audio_retention_days": 90 },
     "is_archived": false,
     "created_at": "datetime",
-    "deleted_at": null
+    "deleted_at": null,
+    "purge_at": null
   }
 ]
 ```
@@ -5573,6 +5592,7 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 | `uses_own_ai` | `true` when a `campaign_ai_settings` row gives this campaign its own LLM or ASR endpoint, independent of whether `allow_campaign_ai_overrides` currently makes that endpoint effective |
 | `retention_overrides` | Only the per-campaign retention fields that are actually set (`audio_retention_mode`, `audio_retention_days`, `transcript_retention_mode`, `transcript_retention_months`). `{}` means the campaign inherits the instance defaults |
 | `deleted_at` | Always present; `null` unless `include_deleted` surfaced a trashed campaign |
+| `purge_at` | Always present; when a campaign in the bin goes for good (`deleted_at` plus the bin's days, from `retention.trash_purge_at`, the purge's own arithmetic); `null` unless the campaign is in the bin (#872) |
 
 **Error responses:**
 - `403` — Caller is not an admin

@@ -744,6 +744,170 @@ async def test_admin_list_recordings(
     assert any(r["session_id"] == str(ready_audio_session.id) for r in recordings)
 
 
+# ── "Kept until" on the recordings list (#872, ADMIN-6) ────────────────────────
+#
+# The date shown must be the date the sweep acts on, so every expectation here
+# is taken from ``retention.audio_expires_at`` fed the policy
+# ``get_effective_retention`` resolves, and the sweep's own
+# ``audio_window_catches`` is asked either side of it.
+
+
+async def _recording(
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    *,
+    status: AudioProcessingStatus = AudioProcessingStatus.ready,
+    approved: bool = False,
+    audio: bool = True,
+) -> Session:
+    from datetime import datetime, timedelta, timezone
+
+    processed = datetime.now(timezone.utc) - timedelta(days=10)
+    s = Session(
+        campaign_id=campaign.id,
+        title="Kept",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_file_path="/tmp/questboard-audio-test/k" if audio else None,
+        audio_processing_status=status,
+        audio_processed_at=processed,
+        transcript_updated_at=processed,
+        transcript="[00:00:01] Dana: Hello.",
+        audio_trashed_at=processed if status == AudioProcessingStatus.trashed else None,
+        content_approved_at=processed if approved else None,
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
+async def _row(admin_client: AsyncClient, session: Session) -> dict:
+    resp = await admin_client.get("/api/admin/recordings")
+    assert resp.status_code == 200
+    return next(r for r in resp.json() if r["session_id"] == str(session.id))
+
+
+async def _assert_sweep_date(
+    db: AsyncSession, campaign: Campaign, session: Session, row: dict
+) -> None:
+    """The row's date is the sweep's: caught just after it, not just before."""
+    from datetime import datetime, timedelta
+
+    from app import retention
+
+    policy = await settings_service.get_effective_retention(db, campaign)
+    expected = retention.audio_expires_at(session, policy)
+    assert expected is not None
+    assert datetime.fromisoformat(row["audio_expires_at"]) == expected
+    assert retention.audio_window_catches(
+        session, policy, expected + timedelta(seconds=1)
+    )
+    assert not retention.audio_window_catches(
+        session, policy, expected - timedelta(seconds=1)
+    )
+
+
+async def test_recordings_expiry_campaigns_own_days(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    campaign.audio_retention_mode = "retain_days"
+    campaign.audio_retention_days = 90
+    s = await _recording(db, campaign, gm_user)
+    row = await _row(admin_client, s)
+    assert row["audio_retention_mode"] == "retain_days"
+    assert row["audio_retention_days"] == 90
+    assert row["audio_retention_source"] == "campaign"
+    await _assert_sweep_date(db, campaign, s, row)
+
+
+async def test_recordings_expiry_the_instances_days(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    await settings_service.set_audio_retention_policy(db, "retain_days", 30)
+    campaign.audio_retention_mode = None
+    campaign.audio_retention_days = None
+    s = await _recording(db, campaign, gm_user)
+    row = await _row(admin_client, s)
+    assert row["audio_retention_days"] == 30
+    assert row["audio_retention_source"] == "instance"
+    await _assert_sweep_date(db, campaign, s, row)
+
+
+async def test_recordings_expiry_is_capped_by_the_instance(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    await settings_service.set_audio_retention_policy(
+        db, "retain_days", 30, "retain_days", 60
+    )
+    campaign.audio_retention_mode = "retain_days"
+    campaign.audio_retention_days = 365  # written before the cap existed
+    s = await _recording(db, campaign, gm_user)
+    row = await _row(admin_client, s)
+    assert row["audio_retention_days"] == 60
+    assert row["audio_retention_source"] == "cap"
+    await _assert_sweep_date(db, campaign, s, row)
+
+
+async def test_recordings_expiry_none_when_kept_for_good(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    campaign.audio_retention_mode = "retain_indefinitely"
+    s = await _recording(db, campaign, gm_user)
+    row = await _row(admin_client, s)
+    assert row["audio_expires_at"] is None
+    assert row["audio_retention_mode"] == "retain_indefinitely"
+
+
+async def test_recordings_expiry_bin_once_approved_before_and_after(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    campaign.audio_retention_mode = "trash_after_approval"
+    waiting = await _recording(db, campaign, gm_user)
+    row = await _row(admin_client, waiting)
+    assert row["audio_expires_at"] is None
+    assert row["content_approved"] is False
+
+    approved = await _recording(db, campaign, gm_user, approved=True)
+    row = await _row(admin_client, approved)
+    assert row["content_approved"] is True
+    from app import retention
+
+    policy = await settings_service.get_effective_retention(db, campaign)
+    assert retention.audio_window_catches(approved, policy, retention.retention_now())
+    assert datetime_eq(row["audio_expires_at"], approved.content_approved_at)
+
+
+def datetime_eq(iso: str, expected) -> bool:
+    from datetime import datetime
+
+    return datetime.fromisoformat(iso) == expected
+
+
+async def test_recordings_expiry_none_when_already_binned(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    campaign.audio_retention_mode = "retain_days"
+    campaign.audio_retention_days = 90
+    s = await _recording(db, campaign, gm_user, status=AudioProcessingStatus.trashed)
+    row = await _row(admin_client, s)
+    assert row["audio_expires_at"] is None
+    assert row["permanent_deletion_at"] is not None
+
+
+async def test_recordings_expiry_none_without_audio(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    campaign.audio_retention_mode = "retain_days"
+    campaign.audio_retention_days = 90
+    s = await _recording(db, campaign, gm_user, status=AudioProcessingStatus.failed)
+    s.audio_file_path = None
+    await db.flush()
+    row = await _row(admin_client, s)
+    assert row["audio_expires_at"] is None
+
+
 async def test_admin_restore_audio(
     admin_client: AsyncClient,
     campaign: Campaign,
