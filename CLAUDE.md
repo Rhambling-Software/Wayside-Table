@@ -258,6 +258,11 @@ only copy: do not restate them elsewhere.
 - **where:** local-docker   # from the former .claude/skills/qb-test/SKILL.md
 - On Windows every `docker` command below runs through PowerShell (the backtick is its line continuation). Git Bash rewrites `/repo` into a Windows path.
 - `<repo>` in a recipe is the repo root, or the current worktree. The recipes mount the repo root, so a worktree tests its own checkout.
+- **dev-server alternative** (a machine with no Docker, such as `claude-dev`): every `local-docker` suite runs as `where: dev-server`, `sync: work-dir`. The commands are the ones below, unchanged apart from the shell:
+  - `<repo>` is the work directory on `docker-test`, written as an absolute path (`/home/claude/work/...`): `~` does not expand inside the quoted `-v` argument.
+  - Each command goes on one line (drop the PowerShell backticks), and paths take forward slashes (`<repo>/webapp/frontend`, `<repo>/bot`).
+  - It tests committed code only (`git archive HEAD`).
+  - `checks` needs no Docker: run it in the local checkout with `python3` in place of `py -3`.
 - **suites:**
   - `backend` (slow: ~9 min, about 5,800 tests): pytest over the backend against a throwaway Postgres. The default run is long: pass a selector (`tests/test_<area>*.py` or `-k <name>`) for the modules you touched, and leave the full run to the `verify` workflow or CI. Run it in the background. It deselects the synthetic-session harness (`-m "not synthetic"`, the same as CI's backend job); that is the `synthetic` suite.
     ```powershell
@@ -356,8 +361,8 @@ only copy: do not restate them elsewhere.
 ### Deploy
 - **model:** source   # the former qb-deploy-dev skill pulls the repo on the dev host and runs `docker compose up -d --build`; the running `APP_VERSION` is whatever is checked out
 - **dev path:** ~/projects/Quest-Board   # from the former qb-deploy-dev skill (user `claude` on `docker-test`)
-- **compose project:** TODO(ask): what is the compose project name on the dev host? No `name:` is set in the compose files and the former skill ran bare `docker compose` from the dev path, so it is the implicit one derived from the directory name; confirm with `docker compose ls` on the host.
-- **health:** `curl -s http://localhost:8000/ready` run on the dev host returns ready; and `docker compose ps` shows every service running or healthy   # from the former qb-deploy-dev skill
+- **compose project:** quest-board   # from `docker compose ls` on docker-test (2026-10-02); no `name:` is set in the compose files, so it is derived from the directory name
+- **health:** `docker compose -p quest-board exec -T backend python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/ready').read().decode())"` prints `{"status":"ok"}`; and `docker compose -p quest-board ps` shows every service running or healthy   # the backend's port 8000 is not published on the dev host (only the frontend is, on 18081), so a `curl` from the host cannot reach `/ready`; this is the compose healthcheck's own probe
 - **version probe:** `docker compose exec -T backend python -c "import app.version as v; print(v.APP_VERSION)"`, compared with `webapp/backend/app/version.py` at the checked-out commit   # from the former qb-deploy-dev skill
 - **logs:** `docker compose logs backend --since=3m | grep -iE "error|traceback"`   # from the former qb-deploy-dev skill
 - The dev host is `docker-test` (the SSH alias `ai-dev-server` was the old name of the same machine). The dev bot has no Discord token, so bot behaviour cannot be verified there. Dev has real users and nothing outbound.
