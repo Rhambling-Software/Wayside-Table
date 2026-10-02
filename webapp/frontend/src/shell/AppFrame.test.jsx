@@ -842,6 +842,82 @@ describe("the bell", () => {
     expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
   });
 
+  describe("opening a notification clears it (#1020)", () => {
+    const note = (id, unread) => ({
+      id,
+      kind: "vote",
+      what: `Note ${id}`,
+      meta: "10 minutes ago",
+      href: `/sessions/${id}`,
+      unread,
+    });
+    const openWith = async (user, items, unread) => {
+      api.fetchUnreadCount.mockResolvedValue({ unread });
+      api.fetchNotifications.mockResolvedValue({ items, unread });
+      api.markRead.mockResolvedValue(null);
+      const router = renderAt("/dashboard");
+      await user.click(
+        await screen.findByRole("button", { name: unread ? `Notifications, ${unread} unread` : "Notifications" }),
+      );
+      const panel = await screen.findByRole("dialog", { name: "Notifications" });
+      return { router, panel };
+    };
+
+    it("marks it read once when its link is clicked, lowers the count, and still navigates", async () => {
+      const user = userEvent.setup();
+      const { router, panel } = await openWith(user, [note("s1", true), note("s2", true)], 2);
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s1/ }));
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s1");
+      expect(await screen.findByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+      await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/s1"));
+    });
+
+    it("makes no call for a row that is already read", async () => {
+      const user = userEvent.setup();
+      const { router, panel } = await openWith(user, [note("s1", false), note("s2", true)], 1);
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s1/ }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/s1"));
+      expect(api.markRead).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+    });
+
+    it("does the same on Enter", async () => {
+      const user = userEvent.setup();
+      const { panel } = await openWith(user, [note("s1", true)], 1);
+
+      (await within(panel).findByRole("link", { name: /Note s1/ })).focus();
+      await user.keyboard("{Enter}");
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s1");
+      expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    });
+
+    it("does the same for a row Show older added", async () => {
+      const user = userEvent.setup();
+      api.fetchUnreadCount.mockResolvedValue({ unread: 1 });
+      api.fetchNotifications
+        .mockResolvedValueOnce({ items: [note("s1", false)], unread: 1, next_before: "c1" })
+        .mockResolvedValueOnce({ items: [note("s2", true)], unread: 1, next_before: null });
+      api.markRead.mockResolvedValue(null);
+      renderAt("/dashboard");
+      await user.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+      const panel = await screen.findByRole("dialog", { name: "Notifications" });
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s2/ }));
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s2");
+      expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    });
+  });
+
   it("draws the server's own kinds, rather than counting them and dropping them", async () => {
     // The bell drops a kind it does not know (IS-048), and the badge is the
     // server's count — so a frame that handed `/api/me/notifications`' twelve

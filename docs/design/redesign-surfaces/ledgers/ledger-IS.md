@@ -221,7 +221,7 @@ Scope read:
 |---|---|---|---|---|---|
 | IS-158 | Bell icon in the top bar with a red unread badge | user | #655 | unread / all read | SH-1 + SH-5 |
 | IS-159 | Opening the bell lists every notification, newest first | user | #655 | empty / populated | SH-5 |
-| IS-160 | Mark one notification read, or mark all read | user | #655 | — | SH-5 |
+| IS-160 | Mark one notification read, or mark all read; opening a notification (click, Enter, or a new tab) marks it read too, and the tick beside it marks it without opening | user | #655 | — | SH-5 |
 | IS-161 | Notification text is built when opened, from the subject and the reader's current permissions | user | #655 | — | SH-5 |
 | IS-162 | A notification whose subject the reader can no longer see reads "no longer available" instead of the old text | user | #655 | unavailable state | SH-5 |
 | IS-466 | "Show older" at the foot of the bell's list, when there may be more than the newest twenty; it adds the next twenty beneath and moves focus to the first of them, reads "Loading…" while it works, says so if the older ones did not come and stays to be tried again, and is gone when nothing older is left (#1000) | user | #1000 | more / loading / failed / none left | SH-5 |
