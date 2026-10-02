@@ -19,18 +19,22 @@ describe("/design", () => {
     }
   });
 
+  // Both render the whole page: fifty components, some 230 states. That is
+  // seconds on a quiet machine and has passed the suite's 15s on a busy CI
+  // runner more than once (#1024's first run; local runs under load), with
+  // nothing wrong. They get the room the test below already has.
   it("renders every state without a section failing", () => {
     render(<DesignReference />);
     expect(screen.getByRole("heading", { level: 1, name: /Every component, every state/ })).toBeInTheDocument();
     const failed = screen.queryAllByText(/could not be shown/);
     expect(failed).toHaveLength(0);
-  });
+  }, 60000);
 
   it("switches the mode on the root", () => {
     render(<DesignReference />);
     screen.getByRole("button", { name: "Dark" }).click();
     expect(document.documentElement.getAttribute("data-mode")).toBe("dark");
-  });
+  }, 60000);
 });
 
 /**
