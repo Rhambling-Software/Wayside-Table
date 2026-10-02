@@ -154,6 +154,7 @@ async def test_transcribe_session_vad_matches_untrimmed_timeline(monkeypatch):
     monkeypatch.setattr(audio_service, "_wav_duration_seconds", fake_duration)
     monkeypatch.setattr(audio_service, "_run_silencedetect", fake_silencedetect)
     monkeypatch.setattr(audio_service, "_cut_segment", fake_cut)
+    monkeypatch.setattr(audio_service, "_cut_segments_batch", lambda src, cuts: None)
     monkeypatch.setattr(audio_service, "transcribe_track", fake_transcribe_track)
 
     tracks = [
