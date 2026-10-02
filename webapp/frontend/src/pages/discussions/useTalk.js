@@ -8,7 +8,7 @@
  * frame's minute. Two people replying at once each see the other's on focus.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchMembers } from "../../api/campaigns.js";
 import { fetchTalkCounts, fetchThreads } from "../../api/discussions.js";
 import { rosterFromMembers } from "./talk.js";
@@ -16,7 +16,11 @@ import { rosterFromMembers } from "./talk.js";
 /** Call `refresh` when the window regains focus or the tab becomes visible. */
 export function useFocusRefresh(refresh) {
   const ref = useRef(refresh);
-  useEffect(() => {
+  // In the commit, not after it (#1036). A passive effect runs a moment after
+  // the page is drawn, and for that moment the ref still held the callback from
+  // the render before: Thread's says "only once the thread has loaded", so a
+  // focus arriving just as it loaded was dropped.
+  useLayoutEffect(() => {
     ref.current = refresh;
   });
   useEffect(() => {
