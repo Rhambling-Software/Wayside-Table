@@ -19,6 +19,16 @@ for it. A campaign's wiki is hundreds of rows, not millions, and the honest
 version of "we match substrings" is easier to reason about than a half-tuned
 ranking.
 
+**The order inside a kind is the name match first** (#1020): the thing called
+what was typed, then a name that starts with it, then a name with a word that
+starts with it, then the same three for its other names, then everything that
+only mentions it — each of those in the kind's own order (a session's date, a
+person's name, the wiki's kinds, the rules' relevance). The rule is written
+once, in ``app.services.search_rank``; the wiki and the rules arrive here
+already in it, from the same helpers their own pages use, and the sessions and
+the people are put in it below. It is applied to what the reader may see, by
+the names they know, and before the per-kind cap.
+
 **Transcripts are opt-in and GM-only** (``transcripts=1``). A transcript is the
 one place at the table where somebody says something they did not write down on
 purpose, so it is never searched unless asked for, and never by a player.
@@ -43,7 +53,13 @@ from app.models.lore_entry import LoreEntryAlias
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services import lore_service, sheet_projection, wiki_audience, wiki_text
+from app.services import (
+    lore_service,
+    search_rank,
+    sheet_projection,
+    wiki_audience,
+    wiki_text,
+)
 from app.services.audience_service import Roster, load_roster
 
 router = APIRouter()
@@ -117,8 +133,10 @@ def _excerpt(text: str | None, needle: str) -> str:
 
 
 def _matches(needle: str, *parts: str | None) -> bool:
-    folded = needle.casefold()
-    return any(folded in (part or "").casefold() for part in parts)
+    """Folded as the wiki's own search folds (case, accents, spacing), so
+    this never disagrees with it about whether a page matched."""
+    folded = search_rank.fold(needle)
+    return any(folded in search_rank.fold(part) for part in parts)
 
 
 def _session_date(session: Session) -> str:
@@ -170,7 +188,11 @@ async def _sessions(
         .order_by(Session.confirmed_time.desc().nullslast(), Session.created_at.desc())
     )
     items: list[SearchItem] = []
-    for session in rows.scalars().all():
+    # A session called what was typed, before the ones that mention it.
+    sessions = search_rank.rank(
+        rows.scalars().all(), q, name=lambda session: session.title
+    )
+    for session in sessions:
         phrase = (
             _excerpt(session.title, q)
             if _matches(q, session.title)
@@ -263,6 +285,9 @@ async def _people(
             aliases.setdefault(entry_id, []).append(alias)
 
     items: list[SearchItem] = []
+    # Every name each hit goes by, for the ranking: its title is the one
+    # shown, the rest count as its aliases.
+    known_as: dict[uuid.UUID, tuple[str, list[str]]] = {}
     for member, user in members:
         person_name = user.effective_display_name
         matched_character: CampaignCharacter | None = None
@@ -297,7 +322,19 @@ async def _people(
         items.append(
             SearchItem(id=user.id, kind="person", title=title, line=line, href=href)
         )
-    return items
+        others = [person_name]
+        if matched_character is not None:
+            others += [
+                *(matched_character.heard_as or []),
+                *aliases.get(matched_character.lore_entry_id, []),
+            ]
+        known_as[user.id] = (title, others)
+    return search_rank.rank(
+        items,
+        q,
+        name=lambda item: known_as[item.id][0],
+        aliases=lambda item: known_as[item.id][1],
+    )
 
 
 async def _wiki(
