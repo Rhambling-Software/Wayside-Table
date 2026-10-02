@@ -1569,6 +1569,10 @@ order given.
 
 - **session** — title and summary. `line` is the date and the first matching
   phrase.
+- A **session** or **wiki** hit found by its own title does not repeat the
+  title in `line` (#1020): the phrase is how its text starts instead — the
+  summary's first words, or the page's text as this reader may read it — and
+  is left out when there is none, so `line` can be just the date or the kind.
 - **person** — members, their characters, the names a character is heard as, and
   their wiki aliases. `line` is `"Tidecaller · he/him · played by Priya"`.
 - **wiki** — entries by title, body, aliases and the structured fields the

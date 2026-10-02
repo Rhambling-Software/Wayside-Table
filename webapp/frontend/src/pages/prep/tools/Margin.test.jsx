@@ -480,7 +480,12 @@ describe("reading a result before inserting it (#1020, IS-472)", () => {
     // Focus is back on the result it was opened from, which says it is in.
     const back = within(drawer).getByRole("button", { name: "Preview Blackfen adder" });
     expect(back).toHaveFocus();
-    expect(within(back.closest("li")).getByText("In the sheet")).toBeInTheDocument();
+    const state = within(back.closest("li")).getByText("In the sheet");
+    // The row's action, beside its words: the stylesheet keeps `.lk`'s own
+    // `.ins__state` on one line and lets the words wrap instead.
+    expect(state).toHaveClass("ins__state");
+    expect(state.parentElement).toHaveClass("lk");
+    expect(state.parentElement.firstElementChild).toContainElement(back);
     expect(within(drawer).getByRole("button", { name: "Insert Treat Poison" })).toBeInTheDocument();
   });
 

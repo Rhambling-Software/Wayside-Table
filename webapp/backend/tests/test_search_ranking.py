@@ -397,6 +397,130 @@ async def test_the_gm_sees_the_hidden_page_first(
     ]
 
 
+# ── The line under a hit found by its own name ───────────────────────────────
+
+SECRET = "She is the Tidewatch's paymaster."
+LONG = (
+    "The quartermaster of the Amberwake, who keeps the ledgers, the keys to "
+    "the powder store and a careful count of who owes what to whom on board."
+)
+
+
+async def _lines(client: AsyncClient, campaign: Campaign, q: str) -> dict[str, str]:
+    response = await client.get(_all(campaign), params={"q": q, "kinds": "wiki"})
+    assert response.status_code == 200, response.text
+    return {item["title"]: item["line"] for item in response.json()["items"]}
+
+
+async def _named_pages(db: AsyncSession, campaign: Campaign) -> None:
+    # The GM's block is first in the text: a GM's line starts with it, a
+    # player's must not.
+    await _page(db, campaign, "Odile Marsh", body=f":::gm\n{SECRET}\n:::\n{LONG}")
+    await _page(db, campaign, "Marsh End", entry_type=LoreType.settlement, body="")
+    await _page(
+        db,
+        campaign,
+        "Odile's Rest",
+        entry_type=LoreType.settlement,
+        body="Odile's Rest.",
+    )
+    await _page(
+        db,
+        campaign,
+        TRUE,
+        entry_type=LoreType.artifact,
+        body="Cold to the touch, and older than the harbour.",
+        player_title=KNOWN,
+    )
+
+
+async def test_a_gms_hit_by_name_says_how_the_page_starts_not_its_name_again(
+    db: AsyncSession, gm_client: AsyncClient, campaign_with_player: Campaign
+):
+    await _named_pages(db, campaign_with_player)
+    lines = await _lines(gm_client, campaign_with_player, "odile")
+    # Not "npc · Odile Marsh": the start of the text as a GM reads it, cut at
+    # a word like any excerpt.
+    assert lines["Odile Marsh"].startswith(f"npc · {SECRET} The quartermaster")
+    assert lines["Odile Marsh"].endswith("…")
+    assert len(lines["Odile Marsh"]) <= len("npc · ") + 97
+    # Text that only says the title again is no line at all.
+    assert lines["Odile's Rest"] == "settlement"
+    # The GM reads the item by its true name, over its own text.
+    assert lines[TRUE] == "artifact · Cold to the touch, and older than the harbour."
+    # A page with no text has its kind and nothing else.
+    assert (await _lines(gm_client, campaign_with_player, "marsh end"))[
+        "Marsh End"
+    ] == "settlement"
+
+
+async def test_a_players_hit_by_name_is_cut_from_what_a_player_may_read(
+    db: AsyncSession, player_client: AsyncClient, campaign_with_player: Campaign
+):
+    await _named_pages(db, campaign_with_player)
+    response = await player_client.get(
+        _all(campaign_with_player), params={"q": "odile", "kinds": "wiki"}
+    )
+    lines = {item["title"]: item["line"] for item in response.json()["items"]}
+    assert lines["Odile Marsh"].startswith("npc · The quartermaster of the Amberwake")
+    # Neither the GM's block nor the item's true name, anywhere in the answer.
+    assert "paymaster" not in response.text
+    assert TRUE not in response.text
+
+    found = await player_client.get(
+        _all(campaign_with_player), params={"q": "tarnished", "kinds": "wiki"}
+    )
+    assert {item["title"]: item["line"] for item in found.json()["items"]} == {
+        KNOWN: "artifact · Cold to the touch, and older than the harbour."
+    }
+    assert TRUE not in found.text
+
+
+async def test_a_hit_in_the_text_still_shows_where_it_matched(
+    db: AsyncSession, gm_client: AsyncClient, campaign_with_player: Campaign
+):
+    await _named_pages(db, campaign_with_player)
+    lines = await _lines(gm_client, campaign_with_player, "powder store")
+    assert "powder store" in lines["Odile Marsh"]
+
+
+async def test_a_session_found_by_its_title_says_how_its_summary_starts(
+    db: AsyncSession,
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    now = datetime.now(timezone.utc)
+    for title, summary in (
+        ("Odile's Bargain", "A deal was struck at the customs house."),
+        ("Odile's Return", None),
+    ):
+        db.add(
+            Session(
+                campaign_id=campaign_with_player.id,
+                title=title,
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                confirmed_time=now - timedelta(days=3),
+                created_by=gm_user.id,
+                summary=summary,
+            )
+        )
+    await db.flush()
+    body = (
+        await gm_client.get(
+            _all(campaign_with_player), params={"q": "odile", "kinds": "session"}
+        )
+    ).json()
+    lines = {item["title"]: item["line"] for item in body["items"]}
+    assert lines["Odile's Bargain"].endswith(
+        "· A deal was struck at the customs house."
+    )
+    # No summary: the date, and not the title a second time.
+    assert "Odile" not in lines["Odile's Return"]
+    assert "·" not in lines["Odile's Return"]
+
+
 # ── Sessions and people, in the same box ─────────────────────────────────────
 
 

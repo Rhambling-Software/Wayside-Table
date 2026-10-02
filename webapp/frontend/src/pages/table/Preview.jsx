@@ -124,6 +124,17 @@ export function Peek({
   const loadFailed = !known && state.id === id && state.error;
   const label = peekLabel(kind);
 
+  // Brought into view where it scrolls (#1020): in a drawer the panel opens
+  // under a search box and can end below the fold of the Tools sheet, with
+  // its Insert out of sight. Once when it opens, and once more when the
+  // entry has arrived and the panel has grown to its real height — not on
+  // every render, or pressing a button inside would move the page.
+  // `nearest` moves nothing when it already fits, and it is instant (D237).
+  const drawn = Boolean(snapshot) || Boolean(loadFailed);
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: "nearest", behavior: "instant" });
+  }, [kind, id, drawn]);
+
   return (
     // The panel takes focus (above) and hears the keys of what is inside it;
     // it is a region, not a control, and has nothing of its own to press.

@@ -27,3 +27,14 @@
   more sat behind the footer, where neither its own scroll nor the page's
   could reach. It is now sized from the scroller itself, measured, so it holds
   whatever the bar and the footer do.
+- **[webapp] A result found by its own name no longer says the name twice.**
+  "Odile Marsh" sat over "npc · Odile Marsh". The line under it now says how
+  the page starts — in the text that reader may read — or, for a session, how
+  its summary starts; with nothing to say it is just the kind or the date.
+- **[webapp] Table mode's Find no longer scrolls sideways.** A row was as wide
+  as its whole snippet (778px in a 590px list), so the list scrolled across
+  and the snippet was cut at the list's edge. Rows now fit the list, the title
+  keeps its room and the snippet ends in an ellipsis.
+- **[webapp] In the prep sheet's lookup drawers, "In the sheet" stays on one
+  line on a phone, and a preview that opens is brought into view** so its
+  Insert is not below the fold of the Tools sheet.

@@ -887,9 +887,22 @@
 }
 .tm .find__results {
   display: grid;
+  /* One column, exactly as wide as the list (#1020). Left to itself the
+     column is `auto`, which is as wide as its widest row wants to be — and a
+     row wants its whole snippet on one line, because the snippet does not
+     wrap, does not shrink, and its `max-width: 40%` is a percentage of a width
+     that is not known yet while the column is being sized. So the rows came
+     out wider than the list (778px in 590), the list scrolled sideways, and
+     the snippet was cut at the list's edge instead of at its own ellipsis.
+     With the column fixed, 40% means 40% of the list and the ellipsis works. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.1rem;
   max-height: 22rem;
+  overflow-x: hidden;
   overflow-y: auto;
+}
+.tm .find__item {
+  min-width: 0;
 }
 .tm .find__group {
   padding: var(--sp-2) var(--sp-1) 0.2rem;
@@ -935,7 +948,10 @@
   color: var(--table-soft);
 }
 .tm .find__meta {
-  flex: none;
+  /* Its own words' width, up to two fifths of the row, and it gives way
+     before the title does: the title has the rest, and the badge is whole. */
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 40%;
   overflow: hidden;
   text-overflow: ellipsis;

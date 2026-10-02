@@ -311,6 +311,22 @@
   justify-content: space-between;
   gap: var(--sp-2);
 }
+/* The words have what the action leaves, and wrap; the action beside them —
+   Insert, Choose, or "In the sheet" once it is — stays whole on one line.
+   At 390 in the Tools sheet the state was the part that gave way, and read
+   "In / the / sheet" down three lines beside a title with room to spare
+   (#1020). */
+.qb-prep .lk > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qb-prep .lk > .ins__state,
+.qb-prep .lk > .btn,
+.qb-prep .lk > .linkish {
+  flex: none;
+  white-space: nowrap;
+}
 .qb-prep .lk__title {
   font-weight: 600;
 }
