@@ -163,7 +163,13 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
     const t = setTimeout(() => run(query.trim()), query ? 250 : 0);
     return () => clearTimeout(t);
   }, [run, query]);
-  const found = useMemo(() => search.result ?? [], [search.result]);
+  // The last answer stays in the list while the next is asked for (#1030).
+  // `useAsync` holds no result while it is busy, and reading it straight
+  // emptied the list on every search: "Nothing matches" was announced for the
+  // length of the request, and a row somebody had just reached was taken out
+  // from under them and put back, losing its focus and the key pressed on it.
+  const [found, setFound] = useState([]);
+  if (search.result && search.result !== found) setFound(search.result);
   const results = found.map((r) => ({
     id: r.entry_id,
     name: r.name,

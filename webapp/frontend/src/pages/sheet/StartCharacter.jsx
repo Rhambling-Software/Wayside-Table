@@ -140,7 +140,12 @@ function ChooseContent({ campaignId, sheetId, field, label, onChosen, onClose })
     const t = setTimeout(() => run(query.trim()), query ? 250 : 0);
     return () => clearTimeout(t);
   }, [run, query]);
-  const found = search.result?.results ?? [];
+  // The last answer stays in the list while the next is asked for, as Level
+  // up's feat picker does (#1030): a list that empties for the length of each
+  // request takes a row out from under whoever had just reached it.
+  const [found, setFound] = useState([]);
+  const answer = search.result?.results;
+  if (answer && answer !== found) setFound(answer);
   const results = found.map((r) => ({ id: r.entry_id, name: r.name, kind: capitalise(r.kind), note: r.source?.pack_name ?? undefined }));
   const chosen = found.find((r) => r.entry_id === selected) ?? null;
   return (
