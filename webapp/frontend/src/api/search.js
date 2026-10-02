@@ -1,5 +1,6 @@
 /**
- * The app bar's search (#667, SH-9), and its results page (#1033).
+ * The app bar's search (#667, SH-9), and its results page (#1033; its address
+ * is `utils/searchPage.js`).
  *
  *   GET /api/campaigns/{id}/search-all?q=…[&kinds=session,wiki][&transcripts=1]
  *       [&full=1][&limit=40]
@@ -51,18 +52,4 @@ export const searchCampaign = (campaignId, q, { kinds, transcripts = false, full
     signal,
     cache: false,
   });
-};
-
-/**
- * Where the results page is (#1033): `/campaigns/{id}/search?q=…`, with
- * `kind` (one kind, or several with commas — the wiki's own box searches the
- * wiki and the rules) and `transcripts=1` (D16's switch, a GM's) when given.
- * One function, so the panel's links, Enter in the box and the page's own
- * filter cannot disagree about the address.
- */
-export const searchPagePath = (campaignId, q, { kinds, transcripts = false } = {}) => {
-  const params = new URLSearchParams({ q: String(q ?? "").trim() });
-  if (kinds?.length) params.set("kind", kinds.join(","));
-  if (transcripts) params.set("transcripts", "1");
-  return `/campaigns/${campaignId}/search?${params.toString()}`;
 };

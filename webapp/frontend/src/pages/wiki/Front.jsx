@@ -58,7 +58,7 @@ import { sessionLabel, SUGGESTED_WIKI_UPDATES, WIKI } from "../../vocabulary.js"
 import { GROUP_ICON, WIKI_GROUPS, groupOfType } from "../../wiki/entryGroups.js";
 import { PreviewCard, displayTitle } from "../../wiki/PreviewCard.jsx";
 import { WIKI_SEARCH_KINDS, useWikiSearch } from "../../wiki/useWikiSearch.js";
-import { searchPagePath } from "../../api/search.js";
+import { searchPagePath } from "../../utils/searchPage.js";
 import { useRulePeek } from "../../components/rulePeek/useRulePeek.jsx";
 import WhereParty from "./WhereParty.jsx";
 import "./Front.css";

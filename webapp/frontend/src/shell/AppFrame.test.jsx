@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   fetchAttention: vi.fn(),
   fetchMeta: vi.fn(),
   searchCampaign: vi.fn(),
+  fetchReferenceEntry: vi.fn(),
   fetchNotifications: vi.fn(),
   fetchUnreadCount: vi.fn(),
   markRead: vi.fn(),
@@ -64,6 +65,11 @@ vi.mock("../api/users.js", async () => ({
 }));
 vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
 vi.mock("../api/search.js", () => ({ searchCampaign: api.searchCampaign }));
+// A rules hit opens in place (#1033), and reads its entry to do it.
+vi.mock("../api/contentPacks.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchReferenceEntry: api.fetchReferenceEntry,
+}));
 vi.mock("../api/notifications.js", () => ({
   fetchNotifications: api.fetchNotifications,
   fetchUnreadCount: api.fetchUnreadCount,
@@ -141,6 +147,8 @@ vi.mock("../pages/session/SessionPage.jsx", async () => {
 vi.mock("../pages/wiki/Party.jsx", () => page("Party page"));
 vi.mock("../pages/wiki/Quests.jsx", () => page("Quests page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
+// The page behind the search box (#1033), as a heading the frame can land on.
+vi.mock("../pages/SearchResults.jsx", () => ({ default: () => <h1>Search results page</h1> }));
 vi.mock("../pages/wiki/Front.jsx", () => page("Wiki page"));
 vi.mock("../pages/wiki/Group.jsx", () => page("Wiki group page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
@@ -807,6 +815,139 @@ describe("the search box", () => {
     await user.type(box, "o");
     expect(await screen.findByText(/A single one matches most of the campaign/)).toBeInTheDocument();
     expect(api.searchCampaign).not.toHaveBeenCalled();
+  });
+});
+
+/* The page behind the panel (#1033). Until it existed the frame passed neither
+   link, and a kind stopped at the ten the server sends with no way to the
+   rest. */
+describe("the search box and the page of results", () => {
+  const wiki = (n) => ({
+    id: `w${n}`,
+    kind: "wiki",
+    title: `Tidemark ${n}`,
+    line: "location · on the tidal road",
+    href: `/campaigns/c1/wiki/w${n}`,
+  });
+  const RULE = { id: "r1", kind: "rule", title: "Tidal Surge", line: "hazard 3 · the water rises", href: null };
+  const FOUND = {
+    q: "tide",
+    items: [...[0, 1, 2, 3, 4].map(wiki), RULE],
+    total: 15,
+    by_kind: { session: 0, person: 0, wiki: 14, rule: 1 },
+  };
+  const panel = () => screen.findByRole("dialog", { name: "Search results" });
+
+  async function search(user, text = "tide") {
+    api.searchCampaign.mockResolvedValue(FOUND);
+    const router = renderAt("/campaigns/c1");
+    const box = await screen.findByRole("searchbox", { name: "Search this campaign" });
+    await user.type(box, text);
+    return { router, box };
+  }
+
+  it("shows three of a kind, then the way into the rest, with the true counts", async () => {
+    const user = userEvent.setup();
+    await search(user);
+    const results = await panel();
+    const all = await within(results).findByRole("link", { name: "All 14 in Wiki" });
+    expect(all).toHaveAttribute("href", "/campaigns/c1/search?q=tide&kind=wiki");
+    expect(within(results).getByRole("link", { name: "See all 15 results" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/search?q=tide",
+    );
+    expect(within(results).getAllByRole("button", { name: /Tidemark/ })).toHaveLength(3);
+    // Ten of each of the four kinds, so a kind late in the order is not cut
+    // off behind two full ones.
+    expect(api.searchCampaign.mock.calls.at(-1)[2]).toMatchObject({ limit: 40, transcripts: false });
+  });
+
+  it("following See all goes to the page, closes the panel and lands on its heading", async () => {
+    const user = userEvent.setup();
+    const { router } = await search(user);
+    await user.click(await within(await panel()).findByRole("link", { name: "See all 15 results" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/search"));
+    expect(router.state.location.search).toBe("?q=tide");
+    const heading = await screen.findByRole("heading", { level: 1, name: "Search results page" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByRole("dialog", { name: "Search results" })).not.toBeInTheDocument();
+    // The page is named in the bar and in the tab, not left as This week.
+    const crumb = await crumbToCampaign();
+    expect(within(crumb).getByText("Search")).toHaveAttribute("aria-current", "page");
+    expect(document.title).toBe("Search · The Amberwake Accord · Quest Board");
+  });
+
+  it("Enter in the box goes to the page for what was typed", async () => {
+    const user = userEvent.setup();
+    const { router } = await search(user, "black water");
+    await within(await panel()).findByRole("link", { name: /See all/ });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/search"));
+    expect(router.state.location.search).toBe("?q=black+water");
+    expect(screen.queryByRole("dialog", { name: "Search results" })).not.toBeInTheDocument();
+  });
+
+  it("Enter with one letter goes nowhere", async () => {
+    const user = userEvent.setup();
+    const { router } = await search(user, "t");
+    await user.keyboard("{Enter}");
+    expect(router.state.location.pathname).toBe("/campaigns/c1");
+  });
+
+  it("a GM's links carry the transcript switch when it is on", async () => {
+    const user = userEvent.setup();
+    await search(user);
+    const results = await panel();
+    await user.click(await within(results).findByRole("switch", { name: "Look inside transcripts" }));
+    await waitFor(() =>
+      expect(within(results).getByRole("link", { name: "See all 15 results" })).toHaveAttribute(
+        "href",
+        "/campaigns/c1/search?q=tide&transcripts=1",
+      ),
+    );
+    expect(within(results).getByRole("link", { name: "All 14 in Wiki" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/search?q=tide&kind=wiki&transcripts=1",
+    );
+  });
+
+  it("choosing a wiki hit still goes to its page", async () => {
+    const user = userEvent.setup();
+    const { router } = await search(user);
+    await user.click(await within(await panel()).findByRole("button", { name: /Tidemark 1/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/wiki/w1"));
+  });
+
+  it("choosing a rule opens it in place, and Escape gives focus back to its row", async () => {
+    api.fetchReferenceEntry.mockResolvedValue({
+      id: "r1",
+      name: "Tidal Surge",
+      kind: "hazard",
+      level: 3,
+      summary: "The water rises a foot a round.",
+    });
+    const user = userEvent.setup();
+    const { router } = await search(user);
+    const row = await within(await panel()).findByRole("button", { name: /Tidal Surge/ });
+    row.focus();
+    await user.keyboard("{Enter}");
+
+    const preview = await screen.findByRole("dialog", { name: "Tidal Surge" });
+    expect(await within(preview).findByText("The water rises a foot a round.")).toBeInTheDocument();
+    expect(api.fetchReferenceEntry).toHaveBeenCalledWith("r1", { campaignId: "c1" });
+    // Nowhere was gone to, and the panel it was chosen from is still there.
+    expect(router.state.location.pathname).toBe("/campaigns/c1");
+    expect(screen.getByRole("dialog", { name: "Search results" })).toBeInTheDocument();
+
+    // A press inside the preview is not a press outside the panel.
+    await user.click(within(preview).getByText("The water rises a foot a round."));
+    expect(screen.getByRole("dialog", { name: "Search results" })).toBeInTheDocument();
+
+    act(() => {
+      preview.dispatchEvent(new Event("cancel", { bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tidal Surge" })).not.toBeInTheDocument());
+    expect(row).toHaveFocus();
   });
 });
 

@@ -10,7 +10,7 @@
  */
 
 import { request } from "./client.js";
-import { searchCampaign, searchPagePath } from "./search.js";
+import { searchCampaign } from "./search.js";
 
 vi.mock("./client.js", () => ({
   request: vi.fn(),
@@ -68,15 +68,5 @@ describe("the results page's request and address (#1033)", () => {
   it("sends a limit only when given one", () => {
     searchCampaign("campaign-1", "tide", { limit: 40 });
     expect(request.mock.calls[0][0]).toBe("/api/campaigns/campaign-1/search-all?q=tide&limit=40");
-  });
-
-  it("builds the page's address, with the kinds and the switch when they are set", () => {
-    expect(searchPagePath("c1", " tide ")).toBe("/campaigns/c1/search?q=tide");
-    expect(searchPagePath("c1", "black water", { kinds: ["wiki"] })).toBe(
-      "/campaigns/c1/search?q=black+water&kind=wiki",
-    );
-    expect(searchPagePath("c1", "tide", { kinds: ["wiki", "rule"], transcripts: true })).toBe(
-      "/campaigns/c1/search?q=tide&kind=wiki%2Crule&transcripts=1",
-    );
   });
 });
