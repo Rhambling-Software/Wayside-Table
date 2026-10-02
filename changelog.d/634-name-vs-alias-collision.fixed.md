@@ -1,1 +1,8 @@
-- **[webapp] A character can no longer be named what another character is "heard as".** Creating, renaming, finishing a sheet for, or claiming an imported member as a character whose name matches another character's heard-as misspelling in the same campaign is now refused, saying whose alias it is. Before, the transcript's name correction would rewrite every mention of the second character as the first. Characters already in that state keep working and can still be edited; only a name change into a collision is refused (#634).
+- **[webapp] A character can no longer be given a name that another character
+  is "heard as".** Listing "Wyatt" as a misspelling of Idani and then naming a
+  second character Wyatt was accepted, and from then on that misspelling
+  silently stopped being corrected in transcripts, with nothing to say why.
+  Creating or renaming a character, finishing a sheet, or assigning an imported
+  member to a name like that is now refused, saying whose misspelling it is. A
+  campaign already in that state is unaffected: no transcript was ever
+  rewritten wrongly, and its characters can still be edited (#634).

@@ -188,8 +188,15 @@ async def _reject_name_alias_collision(
 
     The reverse of ``_reject_alias_collisions``, which only looks at a *new
     alias*. Without this a campaign could hold Idani heard as "Wyatt" and then
-    accept a character called Wyatt, and the alias map would rewrite every
-    "Wyatt" in the transcript to Idani.
+    accept a character called Wyatt. Nothing is rewritten when that happens:
+    ``vocabulary_service.build_alias_map`` drops an alias that is somebody's
+    name. But it drops it silently, so the misspelling the GM listed for Idani
+    stops being corrected and nothing says why. Refusing here is how the GM
+    finds out, at the moment they can still choose a different name or take
+    the alias off.
+
+    A campaign already holding the collision needs nothing done to it, for the
+    same reason: the alias is inert until one of the two is changed.
 
     Same comparison as the other direction: whitespace collapsed, case folded.
     The character's own aliases do not count (``character_id``), and only this
