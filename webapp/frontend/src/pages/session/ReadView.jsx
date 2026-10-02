@@ -5,7 +5,8 @@
  * "The page this product exists to produce." It leads with when it was, how
  * long it ran and how many were there, then how the time was picked (folded),
  * then — for the GM only — the Read | Review tabs (D27; a player has only
- * this, so no tabs). Then:
+ * this, so no tabs) and, under them, the way back to the evening's table and
+ * its sweep (`ShelfLeft`, IS-476). Then:
  *
  * - **What happened**: is it ready (nine states, `read.js`), the summary, the
  *   quiet "Summarised with a limited setup" when it was, **Does this look
@@ -27,7 +28,7 @@ import { Banner, Icon, Section, useAsync } from "../../ui/index.js";
 import { fetchAttendance } from "../../api/sessions.js";
 import { fetchSessionHighlights } from "../../api/highlights.js";
 import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../../api/loot.js";
-import { fetchSessionReveals } from "../../api/shelf.js";
+import { fetchSessionReveals, fetchShelf } from "../../api/shelf.js";
 import NotesPanel from "../../components/session/NotesPanel.jsx";
 import {
   HIGHLIGHTS,
@@ -44,9 +45,11 @@ import Ledger from "./Ledger.jsx";
 import LooksRight from "./LooksRight.jsx";
 import PickedFold from "./PickedFold.jsx";
 import ReadHighlights from "./ReadHighlights.jsx";
+import ShelfLeft from "./ShelfLeft.jsx";
 import ShownAtTheTable from "./ShownAtTheTable.jsx";
 import TranscriptState from "./TranscriptState.jsx";
 import WhoWasThere from "./WhoWasThere.jsx";
+import { useRead } from "./useRead.js";
 import {
   attendanceRoster,
   firstName,
@@ -140,6 +143,8 @@ export default function ReadView({
   const summary = (session.summary ?? "").trim();
   const limits = session.summary_limits ?? [];
   const asking = !isGm && Boolean(summary) && !session.content_approved_at && !working;
+  // The shelf is the GM's, and nobody else may read it.
+  const shelf = useRead(fetchShelf, isGm ? session.id : null);
 
   // While the recording is still being worked on, read the session again now
   // and then, so "Still working" becomes the summary without a reload.
@@ -165,6 +170,10 @@ export default function ReadView({
       )}
 
       {tabs}
+
+      {/* The GM's way back to the evening's table, and to its sweep while
+          the shelf has anything on it (IS-476). A player has neither. */}
+      {isGm && <ShelfLeft session={session} shelf={shelf.value} routed={routed} className="sess-read__shelf" />}
 
       <Section first id="summary" title={<><Icon name="recap" /> {WHAT_HAPPENED}</>}>
         {/* The recording's state is what `#recording` has always pointed at

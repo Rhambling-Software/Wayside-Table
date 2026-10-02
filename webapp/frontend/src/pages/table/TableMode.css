@@ -1220,14 +1220,42 @@
 
 /* ── The GM on a phone (D34, IS-322) ────────────────────────────────────── */
 
+/* One column that may be narrower than what is in it: a grid's own column is
+   as wide as its widest word otherwise, and a long one (a name, an address)
+   pushed the whole face off the side of the screen. */
 .tm .tmp--gm {
   padding-top: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
 .tm .spot--phone {
   padding: var(--sp-4);
+  grid-template-columns: minmax(0, 1fr);
 }
 .tm .spot--phone .spot__title {
   font-size: var(--step-2);
+  overflow-wrap: anywhere;
+}
+/* The phone's stage is set at the phone's size (the drawing's `tableGMPhone`:
+   the title at step 2, the card's words at step 0). The stage's "a size up" —
+   everything at step 1, the first line at step 2 in the serif — is for a
+   screen read from across a desk, and it reached the phone too: only the
+   title had been brought down, so a card put on stage there opened in
+   display type (#1020). */
+.tm .spot--phone .spot__body {
+  max-width: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tm .spot--phone .spot__body :is(.tc__line, .tc__lead, .fc__body, .fc__list, .tc__facts, .fc__flavour, .fc__read, .fc__tbl, .fc__stats, .tc__voice) {
+  font-size: var(--step-0);
+}
+.tm .spot--phone .spot__body > .tc__line:first-child,
+.tm .spot--phone .spot__body > .tc__lead:first-child {
+  font: var(--step-0) / 1.5 var(--serif);
+}
+/* ‹ and › are a glyph wide: a finger's width all the same. */
+.tm .spot--phone .spot__actions .btn {
+  min-width: var(--touch);
 }
 .tm .plist {
   list-style: none;
@@ -1275,7 +1303,7 @@
 }
 .tm .phone-acts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--sp-2);
   align-items: start;
 }
@@ -1440,6 +1468,63 @@
   }
   .tm__grid--aside {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* The bar, as drawn for a phone: the clock a size down. A session's name
+     that fits stays beside the recording; a longer one takes the next row,
+     with Leave beside it, and wraps there rather than run off the side. */
+  .tm .clock {
+    font-size: var(--step-1);
+  }
+  .tm__meta {
+    max-width: calc(100% - var(--touch) - var(--sp-3));
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tm__meta h1,
+  .tm__meta span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Everything a finger presses is 44px here (#1020). Table mode's small
+     button is 36px, which is a desk's: Leave, the stage's ×, a banner's Try
+     again and the sweep's rows are all small buttons. */
+  .tm .btn--sm,
+  .tm .spot__top .btn {
+    min-height: var(--touch);
+    min-width: var(--touch);
+  }
+}
+/* The same on any touch screen, as the kit's own small button is (Button.css):
+   a tablet at the table has the desktop face and a finger. */
+@media (pointer: coarse) {
+  .tm .btn--sm,
+  .tm .spot__top .btn {
+    min-height: var(--touch);
+    min-width: var(--touch);
+  }
+}
+/* The dialogs on a phone. They are the viewport's, not the frame's, so this is
+   a media query at the frame's phone width (`usePhone`).
+   - A field under 16px makes iOS Safari zoom the whole page in when the field
+     takes focus, and "Show the table" gives its field focus as it opens: on a
+     phone the page jumped to a larger size the moment the dialog appeared,
+     and stayed there (#1020). Table mode's note field is 13px; on a phone it
+     is 16px.
+   - Their small buttons are 44px, as the face's are, and the sweep's heading
+     keeps clear of the taller Done beside it. */
+@media (max-width: 640px) {
+  .tm .modal .note,
+  .tm .modal .field {
+    font-size: 1rem;
+  }
+  .tm .modal > h3 {
+    overflow-wrap: anywhere;
+  }
+  .tm .modal .btn--sm {
+    min-height: var(--touch);
+    min-width: var(--touch);
+  }
+  .tm .modal.sw > h3 {
+    min-height: var(--touch);
   }
 }
 @container app (max-width: 1100px) {

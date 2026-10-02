@@ -52,7 +52,7 @@ vi.mock("../../api/sessions.js", () => ({
   fetchReschedulePreview: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
-vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
+vi.mock("../../api/shelf.js", () => ({ fetchShelf: vi.fn(), fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
 vi.mock("../../api/series.js", () => ({
   fetchCampaignSeries: vi.fn(),
   detachSeriesFromSession: vi.fn(),
