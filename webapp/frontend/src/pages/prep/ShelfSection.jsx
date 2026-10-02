@@ -169,7 +169,10 @@ function SceneGroup({
           />
         ) : (
           <>
-            <h3 className="sg__name">{scene.name}</h3>
+            {/* Takes focus when an Undo brings the scene back; never a tab stop. */}
+            <h3 className="sg__name" tabIndex={-1} data-scene-id={scene.id}>
+              {scene.name}
+            </h3>
             <span className="sg__meta">
               {cards.length ? cardsWord(cards.length) : "Empty"} ·{" "}
               <button type="button" className="linkish" onClick={onStartRename} aria-label={`Rename ${scene.name}`}>
@@ -204,16 +207,24 @@ function SceneGroup({
   );
 }
 
-export function ShelfSection({ session, shelf, carriedFrom, busy, routed, on, notice, deletedSceneId = null }) {
+export function ShelfSection({ session, shelf, carriedFrom, busy, routed, on, notice, focusOn = null }) {
   const [naming, setNaming] = useState(false);
   const [renaming, setRenaming] = useState(null);
   const { cards, scenes, failed } = shelf;
-  // A deleted scene's group, and its Delete with it, is gone: focus goes to
-  // the Undo that brings it back rather than falling to the page.
+  // Deleting a scene, and undoing it, each take away the button that was
+  // pressed, and focus would fall to the page (`focusOn`, from the sheet):
+  // - `notice`: the scene's group has gone, or the Undo has become Try again —
+  //   focus goes to the notice's first button;
+  // - `scene`: the scene is back — focus goes to its name, as Table mode's
+  //   Scenes panel puts it on the restored scene's name field.
   const noticeRef = useRef(null);
   useEffect(() => {
-    if (deletedSceneId) noticeRef.current?.querySelector("button")?.focus();
-  }, [deletedSceneId]);
+    if (!focusOn) return;
+    if (focusOn.what === "notice") noticeRef.current?.querySelector("button")?.focus();
+    else if (focusOn.what === "scene") {
+      noticeRef.current?.parentElement?.querySelector(`[data-scene-id="${focusOn.id}"]`)?.focus();
+    }
+  }, [focusOn]);
   const loaded = cards != null && scenes != null;
   const live = loaded ? cards : [];
   const unfiled = live.filter((c) => !c.scene_id || !scenes.some((s) => s.id === c.scene_id));

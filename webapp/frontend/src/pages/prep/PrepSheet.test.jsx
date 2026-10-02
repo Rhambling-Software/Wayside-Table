@@ -657,8 +657,12 @@ describe("the Shelf section (D43)", () => {
 
     await userEvent.click(undo);
     expect(scenesApi.restoreScene).toHaveBeenCalledWith("c-1", "sc-1");
-    expect(await within(shelf).findByRole("heading", { name: "The coast road" })).toBeInTheDocument();
+    const back = await within(shelf).findByRole("heading", { name: "The coast road" });
     await waitFor(() => expect(within(shelf).queryByText("The coast road is deleted")).not.toBeInTheDocument());
+    // The Undo has gone with its notice: focus is on the scene that is back,
+    // not on the page. Its name takes focus without joining the tab order.
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(back).toHaveAttribute("tabindex", "-1");
     expect(within(shelf).queryByRole("heading", { name: "No scene yet" })).not.toBeInTheDocument();
   });
 
@@ -689,13 +693,19 @@ describe("the Shelf section (D43)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The coast road is deleted")).toBeInTheDocument();
     expect(scenesApi.deleteScene).toHaveBeenCalledTimes(2);
+    // Try again has become Undo: focus is on it, not lost with the button.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toHaveFocus());
   });
 
   it("says why a deleted scene did not come back: its name was taken", async () => {
     scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
     shelfApi.fetchShelf.mockResolvedValue([ODILE]);
-    scenesApi.deleteScene.mockResolvedValue({ ...TWO_SCENES[0], deleted: true });
-    scenesApi.restoreScene.mockRejectedValue(
+    scenesApi.deleteScene.mockImplementation(async () => {
+      scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES.slice(1));
+      shelfApi.fetchShelf.mockResolvedValue([{ ...ODILE, scene_id: null }]);
+      return { ...TWO_SCENES[0], deleted: true };
+    });
+    scenesApi.restoreScene.mockRejectedValueOnce(
       new ApiError("There is already a scene called “The coast road”.", 409),
     );
     renderAt();
@@ -705,5 +715,19 @@ describe("the Shelf section (D43)", () => {
     expect(
       screen.getByText("There is already a scene called “The coast road”. Rename that one, then try again."),
     ).toBeInTheDocument();
+    // The Undo has become Try again, and focus goes with it.
+    const again = screen.getByRole("button", { name: "Try again" });
+    await waitFor(() => expect(again).toHaveFocus());
+
+    // …and when trying again works, to the scene that is back.
+    scenesApi.restoreScene.mockImplementation(async () => {
+      scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
+      shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+      return TWO_SCENES[0];
+    });
+    await userEvent.click(again);
+    const back = await screen.findByRole("heading", { name: "The coast road" });
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(screen.queryByText("The coast road did not come back")).not.toBeInTheDocument();
   });
 });

@@ -497,6 +497,9 @@ function Sheet({ sessionId }) {
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
   const [planFailure, setPlanFailure] = useState(null);
+  // Where focus goes after a scene is deleted or brought back: the button
+  // that was pressed has gone each time (`ShelfSection`).
+  const [sceneFocus, setSceneFocus] = useState(null);
 
   /* The margin (PREP-2): which drawer is open, which tool in the two that
      hold several, and a History run being re-opened. `?tool=` (PR-013) opens
@@ -758,6 +761,8 @@ function Sheet({ sessionId }) {
       sceneId: scene.id,
       undo: () => bringSceneBack(scene, n),
     });
+    // Its group has gone, and its Delete with it: to the Undo.
+    setSceneFocus({ what: "notice" });
   };
 
   const bringSceneBack = async (scene, n) => {
@@ -777,10 +782,15 @@ function Sheet({ sessionId }) {
               : "It is still deleted.",
         retry: () => bringSceneBack(scene, n),
       });
+      // The Undo has become Try again: to that.
+      setSceneFocus({ what: "notice" });
       return;
     }
     await reloadShelf();
     setNotice(null);
+    // The notice has gone, and its button with it: to the scene that is back,
+    // as Table mode's Scenes panel goes to the restored scene's name.
+    setSceneFocus({ what: "scene", id: scene.id });
   };
 
   const blockProps = {
@@ -979,7 +989,7 @@ function Sheet({ sessionId }) {
               },
               deleteScene: removeScene,
             }}
-            deletedSceneId={notice?.where === "shelf" && notice.undo ? (notice.sceneId ?? null) : null}
+            focusOn={sceneFocus}
             notice={<Notice notice={notice} where="shelf" onDismiss={dismiss} />}
           />
 
