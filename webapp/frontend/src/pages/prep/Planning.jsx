@@ -229,7 +229,7 @@ export default function Planning() {
         <Stop
           label="Planning"
           voice="You have strayed from the path"
-          plain="Planning is for the GMs of this campaign: where its sessions, arcs and scenes are got ready. What the table sees of it arrives on the night."
+          plain="Planning is for the GMs of this campaign: it is where a GM gets its sessions, arcs and scenes ready. What the table sees of it arrives on the night."
           actions={
             <>
               <Button variant="primary" {...routed(`/campaigns/${campaignId}`)}>

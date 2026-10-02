@@ -271,7 +271,7 @@ function Blocked({ campaignId, routed }) {
       <Stop
         label={PREP_LABEL}
         voice="You have strayed from the path"
-        plain="Prep is for the GMs of this campaign: it is where each session is got ready. What the table sees of it arrives on the night."
+        plain="Prep is for the GMs of this campaign: it is where a GM gets each session ready. What the table sees of it arrives on the night."
         actions={
           <>
             <Button variant="primary" {...routed(campaignId ? `/campaigns/${campaignId}` : "/dashboard")}>

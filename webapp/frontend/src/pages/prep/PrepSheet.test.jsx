@@ -226,6 +226,12 @@ describe("the sheet", () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION });
     renderAt();
     expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
+    // The plain line under it, whole (#1020).
+    expect(
+      screen.getByText(
+        "Prep is for the GMs of this campaign: it is where a GM gets each session ready. What the table sees of it arrives on the night.",
+      ),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Back to the campaign" })).toHaveAttribute("href", "/campaigns/c-1"),
     );

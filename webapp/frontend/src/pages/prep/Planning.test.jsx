@@ -204,6 +204,9 @@ describe("Planning (PREP-4)", () => {
     planningApi.fetchPlanning.mockRejectedValue(new ApiError("Forbidden", 403));
     renderAt();
     expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
+    expect(
+      screen.getByText(/it is where a GM gets its sessions, arcs and scenes ready\./),
+    ).toBeInTheDocument();
   });
 
   it("says it would not load, with Try again", async () => {
