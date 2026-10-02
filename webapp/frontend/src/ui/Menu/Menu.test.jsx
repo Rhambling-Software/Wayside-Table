@@ -214,19 +214,19 @@ describe("Menu — the panel stays on the screen (#1029)", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("moves a panel that hangs off the left back inside the gutter", async () => {
-    lay({ menu: [-30, 242] });
+    lay({ anchor: [140, 242], menu: [-30, 242] });
     render(<Demo />);
     expect(nudge(await open())).toBe("46px");
   });
 
   it("moves a panel that hangs off the right back inside the gutter", async () => {
-    lay({ menu: [140, 412] });
+    lay({ anchor: [140, 250], menu: [140, 412] });
     render(<Demo />);
     expect(nudge(await open())).toBe("-38px");
   });
 
   it("leaves a panel that is on the screen where the stylesheet put it", async () => {
-    lay({ menu: [102, 374] });
+    lay({ anchor: [330, 374], menu: [102, 374] });
     render(<Demo />);
     expect(nudge(await open())).toBe("");
   });
@@ -235,6 +235,7 @@ describe("Menu — the panel stays on the screen (#1029)", () => {
     vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1440);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function rect() {
       if (this.classList.contains("book__scroll")) return box(260, 1440);
+      if (this.classList.contains("anchor")) return box(376, 472);
       return this.classList.contains("menu") ? box(200, 472) : box(0, 0);
     });
     render(
@@ -249,6 +250,7 @@ describe("Menu — the panel stays on the screen (#1029)", () => {
     vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1440);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function rect() {
       if (this.classList.contains("board")) return box(24, 1012);
+      if (this.classList.contains("anchor")) return box(240, 272);
       return this.classList.contains("menu") ? box(0, 272) : box(0, 0);
     });
     render(
@@ -261,12 +263,27 @@ describe("Menu — the panel stays on the screen (#1029)", () => {
     expect(nudge(await open())).toBe("40px");
   });
 
+  it("is not pushed further in than its own trigger sits: the Shelf menu, at the board's edge", async () => {
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1440);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function rect() {
+      if (this.classList.contains("board")) return box(24, 1012);
+      if (this.classList.contains("anchor")) return box(976, 1012);
+      return this.classList.contains("menu") ? box(740, 1012) : box(0, 0);
+    });
+    render(
+      <div className="board" style={{ overflowX: "auto" }}>
+        <Demo />
+      </div>,
+    );
+    expect(nudge(await open())).toBe("");
+  });
+
   it("measures again when the window changes width", async () => {
-    lay({ menu: [102, 374] });
+    lay({ anchor: [330, 374], menu: [102, 374] });
     render(<Demo />);
     const panel = await open();
     expect(nudge(panel)).toBe("");
-    lay({ menu: [-30, 242] });
+    lay({ anchor: [140, 242], menu: [-30, 242] });
     window.dispatchEvent(new Event("resize"));
     expect(nudge(panel)).toBe("46px");
   });

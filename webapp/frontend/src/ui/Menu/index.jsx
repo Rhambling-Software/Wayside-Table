@@ -65,8 +65,11 @@ const GUTTER = 16;
    The limit is whatever would cut it: the nearest box around it that does not
    let its contents show outside (the page's scroller, which stops at the rail
    on a desktop; the table's shelf board, which cut a card's menu at its left
-   edge), and the window in any case. The left edge wins when both cannot be
-   kept, because that is where the text starts. */
+   edge), and the window in any case. It keeps a gutter from that limit, but
+   never more than its own trigger keeps: the table's "Shelf menu" button sits
+   at the board's edge, and its panel belongs under it, not 16px to one side.
+   The left edge wins when both cannot be kept, because that is where the text
+   starts. */
 const CLIPS = ["hidden", "clip", "auto", "scroll"];
 function clipBox(menu) {
   for (let el = menu.parentElement; el; el = el.parentElement) {
@@ -80,8 +83,11 @@ function nudgeFor(menu) {
   if (!box.width) return 0;
   const view = document.documentElement.clientWidth;
   const clip = clipBox(menu);
-  const lo = Math.max(0, clip?.left ?? 0) + GUTTER;
-  const hi = Math.min(view, clip?.right ?? view) - GUTTER;
+  const from = menu.parentElement.getBoundingClientRect();
+  const left = Math.max(0, clip?.left ?? 0);
+  const right = Math.min(view, clip?.right ?? view);
+  const lo = left + Math.min(GUTTER, Math.max(0, from.left - left));
+  const hi = right - Math.min(GUTTER, Math.max(0, right - from.right));
   let dx = 0;
   if (box.right > hi) dx = hi - box.right;
   if (box.left + dx < lo) dx = lo - box.left;
