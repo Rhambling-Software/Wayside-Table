@@ -222,6 +222,45 @@ def transcribed_successfully(session: Session) -> bool:
     )
 
 
+def audio_expires_at(session: Session, policy: dict) -> datetime | None:
+    """The moment this policy's window puts this session's audio in the bin.
+
+    The date :func:`audio_window_catches` acts on, as a date: the sweep catches
+    a session exactly when this is set and is earlier than *now* (#872). The
+    admin recordings list reads it so "kept until 23 November" is the day the
+    sweep acts and not a second piece of arithmetic that drifts from it.
+
+    ``None`` when no window will ever catch it: no audio on disk, a run in
+    flight, audio already in the bin (the grace pass owns that), a policy that
+    keeps audio for good, a recording the policy bins on approval that is not
+    approved yet, or one with no anchor to count from. Under
+    ``trash_after_approval`` an approved, successfully transcribed recording is
+    due at its approval (the sweep catches it at once).
+    """
+    from app.services.settings_service import (
+        AUDIO_RETENTION_RETAIN_INDEFINITELY,
+        AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
+    )
+
+    if not session.audio_file_path:
+        return None
+    if in_flight(session):
+        return None
+    if session.audio_processing_status == AudioProcessingStatus.trashed:
+        return None
+    mode = policy["audio_mode"]
+    if mode == AUDIO_RETENTION_RETAIN_INDEFINITELY:
+        return None
+    if mode == AUDIO_RETENTION_TRASH_AFTER_APPROVAL and transcribed_successfully(
+        session
+    ):
+        return session.content_approved_at
+    anchor = audio_retention_anchor(session)
+    if anchor is None:
+        return None
+    return anchor + timedelta(days=policy["audio_days"])
+
+
 def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     """Would this policy move this session's audio to the trash at *now*?
 
@@ -248,28 +287,16 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     A session whose audio is being processed is never caught (#791), whatever
     its dates: see :func:`in_flight`.
     """
-    from app.services.settings_service import (
-        AUDIO_RETENTION_RETAIN_INDEFINITELY,
-        AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
-    )
+    from app.services.settings_service import AUDIO_RETENTION_TRASH_AFTER_APPROVAL
 
-    if not session.audio_file_path:
+    expires_at = audio_expires_at(session, policy)
+    if expires_at is None:
         return False
-    if in_flight(session):
-        return False
-    if session.audio_processing_status == AudioProcessingStatus.trashed:
-        return False
-    mode = policy["audio_mode"]
-    if mode == AUDIO_RETENTION_RETAIN_INDEFINITELY:
-        return False
-    if mode == AUDIO_RETENTION_TRASH_AFTER_APPROVAL and transcribed_successfully(
-        session
-    ):
-        return session.content_approved_at is not None
-    anchor = audio_retention_anchor(session)
-    if anchor is None:
-        return False
-    return anchor < now - timedelta(days=policy["audio_days"])
+    if policy[
+        "audio_mode"
+    ] == AUDIO_RETENTION_TRASH_AFTER_APPROVAL and transcribed_successfully(session):
+        return True  # due at its approval; no window to wait out
+    return expires_at < now
 
 
 def transcript_window_elapsed(session: Session, policy: dict, now: datetime) -> bool:

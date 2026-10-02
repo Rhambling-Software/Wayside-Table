@@ -24,13 +24,11 @@
  * audio goes for good, so the sentence would have promised something that
  * does not happen.
  *
- * **Departure (on-disk detail lines).** The drawing's "Kept 90 days, as the
- * campaign asks: until 23 November" and "Transcribing again, as Dana asked: 3
- * of 6 voices" both need fields `GET /admin/recordings` does not return (an
- * effective per-recording expiry, and per-voice transcription progress).
- * Building either is a backend addition outside this page's own files, so
- * this page shows only what the server already knows for `processing`/
- * `ready` rows, and reports the gap rather than widening the PR to add them.
+ * **On-disk detail lines.** "Kept 90 days, as the campaign asks: until 23
+ * November" is built (#872) from `audio_expires_at`, the date the nightly
+ * sweep itself acts on. Still a departure: "Transcribing again, as Dana asked:
+ * 3 of 6 voices" needs per-voice transcription progress the server does not
+ * return.
  */
 
 import { useId, useState } from "react";
@@ -95,6 +93,41 @@ const RECORDING_STATUS = {
 function fmtDay(iso) {
   if (!iso) return null;
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+}
+
+/**
+ * Whose setting a recording's retention is, said the way the drawing says it
+ * ("as the campaign asks"). `cap` is a campaign whose own setting was longer
+ * than the instance's cap, so the instance is the one asking.
+ */
+const ASKED_BY = {
+  campaign: "as the campaign asks",
+  instance: "as the instance asks",
+  cap: "as the instance allows",
+};
+
+/**
+ * What the audio row says about when the recording goes (ADMIN-6, #872). The
+ * date is the server's `audio_expires_at` — the day the nightly sweep acts —
+ * so the words never do their own arithmetic.
+ */
+export function keptLine(r) {
+  const why = ASKED_BY[r.audio_retention_source];
+  const until = fmtDay(r.audio_expires_at);
+  if (r.audio_retention_mode === "trash_after_approval") {
+    if (r.audio_processing_status !== "ready") return null;
+    return r.content_approved
+      ? "Approved, so it goes to the bin at the next nightly clean-up."
+      : "Waiting to be approved.";
+  }
+  if (r.audio_retention_mode === "retain_indefinitely") {
+    if (r.audio_processing_status === "processing") return null;
+    return `Kept for good${why ? `, ${why}` : ""}.`;
+  }
+  if (until && why && r.audio_retention_days) {
+    return `Kept ${r.audio_retention_days} days, ${why}: until ${until}`;
+  }
+  return null;
 }
 
 /** A number field paired with a "No limit" pill — D24's cap shape, for both
@@ -324,16 +357,18 @@ function RecordingRow({ r, busyId, onRetry, onRestore }) {
   const busy = busyId === r.session_id;
   return (
     <tr>
-      <td>
+      <td className="atbl__prose">
         <b>{r.campaign_name}</b> · {r.session_title || "Untitled session"}
         {r.audio_processing_status === "failed" && r.audio_processing_error && (
           <span className="atbl__sub2 bad">
-            <Icon name="warning" /> The transcriber answered with an error: “{r.audio_processing_error}”. The
-            audio is safe.
+            <Icon name="warning" />{" "}
+            {`The transcriber answered with an error: “${r.audio_processing_error}”${
+              /[.?!]$/.test(r.audio_processing_error.trim()) ? "" : "."
+            } The audio is safe.`}
           </span>
         )}
-        {r.audio_processing_status === "ready" && (
-          <span className="atbl__sub2">Waiting to be approved.</span>
+        {r.audio_processing_status !== "trashed" && keptLine(r) && (
+          <span className="atbl__sub2">{keptLine(r)}</span>
         )}
         {r.audio_processing_status === "trashed" && (
           <span className="atbl__sub2">
@@ -343,7 +378,7 @@ function RecordingRow({ r, busyId, onRetry, onRestore }) {
           </span>
         )}
       </td>
-      <td>
+      <td className="atbl__nowrap">
         <Chip kind={st.kind}>{st.label}</Chip>
       </td>
       <td className="rowacts">
@@ -395,11 +430,13 @@ function RecordingsTable() {
       ) : rows.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>No recordings on disk.</p>
       ) : (
-        <div className="tscroll">
-          <table className="atbl">
+        // A tab stop on the scrolling box is what lets a keyboard scroll it.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        <div className="tscroll" role="region" aria-label="Every recording on disk" tabIndex={0}>
+          <table className="atbl atbl--recs">
             <thead>
               <tr>
-                <th>Recording</th>
+                <th className="atbl__prose">Recording</th>
                 <th>Where it stands</th>
                 <th />
               </tr>

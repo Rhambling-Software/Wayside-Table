@@ -77,7 +77,12 @@ def test_the_checks_are_the_union_and_the_models_lists():
     from app.models.notification import NOTIFICATION_KINDS, SUBJECT_TYPES
 
     module = _module()
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
+    # Widened again since (``c1007a1b2c3d``, ``level_waiting``, #1007):
+    # ``tests/sheets/test_level_waiting_migration`` holds that union to the
+    # model, and this list is the model's without it.
+    assert _values(module.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k != "level_waiting"
+    )
     assert _values(module.KINDS_SQL_BEFORE) == _values(_load("10b2c3d4e5f6").KINDS_SQL)
     assert _values(module.SUBJECT_TYPES_SQL) == SUBJECT_TYPES
     assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(

@@ -641,6 +641,18 @@ and general. `changes` rows are `{path, label, before, after, why}` as printed t
 alike are one "Every other …" row, and a `New` row lists what the level added. Route #28 raises
 `hp.current` by the rise in `hp.max`, and the milestone is on the session in progress, else the last completed.
 
+**After lane 11: a milestone campaign's GM hands the level over (D255, #1007).** Two routes, both GM-only and
+both answering SheetOut with no version: **#29** PUT `/{cid}/sheets/{sid}/level-waiting` marks the character's
+next level as waiting (409 in an XP campaign, at the last level, or for a character nobody plays) and puts a
+`level_waiting` row in its player's bell (the bell only); **#30** DELETE the same path takes it back. The
+mark is `character_sheets.level_waiting_to` / `_at` / `_by` (migration `c1007a1b2c3d`): table state, not in
+`character_sheet_versions` and not in any export. It names the level and counts only while that is the level
+after the sheet's own. `level_waiting` is now XP campaign ∧ the XP is there, **or** milestone campaign ∧ the
+mark; everything downstream (`level_why`, `access.can_level`, routes #23, #27, #28) reads that one answer, so
+the player's path is the XP campaign's. A lock on Level still refuses the player (D256). Route #28 clears the
+mark whoever runs it. `access` gains `can_offer_level` (a GM, a milestone campaign, an active character
+someone other than a GM plays, below the last level).
+
 ### 3.9 Frontend routes, pages and components
 
 | Route | Page | Uses |

@@ -88,6 +88,14 @@ it("lists every account", async () => {
   expect(within(row).getByText("alice@example.com")).toBeInTheDocument();
 });
 
+it("scrolls inside a named, keyboard-reachable region, on a table with a width of its own (#872)", async () => {
+  await renderPage();
+  const region = screen.getByRole("region", { name: "Everyone on this server" });
+  expect(region).toHaveAttribute("tabindex", "0");
+  expect(region).toHaveClass("tscroll");
+  expect(region.querySelector("table")).toHaveClass("atbl--wide");
+});
+
 describe("deleting an account", () => {
   it("gates Delete the account behind typing the name exactly", async () => {
     const user = userEvent.setup();

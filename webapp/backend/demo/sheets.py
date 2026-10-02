@@ -1512,6 +1512,14 @@ PELL = SheetSpec(
 
 HOLLOW_CHARACTERS: tuple[SheetSpec, ...] = (TAM, WYNN, OSWIN, NELL, PELL)
 
+#: D255 (#1007): after the levels above, Hollow & Ash went over to milestones
+#: — Tomás says when a character reaches a level — and he has said that Tam's
+#: level 4 is his player's to take: "Level 4 is waiting" on Tam's sheet for
+#: you, as it is on Ossian's in the XP campaign, and a row in your bell.
+#: Nothing of Tam's sheet changes for it: the mark is not sheet content.
+#: (The sheet's key, the level, when the GM said so.)
+HOLLOW_LEVEL_WAITING: tuple[str, int, When] = ("tam", 4, _d(2, 21))
+
 #: Wave B: the dice kept with a sheet (D85). A second character of the
 #: owner's, begun and left at Ability scores: 4d6, drop the lowest, six times
 #: — every die kept, the dropped one marked — and the method allows no second

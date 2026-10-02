@@ -318,6 +318,7 @@ async def test_another_party_member_reads_the_partys_fields_only(api, world, db)
         "can_edit_visibility": False,
         "can_lock": False,
         "can_level": False,
+        "can_offer_level": False,
         "can_project": False,
         "can_reveal": False,
         "can_rest": False,

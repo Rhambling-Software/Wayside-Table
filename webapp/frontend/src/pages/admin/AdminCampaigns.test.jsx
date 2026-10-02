@@ -1,0 +1,187 @@
+/**
+ * ADMIN-2 · Campaigns — the list, an archived row, a campaign in the bin
+ * ("In the bin, gone 3 October"), the empty state and a failed load (#872).
+ *
+ * The page always asks for the campaigns in the bin as well: the drawing
+ * lists them in the same table, dimmed. Hand it on… is the only action, and
+ * the only one the server has a route for (there is no admin restore).
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import AdminCampaigns from "./AdminCampaigns.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchAdminCampaigns: vi.fn(),
+  fetchAdminCampaignMembers: vi.fn(),
+  reassignAdminCampaignOwner: vi.fn(),
+}));
+vi.mock("../../api/admin.js", () => api);
+vi.mock("../../hooks/useAuth.jsx", () => ({
+  useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
+}));
+
+const CAMPAIGN = (over = {}) => ({
+  id: "c1",
+  name: "The Amberwake Accord",
+  game_system: null,
+  owner: { id: "u1", display_name: "Dana" },
+  gms: [{ id: "u1", display_name: "Dana" }],
+  gm_count: 1,
+  member_count: 6,
+  session_count: 14,
+  has_guild: true,
+  has_notification_channel: true,
+  discord_delivery_failing: false,
+  delivery_failing_since: null,
+  owner_last_seen_at: "2026-09-25T09:00:00Z",
+  uses_own_ai: false,
+  retention_overrides: {},
+  is_archived: false,
+  created_at: "2026-03-01T00:00:00Z",
+  deleted_at: null,
+  purge_at: null,
+  ...over,
+});
+
+function renderPage() {
+  render(
+    <MemoryRouter>
+      <AdminCampaigns />
+    </MemoryRouter>,
+  );
+}
+
+const row = (name) => screen.getByRole("row", { name: new RegExp(name) });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.fetchAdminCampaigns.mockResolvedValue([CAMPAIGN()]);
+  api.fetchAdminCampaignMembers.mockResolvedValue([
+    { user_id: "u1", display_name: "Dana", role: "gm", joined_at: "2026-03-01T00:00:00Z" },
+    { user_id: "u2", display_name: "Ade", role: "player", joined_at: "2026-03-02T00:00:00Z" },
+  ]);
+  api.reassignAdminCampaignOwner.mockResolvedValue({});
+});
+
+describe("AdminCampaigns", () => {
+  it("lists every campaign with its owner, GMs and counts, and asks for the binned ones too", async () => {
+    api.fetchAdminCampaigns.mockResolvedValue([
+      CAMPAIGN({
+        gms: [
+          { id: "u1", display_name: "Dana" },
+          { id: "u3", display_name: "Marcus" },
+        ],
+        gm_count: 2,
+      }),
+    ]);
+    renderPage();
+
+    await screen.findByText("The Amberwake Accord");
+    expect(api.fetchAdminCampaigns).toHaveBeenCalledWith({ includeDeleted: true });
+    const r = row("The Amberwake Accord");
+    expect(within(r).getByText("Dana, Marcus")).toBeVisible();
+    expect(within(r).getByText("2 GMs")).toBeVisible();
+    expect(within(r).getByText(/6 · 14/)).toBeVisible();
+    expect(within(r).getByText("The instance's")).toBeVisible();
+  });
+
+  it.each([
+    [{ audio_retention_mode: "retain_days", audio_retention_days: 90 }, "Audio 90 days"],
+    [{ audio_retention_mode: "retain_indefinitely" }, "Audio for good"],
+    [{ audio_retention_mode: "trash_after_approval" }, "Audio binned once approved"],
+    [{ transcript_retention_mode: "retain_months", transcript_retention_months: 12 }, "Transcripts 12 months"],
+    [{ transcript_retention_mode: "retain_indefinitely" }, "Transcripts for good"],
+    [
+      { audio_retention_mode: "retain_days", audio_retention_days: 30, transcript_retention_mode: "retain_indefinitely" },
+      "Audio 30 days · Transcripts for good",
+    ],
+  ])("says what a campaign keeps on its own, from the server's values: %j", async (overrides, words) => {
+    api.fetchAdminCampaigns.mockResolvedValue([CAMPAIGN({ retention_overrides: overrides })]);
+    renderPage();
+
+    await screen.findByText("The Amberwake Accord");
+    expect(within(row("The Amberwake Accord")).getByText(words)).toBeVisible();
+  });
+
+  it("scrolls inside a named, keyboard-reachable region, on a table with a width of its own", async () => {
+    renderPage();
+    const region = await screen.findByRole("region", { name: "Every campaign on this server" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveClass("tscroll");
+    expect(region.querySelector("table")).toHaveClass("atbl--wider");
+  });
+
+  it("dims an archived campaign and says so", async () => {
+    api.fetchAdminCampaigns.mockResolvedValue([CAMPAIGN({ name: "The Salt Crown", is_archived: true })]);
+    renderPage();
+
+    await screen.findByText("The Salt Crown");
+    const r = row("The Salt Crown");
+    expect(r).toHaveClass("is-dim");
+    expect(within(r).getByText("Archived")).toBeVisible();
+  });
+
+  it("shows a campaign in the bin, dimmed, with the day it goes for good", async () => {
+    api.fetchAdminCampaigns.mockResolvedValue([
+      CAMPAIGN({
+        name: "Brinewatch",
+        deleted_at: "2026-09-26T12:00:00Z",
+        purge_at: "2026-10-03T12:00:00Z",
+      }),
+    ]);
+    renderPage();
+
+    await screen.findByText("Brinewatch");
+    const day = new Date("2026-10-03T12:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "long" });
+    const r = row("Brinewatch");
+    expect(r).toHaveClass("is-dim");
+    expect(within(r).getByText(`In the bin, gone ${day}`)).toBeVisible();
+  });
+
+  it("says only that it is in the bin when the server gave no date", async () => {
+    api.fetchAdminCampaigns.mockResolvedValue([
+      CAMPAIGN({ name: "Brinewatch", deleted_at: "2026-09-26T12:00:00Z", purge_at: null }),
+    ]);
+    renderPage();
+
+    await screen.findByText("Brinewatch");
+    expect(within(row("Brinewatch")).getByText("In the bin")).toBeVisible();
+  });
+
+  it("hands a campaign in the bin on, as it does any other", async () => {
+    api.fetchAdminCampaigns.mockResolvedValue([
+      CAMPAIGN({ name: "Brinewatch", deleted_at: "2026-09-26T12:00:00Z", purge_at: "2026-10-03T12:00:00Z" }),
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("Brinewatch");
+    await user.click(within(row("Brinewatch")).getByRole("button", { name: "Hand it on…" }));
+    await screen.findByText(/whoever you choose owns it straight away/);
+    await user.click(await screen.findByRole("button", { name: "Hand it on" }));
+
+    await waitFor(() => expect(api.reassignAdminCampaignOwner).toHaveBeenCalledWith("c1", "u2"));
+    // The list is read again once it is done.
+    await waitFor(() => expect(api.fetchAdminCampaigns).toHaveBeenCalledTimes(2));
+  });
+
+  it("says plainly when there are no campaigns", async () => {
+    api.fetchAdminCampaigns.mockResolvedValue([]);
+    renderPage();
+
+    expect(await screen.findByText("No campaigns on this server yet.")).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("says so, and tries again, when the campaigns would not load", async () => {
+    api.fetchAdminCampaigns.mockRejectedValueOnce(new Error("The campaigns would not load"));
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText("The campaigns would not load")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The Amberwake Accord")).toBeVisible();
+  });
+});
