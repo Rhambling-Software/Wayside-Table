@@ -1,9 +1,9 @@
 /**
  * Group — a group of the wiki, browsed A to Z (WIKI-2, lane 8 PR P1, #734).
  *
- * People, Places, Groups and Things are chapters of the Contents; Events and
- * Lore are reached only from the front page's Browse by group, matching
- * §2.1's addresses. Each group is one list, with a type chip to narrow it
+ * All six groups are chapters of the Contents (Events and Lore joined People,
+ * Places, Groups and Things with #1020) as well as rows of the front page's
+ * Browse by group. Each group is one list, with a type chip to narrow it
  * when it holds more than one built type (`entryGroups.js`'s
  * `typesInGroup`).
  *

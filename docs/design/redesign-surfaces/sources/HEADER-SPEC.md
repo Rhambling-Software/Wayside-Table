@@ -53,7 +53,7 @@ Rules:
 - Phone app bar: brand, page title, a "Contents" button opening a sheet.
 - The Contents is a left rail on desktop and a bottom sheet on phone.
   - **Home Contents:** Home, Needs you, the campaigns list (it is the campaign switcher), You (Profile, Help).
-  - **Campaign Contents:** This week, Sessions, Highlights, Storyline, Analytics, Settings; group "The wiki" (Front page & search, People, Places, Groups, Things, Quests, The map, The party, Handouts, Rules, Wiki health for GMs); GM group "Running it" (Prep · Session n, Suggested wiki updates); "← All campaigns".
+  - **Campaign Contents:** This week, Sessions, Highlights, Storyline, Analytics, Settings; group "The wiki" (Front page & search, People, Places, Groups, Things, Events, Lore, Quests, The map, The party, Handouts, Rules, Wiki health for GMs); GM group "Running it" (Prep · Session n, Suggested wiki updates); "← All campaigns".
   - **Additions accepted in #656:** Members & characters (all members), Discussions (#654), Table rules & safety (#121 proposal).
 - A live-session bar appears on campaign pages while a session is in progress.
 
