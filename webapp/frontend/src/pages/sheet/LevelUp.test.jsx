@@ -9,7 +9,7 @@
  * (Fighter 3).
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import LevelUp from "./LevelUp.jsx";
@@ -195,6 +195,36 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
 
     await user.click(screen.getByRole("button", { name: /^Gang Up/ }));
     expect(screen.getByRole("button", { name: "Choose Gang Up" })).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("keeps the list it has while the next search is asked for (#1030)", async () => {
+    const user = userEvent.setup();
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: "Hit points" }, WAIT);
+    await user.click(screen.getByRole("button", { name: "Next: class features" }));
+    await user.click(screen.getByRole("button", { name: "Next: general feat" }));
+    const row = await screen.findByRole("button", { name: /^Fleet/ });
+
+    // The search that typing starts does not answer until it is let go.
+    let answer;
+    sheets.fetchLevelOptions.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await user.type(screen.getByRole("searchbox", { name: "Search the loaded content" }), "Fleet");
+    await waitFor(() =>
+      expect(sheets.fetchLevelOptions).toHaveBeenLastCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "Fleet" }),
+    );
+
+    // The row is the same element, so focus and a key pressed on it are kept.
+    expect(screen.getByRole("button", { name: /^Fleet/ })).toBe(row);
+    expect(screen.queryByText("Nothing matches.")).toBeNull();
+    row.focus();
+    await user.keyboard(" ");
+    expect(screen.getByRole("button", { name: "Choose Fleet" })).toBeInTheDocument();
+
+    await act(async () => answer(GENERAL_OPTIONS.filter((o) => o.name === "Fleet")));
+    expect(screen.getByRole("button", { name: /^Fleet/ })).toBe(row);
+    expect(row).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /Wall Jump/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Choose Fleet" })).toBeInTheDocument();
   });
 
   it("takes a feat typed by name when the content hasn't it", async () => {
