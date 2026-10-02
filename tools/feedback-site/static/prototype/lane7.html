@@ -1544,7 +1544,7 @@ function retForm(o) {
     <div class="form__acts"><button type="button" class="btn btn--primary"${o.save === 'busy' ? ' disabled' : ''}>${o.save === 'busy' ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn">Cancel</button></div>`;
 }
 const capConfirm = () => modal('Cap transcripts at 12 months?', `<p style="margin: 0"><b class="modal__danger">The Salt Crown keeps its transcripts for good today.</b> Under the cap, <b>9 of its sessions</b> are older than 12 months, and their transcripts go to the bin the next time the nightly clean-up runs.</p>
-  <p style="margin: var(--sp-3) 0 0">They wait there for as long as the bin keeps audio, and the audio for all nine went long ago, so these are the only record of those sessions. Its GM, Rook Tallis, has not been here since January and will not see a warning in time.</p>
+  <p style="margin: var(--sp-3) 0 0">They wait there for as long as the bin keeps audio, and the audio for all nine went long ago, so these are the only record of those sessions. Its GM, Rook Tallis, has not been here since January and may not see the warning before they go for good.</p>
   <div class="modal__take"><div><b>Take a copy first?</b><span class="form__hint">An export of The Salt Crown carries every transcript it holds.</span></div>${b(`${ic('lore')} Export it`)}</div>`,
   b('Cancel') + b('Cap at 12 months', { danger: true }));
 const RECS = [
