@@ -59,6 +59,8 @@ EXPECTED_KEYS = {
     "is_archived",
     "created_at",
     "deleted_at",
+    # When a campaign in the bin goes for good (#872): a date, not content.
+    "purge_at",
 }
 
 
@@ -396,6 +398,14 @@ async def test_soft_deleted_excluded_by_default_and_included_with_the_flag(
     assert set(rows) == {"In The Bin", "Still Here"}
     assert rows["In The Bin"]["deleted_at"] is not None
     assert rows["Still Here"]["deleted_at"] is None
+    assert rows["Still Here"]["purge_at"] is None
+
+    # The date it goes for good is the purge's own arithmetic (#872).
+    from app.retention import trash_purge_at
+    from app.services.settings_service import get_trash_retention_days
+
+    expected = trash_purge_at(trashed_at, await get_trash_retention_days(db))
+    assert datetime.fromisoformat(rows["In The Bin"]["purge_at"]) == expected
 
 
 # ── The metadata-only boundary ─────────────────────────────────────────────────

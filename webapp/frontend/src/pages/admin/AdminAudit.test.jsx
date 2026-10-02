@@ -52,6 +52,14 @@ describe("AdminAudit", () => {
     expect(screen.getByText("1–1 of 1")).toBeVisible();
   });
 
+  it("scrolls inside a named, keyboard-reachable region, on a table with a width of its own (#872)", async () => {
+    renderPage();
+    const region = await screen.findByRole("region", { name: "The audit log" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveClass("tscroll");
+    expect(region.querySelector("table")).toHaveClass("atbl--audit");
+  });
+
   it("expands a row into labelled lines, then the record as stored", async () => {
     const user = userEvent.setup();
     renderPage();

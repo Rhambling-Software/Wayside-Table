@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enqueue import enqueue
 from app.auth.dependencies import require_admin
 from app.database import get_db
-from app.retention import permanent_deletion_at
+from app.retention import audio_expires_at, permanent_deletion_at, trash_purge_at
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ai_settings import CampaignAiSettings
 from app.models.session import AudioProcessingStatus, Session
@@ -55,6 +55,20 @@ class RecordingListItem(BaseModel):
     audio_trashed_by_display_name: str | None
     permanent_deletion_at: datetime | None  # null if not trashed
     audio_file_path: str | None
+    # The day the nightly sweep puts this audio in the bin, from the sweep's own
+    # arithmetic (``retention.audio_expires_at``, #872). Null when it is kept
+    # for good, waiting on an approval, already binned, in flight or absent.
+    audio_expires_at: datetime | None = None
+    # What the sentence needs to say why: the campaign's *effective* mode and
+    # days (after the instance cap), and whose setting that is: "campaign" (its
+    # own), "instance" (it uses the instance's) or "cap" (its own was longer
+    # than the instance cap and was narrowed to it).
+    audio_retention_mode: str | None = None
+    audio_retention_days: int | None = None
+    audio_retention_source: str | None = None
+    # Has a GM approved the session's summary (the "bin once approved" mode
+    # reads differently before and after).
+    content_approved: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -71,9 +85,40 @@ async def list_recordings(
 
     'approved' sessions are excluded — their audio has already been deleted.
     """
-    from app.services.settings_service import get_audio_trash_retention_days
+    from app.services.settings_service import (
+        effective_retention_from,
+        get_audio_trash_retention_days,
+        get_retention_defaults,
+        normalise_audio_retention_mode,
+        resolve_retention_overrides,
+    )
 
     retention_days = await get_audio_trash_retention_days(db)
+    defaults = await get_retention_defaults(db)
+    policies: dict[uuid.UUID, tuple[dict, str]] = {}
+
+    def policy_for(campaign: Campaign) -> tuple[dict, str]:
+        # The sweep's own resolve-then-clamp, once per campaign.
+        if campaign.id not in policies:
+            args = (
+                campaign.audio_retention_mode,
+                campaign.audio_retention_days,
+                campaign.transcript_retention_mode,
+                campaign.transcript_retention_months,
+            )
+            effective = effective_retention_from(defaults, *args)
+            resolved = resolve_retention_overrides(defaults, *args)
+            if (effective["audio_mode"], effective["audio_days"]) != (
+                resolved["audio_mode"],
+                resolved["audio_days"],
+            ):
+                source = "cap"
+            elif normalise_audio_retention_mode(campaign.audio_retention_mode):
+                source = "campaign"
+            else:
+                source = "instance"
+            policies[campaign.id] = (effective, source)
+        return policies[campaign.id]
 
     rows = await db.execute(
         select(Session, Campaign)
@@ -110,8 +155,21 @@ async def list_recordings(
             except ValueError:
                 audio_file_path = None
 
+        policy, source = policy_for(campaign)
+        # The sweep never touches a campaign in the bin (#405), so nothing is due.
+        expires_at = (
+            None
+            if campaign.deleted_at is not None
+            else audio_expires_at(session, policy)
+        )
+
         result.append(
             RecordingListItem(
+                audio_expires_at=expires_at,
+                audio_retention_mode=policy["audio_mode"],
+                audio_retention_days=policy["audio_days"],
+                audio_retention_source=source,
+                content_approved=session.content_approved_at is not None,
                 session_id=session.id,
                 session_title=session.title,
                 campaign_id=campaign.id,
@@ -1538,6 +1596,9 @@ class AdminCampaignListItem(BaseModel):
     is_archived: bool
     created_at: datetime
     deleted_at: datetime | None  # null unless include_deleted surfaced it
+    # When a campaign in the bin goes for good: ``retention.trash_purge_at``,
+    # the function the purge itself uses (#872). Null unless it is in the bin.
+    purge_at: datetime | None = None
 
 
 _RETENTION_OVERRIDE_FIELDS = (
@@ -1663,6 +1724,16 @@ async def list_all_campaigns(
             AdminCampaignGm(id=user.id, display_name=user.effective_display_name)
         )
 
+    from app.services.settings_service import get_trash_retention_days
+
+    # Read only when a campaign in the bin is listed, so the common case stays
+    # at two queries (the bin's days are one more, never one per campaign).
+    trash_days = (
+        await get_trash_retention_days(db)
+        if any(row[0].deleted_at is not None for row in rows)
+        else 0
+    )
+
     return [
         AdminCampaignListItem(
             id=campaign.id,
@@ -1693,6 +1764,7 @@ async def list_all_campaigns(
             is_archived=campaign.is_archived,
             created_at=campaign.created_at,
             deleted_at=campaign.deleted_at,
+            purge_at=trash_purge_at(campaign.deleted_at, trash_days),
         )
         for campaign, n_members, n_gms, n_sessions, own_ai, owner in rows
     ]
