@@ -654,3 +654,30 @@ def test_a_batch_writes_the_bytes_the_single_cut_writes(
             expected = wf.readframes(5 * 16000)
         with wave.open(str(batch_dir / "track_4.wav"), "rb") as wf:
             assert wf.readframes(5 * 16000) == expected
+
+
+@needs_ffmpeg
+def test_a_track_ffmpeg_cannot_read_fails_as_the_single_cut_does(tmp_path, caplog):
+    """The fallback against the real thing, not a double of it.
+
+    A file that is not audio makes the batch exit non-zero. The spans are then
+    offered to ``_cut_segment``, which raises what it has always raised for
+    such a file — so what reaches the caller is the single cut's own error,
+    from the first span, and the batch's failure is only a line in the log.
+    """
+    src = tmp_path / "track.wav"
+    src.write_bytes(b"this is not a WAV file at all\n" * 50)
+    out = tmp_path / "out"
+    out.mkdir()
+    cutter = _SpanCutter(
+        src, "Kira", {i: (i * 2.0, i * 2.0 + 1.0, out / f"t_{i}.wav") for i in range(4)}
+    )
+
+    with caplog.at_level("WARNING", logger=audio_service.log.name):
+        with pytest.raises(subprocess.CalledProcessError) as single_error:
+            cutter.cut(0)
+
+    assert "-map" not in single_error.value.cmd, "the batch's error reached the caller"
+    fallbacks = [r for r in caplog.records if "one at a time" in r.getMessage()]
+    assert len(fallbacks) == 1 and "exit status" in fallbacks[0].getMessage()
+    assert [p for p in out.iterdir() if p.stat().st_size > 0] == []
