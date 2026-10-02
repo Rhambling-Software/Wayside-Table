@@ -340,6 +340,54 @@ class SheetsMixin:
             for begun in sheets.HOLLOW_STARTED:
                 await self._started(begun, HOLLOW_ID, records, gm)
         await self._settle()
+        await self._level_waiting(HOLLOW_ID, gm, pages)
+
+    async def _level_waiting(
+        self, campaign_id: uuid.UUID, gm: uuid.UUID, pages: dict[str, uuid.UUID]
+    ) -> None:
+        """The campaign levels by milestones from here on, and its GM has
+        marked one character's next level as waiting (D255, #1007; route
+        #29). Written as that route leaves it — the mark on the sheet, a row
+        in the player's bell — rather than through it, because the route
+        notifies; the seed's test reads it back through the services."""
+        from app.models.notification import Notification
+        from app.services import sheet_levelup, sheet_service
+
+        key, level, said = sheets.HOLLOW_LEVEL_WAITING
+        spec = next(s for s in sheets.HOLLOW_CHARACTERS if s.key == key)
+        campaign = await self.db.get(Campaign, campaign_id)
+        campaign.advancement = "milestone"
+        sheet = await self.db.get(CharacterSheet, did(f"sheet:{pages[spec.page]}"))
+        at = self.when(said)
+        sheet.level_waiting_to = level
+        sheet.level_waiting_at = at
+        sheet.level_waiting_by = gm
+        updated = sheet.updated_at
+        await self.db.flush()
+        # Not a save: the sheet was last changed when it was.
+        sheet.updated_at = updated
+        await self.db.flush()
+        ctx = await sheet_service.open_sheet(
+            self.db, campaign_id, sheet.id, await self._user(gm)
+        )
+        out = await sheet_service.sheet_out(self.db, ctx)
+        told = sheet_levelup.players(ctx)
+        if not out["advancement"]["level_waiting"] or not told:
+            raise SheetSeedError(f"{spec.key}: level {level} is not waiting")
+        for player in told:
+            self.add(
+                Notification(
+                    id=did(f"notification:level-waiting:{sheet.id}:{player}"),
+                    user_id=player,
+                    campaign_id=campaign_id,
+                    kind="level_waiting",
+                    subject_type="lore_entry",
+                    subject_id=pages[spec.page],
+                    created_at=at,
+                    read_at=None,
+                )
+            )
+        await self.flush()
 
     # ── the mini packs ────────────────────────────────────────────────────────
 

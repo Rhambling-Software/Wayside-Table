@@ -1330,6 +1330,56 @@ async def _wave_b_is_seeded(db, member: User, read, sheet_of) -> None:
     assert reached[0].milestone_date < NOW  # Hollow & Ash has no session to put it on
     assert reached[0].session_id is None
 
+    # ── And level 4 is his to take: Hollow & Ash levels by milestones now,
+    # and its GM has said so (D255, #1007). Read back through the services.
+    from app.services import sheet_levelup
+
+    tomas = engine.did(f"user:{world.HOLLOW_GM}")
+    assert (await db.get(Campaign, hollow_id)).advancement == "milestone"
+    assert (tam.level_waiting_to, tam.level_waiting_by) == (4, tomas)
+    assert tam.level_waiting_at < NOW
+    mine = await read(hollow_id, tam, member.id)
+    assert (
+        mine["advancement"]["mode"],
+        mine["advancement"]["level_waiting"],
+        mine["advancement"]["next_level"],
+        mine["advancement"]["level_why"],
+    ) == ("milestone", True, 4, None)
+    assert mine["access"]["can_level"] is True
+    assert mine["access"]["can_offer_level"] is False
+    ctx = await sheet_service.open_sheet(db, hollow_id, tam.id, member)
+    steps = (await sheet_levelup.preview(db, ctx, {"choices": {}}))["steps"]
+    # Tam's class is a row from the loaded content, so the level is the
+    # Fighter's own: its features, and an improvement or a feat.
+    assert [s["id"] for s in steps] == ["hp", "features", "asi_or_feat", "review"]
+    theirs = await read(hollow_id, tam, tomas)
+    assert theirs["advancement"]["level_waiting"] is True
+    assert theirs["access"]["can_offer_level"] is True
+    # Nobody else's level is waiting: their GM has not said so.
+    wynn, _page = await sheet_of(hollow_id, "Wynn Cadell")
+    hers = await read(hollow_id, wynn, priya)
+    assert hers["advancement"]["level_waiting"] is False
+    assert hers["access"]["can_level"] is False
+    assert hers["advancement"]["level_why"] == sheet_levelup.BY_MILESTONE
+    assert (await read(hollow_id, wynn, tomas))["access"]["can_offer_level"] is True
+    # The bell says so, to Tam's player alone; and the mark made no version
+    # (the history above is unchanged by it).
+    told = (
+        (
+            await db.execute(
+                select(Notification).where(Notification.kind == "level_waiting")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [(n.user_id, n.subject_id, n.read_at) for n in told] == [
+        (member.id, tam.lore_entry_id, None)
+    ]
+    (line,) = await notification_service.render_many(db, told, member)
+    assert line.what == "Level 4 is waiting for Tam Ridley"
+    assert line.href == f"/campaigns/{hollow_id}/wiki/{tam.lore_entry_id}/sheet"
+
     # ── Begun and left: "Carry on with …" on Members (D249) ──────────────
     async def waiting(campaign_id, who) -> list[dict]:
         # As Members asks. The service clears what has waited 30 days by the

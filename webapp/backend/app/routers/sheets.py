@@ -739,3 +739,47 @@ async def level_up_apply(
         return _error(exc)
     await db.commit()
     return _json(out)
+
+
+# ── #29, #30 A milestone campaign's GM hands the level over (D255, #1007) ────
+
+
+@router.put("/{campaign_id}/sheets/{sheet_id}/level-waiting")
+async def let_them_level_up(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #29: a GM of a campaign that levels by milestones marks the
+    character's next level as waiting, and its player may then level up. The
+    player is told in the bell. No version. 403 for anyone but a GM; 409 in an
+    XP campaign, at the last level, or for a character nobody plays."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_levelup.offer(db, ctx)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+@router.delete("/{campaign_id}/sheets/{sheet_id}/level-waiting")
+async def take_the_level_back(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Route #30: the GM takes the mark back; nothing is waiting. No version."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        out = await sheet_levelup.take_back(db, ctx)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)

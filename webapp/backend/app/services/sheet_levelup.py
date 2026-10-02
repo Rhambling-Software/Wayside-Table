@@ -10,8 +10,17 @@ and has left it, retired or dead, gets no party's awards any more). The
 definition turns it into ``xp.current``
 and ``xp.next``; **Level n is waiting** when the one reaches the other, the
 campaign levels by XP (Settings → General, IS-461), and the sheet is below
-its last level. A campaign that levels by milestones has no waiting: its GM
-says when, and a GM can always level a character.
+its last level. A GM can always level a character.
+
+**A campaign that levels by milestones** has no XP waiting: its GM says when.
+The GM either levels the character, or marks its next level as waiting
+(routes #29 and #30, D255) and the player does it — the same "Level n is
+waiting", the same Level up, through the same :func:`waiting`. The mark is
+the sheet's ``level_waiting_to``: table state, not sheet content, so setting
+it and taking it back write no version. It names the level it hands over and
+counts only while that is the level after the sheet's own; reaching the level
+(the player's doing or the GM's) clears it. A lock on Level stops the player
+all the same (D256).
 
 **The steps** are the definition's ``levels[n]`` with the class's own
 ``fields.levels[n]`` over it (§3.2: the class's list of choices, where it
@@ -53,6 +62,7 @@ from app.models.campaign_character import CampaignCharacter
 from app.models.content_pack import ContentPack, utcnow
 from app.models.loot import XpAward, XpAwardScope
 from app.models.milestone import Milestone
+from app.models.notification import Notification, NotificationKind
 from app.models.party import Party, PartyMember
 from app.models.reference_entry import ReferenceEntry
 from app.models.session import Session, SessionStatus
@@ -66,6 +76,10 @@ from app.sheets.validator import row_columns
 NOT_A_CHARACTER = "Only a character levels up."
 NOT_YET = "This character isn't ready to level up yet."
 BY_MILESTONE = "In this campaign the GM says when a character reaches a level."
+GM_SAYS_WHEN = "Only a GM says when a character can level up."
+BY_XP = "In this campaign a level is waiting when the XP reaches it."
+NO_PLAYER = "Nobody plays this character yet."
+NO_LEVELS = "This sheet has no levels."
 LAST_LEVEL = "This character is at the last level there is."
 ONE_LEVEL = "A character goes up one level at a time."
 ROLL_STANDS = "The die is rolled for this level: the roll stands."
@@ -190,14 +204,33 @@ def max_level(ctx: S.Ctx) -> int:
     return max(keys) if keys else 20
 
 
+def by_milestone(ctx: S.Ctx) -> bool:
+    return getattr(ctx.campaign, "advancement", "xp") == "milestone"
+
+
+def has_levels(ctx: S.Ctx) -> bool:
+    return bool(_adv(ctx) or ctx.definition.get("levels"))
+
+
+def offered(ctx: S.Ctx, values: Mapping[str, Any]) -> bool:
+    """A milestone campaign's GM has marked the next level as waiting (D255):
+    the mark names the level after the sheet's own, and there is one."""
+    to = getattr(ctx.sheet, "level_waiting_to", None)
+    if to is None or not by_milestone(ctx) or not has_levels(ctx):
+        return False
+    return to == current_level(ctx, values) + 1 and to <= max_level(ctx)
+
+
 def waiting(ctx: S.Ctx, values: Mapping[str, Any]) -> bool:
-    """Level n is waiting (IS-437): XP campaign, XP at the threshold, a level
-    left to reach."""
+    """Level n is waiting (IS-437). An XP campaign: XP at the threshold, a
+    level left to reach. A milestone campaign: its GM said so (D255)."""
+    if ctx.sheet.entity_kind != "character" or ctx.sheet.status != "active":
+        return False
+    if by_milestone(ctx):
+        return offered(ctx, values)
     adv = _adv(ctx)
     if (
-        ctx.sheet.entity_kind != "character"
-        or ctx.sheet.status != "active"
-        or not adv
+        not adv
         or adv.get("kind", "xp") != "xp"
         or getattr(ctx.campaign, "advancement", "xp") != "xp"
     ):
@@ -213,21 +246,20 @@ def why_not(ctx: S.Ctx, values: Mapping[str, Any]) -> str | None:
     """Why this reader can't level this sheet now; ``None`` when they can."""
     if ctx.sheet.entity_kind != "character" or ctx.sheet.status != "active":
         return NOT_A_CHARACTER
-    if not _adv(ctx) and not ctx.definition.get("levels"):
-        return "This sheet has no levels."
+    if not has_levels(ctx):
+        return NO_LEVELS
     if current_level(ctx, values) >= max_level(ctx):
         return LAST_LEVEL
     if ctx.viewer.is_gm:
         return None
     if not (ctx.is_owner and ctx.access.role == "owner"):
         return S.NOT_YOURS
+    # A lock on Level is the GM's "not by you", mark or no mark (D256).
     lock = S._locked_by(ctx, level_path(ctx), ctx.sheet.locked_paths or [])
     if lock:
         return S._refuse_lock(lock).detail
-    if getattr(ctx.campaign, "advancement", "xp") == "milestone":
-        return BY_MILESTONE
     if not waiting(ctx, values):
-        return NOT_YET
+        return BY_MILESTONE if by_milestone(ctx) else NOT_YET
     return None
 
 
@@ -236,8 +268,169 @@ def can_level(ctx: S.Ctx, values: Mapping[str, Any]) -> bool:
 
 
 def _refuse(why: str) -> S.SheetError:
-    status = 409 if why in (LAST_LEVEL, NOT_A_CHARACTER) else 403
+    conflicts = (LAST_LEVEL, NOT_A_CHARACTER, NO_LEVELS, BY_XP, NO_PLAYER)
+    status = 409 if why in conflicts else 403
     return S.SheetError(why, status)
+
+
+# ── A milestone campaign's GM hands the level over (D255, #1007) ─────────────
+
+
+def players(ctx: S.Ctx) -> list[uuid.UUID]:
+    """Who the level would be handed to: the character's players who are not
+    GMs (a GM levels a character anyway)."""
+    if ctx.entry is None:
+        return []
+    gms = ctx.roster.gm_ids
+    found = {
+        c.user_id
+        for c in ctx.roster.characters.values()
+        if c.lore_entry_id == ctx.entry.id and c.user_id not in gms
+    }
+    return sorted(found, key=str)
+
+
+def offer_why_not(ctx: S.Ctx, values: Mapping[str, Any]) -> str | None:
+    """Why this reader can't mark this sheet's next level as waiting;
+    ``None`` when they can."""
+    if not ctx.viewer.is_gm:
+        return GM_SAYS_WHEN
+    if ctx.sheet.entity_kind != "character" or ctx.sheet.status != "active":
+        return NOT_A_CHARACTER
+    if not by_milestone(ctx):
+        return BY_XP
+    if not has_levels(ctx):
+        return NO_LEVELS
+    if current_level(ctx, values) >= max_level(ctx):
+        return LAST_LEVEL
+    if not players(ctx):
+        return NO_PLAYER
+    return None
+
+
+def can_offer(ctx: S.Ctx, values: Mapping[str, Any]) -> bool:
+    return offer_why_not(ctx, values) is None
+
+
+async def _settle_the_bell(db: AsyncSession, ctx: S.Ctx) -> None:
+    """Once the level is not waiting, "Level n is waiting" is no longer news:
+    the unread rows about this page are marked read, so the bell stops
+    badging for it."""
+    if ctx.entry is None:
+        return
+    rows = await db.scalars(
+        select(Notification).where(
+            Notification.campaign_id == ctx.campaign.id,
+            Notification.kind == NotificationKind.level_waiting.value,
+            Notification.subject_id == ctx.entry.id,
+            Notification.read_at.is_(None),
+        )
+    )
+    now = utcnow()
+    for row in rows.all():
+        row.read_at = now
+    await db.flush()
+
+
+async def clear_mark(db: AsyncSession, ctx: S.Ctx) -> bool:
+    """Take the mark off, whoever set it; whether there was one."""
+    sheet = ctx.sheet
+    had = sheet.level_waiting_to is not None
+    sheet.level_waiting_to = None
+    sheet.level_waiting_at = None
+    sheet.level_waiting_by = None
+    if had:
+        await db.flush()
+        await _settle_the_bell(db, ctx)
+    return had
+
+
+async def offer(db: AsyncSession, ctx: S.Ctx) -> dict:
+    """Route #29, Let them level up: the next level is waiting, and its
+    player is told in the bell. No version: it is not sheet content. Said
+    twice it is said once — the mark and the bell stay as they were."""
+    resolved = await S.resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
+    evaluation = S.run(ctx, S._state(ctx.sheet), resolved)
+    values = evaluation.get("values") or {}
+    why = offer_why_not(ctx, values)
+    if why:
+        raise _refuse(why)
+    if not offered(ctx, values):
+        sheet = ctx.sheet
+        sheet.level_waiting_to = current_level(ctx, values) + 1
+        sheet.level_waiting_at = utcnow()
+        sheet.level_waiting_by = ctx.user.id
+        await db.flush()
+        await _tell(db, ctx)
+    return await S.sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)
+
+
+async def _tell(db: AsyncSession, ctx: S.Ctx) -> None:
+    """The bell, for the character's players: **one row a player and a page**,
+    however many times the GM says so and takes it back.
+
+    A player who already has a row about this page has that row made news
+    again — unread, dated now, so it rises to the top — rather than a second
+    one beside it. That is also what keeps the sentence honest: it is read off
+    the sheet's mark as it stands (``notification_service``), so two rows
+    about one page would always say the same thing, and a row settled by an
+    earlier take-back would read "Level n is waiting" again the moment a later
+    mark was set. With one row there is no earlier row to flip. Rows an older
+    build left piled up are folded into the newest here.
+
+    The sheet's row is locked by the route, so two marks cannot race to
+    insert a row each."""
+    from app.services import notification_service
+
+    now = utcnow()
+    unheard: list[uuid.UUID] = []
+    for player in players(ctx):
+        if player == ctx.user.id:
+            continue  # nobody is told about their own action
+        rows = (
+            await db.scalars(
+                select(Notification)
+                .where(
+                    Notification.user_id == player,
+                    Notification.campaign_id == ctx.campaign.id,
+                    Notification.kind == NotificationKind.level_waiting.value,
+                    Notification.subject_type == "lore_entry",
+                    Notification.subject_id == ctx.entry.id,
+                )
+                .order_by(Notification.created_at.desc(), Notification.id)
+            )
+        ).all()
+        if not rows:
+            unheard.append(player)
+            continue
+        kept, *older = rows
+        kept.read_at = None
+        kept.created_at = now
+        kept.in_bell = True
+        for row in older:
+            await db.delete(row)
+    await db.flush()
+    if unheard:
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.level_waiting,
+            campaign_id=ctx.campaign.id,
+            subject_type="lore_entry",
+            subject_id=ctx.entry.id,
+            actor_id=ctx.user.id,
+            recipients=unheard,
+        )
+
+
+async def take_back(db: AsyncSession, ctx: S.Ctx) -> dict:
+    """Route #30, Take it back: nothing is waiting. A GM's, in any campaign
+    (one that went back to XP may still carry a mark to clear)."""
+    if not ctx.viewer.is_gm:
+        raise _refuse(GM_SAYS_WHEN)
+    if ctx.sheet.entity_kind != "character":
+        raise _refuse(NOT_A_CHARACTER)
+    await clear_mark(db, ctx)
+    return await S.sheet_out(db, ctx)
 
 
 def check_roll(ctx: S.Ctx, level: int, generator: str, values: Mapping) -> None:
@@ -350,6 +543,73 @@ async def find_by_name(
     return None
 
 
+async def class_rule(
+    db: AsyncSession, ctx: S.Ctx, cls: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """Whose feat a class feat may be (D261). A feat's class is a trait named
+    for it (PF2e: ``rogue``), so a trait that matches the name or slug of
+    any class in the loaded content is a class the feat belongs to. ``None``
+    when the character has no class record (a class typed by hand): nothing
+    can be said to be another class's then.
+
+    ``{"own": {keys}, "all": {key: lower-case class name}}``, keys being each
+    class's slug and its casefolded name."""
+    if not cls:
+        return None
+    rows = await db.execute(
+        select(ReferenceEntry, ContentPack)
+        .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
+        .where(
+            ReferenceEntry.kind == "class",
+            ReferenceEntry.system_id == ctx.ref.system_id,
+            ContentPack.status == "active",
+        )
+    )
+    every: dict[str, str] = {}
+    for entry, pack in rows:
+        if not S._usable(pack, ctx.campaign.id):
+            continue
+        if entry.visibility == "gm" and not ctx.viewer.is_gm:
+            continue
+        lower = str(entry.name).strip().lower()
+        for key in (str(entry.slug or "").strip().lower(), lower):
+            if key:
+                every[key] = lower
+    own = {
+        k
+        for k in (
+            str(cls.get("slug") or "").strip().lower(),
+            str(cls.get("name") or "").strip().lower(),
+        )
+        if k
+    }
+    if not own:
+        return None
+    return {"own": own, "all": every}
+
+
+def _other_class_why(rule: Mapping[str, Any] | None, record: Mapping) -> str | None:
+    """ "A rogue feat." for a feat whose class traits don't include the
+    character's, or ``None`` (no class trait, or the character's among them)."""
+    if not rule:
+        return None
+    traits = record.get("traits") or (record.get("fields") or {}).get("traits")
+    if not isinstance(traits, list):
+        return None
+    named: list[str] = []
+    for t in traits:
+        key = str(t).strip().lower()
+        if key in rule["own"]:
+            return None
+        label = rule["all"].get(key)
+        if label and label not in named:
+            named.append(label)
+    if not named:
+        return None
+    article = "an" if named[0][:1] in "aeiou" else "a"
+    return f"{article.capitalize()} {' or '.join(named)} feat."
+
+
 def _category_words(category: str | None) -> str:
     return str(category or "").replace("_", " ").strip()
 
@@ -445,6 +705,8 @@ class Plan:
     written_entries: set[str] = field(default_factory=set)
     problems: list[tuple[str, str]] = field(default_factory=list)
     summary: list[str] = field(default_factory=list)
+    #: Whose feat a class feat may be (D261): see :func:`class_rule`.
+    by_class: dict | None = None
 
     @property
     def missing(self) -> list[str]:
@@ -615,6 +877,7 @@ def feat_why(
     values: Mapping[str, Any],
     data: Mapping,
     entries: list,
+    by_class: Mapping[str, Any] | None = None,
 ) -> str | None:
     """Why a feat can't be taken at this step, or ``None``."""
     fields = record.get("fields") or {}
@@ -623,6 +886,10 @@ def feat_why(
         words = _category_words(category)
         article = "an" if words[:1].lower() in "aeiou" else "a"
         return f"It is {article} {words} feat."
+    if accepts and "class" in accepts and category == "class":
+        other = _other_class_why(by_class, record)
+        if other:
+            return other
     own = record.get("level")
     if _num(own) and own > level:
         return f"From level {int(own)}."
@@ -688,6 +955,7 @@ async def build(
         before_level=now_level,
         data=copy.deepcopy(sheet.data or {}),
         entries=copy.deepcopy(sheet.entries or []),
+        by_class=await class_rule(db, ctx, cls),
     )
     lp = level_path(ctx)
 
@@ -1017,6 +1285,7 @@ async def _take_feat(db, ctx, plan: Plan, step, value, values, category) -> bool
             values=values,
             data=plan.data,
             entries=plan.entries,
+            by_class=plan.by_class,
         )
         if why:
             step["done"] = False
@@ -1620,6 +1889,8 @@ async def apply(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict:
         evaluation = S.run(ctx, state, resolved)
         await S.write_projection(db, ctx, state, evaluation)
     milestone = await _milestone(db, ctx, n, now)
+    # The level is reached, by its player or by the GM: nothing is waiting.
+    await clear_mark(db, ctx)
     out = await S.sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)
     return {**out, "milestone": milestone}
 
@@ -1672,8 +1943,9 @@ async def options(
     values = evaluation.get("values") or {}
     n = level or current_level(ctx, values) + 1
     accepts = _accepts(FEAT, category) if category else None
+    cls = await class_record(db, ctx, resolved)
+    by_class = await class_rule(db, ctx, cls)
     if step:
-        cls = await class_record(db, ctx, resolved)
         spec = level_spec(ctx, n, (cls or {}).get("fields"))
         seen = {"hp", "features"} if spec["grants"] else {"hp"}
         for c in spec["choose"]:
@@ -1699,6 +1971,7 @@ async def options(
             "kind": r["kind"],
             "level": r["level"],
             "fields": r["fields"],
+            "traits": r.get("traits") or [],
             "slug": None,
         }
         fields = r.get("fields") or {}
@@ -1715,6 +1988,7 @@ async def options(
             values=values,
             data=ctx.sheet.data or {},
             entries=list(ctx.sheet.entries or []),
+            by_class=by_class,
         )
         item = {
             "entry_id": r["entry_id"],
@@ -1728,6 +2002,10 @@ async def options(
         }
         if why:
             item["why"] = why
+            # Another class's feat never becomes takeable, so the list must
+            # not say "not yet" beside it (D261).
+            if by_class and why == _other_class_why(by_class, record):
+                item["other_class"] = True
         out.append(item)
         if len(out) >= OPTIONS_LIMIT:
             break

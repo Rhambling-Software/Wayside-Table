@@ -37,23 +37,27 @@ function sinceText(iso) {
 function keepsText(c) {
   const overrides = Object.keys(c.retention_overrides ?? {});
   if (overrides.length === 0) return <span className="faint">The instance's</span>;
-  if ("audio_retention_mode" in c.retention_overrides) {
-    const mode = c.retention_overrides.audio_retention_mode;
-    if (mode === "days") return `Audio ${c.retention_overrides.audio_retention_days} days`;
-    if (mode === "forever") return "Audio kept";
-  }
-  if ("transcript_retention_mode" in c.retention_overrides) {
-    const mode = c.retention_overrides.transcript_retention_mode;
-    if (mode === "forever") return "Transcripts for good";
-  }
-  return "Its own settings";
+  // The server's own values (`retention_overrides` echoes the campaign's
+  // columns): retain_days / retain_indefinitely / trash_after_approval for
+  // audio, retain_months / retain_indefinitely for transcripts. "Audio 90
+  // days" and "Transcripts for good" are drawn; the rest follow their shape.
+  const o = c.retention_overrides;
+  const parts = [];
+  const days = o.audio_retention_days;
+  if (o.audio_retention_mode === "retain_days") parts.push(`Audio ${days ?? ""} days`.replace("  ", " "));
+  else if (o.audio_retention_mode === "retain_indefinitely") parts.push("Audio for good");
+  else if (o.audio_retention_mode === "trash_after_approval") parts.push("Audio binned once approved");
+  const months = o.transcript_retention_months;
+  if (o.transcript_retention_mode === "retain_months") parts.push(`Transcripts ${months ?? ""} months`.replace("  ", " "));
+  else if (o.transcript_retention_mode === "retain_indefinitely") parts.push("Transcripts for good");
+  return parts.length > 0 ? parts.join(" · ") : "Its own settings";
 }
 
 function HandOnModal({ campaign, open, onClose, onDone }) {
   const members = useAsync(() => fetchAdminCampaignMembers(campaign.id), { immediate: open });
   const [to, setTo] = useState("");
-  const reassign = useAsync(async () => {
-    await reassignAdminCampaignOwner(campaign.id, to);
+  const reassign = useAsync(async (userId) => {
+    await reassignAdminCampaignOwner(campaign.id, userId);
     onDone();
   });
 
@@ -69,7 +73,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
       confirmLabel={reassign.busy ? "Handing it on…" : "Hand it on"}
       confirmVariant="primary"
       busy={reassign.busy}
-      onConfirm={() => reassign.run()}
+      onConfirm={() => reassign.run(to || pickable[0]?.user_id)}
     >
       <p style={{ margin: 0 }}>
         {campaign.owner.display_name} owns it and {sinceText(campaign.owner_last_seen_at)}, so it cannot be
@@ -93,8 +97,16 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
   );
 }
 
+/** The drawing lists a campaign in the bin in the same table, dimmed ("In the
+ *  bin, gone 3 October"), so the page always asks for them. */
+const fetchEveryCampaign = () => fetchAdminCampaigns({ includeDeleted: true });
+
+function fmtDay(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+}
+
 export default function AdminCampaigns() {
-  const load = useAsync(fetchAdminCampaigns, { immediate: true });
+  const load = useAsync(fetchEveryCampaign, { immediate: true });
   const [handingOn, setHandingOn] = useState(null);
 
   return (
@@ -108,16 +120,20 @@ export default function AdminCampaigns() {
         </Banner>
       ) : load.status !== "done" ? (
         <Busy>Loading every campaign…</Busy>
+      ) : load.result.length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>No campaigns on this server yet.</p>
       ) : (
         <Section first>
-          <div className="tscroll">
-            <table className="atbl">
+          {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+          <div className="tscroll" role="region" aria-label="Every campaign on this server" tabIndex={0}>
+            <table className="atbl atbl--wider">
               <thead>
                 <tr>
                   <th>Campaign</th>
                   <th>Owner</th>
                   <th>GMs</th>
-                  <th>Members · sessions</th>
+                  <th className="atbl__wraphead">Members · sessions</th>
                   <th>Discord</th>
                   <th>Keeps its own</th>
                   <th className="atbl__date">Started</th>
@@ -130,17 +146,19 @@ export default function AdminCampaigns() {
                     <td>
                       <b>{c.name}</b>
                       {c.deleted_at ? (
-                        <span className="atbl__sub2">In the bin</span>
+                        <span className="atbl__sub2">
+                          {c.purge_at ? `In the bin, gone ${fmtDay(c.purge_at)}` : "In the bin"}
+                        </span>
                       ) : c.is_archived ? (
                         <span className="atbl__sub2">Archived</span>
                       ) : null}
                     </td>
-                    <td>{c.owner.display_name}</td>
+                    <td className="atbl__nowrap">{c.owner.display_name}</td>
                     <td>
                       {c.gms.map((g) => g.display_name).join(", ") || <span className="faint">None</span>}
                       {c.gm_count > 1 && <Chip>{c.gm_count} GMs</Chip>}
                     </td>
-                    <td>
+                    <td className="atbl__nowrap">
                       {c.member_count} · {c.session_count}
                     </td>
                     <td>

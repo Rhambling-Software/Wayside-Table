@@ -365,7 +365,7 @@ All twelve are recorded here with the rest.
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
 | [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 1 |
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 2 |
-| [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 7 | 2 |
+| [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 7 | 3 |
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
 | [SH-7](#sh-7) | Shared patterns | 6 | 0 | 11 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 1 | 0 |
@@ -431,13 +431,13 @@ All twelve are recorded here with the rest.
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 43 | 1 |
+| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 45 | 1 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
-| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
+| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 6 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
 | [ADMIN-4](#admin-4) | Bot, AI & hardware | 47 | 2 | 1 | 3 |
 | [ADMIN-5](#admin-5) | Data retention | 7 | 0 | 1 | 1 |
-| [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 0 | 0 |
+| [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 1 | 0 |
 | [ADMIN-7](#admin-7) | Backup | 10 | 0 | 2 | 0 |
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
 | [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 0 |
@@ -967,7 +967,7 @@ _Today:_ new (#655)
 | IS-162 | A notification whose subject the reader can no longer see reads "no longer available" instead of the old text | user | #655 | unavailable state |
 | IS-466 | "Show older" at the foot of the bell's list, when there may be more than the newest twenty; it adds the next twenty beneath and moves focus to the first of them, reads "Loading…" while it works, says so if the older ones did not come and stays to be tried again, and is gone when nothing older is left (#1000) | user | #1000 | more / loading / failed / none left |
 
-**Also shown or reached here** (2): IS-158 (SH-1), IS-198 (SH-1)
+**Also shown or reached here** (3): IS-158 (SH-1), IS-198 (SH-1), IS-468 (WIKI-19)
 
 <a id="sh-6"></a>
 ### SH-6 · Live-session bar
@@ -4002,7 +4002,7 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 - **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
 - **Decided (D74 to D85, 2026-09-21):** lane 9 drawn from the research: a sheet is its own document with source values, entries with provenance and hot resources, computed from a **definition that is data in a pack** — two per system, character and creature — with per-field visibility, the system's own creation steps and generators, declarative modifiers, prose left on the page, Foundry both ways and Pathbuilder in, versioned definitions and the block as the card's face at the table (`IS-404` to `IS-436`). The shape is `docs/design/character-sheets-spec.md`. **Reviewed by the owner the same day** ("Looks great"): Q11 to Q14 yes; levelling up added to the sheet (`IS-437`, D78); every derivation shown once with its components beneath; rolling during play is Foundry's, not Quest Board's (D85 amended).
 
-**Planned** (43)
+**Planned** (45)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4043,12 +4043,14 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 | IS-434 | Reminders: the printed rules a sheet shows once, from the definition, never per character (the proficiency table, the action icons, hero points) | member | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 reminders | at the foot of the sheet |
 | IS-435 | Versions: every save is a version of the sheet and any version can be put back, as a page's can; resource changes are not versions | GM, char-owner | #659 lane 9 (D74, D69), `docs/design/character-sheets-spec.md` §4.1 | an import as a version |
 | IS-436 | A group or party sheet (a Blades crew, a Fate ship, a Cypher band) as a third definition kind | GM | #659 lane 9, `docs/design/character-sheets-spec.md` §7 phase 3 | deferred: the vocabulary allows it; nothing drawn |
-| IS-437 | Level up on the sheet: when XP reaches the threshold, or the GM says so in a milestone campaign, the header offers Level up and the sheet walks the definition's levels table for the new level in order — hit points, the class's own features, feats and choices from the loaded content, skill increases, boosts — then shows What changes (every value before and after, with why) before Reach level n; a version is kept first so it can be put back | GM, char-owner | #659 owner review 2026-09-21 (D78 amended), `docs/design/character-sheets-spec.md` §5.5; built in lane 11 PR 16 | waiting in the header; a step with nothing to choose; an option outside the rank rules, disabled; Back at every step; 5e's improvement or feat |
+| IS-437 | Level up on the sheet: when XP reaches the threshold, or the GM says so in a milestone campaign, the header offers Level up and the sheet walks the definition's levels table for the new level in order — hit points, the class's own features, feats and choices from the loaded content, skill increases, boosts — then shows What changes (every value before and after, with why) before Reach level n; a version is kept first so it can be put back | GM, char-owner | #659 owner review 2026-09-21 (D78 amended), `docs/design/character-sheets-spec.md` §5.5; built in lane 11 PR 16 | waiting in the header; a step with nothing to choose; an option outside the rank rules, disabled; a feat it can't take, disabled with why: a prerequisite not met, or another class's feat ("A rogue feat.", D261); Back at every step; 5e's improvement or feat |
 | IS-459 | Actions on the sheet's Notes & actions page: the character's actions and activities, from feats, class features and the rules' basic actions, each with its action cost (one, two, three, reaction, free) and its full text; a basic-actions fold; no roll buttons (D85) and no explanatory lines (D208) | GM, char-owner | lane 11 PR 0 (D209, D85, D208) | Ossian's, PF2e; the basic actions fold closed and open; on a phone |
 | IS-460 | "Rest…" in the sheet header's menu: 5e's short rest and long rest, PF2e's daily preparations and Refocus; a small dialog says what the rest restores (hit dice, spell slots, focus, and what else the game's rules name) before Rest is pressed; it is a quick change with no version; hero points refill when a session starts, not by a rest | GM, char-owner | lane 11 PR 0 (D209) | PF2e: daily preparations; Refocus; 5e: short rest; long rest |
 | IS-462 | Reaching a level adds a milestone ("Ossian Vale reached level 7") tied to the campaign's last played session and shown on the campaign's history as milestones are today; the recap is not promised to say it (D210) | member | lane 11 PR 0 (D210); built in lane 11 PR 16 | a level reached; no session played yet |
 | IS-463 | "Make a sheet" on a person's or a creature's page that has none, from the page and from its sheet address: the GM on any of them, a character's own player on theirs; it opens the sheet it makes (IS-426 says what a page with no sheet says) | GM, char-owner | lane 11 PR 10 (D202, IS-426); built in lane 11 PR 10 | the button; making; refused by the server, with Try again · also: WIKI-3 |
 | IS-464 | "Carry on with …" on Members & characters: a character begun and left, kept for 30 days and offered under the person it is for, the GM seeing every one; the same on the page a sheet is being started for, where the sheet is not shown until it is finished (Q7) | GM, player | lane 11 PR 15 (Q7, D202); built in lane 11 PR 15 | a character with a name; one with none yet; cleared after 30 days · also: CAMP-8 |
+| IS-467 | A milestone campaign's GM hands the next level to the player: beside Level up in the sheet's header, a second, quieter choice, "Let Priya level up", marks the character's next level as waiting; once said, the header reads "Level 4 is waiting for Priya" with **Take it back**. The GM can still level the character, and reaching the level either way clears the mark. One level at a time, no version of the sheet, nothing to Discord (D255) | GM | #1007 (D255), on IS-437; built without a drawing, from the header's own pieces (the "Level n is waiting" chip and its ghost buttons) | not said: Level up and "Let Priya level up"; saying it; said: "Level 4 is waiting for Priya", Level up and Take it back; a character nobody plays, the last level, or an XP campaign: Level up alone; refused, in the server's words, with Dismiss |
+| IS-468 | A milestone campaign's player, once the GM has said so: the same "Level 4 is waiting", Level up and Not yet that an XP campaign's player sees at the threshold, and a row in the bell, "Level 4 is waiting for Tam Ridley", that opens the sheet (the bell's only: never an email or a Discord message). Until the GM says so, and after it is taken back, Level up says "In this campaign the GM says when a character reaches a level."; a lock on Level stops the player all the same (D255, D256) | char-owner | #1007 (D255, D256), on IS-437; built without a drawing: the player's state is IS-437's own | waiting; Not yet; not said, or taken back: no cue, and the sentence on Level up; Level locked by the GM; the bell's row while it waits; the bell's row once the level is reached or taken back ("A level was waiting for Tam Ridley", read) · also: SH-5 |
 
 **Also shown or reached here** (1): IS-461 (CAMP-9)
 
@@ -4125,7 +4127,7 @@ _Today:_ new UI (#437; backend shipped)
 | API-014 | Every campaign on the instance regardless of the admin's own membership: owner, GMs, member/session counts, Discord wiring, retention overrides, archived/deleted state (`GET /api/admin/campaigns`) | admin | `admin.py:890`. This is the example named in the sweep brief — confirmed still true; `ADMIN-2` in `SKELETON.md` already notes "backend shipped" |  |
 | API-015 | Reassign a campaign's owner without an offer — the only recovery when an owner has disappeared (`PUT /api/admin/campaigns/{id}/owner`) | admin | `admin.py:1009`. The *only* place this is surfaced today is a sentence of plain text in the admin user-delete confirmation dialog telling the operator to call it by hand: `pages/Admin.jsx:2486` — "…an admin can reassign it with PUT /api/admin/campaigns/{id}/owner" | also: CAMP-11 |
 
-**Planned** (5)
+**Planned** (6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4134,6 +4136,7 @@ _Today:_ new UI (#437; backend shipped)
 | IS-249 | Campaigns with more than one GM visibly distinguished | admin | #437 | — |
 | IS-250 | Discord delivery-failing indicator per campaign | admin | #437 | untested reads as false |
 | IS-395 | A campaign with no channel of its own gets nothing on Discord — there is no instance-wide fallback — and Admin's Campaigns lists it as None | GM, admin | #659 owner review 2026-09-20 (D67) | — · also: CAMP-12 |
+| IS-471 | Admin → Campaigns on a server with no campaigns says so ("No campaigns on this server yet.") where the table would be, rather than drawing a table with only its header (#872) | admin | #872; built without a drawing | no campaigns |
 
 **Also shown or reached here** (1): AD-014 (ADMIN-1)
 
@@ -4308,6 +4311,12 @@ _Today:_ Admin tab
 | AD-086 | Recording row shows the processing error message inline under the session title when audio processing failed | admin | `Admin.jsx:1482-1484` |  |
 | AD-087 | "Restore" action per trashed recording, returns it to "ready" | admin | `Admin.jsx:1364-1377, 1504-1512` | busy "…" |
 | AD-088 | "Retry" action per failed recording, re-queues processing | admin | `Admin.jsx:1379-1392, 1513-1521` | busy "…" |
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-470 | When a recording goes, on the on-disk table's row: "Kept 90 days, as the campaign asks: until 23 November", and the same sentence for the instance's setting and for a campaign narrowed to the instance cap; "Kept for good" where nothing removes it; "Waiting to be approved." and, once approved, that it goes at the next clean-up, under bin-once-approved. The date is the one the nightly sweep acts on (#872) | admin | #872; the first sentence is drawn on ADMIN-6; the other wordings are built without a drawing, in its shape | campaign's own days; the instance's; capped; kept for good; waiting for approval; approved; none for a recording in the bin, in flight or with no audio |
 
 <a id="admin-7"></a>
 ### ADMIN-7 · Backup
@@ -5016,12 +5025,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 468 | 468 |
+| IS | 472 | 472 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1737** | **1737** |
+| **Total** | **1741** | **1741** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

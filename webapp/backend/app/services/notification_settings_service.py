@@ -124,6 +124,10 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     # A handout shown to them (lane 8 PR 5, D61) — wiki news, like a
     # suggestion waiting to be reviewed.
     NotificationKind.handout_shown: NotificationCategory.wiki,
+    # "Level n is waiting" (D255, #1007) is about a character's own page, so
+    # it sits with the wiki's news — but no cell of the grid switches it:
+    # it is the bell's only (``app.tasks.notifications.KINDS_IN_APP_ONLY``).
+    NotificationKind.level_waiting: NotificationCategory.wiki,
 }
 
 CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
