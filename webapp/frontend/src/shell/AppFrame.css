@@ -59,6 +59,11 @@
 }
 .qb-frame .book__scroll > .foot {
   flex: none;
+  /* It is in the page's flow now, so it keeps the page's gutters at every
+     width (`.doc`'s `--sp-7`): Footer.css narrows them to `--sp-4` on a
+     phone, which was right for a bar under the window and left its text
+     32px to the left of everything above it here. */
+  padding-inline: var(--sp-7);
 }
 /* …but around a rebuilt page it is paper (D110). Its `bg-white` used to show
    as a white band beside any document narrower than the Book, which on a wide
