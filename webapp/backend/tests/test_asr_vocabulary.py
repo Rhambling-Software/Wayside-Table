@@ -492,6 +492,12 @@ async def test_vocabulary_reaches_every_span_on_the_vad_path(
         "_cut_segment",
         lambda src, start, end, dst: Path(dst).write_bytes(b"RIFF....WAVEfmt "),
     )
+    # Spans past the probe's are cut a batch at a time (#684).
+    monkeypatch.setattr(
+        audio_service,
+        "_cut_segments_batch",
+        lambda src, batch: [d.write_bytes(b"RIFF....WAVEfmt ") for _a, _b, d in batch],
+    )
 
     await transcribe_with_optional_vad(
         [_track(tmp_path, "111", "Kira")],
