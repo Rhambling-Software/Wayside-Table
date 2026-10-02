@@ -57,7 +57,9 @@ import { plural } from "../../utils/when.js";
 import { sessionLabel, SUGGESTED_WIKI_UPDATES, WIKI } from "../../vocabulary.js";
 import { GROUP_ICON, WIKI_GROUPS, groupOfType } from "../../wiki/entryGroups.js";
 import { PreviewCard, displayTitle } from "../../wiki/PreviewCard.jsx";
-import { useWikiSearch } from "../../wiki/useWikiSearch.js";
+import { WIKI_SEARCH_KINDS, useWikiSearch } from "../../wiki/useWikiSearch.js";
+import { searchPagePath } from "../../api/search.js";
+import { useRulePeek } from "../../components/rulePeek/useRulePeek.jsx";
 import WhereParty from "./WhereParty.jsx";
 import "./Front.css";
 
@@ -261,7 +263,22 @@ export default function Front() {
   const navigate = useNavigate();
   const { gm, known } = useIsGm(campaignId);
   const search = useWikiSearch(campaignId);
-  const openResult = (r) => r.href && navigate(r.href);
+  // The box's own results, and the page behind them (#1033): three of a kind
+  // here, then "All 14 in Wiki" and "See all" — which, from this box, means
+  // the wiki and the rules, the two kinds it searches. Enter goes there too.
+  // A rule has no page of its own, so choosing one opens it in place.
+  const rulePeek = useRulePeek(campaignId);
+  const resultsAt = (kinds) => searchPagePath(campaignId, search.value, { kinds });
+  const searchProps = {
+    ...search,
+    onOpen: (r, from) => rulePeek.open(r, from) || (r.href && navigate(r.href)),
+    groupHref: (kind) => resultsAt([kind]),
+    seeAllHref: resultsAt(WIKI_SEARCH_KINDS),
+    onSubmit: () => navigate(resultsAt(WIKI_SEARCH_KINDS)),
+    // In the page, not the chrome: the frame leaves a page's anchors alone.
+    linkAs: Link,
+    children: rulePeek.dialog,
+  };
 
   const core = useAsync(() =>
     Promise.all([
@@ -346,13 +363,7 @@ export default function Front() {
         )}
         <Section title="Search">
           <Search
-            value={search.value}
-            onChange={search.onChange}
-            results={search.results}
-            loading={search.loading}
-            error={search.error}
-            onRetry={search.onRetry}
-            onOpen={openResult}
+            {...searchProps}
             placeholder="Search the wiki and the rules"
             label="Search the wiki and the rules"
             className="wiki-search"
@@ -368,13 +379,7 @@ export default function Front() {
     <>
       <Section title="Search the wiki and the rules" first>
         <Search
-          value={search.value}
-          onChange={search.onChange}
-          results={search.results}
-          loading={search.loading}
-          error={search.error}
-          onRetry={search.onRetry}
-          onOpen={openResult}
+          {...searchProps}
           placeholder="A name, a place, a thing or a rule"
           label="Search the wiki and the rules"
           // The results open under the box, at its width (Front.css, #1020).

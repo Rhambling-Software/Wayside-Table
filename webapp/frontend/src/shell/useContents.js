@@ -39,6 +39,7 @@ import {
   THE_MAP,
   REVIEW,
   RULES_AND_BESTIARY,
+  SEARCH,
   SESSIONS,
   SETTINGS,
   STORYLINE,
@@ -642,6 +643,15 @@ function planningTrail(pathname, campaignId) {
   return [{ label: PLANNING, href: `/campaigns/${campaignId}/planning` }, { label: "History" }];
 }
 
+/**
+ * The page of search results (SH-9, #1033): "Search". It is nobody's entry in
+ * the Contents — it is reached from the box, not from the rail — so without
+ * this it would be named This week, the fallback, in the crumb and in the tab.
+ */
+function searchTrail(pathname) {
+  return /^\/campaigns\/[^/]+\/search$/.test(pathname) ? [{ label: SEARCH }] : null;
+}
+
 /** The label for the page you are on, taken from the entry that is current. */
 function pageLabel(defs, pathname) {
   if (!defs) return null;
@@ -725,7 +735,8 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null, s
     sessionTrail(pathname, session, campaignId) ??
     onSheet ??
     settingsTrail(pathname, campaignId) ??
-    planningTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
+    planningTrail(pathname, campaignId) ??
+    searchTrail(pathname) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
     // A phone's one line reads "Ossian Vale · Sheet", the whole of where it is.

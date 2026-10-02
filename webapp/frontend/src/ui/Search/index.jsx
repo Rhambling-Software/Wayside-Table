@@ -39,7 +39,17 @@
  * Keyboard (#367): Down from the input moves into the results; Down and Up
  * walk them; Escape closes the panel and keeps the text, with focus back in
  * the box; Enter or Space on a row opens it. Typing again brings the results
- * back.
+ * back. Enter in the box, with two letters or more, goes to the page of
+ * results (`onSubmit`, #1033) and closes the panel, as following "See all"
+ * does.
+ *
+ * **The panel is the short list; the page is the long one** (#1033). The
+ * server sends the panel at most ten of a kind and says how many there are
+ * (`counts`, `total`), so "Wiki · 14", "All 14 in Wiki" and "See all 23
+ * results" are the true numbers and not the length of the list in hand. The
+ * page (`pages/SearchResults.jsx`) draws its rows with the same `ResultRows`
+ * and its switch with the same `TranscriptSwitch`, so a result reads the same
+ * in both.
  *
  * It waits for a second letter (CA-095): one matches most of a campaign, so
  * the panel says so instead of showing everything.
@@ -54,11 +64,24 @@
  *   groups          kind → group label; the kit's four by default
  *   groupHref(kind) where "All N in Sessions" goes; with it, a group shows
  *                   three rows and that link, without it every row it has
+ *   counts          kind → how many there are, when that is more than the
+ *                   rows in hand (the server's `by_kind`); a group's own
+ *                   length without it
+ *   total           how many there are in all; `results.length` without it
  *   campaign        the campaign's name, for "Nothing in … for …"
  *   loading         the query is out
  *   error/onRetry   it did not answer
  *   onOpen(result)  a row was chosen
  *   seeAllHref      the whole result page
+ *   onSubmit(q)     Enter in the box, with two letters or more
+ *   linkAs          what draws "All N in …" and "See all" — a router's
+ *                   `Link`, given `to`. A plain `<a href>` without it, which
+ *                   is right in the app bar: the frame routes the chrome's
+ *                   anchors itself (`useChromeLinks`), and leaves a page's
+ *                   alone
+ *   children        drawn inside the box's own anchor, after the panel: a
+ *                   dialog opened from a row (a rule's preview), so that a
+ *                   press inside it is not a press outside the panel
  *   transcripts     { value, onChange, label?, hint? } — D16's switch, GM only;
  *                   leave it out for a player, who has nothing behind it
  *   placeholder     the box's own words
@@ -118,8 +141,78 @@ export function marked(text, q) {
   return out;
 }
 
+/**
+ * ResultRows — one list of hits, as the panel and the results page both draw
+ * them: the kind's icon, the title with the query marked and its chips, and
+ * the line under it.
+ *
+ * A row is a button, which is what the panel wants: its rows are walked with
+ * the arrows and opened by `onOpen`. With `linkAs` (a router's `Link`) a row
+ * that has somewhere to go is a link to it instead, with a real address — the
+ * page's rows — and only a row with no address is still a button. That is a
+ * rules entry, which opens in place, and says so (`aria-haspopup`).
+ */
+export function ResultRows({ rows, q, onOpen, onRowKeyDown, linkAs: LinkAs }) {
+  return (
+    <ul className="sr">
+      {rows.map((r, i) => {
+        const inner = (
+          <>
+            <Icon name={r.icon ?? KIND_ICON[r.kind] ?? "note"} className="sr__icon" />
+            <span className="sr__body">
+              <span className="sr__title">
+                <span>{marked(r.title, q)}</span>
+                {/* A hit inside a transcript says so (D16), and a GM-only
+                    record says so (the kit's chips). */}
+                {r.spoken && <Chip icon="record">Spoken</Chip>}
+                {r.gm && (
+                  <Chip kind="gm" icon="gm-only">
+                    GM only
+                  </Chip>
+                )}
+              </span>
+              <span className="sr__line">{marked(r.line, q)}</span>
+            </span>
+          </>
+        );
+        return (
+          /* Not the id alone: every line spoken in one session is a hit with
+             that session's id. */
+          <li className="sr__row" key={`${r.id}:${i}`}>
+            {LinkAs && r.href ? (
+              <LinkAs to={r.href}>{inner}</LinkAs>
+            ) : (
+              <button
+                type="button"
+                aria-haspopup={r.href ? undefined : "dialog"}
+                onClick={(e) => onOpen?.(r, e.currentTarget)}
+                onKeyDown={onRowKeyDown}
+              >
+                {inner}
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * TranscriptSwitch — D16's switch, in the panel's foot and on the results
+ * page: one component, so the words a GM is told about it are the same words
+ * in both places.
+ */
+export function TranscriptSwitch({ value, onChange, label = TRANSCRIPT_LABEL, hint = TRANSCRIPT_HINT }) {
+  return (
+    <div className="sr__tog">
+      <Toggle label={label} hint={hint} checked={Boolean(value)} onChange={onChange} />
+    </div>
+  );
+}
+
 /** The results, in the kit's order, with anything unrecognised after them. */
-function group(results, groups) {
+export function groupResults(results, groups = GROUPS) {
   const by = new Map();
   for (const r of results) {
     const name = groups[r.kind] ?? r.kind;
@@ -139,16 +232,21 @@ export function Search({
   results = [],
   groups = GROUPS,
   groupHref,
+  counts,
+  total,
   campaign,
   loading = false,
   error = false,
   onRetry,
   onOpen,
   seeAllHref,
+  onSubmit,
+  linkAs: LinkAs,
   transcripts,
   placeholder = "Search this campaign",
   label = "Search this campaign",
   className,
+  children,
 }) {
   const inputId = useId();
   const panelId = useId();
@@ -208,12 +306,25 @@ export function Search({
 
   const q = value.trim();
   const short = q.length === 1;
-  const grouped = group(results, groups);
+  const grouped = groupResults(results, groups);
+  // How many there are, which is more than the rows in hand once a kind has
+  // passed the server's cap.
+  const all = Math.max(Number(total) || 0, results.length);
+  const inKind = (rows) => Math.max(Number(counts?.[rows[0].kind]) || 0, rows.length);
+  // "All N in …" and "See all": the frame routes a plain anchor in the
+  // chrome; a page hands over its router's Link.
+  const more = (href) => ({
+    className: "btn btn--sm btn--ghost sr__all",
+    // Going there closes the panel: the page is the answer now.
+    onClick: () => setDismissed(true),
+    ...(LinkAs ? { to: href } : { href }),
+  });
+  const More = LinkAs ?? "a";
   let said;
   if (short) said = "One more letter";
   else if (error) said = "Search is not answering";
   else if (!results.length) said = "Nothing found";
-  else said = results.length === 1 ? "1 result" : `${results.length} results`;
+  else said = all === 1 ? "1 result" : `${all} results`;
 
   let body;
   if (short) {
@@ -238,40 +349,19 @@ export function Search({
     body = <p className="menu__empty">{campaign ? `Nothing in ${campaign} for “${q}”.` : `Nothing for “${q}”.`}</p>;
   } else {
     body = grouped.map(([name, rows]) => {
-      const more = groupHref ? rows.length - PER_GROUP : 0;
-      const shown = more > 0 ? rows.slice(0, PER_GROUP) : rows;
+      const count = inKind(rows);
+      const rest = groupHref ? count - PER_GROUP : 0;
+      const shown = rest > 0 ? rows.slice(0, PER_GROUP) : rows;
       return (
         <div className="sr__group" key={name}>
           <span className="label">
-            {name} · {rows.length}
+            {name} · {count}
           </span>
-          <ul className="sr">
-            {shown.map((r) => (
-              <li className="sr__row" key={r.id}>
-                <button type="button" onClick={() => onOpen?.(r)} onKeyDown={onRowKeyDown}>
-                  <Icon name={r.icon ?? KIND_ICON[r.kind] ?? "note"} className="sr__icon" />
-                  <span className="sr__body">
-                    <span className="sr__title">
-                      <span>{marked(r.title, value)}</span>
-                      {/* A hit inside a transcript says so (D16), and a
-                          GM-only record says so (the kit's chips). */}
-                      {r.spoken && <Chip icon="record">Spoken</Chip>}
-                      {r.gm && (
-                        <Chip kind="gm" icon="gm-only">
-                          GM only
-                        </Chip>
-                      )}
-                    </span>
-                    <span className="sr__line">{marked(r.line, value)}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {more > 0 && (
-            <a className="btn btn--sm btn--ghost sr__all" href={groupHref(shown[0].kind)}>
-              All {rows.length} in {name}
-            </a>
+          <ResultRows rows={shown} q={value} onOpen={onOpen} onRowKeyDown={onRowKeyDown} />
+          {rest > 0 && (
+            <More {...more(groupHref(shown[0].kind))}>
+              All {count} in {name}
+            </More>
           )}
         </div>
       );
@@ -285,6 +375,12 @@ export function Search({
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
+          // Enter in the box (#1033): the page of results, once there are
+          // two letters to search for. A row's own Enter never comes here —
+          // the rows are buttons outside this form.
+          if (!onSubmit || q.length < 2) return;
+          setDismissed(true);
+          onSubmit(q);
         }}
       >
         <Icon name="search" className="appsearch__icon" />
@@ -317,28 +413,22 @@ export function Search({
       {open && (
         <div id={panelId} className="menu menu--wide" role="dialog" aria-label="Search results">
           <div className="menu__scroll">{body}</div>
-          {seeAllHref && results.length > 1 && !loading && !error && !short && (
+          {seeAllHref && all > 1 && !loading && !error && !short && (
             <div className="menu__foot">
-              <a className="btn btn--sm btn--ghost sr__all" href={seeAllHref}>
-                See all {results.length} results
-              </a>
+              <More {...more(seeAllHref)}>See all {all} results</More>
             </div>
           )}
           {/* D16's switch: a switch on the one search, not a second box, and
               off by default — most searches are for a name, and reading a
               hundred hours of speech is slower and noisier. */}
           {transcripts && !short && (
-            <div className="menu__foot sr__tog">
-              <Toggle
-                label={transcripts.label ?? TRANSCRIPT_LABEL}
-                hint={transcripts.hint ?? TRANSCRIPT_HINT}
-                checked={Boolean(transcripts.value)}
-                onChange={transcripts.onChange}
-              />
+            <div className="menu__foot">
+              <TranscriptSwitch {...transcripts} />
             </div>
           )}
         </div>
       )}
+      {children}
     </span>
   );
 }
