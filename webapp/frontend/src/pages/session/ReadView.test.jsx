@@ -58,6 +58,7 @@ vi.mock("../../api/sessions.js", () => ({
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
 vi.mock("../../api/shelf.js", () => ({
+  fetchShelf: vi.fn(),
   fetchShelfColdOpen: vi.fn(),
   fetchSessionReveals: vi.fn(),
 }));
@@ -100,6 +101,7 @@ beforeEach(() => {
   sessionsApi.fetchSessionNotes.mockResolvedValue(NOTES);
   campaignsApi.fetchMembers.mockResolvedValue(MEMBERS);
   shelfApi.fetchSessionReveals.mockResolvedValue(REVEALS);
+  shelfApi.fetchShelf.mockResolvedValue([]);
   highlightsApi.fetchSessionHighlights.mockResolvedValue(HIGHLIGHTS);
   lootApi.fetchSessionLoot.mockResolvedValue(LOOT);
   lootApi.fetchSessionXp.mockResolvedValue(XP);
@@ -141,6 +143,39 @@ describe("the head", () => {
     expect(review).toHaveAttribute("href", "/sessions/s-13/review");
     expect(review).toHaveAccessibleName("Review 2 to do");
     expect(review).not.toHaveAttribute("aria-current");
+  });
+
+  it("gives the GM the way back to the table, and to its sweep while the shelf has cards (IS-476)", async () => {
+    asGm();
+    shelfApi.fetchShelf.mockResolvedValue([{ id: "k1" }, { id: "k2" }]);
+    renderPage();
+    expect(await screen.findByText(/Two cards from this session are still on the shelf\./)).toBeInTheDocument();
+    expect(shelfApi.fetchShelf).toHaveBeenCalledWith("s-13");
+    expect(screen.getByRole("link", { name: /^Sweep the shelf/ })).toHaveAttribute(
+      "href",
+      "/sessions/s-13/table?sweep=1",
+    );
+    expect(screen.getByRole("link", { name: /^Open the table/ })).toHaveAttribute("href", "/sessions/s-13/table");
+  });
+
+  it("keeps Open the table, and offers no sweep, once nothing is left on the shelf", async () => {
+    asGm();
+    renderPage();
+    expect(await screen.findByRole("link", { name: /^Open the table/ })).toHaveAttribute(
+      "href",
+      "/sessions/s-13/table",
+    );
+    await waitFor(() => expect(shelfApi.fetchShelf).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: /Sweep the shelf/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/still on the shelf/)).not.toBeInTheDocument();
+  });
+
+  it("gives a player neither: the shelf is the GM's, and is not asked for", async () => {
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "The Drowned Halls" });
+    expect(screen.queryByRole("link", { name: /Open the table/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Sweep the shelf/ })).not.toBeInTheDocument();
+    expect(shelfApi.fetchShelf).not.toHaveBeenCalled();
   });
 
   it("offers no calendar for a session already played (SE-147)", async () => {

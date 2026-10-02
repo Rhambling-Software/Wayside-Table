@@ -800,6 +800,53 @@ ul.plan__list {
 .qb-prep .sg__kind {
   font-weight: 400;
 }
+/* A card's "File it in" menu hangs below its row, and the kit's list clips
+   what leaves it (`overflow: hidden`, for its rounded corners): the menu was
+   drawn inside the list and cut off at its foot, so on a short list only its
+   head and first item could be seen (#1020). The list lets it out, and the
+   end rows carry the corners instead. */
+.qb-prep .sg .list {
+  overflow: visible;
+}
+.qb-prep .sg .list > li:first-child {
+  border-top-left-radius: calc(var(--r-3) - 1px);
+  border-top-right-radius: calc(var(--r-3) - 1px);
+}
+.qb-prep .sg .list > li:last-child {
+  border-bottom-left-radius: calc(var(--r-3) - 1px);
+  border-bottom-right-radius: calc(var(--r-3) - 1px);
+}
+/* Rename and Delete are a line of text's links on a desk. Under a finger each
+   is a 44px target with room between them — Delete is the one that takes
+   something away, and it sat 11px from Rename at 24px high (#1020). The words
+   stay where they were: the target grows round them. Said twice, for a touch
+   screen of any width and for the phone's width whatever points at it. */
+@media (pointer: coarse) {
+  .qb-prep .sg__meta {
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .qb-prep .sg__meta .linkish {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch);
+    min-width: var(--touch);
+    padding: 0 var(--sp-2);
+  }
+}
+@container app (max-width: 640px) {
+  .qb-prep .sg__meta {
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .qb-prep .sg__meta .linkish {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch);
+    min-width: var(--touch);
+    padding: 0 var(--sp-2);
+  }
+}
 .qb-prep .sg__empty {
   padding: var(--sp-3) var(--sp-4);
   font-size: var(--step--1);

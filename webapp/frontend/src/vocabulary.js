@@ -114,6 +114,14 @@ export const THE_PLAN = "The plan";
 export const THE_SHELF = "The shelf";
 /** The live mode, with a GM face and a player face (D34). */
 export const TABLE_MODE = "Table mode";
+/**
+ * The end-of-session pass over the shelf's cards (TABLE-5), by the one name
+ * it has wherever it is reached: Table mode's bar, the foot of the GM's phone
+ * face, and a played session's page. Table mode was drawn calling it "End of
+ * session…", which the owner's review could not match to the "Sweep the
+ * shelf" the session page says (#1020, IS-476).
+ */
+export const SWEEP_THE_SHELF = "Sweep the shelf";
 /** The forum (D59). Lane 7 builds it. */
 export const DISCUSSIONS = "Discussions";
 /** One conversation in Discussions (D59). */

@@ -3,6 +3,8 @@
  * that has no Save button (D40).
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
@@ -45,6 +47,8 @@ vi.mock("../../api/scenes.js", () => ({
   fetchScenes: vi.fn(),
   createScene: vi.fn(),
   updateScene: vi.fn(),
+  deleteScene: vi.fn(),
+  restoreScene: vi.fn(),
 }));
 
 /**
@@ -226,6 +230,12 @@ describe("the sheet", () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION });
     renderAt();
     expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
+    // The plain line under it, whole (#1020).
+    expect(
+      screen.getByText(
+        "Prep is for the GMs of this campaign: it is where a GM gets each session ready. What the table sees of it arrives on the night.",
+      ),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Back to the campaign" })).toHaveAttribute("href", "/campaigns/c-1"),
     );
@@ -554,7 +564,170 @@ describe("the Shelf section (D43)", () => {
     shelfApi.updateShelfCard.mockResolvedValue({});
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "File in a scene: The ledger's map" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "The coast road" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "The coast road" }));
     expect(shelfApi.updateShelfCard).toHaveBeenCalledWith("s-14", "k2", { scene_id: "sc-1" });
+  });
+
+  const TWO_SCENES = [
+    { id: "sc-1", name: "The coast road", sort: 0 },
+    { id: "sc-2", name: "Kettlebridge", sort: 1 },
+  ];
+  const ODILE = {
+    id: "k1",
+    card_kind: "lore",
+    scene_id: "sc-1",
+    snapshot: { kind: "lore", entry_type: "npc", title: "Odile Marsh" },
+    pin_origin_session_id: null,
+  };
+
+  it("offers every scene of the session, with the card's own marked (#1020)", async () => {
+    scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
+    shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+    shelfApi.updateShelfCard.mockResolvedValue({});
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "File in a scene: Odile Marsh" }));
+    const menu = screen.getByRole("menu", { name: "File Odile Marsh in" });
+    // Each scene, in the bar's order, then No scene: the one it is in is
+    // there too, checked — it used to be left out.
+    expect(within(menu).getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual([
+      "✓The coast road",
+      "Kettlebridge",
+      "No scene",
+    ]);
+    expect(within(menu).getByRole("menuitemradio", { name: "The coast road" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(menu).getByRole("menuitemradio", { name: "Kettlebridge" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    // Choosing the one it is in changes nothing; another moves it.
+    await userEvent.click(within(menu).getByRole("menuitemradio", { name: "The coast road" }));
+    expect(shelfApi.updateShelfCard).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "File in a scene: Odile Marsh" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Kettlebridge" }));
+    expect(shelfApi.updateShelfCard).toHaveBeenCalledWith("s-14", "k1", { scene_id: "sc-2" });
+  });
+
+  it("offers the one scene a session has, to a card already in it", async () => {
+    scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES.slice(0, 1));
+    shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+    shelfApi.updateShelfCard.mockResolvedValue({});
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "File in a scene: Odile Marsh" }));
+    expect(screen.getByRole("menuitemradio", { name: "The coast road" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "No scene" }));
+    expect(shelfApi.updateShelfCard).toHaveBeenCalledWith("s-14", "k1", { scene_id: null });
+  });
+
+  it("lets the card's menu out of its list, which would clip it (#1020)", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/pages/prep/PrepSheet.css"), "utf8");
+    const rule = css.match(/\.qb-prep \.sg \.list \{([^}]*)\}/);
+    expect(rule?.[1]).toMatch(/overflow:\s*visible/);
+  });
+
+  it("deletes a scene at once, leaves its card in No scene yet, and Undo files it back (D12, #1020)", async () => {
+    scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
+    shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+    scenesApi.deleteScene.mockImplementation(async () => {
+      // The server keeps the scene; the shelf then reads its card as in none.
+      scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES.slice(1));
+      shelfApi.fetchShelf.mockResolvedValue([{ ...ODILE, scene_id: null }]);
+      return { ...TWO_SCENES[0], deleted: true };
+    });
+    scenesApi.restoreScene.mockImplementation(async () => {
+      scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
+      shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+      return TWO_SCENES[0];
+    });
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete The coast road" }));
+    expect(scenesApi.deleteScene).toHaveBeenCalledWith("c-1", "sc-1");
+
+    const shelf = screen.getByRole("heading", { name: "Shelf" }).closest("section");
+    expect(await within(shelf).findByText("The coast road is deleted")).toBeInTheDocument();
+    expect(within(shelf).getByText("Its one card is unfiled, under “No scene yet”.")).toBeInTheDocument();
+    expect(within(shelf).queryByRole("heading", { name: "The coast road" })).not.toBeInTheDocument();
+    expect(within(shelf).getByRole("heading", { name: "No scene yet" })).toBeInTheDocument();
+    expect(within(shelf).getByText("Odile Marsh")).toBeInTheDocument();
+    // The Delete that was pressed has gone with its group: focus is on Undo.
+    const undo = within(shelf).getByRole("button", { name: "Undo" });
+    await waitFor(() => expect(undo).toHaveFocus());
+
+    await userEvent.click(undo);
+    expect(scenesApi.restoreScene).toHaveBeenCalledWith("c-1", "sc-1");
+    const back = await within(shelf).findByRole("heading", { name: "The coast road" });
+    await waitFor(() => expect(within(shelf).queryByText("The coast road is deleted")).not.toBeInTheDocument());
+    // The Undo has gone with its notice: focus is on the scene that is back,
+    // not on the page. Its name takes focus without joining the tab order.
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(back).toHaveAttribute("tabindex", "-1");
+    expect(within(shelf).queryByRole("heading", { name: "No scene yet" })).not.toBeInTheDocument();
+  });
+
+  it("deletes an empty scene with nothing to say about cards", async () => {
+    scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
+    shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+    scenesApi.deleteScene.mockImplementation(async () => {
+      scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES.slice(0, 1));
+      return { ...TWO_SCENES[1], deleted: true };
+    });
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Kettlebridge" }));
+    expect(await screen.findByText("Kettlebridge is deleted")).toBeInTheDocument();
+    expect(screen.queryByText(/unfiled/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("says a scene was not deleted, and tries again", async () => {
+    scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
+    shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+    scenesApi.deleteScene.mockRejectedValueOnce(new ApiError("Server error", 500));
+    scenesApi.deleteScene.mockResolvedValueOnce({ ...TWO_SCENES[0], deleted: true });
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete The coast road" }));
+    expect(await screen.findByText("The coast road was not deleted")).toBeInTheDocument();
+    expect(screen.getByText("It is still there, with its cards in it.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "The coast road" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The coast road is deleted")).toBeInTheDocument();
+    expect(scenesApi.deleteScene).toHaveBeenCalledTimes(2);
+    // Try again has become Undo: focus is on it, not lost with the button.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toHaveFocus());
+  });
+
+  it("says why a deleted scene did not come back: its name was taken", async () => {
+    scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
+    shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+    scenesApi.deleteScene.mockImplementation(async () => {
+      scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES.slice(1));
+      shelfApi.fetchShelf.mockResolvedValue([{ ...ODILE, scene_id: null }]);
+      return { ...TWO_SCENES[0], deleted: true };
+    });
+    scenesApi.restoreScene.mockRejectedValueOnce(
+      new ApiError("There is already a scene called “The coast road”.", 409),
+    );
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete The coast road" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("The coast road did not come back")).toBeInTheDocument();
+    expect(
+      screen.getByText("There is already a scene called “The coast road”. Rename that one, then try again."),
+    ).toBeInTheDocument();
+    // The Undo has become Try again, and focus goes with it.
+    const again = screen.getByRole("button", { name: "Try again" });
+    await waitFor(() => expect(again).toHaveFocus());
+
+    // …and when trying again works, to the scene that is back.
+    scenesApi.restoreScene.mockImplementation(async () => {
+      scenesApi.fetchScenes.mockResolvedValue(TWO_SCENES);
+      shelfApi.fetchShelf.mockResolvedValue([ODILE]);
+      return TWO_SCENES[0];
+    });
+    await userEvent.click(again);
+    const back = await screen.findByRole("heading", { name: "The coast road" });
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(screen.queryByText("The coast road did not come back")).not.toBeInTheDocument();
   });
 });
