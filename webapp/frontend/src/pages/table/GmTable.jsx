@@ -91,7 +91,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const sessionId = session.id;
   const campaignId = session.campaign_id;
   const name = sessionLabel(session);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const phone = usePhone();
 
   // The recording, in the bar (TB-008, D35): its own stream, so the clock,
@@ -785,6 +785,16 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     </Banner>
   );
 
+  // Closing the sweep (Done, or Escape) takes `?sweep=1` off the address, in
+  // place: a reload would open it again otherwise, and so would Back (#1020).
+  const closeSweep = () => {
+    setDialog(null);
+    if (!params.has("sweep")) return;
+    const next = new URLSearchParams(params);
+    next.delete("sweep");
+    setParams(next, { replace: true });
+  };
+
   const dialogs = (
     <>
       {dialog?.kind === "revealBlock" && (
@@ -819,7 +829,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           next={nextSessionAfter(session, others)}
           routed={routed}
           setCards={setCards}
-          onClose={() => setDialog(null)}
+          onClose={closeSweep}
         />
       )}
     </>

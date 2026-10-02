@@ -399,8 +399,8 @@ All twelve are recorded here with the rest.
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 9 | 5 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 6 | 16 |
-| [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 1 | 14 |
-| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 19 | 16 |
+| [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 2 | 14 |
+| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 19 | 17 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 6 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 2 | 7 |
@@ -408,8 +408,8 @@ All twelve are recorded here with the rest.
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 4 | 6 |
-| [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
-| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 15 | 5 |
+| [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 2 |
+| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 16 | 5 |
 | [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 32 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
@@ -2328,11 +2328,12 @@ _Today:_ SessionDetail completed: summary, highlights, loot & XP, attendance
 | SE-111 | Highlights load/action error text | member/GM | `SessionHighlights.jsx:159-160` |  |
 | SE-113 | Highlights panel absent entirely for a non-GM with nothing approved | player | `SessionHighlights.jsx:138-140` |  |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-017 | No step of play requires every player to hold a device: a reveal is findable afterward on the session page "the next morning"; a vote or safety tool has a spoken fallback | player | `CONCEPTS.md:614-623`; #542 | with a phone / without one · also: SESS-1, CAMP-18 |
+| IS-476 | A played session's way back to its table, for the GM, on Read and on Review alike: "Sweep the shelf" while any card from the session is still on its shelf, with how many, and "Open the table" always — Table mode does not close when a session ends, and the evening's board, scenes and what was shown are there as they were left. In Table mode the sweep is reached by the same name, "Sweep the shelf…", in the bar and at the foot of the phone face, where the drawing says "End of session…". The sweep itself is as drawn: each row settles on its own, and "Done" closes it (#1020) | GM | #1020; "Sweep the shelf" was at the foot of Review's checklist only (lane 3's drawing, D28), and nothing on a played session's page led to its table. A player has neither: what the table was shown is Read's "Shown at the table" | cards left on the shelf (both links, with the count); nothing left (Open the table alone); a player (neither) · also: SESS-4, TABLE-5 |
 
 **Also shown or reached here** (14): CA-096 (CAMP-2), CA-147 (CAMP-2), CA-230 (CAMP-5), IS-003 (CAMP-1), IS-092 (SESS-2), SE-001 (SESS-2), SE-002 (SESS-2), SE-015 (SESS-2), SE-094 (SESS-2), SE-116 (SESS-1), SE-133 (WIKI-12), SE-145 (SESS-4), SE-147 (SESS-2), SE-148 (SESS-2)
 
@@ -2440,7 +2441,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | IS-379 | Every version of a session’s summary is listed under it — when, and what made it (first write, rewrite after corrections, a GM’s edit) — and any version can be put back | GM | #659 lane 3 backfill (D51); `API-024` | one version; several; putting one back |
 | IS-465 | A transcript in the bin: on the Review tab, where the transcript and its speakers would be, a line saying it is in the bin, the day it is deleted for good and that nobody can read or search it until then, with **Restore**; after a restore, that it is restored, and whether the campaign's window will bin it again (#680) | GM | #680; built without a drawing, in the words of SE-057's state line. A GM restores it, where trashed audio needs an admin: the window is the campaign's own setting | in the bin, with its date; restoring; restored; restored and going back unless transcripts are kept for longer; a restore that failed |
 
-**Also shown or reached here** (16): IS-133 (WIKI-3), SE-001 (SESS-2), SE-002 (SESS-2), SE-004 (TABLE-1), SE-015 (SESS-2), SE-028 (SESS-3), SE-048 (SESS-3), SE-051 (SESS-3), SE-052 (SESS-3), SE-054 (WIKI-10), SE-057 (SESS-3), SE-069 (SESS-3), SE-071 (SESS-3), SE-072 (SESS-3), SE-094 (SESS-2), SH-044 (HOME-1)
+**Also shown or reached here** (17): IS-133 (WIKI-3), IS-476 (SESS-3), SE-001 (SESS-2), SE-002 (SESS-2), SE-004 (TABLE-1), SE-015 (SESS-2), SE-028 (SESS-3), SE-048 (SESS-3), SE-051 (SESS-3), SE-052 (SESS-3), SE-054 (WIKI-10), SE-057 (SESS-3), SE-069 (SESS-3), SE-071 (SESS-3), SE-072 (SESS-3), SE-094 (SESS-2), SH-044 (HOME-1)
 
 <a id="sess-5"></a>
 ### SESS-5 · Session: cancelled
@@ -2844,7 +2845,7 @@ _Today:_ SessionShelf SweepPanel
 |---|---|---|---|---|
 | IS-264 | Continuity guard: contradictions vs. canon flagged, batched into the end-of-session sweep, never live (speculative) | GM | #237 | — |
 
-**Also shown or reached here** (1): IS-322 (TABLE-1)
+**Also shown or reached here** (2): IS-322 (TABLE-1), IS-476 (SESS-3)
 
 ## PREP — the GM getting ready
 
@@ -2927,7 +2928,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | SE-003 | "Prep this session" quick link | GM | `SessionDetail.jsx:1766-1773` | carries the session id into the picker · also: SESS-2 |
 | TB-086 | Prep-page "Session Shelf" header link — the entry point from Prep into the shelf | GM | `CampaignPlanning.jsx:1050-1057` | shown only when an eligible upcoming/in-progress session exists; hidden on phone · also: TABLE-1 |
 
-**Planned** (15)
+**Planned** (16)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2946,6 +2947,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | IS-342 | “Suggest a title” beside a recurring session’s name on its sheet, replacing the Series Titles tool | GM | #659 lane 5 | recurring only; suggestions; titled |
 | IS-354 | “Plan without a date” from the no-session state opens this page | GM | #659 lane 5 (D41) | — · also: PREP-4 |
 | IS-442 | "Suggest the next beat": an AI tool that reads what you want, the beats so far, the last recap and the open arcs and quests, and proposes one beat under Beats, with Add and Another; nothing goes in without Add | GM | #732 lane 6 scoping (D184); the button was drawn in Beats and in the Story arcs drawer with no tool behind it | busy; a proposed beat; nothing to suggest from yet · also: PREP-2 |
+| IS-475 | "Delete" beside "Rename" on each scene in the prep sheet's Shelf section: the delete Table mode's Scenes panel has (IS-318), at once and with an Undo (D12). The scene's cards stay on the shelf, under "No scene yet", and the undo files them back. And a card's "File it in" menu there offers every scene, the one it is in marked, then "No scene" (#1020) | GM | #1020; built without a drawing. The sheet could make and rename a scene but not delete one, and a card's menu left out the scene it was in | deleted, with Undo and how many cards went to "No scene yet"; an empty scene deleted; not deleted, with Try again; an undo refused because the name was taken since |
 
 **Also shown or reached here** (5): CA-145 (CAMP-2), IS-318 (TABLE-1), IS-347 (PREP-4), IS-348 (PREP-4), IS-352 (PREP-4)
 
@@ -5025,12 +5027,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 472 | 472 |
+| IS | 474 | 474 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1741** | **1741** |
+| **Total** | **1743** | **1743** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

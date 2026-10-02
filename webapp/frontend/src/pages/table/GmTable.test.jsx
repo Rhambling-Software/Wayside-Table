@@ -5,6 +5,8 @@
  * a mouse (D117, WCAG 2.5.7).
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
@@ -1021,6 +1023,38 @@ describe("the sweep", () => {
   };
   const rowOf = (sweep, name) => within(sweep).getByText(name).closest("li");
 
+  it("opens from the bar, by the name the session page gives it (IS-476)", async () => {
+    renderBoard();
+    await loaded();
+    expect(screen.queryByRole("button", { name: /End of session/ })).not.toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Sweep the shelf…" }));
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    // Each row settles on its own; Done is the only way out, and changes nothing.
+    await userEvent.click(within(sweep).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog", { name: "What to keep from tonight" })).not.toBeInTheDocument();
+  });
+
+  it("takes ?sweep=1 off the address when it closes, in place, so a reload or Back does not reopen it", async () => {
+    const router = renderBoard({ path: "/sessions/s-14/table?sweep=1&view=gm" });
+    const before = router.state.historyAction;
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    await userEvent.click(within(sweep).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?view=gm"));
+    expect(router.state.location.pathname).toBe("/sessions/s-14/table");
+    // Replaced, not pushed: there is no entry behind it that still says sweep.
+    expect(before).toBe("POP");
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(screen.queryByRole("dialog", { name: "What to keep from tonight" })).not.toBeInTheDocument();
+  });
+
+  it("takes it off on Escape too", async () => {
+    const router = renderBoard({ path: "/sessions/s-14/table?sweep=1" });
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    fireEvent(sweep, new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
   it("lists every card with what it is, and says what to do (TB-057)", async () => {
     const sweep = await openSweep();
     expect(within(sweep).getByText(/Every card you touched/)).toBeInTheDocument();
@@ -1258,7 +1292,7 @@ describe("on a phone", () => {
     expect(screen.queryByRole("heading", { name: /Shelf/ })).not.toBeInTheDocument();
     expect(within(list).getAllByRole("button")).toHaveLength(3);
     expect(screen.getByText("Nothing on stage. Tap a card to put it there.")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /End of session/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Sweep the shelf/ }).length).toBeGreaterThan(0);
   });
 
   it("has no Find, quick note or scenes (D34), and Ctrl K opens nothing", async () => {
@@ -1283,6 +1317,84 @@ describe("on a phone", () => {
     expect(within(stage).getByRole("heading", { name: /Surveyor’s warrant/ })).toBeInTheDocument();
     await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("shows a card to the table from the phone, and its row then says Shown", async () => {
+    shelfApi.revealShelfCard.mockResolvedValue({
+      id: "r-1",
+      shelf_card_id: "c-odile",
+      title: "Odile Marsh",
+      player_text: "A surveyor.",
+      targets: ["players", "discord"],
+    });
+    renderBoard();
+    const list = await screen.findByRole("list");
+    const row = within(list).getByRole("button", { name: /Odile Marsh/ });
+    expect(row).toHaveTextContent("NPC");
+    await userEvent.click(row);
+    const stage = screen.getByRole("region", { name: "The stage" });
+    // The glance face, not the desk stage's whole card: no secret on a phone
+    // held where the table can see it.
+    expect(stage).not.toHaveTextContent("She stamped the split-key herself.");
+    await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
+    const dialog = screen.getByRole("dialog", { name: "Show Odile Marsh to the table" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Show it" }));
+    expect(shelfApi.revealShelfCard).toHaveBeenCalledWith("s-14", "c-odile", {
+      playerText: null,
+      targets: ["players", "discord"],
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(list).getByRole("button", { name: /Odile Marsh/ })).toHaveTextContent("Shown");
+  });
+
+  /* What jsdom cannot lay out is held by the stylesheet's own words (#1020):
+     the phone face is at the phone's type scale, its dialogs do not make iOS
+     zoom, and what a finger presses is 44px. */
+  describe("its stylesheet", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/pages/table/TableMode.css"), "utf8").replace(/\r\n/g, "\n");
+    const rule = (selector) => {
+      const at = css.indexOf(`${selector} {`);
+      expect(at, selector).toBeGreaterThan(-1);
+      return css.slice(at, css.indexOf("}", at));
+    };
+    const block = (opening) => {
+      const at = css.lastIndexOf(opening);
+      expect(at, opening).toBeGreaterThan(-1);
+      // To the at-rule's own closing brace: the first one at the start of a line.
+      return css.slice(at, css.indexOf("\n}", at));
+    };
+
+    it("sets the phone stage's words at step 0, as drawn, not the desk stage's size up", () => {
+      const lines = rule(
+        ".tm .spot--phone .spot__body :is(.tc__line, .tc__lead, .fc__body, .fc__list, .tc__facts, .fc__flavour, .fc__read, .fc__tbl, .fc__stats, .tc__voice)",
+      );
+      expect(lines).toMatch(/font-size: var\(--step-0\)/);
+      const first = rule(
+        ".tm .spot--phone .spot__body > .tc__line:first-child,\n.tm .spot--phone .spot__body > .tc__lead:first-child",
+      );
+      expect(first).toMatch(/font: var\(--step-0\)/);
+      expect(rule(".tm .spot--phone .spot__title")).toMatch(/font-size: var\(--step-2\)/);
+    });
+
+    it("lets nothing on the phone face be wider than the phone", () => {
+      expect(rule(".tm .tmp--gm")).toMatch(/grid-template-columns: minmax\(0, 1fr\)/);
+      expect(rule(".tm .spot--phone")).toMatch(/grid-template-columns: minmax\(0, 1fr\)/);
+      expect(rule(".tm .spot--phone .spot__body")).toMatch(/overflow-wrap: anywhere/);
+      expect(rule(".tm .phone-acts")).toMatch(/grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+    });
+
+    it("makes the small buttons 44px on a phone, on the face and in its dialogs", () => {
+      const face = block("@container app (max-width: 640px) {");
+      expect(face).toMatch(/\.tm \.btn--sm,\n\s+\.tm \.spot__top \.btn \{\n\s+min-height: var\(--touch\);\n\s+min-width: var\(--touch\);/);
+      const dialogs = block("@media (max-width: 640px) {");
+      expect(dialogs).toMatch(/\.tm \.modal \.btn--sm \{\n\s+min-height: var\(--touch\);/);
+      expect(rule(".tm .spot--phone .spot__actions .btn")).toMatch(/min-width: var\(--touch\)/);
+    });
+
+    it("gives a dialog's field 16px on a phone, so iOS does not zoom the page when it opens", () => {
+      const dialogs = block("@media (max-width: 640px) {");
+      expect(dialogs).toMatch(/\.tm \.modal \.note,\n\s+\.tm \.modal \.field \{\n\s+font-size: 1rem;/);
+    });
   });
 });
 
