@@ -1,7 +1,7 @@
 export const meta = {
   name: 'qb-build-slice',
   description: 'Implement a planned Quest Board slice with Sonnet implementers (qb-implementer, qb-frontend), verify with the project test suites, preflight and review, and run one fix pass (wrapper over the global build-slice workflow)',
-  whenToUse: 'After the orchestrator has written the plan, on the branch it has already checked out. args: {issue: number, branch: string, tasks: [{title, kind: "backend"|"frontend", spec}], suites?: [...], maxFixRounds?: number}. Without suites it verifies the profile's default suites (lint, checks, backend, bot, frontend).',
+  whenToUse: 'After the orchestrator has written the plan, on the branch it has already checked out. args: {issue: number, branch: string, tasks: [{title, kind: "backend"|"frontend", spec}], suites?: [...], maxFixRounds?: number}. Without suites it verifies the profile default suites (lint, checks, backend, bot, frontend).',
   phases: [],
 }
 
