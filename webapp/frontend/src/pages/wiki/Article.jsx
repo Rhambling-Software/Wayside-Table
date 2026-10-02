@@ -516,7 +516,7 @@ export default function Article() {
         </div>
       }
     >
-      <div className="qb art-tabs-bed">
+      <div className="qb art-tabs-bed art-tabs-bed--read">
         <ArticleTabs
           campaignId={campaignId}
           entryId={entryId}
