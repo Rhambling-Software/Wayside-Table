@@ -75,6 +75,13 @@ KIND_ORDER: tuple[str, ...] = ("session", "person", "wiki", "rule")
 #: there are ten.
 PER_KIND_CAP = 10
 
+#: Per kind, when the caller asks for everything (``full=1``, #1033): the
+#: results page, which is where "All 14 in Wiki" leads. A bound rather than no
+#: limit, because one common word can match most of a long campaign and the
+#: page is one response; past it the page says "the first 200 of N", and
+#: ``by_kind`` is still the N.
+FULL_KIND_CAP = 200
+
 MIN_QUERY = 2
 EXCERPT_RADIUS = 48
 
@@ -88,9 +95,8 @@ class SearchItem(BaseModel):
     # "Session 14" (#760, D86) on a session hit; null for every other kind.
     session_number: int | None = None
     line: str
-    # A client-side route. Null for a rules entry: the app has no page for one
-    # — the prototype opens it in place — so there is nothing honest to point
-    # at yet.
+    # A client-side route. Null for a rules entry: the app has no page for
+    # one. The client opens it in place instead, from its id (#1033).
     href: str | None = None
     # This hit is only visible because the caller is a GM.
     gm: bool = False
@@ -428,21 +434,27 @@ async def _wiki(
 
 
 async def _rules(
-    db: AsyncSession, campaign: Campaign, q: str, user: User
-) -> list[SearchItem]:
-    """Content-pack entries the campaign has loaded, if it has a game system.
+    db: AsyncSession, campaign: Campaign, q: str, user: User, cap: int
+) -> tuple[list[SearchItem], int]:
+    """Content-pack entries the campaign has loaded, if it has a game system:
+    the first *cap* of them, and how many there are.
 
     Reuses the reference search (#553) rather than querying the tables: pack
     visibility, GM-only records and the campaign-overrides-instance grouping
     all live there, and a second implementation would get one of them wrong.
+
+    The other kinds are read whole and cut by the endpoint; the rules are cut
+    by their own search, which is what ranks them. So the count is asked for
+    separately, and only when the list came back full — a list shorter than
+    its cap is its own count (#1033: "All 37 in Rules" was "10" before).
     """
     if campaign.game_system_id is None:
-        return []
+        return [], 0
     system_key = await db.scalar(
         select(GameSystem.key).where(GameSystem.id == campaign.game_system_id)
     )
     if not system_key:
-        return []
+        return [], 0
 
     from app.reference import search_service
 
@@ -452,9 +464,18 @@ async def _rules(
         q=q,
         campaign_id=campaign.id,
         user=user,
-        limit=PER_KIND_CAP,
+        limit=cap,
+        ceiling=cap,
     )
-    return [
+    total = len(results)
+    if total >= cap:
+        total = max(
+            total,
+            await search_service.count(
+                db, system_key=system_key, q=q, campaign_id=campaign.id, user=user
+            ),
+        )
+    items = [
         SearchItem(
             id=row["id"],
             kind="rule",
@@ -468,6 +489,7 @@ async def _rules(
         )
         for row in results
     ]
+    return items, total
 
 
 # ── The endpoint ──────────────────────────────────────────────────────────────
@@ -481,11 +503,28 @@ async def search_campaign(
         default=None, description="Comma-separated: session,person,wiki,rule"
     ),
     transcripts: int = Query(default=0, ge=0, le=1),
+    full: int = Query(
+        default=0,
+        ge=0,
+        le=1,
+        description=(
+            "1 for every match of each kind, up to 200 a kind, instead of the "
+            "panel's ten; `limit` is then not applied"
+        ),
+    ),
     limit: int = Query(default=20, ge=1, le=50),
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SearchResponse:
     """Search one campaign. Members only; transcripts GM-only.
+
+    **``full=1`` is the results page's** (#1033). It is the same search — the
+    same sources through the same permissions, the same order, the same
+    transcript rule — with the per-kind cap lifted from ``PER_KIND_CAP`` to
+    ``FULL_KIND_CAP`` and the overall ``limit`` left off, so the panel's list
+    is always the start of the page's. ``by_kind`` is the true count either
+    way, which is how the page says "the first 200 of 340" when a kind has
+    more than the bound.
 
     **Why ``search-all`` and not ``search``.** ``GET /api/campaigns/{id}/search``
     is taken: it is the session-memory search
@@ -548,16 +587,19 @@ async def search_campaign(
         found["person"] = await _people(db, campaign_id, query, roster, current_user)
     if "wiki" in wanted:
         found["wiki"] = await _wiki(db, campaign_id, query, current_user, roster)
-    if "rule" in wanted and campaign is not None:
-        found["rule"] = await _rules(db, campaign, query, current_user)
-
+    cap = FULL_KIND_CAP if full else PER_KIND_CAP
     by_kind = {kind: len(rows) for kind, rows in found.items()}
+    if "rule" in wanted and campaign is not None:
+        found["rule"], by_kind["rule"] = await _rules(
+            db, campaign, query, current_user, cap
+        )
+
     items: list[SearchItem] = []
     for kind in KIND_ORDER:
-        items.extend(found.get(kind, [])[:PER_KIND_CAP])
+        items.extend(found.get(kind, [])[:cap])
     return SearchResponse(
         q=query,
-        items=items[:limit],
+        items=items if full else items[:limit],
         total=sum(by_kind.values()),
         by_kind=by_kind,
     )

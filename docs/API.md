@@ -1539,6 +1539,7 @@ One search box over a whole campaign (SH-9, #667). Members only.
 | `q` | string | — | At least 2 characters after trimming |
 | `kinds` | string | all | Comma-separated: `session,person,wiki,rule` |
 | `transcripts` | 0 or 1 | 0 | Also search transcripts. **GM only** |
+| `full` | 0 or 1 | 0 | Every match of each kind, up to **200** a kind, instead of 10; `limit` is not applied. The results page's (#1033) |
 | `limit` | integer 1–50 | 20 | Cap on the returned list |
 
 **Response `200`:**
@@ -1567,6 +1568,12 @@ so a client can say "all 40 in Sessions". Inside a kind the rows are in the
 after it: the ten shown are the ten best. A client should draw them in the
 order given.
 
+`full=1` is the same search with the cap at **200** a kind and no `limit`
+(#1033): the same sources through the same permissions, the same order, the
+same transcript rule. The capped list is always the start of the full one. A
+kind with more than 200 matches returns its first 200, and `by_kind` still
+carries how many there are, so a client can say "the first 200 of 340".
+
 - **session** — title and summary. `line` is the date and the first matching
   phrase.
 - A **session** or **wiki** hit found by its own title does not repeat the
@@ -1582,7 +1589,8 @@ order given.
 - **rule** — content-pack entries the campaign's game system has loaded, through
   the reference search (#553), so pack visibility and GM-only records are that
   module's rules and not a second copy of them. `href` is `null`: the app has no
-  page for a rules entry yet.
+  page for a rules entry, and opens one in place from its `id`
+  ([`GET /api/reference/{id}`](#get-apireferenceentry_id)).
 
 `transcripts=1` adds `kind: "session"` rows with `spoken: true` and `gm: true`,
 `line` = the spoken phrase, the speaker and the timestamp, and
