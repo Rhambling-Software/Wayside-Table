@@ -15,7 +15,14 @@ export function TempInput({ path, label, value, hot, disabled = false }) {
   const id = useId();
   const [text, setText] = useState(String(value ?? 0));
   const ref = useRef(null);
+  // Follows the server's figure when it *changes* and the reader is not in the
+  // box. Not on mount: the box already starts at `value`, and a mount-time
+  // reset that had not flushed yet ran after an edit made straight away and
+  // put the typed number back (#1017).
+  const seen = useRef(value);
   useEffect(() => {
+    if (seen.current === value) return;
+    seen.current = value;
     if (document.activeElement !== ref.current) setText(String(value ?? 0));
   }, [value]);
   const commit = () => {

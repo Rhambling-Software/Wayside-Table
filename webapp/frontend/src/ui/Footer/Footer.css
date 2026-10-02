@@ -37,6 +37,15 @@
 .foot a:hover {
   color: var(--accent-ink);
 }
+/* A separator and the link after it, kept together (#1023): the row wraps
+   between units, so no line ends in a dot. The unit's own gap is the row's
+   column gap, so the dot sits where it did when it was a sibling. */
+.foot__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  white-space: nowrap;
+}
 .foot__sep {
   opacity: 0.5;
 }

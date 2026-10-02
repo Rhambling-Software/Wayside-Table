@@ -18,6 +18,13 @@
    chrome appearing and disappearing does not cut the bar off. */
 .app.qb-frame {
   height: 100dvh;
+  /* Exactly one window tall, so nothing inside it can make the document
+     taller than the window (#1023). `clip`, not `hidden`: it makes no scroll
+     container, so nothing can scroll the frame by script or by focus either.
+     Everything that overlays the page — menus, the bell's panel, the Contents
+     sheet — is positioned inside `.app`, and dialogs are in the top layer,
+     so nothing legitimate is cut. */
+  overflow: clip;
 }
 
 /* `.qb` carries the base type, and the frame puts it on each chrome piece

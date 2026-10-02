@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -172,5 +174,25 @@ describe("Menu", () => {
     expect(panel).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});
+
+// jsdom does not load the stylesheet, so the panel's containment is read from
+// its rules (#1023): the panel is not itself a scroll container, and what is
+// hidden inside the list is contained by the list.
+describe("Menu — the panel does not scroll inside itself (#1023)", () => {
+  const css = readFileSync(resolve(__dirname, "Menu.css"), "utf8").replace(/\r/g, "");
+  const rule = (selector) => {
+    const open = css.indexOf(`\n${selector} {`);
+    return open < 0 ? "" : css.slice(open, css.indexOf("\n}", open));
+  };
+  it("clips rather than hides, so nothing can scroll the panel", () => {
+    expect(rule(".menu")).toMatch(/overflow:\s*clip/);
+    expect(rule(".menu")).not.toMatch(/overflow:\s*hidden/);
+  });
+  it("makes the list the containing block for visually hidden text", () => {
+    expect(rule(".menu__scroll")).toMatch(/position:\s*relative/);
+    expect(rule(".menu__scroll")).toMatch(/overflow-y:\s*auto/);
+    expect(rule(".menu__panel")).toMatch(/position:\s*relative/);
   });
 });

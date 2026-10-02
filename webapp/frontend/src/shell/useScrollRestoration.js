@@ -23,7 +23,9 @@
  * container needs where the window's own restoration has `sessionStorage`
  * behind it. A `POP` to a pathname this tab never scrolled — reached by
  * `history.go` past what the map holds, or the very first entry — falls back
- * to the top, the same as a forward navigation.
+ * to the top, the same as a forward navigation. A page that draws its content
+ * after the route is too short at first to scroll that far, so the restore
+ * keeps looking until it can (`restoreWhenReachable`, #1023).
  *
  * **Coordination with `useRouteFocus`.** Both hooks resolve the same element
  * for a fragment, so a fragment navigation scrolls to and focuses the one
@@ -47,6 +49,61 @@ import { HEADING_WAIT, fragmentTarget } from "./useRouteFocus.js";
 const remembered = new Map();
 
 /**
+ * Scrolls `main` to `target` and keeps trying until it gets there (#1023).
+ *
+ * A page that draws its content after the route (a lazy chunk, then its data)
+ * is short when this first runs, and the browser clamps `scrollTop` to what it
+ * can reach — assigning 1200 to a page that is 974 from its end leaves 974,
+ * and the assignment does not fail, so "set it once" looked like it had
+ * worked. This looks again whenever the content changes (a mutation, or a
+ * resize of the page's own boxes, which covers an image or a font arriving
+ * without any DOM change) until the position is reached.
+ *
+ * It never fights the reader: a wheel, touch, pointer press on the scroller
+ * (its scrollbar) or any key press ends it at once, and it gives up after
+ * `HEADING_WAIT`, the same bound as the fragment look-up above. While it runs
+ * `restoring.current` is true so the clamped positions it passes through are
+ * not remembered as the reader's. Returns the cleanup.
+ */
+function restoreWhenReachable(main, target, restoring) {
+  let timer = null;
+  let mutations = null;
+  let resizes = null;
+  const events = [
+    [main, "wheel"],
+    [main, "touchstart"],
+    [main, "pointerdown"],
+    [document, "keydown"],
+  ];
+  function stop() {
+    restoring.current = false;
+    mutations?.disconnect();
+    resizes?.disconnect();
+    clearTimeout(timer);
+    events.forEach(([el, type]) => el.removeEventListener(type, stop));
+  }
+  function attempt() {
+    main.scrollTop = target;
+    // Within a pixel: scrollTop is fractional on a zoomed or scaled screen.
+    if (main.scrollTop >= target - 1) stop();
+  }
+
+  restoring.current = true;
+  attempt();
+  if (!restoring.current) return stop;
+
+  events.forEach(([el, type]) => el.addEventListener(type, stop, { passive: true }));
+  mutations = new MutationObserver(attempt);
+  mutations.observe(main, { childList: true, subtree: true });
+  if (typeof ResizeObserver !== "undefined") {
+    resizes = new ResizeObserver(attempt);
+    Array.from(main.children).forEach((child) => resizes.observe(child));
+  }
+  timer = setTimeout(stop, HEADING_WAIT);
+  return stop;
+}
+
+/**
  * @param mainRef  the Book's scroller (`.book__scroll`), the container that actually scrolls
  * @param pathname the address's path; a change of it is a change of page
  * @param hash     the address's fragment, for a navigation into a section
@@ -54,6 +111,9 @@ const remembered = new Map();
 export function useScrollRestoration(mainRef, pathname, hash) {
   const navType = useNavigationType();
   const last = useRef(null);
+  // True while a back/forward restore is still waiting for the page to be tall
+  // enough to scroll to its saved position.
+  const restoring = useRef(false);
   // Read when the page arrives, not when the effect was declared — the same
   // reason `useRouteFocus` keeps a ref for it: the hash is not a dependency,
   // because a change of it alone is not a change of page.
@@ -68,7 +128,12 @@ export function useScrollRestoration(mainRef, pathname, hash) {
   useEffect(() => {
     const main = mainRef.current;
     if (!main) return undefined;
-    const onScroll = () => remembered.set(pathname, main.scrollTop);
+    // Not while a restore is still looking for its position: the browser
+    // clamps the page's first, short, draw to what it can reach, and that
+    // clamped value is not where the reader was (#1023).
+    const onScroll = () => {
+      if (!restoring.current) remembered.set(pathname, main.scrollTop);
+    };
     main.addEventListener("scroll", onScroll, { passive: true });
     return () => main.removeEventListener("scroll", onScroll);
   }, [mainRef, pathname]);
@@ -83,8 +148,7 @@ export function useScrollRestoration(mainRef, pathname, hash) {
     if (!main) return undefined;
 
     if (navType === "POP" && remembered.has(pathname)) {
-      main.scrollTop = remembered.get(pathname);
-      return undefined;
+      return restoreWhenReachable(main, remembered.get(pathname), restoring);
     }
 
     main.scrollTop = 0;
