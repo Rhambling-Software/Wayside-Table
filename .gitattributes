@@ -26,3 +26,11 @@ Makefile text eol=lf
 # itself across two containers — the kind of failure that costs an afternoon.
 .env.e2e text eol=lf
 .env.example text eol=lf
+
+# The catalogue ledgers are append-only tables: every PR that adds a state adds
+# a row at the same place, so two PRs open at once always conflicted there and
+# the second had to be merged by hand (five times on 1 October). A union merge
+# keeps both sides' rows; `sources/build.ps1` then rebuilds CATALOGUE.md, which
+# sorts them. A row edited on both sides comes out twice, so look at the ledger
+# diff when two branches reword the same row.
+docs/design/redesign-surfaces/ledgers/*.md merge=union

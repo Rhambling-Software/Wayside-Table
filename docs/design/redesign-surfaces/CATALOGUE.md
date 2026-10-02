@@ -433,11 +433,11 @@ All twelve are recorded here with the rest.
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
 | [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 45 | 1 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
-| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
+| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 6 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
 | [ADMIN-4](#admin-4) | Bot, AI & hardware | 47 | 2 | 1 | 3 |
 | [ADMIN-5](#admin-5) | Data retention | 7 | 0 | 1 | 1 |
-| [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 0 | 0 |
+| [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 1 | 0 |
 | [ADMIN-7](#admin-7) | Backup | 10 | 0 | 2 | 0 |
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
 | [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 0 |
@@ -4127,7 +4127,7 @@ _Today:_ new UI (#437; backend shipped)
 | API-014 | Every campaign on the instance regardless of the admin's own membership: owner, GMs, member/session counts, Discord wiring, retention overrides, archived/deleted state (`GET /api/admin/campaigns`) | admin | `admin.py:890`. This is the example named in the sweep brief — confirmed still true; `ADMIN-2` in `SKELETON.md` already notes "backend shipped" |  |
 | API-015 | Reassign a campaign's owner without an offer — the only recovery when an owner has disappeared (`PUT /api/admin/campaigns/{id}/owner`) | admin | `admin.py:1009`. The *only* place this is surfaced today is a sentence of plain text in the admin user-delete confirmation dialog telling the operator to call it by hand: `pages/Admin.jsx:2486` — "…an admin can reassign it with PUT /api/admin/campaigns/{id}/owner" | also: CAMP-11 |
 
-**Planned** (5)
+**Planned** (6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4136,6 +4136,7 @@ _Today:_ new UI (#437; backend shipped)
 | IS-249 | Campaigns with more than one GM visibly distinguished | admin | #437 | — |
 | IS-250 | Discord delivery-failing indicator per campaign | admin | #437 | untested reads as false |
 | IS-395 | A campaign with no channel of its own gets nothing on Discord — there is no instance-wide fallback — and Admin's Campaigns lists it as None | GM, admin | #659 owner review 2026-09-20 (D67) | — · also: CAMP-12 |
+| IS-471 | Admin → Campaigns on a server with no campaigns says so ("No campaigns on this server yet.") where the table would be, rather than drawing a table with only its header (#872) | admin | #872; built without a drawing | no campaigns |
 
 **Also shown or reached here** (1): AD-014 (ADMIN-1)
 
@@ -4310,6 +4311,12 @@ _Today:_ Admin tab
 | AD-086 | Recording row shows the processing error message inline under the session title when audio processing failed | admin | `Admin.jsx:1482-1484` |  |
 | AD-087 | "Restore" action per trashed recording, returns it to "ready" | admin | `Admin.jsx:1364-1377, 1504-1512` | busy "…" |
 | AD-088 | "Retry" action per failed recording, re-queues processing | admin | `Admin.jsx:1379-1392, 1513-1521` | busy "…" |
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-470 | When a recording goes, on the on-disk table's row: "Kept 90 days, as the campaign asks: until 23 November", and the same sentence for the instance's setting and for a campaign narrowed to the instance cap; "Kept for good" where nothing removes it; "Waiting to be approved." and, once approved, that it goes at the next clean-up, under bin-once-approved. The date is the one the nightly sweep acts on (#872) | admin | #872; the first sentence is drawn on ADMIN-6; the other wordings are built without a drawing, in its shape | campaign's own days; the instance's; capped; kept for good; waiting for approval; approved; none for a recording in the bin, in flight or with no audio |
 
 <a id="admin-7"></a>
 ### ADMIN-7 · Backup
@@ -5018,12 +5025,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 470 | 470 |
+| IS | 472 | 472 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1739** | **1739** |
+| **Total** | **1741** | **1741** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
