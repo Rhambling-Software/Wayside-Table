@@ -237,3 +237,164 @@ Constraints on anything added under this exception:
 
 If you are about to commit audio and cannot point at this section, the answer is
 no.
+
+## Project profile
+
+The values the global Claude Code skills and agents read (`run-tests`, `preflight`,
+`ci-log`, `dev-server`, `render-check`, `cut-release`, `security-audit`, and the
+`verify`, `review-branch` and `build-slice` workflows). The procedures live in the
+global set; this section holds only Quest Board's values. The `qb-*` skills and
+workflows in `.claude/` are thin wrappers over them. The recipes below are the
+only copy: do not restate them elsewhere.
+
+### Repo
+- **forge:** rbrooks/Quest-Board   # from the Forgejo remote and .forgejo/workflows/release.yml (REGISTRY rbrooks)
+- **default branch:** main   # from .forgejo/workflows/ci.yml `branches: ["main"]`
+- **protected main:** yes   # docs/OPERATIONS.md "Cutting a Release" step 3 lands a release by PR; the protection rule itself was not read
+- **required checks:** TODO(ask): which CI jobs does branch protection require?
+  - jobs `ci.yml` defines, for reference only: `Frontend (shard 1/2)`, `Frontend (shard 2/2)`, `Backend migration, tests, and audit`, `Summarisation accuracy eval harness (stub provider)`, `Bot tests and audit`, `Backend lint (ruff)`, `Feedback site tests`, `Bot/backend version sync`, `Docker image build`, `Does this change touch the recording path?`, `Synthetic session harness (no GPU, no LLM)` (runs only when the diff touches the recording path), `End-to-end journeys (desktop)`, `End-to-end journeys (phone)`, `End-to-end journeys (keyboard)`   # from .forgejo/workflows/ci.yml
+
+### Test recipes
+- **where:** local-docker   # from the former .claude/skills/qb-test/SKILL.md
+- On Windows every `docker` command below runs through PowerShell (the backtick is its line continuation). Git Bash rewrites `/repo` into a Windows path.
+- `<repo>` in a recipe is the repo root, or the current worktree. The recipes mount the repo root, so a worktree tests its own checkout.
+- **suites:**
+  - `backend` (slow: ~9 min, about 5,800 tests): pytest over the backend against a throwaway Postgres. The default run is long: pass a selector (`tests/test_<area>*.py` or `-k <name>`) for the modules you touched, and leave the full run to the `verify` workflow or CI. Run it in the background. It deselects the synthetic-session harness (`-m "not synthetic"`, the same as CI's backend job); that is the `synthetic` suite.
+    ```powershell
+    docker build --target backend-dev -t qb-backend-test:local "<repo>"
+    docker network create qb-test-<suffix>
+    docker run -d --name qb-pg-<suffix> --network qb-test-<suffix> -e POSTGRES_USER=questboard -e POSTGRES_PASSWORD=questboard -e POSTGRES_DB=questboard_test postgres:16
+    docker run --rm --network qb-test-<suffix> -v "<repo>:/repo" -w /repo/webapp/backend `
+      -e SECRET_KEY=ci-dummy-secret-key-0000000000000000000000000000000000 `
+      -e TEST_DATABASE_URL="postgresql+asyncpg://questboard:questboard@qb-pg-<suffix>:5432/questboard_test" `
+      -e PYTHONDONTWRITEBYTECODE=1 qb-backend-test:local python -m pytest -q -p no:cacheprovider -m "not synthetic" <selector>
+    ```
+  - `synthetic` (slow: ~5 min): the synthetic-session harness. Four modules the `backend` suite deselects. CI's `synthetic-session` job is where they normally run; run this only when you touched the harness. Deliberately serial (#684): one command, no pytest-xdist.
+    ```powershell
+    docker build --target backend-dev -t qb-backend-test:local "<repo>"
+    docker network create qb-test-<suffix>
+    docker run -d --name qb-pg-<suffix> --network qb-test-<suffix> -e POSTGRES_USER=questboard -e POSTGRES_PASSWORD=questboard -e POSTGRES_DB=questboard_test postgres:16
+    docker run --rm --network qb-test-<suffix> -v "<repo>:/repo" -w /repo/webapp/backend `
+      -e SECRET_KEY=ci-dummy-secret-key-0000000000000000000000000000000000 `
+      -e TEST_DATABASE_URL="postgresql+asyncpg://questboard:questboard@qb-pg-<suffix>:5432/questboard_test" `
+      -e PYTHONDONTWRITEBYTECODE=1 qb-backend-test:local python -m pytest -q -p no:cacheprovider -m synthetic `
+      tests/test_synthetic_session_manifest.py tests/test_synthetic_session_scorers.py `
+      tests/test_synthetic_session_assembly.py tests/test_synthetic_session_guards.py
+    ```
+  - `lint` (ruff 0.4.4, CI-exact): CI runs both format and check, over these three paths.
+    ```powershell
+    docker build --target backend-dev -t qb-backend-test:local "<repo>"
+    docker run --rm -v "<repo>:/repo" -w /repo qb-backend-test:local sh -c "ruff format --check webapp/backend/ scripts/ webapp/frontend/e2e/ && ruff check webapp/backend/ scripts/ webapp/frontend/e2e/"
+    ```
+  - `frontend` (about 3 min cold): eslint and vitest. `node_modules` lives in a named volume so `npm ci` runs against Linux, not the Windows tree. Only eslint **errors** fail CI; warnings do not.
+    ```powershell
+    docker run --rm -v "<repo>\webapp\frontend:/app" -v qb-fe-modules-<suffix>:/app/node_modules -w /app node:24-alpine sh -c "npm ci --no-audit --no-fund && npm run lint && npx vitest run <selector>"
+    ```
+  - `build`: the frontend prod image, the only way to exercise the CSP and nginx.
+    ```powershell
+    docker build --target frontend-prod -t qb-frontend-prod:local "<repo>"
+    ```
+  - `bot` (about 10 s once built): bot pytest.
+    ```powershell
+    docker build --target bot-dev -t qb-bot-test:local "<repo>"
+    docker run --rm -v "<repo>\bot:/bot" -w /bot qb-bot-test:local python -m pytest -q -p no:cacheprovider <selector>
+    ```
+  - `checks` (where: local; fast, needs Python on PATH, no Docker): version sync and changelog fragment validation.
+    ```powershell
+    py -3 scripts/check_version_sync.py
+    py -3 scripts/changelog.py check
+    ```
+    If `py` is not available, run the same two scripts in the backend image with the repo root mounted (the image from the `backend` suite's first command):
+    ```powershell
+    docker run --rm -v "<repo>:/repo" -w /repo qb-backend-test:local sh -c "python scripts/check_version_sync.py && python scripts/changelog.py check"
+    ```
+  - Order for `all`: `lint`, `checks`, `build`, `bot`, `frontend`, `backend`, then `synthetic`. The original default set for "all" was lint, checks, backend, bot and frontend; `build` and `synthetic` ran only when asked.   # from the former qb-test "## all" and qb-verify defaults
+- **default suites:** lint, checks, backend, bot, frontend   # what qb-verify ran before the wrappers; `build` and `synthetic` run when named
+- **cleanup:** run in a separate call, by exact name, with the run's suffix; never any prune command.
+  - `docker rm -f qb-pg-<suffix>`, then `docker network rm qb-test-<suffix>` (the `backend` and `synthetic` suites)
+  - `docker volume rm qb-fe-modules-<suffix>` (the `frontend` suite; keep the volume only if more runs will follow)
+  - The `:local` images are cached on purpose and are not removed.
+- **gotchas:**
+  - Build the images from the Dockerfile targets (`backend-dev`, `bot-dev`) so the dependencies match this checkout. Docker's layer cache makes a rerun take seconds when the requirements have not changed. Use the `:local` tags only: the old `qb-backend-test:latest` and `qb-bot-test:latest` tags are stale (the bot one predates numpy and fails collection).
+  - Mount the **repo root**, not `webapp/backend`. Otherwise `test_version_sync.py` dies at collection with a bare `IndexError: 3`, which looks like a real breakage and is not.
+  - "connection refused" on the first backend run: Postgres is still starting. Wait about 5 s and rerun.
+  - `SECRET_KEY` must be at least 32 characters.
+  - Tests stub the local-Whisper `/health` probe and refuse to resolve unmocked hostnames (#937). A test that needs the real probe carries `@pytest.mark.real_asr_probe`; one that needs a genuinely local server carries `@pytest.mark.allow_network`.
+  - Bot collection error `cannot import name 'voice_recv'`: the image was built without `requirements-git.txt`. Rebuild from the `bot-dev` target; it is not a code bug.
+  - `lint`: to fix rather than report, an implementer runs the same command with `ruff format` (no `--check`). The test runner only reports.
+  - The `backend`, `synthetic`, `lint` and `checks` recipes all tag the same `qb-backend-test:local` image; a parallel rebuild of the same tag is harmless.
+
+### Preflight
+- **extra checks:**
+  - Changelog fragment: the diff adds `changelog.d/<slug>.<section>.md`, section one of `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`, content starting `- **[area] ...**` (`[webapp]`, `[bot]`, `[docs]`, `[repo]`); `CHANGELOG.md` is unchanged unless this is a release commit. Verify: `python scripts/changelog.py check`, and look at the diff for `CHANGELOG.md`.   # from the former qb-preflight item 1, changelog.d/README.md
+  - Bot contract: if `webapp/backend/app/routers/bot.py` or `bot/questboard_bot/api_client.py` changed, both changed (one cross-component commit). A removed or renamed endpoint or a changed request/response shape is matched by a `BOT_CONTRACT_VERSION` bump on BOTH sides (`webapp/backend/app/version.py` and `bot/questboard_bot/api_client.py`); purely additive changes need none. Verify: `python scripts/check_version_sync.py`, and read the diff of the two files.   # from CLAUDE.md "Bot API contract version"
+  - Audio: no `.wav`, `.mp3`, `.pcm`, `.ogg`, `.opus`, `.flac`, `.m4a` or `.s16le` file anywhere in the diff, except `.opus` under `webapp/backend/evals/fixtures/` together with a matching manifest change. Verify: `git diff --name-status origin/main...HEAD`, filter by extension.   # from CLAUDE.md "Synthetic audio fixtures"
+  - UI coverage: a new user-facing frontend feature has a row in `docs/design/redesign-surfaces/CATALOGUE.md`. Verify: read the diff of that file against the new feature.   # from the former qb-preflight item 6
+  - `BOT_API_KEY` is never logged: no new log call, f-string or exception message in the diff includes it. Verify: grep the diff for `BOT_API_KEY`.   # from CLAUDE.md "Cross-component authentication"
+  - Migrations: a new Alembic revision's `down_revision` is the current head (no second head) and its `downgrade()` is real. This restates generic item 5; verify with `alembic heads` in the backend image if it is in doubt. Note that tests use `create_all`, not Alembic, so seed rows a migration inserts are absent in tests.   # from the former qb-preflight item 5 and qb-implementer.md
+  - Ruff: covered by the `lint` suite (ruff 0.4.4, format and check); no separate check.
+- **generated artifacts:** none found. CI has no `--check` step over a committed generated file. The nearest is `python -m evals.synthetic_session verify` (the committed Opus clips against their manifest), which CI runs in the `synthetic-session` job inside a harness image; it is not listed here because it needs that image. TODO(ask): should it be listed as a generated artifact check?
+- **never:** see "What NOT to do" above, plus two rules that are written elsewhere in this file:
+  - Never use Redis DB 1 or 2 directly; they belong to Celery (see "Shared infrastructure").
+  - Never add a consent gate to recording start (see "Consent model").
+
+### Release
+- **version files:**   # from docs/OPERATIONS.md "Cutting a Release" and CLAUDE.md
+  - `webapp/backend/app/version.py`: `APP_VERSION` (the new semantic version)
+  - `bot/questboard_bot/api_client.py`: `BOT_EXPECTED_APP_VERSION` (set equal to `APP_VERSION`)
+  - `BOT_CONTRACT_VERSION` in both files: only on a backwards-incompatible `/api/bot/*` change, then on both sides in the same commit
+- **version check:** `python scripts/check_version_sync.py` (`make check-versions`); CI runs it as the "Bot/backend version sync" job   # from docs/OPERATIONS.md, ci.yml version-sync
+- **changelog:** fragments (changelog.d, make changelog)   # from changelog.d/README.md. After `make changelog`, add a `## [X.Y.Z] — YYYY-MM-DD` header at the top of `[Unreleased]`; the preamble says whether there are migrations and whether `BOT_CONTRACT_VERSION` changed. `.forgejo/workflows/release.yml` reads `CHANGELOG.md`, not the fragments, so the changelog must land before the tag or the release body is empty.
+- **prerelease changelog:** TODO(ask): how is a prerelease (a tag with a `-`) recorded in `CHANGELOG.md`? `release.yml` looks for a `## [<version>]` heading matching the tag, and publishes "No changelog entry found" if there is none.
+- **tag format:** vX.Y.Z (annotated: `git tag -a vX.Y.Z -m "vX.Y.Z — <milestone name>"`); a tag containing `-` is a prerelease (example in the workflow: vX.Y.Z-rc1)   # from release.yml (`v*.*.*`, `contains(ref_name, '-')`), docs/OPERATIONS.md
+- **what the tag triggers:** `.forgejo/workflows/release.yml`: job `release` (creates the Forgejo release) and job `images` (builds the `backend-prod`, `frontend-prod` and `bot-prod` targets and pushes them as `quest-board-backend`, `quest-board-frontend` and `quest-board-bot` to the Forgejo container registry under `rbrooks/`, tagged with the version without the `v`)   # from release.yml. The `images` job needs the Actions secrets `REGISTRY_USER` and `REGISTRY_TOKEN`.
+- **release object:** created by CI (job `release`, the forgejo-release action, prerelease flag set when the tag contains `-`, body taken from the matching `CHANGELOG.md` section)   # from release.yml
+- **latest tag:** per fleet rule. The workflow pushes `:latest` only for a final release and never for a prerelease (a tag containing `-` gets `:<version>` only).   # from release.yml, docs/OPERATIONS.md "Running from Published Images"
+- **prod deploy:** manual. On the production host: `git pull`, then `docker compose up -d --build` (a source build; for a major upgrade run `make backup-now` first, and `make migrate-safe` for a risky migration). Dev first, then ask: never deploy to production without the owner's say.   # from docs/OPERATIONS.md "Updating Production" and the former qb-deploy-dev skill. TODO(ask): is the production host updated by source build only, or does it ever pull the published images?
+- **verify:** after a deploy, `docker compose exec -T backend python -c "import app.version as v; print(v.APP_VERSION)"` prints the released version; for the release itself, the Forgejo release carries the changelog body and the three images exist at `:<version>`   # from the former qb-deploy-dev skill and docs/OPERATIONS.md step 5. TODO(ask): is there a URL or endpoint that reports the running version without shell access to the host?
+
+### Deploy
+- **model:** source   # the former qb-deploy-dev skill pulls the repo on the dev host and runs `docker compose up -d --build`; the running `APP_VERSION` is whatever is checked out
+- **dev path:** ~/projects/Quest-Board   # from the former qb-deploy-dev skill (user `claude` on `docker-test`)
+- **compose project:** TODO(ask): what is the compose project name on the dev host? No `name:` is set in the compose files and the former skill ran bare `docker compose` from the dev path, so it is the implicit one derived from the directory name; confirm with `docker compose ls` on the host.
+- **health:** `curl -s http://localhost:8000/ready` run on the dev host returns ready; and `docker compose ps` shows every service running or healthy   # from the former qb-deploy-dev skill
+- **version probe:** `docker compose exec -T backend python -c "import app.version as v; print(v.APP_VERSION)"`, compared with `webapp/backend/app/version.py` at the checked-out commit   # from the former qb-deploy-dev skill
+- **logs:** `docker compose logs backend --since=3m | grep -iE "error|traceback"`   # from the former qb-deploy-dev skill
+- The dev host is `docker-test` (the SSH alias `ai-dev-server` was the old name of the same machine). The dev bot has no Discord token, so bot behaviour cannot be verified there. Dev has real users and nothing outbound.
+
+### Review
+- **extra dimensions:**   # verbatim from the former .claude/workflows/qb-review.js
+  - `contract` — the bot↔backend API contract: routers/bot.py vs api_client.py drift, BOT_CONTRACT_VERSION bumps, notify event shapes, Alembic migration correctness (downgrade, heads, seed data missing under create_all), and Celery task idempotency.
+  - `frontend` — React correctness (effects, keys, stale state), WCAG 2.2 AA (names, focus, contrast, target size), D20 (no explanatory callouts on frequent pages), plurals and empty states, and phone layout overflow. Skip this dimension (return []) if the diff has no frontend.
+
+### Security
+- **auth dependencies:** in `webapp/backend/app/auth/dependencies.py`: `get_current_user`, `require_campaign_member`, `require_gm`, `require_owner`, `require_owner_or_admin`, `require_membership_manager`, `require_admin`, and `require_bot_auth` (the `X-Bot-Key` check for `/api/bot/*`). The bot validates the key with `secrets.compare_digest`.   # from webapp/backend/app/auth/dependencies.py and CLAUDE.md "Cross-component authentication"
+- **sanitisers:** `webapp/backend/app/reference/sanitize.py` (nh3, an allowlist HTML cleaner): `sanitize_markdown`, `sanitize_summary`, `clean_html`   # from webapp/backend/app/reference/sanitize.py, requirements.txt
+- **invariants:**   # from CLAUDE.md and the former qb-review.js `security` dimension
+  - Authorisation on every new route is deliberate: GM vs player vs public.
+  - Data never reaches the wrong campaign or user.
+  - Backend and bot both authenticate with `X-Bot-Key: <BOT_API_KEY>`; the value is never logged and is rotated independently of other secrets.
+  - Secrets never appear in logs or the diff; `.env` is never committed.
+  - File upload handling is safe, and any configurable URL fetched server-side (SSRF) is validated.
+  - Audio and transcript privacy: nothing reaches Discord before a GM approves the session summary (D96); the backend never calls the Discord API (all Discord actions go through the bot).
+  - No stack traces in HTTP responses; every error response is `{"detail": "Human-readable message"}`; 4xx for client errors, 5xx for server errors.
+  - Redis DB 1 and 2 belong to Celery and are never used directly; Redis, PostgreSQL and the bot's internal HTTP server are never exposed on public ports.
+  - Recorded audio is never committed; the one exception is synthetic TTS `.opus` under `webapp/backend/evals/fixtures/`.
+  - The bot's startup sweep and crash recovery never look inside `{audio_temp}/tests/`.
+- **dependency audit:**   # from .forgejo/workflows/ci.yml and dependency-audit.yml (the daily sweep)
+  - Frontend, merge gate (production deps, high and critical, allowlisted): from `webapp/frontend`, `npm audit --omit=dev --json > audit.json || true` then `node scripts/audit-allowlist.mjs`
+  - Frontend, daily sweep (allowlist in `scripts/npm-audit-allowlist.json`): from `webapp/frontend`, `node ../../scripts/check_npm_audit.mjs --omit=dev` and `node ../../scripts/check_npm_audit.mjs`
+  - Backend: from `webapp/backend`, `pip install pip-audit==2.10.0`, then `pip-audit -r requirements.txt` and `pip-audit -r requirements-dev.txt` (advisory in CI, blocking in the daily sweep)
+  - Bot: from `bot`, `pip install pip-audit==2.10.0`, then `pip-audit -r requirements.txt`
+
+### UI
+- **base URL:** http://localhost:8099 (the seeded journeys stack, started with `make journeys-up`; the Vite dev server is not used, it orders CSS differently from a production build). TODO(ask): is there a long-lived dev URL to render instead?   # from the former qb-render skill, scripts/journeys.sh
+- **auth for screenshots:** the seeded identities in `webapp/frontend/e2e/identities.json` through the `signInAs` fixture in `webapp/frontend/e2e/fixtures.js` (a fake OIDC issuer on the stack's own network, so a browser must run on that network; see `webapp/frontend/e2e/README.md`). Prototype lane pages need none.   # from the former qb-render skill
+- **themes:** light, dark   # prototype pages take `?theme=light`; table mode is dark in both themes on purpose
+- **serve:** `make journeys-up` (seeded stack on http://localhost:8099, Mailpit on http://localhost:8096); tear it down with `make journeys-down` only if you brought it up. Prototype lane pages are static HTML under `tools/feedback-site/static/prototype/`, no build step.   # from the Makefile and the former qb-render skill
+- **viewports:** 390x844 (phone), 1280x800 (desktop, the e2e `desktop` project in `webapp/frontend/e2e/playwright.config.js`); prototype lane pages are shot at 1700 px wide in a tall window   # from the former qb-render skill and playwright.config.js. TODO(ask): is there a tablet viewport to add?
+- **playwright image:** the official Playwright image for the version of `@playwright/test` pinned in `webapp/frontend/package.json` (1.63.0 today, tag `v1.63.0-noble`; the CI `journeys` job pulls the same one)   # from ci.yml, package.json
+- **key pages:**
+  - the prototype lane pages under `tools/feedback-site/static/prototype/` (`lane1.html` to `lane9.html` and their lettered variants, `look.html`, `icons.html`), rendered one section at a time with `?only=<section>`   # from the former qb-render skill and the directory listing
+  - the design-system route `/design` (the components a new page should reuse)   # from .claude/agents/qb-frontend.md
+  - TODO(ask): which built-app routes are the key pages to render by default?

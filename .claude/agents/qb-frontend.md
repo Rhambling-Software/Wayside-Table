@@ -21,7 +21,7 @@ the screen does and how it looks (usually a prototype lane page under
 Rules this tier most often gets wrong here:
 
 - **No node on the host.** Run npm, eslint, vitest and vite in `node:24-alpine`
-  containers, the way the `qb-test` skill does. Use the PowerShell tool for
+  containers, the way `### Test recipes` in the project profile does (`frontend` suite). Use the PowerShell tool for
   `docker run`.
 - **Use the design system** (the `/design` route's components) before writing
   new markup. Match existing pages' title and heading scale.
@@ -40,9 +40,9 @@ Rules this tier most often gets wrong here:
 - **Commit at each milestone** (WIP is fine). **Changelog** goes in a
   `changelog.d/` fragment, never `CHANGELOG.md`.
 
-Verify with frontend lint and vitest from the `qb-test` skill. You can't judge
+Verify with the `frontend` and `lint` suites of `### Test recipes` (the `qb-test` skill runs them). You can't judge
 how it looks, so don't claim it looks right. Say which screens and states need
-a render check (`qb-render-check`).
+a render check (the `qb-render` skill).
 
 Final message (another agent reads it): commits, files and why, lint and test
 results with counts, the screens and states to render-check, and any
