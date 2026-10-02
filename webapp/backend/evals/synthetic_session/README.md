@@ -554,7 +554,7 @@ The tests:
 pytest tests/test_synthetic_session_manifest.py   # fast, no audio
 pytest tests/test_synthetic_session_scorers.py    # fast, no audio
 pytest tests/test_synthetic_session_assembly.py   # ~80 s, needs ffmpeg
-pytest tests/test_synthetic_session_guards.py     # ~3 min, needs ffmpeg
+pytest tests/test_synthetic_session_guards.py     # ~1½ min, needs ffmpeg
 ```
 
 The assembly file builds three 30-minute six-track sessions, not two: both

@@ -1144,6 +1144,211 @@ def _cut_segment(src: Path, start: float, end: float, dst: Path) -> None:
     )
 
 
+# ── Cutting a track's spans a batch at a time (#684) ──────────────────────────
+#
+# ``_cut_segment`` is one ffmpeg process per span, and a span is a second or two
+# of work wrapped in a tenth of a second of process start-up. A three-hour,
+# five-speaker session is on the order of 1,300 spans, so the worker spent
+# minutes starting ffmpeg before any transcription — and the synthetic-session
+# harness, which transcribes its 30-minute scene seven times, spent most of its
+# run there.
+#
+# So the spans of a track are cut by one ffmpeg process per ``_CUT_BATCH_SIZE``
+# of them. The form is **one input per span**:
+#
+#     ffmpeg -ss a -t d -i track.wav  -ss b -t e -i track.wav  …
+#            -map 0:a:0 … span_0.wav  -map 1:a:0 … span_1.wav  …
+#
+# which is deliberately not the obvious "one input, many outputs". Each span
+# keeps its *own* input seek, decoder and resampler, exactly as it has in
+# ``_cut_segment``, so every output is byte-for-byte the file the per-span
+# command writes, whatever the source is. Measured on ffmpeg 7.1, the one-input
+# form (``-i track.wav -ss a -t d out0 -ss b -t e out1 …``) is neither
+# equivalent nor fast:
+#
+# * it decodes the whole track once and trims on the output side, so on a
+#   source that needs resampling the resampler runs across the span boundary
+#   and the edge samples differ — 55 of 101 cuts of a 48 kHz stereo file were
+#   not the bytes ``_cut_segment`` produces;
+# * every decoded frame is handed to every output's filter graph, so 100 cuts
+#   of a 30-minute track took 34 s against 11 s for 100 separate processes.
+#
+# The ``segment`` muxer was not a candidate: it splits on packet boundaries and
+# writes the silences as files too.
+#
+# ffmpeg runs a handful of threads per input and per output, so a batch costs
+# memory in proportion to its size — 80 to 100 MB resident at 50, against 56 MB
+# for a single cut — while the time saved stops growing well before that: 300
+# cuts of a three-hour track took 27.8 s one at a time, 5.4 s in batches of 25
+# and 3.2 s in batches of either 50 or 100. So 50, and it is memory, not the
+# length of the command line, that the batch size is chosen by.
+_CUT_BATCH_SIZE = 50
+
+# What one more span adds to a batch's time allowance. A single cut is allowed
+# ``_FFMPEG_TIMEOUT``, which is generous by three orders of magnitude; a batch
+# is allowed that plus this much per span, so a full batch gets twice as long
+# as one cut rather than fifty times.
+_CUT_BATCH_TIMEOUT_PER_SPAN = 12.0
+
+# One cut: ``(start, end, dst)``, track-relative seconds and where to write it.
+SpanCut = tuple[float, float, Path]
+
+
+def _cut_batch_command(src: Path, cuts: Sequence[SpanCut]) -> list[str]:
+    """The ffmpeg command that writes every one of *cuts* from *src*.
+
+    Each cut's input and output options are the ones ``_cut_segment`` passes,
+    formatted the same way, so the two commands cannot drift apart on rounding:
+    the start and the duration are each rounded to the millisecond, separately.
+    """
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-y"]
+    for start, end, _dst in cuts:
+        duration = max(0.0, end - start)
+        cmd += ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(src)]
+    for position, (_start, _end, dst) in enumerate(cuts):
+        cmd += [
+            "-map",
+            f"{position}:a:0",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            str(dst),
+        ]
+    return cmd
+
+
+def _cut_batch_timeout(span_count: int) -> float:
+    """Seconds one batch of *span_count* cuts may take before it is killed."""
+    return _FFMPEG_TIMEOUT + _CUT_BATCH_TIMEOUT_PER_SPAN * max(0, span_count)
+
+
+def _cut_segments_batch(src: Path, cuts: Sequence[SpanCut]) -> None:
+    """Write every one of *cuts* with a single ffmpeg process.
+
+    Raises if ffmpeg could not be run, exited non-zero, ran out of time, or
+    reported success without writing one of the files. It is all or nothing by
+    design: the caller's answer to any failure is to cut these spans one at a
+    time, which is the path that knows how to fail a single span.
+    """
+    if not cuts:
+        return
+    subprocess.run(
+        _cut_batch_command(src, cuts),
+        capture_output=True,
+        text=True,
+        timeout=_cut_batch_timeout(len(cuts)),
+        check=True,
+    )
+    missing = [dst.name for _start, _end, dst in cuts if not dst.is_file()]
+    if missing:
+        raise FileNotFoundError(
+            f"ffmpeg exited cleanly without writing {len(missing)} of "
+            f"{len(cuts)} span file(s), first {missing[0]}"
+        )
+
+
+class _SpanCutter:
+    """Cuts a track's spans on demand, a batch ahead of the one asked for.
+
+    ``cut(index)`` returns that span's WAV, written. The first request for a
+    span that has not been cut yet cuts it together with the spans that follow
+    it, up to ``_CUT_BATCH_SIZE`` — so the caller still walks the spans in
+    order and transcribes each as it goes, and nothing is cut further ahead
+    than one batch.
+
+    **A batch that fails changes nothing about what the caller sees.** Its
+    spans are cut by ``_cut_segment`` instead, one at a time, each when it is
+    asked for: a span ffmpeg really cannot cut raises from the same call, with
+    the same exception, at the same point in the walk as it did before batches
+    existed. The fallback is logged once per batch.
+
+    The exception is a timeout, which is not retried one span at a time: a
+    batch that hung would only hang again, span by span, and the run would
+    wait out ``_FFMPEG_TIMEOUT`` twice to reach the failure it has already
+    found. It propagates, as a timed-out single cut always has.
+    """
+
+    def __init__(self, src: Path, label: str, cuts: dict[int, SpanCut]) -> None:
+        self._src = src
+        self._label = label
+        self._cuts = cuts
+        # Span indices still to be cut, in the order they will be asked for.
+        self._waiting = list(cuts)
+        self._written: set[int] = set()
+        self._one_at_a_time: set[int] = set()
+
+    def cut(self, index: int) -> Path:
+        start, end, dst = self._cuts[index]
+        if index in self._written:
+            return dst
+        if index not in self._one_at_a_time:
+            batch = self._take_batch(index)
+            if len(batch) > 1 and self._cut_together(batch):
+                self._written.update(batch)
+                return dst
+            # A batch of one is the single cut already; a failed batch falls
+            # back to it. Either way these spans are now cut as they are
+            # reached.
+            self._one_at_a_time.update(batch)
+        _cut_segment(self._src, start, end, dst)
+        self._written.add(index)
+        return dst
+
+    def _take_batch(self, index: int) -> list[int]:
+        """*index* and the spans waiting after it, up to one batch's worth."""
+        at = self._waiting.index(index)
+        batch = self._waiting[at : at + max(1, _CUT_BATCH_SIZE)]
+        del self._waiting[at : at + len(batch)]
+        return batch
+
+    def _cut_together(self, batch: list[int]) -> bool:
+        cuts = [self._cuts[i] for i in batch]
+        try:
+            _cut_segments_batch(self._src, cuts)
+        except subprocess.TimeoutExpired:
+            self._discard(cuts)
+            raise
+        except (subprocess.CalledProcessError, OSError) as exc:
+            self._discard(cuts)
+            log.warning(
+                "Cutting %d span(s) of %r in one ffmpeg run failed (%s); "
+                "cutting them one at a time instead",
+                len(batch),
+                self._label,
+                _describe_cut_failure(exc),
+            )
+            return False
+        return True
+
+    @staticmethod
+    def _discard(cuts: Sequence[SpanCut]) -> None:
+        """Remove whatever a failed batch left behind.
+
+        The temporary directory is removed with everything in it when the
+        track is done, so this is not what keeps the disk clean. It is so a
+        half-written file from the failed batch can never be mistaken for a
+        span's audio: after this, a span's file exists only if a cut that
+        succeeded wrote it.
+        """
+        for _start, _end, dst in cuts:
+            try:
+                dst.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _describe_cut_failure(exc: Exception) -> str:
+    """A short reason for a failed batch: never the command, which is long."""
+    if isinstance(exc, subprocess.CalledProcessError):
+        lines = [ln.strip() for ln in (exc.stderr or "").splitlines() if ln.strip()]
+        detail = f": {lines[-1][:200]}" if lines else ""
+        return f"exit status {exc.returncode}{detail}"
+    return f"{type(exc).__name__}: {exc}"[:240]
+
+
 # How many times one speech span is offered to the transcription service before
 # it is given up on, and how large a share of a track's spans may fail before the
 # whole run is treated as an outage rather than a handful of bad clips.
@@ -1464,11 +1669,22 @@ async def transcribe_track_vad(
                     "individually, which is what short spans get wrong",
                     track.label,
                 )
+        # Every span still to be transcribed, cut a batch at a time as the walk
+        # below reaches it (#684). The span the language probe already
+        # transcribed is left out: it is never cut a second time.
+        cutter = _SpanCutter(
+            track.path,
+            track.label,
+            {
+                idx: (window.start, window.end, tmp / f"{track.path.stem}_{idx}.wav")
+                for idx, window in enumerate(windows)
+                if idx not in already_done
+            },
+        )
         for idx, window in enumerate(windows):
             raw_segments = already_done.get(idx)
             if raw_segments is None:
-                segment_wav = tmp / f"{track.path.stem}_{idx}.wav"
-                _cut_segment(track.path, window.start, window.end, segment_wav)
+                segment_wav = cutter.cut(idx)
                 # The span carries the owning track's identity, so a segment cut
                 # out of it is attributed to the same person as the whole (#342).
                 span_track = Track(

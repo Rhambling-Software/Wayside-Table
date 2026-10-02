@@ -519,7 +519,7 @@ make synthetic-session
 python -m evals.synthetic_session verify                      # structural
 pytest tests/test_synthetic_session_manifest.py               # fast
 pytest tests/test_synthetic_session_assembly.py               # ~40 s, needs ffmpeg
-pytest tests/test_synthetic_session_guards.py                 # ~3 min, needs ffmpeg
+pytest tests/test_synthetic_session_guards.py                 # ~1½ min, needs ffmpeg
 ```
 
 The audio tests skip when `ffmpeg` is not on `PATH`. In CI that would be a green

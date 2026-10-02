@@ -341,6 +341,12 @@ def _install_cutter(monkeypatch, *, total=2000.0, fail_with=None):
         return segments
 
     monkeypatch.setattr(audio_service, "_cut_segment", fake_cut)
+    # Spans past the first are cut a batch at a time (#684); the same record.
+    monkeypatch.setattr(
+        audio_service,
+        "_cut_segments_batch",
+        lambda src, batch: [fake_cut(src, a, b, dst) for a, b, dst in batch],
+    )
     monkeypatch.setattr(audio_service, "transcribe_track", fake_transcribe_track)
     return calls
 
@@ -508,6 +514,11 @@ async def test_the_configured_model_reaches_every_span_on_the_trimmed_path(
         audio_service,
         "_cut_segment",
         lambda src, start, end, dst: dst.write_bytes(src.read_bytes()),
+    )
+    monkeypatch.setattr(
+        audio_service,
+        "_cut_segments_batch",
+        lambda src, batch: [dst.write_bytes(src.read_bytes()) for _a, _b, dst in batch],
     )
 
     fake = await _model_on_the_wire(
