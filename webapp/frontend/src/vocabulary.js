@@ -202,6 +202,13 @@ export const WHAT_CHANGES = "What changes";
 export const levelIsWaiting = (n) => `Level ${n} is waiting`;
 export const reachLevel = (n) => `Reach level ${n}`;
 export const NOT_YET = "Not yet";
+/**
+ * A milestone campaign's GM hands the next level to the player (D255, #1007):
+ * the button, and what the header says once it is said. The name is the
+ * player's; with nobody to name it is "their player".
+ */
+export const letLevelUp = (who) => `Let ${who || "their player"} level up`;
+export const levelIsWaitingFor = (n, who) => `Level ${n} is waiting for ${who || "their player"}`;
 /** Settings → General (D204, IS-461): how the campaign's characters level. */
 export const LEVELS_BY_XP = "Levels by XP";
 export const LEVELS_BY_MILESTONE = "Levels by milestone";

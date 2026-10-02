@@ -46,7 +46,14 @@ import { useAuth } from "../../hooks/useAuth.jsx";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchLoreEntry, fetchMembers } from "../../api/campaigns.js";
-import { fetchSheet, fetchSheetDefinition, restoreSheetVersion, sheetExportUrl } from "../../api/sheets.js";
+import {
+  fetchSheet,
+  fetchSheetDefinition,
+  offerLevel,
+  restoreSheetVersion,
+  sheetExportUrl,
+  takeLevelBack,
+} from "../../api/sheets.js";
 import { groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { agoText, firstName } from "../discussions/talk.js";
@@ -65,9 +72,12 @@ import {
   QUEST_BOARD_JSON,
   REST,
   SHEET_WOULD_NOT_LOAD,
+  TAKE_IT_BACK,
   VERSIONS,
   WIKI,
+  letLevelUp,
   levelIsWaiting,
+  levelIsWaitingFor,
 } from "../../vocabulary.js";
 import { SheetPageBody } from "./SheetBody.jsx";
 import { ConflictPanel } from "./ConflictPanel.jsx";
@@ -223,14 +233,45 @@ function readNotYet(key) {
  * ledger's XP reaches the next level; a GM's plain Level up at any time (a
  * milestone campaign's GM says when). Not yet is remembered on this device for
  * that level; the Level up stays, quieter.
+ *
+ * A milestone campaign's GM has a second, quieter choice beside Level up
+ * (D255, #1007): "Let Priya level up" marks the next level as waiting, and the
+ * player then sees what an XP campaign's player sees at the threshold. Once it
+ * is said the header reads "Level 4 is waiting for Priya", with Take it back.
+ * The server says who may (`access.can_offer_level`); `offer` is the page's
+ * `{ busy, give, takeBack }`.
  */
-export function LevelCue({ sheet, to }) {
+export function LevelCue({ sheet, to, playedBy = null, offer = null }) {
   const adv = sheet?.advancement ?? null;
   const next = adv?.next_level ?? null;
   const key = sheet && next ? notYetKey(sheet.id, next) : null;
   const [dismissed, setDismissed] = useState(null);
   const later = Boolean(key) && (dismissed === key || readNotYet(key));
   if (!adv || !next || !sheet.access?.can_level) return null;
+  if (offer && sheet.access?.can_offer_level) {
+    const who = playedBy ? firstName(playedBy) : null;
+    return (
+      <span className="row-wrap cs__level">
+        {adv.level_waiting && (
+          <Chip kind="on" icon="xp">
+            {levelIsWaitingFor(next, who)}
+          </Chip>
+        )}
+        <Link className="btn btn--ghost btn--sm" to={to}>
+          {LEVEL_UP}
+        </Link>
+        {adv.level_waiting ? (
+          <Button variant="ghost" size="sm" busy={offer.busy} onClick={offer.takeBack}>
+            {TAKE_IT_BACK}
+          </Button>
+        ) : (
+          <Button variant="ghost" size="sm" busy={offer.busy} onClick={offer.give}>
+            {letLevelUp(who)}
+          </Button>
+        )}
+      </span>
+    );
+  }
   if (adv.level_waiting && !later) {
     return (
       <span className="row-wrap cs__level">
@@ -359,6 +400,25 @@ export default function SheetPage() {
     enabled: Boolean(editor.sheet),
   });
   const addFrom = useCallback((field) => setAdding({ field }), [setAdding]);
+
+  // A milestone campaign's GM hands the next level to the player, or takes it
+  // back (D255): no version, so the answer is the sheet with what is typed kept.
+  const { adoptKeeping } = editor;
+  const sheetIdNow = editor.sheet?.id ?? null;
+  const levelOffer = useAsync(async (send) => {
+    const fresh = await send(campaignId, sheetIdNow);
+    adoptKeeping(fresh);
+    return fresh;
+  });
+  const { run: runLevelOffer, reset: resetLevelOffer } = levelOffer;
+  const offer = useMemo(
+    () => ({
+      busy: levelOffer.busy,
+      give: () => runLevelOffer(offerLevel),
+      takeBack: () => runLevelOffer(takeLevelBack),
+    }),
+    [levelOffer.busy, runLevelOffer],
+  );
 
   // Done editing waits for the save it asked for, and stays if that did not land.
   if (leaving && editing) {
@@ -630,7 +690,7 @@ export default function SheetPage() {
             onSee={() => setSeeing(true)}
           />
         )}
-        {!editing && <LevelCue sheet={sheet} to={`${pageUrl}/sheet/level-up`} />}
+        {!editing && <LevelCue sheet={sheet} to={`${pageUrl}/sheet/level-up`} playedBy={playedBy} offer={offer} />}
         <Actions
           campaignId={campaignId}
           entryId={entryId}
@@ -650,6 +710,15 @@ export default function SheetPage() {
       {identity && <p className="doc__lead">{identity}</p>}
       <div className="cs">
         {editor.state.refusal && <InlineError>{editor.state.refusal}</InlineError>}
+        {levelOffer.failed && (
+          <InlineError>
+            {levelOffer.error?.message || "That didn't go through. Try again."}{" "}
+            <button type="button" className="linkish" onClick={resetLevelOffer}>
+              <Icon name="close" />
+              <span className="sr-only">Dismiss</span>
+            </button>
+          </InlineError>
+        )}
         {hot?.error && (
           <InlineError>
             {hot.error}{" "}

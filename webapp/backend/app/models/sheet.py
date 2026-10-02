@@ -16,7 +16,9 @@ Three tables (contract §3.1):
     (``field_visibility``). The **source** half (``data``, ``entries``,
     ``overrides``) is versioned; the **hot** half (``resources``: HP,
     conditions, spell slots…) is written at the table without a version
-    (IS-414) and bumps ``resources_rev`` for the table's poll.
+    (IS-414) and bumps ``resources_rev`` for the table's poll. ``level_waiting_*``
+    is neither: a milestone campaign's GM saying the next level is the
+    player's to take (D255), written with no version and never exported.
 
 ``character_sheet_versions``
     Snapshots of the source half *after* a save (never ``resources`` or
@@ -214,6 +216,18 @@ class CharacterSheet(Base):
     #: Bumps on every hot write (the table's poll).
     resources_rev: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
+    )
+    #: A milestone campaign's GM lets the player take the next level (D255,
+    #: #1007): the level that is waiting, when the GM said so, and which GM.
+    #: Table state, not sheet content — never versioned, never exported. It
+    #: counts only while it names the level after the sheet's own, so a level
+    #: changed any other way leaves a stale mark meaning nothing.
+    level_waiting_to: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    level_waiting_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    level_waiting_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
