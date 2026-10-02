@@ -159,7 +159,7 @@ export default function Planning() {
         if (!margin || margin.offsetParent === null) setSheetOpen(true);
       })
       .catch(() => {});
-  }, [campaignId, reopenId]);
+  }, [campaignId, reopenId, marginRef]);
 
   /* A jump to a section (#arcs from "Edit the arcs", #later from "Plan
      without a date") once the page is there to jump in. */

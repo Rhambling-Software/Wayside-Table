@@ -410,7 +410,7 @@ All twelve are recorded here with the rest.
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 4 | 6 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
 | [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 15 | 5 |
-| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 32 |
+| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 10 | 32 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
@@ -3044,7 +3044,7 @@ _Today:_ GeneratorPanel, workbenchTools
 | PR-144 | AddToShelf: empty state when there's no upcoming session to shelve to | GM | `AddToShelf.jsx:54-74` | "No upcoming session to add this to — schedule one first." with a link to the campaign page when `campaignId` is supplied |
 | TB-085 | The session-prep tool's own dedicated "Add to shelf" — no picker, always targets the session the sheet is already about | GM | `workbenchTools.jsx:649-673,775-782` | success message links "Open the shelf" for that session; deliberately kept separate from the generic `AddToShelf` picker so a GM is never offered "add to shelf" twice with different semantics (`workbenchTools.test.jsx:660-662`) · also: TABLE-1 |
 
-**Planned** (9)
+**Planned** (10)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3057,6 +3057,7 @@ _Today:_ GeneratorPanel, workbenchTools
 | IS-341 | Add to shelf from any tool goes to this sheet’s session, into a scene if you pick one. The separate session picker (`PR-143`) goes | GM | #659 lane 5 | no scene; into a scene · also: TABLE-1 |
 | IS-343 | Names works like every other tool: its runs are in history and Re-open restores them, it can insert into the sheet and go to the shelf (#693) | GM | #659 lane 5; #693 | — · also: PREP-3 |
 | IS-345 | The Story arcs and Quests drawers show what is open, suggest, and quick-add. Full editing lives with the arcs and the quest log, not in Prep | GM | #659 lane 5 | — · also: CAMP-6, WIKI-13 |
+| IS-472 | A result in the Rules & bestiary drawer or the Wiki drawer can be read before it is inserted: its title opens Find's own preview (IS-380) in the drawer, in the results' place — the page as the GM reads it, a creature as its block, a rule as its text — with Insert (Keep, on Planning) still there and "Back to results"; Escape goes back too, and focus returns to the result it was opened from; typing in the search box is another way back (#1020) | GM | #1020, the owner's review ("no way to preview rules or items"); built without a drawing, as Table mode's preview panel (IS-380) at the drawer's width | results; a preview open, loading; a preview open; a preview that would not load, with Try again; inserted from the preview; in the phone's Tools sheet |
 
 **Also shown or reached here** (32): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), IS-353 (PREP-4), IS-432 (WIKI-19), IS-442 (PREP-1), PR-014 (PREP-1), PR-021 (PREP-1), PR-047 (PREP-4), PR-055 (PREP-4), PR-056 (PREP-4), PR-057 (PREP-4), PR-058 (PREP-4), PR-070 (WIKI-13), PR-074 (WIKI-13), PR-075 (WIKI-13), PR-079 (WIKI-13), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
 
@@ -5014,12 +5015,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 466 | 466 |
+| IS | 467 | 467 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1735** | **1735** |
+| **Total** | **1736** | **1736** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

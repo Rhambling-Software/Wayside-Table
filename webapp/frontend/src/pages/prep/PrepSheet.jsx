@@ -527,7 +527,7 @@ function Sheet({ sessionId }) {
         if (!margin || margin.offsetParent === null) setSheetOpen(true);
       })
       .catch(() => {});
-  }, [reopenId, campaignOf]);
+  }, [reopenId, campaignOf, marginRef]);
 
   /* Table mode may have moved cards between scenes: read the shelf again on
      coming back, as the sheet itself is (PR-068). */

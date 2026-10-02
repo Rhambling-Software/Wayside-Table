@@ -474,7 +474,7 @@ async def test_a_rule_called_it_is_first_then_prefix_then_word_then_text(
 async def test_a_rule_is_found_by_the_start_of_a_word_in_its_name(
     db: AsyncSession, gm_client: AsyncClient
 ):
-    """"stalk" is not a word full-text search knows in "Reed Stalker"."""
+    """ "stalk" is not a word full-text search knows in "Reed Stalker"."""
     await _bestiary(db)
     response = await gm_client.get(
         "/api/game-systems/dnd5e/reference", params={"q": "stalk"}

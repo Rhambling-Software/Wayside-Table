@@ -126,9 +126,7 @@ async def search(
         # "ward" finds Gloomfen Warden: a word of the name starts with it.
         word = func.lower(ReferenceEntry.name).like("% " + escaped + "%", escape="\\")
         prefix_rank = case((prefix, 0), (word, 1), else_=2)
-        text_filter = or_(
-            prefix, word, ReferenceEntry.search_vector.op("@@")(ts_query)
-        )
+        text_filter = or_(prefix, word, ReferenceEntry.search_vector.op("@@")(ts_query))
     else:
         rank = literal(0.0)
         prefix_rank = literal(0)

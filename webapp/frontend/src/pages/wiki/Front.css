@@ -28,6 +28,7 @@
   left: 0;
   right: auto;
   width: 100%;
+  box-sizing: border-box;
 }
 
 /* A GM-only line in Recent changes reads narrower than the rest at a glance

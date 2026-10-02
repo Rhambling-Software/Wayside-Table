@@ -170,6 +170,7 @@ A = {
     'PR-144': (C, 'IS-341: the target is this sheet’s session, so the picker and its empty state go'),
     'TB-085': (D, '“Add to the shelf, in”: this session, and which scene'),
     'IS-172': (D, 'the Rules & bestiary drawer’s search, and the Wiki drawer’s'),
+    'IS-472': (X, '#1020, built without a drawing: Find’s preview panel (IS-380, drawn on TABLE-1) in the two lookup drawers, with Insert and “Back to results”; still to be drawn here'),
     'IS-259': (C, 'settled in lane 5: “Beat Planner folds into Beats (#534)”'),
     'IS-277': foundry,  # drawn: Before the session: “Send to Foundry”
     'IS-282': foundry,  # drawn: During it: the split button, in the NPCs drawer
