@@ -601,7 +601,13 @@ test.describe("J6 a player finds out what happened", () => {
     // A result is a button whose name is its title and its one-line summary.
     // The GM-only page that mentions her is never among them.
     await search.fill(canon.wiki.title);
-    const hit = page.getByRole("button", { name: canon.wiki.title });
+    // The page *called* that, not one whose line quotes the name: its button
+    // starts with the title. It is also the first result (#1020: the page a
+    // search names comes before the pages that mention it); the order itself
+    // is tested in the backend (`tests/test_search_ranking.py`).
+    const hit = page.getByRole("button", {
+      name: new RegExp(`^${canon.wiki.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    });
     await expect(hit.first()).toBeVisible();
     await expect(page.getByRole("button", { name: scenery.gm_page.title })).toHaveCount(0);
     await hit.first().press("Enter");

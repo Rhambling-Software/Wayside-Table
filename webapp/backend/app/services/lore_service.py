@@ -27,6 +27,7 @@ from app.models.transcript_segment import TranscriptSegment
 from app.services import (
     audio_service,
     pronoun_context,
+    search_rank,
     wiki_audience,
     wiki_feed,
     wiki_links,
@@ -671,6 +672,11 @@ async def list_lore_entries(
     (the GM's own tools and the server's tasks) every page is returned and
     *search* reads it as a GM would.
 
+    A *search* is answered best name match first (``search_rank``, #1020):
+    the page the query names, then the ones whose name or alias starts with
+    it, then the ones that only mention it, each of those in the browsing
+    order. Case and accents don't count, in the match or the order.
+
     Optional *entry_type* filters to a single LoreType value.
     """
     from sqlalchemy.orm import selectinload
@@ -709,23 +715,41 @@ async def list_lore_entries(
     if not search:
         return entries
 
-    needle = search.casefold()
+    needle = search_rank.fold(search)
+    if not needle:
+        return entries
+    # What each page is called to this reader, kept for the ranking below.
+    named: dict[uuid.UUID, tuple[str, list[str]]] = {}
     filtered: list[LoreEntry] = []
     for entry in entries:
-        # An unidentified item is found by what the party calls it (IS-122).
+        # An unidentified item is found by what the party calls it (IS-122):
+        # never by its true name, nor by its aliases, which would give it away.
         title = wiki_audience.title_for(entry, reader)
+        aliases = (
+            []
+            if title != entry.title
+            else [alias.alias for alias in getattr(entry, "aliases", [])]
+        )
         haystack_parts = [
             title,
             wiki_text.strip_markers(wiki_audience.render(entry, reader, roster)),
             _visible_structured_text(entry, reader),
-            ""
-            if title != entry.title
-            else " ".join(alias.alias for alias in getattr(entry, "aliases", [])),
+            " ".join(aliases),
         ]
-        haystack = " ".join(part or "" for part in haystack_parts).casefold()
+        haystack = search_rank.fold(" ".join(part or "" for part in haystack_parts))
         if needle in haystack:
             filtered.append(entry)
-    return filtered
+            named[entry.id] = (title, aliases)
+    # The page named by the query first, then the ones that only mention it
+    # (#1020), each tier in the browsing order above. Ranked on the names
+    # this reader was matched on, so the order says nothing the list doesn't,
+    # and before any caller pages or caps the list.
+    return search_rank.rank(
+        filtered,
+        search,
+        name=lambda entry: named[entry.id][0],
+        aliases=lambda entry: named[entry.id][1],
+    )
 
 
 async def list_bot_proposals(

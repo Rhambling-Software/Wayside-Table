@@ -12,10 +12,13 @@ findable, not that a flag changed. Records marked ``gm`` are shown only to the
 GM of the campaign in whose context the search was made; a GM searching with no
 campaign in hand is, for this purpose, a player.
 
-**Which result comes first** is name-prefix, then full-text rank, then name.
-Typing "gloom" should offer *Gloomfen Warden* before a creature whose lore
-paragraph happens to mention gloom, however well that paragraph ranks: the
-overwhelmingly common use is "I know what it is called".
+**Which result comes first** is the name match, then full-text rank, then
+name. Typing "gloom" should offer *Gloomfen Warden* before a creature whose
+lore paragraph happens to mention gloom, however well that paragraph ranks: the
+overwhelmingly common use is "I know what it is called". The name match has
+tiers — the record called exactly that, then a name that starts with it, then a
+name with a word that starts with it — and they are ``app.services.search_rank``'s,
+the one rule every search in the app follows (#1020), not this module's own.
 
 The one structural exception is a campaign pack that redefines something an
 instance pack already has. Those two records are kept adjacent and the
@@ -38,9 +41,15 @@ from app.models.content_pack import ContentPack
 from app.models.game_system import GameSystem
 from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
+from app.services import search_rank
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
+#: How many matches are read to be ranked before the limit cuts them. A whole
+#: bestiary can match a common word, and a search is run on every pause in
+#: somebody's typing; the SQL's own order leads with the name matches, so the
+#: rows this leaves out are text matches past the five-hundredth.
+CANDIDATES = 500
 
 
 async def resolve_system(db: AsyncSession, system_key: str) -> GameSystem | None:
@@ -108,15 +117,16 @@ async def search(
             )
         )
 
-    query_text = (q or "").strip()
+    query_text = " ".join((q or "").split())
     if query_text:
         ts_query = func.websearch_to_tsquery("english", query_text)
         rank = func.ts_rank_cd(ReferenceEntry.search_vector, ts_query)
-        prefix = func.lower(ReferenceEntry.name).like(
-            _escape_like(query_text.lower()) + "%", escape="\\"
-        )
-        prefix_rank = case((prefix, 0), else_=1)
-        text_filter = or_(prefix, ReferenceEntry.search_vector.op("@@")(ts_query))
+        escaped = _escape_like(query_text.lower())
+        prefix = func.lower(ReferenceEntry.name).like(escaped + "%", escape="\\")
+        # "ward" finds Gloomfen Warden: a word of the name starts with it.
+        word = func.lower(ReferenceEntry.name).like("% " + escaped + "%", escape="\\")
+        prefix_rank = case((prefix, 0), (word, 1), else_=2)
+        text_filter = or_(prefix, word, ReferenceEntry.search_vector.op("@@")(ts_query))
     else:
         rank = literal(0.0)
         prefix_rank = literal(0)
@@ -183,6 +193,12 @@ async def search(
     # titled differently from the instance's — "Gloomfen Warden (our table)"
     # sorts after "Gloomfen Warden" — which is precisely the case the grouping
     # exists to handle.
+    #
+    # With a query, this order is the one *inside* a tier: which tier a record
+    # is in is ``search_rank``'s to say (#1020), the same rule the wiki's
+    # search follows, and it is applied below, before the limit. The SQL only
+    # has to hand it enough rows that the limit can't have dropped a name
+    # match, so it leads with the two name matches it can see for itself.
     rows = (
         await db.execute(
             select(group)
@@ -190,13 +206,22 @@ async def search(
                 group.c.group_prefix.asc(),
                 group.c.group_rank.desc(),
                 group.c.group_name.asc(),
+                group.c.kind.asc(),
+                group.c.slug.asc(),
                 group.c.scope_rank.asc(),
                 group.c.name.asc(),
                 group.c.id.asc(),
             )
-            .limit(limit)
+            .limit(max(limit, CANDIDATES) if query_text else limit)
         )
     ).all()
+    if query_text:
+        rows = search_rank.rank(
+            rows,
+            query_text,
+            name=lambda row: row.name,
+            group=lambda row: (row.kind, row.slug),
+        )[:limit]
 
     return [
         {
