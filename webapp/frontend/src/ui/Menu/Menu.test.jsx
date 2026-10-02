@@ -231,18 +231,34 @@ describe("Menu — the panel stays on the screen (#1029)", () => {
     expect(nudge(await open())).toBe("");
   });
 
-  it("keeps inside the page's scroller, which stops at the rail", async () => {
+  it("keeps inside whatever box would cut it: the page's scroller, which stops at the rail", async () => {
     vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1440);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function rect() {
       if (this.classList.contains("book__scroll")) return box(260, 1440);
       return this.classList.contains("menu") ? box(200, 472) : box(0, 0);
     });
     render(
-      <div className="book__scroll">
+      <div className="book__scroll" style={{ overflowX: "auto" }}>
         <Demo />
       </div>,
     );
     expect(nudge(await open())).toBe("76px");
+  });
+
+  it("and the table's shelf board, which is no page scroller but cuts all the same", async () => {
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1440);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function rect() {
+      if (this.classList.contains("board")) return box(24, 1012);
+      return this.classList.contains("menu") ? box(0, 272) : box(0, 0);
+    });
+    render(
+      <div className="board" style={{ overflowX: "hidden" }}>
+        <div>
+          <Demo />
+        </div>
+      </div>,
+    );
+    expect(nudge(await open())).toBe("40px");
   });
 
   it("measures again when the window changes width", async () => {

@@ -62,14 +62,24 @@ const GUTTER = 16;
    sits near that edge of the page: "See it as…" wraps to the left of a phone
    and its panel, hung from its right edge, ran 30px off the screen. So the
    panel is measured once it is laid out and moved back in by the difference.
-   The page's scroller clips what leaves it, so it is the limit where there is
-   one (it stops at the rail on a desktop); the window is otherwise. The left
-   edge wins when both cannot be kept, because that is where the text starts. */
+   The limit is whatever would cut it: the nearest box around it that does not
+   let its contents show outside (the page's scroller, which stops at the rail
+   on a desktop; the table's shelf board, which cut a card's menu at its left
+   edge), and the window in any case. The left edge wins when both cannot be
+   kept, because that is where the text starts. */
+const CLIPS = ["hidden", "clip", "auto", "scroll"];
+function clipBox(menu) {
+  for (let el = menu.parentElement; el; el = el.parentElement) {
+    if (CLIPS.includes(getComputedStyle(el).overflowX)) return el.getBoundingClientRect();
+  }
+  return null;
+}
+
 function nudgeFor(menu) {
   const box = menu.getBoundingClientRect();
   if (!box.width) return 0;
   const view = document.documentElement.clientWidth;
-  const clip = menu.closest(".book__scroll")?.getBoundingClientRect();
+  const clip = clipBox(menu);
   const lo = Math.max(0, clip?.left ?? 0) + GUTTER;
   const hi = Math.min(view, clip?.right ?? view) - GUTTER;
   let dx = 0;
