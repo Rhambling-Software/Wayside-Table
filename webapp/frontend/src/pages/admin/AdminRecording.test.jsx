@@ -203,6 +203,40 @@ describe("AdminRecording", () => {
     await waitFor(() => expect(api.adminRetryAudio).toHaveBeenCalledWith("s1"));
   });
 
+  it("adds a full stop after a quoted error only when it has none", async () => {
+    api.fetchAdminRecordings.mockResolvedValue([
+      RECORDING({ session_id: "s1", audio_processing_error: "model not loaded" }),
+      RECORDING({
+        session_id: "s2",
+        session_title: "Session 9",
+        audio_processing_error: "Transcription failed: the speech server did not answer.",
+      }),
+      RECORDING({ session_id: "s3", session_title: "Session 10", audio_processing_error: "Did it hear?" }),
+    ]);
+    renderPage();
+
+    expect(
+      await screen.findByText("The transcriber answered with an error: “model not loaded”. The audio is safe.", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "The transcriber answered with an error: “Transcription failed: the speech server did not answer.” The audio is safe.",
+        { exact: false },
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/“Did it hear\?” The audio is safe\./)).toBeVisible();
+    expect(screen.queryByText(/\.”\./)).toBeNull();
+  });
+
+  it("scrolls inside a named, keyboard-reachable region", async () => {
+    renderPage();
+    const region = await screen.findByRole("region", { name: "Every recording on disk" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region.querySelector("table")).toHaveClass("atbl--recs");
+  });
+
   it("puts a binned recording back, and says who binned it and when it goes for good", async () => {
     api.fetchAdminRecordings.mockResolvedValue([
       RECORDING({

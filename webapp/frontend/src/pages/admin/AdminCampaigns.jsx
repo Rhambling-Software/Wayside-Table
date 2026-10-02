@@ -37,16 +37,20 @@ function sinceText(iso) {
 function keepsText(c) {
   const overrides = Object.keys(c.retention_overrides ?? {});
   if (overrides.length === 0) return <span className="faint">The instance's</span>;
-  if ("audio_retention_mode" in c.retention_overrides) {
-    const mode = c.retention_overrides.audio_retention_mode;
-    if (mode === "days") return `Audio ${c.retention_overrides.audio_retention_days} days`;
-    if (mode === "forever") return "Audio kept";
-  }
-  if ("transcript_retention_mode" in c.retention_overrides) {
-    const mode = c.retention_overrides.transcript_retention_mode;
-    if (mode === "forever") return "Transcripts for good";
-  }
-  return "Its own settings";
+  // The server's own values (`retention_overrides` echoes the campaign's
+  // columns): retain_days / retain_indefinitely / trash_after_approval for
+  // audio, retain_months / retain_indefinitely for transcripts. "Audio 90
+  // days" and "Transcripts for good" are drawn; the rest follow their shape.
+  const o = c.retention_overrides;
+  const parts = [];
+  const days = o.audio_retention_days;
+  if (o.audio_retention_mode === "retain_days") parts.push(`Audio ${days ?? ""} days`.replace("  ", " "));
+  else if (o.audio_retention_mode === "retain_indefinitely") parts.push("Audio for good");
+  else if (o.audio_retention_mode === "trash_after_approval") parts.push("Audio binned once approved");
+  const months = o.transcript_retention_months;
+  if (o.transcript_retention_mode === "retain_months") parts.push(`Transcripts ${months ?? ""} months`.replace("  ", " "));
+  else if (o.transcript_retention_mode === "retain_indefinitely") parts.push("Transcripts for good");
+  return parts.length > 0 ? parts.join(" · ") : "Its own settings";
 }
 
 function HandOnModal({ campaign, open, onClose, onDone }) {
@@ -129,7 +133,7 @@ export default function AdminCampaigns() {
                   <th>Campaign</th>
                   <th>Owner</th>
                   <th>GMs</th>
-                  <th>Members · sessions</th>
+                  <th className="atbl__wraphead">Members · sessions</th>
                   <th>Discord</th>
                   <th>Keeps its own</th>
                   <th className="atbl__date">Started</th>

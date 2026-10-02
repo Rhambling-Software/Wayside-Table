@@ -57,7 +57,7 @@ describe("AdminAudit", () => {
     const region = await screen.findByRole("region", { name: "The audit log" });
     expect(region).toHaveAttribute("tabindex", "0");
     expect(region).toHaveClass("tscroll");
-    expect(region.querySelector("table")).toHaveClass("atbl--wide");
+    expect(region.querySelector("table")).toHaveClass("atbl--audit");
   });
 
   it("expands a row into labelled lines, then the record as stored", async () => {

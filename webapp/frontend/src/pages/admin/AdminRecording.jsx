@@ -357,12 +357,14 @@ function RecordingRow({ r, busyId, onRetry, onRestore }) {
   const busy = busyId === r.session_id;
   return (
     <tr>
-      <td>
+      <td className="atbl__prose">
         <b>{r.campaign_name}</b> · {r.session_title || "Untitled session"}
         {r.audio_processing_status === "failed" && r.audio_processing_error && (
           <span className="atbl__sub2 bad">
-            <Icon name="warning" /> The transcriber answered with an error: “{r.audio_processing_error}”. The
-            audio is safe.
+            <Icon name="warning" />{" "}
+            {`The transcriber answered with an error: “${r.audio_processing_error}”${
+              /[.?!]$/.test(r.audio_processing_error.trim()) ? "" : "."
+            } The audio is safe.`}
           </span>
         )}
         {r.audio_processing_status !== "trashed" && keptLine(r) && (
@@ -376,7 +378,7 @@ function RecordingRow({ r, busyId, onRetry, onRestore }) {
           </span>
         )}
       </td>
-      <td>
+      <td className="atbl__nowrap">
         <Chip kind={st.kind}>{st.label}</Chip>
       </td>
       <td className="rowacts">
@@ -428,11 +430,13 @@ function RecordingsTable() {
       ) : rows.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>No recordings on disk.</p>
       ) : (
-        <div className="tscroll">
-          <table className="atbl">
+        // A tab stop on the scrolling box is what lets a keyboard scroll it.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        <div className="tscroll" role="region" aria-label="Every recording on disk" tabIndex={0}>
+          <table className="atbl atbl--recs">
             <thead>
               <tr>
-                <th>Recording</th>
+                <th className="atbl__prose">Recording</th>
                 <th>Where it stands</th>
                 <th />
               </tr>

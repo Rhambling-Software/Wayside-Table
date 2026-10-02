@@ -204,11 +204,32 @@
    sideways instead; the page never does. Prose columns still wrap inside it;
    dates and short status cells are `nowrap`. At 1024 and up the viewport is
    already wider than these, so nothing changes there. */
+/* The widths are chosen against the content column at 1024 (692px = 43.25rem):
+   none may be wider, so nothing scrolls there, and all are wider than 390. */
 .qb-adm .atbl--wide {
   min-width: 40rem;
 }
 .qb-adm .atbl--wider {
-  min-width: 52rem;
+  min-width: 43rem;
+}
+.qb-adm .atbl--audit {
+  min-width: 43rem;
+}
+.qb-adm .atbl--recs {
+  min-width: 36rem;
+}
+/* A prose column keeps room for a line of words, so a row is two lines and
+   not six. */
+.qb-adm .atbl__prose {
+  min-width: 15rem;
+}
+/* A long address may break anywhere rather than hold its column wide. */
+.qb-adm .atbl__email {
+  overflow-wrap: anywhere;
+}
+/* A header that may wrap ("Members · sessions"), unlike the others. */
+.qb-adm .atbl th.atbl__wraphead {
+  white-space: normal;
 }
 .qb-adm .atbl__sub td {
   padding-top: 0;

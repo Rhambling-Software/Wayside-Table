@@ -87,6 +87,24 @@ describe("AdminCampaigns", () => {
     expect(within(r).getByText("The instance's")).toBeVisible();
   });
 
+  it.each([
+    [{ audio_retention_mode: "retain_days", audio_retention_days: 90 }, "Audio 90 days"],
+    [{ audio_retention_mode: "retain_indefinitely" }, "Audio for good"],
+    [{ audio_retention_mode: "trash_after_approval" }, "Audio binned once approved"],
+    [{ transcript_retention_mode: "retain_months", transcript_retention_months: 12 }, "Transcripts 12 months"],
+    [{ transcript_retention_mode: "retain_indefinitely" }, "Transcripts for good"],
+    [
+      { audio_retention_mode: "retain_days", audio_retention_days: 30, transcript_retention_mode: "retain_indefinitely" },
+      "Audio 30 days · Transcripts for good",
+    ],
+  ])("says what a campaign keeps on its own, from the server's values: %j", async (overrides, words) => {
+    api.fetchAdminCampaigns.mockResolvedValue([CAMPAIGN({ retention_overrides: overrides })]);
+    renderPage();
+
+    await screen.findByText("The Amberwake Accord");
+    expect(within(row("The Amberwake Accord")).getByText(words)).toBeVisible();
+  });
+
   it("scrolls inside a named, keyboard-reachable region, on a table with a width of its own", async () => {
     renderPage();
     const region = await screen.findByRole("region", { name: "Every campaign on this server" });

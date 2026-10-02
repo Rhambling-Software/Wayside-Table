@@ -141,7 +141,7 @@ function AuditRow({ entry, open, onToggle }) {
         </td>
         <td>{entry.target_label ?? ""}</td>
         <td>{entry.campaign_name ?? ""}</td>
-        <td>{entry.description}</td>
+        <td className="atbl__prose">{entry.description}</td>
       </tr>
       {open && hasContext && (
         <tr className="atbl__sub">
@@ -250,7 +250,7 @@ export default function AdminAudit() {
             {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
             {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
             <div className="tscroll" role="region" aria-label="The audit log" tabIndex={0}>
-              <table className="atbl atbl--wide">
+              <table className="atbl atbl--audit">
                 <thead>
                   <tr>
                     <th className="atbl__date">When</th>
@@ -258,7 +258,7 @@ export default function AdminAudit() {
                     <th>What happened</th>
                     <th>To</th>
                     <th>Campaign</th>
-                    <th />
+                    <th className="atbl__prose" />
                   </tr>
                 </thead>
                 <tbody>

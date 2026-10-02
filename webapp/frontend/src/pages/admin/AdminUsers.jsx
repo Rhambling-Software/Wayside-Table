@@ -385,7 +385,7 @@ export default function AdminUsers() {
                           </span>
                           {u.display_name_override && <span className="atbl__sub2">account {u.display_name}</span>}
                         </td>
-                        <td className="atbl__nowrap">{u.email ?? "—"}</td>
+                        <td className="atbl__email">{u.email ?? "—"}</td>
                         <td className="atbl__date">{fmt(u.last_login_at)}</td>
                         <td className="atbl__date">{fmt(u.created_at)}</td>
                         <td className="atbl__nowrap">{u.is_admin && <Chip kind="on">Administrator</Chip>}</td>
