@@ -210,10 +210,11 @@
       return `<article class="post post--gone"><p class="faint" style="margin: 0">${ic('no')} A post was hidden by ${esc(GM.player)}.</p></article>`;
     }
     const meta = who.gm ? 'runs the table' : `plays ${who.char}`;
-    return `<article class="post${kind ? ' post--' + kind : ''}">
+    return `<article class="post${kind ? ' post--' + kind : ''}${o.isNew ? ' post--new' : ''}">
       <header class="post__head">
         ${disc(name[0], who.gm ? 'who__disc--gm' : '', who.gm ? { name } : { name: who.char, player: name })}
         <span class="post__who"><b>${esc(name === me ? `${name} (you)` : name)}</b> <span class="faint">${esc(who.pron)} · ${esc(meta)}</span></span>
+        ${o.isNew ? '<span class="post__new"><span class="post__newdot" aria-hidden="true"></span>New</span>' : ''}
         <span class="post__when faint">${esc(when)}</span>
         ${kind === 'note' && aud ? audPill(aud, { viewer: me }) : ''}
         ${o.gmTools && gmViewer ? `<button type="button" class="btn btn--ghost btn--sm post__more" aria-label="Moderate this post">${ic('more')}</button>` : ''}
@@ -271,7 +272,13 @@
         </div>
         ${t.type === 'rumour' && t.state !== 'open' ? `<p class="thread__verdict thread__verdict--${t.state}">${ic(t.state === 'confirmed' ? 'good' : 'no')} ${esc(GM.player)} ${t.state === 'confirmed' ? 'confirmed this. It is true in the story.' : 'denied this. It is not true — though somebody in the story may still believe it.'}</p>` : ''}
       </header>
-      <div class="thread__posts">${posts.map((p, i) => post(p, { viewer: me, gmTools: gm && o.gmTools, markable, opening: i === 0, canon: o.canon })).join('')}</div>
+      <div class="thread__posts">${posts.map((p, i) => {
+        /* #1020 (IS-481): `newFrom` is the index of the first post that was unread when the thread was opened;
+           everything from there on, that is not the reader's own, is marked, with a line above the first. */
+        const isNew = o.newFrom != null && i >= o.newFrom && p[0] !== me;
+        return (isNew && i === o.newFrom ? '<div class="thread__since">New since you were last here</div>' : '') +
+          post(p, { viewer: me, gmTools: gm && o.gmTools, markable, opening: i === 0, canon: o.canon, isNew });
+      }).join('')}</div>
       ${o.noReply ? '' : replyBox(t, Object.assign({ viewer: me }, o.reply || {}))}
     </div>`;
   }

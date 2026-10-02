@@ -363,6 +363,54 @@ async def test_posts_are_oldest_first_with_who_wrote_them(api):
     assert read["reply_count"] == 2
 
 
+async def test_the_page_is_told_which_posts_were_unread_as_it_opened(api):
+    # #1020: reading a thread marks it read, but the answer that opens it still
+    # says which posts were new, so the page can mark them for this visit.
+    thread = await api.start(
+        "priya",
+        kind="question",
+        title="The split-key",
+        body="Who has it?",
+        audience={"kind": "table"},
+    )
+    await api.reply("tomas", thread["id"], "Not me.")
+    await api.reply("dana", thread["id"], "Ossian does.")
+
+    first = await _thread(api, "priya", thread["id"])
+    # Her own opening post is never new; the two replies since she wrote it are.
+    assert [p["is_new"] for p in first["posts"]] == [False, True, True]
+    assert first["read_through"] is not None
+
+    # Opening it moved her position on: nothing is new the next time...
+    again = await _thread(api, "priya", thread["id"])
+    assert [p["is_new"] for p in again["posts"]] == [False, False, False]
+    assert again["read_through"] > first["read_through"]
+
+    # ...and only what came after is new the time after that.
+    await api.reply("tomas", thread["id"], "Sorry, late.")
+    later = await _thread(api, "priya", thread["id"])
+    assert [p["is_new"] for p in later["posts"]] == [False, False, False, True]
+
+    # Someone who has never opened it has no position, and everything that is
+    # not theirs is new.
+    marcus = await _thread(api, "marcus", thread["id"])
+    assert marcus["read_through"] is None
+    assert [p["is_new"] for p in marcus["posts"]] == [True, True, True, True]
+
+
+async def test_a_hidden_post_is_not_new_to_a_player_but_is_to_the_gm(api):
+    thread = await api.start(
+        "priya", kind="question", title="Q", body="?", audience={"kind": "table"}
+    )
+    quiet = await api.reply("tomas", thread["id"], "Something unwise.")
+    await api("dana", "POST", f"/api/discussion-posts/{quiet['id']}/hide")
+
+    player = await _thread(api, "marcus", thread["id"])
+    assert [p["is_new"] for p in player["posts"] if p["id"] == quiet["id"]] == [False]
+    gm = await _thread(api, "dana", thread["id"])
+    assert [p["is_new"] for p in gm["posts"] if p["id"] == quiet["id"]] == [True]
+
+
 async def test_a_thread_nobody_may_see_is_a_404_like_one_that_does_not_exist(api):
     thread = await api.start(
         "priya", kind="discussion", title="Private", body="Just us."

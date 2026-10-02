@@ -396,13 +396,13 @@ All twelve are recorded here with the rest.
 | [CAMP-17](#camp-17) | Settings: Archive, export, clone & delete | 8 | 0 | 4 | 3 |
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
-| [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 8 | 5 |
+| [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 9 | 5 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 6 | 16 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 2 | 14 |
 | [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 19 | 17 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
-| [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
+| [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 6 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 2 | 7 |
 | [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 26 | 32 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
@@ -416,7 +416,7 @@ All twelve are recorded here with the rest.
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
 | [WIKI-2](#wiki-2) | Browse a group (People, Places, Groups, Things, Events, Lore) | 10 | 4 | 2 | 2 |
 | [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 16 |
-| [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 5 |
+| [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 6 |
 | [WIKI-5](#wiki-5) | Article: History tab | 7 | 1 | 1 | 3 |
 | [WIKI-6](#wiki-6) | Article: More menu | 18 | 0 | 9 | 4 |
 | [WIKI-7](#wiki-7) | Editing an article | 27 | 0 | 21 | 22 |
@@ -424,7 +424,7 @@ All twelve are recorded here with the rest.
 | [WIKI-9](#wiki-9) | Draft review (compare and edit a generated draft) | 27 | 0 | 0 | 8 |
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
 | [WIKI-11](#wiki-11) | The map | 0 | 0 | 14 | 1 |
-| [WIKI-12](#wiki-12) | The party | 22 | 0 | 20 | 3 |
+| [WIKI-12](#wiki-12) | The party | 22 | 0 | 21 | 3 |
 | [WIKI-13](#wiki-13) | A quest and the quest log | 17 | 0 | 10 | 5 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
 | [WIKI-15](#wiki-15) | Rules | 0 | 2 | 9 | 5 |
@@ -2132,7 +2132,7 @@ _Today:_ new (#654)
 - **Decided (D59, 2026-09-19):** forum style, as CAMP-19. Whoever asked a Question, or a GM, marks the reply that settles it — never the question itself.
 - **Also settled (lane 6a, 2026-09-19):** the picker has **five choices**, from #593’s model — everyone at the table, the party, just you and the GM, chosen people, and (for a GM) GMs only — and says the GM is always included. Anything narrower than the table wears the GM colour wherever it appears. A reply reaches exactly the thread’s audience; only a GM can make a post narrower (a note), and nobody can make one wider (`IS-145`).
 
-**Planned** (8)
+**Planned** (9)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2144,6 +2144,7 @@ _Today:_ new (#654)
 | IS-148 | A restricted (audience-limited) answer becomes canon as a visibility block carrying the same audience | GM | #654 | — · also: WIKI-7 |
 | IS-149 | Follow / unfollow a thread | member | #654 | — |
 | IS-154 | GM moderation: edit, hide or delete a post; lock a thread | GM | #654 | — |
+| IS-481 | A thread marks the posts that were unread when the reader opened it: a dot and the word "New" beside the name (colour is not the whole of it), and a "New since you were last here" line above the first, for someone who has opened it before. They stay marked for that visit (a refresh on focus does not clear them, and adds what arrived since) and are read on the next; the reader's own posts and, for a player, hidden ones never count; nothing scrolls to them (D237). The server says which: `is_new` on each post and `read_through` on the thread (#1020: "I didn't see any indicator of which posts were unread") | member | #1020; lane 7 (the board's unread count, IS-295's pattern) | opened with some unread; none unread; never opened before (marks, no line) · also: WIKI-4, SESS-6 |
 
 **Also shown or reached here** (5): IS-106 (WIKI-13), IS-126 (WIKI-7), IS-140 (CAMP-19), IS-141 (CAMP-19), IS-155 (WIKI-13)
 
@@ -2479,7 +2480,7 @@ _Today:_ new (#654)
 |---|---|---|---|---|
 | IS-202 | Session gets a Talk tab | member | #656 | — |
 
-**Also shown or reached here** (5): IS-135 (CAMP-19), IS-137 (CAMP-19), IS-138 (WIKI-4), IS-143 (CAMP-20), IS-156 (WIKI-3)
+**Also shown or reached here** (6): IS-135 (CAMP-19), IS-137 (CAMP-19), IS-138 (WIKI-4), IS-143 (CAMP-20), IS-156 (WIKI-3), IS-481 (CAMP-20)
 
 <a id="sess-7"></a>
 ### SESS-7 · Notes: session notes, my notes, GM notes
@@ -3238,7 +3239,7 @@ _Today:_ wiki category sidebar
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
-| IS-024 | Browse by group: People, Places, Groups, Things, Events, Lore | member | #593 | — |
+| IS-024 | Browse by group: People, Places, Groups, Things, Events, Lore, and Quests (the seventh row, to the quest log; every entry type has a row, a quest's being Quests, #1020) | member | #593 | — |
 | IS-025 | Quest added as a wiki article type | member | #593 | — · also: WIKI-13 |
 
 **Also shown or reached here** (2): WK-003 (WIKI-1), WK-029 (WIKI-1)
@@ -3377,7 +3378,7 @@ _Today:_ new (#654)
 |---|---|---|---|---|
 | IS-138 | A thread lives on an article's or a session's Talk tab | member | #654 | — · also: SESS-6 |
 
-**Also shown or reached here** (5): IS-135 (CAMP-19), IS-137 (CAMP-19), IS-143 (CAMP-20), IS-156 (WIKI-3), IS-201 (WIKI-3)
+**Also shown or reached here** (6): IS-135 (CAMP-19), IS-137 (CAMP-19), IS-143 (CAMP-20), IS-156 (WIKI-3), IS-201 (WIKI-3), IS-481 (CAMP-20)
 
 <a id="wiki-5"></a>
 ### WIKI-5 · Article: History tab
@@ -3777,7 +3778,7 @@ _Today:_ new (#593); today loot ledger, quest log on CampaignDetail
 | SE-134 | Loot & XP load error + retry | member | `SessionDetail.jsx:2192-2200` | without this the panel would look like "nothing was awarded" (#377) |
 | SE-135 | Loot & XP panel absent when nothing to show and no error | member | `SessionDetail.jsx:2192` | fetched unconditionally regardless of session status — see Notes |
 
-**Planned** (20)
+**Planned** (21)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3801,6 +3802,7 @@ _Today:_ new (#593); today loot ledger, quest log on CampaignDetail
 | IS-220 | GM approves, or edits then approves, a downtime entry | GM | #124 | pending/approved |
 | IS-221 | Per-member downtime-day totals shown between two sessions | member | #124 | — |
 | IS-234 | Pronoun shown on the party page | member | #653 | — |
+| IS-480 | The party page's XP and gold show their figures and a small "History" beside each, which opens the full entries (newest first, with the same Remove and its Undo) in a dialog titled "XP history" / "Gold history"; no History when there is none; Award XP and Add gold stay on the page (#1020: "only the current numbers shown and maybe a small history link") | member, GM | #1020; lane 8 P5 (D6) | the figure with History; the history dialog; none yet, no control |
 
 **Also shown or reached here** (3): CA-066 (CAMP-13), IS-088 (WIKI-3), PR-135 (PREP-2)
 
@@ -5025,12 +5027,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 472 | 472 |
+| IS | 474 | 474 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1741** | **1741** |
+| **Total** | **1743** | **1743** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

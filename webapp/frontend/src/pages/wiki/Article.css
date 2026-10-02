@@ -3,6 +3,16 @@
    at 1180px or narrower. Prose is capped at 78ch (shell.css's `.prose`,
    reused by `.wtx`). */
 
+/* Room under the tabs' rule before the page's first line (#1020): `.art-tabs`
+   zeroes the tabs' own bottom margin (Discussions.css) for the Talk and
+   History pages, whose lists bring their own top margin; the Read tab's text
+   did not, and sat right under the rule. The same gap shell.css gives `.tabs`,
+   at every width, for the player's and the GM's view (a banner, a block or
+   "Who sees this page" may be the first thing below). */
+.qb.art-tabs-bed.art-tabs-bed--read {
+  margin-bottom: var(--sp-4);
+}
+
 .leaf {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 20rem;

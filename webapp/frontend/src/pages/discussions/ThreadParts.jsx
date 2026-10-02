@@ -114,7 +114,7 @@ function PostEditor({ post, onSave, onCancel }) {
  * when, the words, and what the post is — the answer, a note for fewer
  * people, hidden. `can` says what this reader may do to it.
  */
-export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, onHide, onDelete, routed }) {
+export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, onHide, onDelete, routed, isNew = false }) {
   const [editing, setEditing] = useState(false);
   const gmView = can.moderate;
   const author = post.author;
@@ -138,6 +138,7 @@ export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, 
     post.is_answer && "post--answer",
     post.audience && "post--note",
     post.hidden && "post--hidden",
+    isNew && "post--new",
   ]
     .filter(Boolean)
     .join(" ");
@@ -156,6 +157,12 @@ export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, 
           <b>{mine ? `${name} (you)` : name}</b>
           {meta && <span className="faint"> {meta}</span>}
         </span>
+        {isNew && (
+          <span className="post__new">
+            <span className="post__newdot" aria-hidden="true" />
+            New
+          </span>
+        )}
         <span className="post__when faint">
           <When iso={post.created_at} now={now} />
           {edited && ` · ${edited}`}

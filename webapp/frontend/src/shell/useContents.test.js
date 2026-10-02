@@ -91,10 +91,22 @@ it("hangs a sheet's pages under People, named for the person, with the page you 
   ]);
 });
 
-it("hangs a creature's pages under the wiki itself, which is where its group is reached", () => {
+it("hangs a creature's pages under Lore, its own chapter of the Contents (#1020)", () => {
   const items = sheetContents({ ...SHEET, group: "Lore" }).contents.groups.flatMap((g) => g.items);
-  expect(items.find((i) => i.id === "wiki")).toMatchObject({ current: true, subHead: "Ossian Vale · Sheet" });
+  expect(items.find((i) => i.id === "w-Lore")).toMatchObject({ current: true, subHead: "Ossian Vale · Sheet" });
   expect(items.find((i) => i.id === "w-People").sub).toBeUndefined();
+});
+
+it("lists the wiki's six groups in Browse by group's order, each to its group page (#1020)", () => {
+  const items = campaignItems({}).filter((i) => i.id.startsWith("w-") && /^w-[A-Z]/.test(i.id));
+  expect(items.map((i) => [i.id, i.label, i.href])).toEqual([
+    ["w-People", "People", "/campaigns/c1/wiki/g/People"],
+    ["w-Places", "Places", "/campaigns/c1/wiki/g/Places"],
+    ["w-Groups", "Groups", "/campaigns/c1/wiki/g/Groups"],
+    ["w-Things", "Things", "/campaigns/c1/wiki/g/Things"],
+    ["w-Events", "Events", "/campaigns/c1/wiki/g/Events"],
+    ["w-Lore", "Lore", "/campaigns/c1/wiki/g/Lore"],
+  ]);
 });
 
 it("puts the sheet only on the address it declared, never on another page", () => {

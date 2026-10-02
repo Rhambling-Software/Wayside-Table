@@ -547,7 +547,7 @@ async def list_page_markers(
     from sqlalchemy.orm import selectinload
 
     from app.models.lore_entry import LoreEntry
-    from app.services import wiki_audience
+    from app.services import handout_service, wiki_audience
 
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
@@ -556,8 +556,14 @@ async def list_page_markers(
         entry is None
         or entry.campaign_id != campaign_id
         or entry.deleted_at is not None
-        or not wiki_audience.can_see_page(viewer, entry)
     ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    # A handout shown to this reader opens the page (#916), so it is a page she
+    # may ask about too: the answer is its markers she can see, usually none,
+    # not a 404 the browser logs as an error.
+    if not wiki_audience.can_see_page(
+        viewer, entry
+    ) and not await handout_service.revealed_to(db, entry, viewer):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
     rows = await db.execute(
