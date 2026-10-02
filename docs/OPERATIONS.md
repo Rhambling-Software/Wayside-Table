@@ -213,6 +213,18 @@ Quest Board handles this itself, and you do not need to configure anything:
 is present in the worker image; this only matters if you run the worker
 somewhere custom.
 
+A track's spans are cut twenty-five at a time by one ffmpeg process, not one
+process per span — a three-hour, five-speaker session is around 1,300 spans,
+and starting ffmpeg that many times used to cost minutes before transcription
+began. A batch is a short burst of about 65–80 MB in the worker, against
+56 MB for a single cut; twenty-five rather than more because the worker runs
+under a 1 GB limit and larger batches save only a second or two per track. If
+a batch fails for any reason the worker logs
+`Cutting N span(s) of '<speaker>' in one ffmpeg run failed (…); cutting them
+one at a time instead` and does exactly that, so the line is worth knowing
+about only because it means that track was cut the slow way: the transcript is
+the same either way.
+
 ### Pointing at Groq
 
 Groq's base URL contains its own `/openai/v1`, and Quest Board appends the rest

@@ -31,6 +31,7 @@ from tests.synthetic_session_support import (
     mutate_copy,
     owner_of,
     read_speakers,
+    remember_silencedetect,
     requires_ffmpeg,
     tracks_for,
     truncate_wav,
@@ -62,6 +63,22 @@ def _no_retry_backoff(monkeypatch):
     from app.services import audio_service
 
     monkeypatch.setattr(audio_service, "_SPAN_RETRY_BACKOFF_SECONDS", 0)
+
+
+@pytest.fixture(scope="module")
+def _silences_already_measured() -> dict:
+    """What ``silencedetect`` said about each file this module has shown it."""
+    return {}
+
+
+@pytest.fixture(autouse=True)
+def _one_silencedetect_per_file(monkeypatch, _silences_already_measured):
+    """Do not re-scan a track ffmpeg has already scanned, unchanged (#684).
+
+    See ``remember_silencedetect`` for why a mutated track can never be
+    answered from memory.
+    """
+    remember_silencedetect(monkeypatch, _silences_already_measured)
 
 
 @pytest.fixture(scope="module")
@@ -122,6 +139,136 @@ def test_the_shim_sees_every_track_and_records_which(
     owners = {s["track_owner_id"] for s in segments}
     assert owners == {t.owner_id for t in tracks}
     assert kept and kept > 0
+
+
+# -- The silencedetect memo (#684) ---------------------------------------------
+
+
+def test_a_rewritten_track_is_never_answered_from_memory(tmp_path, monkeypatch):
+    """The memo above must not be able to hide a mutation.
+
+    Same path, same length, different audio — the shape ``zero_tail`` and
+    ``zero_after`` produce on purpose — has to be scanned again. So does the
+    same file at a different threshold. Only the identical question about the
+    identical file is answered without ffmpeg.
+    """
+    from app.services import audio_service
+
+    scans: list[tuple] = []
+
+    def fake_scan(wav_path, noise_floor_db, min_silence_ms):
+        scans.append((wav_path.read_bytes(), noise_floor_db, min_silence_ms))
+        return f"scan {len(scans)}"
+
+    monkeypatch.setattr(audio_service, "_run_silencedetect", fake_scan)
+    remember_silencedetect(monkeypatch, {})
+
+    track = tmp_path / "111.wav"
+    track.write_bytes(b"speech" * 100)
+    assert audio_service._run_silencedetect(track, -45, 2000) == "scan 1"
+    assert audio_service._run_silencedetect(track, -45, 2000) == "scan 1"
+    assert len(scans) == 1, "an unchanged file was scanned twice"
+
+    assert audio_service._run_silencedetect(track, -30, 2000) == "scan 2"
+    assert audio_service._run_silencedetect(track, -45, 1500) == "scan 3"
+
+    # Rewritten the way every mutation here rewrites: beside it, then renamed
+    # over it, at the same length.
+    replacement = tmp_path / "111.tmp.wav"
+    replacement.write_bytes(b"\x00" * 600)
+    replacement.replace(track)
+    assert audio_service._run_silencedetect(track, -45, 2000) == "scan 4"
+    assert scans[-1][0] == b"\x00" * 600
+
+    copy = tmp_path / "copy" / "111.wav"
+    copy.parent.mkdir()
+    copy.write_bytes(track.read_bytes())
+    assert audio_service._run_silencedetect(copy, -45, 2000) == "scan 5"
+
+
+# -- The batched cut (#684) ----------------------------------------------------
+
+#: Compare every Nth span of each track against a single cut of it, plus the
+#: first and last. The batch side always cuts *every* span, in full-sized
+#: batches; it is the single cuts being compared against that are sampled,
+#: because one ffmpeg process per span across the whole scene is the cost #684
+#: removed from this file and comparing all of them would put a fifth of it
+#: back. Set to 1 to compare every span: that was done when this was written
+#: and all 208 matched.
+_COMPARE_EVERY_NTH_SPAN = 4
+
+
+@requires_ffmpeg
+def test_batched_cuts_of_the_scene_are_the_bytes_a_single_cut_writes(
+    manifest, clean_session, tmp_path, caplog
+):
+    """Every transcribe below sends spans cut a batch at a time. Are they right?
+
+    The path under test cuts a track's speech spans with one ffmpeg process per
+    batch rather than one per span. "Right" has a precise meaning here: each
+    file is byte for byte the one ``_cut_segment`` writes for that span,
+    because that is the file the offsets, the provider's size limits and every
+    number recorded against this scene were worked out on.
+
+    This is the copy of that check that cannot be skipped. The one in
+    ``test_vad_batch_cut.py`` runs wherever ffmpeg happens to be installed,
+    which is not the ordinary backend job; this job fails without it.
+    """
+    import logging
+
+    from app.services import audio_service
+
+    cfg = _vad_cfg()
+    tracks = [
+        t
+        for t in tracks_for(clean_session.session_dir, manifest)
+        if t.owner_id != owner_of(manifest, "sol")
+    ]
+    compared = 0
+    batched = 0
+    for track in tracks:
+        total = audio_service._wav_duration_seconds(track.path)
+        stderr = audio_service._run_silencedetect(
+            track.path, cfg.noise_floor_db, cfg.min_silence_ms
+        )
+        spans = audio_service.compute_speech_spans(
+            audio_service.parse_silencedetect(stderr, total), total
+        )
+        assert spans, f"{track.label} has no speech spans; nothing was compared"
+
+        out = tmp_path / track.owner_id
+        out.mkdir()
+        cuts = {
+            i: (start, end, out / f"{track.owner_id}_{i}.wav")
+            for i, (start, end) in enumerate(spans)
+        }
+        cutter = audio_service._SpanCutter(track.path, track.label, cuts)
+        with caplog.at_level(logging.WARNING):
+            for i in cuts:
+                assert cutter.cut(i).is_file()
+        assert not [r for r in caplog.records if "one at a time" in r.getMessage()], (
+            "a batch failed and fell back to single cuts, so this compared "
+            "the single cut with itself"
+        )
+        batched += len(cuts)
+
+        sample = sorted(
+            {0, len(spans) - 1, *range(0, len(spans), _COMPARE_EVERY_NTH_SPAN)}
+        )
+        for i in sample:
+            start, end, batch_wav = cuts[i]
+            single_wav = out / f"single_{i}.wav"
+            audio_service._cut_segment(track.path, start, end, single_wav)
+            assert batch_wav.read_bytes() == single_wav.read_bytes(), (
+                f"span {i} of {track.label} ({start:.3f}-{end:.3f}s) is not the "
+                "file the single cut writes"
+            )
+            compared += 1
+
+    # Enough spans that the batches were real ones, and enough compared that a
+    # sampling mistake cannot quietly reduce this to nothing.
+    assert batched > 3 * audio_service._CUT_BATCH_SIZE
+    assert compared >= batched // _COMPARE_EVERY_NTH_SPAN
 
 
 # -- check_tracks_cover_session ------------------------------------------------

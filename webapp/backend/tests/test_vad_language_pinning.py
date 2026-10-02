@@ -53,6 +53,7 @@ def _patch_vad(monkeypatch, spans, total=4639.0):
     monkeypatch.setattr(audio_service, "parse_silencedetect", lambda *a, **k: [])
     monkeypatch.setattr(audio_service, "compute_speech_spans", lambda *a, **k: spans)
     monkeypatch.setattr(audio_service, "_cut_segment", lambda *a, **k: None)
+    monkeypatch.setattr(audio_service, "_cut_segments_batch", lambda *a, **k: None)
 
 
 def _recorder(detected="en"):
