@@ -260,7 +260,7 @@ only copy: do not restate them elsewhere.
 - `<repo>` in a recipe is the repo root, or the current worktree. The recipes mount the repo root, so a worktree tests its own checkout.
 - **dev-server alternative** (a machine with no Docker, such as `claude-dev`): every `local-docker` suite runs as `where: dev-server`, `sync: work-dir`. The commands are the ones below, unchanged apart from the shell:
   - `<repo>` is the work directory on `docker-test`, written as an absolute path (`/home/claude/work/...`): `~` does not expand inside the quoted `-v` argument.
-  - Each command goes on one line (drop the PowerShell backticks), and paths take forward slashes (`<repo>/webapp/frontend`, `<repo>/bot`).
+  - Each command goes on one line (drop the PowerShell backticks), and paths take forward slashes (`<repo>/webapp/frontend`, `<repo>/webapp/backend/app/sheets`, `<repo>/bot`).
   - It tests committed code only (`git archive HEAD`).
   - `checks` needs no Docker: run it in the local checkout with `python3` in place of `py -3`.
 - **suites:**
@@ -293,7 +293,7 @@ only copy: do not restate them elsewhere.
     ```
   - `frontend` (about 3 min cold): eslint and vitest. `node_modules` lives in a named volume so `npm ci` runs against Linux, not the Windows tree. Only eslint **errors** fail CI; warnings do not.
     ```powershell
-    docker run --rm -v "<repo>\webapp\frontend:/app" -v qb-fe-modules-<suffix>:/app/node_modules -w /app node:24-alpine sh -c "npm ci --no-audit --no-fund && npm run lint && npx vitest run <selector>"
+    docker run --rm --name qb-fe-<suffix> -v "<repo>\webapp\frontend:/app" -v "<repo>\webapp\backend\app\sheets:/backend/app/sheets:ro" -v qb-fe-modules-<suffix>:/app/node_modules -w /app node:24-alpine sh -c "npm ci --no-audit --no-fund && npm run lint && npx vitest run <selector>"
     ```
   - `build`: the frontend prod image, the only way to exercise the CSP and nginx.
     ```powershell
@@ -317,7 +317,7 @@ only copy: do not restate them elsewhere.
 - **default suites:** lint, checks, backend, bot, frontend   # what qb-verify ran before the wrappers; `build` and `synthetic` run when named
 - **cleanup:** run in a separate call, by exact name, with the run's suffix; never any prune command.
   - `docker rm -f qb-pg-<suffix>`, then `docker network rm qb-test-<suffix>` (the `backend` and `synthetic` suites)
-  - `docker volume rm qb-fe-modules-<suffix>` (the `frontend` suite; keep the volume only if more runs will follow)
+  - `docker rm -f qb-fe-<suffix>`, then `docker volume rm qb-fe-modules-<suffix>` (the `frontend` suite; keep the volume only if more runs will follow). The container is named so it can be removed: over SSH, a run whose client timed out keeps going on the host and holds the volume, and the volume then cannot be removed.
   - The `:local` images are cached on purpose and are not removed.
 - **gotchas:**
   - Build the images from the Dockerfile targets (`backend-dev`, `bot-dev`) so the dependencies match this checkout. Docker's layer cache makes a rerun take seconds when the requirements have not changed. Use the `:local` tags only: the old `qb-backend-test:latest` and `qb-bot-test:latest` tags are stale (the bot one predates numpy and fails collection).
@@ -326,6 +326,8 @@ only copy: do not restate them elsewhere.
   - `SECRET_KEY` must be at least 32 characters.
   - Tests stub the local-Whisper `/health` probe and refuse to resolve unmocked hostnames (#937). A test that needs the real probe carries `@pytest.mark.real_asr_probe`; one that needs a genuinely local server carries `@pytest.mark.allow_network`.
   - Bot collection error `cannot import name 'voice_recv'`: the image was built without `requirements-git.txt`. Rebuild from the `bot-dev` target; it is not a code bug.
+  - `frontend`: the sheet tests (`src/sheets/conformance.test.js`, `src/pages/sheet/*`) read the backend's `app/sheets/` by a path relative to the repository layout, which from `/app` is `/backend/app/sheets`. That is what the second `-v` is for; without it about 130 sheet tests fail in milliseconds with a missing file, and it is not a code bug.
+  - `frontend` on a busy host: tests that normally take under a second time out when several suites run on the dev host at once (seen at a load average of 25 to 30). A handful of timeouts in unrelated files, each test having run for 10 s or more, is load: rerun the `frontend` suite by itself before calling it a failure.
   - `lint`: to fix rather than report, an implementer runs the same command with `ruff format` (no `--check`). The test runner only reports.
   - The `backend`, `synthetic`, `lint` and `checks` recipes all tag the same `qb-backend-test:local` image; a parallel rebuild of the same tag is harmless.
 
