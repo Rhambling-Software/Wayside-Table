@@ -379,6 +379,11 @@ SECTIONS.push(`<section class="screen" id="camp20">
       appPage({ viewer: 'player', wviewer: 'Ossian Vale', active: 'discussions', where: 'Discussions' }, threadDoc('twelfth', { viewer: PRIYA, canon: 'The Tidewatch Ledger', following: true })), 'shot--page')}
   </div>
 
+  <div class="grid grid--wide">
+    ${shot('Opened with two unread (IS-481)', 'Priya’s view of the question the board counted 2 for. The posts that were unread as she opened it carry a dot and the word New, the name heavier, with a line above the first. Her own posts never do. They stay marked for this visit, and are read on the next. Nothing scrolls to them.',
+      appPage({ viewer: 'player', wviewer: 'Ossian Vale', active: 'discussions', where: 'Discussions' }, threadDoc('split-key', { viewer: PRIYA, noReply: true, following: true, newFrom: 2, posts: SPLIT.concat([[DANA, 'just now', 'The bridge went at dusk. Ask Marcus which side of the river he was standing on.']]) })), 'shot--page')}
+  </div>
+
   <h3>Notes for fewer people</h3>
   <p class="screen__cap">A reply reaches exactly the thread&rsquo;s audience. A GM can instead make it a <b>note</b> for
     fewer people (<code>IS-144</code>) &mdash; picked explicitly, players first &mdash; and it wears its audience. Nobody
