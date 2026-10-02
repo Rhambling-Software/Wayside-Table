@@ -143,4 +143,30 @@ describe("Find", () => {
     const options = screen.getAllByRole("option");
     expect(box).toHaveAttribute("aria-activedescendant", options[1].id);
   });
+
+  it("draws each row as a title, a badge and a snippet, in the list's one column (#1020)", async () => {
+    // What the stylesheet holds on to: the list's column is the list's own
+    // width, each row is an item of it that may shrink, and in the row the
+    // title has the room, the badge is whole and the snippet is the part
+    // that is cut with an ellipsis. jsdom lays nothing out, so this is the
+    // classes; the widths are the render check's.
+    searchCampaign.mockResolvedValue({
+      items: [
+        {
+          id: "w1",
+          kind: "wiki",
+          title: "Odile Marsh",
+          line: "npc · The quartermaster of the Amberwake, who keeps the ledgers and the keys to the powder store",
+          gm: false,
+        },
+      ],
+    });
+    renderFind({ cards: [] });
+    await userEvent.type(screen.getByRole("combobox"), "odile");
+    const row = await screen.findByRole("option", { name: /Odile Marsh/ });
+    expect(row).toHaveClass("find__row");
+    expect(row.parentElement).toHaveClass("find__item");
+    expect(row.parentElement.parentElement).toHaveClass("find__results");
+    expect(Array.from(row.children).map((el) => el.className)).toEqual(["find__t", "find__badge", "find__meta"]);
+  });
 });
