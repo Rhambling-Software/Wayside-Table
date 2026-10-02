@@ -160,29 +160,40 @@ def test_a_full_batch_stays_far_inside_the_argument_limit():
     cmd = audio_service._cut_batch_command(src, cuts)
     # Linux allows about 2 MB of arguments and 128 KB for any one of them;
     # Windows, the tightest platform anyone develops this on, about 32 KB total.
-    assert sum(len(arg) + 1 for arg in cmd) < 16_000
+    assert sum(len(arg) + 1 for arg in cmd) < 8_000
+
+
+def test_the_batch_size_is_the_one_chosen_for_the_workers_memory():
+    """25, on purpose. See the measurements beside ``_CUT_BATCH_SIZE``.
+
+    Pinned because the number looks like one that could be raised for speed by
+    someone who has not read why it is what it is: a larger batch saves a
+    couple of seconds per track and costs resident memory in a worker with a
+    1 GB limit and a history of dying under memory pressure (#841).
+    """
+    assert audio_service._CUT_BATCH_SIZE == 25
 
 
 # ── Chunking ─────────────────────────────────────────────────────────────────
 
 
 def test_spans_are_cut_a_batch_at_a_time_and_only_when_reached(monkeypatch):
-    monkeypatch.setattr(audio_service, "_CUT_BATCH_SIZE", 50)
+    """At the size the worker really uses: 60 spans are 25, 25 and 10."""
     rec = _Recorder(monkeypatch)
-    cuts = _cuts(120)
+    cuts = _cuts(60)
     cutter = _SpanCutter(Path("/a/111.wav"), "Kira", cuts)
 
     assert cutter.cut(0) == cuts[0][2]
-    assert [len(b) for b in rec.batches] == [50], "it cut further ahead than one batch"
-    for i in range(1, 50):
+    assert [len(b) for b in rec.batches] == [25], "it cut further ahead than one batch"
+    for i in range(1, 25):
         cutter.cut(i)
-    assert [len(b) for b in rec.batches] == [50], "a span already cut was cut again"
+    assert [len(b) for b in rec.batches] == [25], "a span already cut was cut again"
 
-    for i in range(50, 120):
+    for i in range(25, 60):
         assert cutter.cut(i) == cuts[i][2]
-    assert [len(b) for b in rec.batches] == [50, 50, 20]
+    assert [len(b) for b in rec.batches] == [25, 25, 10]
     # Every span exactly once, in order, and never one at a time.
-    assert [n for b in rec.batches for n in b] == [f"111_{i}.wav" for i in range(120)]
+    assert [n for b in rec.batches for n in b] == [f"111_{i}.wav" for i in range(60)]
     assert rec.singles == []
 
 
@@ -304,7 +315,7 @@ def test_a_batchs_timeout_grows_with_it_but_is_not_a_wait_per_span():
     assert audio_service._cut_batch_timeout(2) > one
     assert audio_service._cut_batch_timeout(40) > audio_service._cut_batch_timeout(20)
     # A full batch is allowed a small multiple of one cut's time, where the
-    # spans cut one after another could have waited fifty times as long.
+    # spans cut one after another could have waited once each.
     assert full <= 2 * one
     assert full < audio_service._CUT_BATCH_SIZE * one / 10
 
@@ -436,7 +447,7 @@ async def test_segments_orders_and_offsets_do_not_depend_on_how_spans_were_cut(
 ):
     """Batched, fallen back, or a batch of one: the same transcript."""
     results = []
-    for size, error in [(5, None), (5, _failed()), (1, None), (50, None)]:
+    for size, error in [(5, None), (5, _failed()), (1, None), (25, None)]:
         monkeypatch.setattr(audio_service, "_CUT_BATCH_SIZE", size)
         _install_track(monkeypatch, _spans(12), batch_error=error)
         monkeypatch.setattr(audio_service, "transcribe_track", _answers)

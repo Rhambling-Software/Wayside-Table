@@ -1177,17 +1177,31 @@ def _cut_segment(src: Path, start: float, end: float, dst: Path) -> None:
 # writes the silences as files too.
 #
 # ffmpeg runs a handful of threads per input and per output, so a batch costs
-# memory in proportion to its size — 80 to 100 MB resident at 50, against 56 MB
-# for a single cut — while the time saved stops growing well before that: 300
-# cuts of a three-hour track took 27.8 s one at a time, 5.4 s in batches of 25
-# and 3.2 s in batches of either 50 or 100. So 50, and it is memory, not the
-# length of the command line, that the batch size is chosen by.
-_CUT_BATCH_SIZE = 50
+# memory in proportion to its size, and memory is what the batch size is chosen
+# by — not the length of the command line, which is a few kilobytes either way.
+# Measured peak resident size of the ffmpeg process, and the time for 300 cuts
+# of a three-hour track:
+#
+#     one cut at a time    56 MB                      27.8 s
+#     batches of 25        63-66 MB  (81 MB)           5.4 s
+#     batches of 50        74-81 MB  (103 MB)          3.2 s
+#     batches of 100       99-108 MB (150 MB)          3.2 s
+#
+# (the 16 kHz mono the bot writes; in brackets, a 48 kHz stereo source, which
+# also carries a resampler per span).
+#
+# 25, not 50. The worker runs under a 1 GB limit, a transcription can run
+# beside other tasks, and the worker has died under memory pressure before
+# (#841). Fifty buys about two seconds per 300 spans — per three-hour track —
+# for 10 to 20 MB more at the peak; that is not a trade worth making against
+# headroom. Almost all of the gain is in no longer starting a process per span,
+# and 25 already has it.
+_CUT_BATCH_SIZE = 25
 
 # What one more span adds to a batch's time allowance. A single cut is allowed
 # ``_FFMPEG_TIMEOUT``, which is generous by three orders of magnitude; a batch
-# is allowed that plus this much per span, so a full batch gets twice as long
-# as one cut rather than fifty times.
+# is allowed that plus this much per span, so a full batch gets half as long
+# again as one cut rather than twenty-five times as long.
 _CUT_BATCH_TIMEOUT_PER_SPAN = 12.0
 
 # One cut: ``(start, end, dst)``, track-relative seconds and where to write it.
