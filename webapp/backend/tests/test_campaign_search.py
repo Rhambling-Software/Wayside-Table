@@ -542,9 +542,7 @@ async def test_full_does_not_show_a_player_a_gms_material(
 ):
     await _harbourmaster(db, searchable)
     body = (
-        await player_client.get(
-            _url(searchable), params={"q": "smugglers", "full": 1}
-        )
+        await player_client.get(_url(searchable), params={"q": "smugglers", "full": 1})
     ).json()
     assert body["items"] == []
     assert body["by_kind"]["wiki"] == 0
@@ -568,9 +566,9 @@ async def test_full_does_not_let_a_player_into_transcripts(
 async def test_full_gives_a_gm_every_spoken_hit_when_asked(
     db: AsyncSession, gm_client: AsyncClient, searchable: Campaign
 ):
-    session_id = (
-        await gm_client.get(_url(searchable), params={"q": "accord"})
-    ).json()["items"][0]["id"]
+    session_id = (await gm_client.get(_url(searchable), params={"q": "accord"})).json()[
+        "items"
+    ][0]["id"]
     for n in range(12):
         db.add(
             TranscriptSegment(
