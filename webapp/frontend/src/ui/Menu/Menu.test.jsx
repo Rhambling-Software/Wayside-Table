@@ -196,3 +196,69 @@ describe("Menu — the panel does not scroll inside itself (#1023)", () => {
     expect(rule(".menu__panel")).toMatch(/position:\s*relative/);
   });
 });
+
+// jsdom lays nothing out, so the panel's box is given: what is under test is
+// what the menu does about it (#1029).
+describe("Menu — the panel stays on the screen (#1029)", () => {
+  const css = readFileSync(resolve(__dirname, "Menu.css"), "utf8").replace(/\r/g, "");
+  const box = (left, right) => ({ left, right, width: right - left, top: 0, bottom: 0, height: 0, x: left, y: 0 });
+  // The window is 390 wide; `boxes` says where each kind of element is.
+  const lay = (boxes) => {
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(390);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function rect() {
+      const hit = Object.keys(boxes).find((cls) => this.classList.contains(cls));
+      return hit ? box(...boxes[hit]) : box(0, 0);
+    });
+  };
+  const nudge = (panel) => panel.closest(".menu").style.getPropertyValue("--menu-nudge");
+  afterEach(() => vi.restoreAllMocks());
+
+  it("moves a panel that hangs off the left back inside the gutter", async () => {
+    lay({ menu: [-30, 242] });
+    render(<Demo />);
+    expect(nudge(await open())).toBe("46px");
+  });
+
+  it("moves a panel that hangs off the right back inside the gutter", async () => {
+    lay({ menu: [140, 412] });
+    render(<Demo />);
+    expect(nudge(await open())).toBe("-38px");
+  });
+
+  it("leaves a panel that is on the screen where the stylesheet put it", async () => {
+    lay({ menu: [102, 374] });
+    render(<Demo />);
+    expect(nudge(await open())).toBe("");
+  });
+
+  it("keeps inside the page's scroller, which stops at the rail", async () => {
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1440);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function rect() {
+      if (this.classList.contains("book__scroll")) return box(260, 1440);
+      return this.classList.contains("menu") ? box(200, 472) : box(0, 0);
+    });
+    render(
+      <div className="book__scroll">
+        <Demo />
+      </div>,
+    );
+    expect(nudge(await open())).toBe("76px");
+  });
+
+  it("measures again when the window changes width", async () => {
+    lay({ menu: [102, 374] });
+    render(<Demo />);
+    const panel = await open();
+    expect(nudge(panel)).toBe("");
+    lay({ menu: [-30, 242] });
+    window.dispatchEvent(new Event("resize"));
+    expect(nudge(panel)).toBe("46px");
+  });
+
+  it("is moved by that much, and is never wider than the screen", () => {
+    const open = css.indexOf("\n.menu {");
+    const rule = css.slice(open, css.indexOf("\n}", open));
+    expect(rule).toMatch(/translate:\s*var\(--menu-nudge, 0\) 0/);
+    expect(rule).toMatch(/max-width:\s*calc\(100vw - 2 \* var\(--sp-4\)\)/);
+  });
+});

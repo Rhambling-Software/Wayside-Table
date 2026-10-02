@@ -24,7 +24,8 @@
  *
  * It renders in place, absolutely positioned under `.anchor`, not in a
  * portal: the kit lays the shell out that way, so the panel moves with its
- * trigger without anything having to measure the page. The panel caps its own
+ * trigger. The one thing measured is whether it has left the screen sideways,
+ * in which case it is moved back in (#1029). The panel caps its own
  * height and scrolls its middle (`.menu__scroll`) — the head and the foot
  * stay put, because a foot that is cut off is how you lose the way to
  * notification settings.
@@ -39,7 +40,7 @@
  * `aria-disabled` rather than `disabled`, so the reason can be read.
  */
 
-import { Children, createContext, useContext, useEffect, useId, useRef } from "react";
+import { Children, createContext, useContext, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { cx } from "../cx.js";
 import { Icon } from "../Icon/index.jsx";
 import { useOnClickOutside } from "../useOnClickOutside.js";
@@ -51,6 +52,32 @@ const RADIO = '[role="menuitemradio"]';
 /* How an item closes the menu it is in. Null outside a Menu, so a MenuItem is
    still drawable on its own (a still on /design). */
 const MenuCtx = createContext(null);
+
+/* The space kept between a panel and the edge it would otherwise cross: the
+   page's own gutter on a phone (--sp-4). */
+const GUTTER = 16;
+
+/* How far sideways a panel has to move to be wholly on screen (#1029). It
+   hangs from one edge of its trigger, which is right only while the trigger
+   sits near that edge of the page: "See it as…" wraps to the left of a phone
+   and its panel, hung from its right edge, ran 30px off the screen. So the
+   panel is measured once it is laid out and moved back in by the difference.
+   The page's scroller clips what leaves it, so it is the limit where there is
+   one (it stops at the rail on a desktop); the window is otherwise. The left
+   edge wins when both cannot be kept, because that is where the text starts. */
+function nudgeFor(menu) {
+  const box = menu.getBoundingClientRect();
+  if (!box.width) return 0;
+  const view = document.documentElement.clientWidth;
+  const clip = menu.closest(".book__scroll")?.getBoundingClientRect();
+  const lo = Math.max(0, clip?.left ?? 0) + GUTTER;
+  const hi = Math.min(view, clip?.right ?? view) - GUTTER;
+  let dx = 0;
+  if (box.right > hi) dx = hi - box.right;
+  if (box.left + dx < lo) dx = lo - box.left;
+  // Under half a pixel is rounding, not a panel off the screen.
+  return Math.abs(dx) < 0.5 ? 0 : Math.round(dx);
+}
 
 export function Menu({
   trigger,
@@ -71,8 +98,26 @@ export function Menu({
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
   const wasOpen = useRef(null);
+  const menuRef = useRef(null);
 
   useOnClickOutside(anchorRef, onClose, open);
+
+  // Before paint, so the panel is never seen where it would have hung; and
+  // before the effect below scrolls it into view, which has to act on where
+  // it ends up. Measured again when the window changes width (a phone turned
+  // on its side), from where the stylesheet alone would put it.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!open || !menu) return undefined;
+    const place = () => {
+      menu.style.removeProperty("--menu-nudge");
+      const dx = nudgeFor(menu);
+      if (dx) menu.style.setProperty("--menu-nudge", `${dx}px`);
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
 
   // Focus moves into the menu when it *opens* — on the false → true edge, not
   // on every commit where it happens to be open. A page that renders a menu
@@ -171,7 +216,7 @@ export function Menu({
     <span className={cx("anchor", className)} ref={anchorRef}>
       {trigger({ ref: triggerRef, props: triggerProps })}
       {open && (
-        <div className={cx("menu", wide && "menu--wide", align === "left" && "menu--left")}>
+        <div ref={menuRef} className={cx("menu", wide && "menu--wide", align === "left" && "menu--left")}>
           {/* Outside the role="menu" element below: a menu's only valid
               owned elements are group/menuitem*, and the identity block an
               AccountMenu passes here is neither — it is a heading, not
