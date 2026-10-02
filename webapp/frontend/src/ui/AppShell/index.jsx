@@ -51,19 +51,27 @@ export function AppShell({ className, children, ...rest }) {
  * joining the tab order. Only the app's own frame passes one — `/design` draws
  * a dozen Books, and a dozen elements with one id is no target at all.
  * `mainRef` is the element, for whoever moves focus to it.
+ *
+ * The scroller is `.book__scroll`, not the `<main>` (#1020): it holds the
+ * `<main>` and then `foot`, as siblings, so the footer scrolls with the page
+ * and is a top-level `contentinfo` rather than one nested in the page's
+ * landmark. `scrollRef` is the scroller, for whoever restores its position.
  */
-export function Book({ rail, className, children, mainId, mainRef, ...rest }) {
+export function Book({ rail, className, children, mainId, mainRef, scrollRef, foot, ...rest }) {
   return (
     <div className={cx("book", rail && "book--rail", className)} {...rest}>
       {rail}
-      <main
-        className="book__main"
-        id={mainId}
-        ref={mainRef}
-        tabIndex={mainId ? -1 : undefined}
-      >
-        {children}
-      </main>
+      <div className="book__scroll" ref={scrollRef}>
+        <main
+          className="book__main"
+          id={mainId}
+          ref={mainRef}
+          tabIndex={mainId ? -1 : undefined}
+        >
+          {children}
+        </main>
+        {foot}
+      </div>
     </div>
   );
 }

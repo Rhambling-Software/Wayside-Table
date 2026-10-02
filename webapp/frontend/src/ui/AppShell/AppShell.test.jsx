@@ -40,7 +40,20 @@ describe("Book", () => {
     expect(container.querySelector(".book")).toHaveClass("book--rail");
     const book = container.querySelector(".book");
     expect(book.firstElementChild.tagName).toBe("NAV");
-    expect(book.lastElementChild).toBe(screen.getByRole("main"));
+    // The scroller holds the main, and whatever foot comes after it.
+    expect(book.lastElementChild).toHaveClass("book__scroll");
+    expect(book.lastElementChild.firstElementChild).toBe(screen.getByRole("main"));
+  });
+
+  it("puts a foot after the main inside the scroller, as its sibling, not inside it", () => {
+    const { container } = render(<Book foot={<footer>the foot</footer>}>the page</Book>);
+    const scroll = container.querySelector(".book__scroll");
+    const main = screen.getByRole("main");
+    expect(main.parentElement).toBe(scroll);
+    expect(scroll.lastElementChild).toBe(screen.getByText("the foot"));
+    expect(main).not.toContainElement(screen.getByText("the foot"));
+    // A footer that is not in the page's landmark is the page's contentinfo.
+    expect(screen.getByRole("contentinfo")).toBeInTheDocument();
   });
 
   it("gives the page a main landmark so a page does not have to", () => {

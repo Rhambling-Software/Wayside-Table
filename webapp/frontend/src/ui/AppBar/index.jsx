@@ -43,6 +43,7 @@ import "./AppBar.css";
 
 export function AppBar({
   brand = "Quest Board",
+  brandHref,
   crumb,
   title,
   sub,
@@ -60,14 +61,28 @@ export function AppBar({
     <header className={cx("appbar", className)} {...rest}>
       {/* "Quest Board", and "QB" when the tails are hidden. The first letter of
           each word is outside `.appbar__word`, so the mark is what is left. */}
-      <span className="appbar__brand">
-        {first.slice(0, 1)}
-        <span className="appbar__word">{`${first.slice(1)} `}</span>
-        <span>
-          {second.slice(0, 1)}
-          <span className="appbar__word">{second.slice(1)}</span>
-        </span>
-      </span>
+      {/* With a `brandHref` it is the way back Home (#1020), named for where it
+          goes since two letters of a logo do not say. Without one (`/design`,
+          the kit's bars) it is the plain mark it always was. */}
+      {(() => {
+        const mark = (
+          <>
+            {first.slice(0, 1)}
+            <span className="appbar__word">{`${first.slice(1)} `}</span>
+            <span>
+              {second.slice(0, 1)}
+              <span className="appbar__word">{second.slice(1)}</span>
+            </span>
+          </>
+        );
+        return brandHref ? (
+          <a className="appbar__brand" href={brandHref} aria-label={`${brand}, home`}>
+            {mark}
+          </a>
+        ) : (
+          <span className="appbar__brand">{mark}</span>
+        );
+      })()}
 
       {/* The kit's reading (lane1.html's CRUMB): the campaign in the ink
           colour, the page after it in the soft one — you are in the campaign,

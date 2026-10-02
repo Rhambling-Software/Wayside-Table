@@ -10,8 +10,11 @@ function Bed({ children }) {
   return <div style={{ minHeight: "18rem" }}>{children}</div>;
 }
 
-/* The stills start open, which is the state worth looking at; the trigger
-   still works, so a reviewer can shut one and open it again. */
+/* The stills start open, which is the state worth looking at, and stay open
+   (#1020): a panel closes on a press anywhere outside it and on Escape, and on
+   this page "outside" is everything else, so pressing anything blanked every
+   one of them with nothing to bring it back. The one that starts closed is the
+   one that opens and shuts. */
 function Demo({ label, triggerLabel, startOpen = true, children, ...rest }) {
   const [open, setOpen] = useState(startOpen);
   return (
@@ -19,7 +22,9 @@ function Demo({ label, triggerLabel, startOpen = true, children, ...rest }) {
       <Menu
         open={open}
         onOpen={() => setOpen(true)}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          if (!startOpen) setOpen(false);
+        }}
         label={label}
         trigger={({ ref, props }) => (
           <Button ref={ref} {...props}>

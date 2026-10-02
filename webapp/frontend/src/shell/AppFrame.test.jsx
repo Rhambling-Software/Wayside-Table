@@ -698,6 +698,91 @@ describe("inside a campaign", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/highlights"));
     expect(await screen.findByText("Highlights page")).toBeInTheDocument();
   });
+
+  it("takes the wordmark back out to Home, through the router (#1020)", async () => {
+    const user = userEvent.setup();
+    const router = renderAt("/campaigns/c1/highlights");
+
+    const brand = await screen.findByRole("link", { name: "Quest Board, home" });
+    expect(brand).toHaveAttribute("href", "/dashboard");
+    // The two letters of the mark are what the phone shows; the name is the same.
+    expect(brand).toHaveTextContent("Quest Board");
+    await user.click(brand);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+    expect(await screen.findByText("Home page")).toBeInTheDocument();
+  });
+
+  it("carries the same wordmark link on Home itself", async () => {
+    renderAt("/dashboard");
+    expect(await screen.findByRole("link", { name: "Quest Board, home" })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+  });
+});
+
+/* The footer is at the bottom of the page at every width (#1020): inside the
+   scroller, after the `<main>` and not in it. jsdom lays nothing out, so what
+   is asserted is where it is in the document. */
+describe("the footer's place", () => {
+  it("is the one top-level contentinfo, in the scroller after the main and not inside it", async () => {
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
+    const foot = screen.getByRole("contentinfo");
+    const main = document.getElementById("main");
+    expect(main).toHaveClass("book__main");
+    const scroller = main.parentElement;
+    expect(scroller).toHaveClass("book__scroll");
+    expect(foot.parentElement).toBe(scroller);
+    expect(scroller.lastElementChild).toBe(foot);
+    expect(main.nextElementSibling).toBe(foot);
+    // The page's landmark holds the page only, and the footer has no role of
+    // its own to say: nothing above it makes it anything but contentinfo.
+    expect(main.querySelector("footer, .foot, [role=contentinfo]")).toBeNull();
+    expect(foot).not.toHaveAttribute("role");
+    expect(document.querySelectorAll(".foot")).toHaveLength(1);
+    await waitFor(() => expect(foot).toHaveTextContent("Quest Board 4.5.0"));
+  });
+
+  it("is under the page's column only: the Contents rail is beside the scroller, not above it", async () => {
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+    const railEl = document.querySelector(".book .rail");
+    expect(railEl).not.toBeNull();
+    expect(railEl.contains(screen.getByRole("contentinfo"))).toBe(false);
+    expect(railEl.parentElement).toBe(document.querySelector(".book"));
+    expect(screen.getByRole("contentinfo").closest(".book__scroll")).not.toBeNull();
+  });
+
+  it("is there inside a campaign, after the page", async () => {
+    renderAt("/campaigns/c1");
+    await screen.findByText("This week page");
+    const main = document.getElementById("main");
+    expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
+    expect(main.nextElementSibling).toBe(screen.getByRole("contentinfo"));
+    expect(main.firstElementChild).toHaveClass("qb-legacy");
+  });
+
+  it("keeps the skip link landing on the main region, which is still the focus target", async () => {
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+    const main = document.getElementById("main");
+    expect(main).toHaveAttribute("tabindex", "-1");
+    await user.click(screen.getByRole("link", { name: "Skip to the page" }));
+    expect(main).toHaveFocus();
+  });
+
+  it("takes its doors through the router like the rest of the chrome", async () => {
+    const user = userEvent.setup();
+    const router = renderAt("/dashboard");
+    await screen.findByText("Home page");
+    await user.click(within(screen.getByRole("contentinfo")).getByRole("link", { name: "Help" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
+  });
 });
 
 describe("the search box", () => {
@@ -762,6 +847,82 @@ describe("the bell", () => {
     expect(api.markRead).toHaveBeenCalledWith("n1");
     // Optimistic: the badge is gone before the request is.
     expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+  });
+
+  describe("opening a notification clears it (#1020)", () => {
+    const note = (id, unread) => ({
+      id,
+      kind: "vote",
+      what: `Note ${id}`,
+      meta: "10 minutes ago",
+      href: `/sessions/${id}`,
+      unread,
+    });
+    const openWith = async (user, items, unread) => {
+      api.fetchUnreadCount.mockResolvedValue({ unread });
+      api.fetchNotifications.mockResolvedValue({ items, unread });
+      api.markRead.mockResolvedValue(null);
+      const router = renderAt("/dashboard");
+      await user.click(
+        await screen.findByRole("button", { name: unread ? `Notifications, ${unread} unread` : "Notifications" }),
+      );
+      const panel = await screen.findByRole("dialog", { name: "Notifications" });
+      return { router, panel };
+    };
+
+    it("marks it read once when its link is clicked, lowers the count, and still navigates", async () => {
+      const user = userEvent.setup();
+      const { router, panel } = await openWith(user, [note("s1", true), note("s2", true)], 2);
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s1/ }));
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s1");
+      expect(await screen.findByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+      await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/s1"));
+    });
+
+    it("makes no call for a row that is already read", async () => {
+      const user = userEvent.setup();
+      const { router, panel } = await openWith(user, [note("s1", false), note("s2", true)], 1);
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s1/ }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/s1"));
+      expect(api.markRead).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+    });
+
+    it("does the same on Enter", async () => {
+      const user = userEvent.setup();
+      const { panel } = await openWith(user, [note("s1", true)], 1);
+
+      (await within(panel).findByRole("link", { name: /Note s1/ })).focus();
+      await user.keyboard("{Enter}");
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s1");
+      expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    });
+
+    it("does the same for a row Show older added", async () => {
+      const user = userEvent.setup();
+      api.fetchUnreadCount.mockResolvedValue({ unread: 1 });
+      api.fetchNotifications
+        .mockResolvedValueOnce({ items: [note("s1", false)], unread: 1, next_before: "c1" })
+        .mockResolvedValueOnce({ items: [note("s2", true)], unread: 1, next_before: null });
+      api.markRead.mockResolvedValue(null);
+      renderAt("/dashboard");
+      await user.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+      const panel = await screen.findByRole("dialog", { name: "Notifications" });
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s2/ }));
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s2");
+      expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    });
   });
 
   it("draws the server's own kinds, rather than counting them and dropping them", async () => {

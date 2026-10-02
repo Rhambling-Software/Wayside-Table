@@ -643,10 +643,13 @@ export default function AppFrame() {
   // The page's region: where the skip link lands, and where focus goes after
   // a change of page (#780, `IS-292`, `IS-296`).
   const mainRef = useRef(null);
-  // Before `useRouteFocus`: `.book__main` is back where a new page wants it
+  // The element that scrolls: `.book__scroll`, which holds the `<main>` and
+  // the footer after it (#1020). Position is its; focus is `mainRef`'s.
+  const scrollRef = useRef(null);
+  // Before `useRouteFocus`: `.book__scroll` is back where a new page wants it
   // — the top, or a fragment's target — before focus moves onto the same
   // target, so the two land together rather than fighting over it (#796).
-  useScrollRestoration(mainRef, pathname, hash);
+  useScrollRestoration(scrollRef, pathname, hash);
   // `arrived`: the frame was mounted by a navigation from another frame —
   // Leave in Table mode, which is a frame of its own (lane 5) — rather than
   // by the document loading, so its first page is an arrival too (#780).
@@ -808,6 +811,7 @@ export default function AppFrame() {
       <SkipLink className="qb" target={MAIN_ID} />
       <AppBar
         className="qb"
+        brandHref="/dashboard"
         crumb={bar.crumb}
         title={bar.title}
         sub={bar.sub}
@@ -850,6 +854,20 @@ export default function AppFrame() {
       <Book
         mainId={MAIN_ID}
         mainRef={mainRef}
+        scrollRef={scrollRef}
+        /* The same six doors the public pages carry, from the same array
+           (`publicLinks.js`): the version, the project, Help, Accessibility,
+           Privacy and Licences & notices. Signed in or out, the accessibility
+           statement and the privacy policy are the same pages, and the footer
+           is the only door either of them has.
+
+           At the bottom of the page, at every width (#1020): after the
+           `<main>` and inside the scroller, so it is reached by scrolling to
+           the end rather than taking the screen's lines for good, and is a
+           top-level `contentinfo` with the page's landmark holding only the
+           page. It sits under the page's column only — the Contents rail
+           beside it keeps the window's whole height. */
+        foot={<Footer className="qb" version={version} links={PUBLIC_LINKS} />}
         rail={
           <Contents
             className="qb"
@@ -867,13 +885,6 @@ export default function AppFrame() {
           <Outlet />
         </div>
       </Book>
-
-      {/* The same six doors the public pages carry, from the same array
-          (`publicLinks.js`): the version, the project, Help, Accessibility,
-          Privacy and Licences & notices. Signed in or out, the accessibility
-          statement and the privacy policy are the same pages, and the footer
-          is the only door either of them has. */}
-      <Footer className="qb" version={version} links={PUBLIC_LINKS} />
 
       <ContentsSheet
         className="qb"

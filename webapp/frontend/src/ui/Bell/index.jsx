@@ -95,7 +95,21 @@ function Row({ item, onRead }) {
      row (`unavailable`, with "No longer available" as its `what`). An anchor
      with no href is not a link and not focusable, so such a row is drawn as
      plain text — still readable, still markable, and not a dead link in the
-     tab order. */
+     tab order.
+
+     **Why the capture phase (#1020).** A plain `onClick` marked nothing in a
+     browser. The frame hears every click on its chrome's links to hand them
+     to the router (`useChromeLinks`), on an element *below* React's own root
+     listener, and its handler closes the panel — which a browser flushes
+     between the two listeners of one real click, unmounting this row before
+     React dispatched `onClick` to it. (A script-dispatched click, which is what
+     a test sends, runs no microtasks between listeners, so the bubble handler
+     passed in jsdom.) Capture is heard first of all. Middle-click is an
+     `auxclick`, not a `click`, so it is its own handler; ctrl- and
+     cmd-click are clicks. Already read: nothing to say. */
+  const markOnOpen = () => {
+    if (item.unread) onRead?.(item.id);
+  };
   const body = (
     <>
       <span className="notes__what">{item.what}</span>
@@ -110,7 +124,12 @@ function Row({ item, onRead }) {
       <span className="notes__mark">{item.unread && <span className="notes__dot" aria-hidden="true" />}</span>
       <Icon name={NOTE_ICON[item.kind]} className="notes__icon" />
       {item.href ? (
-        <a className="notes__body" href={item.href} onClick={() => item.unread && onRead?.(item.id)}>
+        <a
+          className="notes__body"
+          href={item.href}
+          onClickCapture={markOnOpen}
+          onAuxClick={(e) => e.button === 1 && markOnOpen()}
+        >
           {body}
         </a>
       ) : (
