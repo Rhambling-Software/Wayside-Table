@@ -8,12 +8,13 @@ its answer and verdict, lock, hidden and edited marks, and which article each
 answer was made canon in. **Not** follows or read markers (they are one
 person's), or a deleted thread (it is gone for everyone).
 
-**A thread about a page in the bin** goes out about nothing (#990): the page
-is not in the file (``archive_bin``), and "about nothing" is how the thread
-reads in the old campaign while its page is binned — it keeps its own audience
-and loses the "on <page>" chip. The same for an answer made canon in a binned
-page: the answer travels, the canon link does not. A **hidden post** travels
-hidden, body and all, as the GMs' to un-hide; a player reads no body.
+**A thread about a page in the bin** still names its page (#1009): the page
+is in the file, in the wiki's bin (``archive_bin``), and comes back in the
+bin. So the thread comes back as it reads in the old campaign while its page
+is binned, about nothing and with its own audience, and gets its "on <page>"
+chip back when a GM restores the page, as it would there. The same for an
+answer made canon in a binned page. A **hidden post** travels hidden, body
+and all, as the GMs' to un-hide; a player reads no body.
 
 **What comes back in** is a new campaign whose only account is the importer's,
 so nobody an audience names exists there yet:

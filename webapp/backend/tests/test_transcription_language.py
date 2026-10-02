@@ -147,6 +147,7 @@ async def test_a_configured_language_suppresses_detection_entirely(monkeypatch):
         lambda *a, **k: [(0.0, 40.0), (60.0, 61.0)],
     )
     monkeypatch.setattr(audio_service, "_cut_segment", lambda *a, **k: None)
+    monkeypatch.setattr(audio_service, "_cut_segments_batch", lambda *a, **k: None)
 
     probes: list[str] = []
     pinned: list[str | None] = []
@@ -193,6 +194,7 @@ async def test_an_unset_language_still_detects(monkeypatch):
         lambda *a, **k: [(0.0, 40.0), (60.0, 61.0)],
     )
     monkeypatch.setattr(audio_service, "_cut_segment", lambda *a, **k: None)
+    monkeypatch.setattr(audio_service, "_cut_segments_batch", lambda *a, **k: None)
 
     probes: list[str] = []
 
