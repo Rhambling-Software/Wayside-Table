@@ -6,4 +6,6 @@
   the table** always — the evening's board, its scenes and what was shown are
   still there. In Table mode the sweep's button is called **Sweep the shelf…**
   too, in the bar and at the foot of the phone view, where it used to say
-  "End of session…" (#1020).
+  "End of session…". Closing a sweep opened from the session page takes
+  `?sweep=1` off the address, so reloading or going Back does not open it
+  again (#1020).

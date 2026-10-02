@@ -1034,6 +1034,27 @@ describe("the sweep", () => {
     expect(screen.queryByRole("dialog", { name: "What to keep from tonight" })).not.toBeInTheDocument();
   });
 
+  it("takes ?sweep=1 off the address when it closes, in place, so a reload or Back does not reopen it", async () => {
+    const router = renderBoard({ path: "/sessions/s-14/table?sweep=1&view=gm" });
+    const before = router.state.historyAction;
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    await userEvent.click(within(sweep).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?view=gm"));
+    expect(router.state.location.pathname).toBe("/sessions/s-14/table");
+    // Replaced, not pushed: there is no entry behind it that still says sweep.
+    expect(before).toBe("POP");
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(screen.queryByRole("dialog", { name: "What to keep from tonight" })).not.toBeInTheDocument();
+  });
+
+  it("takes it off on Escape too", async () => {
+    const router = renderBoard({ path: "/sessions/s-14/table?sweep=1" });
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    fireEvent(sweep, new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
   it("lists every card with what it is, and says what to do (TB-057)", async () => {
     const sweep = await openSweep();
     expect(within(sweep).getByText(/Every card you touched/)).toBeInTheDocument();
