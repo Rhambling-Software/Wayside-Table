@@ -7,15 +7,16 @@
  * the line under it. The wiki row carries what can be done about it: Review
  * them (the suggestions page), Suggest, Look again, or — for a run that has
  * shown nothing for too long — Looks stuck, run again. Then the shelf the
- * night used, when there is anything left on it, and the way to sweep it.
+ * night used, when there is anything left on it, with the way to sweep it,
+ * and the way back to the table itself (`ShelfLeft`, which Read has too).
  */
 
 import { Banner, Button, Chip, useAsync } from "../../ui/index.js";
 import { generateLoreProposals } from "../../api/sessions.js";
-import { countWordCap } from "../../components/session/words.js";
 import { CHECK_WORDS } from "../../vocabulary.js";
 import { useMinute } from "../../utils/when.js";
 import { checklistRows } from "./checklist.js";
+import ShelfLeft from "./ShelfLeft.jsx";
 
 /** Each word's chip: done in the accent, working amber, failed red — and the word always. */
 const KIND = {
@@ -55,8 +56,6 @@ export default function StillToDo({ session, shelf, routed, onChanged }) {
     );
   };
 
-  const left = shelf?.length ?? 0;
-
   return (
     <>
       <ul className="ck sess-ck">
@@ -92,15 +91,7 @@ export default function StillToDo({ session, shelf, routed, onChanged }) {
         </Banner>
       )}
 
-      {left > 0 && (
-        <p className="sess__meta sess-ck__shelf">
-          {countWordCap(left)} {left === 1 ? "card" : "cards"} from this session{" "}
-          {left === 1 ? "is" : "are"} still on the shelf.{" "}
-          <Button size="sm" variant="ghost" {...routed(`/sessions/${session.id}/table?sweep=1`)}>
-            Sweep the shelf <span aria-hidden="true">→</span>
-          </Button>
-        </p>
-      )}
+      <ShelfLeft session={session} shelf={shelf} routed={routed} className="sess-ck__shelf" />
     </>
   );
 }

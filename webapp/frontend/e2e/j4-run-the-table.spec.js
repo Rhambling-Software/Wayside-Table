@@ -510,7 +510,9 @@ test.describe("J4 a live session", () => {
     expect((await api(page, "GET", `/api/sessions/${session.id}`)).status).toBe("in_progress");
 
     // ── What to keep from tonight ────────────────────────────────────────
-    await activate(project, page.getByRole("button", { name: "End of session…" }));
+    // The sweep has one name wherever it is reached (#1020, IS-476): the bar's
+    // on a desktop, the foot of the phone face's.
+    await activate(project, page.getByRole("button", { name: "Sweep the shelf…" }));
     const sweep = page.getByRole("dialog", { name: "What to keep from tonight" });
     await expect(sweep).toBeVisible();
     const rows = sweep.getByRole("listitem");

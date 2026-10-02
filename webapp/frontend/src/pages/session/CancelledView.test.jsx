@@ -31,7 +31,7 @@ vi.mock("../../api/sessions.js", () => ({
   fetchVotes: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
-vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
+vi.mock("../../api/shelf.js", () => ({ fetchShelf: vi.fn(), fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
 vi.mock("./RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));

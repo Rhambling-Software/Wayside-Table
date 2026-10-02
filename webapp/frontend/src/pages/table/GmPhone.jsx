@@ -6,7 +6,8 @@
  * — move the spotlight, show the table, keep the recording going, and wind up
  * at the end. The stage first and largest, with ‹ and › for what the arrow
  * keys do on a desktop; then tonight's cards, where a tap does what a number
- * key does (IS-009); then Stop (or Start) and End of session….
+ * key does (IS-009); then Stop (or Start) and Sweep the shelf… (drawn as
+ * "End of session…"; one name wherever the sweep is reached, IS-476).
  *
  * No board, no Find, no quick note, no scenes (D34, D122) — and no pointer to
  * the desktop either (D20): the phone is for when the laptop has died.
@@ -17,6 +18,7 @@
  */
 
 import { Banner, Busy, Button, Icon, cx } from "../../ui/index.js";
+import { SWEEP_THE_SHELF } from "../../vocabulary.js";
 import { WaitingCount } from "../safety/WaitingCount.jsx";
 import { CardFace } from "./CardFace.jsx";
 import { displayTitle, kindOf, pronounsOf } from "./cardKinds.js";
@@ -165,7 +167,7 @@ export function GmPhone({
       <div className="phone-acts">
         {record}
         <Button onClick={onSweep}>
-          <Icon name="prep" /> End of session…
+          <Icon name="prep" /> {SWEEP_THE_SHELF}…
         </Button>
       </div>
     </div>

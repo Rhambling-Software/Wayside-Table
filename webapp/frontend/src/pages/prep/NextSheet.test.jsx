@@ -64,5 +64,6 @@ it("stops a player who followed a link (D65)", async () => {
   campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: "player" }]);
   renderAt();
   expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
+  expect(screen.getByText(/it is where a GM gets each session ready\./)).toBeInTheDocument();
   expect(sessionsApi.fetchSessions).not.toHaveBeenCalled();
 });
