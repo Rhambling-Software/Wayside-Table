@@ -698,6 +698,28 @@ describe("inside a campaign", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/highlights"));
     expect(await screen.findByText("Highlights page")).toBeInTheDocument();
   });
+
+  it("takes the wordmark back out to Home, through the router (#1020)", async () => {
+    const user = userEvent.setup();
+    const router = renderAt("/campaigns/c1/highlights");
+
+    const brand = await screen.findByRole("link", { name: "Quest Board, home" });
+    expect(brand).toHaveAttribute("href", "/dashboard");
+    // The two letters of the mark are what the phone shows; the name is the same.
+    expect(brand).toHaveTextContent("Quest Board");
+    await user.click(brand);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+    expect(await screen.findByText("Home page")).toBeInTheDocument();
+  });
+
+  it("carries the same wordmark link on Home itself", async () => {
+    renderAt("/dashboard");
+    expect(await screen.findByRole("link", { name: "Quest Board, home" })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+  });
 });
 
 describe("the search box", () => {

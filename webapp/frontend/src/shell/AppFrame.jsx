@@ -805,6 +805,7 @@ export default function AppFrame() {
       <SkipLink className="qb" target={MAIN_ID} />
       <AppBar
         className="qb"
+        brandHref="/dashboard"
         crumb={bar.crumb}
         title={bar.title}
         sub={bar.sub}
