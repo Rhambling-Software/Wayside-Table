@@ -193,8 +193,10 @@ describe("Preview", () => {
       // Open, still loading.
       expect(scroll).toHaveBeenCalledTimes(1);
       expect(await screen.findByText("Blackfen adder")).toBeInTheDocument();
-      // Drawn: its actions are now where the bottom of the panel is.
-      expect(scroll).toHaveBeenCalledTimes(2);
+      // Drawn: its actions are now where the bottom of the panel is. The
+      // text is there at commit and the scroll comes from a passive effect
+      // after it, so wait for the call itself (#1039).
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2));
       await userEvent.click(screen.getByRole("button", { name: /Add to the shelf/ }));
       expect(await screen.findByRole("alert")).toBeInTheDocument();
       expect(scroll).toHaveBeenCalledTimes(2);
