@@ -85,6 +85,19 @@
   font-size: var(--step-1);
 }
 
+/* A figure with its small "History" beside it (#1020). */
+.pty-fig {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.pty-fig .pty-total {
+  margin: 0;
+}
+
 .pty-total {
   margin: var(--sp-2) 0 0;
 }

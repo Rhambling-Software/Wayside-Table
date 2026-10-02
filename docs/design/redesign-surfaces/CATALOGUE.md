@@ -424,7 +424,7 @@ All twelve are recorded here with the rest.
 | [WIKI-9](#wiki-9) | Draft review (compare and edit a generated draft) | 27 | 0 | 0 | 8 |
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
 | [WIKI-11](#wiki-11) | The map | 0 | 0 | 14 | 1 |
-| [WIKI-12](#wiki-12) | The party | 22 | 0 | 20 | 3 |
+| [WIKI-12](#wiki-12) | The party | 22 | 0 | 21 | 3 |
 | [WIKI-13](#wiki-13) | A quest and the quest log | 17 | 0 | 10 | 5 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
 | [WIKI-15](#wiki-15) | Rules | 0 | 2 | 9 | 5 |
@@ -3775,7 +3775,7 @@ _Today:_ new (#593); today loot ledger, quest log on CampaignDetail
 | SE-134 | Loot & XP load error + retry | member | `SessionDetail.jsx:2192-2200` | without this the panel would look like "nothing was awarded" (#377) |
 | SE-135 | Loot & XP panel absent when nothing to show and no error | member | `SessionDetail.jsx:2192` | fetched unconditionally regardless of session status — see Notes |
 
-**Planned** (20)
+**Planned** (21)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3799,6 +3799,7 @@ _Today:_ new (#593); today loot ledger, quest log on CampaignDetail
 | IS-220 | GM approves, or edits then approves, a downtime entry | GM | #124 | pending/approved |
 | IS-221 | Per-member downtime-day totals shown between two sessions | member | #124 | — |
 | IS-234 | Pronoun shown on the party page | member | #653 | — |
+| IS-480 | The party page's XP and gold show their figures and a small "History" beside each, which opens the full entries (newest first, with the same Remove and its Undo) in a dialog titled "XP history" / "Gold history"; no History when there is none; Award XP and Add gold stay on the page (#1020: "only the current numbers shown and maybe a small history link") | member, GM | #1020; lane 8 P5 (D6) | the figure with History; the history dialog; none yet, no control |
 
 **Also shown or reached here** (3): CA-066 (CAMP-13), IS-088 (WIKI-3), PR-135 (PREP-2)
 
@@ -5014,12 +5015,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 466 | 466 |
+| IS | 467 | 467 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1735** | **1735** |
+| **Total** | **1736** | **1736** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
