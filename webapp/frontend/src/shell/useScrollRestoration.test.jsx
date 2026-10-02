@@ -19,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, Outlet, createMemoryRouter, useLocation } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { useScrollRestoration } from "./useScrollRestoration.js";
+import { HEADING_WAIT } from "./useRouteFocus.js";
 
 function Frame() {
   const { pathname, hash } = useLocation();
@@ -199,5 +200,136 @@ describe(".book__main across a navigation", () => {
         expect.objectContaining({ block: "start" }),
       ),
     );
+  });
+});
+
+/**
+ * A scroller with a height the test controls and the clamping a real one does
+ * (#1023): assigning past what the content can reach lands at the end, and a
+ * move says so with a scroll event, as a browser's would.
+ */
+function fakeScroller(main, height) {
+  const layout = { height };
+  let top = 0;
+  const move = (to) => {
+    const next = Math.min(Math.max(0, to), Math.max(0, layout.height - 500));
+    if (next === top) return;
+    top = next;
+    queueMicrotask(() => main.dispatchEvent(new Event("scroll")));
+  };
+  Object.defineProperty(main, "clientHeight", { get: () => 500 });
+  Object.defineProperty(main, "scrollHeight", { get: () => layout.height });
+  Object.defineProperty(main, "scrollTop", { get: () => top, set: move });
+  layout.resize = (h) => {
+    layout.height = h;
+    move(top); // the content shrank under the position: clamp
+  };
+  return layout;
+}
+
+/** A page that is short until its data arrives, then long. */
+function Grows() {
+  return useReady() ? <h1>Growing page</h1> : <p>Loading…</p>;
+}
+
+function renderGrowing() {
+  data.arrived = true;
+  const router = createMemoryRouter(
+    [
+      {
+        element: <Frame />,
+        children: [
+          { path: "/grow", element: <Grows /> },
+          { path: "/b", element: <h1>Page B</h1> },
+        ],
+      },
+    ],
+    { initialEntries: ["/grow"] },
+  );
+  render(<RouterProvider router={router} />);
+  const main = screen.getByTestId("main");
+  const layout = fakeScroller(main, 3000);
+  return { router, main, layout };
+}
+
+/** Out to /b and back, with the page not drawn again yet (short, loading). */
+async function backToAShortPage({ router, main, layout }, user) {
+  scrollTo(main, 1200);
+  await user.click(screen.getByRole("link", { name: "To B" }));
+  await screen.findByRole("heading", { name: "Page B" });
+  layout.resize(600);
+  data.arrived = false;
+  data.waiting.clear();
+  await act(() => router.navigate(-1));
+  await screen.findByText("Loading…");
+}
+
+describe("a back navigation to a page that draws its content late (#1023)", () => {
+  it("lands on the saved position once the page is tall enough, not where it was clamped", async () => {
+    const user = userEvent.setup();
+    const scene = renderGrowing();
+    await backToAShortPage(scene, user);
+    expect(scene.main.scrollTop).toBe(100); // as far as the short page goes
+
+    scene.layout.height = 3000;
+    arrive();
+    await screen.findByRole("heading", { name: "Growing page" });
+    expect(scene.main.scrollTop).toBe(1200);
+  });
+
+  it("does not remember the clamped position as the reader's", async () => {
+    const user = userEvent.setup();
+    const scene = renderGrowing();
+    await backToAShortPage(scene, user);
+    scene.layout.height = 3000;
+    arrive();
+    await screen.findByRole("heading", { name: "Growing page" });
+
+    // Away and back again, the page already tall: it must still be 1200, not
+    // the 100 the short draw was clamped to.
+    await user.click(screen.getByRole("link", { name: "To B" }));
+    await screen.findByRole("heading", { name: "Page B" });
+    data.arrived = true;
+    await act(() => scene.router.navigate(-1));
+    await screen.findByRole("heading", { name: "Growing page" });
+    expect(scene.main.scrollTop).toBe(1200);
+  });
+
+  it.each([
+    ["wheel", (main) => main.dispatchEvent(new Event("wheel", { bubbles: true }))],
+    ["touch", (main) => main.dispatchEvent(new Event("touchstart", { bubbles: true }))],
+    ["pointer press on the scrollbar", (main) => main.dispatchEvent(new Event("pointerdown", { bubbles: true }))],
+    ["key", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }))],
+  ])("stops trying the moment the reader scrolls (%s)", async (_name, act_) => {
+    const user = userEvent.setup();
+    const scene = renderGrowing();
+    await backToAShortPage(scene, user);
+    act(() => act_(scene.main));
+
+    scene.layout.height = 3000;
+    arrive();
+    await screen.findByRole("heading", { name: "Growing page" });
+    expect(scene.main.scrollTop).toBe(100);
+  });
+
+  it("gives up after the same wait the fragment look-up has", async () => {
+    const user = userEvent.setup();
+    const scene = renderGrowing();
+    await backToAShortPage(scene, user);
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // The restore's timer was started before fake timers: restart it by
+      // going round once more with them on.
+      await act(() => scene.router.navigate("/b"));
+      await act(() => scene.router.navigate(-1));
+      act(() => vi.advanceTimersByTime(HEADING_WAIT + 1));
+    } finally {
+      vi.useRealTimers();
+    }
+    scene.layout.height = 3000;
+    arrive();
+    await screen.findByRole("heading", { name: "Growing page" });
+    expect(scene.main.scrollTop).not.toBe(1200);
   });
 });

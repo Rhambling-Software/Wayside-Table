@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppBar } from "./index.jsx";
@@ -96,5 +98,21 @@ describe("AppBar", () => {
 
     rerender(<AppBar onContents={onContents} contentsOpen />);
     expect(screen.getByRole("button", { name: "Contents" })).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+// jsdom does not load the stylesheet, so the target size is read from its rules (#1023).
+describe("AppBar — icon buttons are --touch wide as well as tall on a phone", () => {
+  const css = readFileSync(resolve(__dirname, "AppBar.css"), "utf8").replace(/\r/g, "");
+  it.each([
+    ["a coarse pointer", "@media (pointer: coarse)"],
+    ["the phone-width bar", "@container app (max-width: 640px)"],
+  ])("on %s", (_, at) => {
+    const block = css.slice(css.indexOf(`${at} {`));
+    const rule = block.slice(0, block.indexOf("\n}\n"));
+    expect(rule).toMatch(/\.appbar__bell/);
+    expect(rule).toMatch(/\.appbar__contents/);
+    expect(rule).toMatch(/min-width:\s*var\(--touch\)/);
+    expect(rule).toMatch(/min-height:\s*var\(--touch\)/);
   });
 });

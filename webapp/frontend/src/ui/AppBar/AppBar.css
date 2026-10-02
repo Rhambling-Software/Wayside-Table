@@ -116,6 +116,30 @@
   display: none;
 }
 
+/* The bar's two icon buttons — the bell and the Contents — are small buttons
+   (`.btn--sm`) holding one glyph, so they were 44px tall on a touch screen and
+   36px wide (#1023). A finger is asked for `--touch` each way, on a coarse
+   pointer and wherever the bar is drawn at phone width; the desktop bar keeps
+   its small buttons. (The account button, `.appbar__me`, already asks both on
+   a coarse pointer — AccountMenu.css.) */
+@media (pointer: coarse) {
+  .appbar .appbar__bell,
+  .appbar .appbar__contents {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+}
+@container app (max-width: 640px) {
+  .appbar .appbar__bell,
+  .appbar .appbar__contents,
+  .appbar .appbar__me {
+    display: inline-grid;
+    place-items: center;
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+}
+
 @container app (max-width: 640px) {
   /* The bar carries five things now; the wordmark shrinks to a mark. */
   .appbar {

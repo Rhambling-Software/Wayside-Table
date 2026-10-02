@@ -873,47 +873,6 @@ export default function Editor() {
         </Fold>
       )}
 
-      {/* The save row: one Save for the text, the fields, the facts and the
-          timeline (lane 6c's one Save). */}
-      <div className="ed-actions">
-        {isNew ? (
-          <>
-            {createError && (
-              <p className="form__err" role="alert">
-                <Icon name="warning" /> {createError}
-              </p>
-            )}
-            <Button variant="primary" busy={creating} disabled={!draft.title.trim() || creating} onClick={() => create()}>
-              {creating ? "Creating…" : suggestOnly ? "Suggest this page" : "Create the page"}
-            </Button>
-            <Link className="btn btn--ghost" to={backTo}>
-              Cancel
-            </Link>
-          </>
-        ) : (
-          <>
-            <SaveLine
-              state={saveState === "conflict" ? "idle" : saveState}
-              at={savedAt}
-              dirty={dirty}
-              detail={saveDetail}
-              onRetry={dirty ? () => save() : null}
-            />
-            <Button
-              variant="primary"
-              busy={saveState === "saving"}
-              disabled={!dirty || saveState === "saving" || saveState === "conflict"}
-              onClick={() => save()}
-            >
-              {suggestOnly ? "Suggest it" : "Save"}
-            </Button>
-            <Link className="btn btn--ghost" to={backTo}>
-              {dirty ? "Cancel" : "Done"}
-            </Link>
-          </>
-        )}
-      </div>
-
       {!section && (
         <>
           <RowsEditor
@@ -985,6 +944,53 @@ export default function Editor() {
           )}
         </>
       )}
+
+      {/* The save row: one Save for the text, the fields, the facts and the
+          timeline (lane 6c's one Save). It is the document's last child, and
+          sticky, so it stays at the window's bottom for every section above it
+          and settles at the end of the page, clear of the footer (#1023): a
+          `position: sticky; bottom: 0` row only holds while its natural place
+          is still below the window, and mid-page that was lost the moment the
+          reader scrolled past it. The stat block, picture, relationships and
+          owners each save themselves, on their own buttons. */}
+      <div className="ed-actions">
+        {isNew ? (
+          <>
+            {createError && (
+              <p className="form__err" role="alert">
+                <Icon name="warning" /> {createError}
+              </p>
+            )}
+            <Button variant="primary" busy={creating} disabled={!draft.title.trim() || creating} onClick={() => create()}>
+              {creating ? "Creating…" : suggestOnly ? "Suggest this page" : "Create the page"}
+            </Button>
+            <Link className="btn btn--ghost" to={backTo}>
+              Cancel
+            </Link>
+          </>
+        ) : (
+          <>
+            <SaveLine
+              state={saveState === "conflict" ? "idle" : saveState}
+              at={savedAt}
+              dirty={dirty}
+              detail={saveDetail}
+              onRetry={dirty ? () => save() : null}
+            />
+            <Button
+              variant="primary"
+              busy={saveState === "saving"}
+              disabled={!dirty || saveState === "saving" || saveState === "conflict"}
+              onClick={() => save()}
+            >
+              {suggestOnly ? "Suggest it" : "Save"}
+            </Button>
+            <Link className="btn btn--ghost" to={backTo}>
+              {dirty ? "Cancel" : "Done"}
+            </Link>
+          </>
+        )}
+      </div>
     </Doc>
   );
 }

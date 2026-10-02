@@ -1,0 +1,1 @@
+- **[webapp] The wiki editor's Save row stays at the bottom of the window all the way down the page.** It used to leave the screen once the reader scrolled past it to the stat block, picture and relationships; it is now the last thing in the editor and settles at the end of the page, above the footer (#1023).

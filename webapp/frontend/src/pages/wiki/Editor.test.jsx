@@ -361,6 +361,16 @@ describe("Editor — the rest of the page", () => {
     expect(screen.queryByRole("link", { name: "Open the sheet" })).not.toBeInTheDocument();
   });
 
+  it("keeps the Save row after every section, so its sticky container spans them all (#1023)", async () => {
+    setup({ who: "gm", entry: { entry_type: "player_character", title: "Ossian Vale" } });
+    await source();
+    const row = screen.getByRole("button", { name: "Save" }).closest(".ed-actions");
+    const doc = row.parentElement;
+    expect(doc.lastElementChild).toBe(row);
+    const rel = screen.getByRole("heading", { name: "Relationships" });
+    expect(row.compareDocumentPosition(rel) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
   it("gives a player no stat block section", async () => {
     setup({ who: "player", entry: { sheet: { id: "sheet-1" } } });
     await source();
