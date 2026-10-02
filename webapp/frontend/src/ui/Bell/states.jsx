@@ -1,14 +1,26 @@
 import { useState } from "react";
 import { Bell } from "./index.jsx";
 
-/* Open, because that is the state worth looking at; the bell still works. The
-   bed is room for the panel to hang in — the page gives a component that, not
-   the component itself. */
+/* Open, because that is the state worth looking at. The bed is room for the
+   panel to hang in — the page gives a component that, not the component
+   itself.
+
+   A still that starts open stays open (#1020): the panel closes on a press
+   anywhere outside it and on Escape, and on this page "outside" is everything
+   else, so pressing anything blanked every one of them with nothing to bring
+   it back. The one that starts closed is the one that opens and shuts. */
 function Demo({ startOpen = true, bed = "34rem", ...rest }) {
   const [open, setOpen] = useState(startOpen);
   return (
     <div style={{ minHeight: bed, display: "flex", justifyContent: "flex-end", alignItems: "flex-start" }}>
-      <Bell open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} {...rest} />
+      <Bell
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => {
+          if (!startOpen) setOpen(false);
+        }}
+        {...rest}
+      />
     </div>
   );
 }
