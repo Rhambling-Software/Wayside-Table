@@ -36,6 +36,7 @@ A = {
     'IS-018': (D, 'the search box'), 'IS-019': (D, 'every result’s summary'),
     'IS-052': (D, 'Recently revealed or updated, the top of Recent changes (D60)'),
     'IS-065': (D, 'Rules · 2, in the same box'),
+    'IS-483': (X, '#1033, built without a drawing: a rules hit in this box opens Find’s preview (IS-380) in a dialog; placed on SH-9'),
     'IS-124': (D, 'Where the party is; Recently revealed or updated; People the party has met'),
     'CA-181': (C, 'the Contents: the wiki’s chapters, and Suggested wiki updates with its count for the GM'),
     'CA-186': (C, 'the wiki is chapters of the Contents, not a workspace to enter'),

@@ -369,7 +369,7 @@ All twelve are recorded here with the rest.
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
 | [SH-7](#sh-7) | Shared patterns | 6 | 0 | 11 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 1 | 0 |
-| [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 6 | 0 |
+| [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 8 | 0 |
 | [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 3 |
 | [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 3 | 1 |
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 1 | 0 |
@@ -413,7 +413,7 @@ All twelve are recorded here with the rest.
 | [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 10 | 32 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
-| [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
+| [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 6 |
 | [WIKI-2](#wiki-2) | Browse a group (People, Places, Groups, Things, Events, Lore) | 10 | 4 | 2 | 2 |
 | [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 16 |
 | [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 6 |
@@ -1086,7 +1086,7 @@ _Today:_ new (#667)
 - **Opens:** nothing; results render in place or on their own page, which the mockup decides.
 - **Watch for:** it must not become a second search box — #593's rule is one box with results tagged by kind, and this widens that one rather than adding to it. Two campaigns never share a result list.
 
-**Planned** (6)
+**Planned** (8)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1096,6 +1096,8 @@ _Today:_ new (#667)
 | IS-301 | Results are filtered on the server by the reader's audience, so a player never sees GM-only material in a result | member/GM | #667; same audience model as #593 | player view vs GM view of the same query |
 | IS-302 | GM-only results carry a visible mark, so a GM can tell what a player would not see (open question) | GM | #667 | — |
 | IS-303 | On a phone the app bar has no room for a permanent input: a search icon opens a full-screen search sheet (to settle when drawn) | member | #667 | phone vs desktop · also: SH-1 |
+| IS-482 | The page behind the search panel's "All 14 in Wiki" and "See all 23 results" (the drawing's "Three per kind, then a way into the rest"), at `/campaigns/:id/search?q=…`: every match of the query, grouped by kind in the panel's order, each group headed with its name and how many there are, each row as the panel draws it (the query marked, "GM only" and "Spoken" said by a chip). A row of links narrows it to one kind — "All", then each kind that has matches with its count, the current one marked — and the kind is in the address (`kind=wiki`; several with commas, which is what the wiki's own box means by "See all"). The page has no search box: the app bar's is the only one (#593), and Enter in it comes here. A GM gets the panel's "Look inside transcripts" switch, kept in the address; a player never does, and is sent nothing a player may not see. A kind with more than 200 matches lists the first 200 and says "The first 200 of 340, best matches first." The panel's counts are the true ones (it said "Rules · 10" over more) (#1033) | member, GM | #1033; #667 left the panel's two links unbuilt (`shell/AppFrame.jsx`: "No results page yet"), so a kind stopped at ten with no way to the rest; `webapp/frontend/src/pages/SearchResults.jsx` | fewer than two letters ("One more letter…"); no query; loading; nothing found, naming the campaign; a named kind with nothing; error with retry; many results; more than the page lists; one kind; several kinds; transcripts on (GM); player vs GM; phone (one column) |
+| IS-483 | Choosing a rules hit opens the rule where you are — a dialog named for the rule, with its text or, for a creature, its block (Find's own preview, IS-380, as the prep drawers use it, IS-472), "GM only" when it is, and Close; Escape closes it too, and focus goes back to the row it was opened from. From the app bar's panel, from the wiki's own box, and from the page of results, where a rule's row is a button and every other row a link. Before this a rules hit had nowhere to go (`href: null`) and choosing one did nothing (#1033) | member, GM | #1033; #667 (the server sends a rule no address: the app has no page for a rules entry); `webapp/frontend/src/components/rulePeek/` | loading; open; a rule that would not load, with Try again; GM-only rule (GM) · also: WIKI-1 |
 
 ## HOME — outside any campaign
 
@@ -3195,7 +3197,7 @@ _Today:_ `/campaigns/:id/wiki` (CampaignStoryline), WikiSearch
 | IS-065 | Rules-content search results tagged within the one wiki search box | member | #593 (+ #553) | — · also: WIKI-15 |
 | IS-124 | Wiki front page: a map of where the party is, recently revealed/updated articles, and the people the party has met | member | #593 | — |
 
-**Also shown or reached here** (5): CA-181 (CAMP-6), CA-186 (CAMP-6), IS-023 (TABLE-1), IS-203 (WIKI-10), TB-073 (TABLE-1)
+**Also shown or reached here** (6): CA-181 (CAMP-6), CA-186 (CAMP-6), IS-023 (TABLE-1), IS-203 (WIKI-10), IS-483 (SH-9), TB-073 (TABLE-1)
 
 <a id="wiki-2"></a>
 ### WIKI-2 · Browse a group (People, Places, Groups, Things, Events, Lore)
@@ -5028,12 +5030,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 475 | 475 |
+| IS | 477 | 477 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1744** | **1744** |
+| **Total** | **1746** | **1746** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
