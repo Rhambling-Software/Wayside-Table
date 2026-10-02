@@ -723,12 +723,35 @@ ul.plan__list {
   border-bottom-left-radius: calc(var(--r-3) - 1px);
   border-bottom-right-radius: calc(var(--r-3) - 1px);
 }
-/* Rename and Delete are a line of text's links: on a touch screen each still
-   takes a finger (WCAG 2.5.8's 24px, and room between the two). */
+/* Rename and Delete are a line of text's links on a desk. Under a finger each
+   is a 44px target with room between them — Delete is the one that takes
+   something away, and it sat 11px from Rename at 24px high (#1020). The words
+   stay where they were: the target grows round them. Said twice, for a touch
+   screen of any width and for the phone's width whatever points at it. */
 @media (pointer: coarse) {
+  .qb-prep .sg__meta {
+    gap: var(--sp-1) var(--sp-3);
+  }
   .qb-prep .sg__meta .linkish {
-    min-height: 1.5rem;
-    padding: 0 var(--sp-1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch);
+    min-width: var(--touch);
+    padding: 0 var(--sp-2);
+  }
+}
+@container app (max-width: 640px) {
+  .qb-prep .sg__meta {
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .qb-prep .sg__meta .linkish {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch);
+    min-width: var(--touch);
+    padding: 0 var(--sp-2);
   }
 }
 .qb-prep .sg__empty {
