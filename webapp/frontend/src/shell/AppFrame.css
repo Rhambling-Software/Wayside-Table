@@ -42,7 +42,14 @@
    short page and at the end of the content on a long one. This replaces the
    `min-height: 100%` above for the frame's own scroller, where the footer
    would otherwise always have been a screen below the fold. */
-.qb-frame .book__main {
+.qb-frame .book__scroll {
+  display: flex;
+  flex-direction: column;
+}
+/* The `<main>` is the page and nothing else: it takes the leftover height and
+   is itself a column, so `.qb-legacy` can take all of it. */
+.qb-frame .book__scroll > .book__main {
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
@@ -50,7 +57,7 @@
   flex: 1 0 auto;
   min-height: 0;
 }
-.qb-frame .book__main > .foot {
+.qb-frame .book__scroll > .foot {
   flex: none;
 }
 /* …but around a rebuilt page it is paper (D110). Its `bg-white` used to show

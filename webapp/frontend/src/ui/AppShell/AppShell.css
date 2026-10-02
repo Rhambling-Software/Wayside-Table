@@ -40,7 +40,7 @@
    phone a tap's click comes a moment after the finger lifts, and lands on
    whatever has slid under it by then (J5's lost Strike and Reword taps). A
    jump the reader asked for glides on its own (`jumpTo`, ui/motion.js). */
-.book__main {
+.book__scroll {
   overflow-y: auto;
   min-height: 0;
 }

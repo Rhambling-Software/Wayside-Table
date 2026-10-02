@@ -722,11 +722,11 @@ describe("inside a campaign", () => {
   });
 });
 
-/* The footer is at the bottom of the page at every width (#1020): the last
-   thing inside the scroller, not a strip under it. jsdom lays nothing out, so
-   what is asserted is where it is in the document. */
+/* The footer is at the bottom of the page at every width (#1020): inside the
+   scroller, after the `<main>` and not in it. jsdom lays nothing out, so what
+   is asserted is where it is in the document. */
 describe("the footer's place", () => {
-  it("is the last thing inside the scrolling page, and the only contentinfo", async () => {
+  it("is the one top-level contentinfo, in the scroller after the main and not inside it", async () => {
     renderAt("/dashboard");
     await screen.findByText("Home page");
 
@@ -734,9 +734,15 @@ describe("the footer's place", () => {
     const foot = screen.getByRole("contentinfo");
     const main = document.getElementById("main");
     expect(main).toHaveClass("book__main");
-    expect(foot.parentElement).toBe(main);
-    expect(main.lastElementChild).toBe(foot);
-    // Not also a strip under the page.
+    const scroller = main.parentElement;
+    expect(scroller).toHaveClass("book__scroll");
+    expect(foot.parentElement).toBe(scroller);
+    expect(scroller.lastElementChild).toBe(foot);
+    expect(main.nextElementSibling).toBe(foot);
+    // The page's landmark holds the page only, and the footer has no role of
+    // its own to say: nothing above it makes it anything but contentinfo.
+    expect(main.querySelector("footer, .foot, [role=contentinfo]")).toBeNull();
+    expect(foot).not.toHaveAttribute("role");
     expect(document.querySelectorAll(".foot")).toHaveLength(1);
     await waitFor(() => expect(foot).toHaveTextContent("Quest Board 4.5.0"));
   });
@@ -744,32 +750,33 @@ describe("the footer's place", () => {
   it("is under the page's column only: the Contents rail is beside the scroller, not above it", async () => {
     renderAt("/dashboard");
     await screen.findByText("Home page");
-    const book = document.querySelector(".book");
-    const foot = screen.getByRole("contentinfo");
-    const railEl = book.querySelector(".rail");
+    const railEl = document.querySelector(".book .rail");
     expect(railEl).not.toBeNull();
-    expect(railEl.contains(foot)).toBe(false);
-    expect(foot.closest(".book__main")).not.toBeNull();
+    expect(railEl.contains(screen.getByRole("contentinfo"))).toBe(false);
+    expect(railEl.parentElement).toBe(document.querySelector(".book"));
+    expect(screen.getByRole("contentinfo").closest(".book__scroll")).not.toBeNull();
   });
 
-  it("is there inside a campaign, and after the page", async () => {
+  it("is there inside a campaign, after the page", async () => {
     renderAt("/campaigns/c1");
     await screen.findByText("This week page");
     const main = document.getElementById("main");
     expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
-    expect(main.lastElementChild).toBe(screen.getByRole("contentinfo"));
+    expect(main.nextElementSibling).toBe(screen.getByRole("contentinfo"));
     expect(main.firstElementChild).toHaveClass("qb-legacy");
   });
 
-  it("keeps the skip link landing on the main region it is inside", async () => {
+  it("keeps the skip link landing on the main region, which is still the focus target", async () => {
     const user = userEvent.setup();
     renderAt("/dashboard");
     await screen.findByText("Home page");
+    const main = document.getElementById("main");
+    expect(main).toHaveAttribute("tabindex", "-1");
     await user.click(screen.getByRole("link", { name: "Skip to the page" }));
-    expect(document.getElementById("main")).toHaveFocus();
+    expect(main).toHaveFocus();
   });
 
-  it("still takes its doors through the router from inside the page", async () => {
+  it("takes its doors through the router like the rest of the chrome", async () => {
     const user = userEvent.setup();
     const router = renderAt("/dashboard");
     await screen.findByText("Home page");

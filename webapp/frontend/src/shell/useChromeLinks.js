@@ -16,7 +16,7 @@
  *
  * What it deliberately leaves alone:
  *
- *   - anything inside the Book's `<main>`, except the footer. That is the page, and the pages have
+ *   - anything inside the Book's `<main>`. That is the page, and the pages have
  *     their own `<Link>`s — and their own genuinely native links (`/auth/logout`
  *     ends the session on the server and must be a real navigation).
  *   - a click someone has already handled (`defaultPrevented`).
@@ -32,9 +32,7 @@ const MAIN = ".book__main";
 function routable(a, e) {
   if (e.defaultPrevented) return false;
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false;
-  // The footer is chrome even where it sits inside the `<main>` (a phone's
-  // puts it at the end of the page, #1020): its doors are plain anchors.
-  if (!a || (a.closest(MAIN) && !a.closest(".foot"))) return false;
+  if (!a || a.closest(MAIN)) return false;
   if (a.target && a.target !== "_self") return false;
   if (a.hasAttribute("download")) return false;
   if (a.getAttribute("rel")?.split(/\s+/).includes("external")) return false;
