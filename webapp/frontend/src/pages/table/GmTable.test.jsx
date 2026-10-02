@@ -1021,6 +1021,17 @@ describe("the sweep", () => {
   };
   const rowOf = (sweep, name) => within(sweep).getByText(name).closest("li");
 
+  it("opens from the bar, by the name the session page gives it (IS-476)", async () => {
+    renderBoard();
+    await loaded();
+    expect(screen.queryByRole("button", { name: /End of session/ })).not.toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Sweep the shelf…" }));
+    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    // Each row settles on its own; Done is the only way out, and changes nothing.
+    await userEvent.click(within(sweep).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog", { name: "What to keep from tonight" })).not.toBeInTheDocument();
+  });
+
   it("lists every card with what it is, and says what to do (TB-057)", async () => {
     const sweep = await openSweep();
     expect(within(sweep).getByText(/Every card you touched/)).toBeInTheDocument();
@@ -1258,7 +1269,7 @@ describe("on a phone", () => {
     expect(screen.queryByRole("heading", { name: /Shelf/ })).not.toBeInTheDocument();
     expect(within(list).getAllByRole("button")).toHaveLength(3);
     expect(screen.getByText("Nothing on stage. Tap a card to put it there.")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /End of session/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Sweep the shelf/ }).length).toBeGreaterThan(0);
   });
 
   it("has no Find, quick note or scenes (D34), and Ctrl K opens nothing", async () => {
