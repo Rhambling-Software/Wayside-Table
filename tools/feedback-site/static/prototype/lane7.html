@@ -673,7 +673,7 @@ function recordingDoc(o) {
           <input class="field" value="" style="max-width: 5.5rem" aria-label="Months to keep transcripts" disabled><span class="faint">months</span>
         </div>
         <div class="form__hint">This instance keeps transcripts <b>for good</b>, and sets no limit.
-          ${ic('warning')} There is no bin behind a deleted transcript, the way there is for audio.</div>
+          A transcript that goes waits in a bin first, as audio does, and you are told three days before it goes for good.</div>
       </div>
     </section>
 
@@ -720,30 +720,32 @@ function retentionConfirm(kind) {
   </div></div>`;
   if (kind === 'both') return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>Shorten both?</h3>
-    <p style="margin: 0"><b class="modal__danger">Transcripts: eight sessions&rsquo; go for good</b> &mdash; Sessions&nbsp;1
-      to&nbsp;8. There is no bin behind a transcript, and for six of them the audio is already gone.</p>
-    <p style="margin: var(--sp-3) 0 0"><b>Recordings: three sessions&rsquo; audio goes to the bin</b> for a week, with
-      three days&rsquo; warning before it goes for good.</p>
+    <p style="margin: 0"><b>Transcripts: eight sessions go to the bin</b> &mdash; Sessions&nbsp;1
+      to&nbsp;8.</p>
+    <p style="margin: var(--sp-3) 0 0"><b>Recordings: three sessions&rsquo; audio goes to the bin</b> as well.</p>
+    <p style="margin: var(--sp-3) 0 0">Both stay in the bin a week, and you are told three days before they go for good.
+      Until then nobody can read or search a transcript in the bin, and a GM can restore it from its session&rsquo;s
+      Review tab.</p>
     <div class="modal__take">
       <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
       <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
     </div>
     <div class="modal__acts"><button type="button" class="btn">Cancel</button>
-      <button type="button" class="btn btn--danger">Shorten both</button></div>
+      <button type="button" class="btn btn--primary">Shorten both</button></div>
   </div></div>`;
   return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>Keep transcripts for 3 months?</h3>
     <p style="margin: 0"><b>Eight sessions have transcripts older than that</b> &mdash; Sessions&nbsp;1 to&nbsp;8, March
-      to June, including <i>The Amberwake Accord</i>. They go the next time the nightly clean-up runs.</p>
-    <p style="margin: var(--sp-3) 0 0"><b class="modal__danger">A deleted transcript is gone.</b> There is no bin behind
-      it the way there is for a recording &mdash; and for six of these eight the audio has already been binned, so the
-      transcript is the only record left of what was said.</p>
+      to June, including <i>The Amberwake Accord</i>. They go to the bin the next time the nightly clean-up runs.</p>
+    <p style="margin: var(--sp-3) 0 0">They stay in the bin a week, and you are told three days before they go for good.
+      Until then nobody can read or search them, and a GM can restore one from its session&rsquo;s Review tab. The
+      summaries are not touched.</p>
     <div class="modal__take">
       <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
       <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
     </div>
     <div class="modal__acts"><button type="button" class="btn">Cancel</button>
-      <button type="button" class="btn btn--danger">Keep for 3 months</button></div>
+      <button type="button" class="btn btn--primary">Keep for 3 months</button></div>
   </div></div>`;
 }
 
@@ -1536,13 +1538,13 @@ function retForm(o) {
         ${pick([['forever', 'Keeping them'], ['months', 'Keeping them for']], 'forever')}</div>
       <div class="ret"><div class="ret__h"><b>No campaign may keep them longer than</b><span class="faint">the cap</span></div>
         <div class="row-wrap"><input class="field" value="" placeholder="No limit" style="max-width: 7rem" aria-label="Months"><span class="faint">months</span></div>
-        <div class="form__hint">${ic('warning')} There is no bin behind a transcript. A cap that is shorter than what a campaign keeps now asks before anything goes.</div></div>
+        <div class="form__hint">A transcript that goes waits in a bin first, for as long as the bin keeps audio. A cap shorter than what a campaign keeps now asks before anything goes.</div></div>
     </section>
     ${o.save === 'saved' ? quiet('Saved', 'The nightly clean-up uses these from tonight.') : o.save === 'error' ? warn('Not saved', 'The server did not answer, so nothing changed. Try again.') : ''}
     <div class="form__acts"><button type="button" class="btn btn--primary"${o.save === 'busy' ? ' disabled' : ''}>${o.save === 'busy' ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn">Cancel</button></div>`;
 }
-const capConfirm = () => modal('Cap transcripts at 12 months?', `<p style="margin: 0"><b class="modal__danger">The Salt Crown keeps its transcripts for good today.</b> Under the cap, <b>9 of its sessions</b> are older than 12 months, and their transcripts go the next time the nightly clean-up runs.</p>
-  <p style="margin: var(--sp-3) 0 0">There is no bin behind a transcript, and the audio for all nine went long ago, so these are the only record of those sessions. Its GM, Rook Tallis, has not been here since January and will not see a warning in time.</p>
+const capConfirm = () => modal('Cap transcripts at 12 months?', `<p style="margin: 0"><b class="modal__danger">The Salt Crown keeps its transcripts for good today.</b> Under the cap, <b>9 of its sessions</b> are older than 12 months, and their transcripts go to the bin the next time the nightly clean-up runs.</p>
+  <p style="margin: var(--sp-3) 0 0">They wait there for as long as the bin keeps audio, and the audio for all nine went long ago, so these are the only record of those sessions. Its GM, Rook Tallis, has not been here since January and will not see a warning in time.</p>
   <div class="modal__take"><div><b>Take a copy first?</b><span class="form__hint">An export of The Salt Crown carries every transcript it holds.</span></div>${b(`${ic('lore')} Export it`)}</div>`,
   b('Cancel') + b('Cap at 12 months', { danger: true }));
 const RECS = [
