@@ -3236,7 +3236,7 @@ _Today:_ wiki category sidebar
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
-| IS-024 | Browse by group: People, Places, Groups, Things, Events, Lore | member | #593 | — |
+| IS-024 | Browse by group: People, Places, Groups, Things, Events, Lore, and Quests (the seventh row, to the quest log; every entry type has a row, a quest's being Quests, #1020) | member | #593 | — |
 | IS-025 | Quest added as a wiki article type | member | #593 | — · also: WIKI-13 |
 
 **Also shown or reached here** (2): WK-003 (WIKI-1), WK-029 (WIKI-1)

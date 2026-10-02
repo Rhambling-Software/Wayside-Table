@@ -4,7 +4,7 @@
  * Replaces `WikiFront.test.jsx` (deleted with the page it tested).
  */
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import Front from "./Front.jsx";
 
@@ -136,6 +136,21 @@ describe("Front — a populated wiki", () => {
     expect(groups).toHaveTextContent(/Places\s*1/);
     expect(groups).toHaveTextContent(/Things\s*1/);
     expect(groups).toHaveTextContent(/Events\s*0/);
+  });
+
+  it("gives every type a place under Browse by group: quests go to the quest log (#1020)", async () => {
+    setup({
+      entries: [
+        entry({ id: "e1", title: "The Tidewatch Ledger", entry_type: "quest" }),
+        entry({ id: "e2", title: "The Drowned Halls", entry_type: "historical_event" }),
+        entry({ id: "e3", title: "Odile's creature", entry_type: "creature" }),
+      ],
+    });
+    await screen.findByRole("heading", { name: "Browse by group" });
+    const groups = screen.getByRole("navigation", { name: "Browse by group" });
+    expect(within(groups).getByRole("link", { name: /Quests\s*1/ })).toHaveAttribute("href", "/campaigns/campaign-1/wiki/quests");
+    expect(groups).toHaveTextContent(/Events\s*1/);
+    expect(groups).toHaveTextContent(/Lore\s*1/);
   });
 
   it("shows nobody the GM's fold", async () => {

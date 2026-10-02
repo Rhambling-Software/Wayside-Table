@@ -75,7 +75,7 @@ Scope read:
 | IS-021 | "Mentioned in" list on an article | member | #593 | empty when none | WIKI-3 |
 | IS-022 | Hover preview of a linked article | member | #593 | — | WIKI-3 + SH-7 |
 | IS-023 | Wiki search available inside Table mode | GM | #593 | — | TABLE-1 + WIKI-1 |
-| IS-024 | Browse by group: People, Places, Groups, Things, Events, Lore | member | #593 | — | WIKI-2 |
+| IS-024 | Browse by group: People, Places, Groups, Things, Events, Lore, and Quests (the seventh row, to the quest log; every entry type has a row, a quest's being Quests, #1020) | member | #593 | — | WIKI-2 |
 | IS-025 | Quest added as a wiki article type | member | #593 | — | WIKI-2 + WIKI-13 |
 | IS-026 | GM block in article text (`:::gm:::`), visually distinct from normal text | GM | #593 | — | WIKI-3 + WIKI-7 |
 | IS-027 | Server strips GM blocks before an article reaches a player — never present in the player payload | player | #593 | — | WIKI-3 (state) |
