@@ -262,3 +262,16 @@ export const applyLevelUp = (campaignId, sheetId, body, options = {}) =>
     body: JSON.stringify(body),
     ...options,
   });
+
+/**
+ * Route #29, Let them level up (D255): a milestone campaign's GM marks the
+ * character's next level as waiting, and its player may then level up. No
+ * version. → SheetOut; 403 for anyone but a GM; 409 in an XP campaign, at the
+ * last level, or for a character nobody plays.
+ */
+export const offerLevel = (campaignId, sheetId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/level-waiting`, { method: "PUT", ...options });
+
+/** Route #30, Take it back: nothing is waiting. → SheetOut. */
+export const takeLevelBack = (campaignId, sheetId, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/level-waiting`, { method: "DELETE", ...options });

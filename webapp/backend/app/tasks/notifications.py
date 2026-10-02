@@ -62,6 +62,13 @@ logger = logging.getLogger(__name__)
 #: messages about one summary in the same inbox.
 KINDS_WITHOUT_EMAIL: frozenset[str] = frozenset({NotificationKind.summary_ready.value})
 
+#: Kinds that never leave the instance on any channel: the bell is the whole
+#: of it. "Level n is waiting" (D255, #1007) is the sheet's own cue, which an
+#: XP campaign's player gets with no message at all; a milestone campaign's is
+#: told in the bell because nothing else on screen changes when the GM says
+#: so, and it goes no further than that — not by email, not to Discord.
+KINDS_IN_APP_ONLY: frozenset[str] = frozenset({NotificationKind.level_waiting.value})
+
 #: How long to keep looking for a row whose writer has not committed yet.
 _MISSING_ROW_RETRY_SECONDS = 5
 
@@ -119,6 +126,8 @@ async def _deliver(notification_id: str) -> bool:
         notification = await db.get(Notification, row_id)
         if notification is None:
             return False
+        if notification.kind in KINDS_IN_APP_ONLY:
+            return True
 
         reader = await db.get(User, notification.user_id)
         if reader is None:

@@ -34,14 +34,16 @@ def _module():
     return module
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (it moved here from
-    ``tests/test_audio_received_at_migration.py`` with ``b680d1e2f3a4``)."""
+def test_this_migration_sits_where_it_was_written():
+    """Its place in the chain. The "one head" pin follows the newest
+    migration: it came here from ``tests/test_audio_received_at_migration.py``
+    with ``b680d1e2f3a4``, and moved on to
+    ``tests/sheets/test_level_waiting_migration.py`` with ``c1007a1b2c3d``
+    (#1007)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["b680d1e2f3a4"]
     assert scripts.get_revision("b680d1e2f3a4").down_revision == "a798c0d1e2f3"
 
 
