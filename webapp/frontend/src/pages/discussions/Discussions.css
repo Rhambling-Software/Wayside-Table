@@ -207,11 +207,8 @@
   border-style: dashed;
 }
 /* A post that was unread when the thread was opened (#1020): a dot and the
-   word "New" beside the name, the name in heavier type; the accent edge only
-   backs those up, so colour is never the whole of it (IS-295, as the bell). */
-.post--new .post__who b {
-  font-weight: 700;
-}
+   word "New" beside the name are the marker, so colour is never the whole of
+   it (IS-295, as the bell). */
 .post__new {
   display: inline-flex;
   align-items: center;

@@ -135,6 +135,19 @@ describe("Group — empty and GM-only controls", () => {
     expect(await screen.findByText(/People appear as the GMs write them/)).toBeInTheDocument();
   });
 
+  it.each([
+    ["People", "Nothing here yet. People appear as the GMs write them."],
+    ["Places", "Nothing here yet. Places appear as the GMs write them."],
+    ["Groups", "Nothing here yet. Groups appear as the GMs write them."],
+    ["Things", "Nothing here yet. Things appear as the GMs write them."],
+    ["Events", "Nothing here yet. Events appear as the GMs write them."],
+    ["Lore", "Nothing here yet. Lore appears as the GMs write it."],
+  ])("reads correctly for a player in %s", async (name, line) => {
+    group = name;
+    setup({ role: PLAYER, items: [] });
+    expect(await screen.findByText(line)).toBeInTheDocument();
+  });
+
   it("tells the GM how to write the first page of a group", async () => {
     setup({ role: GM, items: [] });
     expect(await screen.findByText(/No people yet/)).toBeInTheDocument();

@@ -117,7 +117,9 @@ export default function Group() {
         <p className="muted">
           {gm
             ? `No ${group.toLowerCase()} yet. A page lands here when you write one, or approve one the recording suggests.`
-            : `Nothing here yet. ${group} appear as the GMs write them.`}
+            : group === "Lore"
+              ? "Nothing here yet. Lore appears as the GMs write it."
+              : `Nothing here yet. ${group} appear as the GMs write them.`}
         </p>
       ) : (
         <>
