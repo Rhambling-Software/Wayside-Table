@@ -421,7 +421,7 @@ window.QBS.config.sections = sectionsFor('gm');
 window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
 window.QBS.config.wikiToc = function (active, o) {
   const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
-    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'], ['w-quests', 'Quests'], ['w-map', 'The map'],
     ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
   if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
   return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;

@@ -775,7 +775,7 @@ const PARENT = { session13: 'sessions' };
 const ICON_BY_KEY = {
   thisweek: 'this-week', sessions: 'sessions', highlights: 'highlights', storyline: 'storyline',
   analytics: 'analytics', settings: 'settings', prep: 'prep', suggestions: 'suggestions',
-  wiki: 'wiki', 'w-People': 'people', 'w-Places': 'places', 'w-Groups': 'groups', 'w-Things': 'things',
+  wiki: 'wiki', 'w-People': 'people', 'w-Places': 'places', 'w-Groups': 'groups', 'w-Things': 'things', 'w-Events': 'events', 'w-Lore': 'lore',
   'w-quests': 'quests', 'w-map': 'map', 'w-party': 'party', 'w-handouts': 'handouts', 'w-rules': 'rules',
   'w-health': 'wiki-health', home: 'home', needs: 'needs-you', profile: 'members', help: 'help',
 };
@@ -1082,7 +1082,7 @@ const RAIL_GROUPS = ['People', 'Places', 'Groups', 'Things'];
 const KIND_GROUPS = new Set(['people', 'places', 'groups', 'things', 'events', 'lore']);
 const GROUP_ICON = { People: 'people', Places: 'places', Groups: 'groups', Things: 'things', Events: 'events', Lore: 'lore', Quests: 'quests' };
 const PARTY_ID = 'lowmoor-irregulars';
-const CHAPTER = { wiki: 'Front page', 'w-People': 'People', 'w-Places': 'Places', 'w-Groups': 'Groups', 'w-Things': 'Things', 'w-quests': 'Quests', 'w-handouts': 'Handouts' };
+const CHAPTER = { wiki: 'Front page', 'w-People': 'People', 'w-Places': 'Places', 'w-Groups': 'Groups', 'w-Things': 'Things', 'w-Events': 'Events', 'w-Lore': 'Lore', 'w-quests': 'Quests', 'w-handouts': 'Handouts' };
 const artById = id => QB.wiki.articles.find(a => a.id === id) || null;
 /* Who may see an article (mirrors shared/wiki.js: an unrevealed handout is the GM's). */
 const artVis = a => a.handout ? (a.handout.reveal ? (a.handout.reveal.to === 'everyone' ? 'all' : { only: a.handout.reveal.to }) : 'gm') : (a.vis || 'all');
@@ -1108,7 +1108,7 @@ function wikiHits(needle, { gm = false, viewer } = {}) {
 
 function wikiToc(active, o) {
   const gm = o.viewer !== 'player';
-  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'], ['w-Groups', 'Groups'], ['w-Things', 'Things'],
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'], ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'],
     ['w-quests', 'Quests'], ['w-map', 'The map'], ['w-party', gm ? 'The party' : 'Your party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules']];
   if (!gm) items.unshift(items.splice(7, 1)[0]); /* a player's wiki opens on their party */
   if (gm) items.push(['w-health', 'Wiki health', null, 'GM']);

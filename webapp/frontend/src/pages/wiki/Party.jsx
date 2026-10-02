@@ -716,17 +716,65 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
               </Button>
             )}
           </div>
-          <p className="pty-total">
-            <b className="tnum">{plain(xpPool)} XP</b> in the party’s pool
-          </p>
+          <div className="pty-fig">
+            <p className="pty-total">
+              <b className="tnum">{plain(xpPool)} XP</b> in the party’s pool
+            </p>
+            {xp.length > 0 && (
+              <Button size="sm" variant="ghost" aria-label="XP history" onClick={() => setModal("xpHistory")}>
+                History
+              </Button>
+            )}
+          </div>
           {xpEach.size > 0 && (
             <p className="faint pty-each">
               Each: {[...xpEach].map(([id, n]) => `${nameOf(id)} ${plain(n)}`).join(" · ")}
             </p>
           )}
-          {xp.length === 0 ? (
-            <p className="muted">No XP yet.</p>
-          ) : (
+          {xp.length === 0 && <p className="muted">No XP yet.</p>}
+          {modal !== "xpHistory" && xpRemoval.error && <InlineError>It did not save. {xpRemoval.error}</InlineError>}
+          {modal !== "xpHistory" && <Removed items={xpRemoval.removed} onUndo={xpRemoval.undo} />}
+        </div>
+        <div>
+          <div className="pty-two__head">
+            <h3>Gold</h3>
+            {canAdd && (
+              <Button size="sm" onClick={() => setModal("gold")}>
+                Add gold
+              </Button>
+            )}
+          </div>
+          <div className="pty-fig">
+            <p className="pty-total">
+              <b className="tnum">{coinText(all)}</b> in all; <b className="tnum">{coinText(fund)}</b> in the party fund
+            </p>
+            {gold.length > 0 && (
+              <Button size="sm" variant="ghost" aria-label="Gold history" onClick={() => setModal("goldHistory")}>
+                History
+              </Button>
+            )}
+          </div>
+          {goldEach.size > 0 && (
+            <p className="faint pty-each">
+              Each: {[...goldEach].map(([id, totals]) => `${nameOf(id)} ${coinText(totals)}`).join("; ")}
+            </p>
+          )}
+          {gold.length === 0 && <p className="muted">No gold yet.</p>}
+          {modal !== "goldHistory" && goldRemoval.error && <InlineError>It did not save. {goldRemoval.error}</InlineError>}
+          {modal !== "goldHistory" && <Removed items={goldRemoval.removed} onUndo={goldRemoval.undo} />}
+        </div>
+      </div>
+      {/* The full history, on request (#1020): the page keeps the figures. The
+          rows are the ones the page listed before, newest first (the server's
+          order), with the same Remove; Undo shows here while this is open. */}
+      <Modal
+        open={modal === "xpHistory" || modal === "goldHistory"}
+        onClose={close}
+        title={modal === "goldHistory" ? "Gold history" : "XP history"}
+        actions={<Button onClick={close}>Close</Button>}
+      >
+        {modal === "xpHistory" && (
+          <>
             <ul className="pty-moves">
               {xp.map((x) => (
                 <li key={x.id}>
@@ -744,30 +792,12 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
                 </li>
               ))}
             </ul>
-          )}
-          {xpRemoval.error && <InlineError>It did not save. {xpRemoval.error}</InlineError>}
-          <Removed items={xpRemoval.removed} onUndo={xpRemoval.undo} />
-        </div>
-        <div>
-          <div className="pty-two__head">
-            <h3>Gold</h3>
-            {canAdd && (
-              <Button size="sm" onClick={() => setModal("gold")}>
-                Add gold
-              </Button>
-            )}
-          </div>
-          <p className="pty-total">
-            <b className="tnum">{coinText(all)}</b> in all; <b className="tnum">{coinText(fund)}</b> in the party fund
-          </p>
-          {goldEach.size > 0 && (
-            <p className="faint pty-each">
-              Each: {[...goldEach].map(([id, totals]) => `${nameOf(id)} ${coinText(totals)}`).join("; ")}
-            </p>
-          )}
-          {gold.length === 0 ? (
-            <p className="muted">No gold yet.</p>
-          ) : (
+            {xpRemoval.error && <InlineError>It did not save. {xpRemoval.error}</InlineError>}
+            <Removed items={xpRemoval.removed} onUndo={xpRemoval.undo} />
+          </>
+        )}
+        {modal === "goldHistory" && (
+          <>
             <ul className="pty-moves">
               {gold.map((g) => (
                 <li key={g.id}>
@@ -793,12 +823,12 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
                 </li>
               ))}
             </ul>
-          )}
-          {goldRemoval.error && <InlineError>It did not save. {goldRemoval.error}</InlineError>}
-          <Removed items={goldRemoval.removed} onUndo={goldRemoval.undo} />
-        </div>
-      </div>
-      <Modal open={Boolean(modal)} onClose={close} title={modal === "xp" ? "Award XP" : "Add gold"}>
+            {goldRemoval.error && <InlineError>It did not save. {goldRemoval.error}</InlineError>}
+            <Removed items={goldRemoval.removed} onUndo={goldRemoval.undo} />
+          </>
+        )}
+      </Modal>
+      <Modal open={modal === "xp" || modal === "gold"} onClose={close} title={modal === "xp" ? "Award XP" : "Add gold"}>
         {modal === "xp" && (
           <AwardForm campaignId={campaignId} partyId={party.id} characters={characters} sessions={sessions} onDone={afterChange} onCancel={close} />
         )}

@@ -58,7 +58,7 @@
   const ICON_BY_KEY = {
     thisweek: 'this-week', sessions: 'sessions', highlights: 'highlights', storyline: 'storyline',
     analytics: 'analytics', settings: 'settings', prep: 'prep', suggestions: 'suggestions',
-    wiki: 'wiki', 'w-People': 'people', 'w-Places': 'places', 'w-Groups': 'groups', 'w-Things': 'things',
+    wiki: 'wiki', 'w-People': 'people', 'w-Places': 'places', 'w-Groups': 'groups', 'w-Things': 'things', 'w-Events': 'events', 'w-Lore': 'lore',
     'w-quests': 'quests', 'w-map': 'map', 'w-party': 'party', 'w-handouts': 'handouts', 'w-rules': 'rules',
     'w-health': 'wiki-health', home: 'home', needs: 'needs-you', profile: 'members', help: 'help',
   };

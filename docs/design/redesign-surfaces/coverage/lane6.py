@@ -55,12 +55,14 @@ A = {
     'IS-140': (D, 'the question Dana asked only Tomás and Ines'),
     'IS-141': (D, 'Who can see this, a control on the thread for Dana'),
     'IS-155': (D, 'A rumour, the GM view; Confirmed; Denied'),
+    'IS-481': (D, 'Opened with two unread: a dot and New on each, a line above the first (#1020)'),
   },
   'WIKI-4': {
     'IS-138': (D, "the Tidewatch Ledger's Talk tab"),
     'IS-135': (D, 'the open and the answered question about the ledger'),
     'IS-137': (D, "a discussion, on the session's Talk tab: the same list"),
     'IS-143': (D, 'a row opens the same thread as the board (CAMP-20)'),
+    'IS-481': (D, 'CAMP-20: the unread posts marked when a thread opens (#1020)'),
     'IS-156': (D, 'Talk 1: the one open question'),
     'IS-201': (D, 'Read · Talk · History, and More'),
   },
@@ -70,6 +72,7 @@ A = {
     'IS-137': (D, 'the manifest discussion'),
     'IS-138': (D, "Session 13's Talk tab"),
     'IS-143': (D, 'a row opens the same thread as the board (CAMP-20)'),
+    'IS-481': (D, 'CAMP-20: the unread posts marked when a thread opens (#1020)'),
     'IS-156': (D, 'Talk 1'),
   },
 }

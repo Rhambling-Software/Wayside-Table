@@ -59,6 +59,8 @@ export const CONTENTS_ICONS = {
   "w-Places": "places",
   "w-Groups": "groups",
   "w-Things": "things",
+  "w-Events": "events",
+  "w-Lore": "lore",
   "w-quests": "quests",
   "w-map": "map",
   "w-party": "party",
