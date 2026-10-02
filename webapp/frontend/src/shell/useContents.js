@@ -49,6 +49,8 @@ import {
   THE_GROUPS,
   THE_SHELF,
   THINGS,
+  EVENTS,
+  LORE_GROUP,
   THIS_WEEK,
   WIKI,
   WIKI_FRONT,
@@ -438,9 +440,9 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
       items: [
         // Current for everything under it — an article, a new entry, a draft.
         { id: "wiki", label: WIKI_FRONT, crumb: WIKI, href: at("/wiki"), prefix: true },
-        // Four of the drawing's six groups (lane 8 PR P1, WIKI-2): Events and
-        // Lore are reached only from the front page's Browse by group
-        // (§2.1), not from here — the drawing's own split. No `crumb` override,
+        // All six of the drawing's groups, in Browse by group's order (lane 8
+        // PR P1, WIKI-2; Events and Lore joined the Contents with #1020 — the
+        // owner could not find them). No `crumb` override,
         // unlike `wiki` above: each reads its own name in the breadcrumb
         // ("Campaign › People"), the same as every other flat entry here
         // (Members, Highlights) — a group page is not a child of the front
@@ -449,6 +451,8 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         { id: "w-Places", label: PLACES, href: at("/wiki/g/Places") },
         { id: "w-Groups", label: THE_GROUPS, href: at("/wiki/g/Groups") },
         { id: "w-Things", label: THINGS, href: at("/wiki/g/Things") },
+        { id: "w-Events", label: EVENTS, href: at("/wiki/g/Events") },
+        { id: "w-Lore", label: LORE_GROUP, href: at("/wiki/g/Lore") },
         // WIKI-13 and WIKI-12 (lane 8 PR P5, #734), in the drawing's order:
         // the quest log and the party, both read by every member, replacing
         // the old campaign page's quest log and loot ledger.
@@ -556,7 +560,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
 const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review|talk|prep))?$/;
 
 /** The Contents entry each wiki group is, for the group a sheet's page is in. */
-const SHEET_GROUP_ENTRY = { People: "w-People", Places: "w-Places", Groups: "w-Groups", Things: "w-Things" };
+const SHEET_GROUP_ENTRY = { People: "w-People", Places: "w-Places", Groups: "w-Groups", Things: "w-Things", Events: "w-Events", Lore: "w-Lore" };
 
 /** Whether this is the address of the sheet the page on screen declared. */
 function isSheetAddress(pathname, sheet, campaignId) {

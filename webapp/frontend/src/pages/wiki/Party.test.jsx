@@ -261,8 +261,63 @@ describe("The party, as the GM", () => {
     renderPage();
     expect(await screen.findByText("480 XP")).toBeInTheDocument();
     expect(screen.getByText("Each: Ossian Vale 40")).toBeInTheDocument();
-    expect(screen.getByText("+1,250 sp")).toBeInTheDocument();
-    expect(screen.getByText("−12 sp")).toBeInTheDocument();
+    // The entries are behind History, not on the page (#1020).
+    expect(screen.queryByText("+1,250 sp")).not.toBeInTheDocument();
+    expect(screen.queryByText("−12 sp")).not.toBeInTheDocument();
+    expect(screen.queryByText(/The party · The ledge/)).not.toBeInTheDocument();
+  });
+
+  it("opens the full XP history in a modal, and puts focus back on its control", async () => {
+    renderPage();
+    const open = await screen.findByRole("button", { name: "XP history" });
+    await userEvent.click(open);
+    const dialog = await screen.findByRole("dialog", { name: "XP history" });
+    expect(within(dialog).getByText(/The ledge/)).toBeInTheDocument();
+    expect(within(dialog).getByText("480")).toBeInTheDocument();
+    expect(within(dialog).getByText("40")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "XP history" })).not.toBeInTheDocument());
+    expect(open).toHaveFocus();
+  });
+
+  it("opens the full gold history in a modal, closes on Escape", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Gold history" }));
+    const dialog = await screen.findByRole("dialog", { name: "Gold history" });
+    expect(within(dialog).getByText("+1,250 sp")).toBeInTheDocument();
+    expect(within(dialog).getByText("−12 sp")).toBeInTheDocument();
+    // jsdom has no Escape-to-cancel for <dialog>; the browser fires `cancel`.
+    dialog.dispatchEvent(new Event("cancel", { bubbles: true, cancelable: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Gold history" })).not.toBeInTheDocument());
+  });
+
+  it("lets the GM remove an XP entry from the history, and undo it", async () => {
+    loot.deleteXp.mockResolvedValue({});
+    loot.restoreXp.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "XP history" }));
+    const dialog = await screen.findByRole("dialog", { name: "XP history" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove 40 XP" }));
+    await waitFor(() => expect(loot.deleteXp).toHaveBeenCalledWith("c-1", "x-2"));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(loot.restoreXp).toHaveBeenCalledWith("c-1", "x-2"));
+  });
+
+  it("keeps the award and add-gold controls on the page, not in the history", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Gold history" }));
+    const dialog = await screen.findByRole("dialog", { name: "Gold history" });
+    expect(within(dialog).queryByRole("button", { name: "Add gold" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Award XP" })).not.toBeInTheDocument();
+  });
+
+  it("shows no History control when there is no XP or gold history", async () => {
+    loot.fetchXp.mockResolvedValue([]);
+    loot.fetchGold.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText("No XP yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "XP history" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Gold history" })).not.toBeInTheDocument();
   });
 
   describe("gold totals, one per coin", () => {

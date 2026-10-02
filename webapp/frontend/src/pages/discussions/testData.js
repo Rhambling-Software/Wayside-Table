@@ -74,6 +74,7 @@ export function post(over = {}) {
     edited: null,
     canon: null,
     can_edit: false,
+    is_new: false,
     ...over,
   };
 }
@@ -87,6 +88,7 @@ export function thread(over = {}) {
     verdict: null,
     seen_by: [],
     you_are_gm: false,
+    read_through: null,
     posts: posts ?? [
       post({
         id: "p0",

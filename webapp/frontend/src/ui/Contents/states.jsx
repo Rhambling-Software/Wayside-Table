@@ -28,6 +28,8 @@ export const CAMPAIGN_GROUPS = [
       { id: "w-Places", label: "Places", href: "#" },
       { id: "w-Groups", label: "Groups", href: "#" },
       { id: "w-Things", label: "Things", href: "#" },
+      { id: "w-Events", label: "Events", href: "#" },
+      { id: "w-Lore", label: "Lore", href: "#" },
       { id: "w-quests", label: "Quests", href: "#" },
       { id: "w-map", label: "The map", href: "#" },
       { id: "w-party", label: "The party", href: "#" },

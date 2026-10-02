@@ -72,6 +72,10 @@ function GroupList({ campaignId, entries }) {
     }
     return by;
   }, [entries]);
+  // Quests are the drawing's seventh row (lane 6b's Browse by group). A quest
+  // is a page of its own type with no group above; the quest log is where
+  // they are listed (#1020).
+  const quests = useMemo(() => entries.filter((e) => e.entry_type === "quest").length, [entries]);
 
   return (
     <nav aria-label="Browse by group" className="wiki-groups">
@@ -85,6 +89,13 @@ function GroupList({ campaignId, entries }) {
             </Link>
           </li>
         ))}
+        <li>
+          <Link className="linkish row-wrap" to={`/campaigns/${campaignId}/wiki/quests`}>
+            <Icon name="quests" />
+            <span>Quests</span>
+            <span className="faint">{quests}</span>
+          </Link>
+        </li>
       </ul>
     </nav>
   );

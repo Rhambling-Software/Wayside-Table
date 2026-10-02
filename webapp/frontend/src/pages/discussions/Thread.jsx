@@ -28,7 +28,7 @@
  * as one that does not exist — the server's rule, kept on the page.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { useLocation, useParams } from "react-router";
 import {
   AudienceControl,
@@ -165,17 +165,32 @@ export default function Thread() {
   const [deleted, setDeleted] = useState(null);
   const [busy, setBusy] = useState(null);
 
+  /* What was unread when the reader opened it (#1020). The server marks a
+     thread read as it answers the GET, so every later read of it says nothing
+     is new: the posts are remembered here from the answers that said so, and
+     stay marked for this visit. A write's answer is not asked (it carries no
+     `is_new`); a later read adds what arrived since. `readThrough` is the
+     reader's position at the first read, for the "since you were last here"
+     line: null when they had never opened it. */
+  const [newIds, setNewIds] = useState(() => new Set());
+  const [readThrough, setReadThrough] = useState(null);
+  const takeNew = useCallback((t) => {
+    const ids = (t?.posts ?? []).filter((p) => p.is_new).map((p) => p.id);
+    if (ids.length) setNewIds((prev) => new Set([...prev, ...ids]));
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const t = await fetchThread(threadId);
       setThread(t);
+      takeNew(t);
       setLoadError(null);
       return t;
     } catch (e) {
       setLoadError(e);
       return null;
     }
-  }, [threadId]);
+  }, [threadId, takeNew]);
 
   useEffect(() => {
     let live = true;
@@ -183,6 +198,9 @@ export default function Thread() {
       .then((t) => {
         if (!live) return;
         setThread(t);
+        // The first read of this thread: start the visit's marks afresh.
+        setNewIds(new Set(t.posts.filter((p) => p.is_new).map((p) => p.id)));
+        setReadThrough(t.read_through ?? null);
         setLoadError(null);
       })
       .catch((e) => live && setLoadError(e));
@@ -330,6 +348,10 @@ export default function Thread() {
   const replace = (t) => {
     if (t && typeof t === "object" && t.posts) setThread(t);
   };
+  // The first post a reader who has been here before has not read: the line
+  // "New since you were last here" goes just above it. A post hidden from a
+  // player is a "was hidden" line, not a post, so it is not one.
+  const firstNewId = thread.posts.find((p) => newIds.has(p.id) && !(p.hidden && !thread.you_are_gm))?.id;
 
   /* ── Changing who can see it ─────────────────────────────────────────── */
   const settleAudience = async (next) => {
@@ -470,8 +492,13 @@ export default function Thread() {
         {header}
         <div className="thread__posts">
           {thread.posts.map((p) => (
+            <Fragment key={p.id}>
+              {/* The line before the first new post, for someone who has been here before. */}
+              {readThrough && p.id === firstNewId && (
+                <div className="thread__since">New since you were last here</div>
+              )}
             <Post
-              key={p.id}
+              isNew={newIds.has(p.id)}
               post={p}
               me={me}
               now={now}
@@ -499,6 +526,7 @@ export default function Thread() {
                 }
               }}
             />
+            </Fragment>
           ))}
         </div>
         {locked ? (

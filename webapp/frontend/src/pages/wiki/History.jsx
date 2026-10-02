@@ -112,7 +112,7 @@ export default function History() {
         </Banner>
       )}
       {versions.length === 0 ? (
-        <p className="muted">No edit history yet.</p>
+        <p className="muted" style={{ marginTop: "var(--sp-4)" }}>No edit history yet.</p>
       ) : (
         <List>
           {versions.map((v) => (

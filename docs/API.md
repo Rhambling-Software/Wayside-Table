@@ -3906,10 +3906,14 @@ opening post. **`Author`** is
   "hidden": { "at": "datetime", "by": { "user_id": "uuid", "name": "Dana" } },
   "edited": { "at": "datetime", "by": "{ user_id, name } | null" },
   "canon": { "lore_entry_id": "uuid", "title": "The Tidewatch Ledger", "at": "datetime" },
-  "can_edit": true
+  "can_edit": true,
+  "is_new": false
 }
 ```
-`audience` is `null` for a post that reaches the whole thread. A hidden post's
+`is_new` (additive, #1020): the post was new to this reader as they opened the
+thread: written after their read position, not their own, and not hidden from
+them. Only `GET /api/discussions/{thread_id}` is meaningful (a write has
+already moved the position, so its answer carries `false`). `audience` is `null` for a post that reaches the whole thread. A hidden post's
 `body` is `null` for anyone but a GM — withheld by the server. `edited.by` is
 `null` when the writer edited it ("Edited") and names the GM otherwise ("Edited
 by Dana"); no history is kept (T9).
@@ -3956,8 +3960,10 @@ safety, for a GM; `null` for a player (#121: a number, nothing else).
 ### `GET /api/discussions/{thread_id}`
 
 The `Thread` plus
-`{ campaign_id, answer_post_id, verdict: { verdict, at, by } | null, seen_by: [{ user_id, name }], you_are_gm, posts: Post[] }`,
-posts oldest first. Reading it marks it read.
+`{ campaign_id, answer_post_id, verdict: { verdict, at, by } | null, seen_by: [{ user_id, name }], you_are_gm, read_through: datetime | null, posts: Post[] }`,
+posts oldest first. Reading it marks it read, after the answer is built:
+`read_through` is the reader's position as they opened it (`null` if they never
+had), and each post's `is_new` is judged against it (#1020).
 
 ### `PATCH /api/discussions/{thread_id}`
 

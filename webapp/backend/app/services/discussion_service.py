@@ -613,6 +613,17 @@ async def thread_view(db: AsyncSession, ctx: ThreadContext) -> dict:
         reply_count=max(len(visible) - 1, 0),
         following=following,
     )
+    # Where this reader's position was when the request arrived: the route
+    # marks the thread read only after this view is built, so these are the
+    # posts that were new to them as they opened it (#1020). Same rule as the
+    # board's unread count (`_counts`): not their own, and not a post hidden
+    # from them.
+    read_through = await db.scalar(
+        select(DiscussionRead.read_at).where(
+            DiscussionRead.user_id == viewer.user_id,
+            DiscussionRead.thread_id == thread.id,
+        )
+    )
     verdict = None
     if thread.verdict is not None:
         verdict = {
@@ -626,14 +637,33 @@ async def thread_view(db: AsyncSession, ctx: ThreadContext) -> dict:
         verdict=verdict,
         seen_by=aud.names(roster, roster.members_of(ctx.audience)),
         you_are_gm=viewer.is_gm,
+        read_through=read_through,
         posts=[
             _post_view(
-                p, post_audience, ctx, names, opening_id=opening_id, things=things
+                p,
+                post_audience,
+                ctx,
+                names,
+                opening_id=opening_id,
+                things=things,
+                is_new=_is_new(p, viewer, read_through),
             )
             for p, post_audience in visible
         ],
     )
     return out
+
+
+def _is_new(
+    post: DiscussionPost, viewer: Viewer, read_through: datetime | None
+) -> bool:
+    """Whether `post` is new to this reader at `read_through` (their position
+    before this request), by the board's rule in `_counts`."""
+    if post.author_id is not None and post.author_id == viewer.user_id:
+        return False
+    if post.hidden_at is not None and not viewer.is_gm:
+        return False
+    return read_through is None or post.created_at > read_through
 
 
 async def _post_people(
@@ -651,6 +681,7 @@ def _post_view(
     *,
     opening_id: uuid.UUID | None,
     things: _Things | None = None,
+    is_new: bool = False,
 ) -> dict:
     viewer = ctx.viewer
     hidden_from_reader = post.hidden_at is not None and not viewer.is_gm
@@ -686,6 +717,7 @@ def _post_view(
         "edited": edited,
         "canon": canon,
         "can_edit": _may_edit(ctx, post),
+        "is_new": is_new,
     }
 
 
