@@ -74,7 +74,12 @@ def test_the_lists_are_the_models():
     # Widened again since: lane 10's ``10b2c3d4e5f6`` (``reveal_taken_back``)
     # and lane 8 PR 5's ``8a7b8c9d0e1f`` (``handout_shown``) — not in the
     # model's list at this migration's own point in the chain.
-    later = set(lane_10.LANE_10_KINDS) | {"reveal_taken_back", "handout_shown"}
+    # And ``c1007a1b2c3d`` (``level_waiting``, #1007) after those.
+    later = set(lane_10.LANE_10_KINDS) | {
+        "reveal_taken_back",
+        "handout_shown",
+        "level_waiting",
+    }
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
     )

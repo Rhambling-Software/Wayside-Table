@@ -173,6 +173,10 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         "feedback_requested",
         "reveal_taken_back",
         "handout_shown",
+        # ``c1007a1b2c3d`` (#1007, D255);
+        # ``tests/sheets/test_level_waiting_migration`` holds the union in
+        # force to the model now.
+        "level_waiting",
     }
     assert _values(widened.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
