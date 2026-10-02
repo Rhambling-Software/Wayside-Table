@@ -300,4 +300,22 @@ describe("Search — the panel is the short list, the page the long one (#1033)"
     await userEvent.click(screen.getByRole("button", { name: "Inside the preview" }));
     expect(panel()).toBeInTheDocument();
   });
+
+  it("brings the panel into view when it opens and when its answer arrives", async () => {
+    const into = vi.fn();
+    const was = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = into;
+    try {
+      const { rerender } = render(<Demo results={[]} loading />);
+      expect(into).not.toHaveBeenCalled();
+      await userEvent.type(box(), "ti");
+      expect(into).toHaveBeenCalledWith({ block: "nearest" });
+      expect(into.mock.contexts.at(-1)).toBe(panel());
+      const before = into.mock.calls.length;
+      rerender(<Demo results={HITS} />);
+      expect(into.mock.calls.length).toBeGreaterThan(before);
+    } finally {
+      Element.prototype.scrollIntoView = was;
+    }
+  });
 });

@@ -145,9 +145,16 @@
   padding: 0;
   box-shadow: inset 0 -2px 0 var(--accent);
 }
+/* "All N in …" and "See all" are small ghost buttons, whose words sit 0.6rem
+   inside their own edge. Each is moved so its words start where a group's
+   label and its rows' icons do, --sp-4 in from the panel (#1033): in a group,
+   which has no padding of its own, and in the foot, which has --sp-3. */
 .sr__all {
   display: inline-flex;
-  margin: 0 var(--sp-1);
+  margin: 0 var(--sp-1) 0 calc(var(--sp-4) - 0.6rem);
+}
+.menu__foot > .sr__all {
+  margin-left: calc(var(--sp-4) - var(--sp-3) - 0.6rem);
 }
 
 /* D16's switch. The kit draws the switch first and the words after it, which

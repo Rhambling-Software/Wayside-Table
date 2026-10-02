@@ -93,7 +93,7 @@
  *                   it reaches sessions and people, which it does not.
  */
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cx } from "../cx.js";
 import { Icon } from "../Icon/index.jsx";
 import { Chip } from "../Chip/index.jsx";
@@ -259,6 +259,16 @@ export function Search({
 
   useOnClickOutside(anchorRef, () => setDismissed(true), open);
 
+  // The panel is brought into view when it opens and when its answer arrives
+  // (#1033). In the bar it always is; the wiki's own box sits at the foot of
+  // its page, and its results opened below the bottom of the window with
+  // nothing to say they had.
+  const panelRef = useRef(null);
+  const shownRows = results.length;
+  useEffect(() => {
+    if (open) panelRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open, loading, error, shownRows]);
+
   const closeAndReturn = () => {
     setDismissed(true);
     inputRef.current?.focus();
@@ -411,7 +421,7 @@ export function Search({
         {open && !loading ? said : ""}
       </span>
       {open && (
-        <div id={panelId} className="menu menu--wide" role="dialog" aria-label="Search results">
+        <div id={panelId} ref={panelRef} className="menu menu--wide" role="dialog" aria-label="Search results">
           <div className="menu__scroll">{body}</div>
           {seeAllHref && all > 1 && !loading && !error && !short && (
             <div className="menu__foot">
