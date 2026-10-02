@@ -560,6 +560,172 @@ async def test_the_collision_check_uses_the_name_the_update_is_setting(
     assert "own name" in resp.json()["detail"]
 
 
+# ── 4b. The reverse direction: a name against other characters' aliases (#634) ─
+
+
+async def _idani_heard_as_wyatt(gm_client, campaign, player_user) -> None:
+    resp = await gm_client.post(
+        _base(campaign.id, player_user.id),
+        json={"name": "Idani", "heard_as": ["Wyatt"]},
+    )
+    assert resp.status_code == 201, resp.text
+
+
+async def test_a_new_character_named_for_another_s_alias_is_refused(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    gm_user: User,
+):
+    """The issue's ordering: Idani heard as Wyatt, then a character called Wyatt."""
+    await _idani_heard_as_wyatt(gm_client, campaign_with_player, player_user)
+
+    resp = await gm_client.post(
+        _base(campaign_with_player.id, gm_user.id), json={"name": "Wyatt"}
+    )
+
+    assert resp.status_code == 400
+    detail = resp.json()["detail"]
+    assert "Wyatt" in detail and "Idani" in detail
+    assert "cannot be another character's name" in detail
+
+
+async def test_the_name_check_folds_case_and_whitespace(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    gm_user: User,
+):
+    await gm_client.post(
+        _base(campaign_with_player.id, player_user.id),
+        json={"name": "Vic", "heard_as": ["Vic  Toria"]},
+    )
+    for variant in ("vic toria", "  VIC TORIA ", "Vic	Toria"):
+        resp = await gm_client.post(
+            _base(campaign_with_player.id, gm_user.id), json={"name": variant}
+        )
+        assert resp.status_code == 400, variant
+        assert "Vic" in resp.json()["detail"]
+
+
+async def test_renaming_onto_another_s_alias_is_refused(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    gm_user: User,
+):
+    await _idani_heard_as_wyatt(gm_client, campaign_with_player, player_user)
+    base = _base(campaign_with_player.id, gm_user.id)
+    character_id = (await gm_client.post(base, json={"name": "Kira"})).json()["id"]
+
+    resp = await gm_client.patch(f"{base}/{character_id}", json={"name": "wyatt"})
+
+    assert resp.status_code == 400
+    assert "Idani" in resp.json()["detail"]
+
+
+async def test_a_character_may_take_a_name_it_is_itself_heard_as(
+    gm_client: AsyncClient, campaign_with_player: Campaign, player_user: User
+):
+    """Its own aliases do not count: only another character's can be confused."""
+    base = _base(campaign_with_player.id, player_user.id)
+    character_id = (
+        await gm_client.post(base, json={"name": "Idani", "heard_as": ["Wyatt"]})
+    ).json()["id"]
+
+    # The alias has to go in the same PATCH, or the new name would be its own.
+    resp = await gm_client.patch(
+        f"{base}/{character_id}", json={"name": "Wyatt", "heard_as": []}
+    )
+    assert resp.status_code == 200, resp.text
+
+    # And without clearing it, the rename itself is allowed by this check.
+    other_id = (
+        await gm_client.post(base, json={"name": "Odd", "heard_as": ["Odo"]})
+    ).json()["id"]
+    resp = await gm_client.patch(f"{base}/{other_id}", json={"name": "Odo"})
+    assert resp.status_code == 200, resp.text
+
+
+async def test_another_campaign_s_alias_does_not_block_a_name(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    gm_user: User,
+    db,
+):
+    await _idani_heard_as_wyatt(gm_client, campaign_with_player, player_user)
+    elsewhere = Campaign(name="Elsewhere", game_system="D&D 5e", owner_id=gm_user.id)
+    db.add(elsewhere)
+    await db.flush()
+    from app.models.campaign import CampaignMember, MemberRole
+
+    db.add(
+        CampaignMember(campaign_id=elsewhere.id, user_id=gm_user.id, role=MemberRole.gm)
+    )
+    await db.flush()
+
+    resp = await gm_client.post(_base(elsewhere.id, gm_user.id), json={"name": "Wyatt"})
+
+    assert resp.status_code == 201, resp.text
+
+
+async def test_the_legacy_member_patch_refuses_a_name_that_is_an_alias(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    gm_user: User,
+):
+    """``PATCH /members/{id}`` with ``character_name`` creates or renames."""
+    await _idani_heard_as_wyatt(gm_client, campaign_with_player, player_user)
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/members/{gm_user.id}",
+        json={"character_name": "Wyatt"},
+    )
+
+    assert resp.status_code == 422
+    assert "Idani" in resp.json()["detail"]
+
+
+async def test_claiming_a_stub_named_for_another_s_alias_is_refused(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    gm_user: User,
+    db,
+):
+    """Import never refuses; the claim is where a stub becomes a character."""
+    from app.models.campaign import MemberRole
+    from app.models.unlinked_member import UnlinkedMember
+
+    await _idani_heard_as_wyatt(gm_client, campaign_with_player, player_user)
+    third = User(
+        email="third@example.com",
+        display_name="Third",
+        oidc_sub="third-sub-634",
+        oidc_issuer="http://test-issuer",
+    )
+    db.add(third)
+    await db.flush()
+    stub = UnlinkedMember(
+        campaign_id=campaign_with_player.id,
+        display_name="Imported",
+        role=MemberRole.player,
+        character_name="Wyatt",
+    )
+    db.add(stub)
+    await db.flush()
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/unlinked-members/{stub.id}/assign",
+        json={"user_id": str(third.id)},
+    )
+
+    assert resp.status_code >= 400 and resp.status_code < 500, resp.text
+    assert "Idani" in resp.json()["detail"]
+
+
 # ── 5. Through process_audio's seam ───────────────────────────────────────────
 #
 # The harness is the one in ``test_hallucination_filter.py``: a fake session row,
