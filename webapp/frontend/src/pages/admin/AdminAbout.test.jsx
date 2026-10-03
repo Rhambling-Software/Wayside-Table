@@ -14,6 +14,9 @@ const adminApi = vi.hoisted(() => ({
   saveSiteAbout: vi.fn(),
 }));
 vi.mock("../../api/admin.js", () => adminApi);
+vi.mock("../../hooks/useAuth.jsx", () => ({
+  useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
+}));
 
 it("draws the link to Users as a link in a sentence", async () => {
   adminApi.fetchSiteAbout.mockResolvedValue({
