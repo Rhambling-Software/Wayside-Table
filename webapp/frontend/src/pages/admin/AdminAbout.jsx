@@ -138,7 +138,7 @@ function AboutForm({ about, ownerName }) {
             <b>This server has no owner yet.</b>
           )}{" "}
           The owner cannot be removed as an administrator or deleted, and hands the server on from{" "}
-          <Link to="/admin/users">Users</Link>.
+          <Link className="textlink" to="/admin/users">Users</Link>.
         </p>
       </Section>
 

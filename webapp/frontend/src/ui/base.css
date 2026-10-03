@@ -136,6 +136,21 @@
   flex: 1;
 }
 
+/* A link inside a sentence. Tailwind's preflight strips the underline a browser
+   gives an anchor, so on the accent colour alone a link in running text is told
+   from the words around it by colour (about 2:1 against them), which WCAG 1.4.1
+   does not accept (#367). The ink variant of the accent is the one that meets
+   contrast on paper. */
+.qb a.textlink {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.qb a.textlink:hover {
+  text-decoration-thickness: 2px;
+}
+
 /* A link that is a button: an action inside a sentence. */
 .linkish {
   background: none;

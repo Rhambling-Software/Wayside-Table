@@ -97,6 +97,8 @@ describe("Ownership · as it stands (CA-040)", () => {
     renderPage();
     const link = await screen.findByRole("link", { name: "Members & characters" });
     expect(link).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/members`);
+    // In a sentence, so underlined rather than set apart by colour alone (#367).
+    expect(link).toHaveClass("textlink");
     expect(
       screen.getByText(/where the rest of what you can do to someone already is/),
     ).toBeInTheDocument();

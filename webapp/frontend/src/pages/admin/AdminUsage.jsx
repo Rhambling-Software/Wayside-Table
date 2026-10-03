@@ -228,7 +228,7 @@ function Usage() {
           {months.length > 0 && (
             <>
               <h3>By month</h3>
-              <div className="tscroll">
+              <div className="tscroll" role="region" aria-label="Usage by month" tabIndex={0}>
                 <table className="atbl">
                   <thead>
                     <tr>
@@ -254,7 +254,7 @@ function Usage() {
           {campaigns.length > 0 && (
             <>
               <h3>By campaign</h3>
-              <div className="tscroll">
+              <div className="tscroll" role="region" aria-label="Usage by campaign" tabIndex={0}>
                 <table className="atbl">
                   <thead>
                     <tr>
@@ -289,7 +289,7 @@ function Usage() {
           {sessions.length > 0 && (
             <>
               <h3>The latest runs</h3>
-              <div className="tscroll">
+              <div className="tscroll" role="region" aria-label="The latest runs" tabIndex={0}>
                 <table className="atbl">
                   <thead>
                     <tr>
