@@ -45,7 +45,7 @@ A = {
     'IS-248': (D, 'metadata only: nothing links inside a campaign'), 'IS-249': (D, '2 GMs'),
     'IS-250': (D, 'Posts failing since Friday'), 'AD-014': (D, 'Hand it on, from the delete dialog'),
     'IS-395': (D, 'None — Nothing is posted for it (D67)'),
-    'IS-471': (X, '#872, built without a drawing: “No campaigns on this server yet.”; still to be drawn'),
+    'IS-471': (D, '#camps, “No campaigns yet”: “No campaigns on this server yet.”'),
   },
   'ADMIN-3': {
     'AD-018': (D, 'Loading'), 'AD-019': (D, 'Sent; Not sent'),

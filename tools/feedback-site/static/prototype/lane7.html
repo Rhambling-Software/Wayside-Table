@@ -1490,7 +1490,7 @@ function campsDoc(o) {
   const body = o.loading ? busyLine('Loading every campaign&hellip;') : o.failed ? warn('The campaigns would not load', 'Try again in a moment.', b('Try again'))
     : tbl(['Campaign', 'Owner', 'GMs', 'Members &middot; sessions', 'Discord', 'Keeps its own', 'Started', ''], rows);
   return admDoc('a-camps', 'Every campaign on this server, whether you are in it or not. What is in each is its members&rsquo; business: this is who and how, never what.',
-    `<section class="sec sec--first">${body}</section>`, o);
+    o.empty ? `<p class="muted" style="margin: 0">No campaigns on this server yet.</p>` : `<section class="sec sec--first">${body}</section>`, o);
 }
 const handOn = () => modal('Hand The Salt Crown on', `<p style="margin: 0">Rook Tallis owns it and has not been here for seven months, so it cannot be offered: whoever you choose owns it straight away. Rook stays a member.</p>
   <div class="form__row" style="margin-top: var(--sp-3)"><label class="form__lab" for="ho">New owner</label><select class="field" id="ho"><option>Ade · a player in it since January</option><option>Jun · a player in it since January</option></select></div>
@@ -1507,6 +1507,7 @@ SECTIONS.push(`<section class="screen" id="camps">
   <div class="grid">
     ${shot('Handing one on', 'API-015: the only way back when an owner has gone.', handOn())}
     ${shot('Loading', '', docBed(first(campsDoc({ loading: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
+    ${shot('No campaigns yet', 'IS-471 (#872): a new server says so where the table would be, rather than a table with only its header.', docBed(first(campsDoc({ empty: true })).replace(/<div class="doc">[\s\S]*?<p class="muted"/, '<div><p class="muted"')))}
     ${shot('Would not load', '', docBed(first(campsDoc({ failed: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
   </div>
 </section>`);

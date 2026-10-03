@@ -93,7 +93,7 @@ A = {
     'IS-354': (D, 'Nothing scheduled: “Plan without a date”'),
     'CA-145': (E, 'CAMP-2, lane 2'),
     'IS-318': (E, 'TABLE-1, lane 4'),
-    'IS-475': (X, '#1020, built without a drawing: Delete on a scene in the Shelf section, with Undo, and every scene in a card’s “File it in” menu; still to be drawn'),
+    'IS-475': (D, '#scenes, “Deleting a scene” (Delete beside Rename, with Undo), its one-card and empty forms, “It was not deleted”, “An Undo that did not work”, and “File it in”'),
     'IS-347': planning,
     'IS-348': planning,
     'IS-352': planning,
@@ -171,7 +171,7 @@ A = {
     'PR-144': (C, 'IS-341: the target is this sheet’s session, so the picker and its empty state go'),
     'TB-085': (D, '“Add to the shelf, in”: this session, and which scene'),
     'IS-172': (D, 'the Rules & bestiary drawer’s search, and the Wiki drawer’s'),
-    'IS-472': (X, '#1020, built without a drawing: Find’s preview panel (IS-380, drawn on TABLE-1) in the two lookup drawers, with Insert and “Back to results”; still to be drawn here'),
+    'IS-472': (D, '#tools, “Rules & bestiary, reading a result” and “Wiki, reading a result”: Insert and “Back to results”; loading, would not load, inserted; and #phone, “Tools, reading a rule”'),
     'IS-259': (C, 'settled in lane 5: “Beat Planner folds into Beats (#534)”'),
     'IS-277': foundry,  # drawn: Before the session: “Send to Foundry”
     'IS-282': foundry,  # drawn: During it: the split button, in the NPCs drawer
