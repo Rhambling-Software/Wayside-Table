@@ -795,6 +795,15 @@ function attendanceList(o) {
 /* ══ SESS-3 / SESS-4 · after the session ═════════════════════════════════ */
 /* D27: two tabs, not two pages and not one page with the machinery layered
    over it. Read is what every member gets; Review is the GM's. */
+/* IS-476 (#1020): a played session's way back to its table, for the GM, on Read
+   and on Review alike, straight under the tabs on Read and at the foot of Still to
+   do on Review. "Sweep the shelf" only while a card from the session is still on
+   its shelf, with how many; "Open the table" always, because Table mode does not
+   close when a session ends. A player has neither. */
+function shelfLeft(n) {
+  const words = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+  return `<p class="sess__meta sess-shelf">${n ? `<span>${words[n]} ${n === 1 ? 'card from this session is' : 'cards from this session are'} still on the shelf.</span> ` : ''}${n ? b('Sweep the shelf &rarr;', { ghost: true }) : ''}${b('Open the table &rarr;', { ghost: true })}</p>`;
+}
 function afterTabs(active, gm) {
   if (!gm) return '';
   return `<div class="tabs" role="tablist" style="margin-top: var(--sp-4)">
@@ -902,6 +911,7 @@ function readDoc(o) {
     <p class="sess__meta">${ic('storyline')} In the story: the 3rd and 4th of Harvestmoon</p>
     ${o.short ? '' : `<div style="margin-bottom: var(--sp-4)">${pickedFold()}</div>`}
     ${afterTabs('read', gm)}
+    ${gm && !o.short ? shelfLeft(o.shelf == null ? 6 : o.shelf) : ''}
 
     <section class="sec sec--first" id="summary">
       <h2>${ic('recap')} What happened</h2>
@@ -1016,6 +1026,21 @@ function speakersTable() {
     ${rows.map(([w, t, n, bad]) => `<tr><th>${w}</th><td>${t}</td><td>${n}${bad ? ` <span class="evx__bad">${ic('warning')} far fewer than their talking suggests &mdash; their track may not have transcribed well</span>` : ''}</td></tr>`).join('')}
   </tbody></table>`;
 }
+/* IS-465 (#680, D268): a transcript waits in a bin, as audio does. Where its two
+   folds would be, a line says it is there, the day it is deleted for good and that
+   nobody can read or search it until then, with Restore. A GM restores it; the
+   window is the campaign's own setting. 'in' is the bin; 'restored' and 'returns'
+   follow a restore (the folds are back); 'failed' is a restore that did not go
+   through, with the bin line still above it. */
+function transcriptBin(k) {
+  const inBin = quiet('The transcript is in the bin', 'It is deleted for good on Sun 21 Sep. Until then nobody can read or search it.', b('Restore'), 'clock');
+  return {
+    in: `<div style="margin-top: var(--sp-3)">${inBin}</div>`,
+    failed: `<div style="margin-top: var(--sp-3)">${inBin}</div><div style="margin-top: var(--sp-3)">${warn('The transcript was not restored', 'It is still in the bin &mdash; try again.', b('Try again'))}</div>`,
+    restored: `<div style="margin-top: var(--sp-3)">${quiet('The transcript is restored', '')}</div>`,
+    returns: `<div style="margin-top: var(--sp-3)">${quiet('The transcript is restored', 'It is older than this campaign keeps transcripts, so the nightly clean-up puts it back in the bin unless they are kept for longer.')}</div>`,
+  }[k] || '';
+}
 function recordingSection(o) {
   o = o || {};
   const st = o.tstate || 'ready';
@@ -1026,12 +1051,13 @@ function recordingSection(o) {
     ${pending ? `<p class="sess__meta" style="margin-top: var(--sp-3)">From the table on Discord: ${ic('yes')} 3 say it looks right &middot; ${ic('warning')} 1 flagged a problem</p>` : ''}
     ${o.audioErr ? `<div style="margin-top: var(--sp-3)">${warn('The approval did not go through', 'The transcript is still waiting for you, and nothing was moved to the bin.', b('Try again'))}</div>` : ''}
     ${st === 'failed' || pending ? `<div class="row-wrap" style="margin-top: var(--sp-3)">${st === 'failed' ? b('Try again', { primary: true }) : b('Approve the transcript', { primary: true })}</div>` : ''}
-    <details class="log" style="margin-top: var(--sp-4)"${o.speakers ? ' open' : ''}><summary><span class="log__chev">&rsaquo;</span>
+    ${transcriptBin(o.bin)}
+    ${o.bin === 'in' || o.bin === 'failed' ? '' : `<details class="log" style="margin-top: var(--sp-4)"${o.speakers ? ' open' : ''}><summary><span class="log__chev">&rsaquo;</span>
       <span class="log__sum">Who the recording heard</span><span class="log__sub">6 voices &middot; one looks thin</span></summary>
       <div class="log__body">${speakersTable()}</div></details>
     <details class="log" style="margin-top: var(--sp-3)"${o.tx ? ' open' : ''}><summary><span class="log__chev">&rsaquo;</span>
       <span class="log__sum">The full transcript</span><span class="log__sub">2,323 lines &middot; one voice to name</span></summary>
-      <div class="log__body">${transcriptBlock({ naming: o.naming, editing: o.txEdit, canEdit: pending })}</div></details>
+      <div class="log__body">${transcriptBlock({ naming: o.naming, editing: o.txEdit, canEdit: pending })}</div></details>`}
   </section>`;
 }
 
@@ -1079,7 +1105,7 @@ function reviewDoc(o) {
     <section class="sec sec--first" id="todo">
       <h2>${ic('prep')} Still to do</h2>
       ${checklist(CK_MAIN)}
-      <p class="sess__meta" style="margin-top: var(--sp-3)">${ic('shelf')} Six cards from this session are still on the shelf. ${b('Sweep the shelf &rarr;', { ghost: true })}</p>
+      ${shelfLeft(6)}
     </section>
 
     ${recordingSection()}
@@ -1325,6 +1351,15 @@ SECTIONS.push(`<section class="screen" id="read">
       appPage(P13({ viewer: 'player', sub: SUB.after }), readDoc({ viewer: 'player' })), 'shot--page')}
   </div>
 
+  <div class="grid grid--wide">
+    ${shot('The GM, on Read', 'IS-476: under the tabs, the way back to the evening&rsquo;s table (#1020). &ldquo;Sweep the shelf&rdquo; while cards from the night are left, with how many; &ldquo;Open the table&rdquo; always. Review has the same two at the foot of Still to do.',
+      appPage(P13({ viewer: 'gm', sub: SUB.after }), readDoc({ viewer: 'gm' })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('One card left', 'The count agrees with itself.', docBed(shelfLeft(1)))}
+    ${shot('Nothing left on the shelf', 'Only the table is offered.', docBed(shelfLeft(0)))}
+  </div>
+
   <div class="ask">
     <p><b>D28: the checklist is gone from here.</b> What a player wants is the one line above the summary: <i>is it
       ready?</i> That stays, and it has nine states.</p>
@@ -1392,6 +1427,10 @@ SECTIONS.push(`<section class="screen" id="review">
     ${shot('Withdrawing approval', '', modal('Withdraw approval?', `<p style="margin: 0">So you can correct the summary. The highlights are hidden from the players until you approve it again.</p>`, b('Keep it approved') + b('Withdraw', { primary: true })))}
     ${shot('It failed', 'What went wrong, and Try again (SE-056, SE-062).', sec(recordingSection({ tstate: 'failed' })))}
     ${shot('An approval that did not go through', 'SE-050: said where it happened, with nothing moved.', sec(recordingSection({ tstate: 'review', audioErr: true })))}
+    ${shot('The transcript in the bin', 'IS-465 (#680): where the transcript and who the recording heard would be. The day it goes for good, that nobody can read or search it until then, and Restore. A GM restores it; trashed audio needs an admin.', sec(recordingSection({ bin: 'in' })))}
+    ${shot('Restoring did not work', 'The bin line stays, and the failure says so beside its own Try again.', sec(recordingSection({ bin: 'failed' })))}
+    ${shot('Restored', 'The two folds are back. The line outlives the Restore button it replaced.', sec(recordingSection({ bin: 'restored' })))}
+    ${shot('Restored, and going back', 'Older than the campaign keeps transcripts: the nightly clean-up bins it again unless they are kept for longer.', sec(recordingSection({ bin: 'returns' })))}
     ${shot('Who the recording heard', 'API-025. A voice that talked for forty minutes and came out as twelve lines is the thing to notice.', sec(recordingSection({ speakers: true })))}
     ${shot('Naming a voice', 'IS-170: a room microphone&rsquo;s &ldquo;Speaker A&rdquo;, named from the members. Every label carries its person&rsquo;s pronouns (IS-233).', sec(recordingSection({ tstate: 'review', tx: true, naming: true })))}
     ${shot('Editing the transcript', 'Only before it is approved (SE-092).', sec(recordingSection({ tstate: 'review', tx: true, txEdit: true })))}
