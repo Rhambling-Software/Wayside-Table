@@ -1,0 +1,1 @@
+- **[webapp] The admin tables for provider health, notices, backups and a person's campaigns can be scrolled from the keyboard (#367).** Each scrolling table is a named region you can Tab to, as Admin → Usage, Users and Audit already were, so it can be read on a narrow screen without a mouse.

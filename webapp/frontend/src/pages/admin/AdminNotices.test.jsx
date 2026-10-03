@@ -96,6 +96,10 @@ it("lists a notice, maps its status to the drawing's word, and expands its detai
 
   const row = (await screen.findByText("Tidal Press")).closest("tr");
   expect(within(row).getByText("Open")).toBeInTheDocument();
+  // Reachable and named for the keyboard when it scrolls sideways (#367).
+  const region = screen.getByRole("region", { name: "Notices" });
+  expect(region).toHaveClass("tscroll");
+  expect(region).toHaveAttribute("tabindex", "0");
 
   await user.click(within(row).getByRole("button", { name: /11111111/ }));
   const detail = (await screen.findByText("They say")).closest("dl");

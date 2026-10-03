@@ -68,6 +68,10 @@ describe("AdminBackup", () => {
     );
     expect(await screen.findByText(/403 quota exceeded/)).toBeVisible();
     expect(screen.getByText("1.1 GB")).toBeVisible();
+    // Reachable and named for the keyboard when it scrolls sideways (#367).
+    const region = screen.getByRole("region", { name: "Backups that have run" });
+    expect(region).toHaveClass("tscroll");
+    expect(region).toHaveAttribute("tabindex", "0");
   });
 
   it("saves what was changed and says Saved", async () => {

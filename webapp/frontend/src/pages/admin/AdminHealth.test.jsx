@@ -69,6 +69,10 @@ describe("AdminHealth", () => {
     renderPage();
     expect(await screen.findByText(/This looks stuck, not busy/)).toBeVisible();
     expect(screen.getByText("Free")).toBeVisible();
+    // Reachable and named for the keyboard when it scrolls sideways (#367).
+    const region = screen.getByRole("region", { name: "Provider health by model" });
+    expect(region).toHaveClass("tscroll");
+    expect(region).toHaveAttribute("tabindex", "0");
   });
 
   it("lists the readable secrets", async () => {
