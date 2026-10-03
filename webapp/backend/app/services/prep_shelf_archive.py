@@ -195,6 +195,26 @@ def _plan_out(plan, card_key: dict, lore_key: dict) -> dict | None:
     return out
 
 
+async def live_arcs(db: AsyncSession, campaign_id: uuid.UUID) -> list[CampaignArc]:
+    """The campaign's story arcs that are not deleted, in their order. An
+    arc's place in this list is its key in the file (schema 17, #991), which
+    a quest names its arc by (``quest_archive``)."""
+    return list(
+        (
+            await db.scalars(
+                select(CampaignArc)
+                .where(
+                    CampaignArc.campaign_id == campaign_id,
+                    CampaignArc.deleted_at.is_(None),
+                )
+                .order_by(
+                    CampaignArc.sort_order, CampaignArc.created_at, CampaignArc.id
+                )
+            )
+        ).all()
+    )
+
+
 async def export_sections(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -219,16 +239,7 @@ async def export_sections(
     def of_a_binned_page(row) -> bool:
         return row.lore_entry_id is not None and row.lore_entry_id in binned_lore_ids
 
-    arcs = (
-        await db.scalars(
-            select(CampaignArc)
-            .where(
-                CampaignArc.campaign_id == campaign_id,
-                CampaignArc.deleted_at.is_(None),
-            )
-            .order_by(CampaignArc.sort_order, CampaignArc.created_at, CampaignArc.id)
-        )
-    ).all()
+    arcs = await live_arcs(db, campaign_id)
 
     scenes = (
         await db.scalars(
@@ -319,13 +330,15 @@ async def export_sections(
             "audience": GM_ONLY,
             "arcs": [
                 {
+                    # What a quest names its arc by (schema 17, #991).
+                    "key": str(position),
                     "title": a.title,
                     "status": a.status.value,
                     "sort_order": a.sort_order,
                     "notes": a.notes,
                     "created_at": _iso(a.created_at),
                 }
-                for a in arcs
+                for position, a in enumerate(arcs)
             ],
         },
         "prep": {
@@ -586,11 +599,14 @@ async def import_sections(
     importing_user_id: uuid.UUID,
     session_by_key: dict,
     lore_by_key: dict,
-) -> None:
+) -> dict[str, CampaignArc]:
     """Add the archive's arcs, prep and shelf to the new campaign, inside the
     caller's transaction. An archive from before schema 15 has none of the
     three and adds nothing. Anything malformed is skipped, as the rest of the
-    import does."""
+    import does.
+
+    Returns the arcs it made by the file's keys (schema 17), for the quests
+    that name one; the first arc to claim a key keeps it."""
     now = datetime.now(timezone.utc)
     # The rows these point at (sessions, pages) must exist before they do.
     await db.flush()
@@ -606,6 +622,7 @@ async def import_sections(
         return _parse(raw.get("created_at")) or now + timedelta(microseconds=index)
 
     # ── Story arcs ────────────────────────────────────────────────────────
+    arc_by_key: dict[str, CampaignArc] = {}
     for position, raw in enumerate(
         _live_rows(_dict(data.get("story_arcs")).get("arcs"))
     ):
@@ -617,19 +634,21 @@ async def import_sections(
         except ValueError:
             arc_status = ArcStatus.planned
         sort_order = raw.get("sort_order")
-        db.add(
-            CampaignArc(
-                id=uuid.uuid4(),
-                campaign_id=campaign_id,
-                title=title.strip(),
-                status=arc_status,
-                sort_order=sort_order
-                if isinstance(sort_order, int) and not isinstance(sort_order, bool)
-                else position,
-                notes=raw.get("notes") if isinstance(raw.get("notes"), str) else None,
-                created_at=made(raw, position),
-            )
+        arc = CampaignArc(
+            id=uuid.uuid4(),
+            campaign_id=campaign_id,
+            title=title.strip(),
+            status=arc_status,
+            sort_order=sort_order
+            if isinstance(sort_order, int) and not isinstance(sort_order, bool)
+            else position,
+            notes=raw.get("notes") if isinstance(raw.get("notes"), str) else None,
+            created_at=made(raw, position),
         )
+        db.add(arc)
+        arc_key = _key(raw.get("key"))
+        if arc_key is not None:
+            arc_by_key.setdefault(arc_key, arc)
 
     shelf = _dict(data.get("shelf"))
 
@@ -856,3 +875,4 @@ async def import_sections(
             )
         )
     await db.flush()
+    return arc_by_key

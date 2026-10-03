@@ -157,7 +157,7 @@
 - **Who:** every signed-in user; the Admin entry is admin-only, Plan & billing (planned) is owner-only.
 - **Devices:** desktop identity disc opens it directly; Design A's phone "You" entry (in Home Contents) only names Profile and Help, so where Admin/Theme/Sign out live on phone isn't settled.
 - **Reached from:** the identity disc in the desktop app bar (SH-1).
-- **In Design A:** accepted (#656) as: Profile (with pronouns and notification settings), Help, Admin (admins only), Theme, Sign out, later Plan & billing.
+- **In Design A:** accepted (#656) as: Profile (with pronouns and notification settings), Help, Accessibility (#367), Admin (admins only), Theme, Sign out, later Plan & billing.
 - **States to mock:** admin vs non-admin (Admin entry shown/hidden); theme toggle in light/dark, with its OS-derived initial state; private-browsing (toggle works but doesn't persist); with vs without the later Plan & billing entry.
 - **Opens:** Profile (HOME-5), Help (PUB-5), Admin (ADMIN-1 etc.), theme toggle (in place), Sign out (full-page logout to PUB-1), later Plan & billing (HOME-7).
 - **Watch for:** Sign out today is a plain anchor causing a full page reload, not an SPA transition; the phone home for these items beyond Profile/Help isn't yet decided in Design A.

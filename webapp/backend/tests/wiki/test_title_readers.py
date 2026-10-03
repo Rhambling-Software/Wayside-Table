@@ -275,6 +275,20 @@ PAGE_TITLES = {
         "the GM's export (player_title travels beside it)",
     ),
     ("routers/campaigns.py", "export_campaign", "entry"): (2, "the GM's export"),
+    ("services/quest_archive.py", "export_quests", "LoreEntry"): (
+        1,
+        "the GM's export (require_gm): a quest's live giver, selected to be "
+        "named in the quest's own Markdown file (#991)",
+    ),
+    ("services/quest_archive.py", "export_quests", "row"): (
+        1,
+        "the GM's export, as above: the giver's name in the quest's file",
+    ),
+    ("services/sheet_archive.py", "import_sheets", "entry"): (
+        2,
+        "an import's own answer to the person who ran it, the new campaign's "
+        "GM: which page's sheet was left out, or could not be read (#991)",
+    ),
     ("services/lore_service.py", "list_bot_proposals", "LoreEntry"): (
         1,
         "proposals are the GMs' only",
@@ -392,6 +406,7 @@ NOT_A_PAGE = {
     ("services/capability_service.py", "as_dict", "self"),
     ("services/discussion_archive.py", "export_threads", "thread"),
     ("services/prep_shelf_archive.py", "export_sections", "a"),
+    ("services/quest_archive.py", "export_quests", "s"),  # a session
     ("services/discussion_service.py", "_about_view", "s"),
     ("services/discussion_service.py", "_load_things", "Session"),
     ("services/discussion_service.py", "_summary", "thread"),

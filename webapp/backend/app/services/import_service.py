@@ -41,6 +41,14 @@ Design invariants:
   not live for an instant and the bin's clock does not start again. What
   hangs off it and points at it comes back as it stood beside a binned page
   there, so Restore finds what it would have found. See ``archive_bin``.
+- A page's quest details and its sheet (v17, #991) come back with the page,
+  from the page's own object: a quest's objectives and a sheet's fields never
+  for a wider audience than they had (one for named people comes back as the
+  GMs', D263), a sheet only under the definition it was made under, and its
+  history as one ``import`` version. A sheet whose definition this server
+  does not have is left out and said so (``report["sheets_left_out"]``); the
+  import installs no definition. A part of either that is not what it should
+  be refuses the import. See ``quest_archive`` and ``sheet_archive``.
 """
 
 import io
@@ -50,6 +58,7 @@ import zipfile
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
@@ -78,7 +87,7 @@ from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.schemas.safety import SAFETY_ENTRY_TEXT_MAX
-from app.services import archive_bin, wiki_text
+from app.services import archive_bin, archive_json, wiki_text
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
 from app.services.session_note_service import combine
@@ -100,19 +109,28 @@ SUPPORTED_SCHEMA_VERSIONS = {
     "14",
     "15",
     "16",
+    "17",
 }
 
 #: The first version whose ``wiki_bin`` an import reads (#1009). An older
 #: file never had one, and imports as it always did.
 WIKI_BIN_SINCE = 16
 
+#: The first version whose pages carry their ``quest`` and ``sheet`` (#991),
+#: and whose campaign says its linked system and how it levels. An older file
+#: has none of them, and a key of that name in one is not read.
+QUESTS_AND_SHEETS_SINCE = 17
+
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
 #: shared a note with others (migration ``e9a0b1c2d3f4``).
 SESSION_NOTES_LABEL = "Session notes"
 
 
-class ImportError(Exception):
-    """Raised when the import bundle is invalid or cannot be restored."""
+#: Raised when the import bundle is invalid or cannot be restored. One class
+#: with ``archive_json.Refused``, which the modules that read a part of the
+#: file raise (``quest_archive``, ``sheet_archive``) and which cannot import
+#: this one: so their refusal is the import's ordinary one, a 422 at the route.
+ImportError = archive_json.Refused
 
 
 def _parse_dt(value: str | None) -> datetime | None:
@@ -299,13 +317,16 @@ async def import_campaign(
     zip_bytes: bytes,
     importing_user: User,
     db: AsyncSession,
+    report: dict | None = None,
 ) -> Campaign:
     """Parse *zip_bytes*, validate, and write a new campaign to *db*.
 
     The caller is responsible for committing the transaction.  On validation
     failure an ImportError is raised before any writes occur.
 
-    Returns the newly created Campaign instance.
+    Returns the newly created Campaign instance. *report*, when given, is
+    filled with what the import has to say beyond that: ``sheets_left_out``,
+    the sheets whose definition this server does not have (#991).
     """
     # ── Parse zip ────────────────────────────────────────────────────────────
     try:
@@ -376,6 +397,58 @@ async def import_campaign(
 
     kept_numbers, to_number = _plan_session_numbers(sessions_data)
 
+    # ── Quests and sheets, read before anything is written (v17, #991) ─────
+    # Each page's ``quest`` and ``sheet`` is read and checked here, so a part
+    # of either that is not what it should be refuses the import while there
+    # is still nothing to undo. They are written after the pages, below. A
+    # file older than 17 has neither, and a key of that name in one is left
+    # unread, as it always was.
+    from app.models.campaign import ADVANCEMENT_MODES
+    from app.models.game_system import GameSystem
+    from app.services import (
+        game_system_service,
+        party_archive,
+        quest_archive,
+        sheet_archive,
+    )
+
+    carries_sheets = int(schema_version) >= QUESTS_AND_SHEETS_SINCE
+    page_plans: dict[int, tuple] = {}
+    # The parties and who was in them (v17): what a sheet's XP is worked out
+    # from. See ``party_archive``.
+    party_plans = party_archive.plan(data.get("parties")) if carries_sheets else []
+    for page in [
+        *(lore_data if isinstance(lore_data, list) else []),
+        *binned_lore_data,
+    ]:
+        if not isinstance(page, dict):
+            continue
+        label = str(page.get("title") or page.get("key") or "with no title")
+        # A page's ``stats`` is stored as it arrives, whatever the file's
+        # version: one its readers could not read is refused here.
+        sheet_archive.check_stats(page.get("stats"), label)
+        if carries_sheets:
+            page_plans[id(page)] = (
+                quest_archive.plan(page.get("quest"), label),
+                sheet_archive.plan(page.get("sheet"), label),
+            )
+
+    # The registry system the old campaign was linked to (#133), if this
+    # server has it and it is in use; else no link, and the name as text.
+    linked_system_id = None
+    advancement = None
+    if carries_sheets:
+        system_key = campaign_data.get("game_system_key")
+        if isinstance(system_key, str) and system_key:
+            await game_system_service.ensure_builtin_systems(db)
+            linked_system_id = await db.scalar(
+                select(GameSystem.id).where(
+                    GameSystem.key == system_key, GameSystem.is_active.is_(True)
+                )
+            )
+        if campaign_data.get("advancement") in ADVANCEMENT_MODES:
+            advancement = campaign_data["advancement"]
+
     # ── Campaign ──────────────────────────────────────────────────────────────
     campaign = Campaign(
         id=uuid.uuid4(),
@@ -386,6 +459,10 @@ async def import_campaign(
         # hand a campaign to someone who never accepted it.
         owner_id=importing_user.id,
         game_system=campaign_data.get("game_system"),
+        game_system_id=linked_system_id,
+        # How its characters level (D204): a sheet reads it. XP unless the
+        # file says milestones.
+        advancement=advancement or "xp",
         description=campaign_data.get("description"),
         timezone=campaign_data.get("timezone"),
         reminder_offsets_minutes=campaign_data.get("reminder_offsets_minutes"),
@@ -410,7 +487,10 @@ async def import_campaign(
     # The main party (lane 8 PR 3, D168): an imported "party" audience is it.
     from app.models.party import Party
 
-    db.add(Party(campaign_id=campaign.id, name="The party", is_main=True))
+    main_party = Party(
+        id=uuid.uuid4(), campaign_id=campaign.id, name="The party", is_main=True
+    )
+    db.add(main_party)
 
     # ── Member stubs ──────────────────────────────────────────────────────────
     stub_by_key: dict[str, UnlinkedMember] = {}
@@ -702,7 +782,11 @@ async def import_campaign(
             # a mismatch is surfaced by the dormant-state stat-block UI. Bundles
             # from before #139 (or entries without stats) simply omit the key,
             # leaving stats=None.
-            stats=e.get("stats"),
+            # A sheet's printed block (lane 11) is the one thing here that
+            # names people: each line's audience is narrowed, so one for
+            # named people is the GMs' (#991, D263). The block is written
+            # again from the sheet if the sheet comes in, below.
+            stats=sheet_archive.projection_in(e.get("stats")),
             summary=e.get("summary"),
             image_url=e.get("image_url"),
             proposed_by_bot=False,
@@ -882,6 +966,20 @@ async def import_campaign(
     # page's but the page already being there.
     await db.flush()
 
+    # ── Parties (v17, #991) ──────────────────────────────────────────────────
+    # After the pages: a member comes back as its page (``party_archive``).
+    # An older file has none, and every award below is the one party's, as
+    # it always was.
+    party_by_key = party_archive.write(
+        db,
+        campaign.id,
+        main_party,
+        party_plans,
+        page_id_by_key=page_id_by_key,
+        session_by_key=session_by_key,
+    )
+    await db.flush()
+
     # ── Lore relationships ────────────────────────────────────────────────────
     for r in relationships_data:
         from_entry = lore_by_key.get(str(r.get("from_key", "")))
@@ -974,27 +1072,69 @@ async def import_campaign(
             )
         )
 
+    # The awards that were one character's, by the character's page: kept on
+    # that page's sheet until the character is claimed (v17, below).
+    awards_waiting: dict[uuid.UUID, list[uuid.UUID]] = {}
     for award in _live(data, "xp_awards"):
         try:
             amount = int(award.get("amount"))
         except (TypeError, ValueError):
             continue
         linked_session = session_by_key.get(str(award.get("session_key")))
-        db.add(
-            XpAward(
-                id=uuid.uuid4(),
-                campaign_id=campaign.id,
-                session_id=linked_session.id if linked_session else None,
-                amount=amount,
-                # A member-scoped award's recipient (member_user_id) can't be
-                # resolved to a real user (members import as stubs), so every
-                # imported award collapses to party scope.
-                scope=XpAwardScope.party,
-                member_user_id=None,
-                note=award.get("note"),
-                created_by_id=importing_user.id,
-            )
+        xp_award = XpAward(
+            id=uuid.uuid4(),
+            campaign_id=campaign.id,
+            session_id=linked_session.id if linked_session else None,
+            amount=amount,
+            # A member-scoped award's recipient (member_user_id) can't be
+            # resolved to a real user (members import as stubs), so every
+            # imported award collapses to party scope. (Before schema 17.
+            # Since, see below.)
+            scope=XpAwardScope.party,
+            member_user_id=None,
+            note=award.get("note"),
+            created_by_id=importing_user.id,
         )
+        if carries_sheets:
+            # A sheet's XP is its own awards plus its party's (D204), and the
+            # sheets are here now: an award must not become everybody's
+            # (#991). It keeps what it was.
+            #
+            # * One character's stays one character's (``member`` scope). It
+            #   names nobody yet, since an import makes no characters, and so
+            #   counts toward no sheet; it is the character's again when the
+            #   placeholder is claimed, if the character's page has a sheet
+            #   to keep it for (``sheet_archive.claim_awards``).
+            # * A party's is that party's, by the file's key: the main one,
+            #   or another, which the file carries with its members. With no
+            #   party named it is no party's, as it was (D254).
+            # * One for a party the file does not hold is nobody's, not the
+            #   main party's: ``member`` scope, with nobody named.
+            character = award.get("character")
+            party_ref = archive_json.key(award.get("party_key"))
+            if award.get("scope") == XpAwardScope.member.value:
+                xp_award.scope = XpAwardScope.member
+                page_id = (
+                    page_id_by_key.get(archive_json.key(character.get("lore_key")))
+                    if isinstance(character, dict)
+                    else None
+                )
+                if page_id is not None:
+                    awards_waiting.setdefault(page_id, []).append(xp_award.id)
+            elif party_ref is not None:
+                party = party_by_key.get(party_ref)
+                if party is not None:
+                    xp_award.party_id = party.id
+                else:
+                    xp_award.scope = XpAwardScope.member
+        # A sheet's XP is the ledger's awards since the sheet was made (D204),
+        # so in a file that carries sheets an award keeps the day it was
+        # given (#991): all given "now" would be all after every sheet, or
+        # all before. Never in the future.
+        given = _parse_dt(award.get("created_at")) if carries_sheets else None
+        if given is not None:
+            xp_award.created_at = min(given, datetime.now(timezone.utc))
+        db.add(xp_award)
 
     for gold in _live(data, "gold_entries"):
         try:
@@ -1059,7 +1199,7 @@ async def import_campaign(
     # none of them. See ``prep_shelf_archive``.
     from app.services import prep_shelf_archive
 
-    await prep_shelf_archive.import_sections(
+    arc_by_key = await prep_shelf_archive.import_sections(
         db,
         campaign.id,
         data,
@@ -1067,6 +1207,35 @@ async def import_campaign(
         session_by_key=session_by_key,
         lore_by_key=lore_by_key,
     )
+
+    # Quest details and sheets (v17, #991), each on the page it was read
+    # from: a binned page's go into the bin with it. After the arcs, which a
+    # quest may name. See ``quest_archive`` and ``sheet_archive``.
+    sheets_in: list[tuple] = []
+    for (e, _binned_at, _page_id), entry in zip(pages_in, written_pages, strict=True):
+        quest, sheet = page_plans.get(id(e), (None, None))
+        if quest is not None:
+            quest_archive.write(
+                db,
+                entry.id,
+                quest,
+                page_id_by_key=page_id_by_key,
+                session_by_key=session_by_key,
+                arc_by_key=arc_by_key,
+            )
+        if sheet is not None:
+            sheets_in.append((entry, sheet))
+    await db.flush()
+    left_out = await sheet_archive.import_sheets(
+        db,
+        campaign,
+        importing_user,
+        sheets_in,
+        page_id_by_key=page_id_by_key,
+        awards_waiting=awards_waiting,
+    )
+    if report is not None:
+        report["sheets_left_out"] = left_out
 
     await _import_wiki_settings(db, campaign, data.get("wiki"), lore_by_key)
     # Every page's links and footnotes, read out of its text (lane 8 PR 2a).

@@ -371,7 +371,7 @@ All twelve are recorded here with the rest.
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 1 | 0 |
 | [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 8 | 0 |
 | [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 3 |
-| [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 3 | 1 |
+| [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 4 | 1 |
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 1 | 0 |
 | [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 1 | 1 |
 | [HOME-5](#home-5) | Profile | 42 | 0 | 2 | 1 |
@@ -440,7 +440,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 1 | 0 |
 | [ADMIN-7](#admin-7) | Backup | 10 | 0 | 2 | 0 |
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
-| [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 0 |
+| [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 1 |
 | [ADMIN-10](#admin-10) | Audit log | 8 | 0 | 0 | 0 |
 | [ADMIN-11](#admin-11) | Content packs (instance) | 30 | 0 | 4 | 7 |
 | [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 1 | 0 |
@@ -1174,13 +1174,14 @@ _Today:_ Dashboard create/import forms
 | SH-059 | Import form: explains the new-campaign/ownership/unlinked-stub consequences, `.zip` file picker (required) | user | `Dashboard.jsx:422-477` | inline error; "Importing..." busy/disabled submit, disabled until a file is chosen |
 | SH-060 | Import success panel: "Import successful: <name>", plus a pluralized count of unlinked member stubs to assign afterward | user | `Dashboard.jsx:432-442` |  |
 
-**Planned** (3)
+**Planned** (4)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-222 | "Start from a template" option on New campaign | user | #125 | — |
 | IS-223 | Built-in "one-shot mode" preset: single tentative session, trimmed reminders, no arcs | user | #125 | — |
 | IS-356 | A New campaign page that opens on a choice: blank, from a template, a one-shot, or import a file | user | #659 lanes 1b/2c (D46) | each choice; creating; created |
+| IS-469 | After an import, under "Imported …": the sheets that did not come over, when there are any. A plain sentence (their pages came, each with the stat block it printed; the sheets need rules this server does not have; once an administrator has loaded them as a content pack, importing the file again brings them) and a short list, each page with the rules it needs. Nothing is shown when every sheet came (#991) | user, admin | #991; built without a drawing, in the import form's own banner and the shared list. The import puts a sheet only under the definition it was made under and installs none (owner answer L9), so this is the one place the importer learns a sheet stayed behind | none left out (nothing shown); one sheet; several · also: ADMIN-9 |
 
 **Also shown or reached here** (1): IS-376 (HOME-7)
 
@@ -4405,6 +4406,8 @@ _Today:_ Admin tab
 | AD-132 | Import error text | admin | `Admin.jsx:1937` |  |
 | AD-133 | "Import Campaign" submit, disabled with no file chosen | admin | `Admin.jsx:1938-1944` | busy "Importing..." |
 
+**Also shown or reached here** (1): IS-469 (HOME-2)
+
 <a id="admin-10"></a>
 ### ADMIN-10 · Audit log
 
@@ -5030,12 +5033,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 477 | 477 |
+| IS | 478 | 478 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1746** | **1746** |
+| **Total** | **1747** | **1747** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
