@@ -1,0 +1,45 @@
+/* The page of search results (SH-9, #1033). The rows are the panel's
+   (`ui/Search/Search.css`'s `.sr`); what is here is the page around them. */
+
+/* The kinds, as links (Tabs.css's `.tabs`, the way a session's tabs are). */
+.qb-search__kinds {
+  margin: var(--sp-4) 0 0;
+}
+
+/* D16's switch: the panel's foot, as a quiet box above the results. */
+.qb-search__deep {
+  margin: var(--sp-4) 0 0;
+  padding: var(--sp-3);
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  max-width: 34rem;
+}
+
+.qb-search__cut {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--step--1);
+}
+
+/* A row's text starts where the heading above it does: the panel's rows are
+   inset from the panel's edge, and the page's reach back out by as much. */
+.qb.qb-search .sr {
+  margin-inline: calc(-1 * var(--sp-2));
+}
+.qb.qb-search .sr__row button,
+.qb.qb-search .sr__row a {
+  padding-inline: var(--sp-2);
+  border-radius: var(--r-1);
+}
+.qb.qb-search .sr__row button,
+.qb.qb-search .sr__row a,
+.qb.qb-search .sr__title {
+  font-size: var(--step-0);
+}
+/* There is room for the whole line here, and on a phone there is none for a
+   line that runs off the side. */
+.qb.qb-search .sr__line {
+  font-size: var(--step--1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

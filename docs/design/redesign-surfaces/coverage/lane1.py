@@ -62,6 +62,8 @@ A = {
   'SH-9': {
     'IS-298': (D, 'the search box'), 'IS-299': (D, 'one campaign only'), 'IS-300': (D, 'grouped by kind'),
     'IS-301': (D, 'a player searches'), 'IS-302': (D, 'GM only'), 'IS-303': (C, 'a real box in the phone bar'),
+    'IS-482': (D, 'the page behind “All N”, and on a phone (#1033)'),
+    'IS-483': (X, '#1033, built without a drawing: Find’s preview (IS-380, drawn on TABLE-1) in a dialog named for the rule; said in the caption'),
   },
 }
 n = collections.Counter(); unc = []; extra = []

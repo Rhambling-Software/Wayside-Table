@@ -65,6 +65,8 @@ import { fetchMyPlan } from "../api/plan.js";
 import { changesTalk, fetchTalkCounts, onTalkRead } from "../api/discussions.js";
 import { changesSafetyWaiting } from "../api/safety.js";
 import { searchCampaign } from "../api/search.js";
+import { searchPagePath } from "../utils/searchPage.js";
+import { useRulePeek } from "../components/rulePeek/useRulePeek.jsx";
 import {
   fetchNotifications,
   fetchUnreadCount,
@@ -165,6 +167,9 @@ const UNREAD_EVERY = 60_000;
 const NOTES_PAGE = 20;
 const LIVE_EVERY = 30_000;
 const SEARCH_DEBOUNCE = 250;
+/** Ten of each of the four kinds: the server's default of twenty would cut
+ *  the wiki and the rules off behind two full kinds before them (#1033). */
+const PANEL_LIMIT = 40;
 
 /* ── The things the frame knows ───────────────────────────────────────────── */
 
@@ -495,7 +500,7 @@ function useCampaignSearch(campaignId, gm) {
   const [typed, setTyped] = useState({ id: null, text: "" });
   const [deep, setDeep] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState({ key: null, items: [], failed: false });
+  const [answer, setAnswer] = useState({ key: null, items: [], counts: null, total: null, failed: false });
 
   const value = typed.id === campaignId ? typed.text : "";
   const term = value.trim();
@@ -507,15 +512,25 @@ function useCampaignSearch(campaignId, gm) {
     if (!asking) return undefined;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      searchCampaign(campaignId, term, { transcripts: deep, signal: ctrl.signal })
-        .then((d) => setAnswer({ key, items: Array.isArray(d?.items) ? d.items : [], failed: false }))
+      searchCampaign(campaignId, term, { transcripts: deep, limit: PANEL_LIMIT, signal: ctrl.signal })
+        .then((d) =>
+          setAnswer({
+            key,
+            items: Array.isArray(d?.items) ? d.items : [],
+            // How many there are, which the list in hand stops short of once
+            // a kind has more than the panel is sent (#1033).
+            counts: d?.by_kind ?? null,
+            total: d?.total ?? null,
+            failed: false,
+          }),
+        )
         .catch((err) => {
           if (err?.name === "AbortError") return;
           // CA-095: the server's "One more letter." is not a failure, and the
           // component says it itself from the query's length. We only get here
           // if the server's idea of too-short is longer than ours.
           const short = err?.status === 400 && /one more letter/i.test(err?.message ?? "");
-          setAnswer({ key, items: [], failed: !short });
+          setAnswer({ key, items: [], counts: null, total: null, failed: !short });
         });
     }, SEARCH_DEBOUNCE);
     return () => {
@@ -528,6 +543,8 @@ function useCampaignSearch(campaignId, gm) {
     value,
     onChange: (text) => setTyped({ id: campaignId, text }),
     results: answered && !answer.failed ? answer.items : [],
+    counts: answered && !answer.failed ? answer.counts : null,
+    total: answered && !answer.failed ? answer.total : null,
     loading: asking && !answered,
     error: answered && answer.failed,
     onRetry: () => setAttempt((n) => n + 1),
@@ -725,6 +742,7 @@ export default function AppFrame() {
   useDocumentTitle(titleFor(bar.crumb));
   const notes = useNotifications();
   const search = useCampaignSearch(campaignId, gm);
+  const rulePeek = useRulePeek(campaignId);
   // Never inside Table mode (IS-309), which is a frame of its own now (D111)
   // and so never renders in this one.
   const live = useLiveSession(campaignId, true);
@@ -794,14 +812,26 @@ export default function AppFrame() {
     loadNotes();
   }, [loadNotes]);
 
+  // The page behind the panel (#1033): three of a kind here, then "All 14 in
+  // Wiki" and "See all" go to it, and so does Enter in the box. The GM's
+  // transcript switch goes with them, so the page lists what the panel
+  // counted.
+  const deep = Boolean(search.transcripts?.value);
+  const searchPage = (kind) =>
+    searchPagePath(campaignId, search.value, { kinds: kind ? [kind] : undefined, transcripts: deep });
   const searchBox = campaignId ? (
     <Search
       {...search}
       campaign={campaign?.name}
-      onOpen={(r) => r.href && navigate(r.href)}
-      // No results page yet, so neither "All N in Sessions" nor "See all" is
-      // offered: lane 3 builds the one they would lead to.
-    />
+      // A rule has no page of its own, so it opens in place; everything else
+      // is somewhere to go.
+      onOpen={(r, from) => rulePeek.open(r, from) || (r.href && navigate(r.href))}
+      groupHref={searchPage}
+      seeAllHref={searchPage()}
+      onSubmit={() => go(searchPage())}
+    >
+      {rulePeek.dialog}
+    </Search>
   ) : null;
 
   return (

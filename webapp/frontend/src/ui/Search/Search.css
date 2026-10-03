@@ -69,7 +69,11 @@
   display: block;
   padding: 0 var(--sp-4) var(--sp-1);
 }
-.sr__row button {
+/* A row is a button in the panel; on the results page one that has
+   somewhere to go is a link (#1033). `.qb` in the link's selector so that it
+   outweighs `.qb a`'s colour whichever stylesheet loads last. */
+.sr__row button,
+.qb .sr__row > a {
   display: grid;
   grid-template-columns: 1.2rem minmax(0, 1fr);
   gap: var(--sp-2);
@@ -82,11 +86,16 @@
   color: var(--ink);
   font: 400 var(--step--1) / 1.4 var(--sans);
 }
-.sr__row button:hover {
+.qb .sr__row > a {
+  text-decoration: none;
+}
+.sr__row button:hover,
+.qb .sr__row > a:hover {
   background: var(--paper-sunk);
 }
 @media (pointer: coarse) {
-  .sr__row button {
+  .sr__row button,
+  .qb .sr__row > a {
     min-height: var(--touch);
   }
 }
@@ -136,9 +145,16 @@
   padding: 0;
   box-shadow: inset 0 -2px 0 var(--accent);
 }
+/* "All N in …" and "See all" are small ghost buttons, whose words sit 0.6rem
+   inside their own edge. Each is moved so its words start where a group's
+   label and its rows' icons do, --sp-4 in from the panel (#1033): in a group,
+   which has no padding of its own, and in the foot, which has --sp-3. */
 .sr__all {
   display: inline-flex;
-  margin: 0 var(--sp-1);
+  margin: 0 var(--sp-1) 0 calc(var(--sp-4) - 0.6rem);
+}
+.menu__foot > .sr__all {
+  margin-left: calc(var(--sp-4) - var(--sp-3) - 0.6rem);
 }
 
 /* D16's switch. The kit draws the switch first and the words after it, which

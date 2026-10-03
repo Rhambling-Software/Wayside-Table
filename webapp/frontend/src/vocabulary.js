@@ -47,6 +47,9 @@ export const QUESTS = "Quests";
  * carries, XP and gold, reputation, downtime. */
 export const PARTY = "The party";
 export const THE_MAP = "The map";
+/** The page of results behind the app bar's search, at `/campaigns/:id/search`
+ * (SH-9, #1033): its step in the crumb and its word in the tab. */
+export const SEARCH = "Search";
 /** Approved session quotes. Formerly the "Quote Board". */
 export const HIGHLIGHTS = "Highlights";
 /** Imported rules and bestiary reference material (#553). Never "library". */
