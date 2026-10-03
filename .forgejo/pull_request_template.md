@@ -5,22 +5,22 @@
 ## Changelog
 
 <!--
-Add an entry to CHANGELOG.md under [Unreleased] before merging.
+Add a fragment file changelog.d/<slug>.<section>.md before merging. Do not edit
+CHANGELOG.md: see changelog.d/README.md. Prefer the issue number first in the slug.
 
-Pick the right section(s):
-  ### Added      - new features
-  ### Changed    - changes to existing behavior
-  ### Deprecated - features that will be removed in a future release
-  ### Removed    - features removed in this release
-  ### Fixed      - bug fixes
-  ### Security   - security fixes, always include these
+Pick the right section (the filename suffix):
+  added      - new features
+  changed    - changes to existing behavior
+  deprecated - features that will be removed in a future release
+  removed    - features removed in this release
+  fixed      - bug fixes
+  security   - security fixes, always include these
 
-Example:
-  ### Fixed
-  - Bot vote endpoint: pass `slot` object instead of `slot_id` UUID to `upsert_vote`
+Example, changelog.d/851-bot-vote-slot.fixed.md:
+  - **[bot] Vote endpoint passes the `slot` object instead of the `slot_id` UUID to `upsert_vote`.**
 -->
 
-- [ ] CHANGELOG.md updated under `[Unreleased]`
+- [ ] Changelog fragment added in `changelog.d/` (`make changelog-check` passes)
 
 ## Test plan
 

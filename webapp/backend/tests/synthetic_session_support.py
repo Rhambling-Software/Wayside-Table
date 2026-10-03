@@ -154,6 +154,50 @@ def zero_after(path: Path, seconds: float) -> tuple[float, float]:
     return total / rate, keep / rate
 
 
+def remember_silencedetect(monkeypatch, memo: dict) -> None:
+    """Answer a repeated ``silencedetect`` of the *same file* from *memo* (#684).
+
+    The guards transcribe one assembled session half a dozen times, and every
+    one of those runs ffmpeg's ``silencedetect`` across the same five 30-minute
+    tracks to get the same answer — about half a second each, and once the cuts
+    were batched, the largest thing left in those tests.
+
+    "The same file" is the whole of the safety argument, so the key is strict:
+    the resolved path, the inode, the size, the modification time in
+    nanoseconds, and both thresholds. Every mutation in this file rewrites its
+    victim through a temporary file and a rename, which is a new inode and a
+    new mtime even when the length is deliberately preserved, and a copy is a
+    different path. A mutated track therefore can never be answered with what
+    its original said — which matters here more than anywhere, because a guard
+    test that was shown stale silences would be exactly the fixture that
+    "collapsed before it reached the code under test".
+
+    The real function still runs for every distinct file, so nothing about
+    ``_run_silencedetect`` goes untested; it is only not run again on bytes it
+    has already read. Test-only: production has no such cache and reads each
+    track once.
+    """
+    from app.services import audio_service
+
+    real = audio_service._run_silencedetect
+
+    def remembered(wav_path: Path, noise_floor_db: int, min_silence_ms: int) -> str:
+        stat = os.stat(wav_path)
+        key = (
+            os.path.realpath(wav_path),
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            noise_floor_db,
+            min_silence_ms,
+        )
+        if key not in memo:
+            memo[key] = real(wav_path, noise_floor_db, min_silence_ms)
+        return memo[key]
+
+    monkeypatch.setattr(audio_service, "_run_silencedetect", remembered)
+
+
 def read_speakers(session_dir: Path) -> dict[str, str]:
     return json.loads((session_dir / "speakers.json").read_text(encoding="utf-8"))
 
