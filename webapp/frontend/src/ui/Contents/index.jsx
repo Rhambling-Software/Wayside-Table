@@ -263,23 +263,28 @@ export function ContentsSheet({ title, groups = [], back, you, open = false, onC
 
   // Containment: the sheet covers the app but does not make it inert, so Tab
   // wraps inside it, last to first and back (as `Modal` does), and a Tab from
-  // somewhere outside it comes back in.
-  const onTab = (e) => {
-    if (e.key !== "Tab" || !sheetRef.current) return;
-    const stops = [...sheetRef.current.querySelectorAll(SHEET_FOCUSABLE)];
-    if (!stops.length) return;
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    const at = document.activeElement;
-    const inside = sheetRef.current.contains(at);
-    if (e.shiftKey && (at === first || at === panelRef.current || !inside)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && (at === last || !inside)) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
+  // somewhere outside it comes back in. On the document, like Escape above.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onTab = (e) => {
+      if (e.key !== "Tab" || !sheetRef.current) return;
+      const stops = [...sheetRef.current.querySelectorAll(SHEET_FOCUSABLE)];
+      if (!stops.length) return;
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      const at = document.activeElement;
+      const inside = sheetRef.current.contains(at);
+      if (e.shiftKey && (at === first || at === panelRef.current || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (at === last || !inside)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onTab);
+    return () => document.removeEventListener("keydown", onTab);
+  }, [open]);
 
   if (!open) return null;
   return (
@@ -289,7 +294,6 @@ export function ContentsSheet({ title, groups = [], back, you, open = false, onC
       aria-modal="true"
       aria-label="Page contents"
       ref={sheetRef}
-      onKeyDown={onTab}
     >
       <button type="button" className="sheet__scrim" aria-label="Close contents" onClick={onClose} />
       <nav className="sheet__panel" aria-label="Contents" tabIndex={-1} ref={panelRef}>
