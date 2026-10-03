@@ -43,11 +43,12 @@
  */
 
 import { useContext, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { Columns, Footer, OnThisPage, cx } from "../ui/index.js";
 import { AuthContext } from "../hooks/authContext.js";
 import { fetchMeta } from "../api/meta.js";
 import { useChromeLinks } from "./useChromeLinks.js";
+import { useRouteFocus } from "./useRouteFocus.js";
 import { PUBLIC_LINKS } from "./publicLinks.js";
 import "./PublicPage.css";
 
@@ -129,12 +130,16 @@ export function PublicFrame({
   footer = true,
   className,
   bodyRef,
+  mainRef,
   strip,
   onThisPage = false,
   children,
 }) {
   const version = useVersion(footer);
-  const main = useRef(null);
+  const own = useRef(null);
+  // `PublicPage` passes its own so it can move focus into it on a navigation;
+  // the crash page has no router to do that with and keeps this one.
+  const main = mainRef ?? own;
 
   return (
     <div className="qb pubpage" ref={bodyRef}>
@@ -143,12 +148,14 @@ export function PublicFrame({
         {strip}
         {onThisPage ? (
           <Columns side={<OnThisPage of={main} />} sideWhen="beside">
-            <main className="pub__body" ref={main}>
+            <main className="pub__body" ref={main} tabIndex={-1}>
               {children}
             </main>
           </Columns>
         ) : (
-          <main className="pub__body">{children}</main>
+          <main className="pub__body" ref={main} tabIndex={-1}>
+            {children}
+          </main>
         )}
         {footer && <Footer className="pfoot" version={version} links={PUBLIC_LINKS} />}
       </div>
@@ -160,6 +167,11 @@ export function PublicPage(props) {
   const navigate = useNavigate();
   const ref = useRef(null);
   useChromeLinks(ref, navigate);
+  const main = useRef(null);
+  const { pathname, hash, key } = useLocation();
+  // A public page is a page like any other: following a link to one moves
+  // focus to its heading, so a screen reader hears where it is (#367).
+  useRouteFocus(main, pathname, hash, { arrived: key !== "default" });
 
-  return <PublicFrame {...props} bodyRef={ref} />;
+  return <PublicFrame {...props} bodyRef={ref} mainRef={main} />;
 }

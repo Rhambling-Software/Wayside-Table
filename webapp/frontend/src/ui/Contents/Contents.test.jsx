@@ -155,6 +155,20 @@ describe("ContentsSheet (the phone)", () => {
     expect(opener).toHaveFocus();
   });
 
+  it("is a modal dialog, and keeps Tab inside it", async () => {
+    render(<Frame open />);
+    const dialog = screen.getByRole("dialog", { name: "Page contents" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    const stops = [...dialog.querySelectorAll("a[href], button, [tabindex]:not([tabindex='-1'])")];
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    last.focus();
+    await userEvent.tab();
+    expect(first).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(last).toHaveFocus();
+  });
+
   it("does not take focus from a sheet that was rendered already open", () => {
     render(<Frame open />);
     expect(document.body).toHaveFocus();

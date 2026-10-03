@@ -162,4 +162,32 @@ describe("PublicPage · the word-heavy pages (D110)", () => {
     expect(screen.getByRole("main")).not.toContainElement(strip);
     await screen.findByText("Quest Board 4.5.0");
   });
+  it("moves focus to the new page's heading after a navigation between public pages", async () => {
+    render(
+      <MemoryRouter initialEntries={["/privacy"]}>
+        <Routes>
+          <Route
+            path="/privacy"
+            element={
+              <PublicPage>
+                <h1>Privacy</h1>
+                <a href="/licences">Licences</a>
+              </PublicPage>
+            }
+          />
+          <Route
+            path="/licences"
+            element={
+              <PublicPage>
+                <h1>Licences</h1>
+              </PublicPage>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Licences" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Licences" })).toHaveFocus();
+    await screen.findByText("Quest Board 4.5.0");
+  });
 });
