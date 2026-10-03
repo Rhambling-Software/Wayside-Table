@@ -83,7 +83,7 @@ import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { useRouteFocus } from "./useRouteFocus.js";
 import { useScrollRestoration } from "./useScrollRestoration.js";
-import { HELP, PLAN_AND_BILLING, PROFILE, sessionLabel } from "../vocabulary.js";
+import { ACCESSIBILITY, HELP, PLAN_AND_BILLING, PROFILE, sessionLabel } from "../vocabulary.js";
 // The same doors the public pages' footer carries (lane 2, #728); one copy, so
 // the two footers cannot drift apart.
 import { PUBLIC_LINKS } from "./publicLinks.js";
@@ -753,6 +753,7 @@ export default function AppFrame() {
     // sheet, which has no `billing` prop at all.
     if (hosted) rows.push({ label: PLAN_AND_BILLING, icon: "owner", href: "/profile/plan" });
     rows.push({ label: HELP, icon: "help", href: "/help" });
+    rows.push({ label: ACCESSIBILITY, icon: "view-as", href: "/accessibility" });
     if (user?.is_admin) rows.push({ label: "Admin", icon: "settings", href: "/admin" });
     return rows;
   }, [user?.is_admin, hosted]);

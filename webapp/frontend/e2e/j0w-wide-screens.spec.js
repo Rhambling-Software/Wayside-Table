@@ -94,7 +94,7 @@ test.describe("J0w wide screens (D110)", () => {
     );
   });
 
-  test("the policy pages have theirs too", async ({ page }, testInfo) => {
+  test("the policy pages have theirs too", async ({ page, axe }, testInfo) => {
     test.skip(testInfo.project.name === "phone", "a phone is not a big screen");
     await page.setViewportSize(BIG);
 
@@ -107,6 +107,24 @@ test.describe("J0w wide screens (D110)", () => {
       const onThisPage = page.getByRole("navigation", { name: "On this page" });
       await expect(onThisPage.getByRole("link").first()).toHaveText(first);
       expect(await sideways(page), path).toBe(0);
+      await axe();
+    }
+  });
+
+  // The other pages in the public frame, scanned here because this is where a
+  // journey already visits the frame with no sign-in (#367).
+  test("the rest of the public frame is clean too", async ({ page, axe }) => {
+    for (const [path, heading] of [
+      ["/help", "Help"],
+      ["/auth-error", null],
+      ["/no-such-page-367", null],
+    ]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 }).first(), path).toBeVisible();
+      if (heading) {
+        await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(heading);
+      }
+      await axe();
     }
   });
 

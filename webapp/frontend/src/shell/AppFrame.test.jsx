@@ -1228,6 +1228,7 @@ describe("the account menu", () => {
     expect(within(menu).queryByText("Dana Whitlock")).not.toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
     expect(within(menu).getByRole("menuitem", { name: "Help" })).toHaveAttribute("href", "/help");
+    expect(within(menu).getByRole("menuitem", { name: "Accessibility" })).toHaveAttribute("href", "/accessibility");
     expect(within(menu).getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/admin");
     expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
   });

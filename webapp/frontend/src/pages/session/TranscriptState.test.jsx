@@ -52,3 +52,23 @@ it("draws nothing when there is nothing to say", () => {
   const { container } = render(<TranscriptState state={null} />);
   expect(container).toBeEmptyDOMElement();
 });
+
+it("keeps one status region mounted across states, so ready and failed are announced", () => {
+  const working = {
+    key: "working",
+    look: "processing",
+    icon: null,
+    title: "Still working",
+    busy: { text: "Transcribing", usually: "usually two minutes" },
+  };
+  const ready = { key: "ready", look: "ready", icon: "yes", title: "Ready", body: "Read it below." };
+  const { rerender } = render(<TranscriptState state={working} />);
+  const region = screen.getByRole("status");
+  expect(region).toHaveTextContent("Still working");
+  // One live region, not two nested.
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  rerender(<TranscriptState state={ready} />);
+  expect(screen.getByRole("status")).toBe(region);
+  expect(region).toHaveTextContent("Ready");
+  expect(region).not.toHaveTextContent("Still working");
+});
