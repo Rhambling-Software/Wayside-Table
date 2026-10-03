@@ -251,7 +251,7 @@ only copy: do not restate them elsewhere.
 - **forge:** rbrooks/Quest-Board   # from the Forgejo remote and .forgejo/workflows/release.yml (REGISTRY rbrooks)
 - **default branch:** main   # from .forgejo/workflows/ci.yml `branches: ["main"]`
 - **protected main:** yes   # docs/OPERATIONS.md "Cutting a Release" step 3 lands a release by PR; the protection rule itself was not read
-- **required checks:** TODO(ask): which CI jobs does branch protection require?
+- **required checks:** `CI / *` (every CI job)   # owner confirmed 2026-10-03 (#1042); the rule set of 2026-06-24 used the same glob
   - jobs `ci.yml` defines, for reference only: `Frontend (shard 1/2)`, `Frontend (shard 2/2)`, `Backend migration, tests, and audit`, `Summarisation accuracy eval harness (stub provider)`, `Bot tests and audit`, `Backend lint (ruff)`, `Feedback site tests`, `Bot/backend version sync`, `Docker image build`, `Does this change touch the recording path?`, `Synthetic session harness (no GPU, no LLM)` (runs only when the diff touches the recording path), `End-to-end journeys (desktop)`, `End-to-end journeys (phone)`, `End-to-end journeys (keyboard)`   # from .forgejo/workflows/ci.yml
 
 ### Test recipes
@@ -340,7 +340,7 @@ only copy: do not restate them elsewhere.
   - `BOT_API_KEY` is never logged: no new log call, f-string or exception message in the diff includes it. Verify: grep the diff for `BOT_API_KEY`.   # from CLAUDE.md "Cross-component authentication"
   - Migrations: a new Alembic revision's `down_revision` is the current head (no second head) and its `downgrade()` is real. This restates generic item 5; verify with `alembic heads` in the backend image if it is in doubt. Note that tests use `create_all`, not Alembic, so seed rows a migration inserts are absent in tests.   # from the former qb-preflight item 5 and qb-implementer.md
   - Ruff: covered by the `lint` suite (ruff 0.4.4, format and check); no separate check.
-- **generated artifacts:** none found. CI has no `--check` step over a committed generated file. The nearest is `python -m evals.synthetic_session verify` (the committed Opus clips against their manifest), which CI runs in the `synthetic-session` job inside a harness image; it is not listed here because it needs that image. TODO(ask): should it be listed as a generated artifact check?
+- **generated artifacts:** none found. CI has no `--check` step over a committed generated file. The nearest is `python -m evals.synthetic_session verify` (the committed Opus clips against their manifest), which CI's synthetic-session job checks inside a harness image. It is deliberately not listed: it needs that image, so on a machine without Docker preflight would report NOT CHECKED, and `/qb-verify` needs READY.   # owner answer 2026-10-03 (#1042)
 - **never:** see "What NOT to do" above, plus two rules that are written elsewhere in this file:
   - Never use Redis DB 1 or 2 directly; they belong to Celery (see "Shared infrastructure").
   - Never add a consent gate to recording start (see "Consent model").
@@ -349,22 +349,25 @@ only copy: do not restate them elsewhere.
 - **version files:**   # from docs/OPERATIONS.md "Cutting a Release" and CLAUDE.md
   - `webapp/backend/app/version.py`: `APP_VERSION` (the new semantic version)
   - `bot/questboard_bot/api_client.py`: `BOT_EXPECTED_APP_VERSION` (set equal to `APP_VERSION`)
+  - `docker-compose.images.yml`: the six `image:` tags (`migrate`, `backend`, `worker`, `beat`, `frontend`, `bot`), set equal to `APP_VERSION`; `check_version_sync.py` enforces it   # from #1043
   - `BOT_CONTRACT_VERSION` in both files: only on a backwards-incompatible `/api/bot/*` change, then on both sides in the same commit
 - **version check:** `python scripts/check_version_sync.py` (`make check-versions`); CI runs it as the "Bot/backend version sync" job   # from docs/OPERATIONS.md, ci.yml version-sync
 - **changelog:** fragments (changelog.d, make changelog)   # from changelog.d/README.md. After `make changelog`, add a `## [X.Y.Z] — YYYY-MM-DD` header at the top of `[Unreleased]`; the preamble says whether there are migrations and whether `BOT_CONTRACT_VERSION` changed. `.forgejo/workflows/release.yml` reads `CHANGELOG.md`, not the fragments, so the changelog must land before the tag or the release body is empty.
-- **prerelease changelog:** TODO(ask): how is a prerelease (a tag with a `-`) recorded in `CHANGELOG.md`? `release.yml` looks for a `## [<version>]` heading matching the tag, and publishes "No changelog entry found" if there is none.
+- **prerelease changelog:** the fragments are not gathered for an rc (no `make changelog`, no `CHANGELOG.md` heading); they stay in `changelog.d/` for the final. `release.yml` renders the rc's notes from `changelog.d/` with `python3 scripts/changelog.py render`, under a first line saying it is a prerelease for the dev server.   # from #1043, docs/OPERATIONS.md "Cutting a prerelease"
 - **tag format:** vX.Y.Z (annotated: `git tag -a vX.Y.Z -m "vX.Y.Z — <milestone name>"`); a tag containing `-` is a prerelease (example in the workflow: vX.Y.Z-rc1)   # from release.yml (`v*.*.*`, `contains(ref_name, '-')`), docs/OPERATIONS.md
 - **what the tag triggers:** `.forgejo/workflows/release.yml`: job `release` (creates the Forgejo release) and job `images` (builds the `backend-prod`, `frontend-prod` and `bot-prod` targets and pushes them as `quest-board-backend`, `quest-board-frontend` and `quest-board-bot` to the Forgejo container registry under `rbrooks/`, tagged with the version without the `v`)   # from release.yml. The `images` job needs the Actions secrets `REGISTRY_USER` and `REGISTRY_TOKEN`.
 - **release object:** created by CI (job `release`, the forgejo-release action, prerelease flag set when the tag contains `-`, body taken from the matching `CHANGELOG.md` section)   # from release.yml
 - **latest tag:** per fleet rule. The workflow pushes `:latest` only for a final release and never for a prerelease (a tag containing `-` gets `:<version>` only).   # from release.yml, docs/OPERATIONS.md "Running from Published Images"
-- **prod deploy:** manual. On the production host: `git pull`, then `docker compose up -d --build` (a source build; for a major upgrade run `make backup-now` first, and `make migrate-safe` for a risky migration). Dev first, then ask: never deploy to production without the owner's say.   # from docs/OPERATIONS.md "Updating Production" and the former qb-deploy-dev skill. TODO(ask): is the production host updated by source build only, or does it ever pull the published images?
-- **verify:** after a deploy, `docker compose exec -T backend python -c "import app.version as v; print(v.APP_VERSION)"` prints the released version; for the release itself, the Forgejo release carries the changelog body and the three images exist at `:<version>`   # from the former qb-deploy-dev skill and docs/OPERATIONS.md step 5. TODO(ask): is there a URL or endpoint that reports the running version without shell access to the host?
+- **prod deploy:** image, manual. On the production host: `make backup-now`, then `git fetch --tags && git checkout vX.Y.Z && docker compose pull && docker compose up -d` (and `make migrate-safe` for a risky migration). Never build from source on prod. Dev first with a prerelease, then ask: never deploy to production without the owner's say.   # owner decision 2026-10-03 (#1042, #1043); procedure in docs/OPERATIONS.md "Updating Production"
+- **verify:** after a deploy, `curl -s https://<host>/api/meta` returns `{"version": "<X.Y.Z>"}`, unauthenticated (`/api/meta` in `webapp/backend/app/main.py`); or `docker compose exec -T backend python -c "import app.version as v; print(v.APP_VERSION)"` on the host. For the release itself, the Forgejo release carries the changelog body and the three images exist at `:<version>`   # from #1042 item 4, the former qb-deploy-dev skill and docs/OPERATIONS.md step 5
 
 ### Deploy
-- **model:** source   # the former qb-deploy-dev skill pulls the repo on the dev host and runs `docker compose up -d --build`; the running `APP_VERSION` is whatever is checked out
+- **model:** image   # owner decision 2026-10-03 (#1043). The dev host runs prereleases (`vX.Y.Z-rcN`), not `main`. Never build from source on it.
+- **compose file:** docker-compose.images.yml -> docker-compose.images.yml   # the host's `.env` sets `COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml`
+- Quest Board hosts keep a git checkout and update by checking out the release tag, which carries both compose files and names that release's images (see `.claude/skills/qb-deploy-dev/SKILL.md`). There is no copy step.
 - **dev path:** ~/projects/Quest-Board   # from the former qb-deploy-dev skill (user `claude` on `docker-test`)
 - **compose project:** quest-board   # from `docker compose ls` on docker-test (2026-10-02); no `name:` is set in the compose files, so it is derived from the directory name
-- **health:** `docker compose -p quest-board exec -T backend python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/ready').read().decode())"` prints `{"status":"ok"}`; and `docker compose -p quest-board ps` shows every service running or healthy   # the backend's port 8000 is not published on the dev host (only the frontend is, on 18081), so a `curl` from the host cannot reach `/ready`; this is the compose healthcheck's own probe
+- **health:** `docker compose -p quest-board exec -T backend python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/ready').read().decode())"` prints `{"status":"ok"}`; and `docker compose -p quest-board ps` shows every service running or healthy. A second form that needs no exec: `curl -s http://localhost:18081/api/meta` on the dev host returns the version JSON   # the backend's port 8000 is not published on the dev host (only the frontend is, on 18081, and it proxies `/api`), so a `curl` from the host cannot reach `/ready`; the first form is the compose healthcheck's own probe
 - **version probe:** `docker compose exec -T backend python -c "import app.version as v; print(v.APP_VERSION)"`, compared with `webapp/backend/app/version.py` at the checked-out commit   # from the former qb-deploy-dev skill
 - **logs:** `docker compose logs backend --since=3m | grep -iE "error|traceback"`   # from the former qb-deploy-dev skill
 - The dev host is `docker-test` (the SSH alias `ai-dev-server` was the old name of the same machine). The dev bot has no Discord token, so bot behaviour cannot be verified there. Dev has real users and nothing outbound.
@@ -395,13 +398,19 @@ only copy: do not restate them elsewhere.
   - Bot: from `bot`, `pip install pip-audit==2.10.0`, then `pip-audit -r requirements.txt`
 
 ### UI
-- **base URL:** http://localhost:8099 (the seeded journeys stack, started with `make journeys-up`; the Vite dev server is not used, it orders CSS differently from a production build). TODO(ask): is there a long-lived dev URL to render instead?   # from the former qb-render skill, scripts/journeys.sh
+- **base URL:** http://localhost:8099 (the seeded journeys stack, started with `make journeys-up`; the Vite dev server is not used, it orders CSS differently from a production build). Only this stack: the dev URL needs a real login and has real users' data.   # owner answer 2026-10-03 (#1042); from the former qb-render skill, scripts/journeys.sh
 - **auth for screenshots:** the seeded identities in `webapp/frontend/e2e/identities.json` through the `signInAs` fixture in `webapp/frontend/e2e/fixtures.js` (a fake OIDC issuer on the stack's own network, so a browser must run on that network; see `webapp/frontend/e2e/README.md`). Prototype lane pages need none.   # from the former qb-render skill
 - **themes:** light, dark   # prototype pages take `?theme=light`; table mode is dark in both themes on purpose
 - **serve:** `make journeys-up` (seeded stack on http://localhost:8099, Mailpit on http://localhost:8096); tear it down with `make journeys-down` only if you brought it up. Prototype lane pages are static HTML under `tools/feedback-site/static/prototype/`, no build step.   # from the Makefile and the former qb-render skill
-- **viewports:** 390x844 (phone), 1280x800 (desktop, the e2e `desktop` project in `webapp/frontend/e2e/playwright.config.js`); prototype lane pages are shot at 1700 px wide in a tall window   # from the former qb-render skill and playwright.config.js. TODO(ask): is there a tablet viewport to add?
+- **viewports:** 390x844 (phone), 1280x800 (desktop, the e2e `desktop` project in `webapp/frontend/e2e/playwright.config.js`), 820x1180 (tablet portrait, render checks only, not a CI project); prototype lane pages are shot at 1700 px wide in a tall window   # from the former qb-render skill and playwright.config.js; tablet added by owner answer 2026-10-03 (#1042)
 - **playwright image:** the official Playwright image for the version of `@playwright/test` pinned in `webapp/frontend/package.json` (1.63.0 today, tag `v1.63.0-noble`; the CI `journeys` job pulls the same one)   # from ci.yml, package.json
 - **key pages:**
   - the prototype lane pages under `tools/feedback-site/static/prototype/` (`lane1.html` to `lane9.html` and their lettered variants, `look.html`, `icons.html`), rendered one section at a time with `?only=<section>`   # from the former qb-render skill and the directory listing
   - the design-system route `/design` (the components a new page should reuse)   # from .claude/agents/qb-frontend.md
-  - TODO(ask): which built-app routes are the key pages to render by default?
+  - the built-app routes, from `webapp/frontend/src/App.jsx` (the seeded journeys stack defines no stable ids, so `:id` and `:entryId` are the seeded campaign's and its entries; read them from the stack):   # owner answer 2026-10-03 (#1042)
+    - Home: `/` signed out, `/dashboard` signed in
+    - a campaign home: `/campaigns/:id`
+    - a session page: `/sessions/:id`
+    - the table: `/sessions/:id/table`
+    - a wiki article: `/campaigns/:id/wiki/:entryId`
+    - a character sheet: `/campaigns/:id/wiki/:entryId/sheet`
