@@ -8,12 +8,16 @@ time, and each clash cost a merge and a fresh CI run.
 
 Instead, each PR adds one small file under `changelog.d/` — see
 `changelog.d/README.md` for the format contributors write. This script has
-two subcommands:
+three subcommands:
 
 * ``check`` — validate every fragment's filename and content. Run by CI.
 * ``assemble`` — move every fragment's bullets into `CHANGELOG.md` under
   `## [Unreleased]`, then delete the fragments. Run at release time via
   ``make changelog``.
+* ``render`` — print the pending fragments as Markdown, grouped and formatted
+  exactly as ``assemble`` would insert them under `## [Unreleased]`, writing
+  and deleting nothing. A prerelease's release notes come from this, since a
+  prerelease does not gather the fragments that belong to the final (#1043).
 
 Deliberately dependency-free (stdlib only), so it needs no install step, in
 the spirit of ``scripts/check_version_sync.py``.
@@ -260,12 +264,40 @@ def assemble(
     return 0
 
 
+def render(fragments_dir: Path = FRAGMENTS_DIR) -> int:
+    """Print the pending fragments as Markdown. Writes and deletes nothing.
+
+    Reuses ``_assemble_text`` on an empty `[Unreleased]` section, so the
+    grouping, ordering and spacing are ``assemble``'s own rather than a copy.
+    """
+    try:
+        fragments = _validated_fragments(fragments_dir)
+    except FragmentError as exc:
+        print("changelog.d check FAILED\n", file=sys.stderr)
+        for line in str(exc).splitlines():
+            print(f"  - {line}", file=sys.stderr)
+        return 1
+
+    if not fragments:
+        print("No changes recorded.")
+        return 0
+
+    skeleton = "## [Unreleased]\n"
+    rendered = _assemble_text(skeleton, fragments)[len(skeleton) :]
+    print(rendered.strip("\n"))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="changelog.py", description="Manage changelog.d/ fragments."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("check", help="Validate changelog.d/ fragment files.")
+    subparsers.add_parser(
+        "render",
+        help="Print the pending fragments as Markdown; writes nothing.",
+    )
     assemble_parser = subparsers.add_parser(
         "assemble", help="Gather fragments into CHANGELOG.md."
     )
@@ -279,6 +311,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "check":
         return check()
+    if args.command == "render":
+        return render()
     return assemble(dry_run=args.dry_run)
 
 
