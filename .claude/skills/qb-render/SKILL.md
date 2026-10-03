@@ -4,25 +4,27 @@ description: >-
   Render Quest Board UI to screenshots and look at them: prototype lane pages
   (static HTML under tools/feedback-site/static/prototype/) via headless Edge,
   or the built React app via the seeded journeys stack and Playwright. Use
-  after any prototype or frontend change, before showing the owner.
+  after any prototype or frontend change, before showing the owner. Forks to the
+  global render-check agent.
 argument-hint: "<lane page or app route> [section ids] [--phone]"
 context: fork
-agent: qb-render-check
+agent: render-check
 ---
-
-# Rendering Quest Board UI
 
 Target: `$ARGUMENTS`
 
-Write all output under the session scratchpad (for example
-`<scratch>\render\<target>\`). Never write into the repo, except a temporary
-probe or spec file that you delete before finishing.
+Follow the `render-check` skill with this project's `### UI` (CLAUDE.md,
+`## Project profile`) for what it covers: viewports, themes, evidence format,
+scratchpad output. Quest Board needs two recipes the global skill cannot
+express; they follow.
 
 ## A. Prototype lane pages (no build step, headless Edge)
 
+These are static files, not served at the base URL. Run on the Windows desktop.
+
 ```powershell
 $edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-$page = "file:///C:/Users/Ryan%20Brooks/coding/Quest-Board/tools/feedback-site/static/prototype/<lane>.html"
+$page = "file:///" + ((git rev-parse --show-toplevel) -replace '\','/' -replace ' ','%20') + "/tools/feedback-site/static/prototype/<lane>.html"
 # 1. Smoke test: if the DOM has an empty <main data-lane>, the page script threw.
 & $edge --headless=new --disable-gpu --virtual-time-budget=8000 --dump-dom --user-data-dir="$out\edge-dom" "$page" | Out-File "$out\dom.html"
 # 2. One section at a time, full-width and tall, in both themes:
@@ -55,17 +57,17 @@ chunks. Always render a **build**.
    inside it, so `fullPage` crops), then `page.screenshot`. Save the shots in
    test output and `docker cp` them out, the way `scripts/journeys.sh` does.
    Run it with `QB_E2E_DEV=1 sh scripts/journeys.sh --grep SHOTS`. **Delete
-   the spec afterwards.**
-3. **Phones:** use Playwright only, at 390×844, and record
-   `document.documentElement.clientWidth` and `scrollWidth` (overflow means
-   `scrollWidth > clientWidth`). A headless Edge `--window-size` below about
-   500 px on Windows is silently clamped and cropped, so it isn't evidence.
-4. Use a fresh browser context per shot. The PWA service worker otherwise
-   answers the second navigation with the app shell.
+   the spec afterwards.** (The only temporary file allowed in the repo.)
+3. **Phones:** Playwright only, at 390x844, recording
+   `document.documentElement.clientWidth` and `scrollWidth`. A headless Edge
+   `--window-size` below about 500 px on Windows is silently clamped and
+   cropped, so it isn't evidence.
+4. A fresh browser context per shot: the PWA service worker otherwise answers
+   the second navigation with the app shell.
 
 ## Look at every shot
 
-Open each PNG and compare it against another built page's title and heading
-scale. Check plurals, empty states, contradictions between counts and lists,
-contrast in light mode, and clipping at the right edge. Report suspicions
-even when you're unsure; the orchestrator decides.
+Compare each page's title and heading scale against another built page. Check
+plurals ("1 pages"), empty states, contradictions between counts and lists
+("Review them" under "Nothing waiting"), contrast in light mode, and clipping
+at the right edge. Report suspicions even when you are unsure.
