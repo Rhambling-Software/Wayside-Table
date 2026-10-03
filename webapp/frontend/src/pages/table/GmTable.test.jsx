@@ -1347,6 +1347,81 @@ describe("on a phone", () => {
     expect(within(list).getByRole("button", { name: /Odile Marsh/ })).toHaveTextContent("Shown");
   });
 
+  /* Take it back, on the stage (D271): only while the card on stage is up. */
+  describe("Take it back, on the stage", () => {
+    const UP = [{ id: "r-w", shelf_card_id: "c-warrant", title: "Surveyor’s warrant", targets: ["players"] }];
+    const stageOf = async (name) => {
+      const list = await screen.findByRole("list");
+      await userEvent.click(within(list).getByRole("button", { name: new RegExp(name) }));
+      return screen.getByRole("region", { name: "The stage" });
+    };
+
+    it("is not offered for a card that is not shown, nor with nothing on stage", async () => {
+      renderBoard({ reveals: UP });
+      const list = await screen.findByRole("list");
+      expect(screen.queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument();
+      await userEvent.click(within(list).getByRole("button", { name: /Odile Marsh/ }));
+      const stage = screen.getByRole("region", { name: "The stage" });
+      expect(within(stage).getByRole("button", { name: "Show the table" })).toBeInTheDocument();
+      expect(within(stage).queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument();
+    });
+
+    it("is offered beside Show the table when the card on stage is shown, and takes it back", async () => {
+      shelfApi.revokeSessionReveal.mockResolvedValue({});
+      renderBoard({ reveals: UP });
+      const stage = await stageOf("Surveyor’s warrant");
+      expect(within(stage).getByRole("button", { name: "Show the table" })).toBeInTheDocument();
+      await userEvent.click(within(stage).getByRole("button", { name: "Take it back" }));
+      expect(shelfApi.revokeSessionReveal).toHaveBeenCalledWith("s-14", "r-w");
+      await waitFor(() => expect(within(stage).queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument());
+      expect(within(stage).getByRole("button", { name: "Show the table" })).toBeInTheDocument();
+      expect(within(screen.getByRole("list")).getByRole("button", { name: /Surveyor’s warrant/ })).not.toHaveTextContent(
+        "Shown",
+      );
+    });
+
+    it("says it is busy while the table is being cleared, and cannot be pressed twice", async () => {
+      let done;
+      shelfApi.revokeSessionReveal.mockReturnValue(new Promise((r) => (done = r)));
+      renderBoard({ reveals: UP });
+      const stage = await stageOf("Surveyor’s warrant");
+      await userEvent.click(within(stage).getByRole("button", { name: "Take it back" }));
+      expect(within(stage).getByRole("button", { name: "Take it back" })).toHaveAttribute("aria-busy", "true");
+      await act(async () => done({}));
+    });
+
+    it("says it did not work, beside the stage, and tries again", async () => {
+      shelfApi.revokeSessionReveal.mockRejectedValueOnce(new ApiError("Boom", 500)).mockResolvedValueOnce({});
+      renderBoard({ reveals: UP });
+      const stage = await stageOf("Surveyor’s warrant");
+      await userEvent.click(within(stage).getByRole("button", { name: "Take it back" }));
+      expect(await within(stage).findByText("Surveyor’s warrant is still up on the table")).toBeInTheDocument();
+      expect(within(stage).getByRole("button", { name: "Take it back" })).toBeInTheDocument();
+      await userEvent.click(within(stage).getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(within(stage).queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument());
+      expect(within(stage).queryByText(/is still up on the table/)).not.toBeInTheDocument();
+      expect(shelfApi.revokeSessionReveal).toHaveBeenCalledTimes(2);
+    });
+
+    it("takes down every showing of a stat block shown by field", async () => {
+      shelfApi.revokeSessionReveal.mockResolvedValue({});
+      const lore = card("c-adder", { ...ADDER, lore_entry_id: "entry-adder" });
+      renderBoard({
+        cards: [ODILE, lore, WARRANT],
+        reveals: [
+          { id: "r-f1", kind: "stat_block", lore_entry_id: "entry-adder", title: "Blackfen adder", targets: ["players"] },
+          { id: "r-f2", kind: "stat_block", lore_entry_id: "entry-adder", title: "Blackfen adder", targets: ["players"] },
+        ],
+      });
+      const stage = await stageOf("Blackfen adder");
+      await userEvent.click(within(stage).getByRole("button", { name: "Take it back" }));
+      await waitFor(() => expect(shelfApi.revokeSessionReveal).toHaveBeenCalledTimes(2));
+      expect(shelfApi.revokeSessionReveal).toHaveBeenCalledWith("s-14", "r-f1");
+      expect(shelfApi.revokeSessionReveal).toHaveBeenCalledWith("s-14", "r-f2");
+      await waitFor(() => expect(within(stage).queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument());
+    });
+  });
+
   /* What jsdom cannot lay out is held by the stylesheet's own words (#1020):
      the phone face is at the phone's type scale, its dialogs do not make iOS
      zoom, and what a finger presses is 44px. */
@@ -1384,17 +1459,82 @@ describe("on a phone", () => {
     });
 
     it("makes the small buttons 44px on a phone, on the face and in its dialogs", () => {
-      const face = block("@container app (max-width: 640px) {");
-      expect(face).toMatch(/\.tm \.btn--sm,\n\s+\.tm \.spot__top \.btn \{\n\s+min-height: var\(--touch\);\n\s+min-width: var\(--touch\);/);
-      const dialogs = block("@media (max-width: 640px) {");
-      expect(dialogs).toMatch(/\.tm \.modal \.btn--sm \{\n\s+min-height: var\(--touch\);/);
+      expect(rule('.tm[data-face="phone"] .btn--sm,\n.tm[data-face="phone"] .spot__top .btn')).toMatch(
+        /min-height: var\(--touch\);\n\s+min-width: var\(--touch\);/,
+      );
+      expect(rule('.tm[data-face="phone"] .modal .btn--sm')).toMatch(/min-height: var\(--touch\)/);
       expect(rule(".tm .spot--phone .spot__actions .btn")).toMatch(/min-width: var\(--touch\)/);
     });
 
     it("gives a dialog's field 16px on a phone, so iOS does not zoom the page when it opens", () => {
-      const dialogs = block("@media (max-width: 640px) {");
-      expect(dialogs).toMatch(/\.tm \.modal \.note,\n\s+\.tm \.modal \.field \{\n\s+font-size: 1rem;/);
+      expect(rule('.tm[data-face="phone"] .modal .note,\n.tm[data-face="phone"] .modal .field')).toMatch(
+        /font-size: 1rem/,
+      );
     });
+
+    it("keys every phone rule to the face the hook chose, never to a width of its own (D272)", () => {
+      // A width in a container query or a media query here would be a second
+      // opinion about what a phone is.
+      expect(css).not.toMatch(/@container app \(max-width: 640px\)/);
+      expect(css).not.toMatch(/@media \(max-width: 640px\)/);
+    });
+  });
+});
+
+/* ── Turning the phone (D272) ────────────────────────────────────────── */
+
+describe("turning the phone over", () => {
+  let sideways;
+  let listeners;
+  beforeEach(() => {
+    sideways = false;
+    listeners = new Set();
+    const before = window.matchMedia;
+    window.matchMedia = (q) => ({
+      get matches() {
+        return q.includes("pointer: coarse") && sideways;
+      },
+      addEventListener: (_e, fn) => listeners.add(fn),
+      removeEventListener: (_e, fn) => listeners.delete(fn),
+      addListener: () => {},
+      removeListener: () => {},
+    });
+    window.__restoreMedia = () => {
+      window.matchMedia = before;
+    };
+  });
+  afterEach(() => window.__restoreMedia());
+  const turn = (to) =>
+    act(() => {
+      sideways = to;
+      listeners.forEach((fn) => fn());
+    });
+
+  it("swaps the face, keeps the card on stage, and keeps an open Show the table", async () => {
+    renderBoard();
+    await loaded();
+    await userEvent.keyboard("1");
+    expect(within(screen.getByRole("region", { name: "The stage" })).getByRole("heading", { name: /Odile Marsh/ })).toBeInTheDocument();
+    await turn(true);
+    const stage = await screen.findByRole("region", { name: "The stage" });
+    expect(screen.queryByRole("region", { name: "The board" })).not.toBeInTheDocument();
+    expect(within(stage).getByRole("heading", { name: /Odile Marsh/ })).toBeInTheDocument();
+    await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
+    expect(screen.getByRole("dialog", { name: "Show Odile Marsh to the table" })).toBeInTheDocument();
+    await turn(false);
+    expect(await screen.findByRole("region", { name: "The board" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Show Odile Marsh to the table" })).toBeInTheDocument();
+  });
+
+  it("closes a dialog only the board has, instead of leaving it to come back", async () => {
+    renderBoard();
+    await loaded();
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: /Keys|Shortcuts/ }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await turn(true);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await turn(false);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 
