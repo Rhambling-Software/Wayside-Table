@@ -75,4 +75,41 @@ describe("Modal", () => {
     expect(document.activeElement).toBe(last);
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
   });
+  it("first focus skips disabled controls", () => {
+    render(
+      <Modal open title="Ask" onClose={() => {}}>
+        <input aria-label="Off" disabled />
+        <button type="button" disabled>
+          Off too
+        </button>
+        <input aria-label="On" />
+      </Modal>,
+    );
+    expect(screen.getByRole("textbox", { name: "On" })).toHaveFocus();
+  });
+
+  it("when what opened it is gone, focus goes to the page's heading, not the body", () => {
+    function Page({ open, opener }) {
+      return (
+        <main>
+          <h1>The page</h1>
+          {opener && (
+            <button type="button" id="opener">
+              Delete
+            </button>
+          )}
+          <Modal open={open} title="Ask" onClose={() => {}}>
+            <input aria-label="Name" />
+          </Modal>
+        </main>
+      );
+    }
+    const { rerender } = render(<Page open={false} opener />);
+    document.getElementById("opener").focus();
+    rerender(<Page open opener />);
+    // The opener went with the thing it acted on, and the dialog closes.
+    rerender(<Page open opener={false} />);
+    rerender(<Page open={false} opener={false} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
 });

@@ -33,12 +33,13 @@ describe("AccountMenu", () => {
     expect(screen.getByText("Dana Whitlock")).toBeInTheDocument();
   });
 
-  it("draws the kit's rows: Profile and Help, and Sign out last", async () => {
+  it("draws the kit's rows: Profile, Help and Accessibility, and Sign out last", async () => {
     render(<AccountMenu me={DANA} />);
     await open();
     const items = screen.getAllByRole("menuitem").map((el) => el.textContent);
-    expect(items).toEqual(["Profile", "Help", "Sign out"]);
+    expect(items).toEqual(["Profile", "Help", "Accessibility", "Sign out"]);
     expect(screen.getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
+    expect(screen.getByRole("menuitem", { name: "Accessibility" })).toHaveAttribute("href", "/accessibility");
   });
 
   it("Plan & billing only when the instance sells anything", async () => {
@@ -53,6 +54,7 @@ describe("AccountMenu", () => {
       "Profile",
       "Plan & billing",
       "Help",
+      "Accessibility",
       "Sign out",
     ]);
   });

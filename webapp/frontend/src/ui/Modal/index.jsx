@@ -69,11 +69,26 @@ export function Modal({
     if (open && !d.open) {
       const before = document.activeElement;
       d.showModal();
-      const first = d.querySelector("input, textarea, select, button:not([aria-disabled='true']), [href]");
+      const first = d.querySelector(
+        "input:not([disabled]):not([type='hidden']), textarea:not([disabled]), select:not([disabled]), button:not([disabled]):not([aria-disabled='true']), [href]",
+      );
       first?.focus();
       return () => {
         if (d.open) d.close();
-        if (before && typeof before.focus === "function") before.focus();
+        if (before && before.isConnected && typeof before.focus === "function") {
+          before.focus();
+          return;
+        }
+        // What opened it is gone (its row was deleted, say): land on the
+        // page's heading, else <main>, rather than letting focus fall to <body>.
+        const to = document.querySelector("main h1") ?? document.querySelector("main");
+        if (to) {
+          if (!to.hasAttribute("tabindex")) {
+            to.setAttribute("tabindex", "-1");
+            to.addEventListener("blur", () => to.removeAttribute("tabindex"), { once: true });
+          }
+          to.focus();
+        }
       };
     }
     if (!open && d.open) d.close();

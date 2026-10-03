@@ -14,7 +14,7 @@ import { Busy, Icon } from "../../ui/index.js";
 export default function TranscriptState({ state }) {
   if (!state) return null;
   return (
-    <div className={`tstate tstate--${state.look}`}>
+    <div className={`tstate tstate--${state.look}`} role="status" aria-live="polite">
       {state.icon && (
         <span className="tstate__i">
           {state.icon === "spin" ? (
@@ -27,7 +27,7 @@ export default function TranscriptState({ state }) {
       <div className="tstate__body">
         <b>{state.title}</b>
         {state.busy && (
-          <Busy className="tstate__busy" since={state.busy.since ?? undefined} usually={state.busy.usually}>
+          <Busy className="tstate__busy" role={undefined} aria-live={undefined} since={state.busy.since ?? undefined} usually={state.busy.usually}>
             {state.busy.text}
           </Busy>
         )}

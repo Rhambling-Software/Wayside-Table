@@ -53,6 +53,7 @@ export default {
           items={[
             { label: "Profile", icon: "members", href: "/profile" },
             { label: "Help", icon: "help", href: "/help" },
+            { label: "Accessibility", icon: "view-as", href: "/accessibility" },
             { label: "Admin", icon: "settings", href: "/admin" },
           ]}
         />
