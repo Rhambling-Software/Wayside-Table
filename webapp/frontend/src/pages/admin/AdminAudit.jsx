@@ -133,13 +133,15 @@ function AuditRow({ entry, open, onToggle }) {
           )}{" "}
           {fmtWhen(entry.created_at)}
         </td>
-        <td>{entry.actor_id ? entry.actor_name : <span className="faint">{entry.actor_name}</span>}</td>
+        <td className="atbl__nowrap">
+          {entry.actor_id ? entry.actor_name : <span className="faint">{entry.actor_name}</span>}
+        </td>
         <td>
           <b>{whatHappened(entry.event)}</b>
         </td>
         <td>{entry.target_label ?? ""}</td>
         <td>{entry.campaign_name ?? ""}</td>
-        <td>{entry.description}</td>
+        <td className="atbl__prose">{entry.description}</td>
       </tr>
       {open && hasContext && (
         <tr className="atbl__sub">
@@ -245,8 +247,10 @@ export default function AdminAudit() {
           <p className="muted" style={{ margin: 0 }}>Nothing matches these filters.</p>
         ) : (
           <>
-            <div className="tscroll">
-              <table className="atbl">
+            {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+            <div className="tscroll" role="region" aria-label="The audit log" tabIndex={0}>
+              <table className="atbl atbl--audit">
                 <thead>
                   <tr>
                     <th className="atbl__date">When</th>
@@ -254,7 +258,7 @@ export default function AdminAudit() {
                     <th>What happened</th>
                     <th>To</th>
                     <th>Campaign</th>
-                    <th />
+                    <th className="atbl__prose" />
                   </tr>
                 </thead>
                 <tbody>

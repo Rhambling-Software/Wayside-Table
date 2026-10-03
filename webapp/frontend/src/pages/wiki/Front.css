@@ -1,5 +1,36 @@
 /* Front — the wiki's front page (WIKI-1, lane 8 PR P1). */
 
+/* The wiki's own search box, and its results under it (#1020).
+
+   `Search` is the app bar's component, and its two defaults are the bar's:
+   the anchor is a flex row whose box is a 17rem item at its start, and the
+   results are a 24rem popover hung from the anchor's *right* edge
+   (Menu.css's `right: 0`). In the bar the anchor is the box, so that is under
+   it. Here the anchor is a block in the page's main column, as wide as the
+   column — so the box sat at its left and the results opened from the
+   column's far right, away from what was typed.
+
+   So the anchor is made the size of the box (the column's width, up to
+   32rem), the box fills it, and the results start at its left edge and are
+   exactly as wide: on a phone that is the column, inside the screen. Three
+   classes on the anchor's selector, to outweigh `.anchor.appsearch-anchor`
+   whatever order the stylesheets load in. */
+.anchor.appsearch-anchor.wiki-search {
+  display: flex;
+  flex: none;
+  width: 100%;
+  max-width: 32rem;
+}
+.appsearch-anchor.wiki-search > .appsearch {
+  flex: 1 1 auto;
+}
+.appsearch-anchor.wiki-search > .menu {
+  left: 0;
+  right: auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
 /* A GM-only line in Recent changes reads narrower than the rest at a glance
    (the drawing's "the GM's own GM-only lines marked"), the same soft accent
    `Chip`'s own `gm` kind wears. */

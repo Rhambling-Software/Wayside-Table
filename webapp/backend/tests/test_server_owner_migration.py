@@ -92,6 +92,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         and k != "reveal_taken_back"
         # Widened again since (lane 8 PR 5's ``8a7b8c9d0e1f``, ``handout_shown``).
         and k != "handout_shown"
+        # And again (``c1007a1b2c3d``, ``level_waiting``, #1007).
+        and k != "level_waiting"
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS

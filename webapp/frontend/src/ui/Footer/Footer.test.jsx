@@ -33,6 +33,18 @@ describe("Footer", () => {
     seps.forEach((s) => expect(s).toHaveAttribute("aria-hidden", "true"));
   });
 
+  it("keeps each dot in one unit with the link after it, so a wrapped row never ends in one (#1023)", () => {
+    const { container } = render(<Footer version="4.5.0" links={LINKS} />);
+    const items = container.querySelectorAll(".foot__item");
+    expect(items).toHaveLength(3);
+    items.forEach((item) => {
+      expect(item.firstElementChild).toHaveClass("foot__sep");
+      expect(item.lastElementChild.tagName).toBe("A");
+    });
+    // Nothing follows the last link: the row cannot end on a separator.
+    expect(container.querySelector(".foot").lastElementChild).toBe(items[2]);
+  });
+
   it("does not open with a dot when there is no version", () => {
     const { container } = render(<Footer links={LINKS} />);
     expect(container.querySelectorAll(".foot__sep")).toHaveLength(2);

@@ -289,7 +289,8 @@
         reveal is undone rather than confirmed.</li>
       <li><b>A quest page lists what is being said about it</b> &mdash; lane 6a&rsquo;s threads, rumours among them
         &mdash; and a rumour is started from there.</li>
-      <li><b>XP and gold show each character&rsquo;s total</b> above the entries, as today&rsquo;s panel does, and every
+      <li><b>XP and gold show each character&rsquo;s total</b> and nothing longer (#1020, <code>IS-480</code>): the
+        entries are behind a small History beside the figure, which opens them, newest first, in a dialog; every
         entry names its session.</li>
       <li><b>Downtime is logged by the player and approved by the GM</b>, who can edit it first (<code>IS-220</code>).</li>
       <li><b>&ldquo;Ask the rules&rdquo; is not drawn</b> (<code>IS-189</code>): the catalogue marks it speculative, for a
@@ -331,7 +332,7 @@ const sectionsFor = viewer => [
 window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
 window.QBS.config.wikiToc = function (active, o) {
   const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
-    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'], ['w-quests', 'Quests'], ['w-map', 'The map'],
     ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
   if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
   return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
@@ -508,15 +509,20 @@ function xpGold(o) {
     <select class="field field--sm" aria-label="Whose"><option>Wren Halloway</option><option>The party fund</option></select></div>
     <input class="field field--sm" value="Ferry, both ways" aria-label="What for" style="margin-top: var(--sp-2)">
     <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Add it', { primary: true })}${b('Cancel', { ghost: true })}</div></div>`;
-  const xp = o.empty ? '<p class="muted" style="margin: 0">No XP awarded yet.</p>' : `<p style="margin: 0 0 var(--sp-1)"><b class="tnum">480 XP</b> in the party’s pool · splitting it is Dana’s call.</p>
+  /* #1020: the entries are behind a small History beside the figure, which opens them in a modal. */
+  const histBtn = (what) => `<button type="button" class="btn btn--sm btn--ghost" aria-label="${what} history">History</button>`;
+  const fig = (text, what) => `<div class="row-wrap" style="align-items: center; margin: 0 0 var(--sp-1)"><p style="margin: 0">${text}</p>${histBtn(what)}</div>`;
+  const xp = o.empty ? '<p class="muted" style="margin: 0">No XP awarded yet.</p>' : `${fig('<b class="tnum">480 XP</b> in the party’s pool · splitting it is Dana’s call.', 'XP')}
     <p class="faint" style="font-size: var(--step--1); margin: 0 0 var(--sp-2)">Each: Ossian Vale 520 · everyone else 480</p>
-    ${o.award ? xpForm : ''}
-    <ul class="ledgerlist"><li><span class="tnum">+250</span> The party · the Drowned Halls · Session 13 <button type="button" class="linkish">Remove</button></li><li><span class="tnum">+230</span> The party · the ledger, found · Session 13 <button type="button" class="linkish">Remove</button></li><li><span class="tnum">+40</span> Ossian Vale · roped himself to Wren · Session 13 <button type="button" class="linkish">Remove</button></li></ul>`;
+    ${o.award ? xpForm : ''}`;
+  const xpRows =`<ul class="ledgerlist"><li><span class="tnum">+250</span> The party · the Drowned Halls · Session 13 <button type="button" class="linkish">Remove</button></li><li><span class="tnum">+230</span> The party · the ledger, found · Session 13 <button type="button" class="linkish">Remove</button></li><li><span class="tnum">+40</span> Ossian Vale · roped himself to Wren · Session 13 <button type="button" class="linkish">Remove</button></li></ul>`;
+  const goldRows = `<ul class="ledgerlist"><li><span class="tnum good">+60 gp</span> Paid by Tamsin Reed for the crate · party fund <button type="button" class="linkish">Remove</button></li><li><span class="tnum bad">−12 gp</span> Ferry, both ways · Wren <button type="button" class="linkish">Remove</button></li></ul>`;
+  if (o.history === 'xp') return modal('XP history', xpRows, b('Close'));
+  if (o.history === 'gold') return modal('Gold history', goldRows, b('Close'));
   const each = [['Ossian Vale', 96], ['Wren Halloway', -12], ['Bastian Crowe', 41], ['Nix Tallow', 38], ['Sister Quill', 24]];
-  const gold = o.empty ? '<p class="muted" style="margin: 0">No gold recorded yet.</p>' : `<p style="margin: 0 0 var(--sp-1)"><b class="tnum">312 gp</b> in all · <b class="tnum">1,250 sp</b> in the party fund</p>
+  const gold = o.empty ? '<p class="muted" style="margin: 0">No gold recorded yet.</p>' : `${fig('<b class="tnum">312 gp</b> in all · <b class="tnum">1,250 sp</b> in the party fund', 'Gold')}
     <p class="faint" style="font-size: var(--step--1); margin: 0 0 var(--sp-2)">Each: ${each.map(([n, v]) => `${esc(n.split(' ')[0])} <span class="tnum ${v < 0 ? 'bad' : 'good'}">${v < 0 ? '−' : '+'}${Math.abs(v)} gp</span>`).join(' · ')}</p>
-    ${o.addGold ? goldForm : ''}
-    <ul class="ledgerlist"><li><span class="tnum good">+60 gp</span> Paid by Tamsin Reed for the crate · party fund <button type="button" class="linkish">Remove</button></li><li><span class="tnum bad">−12 gp</span> Ferry, both ways · Wren <button type="button" class="linkish">Remove</button></li></ul>`;
+    ${o.addGold ? goldForm : ''}`;
   const xpAct = o.award ? '' : b(`${ic('add')} Award XP`, { ghost: true });
   const goldAct = o.addGold ? '' : b(`${ic('add')} Add gold`, { ghost: true });
   return `<div class="grid grid--pair" style="gap: var(--sp-4)"><div>${wsec('XP', xp, xpAct).replace('<section class="sec">', '<section class="sec sec--first">')}</div><div>${wsec('Gold', gold, goldAct).replace('<section class="sec">', '<section class="sec sec--first">')}</div></div>`;
@@ -570,6 +576,10 @@ SECTIONS.push(`<section class="screen" id="party">
   <div class="grid grid--pair">
     ${shot('Awarding XP', 'CA-172: to the party or one character, for a session, with what it was for.', docBed(xpGold({ award: true })))}
     ${shot('Adding gold', 'CA-177: in or out, the coin, whose it is, and what for.', docBed(xpGold({ addGold: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('XP history', 'IS-480: the page keeps the figure; a small History beside it opens every entry, newest first, with the same Remove. Close, or Escape.', xpGold({ history: 'xp' }))}
+    ${shot('Gold history', 'IS-480: the same for gold.', xpGold({ history: 'gold' }))}
   </div>
   <div class="grid grid--pair">
     ${shot('Removed, with an undo', 'Today each removal is a browser confirm; a line comes back as it was, so it is undone instead (D12).', docBed(lootLedger({ removed: true })))}

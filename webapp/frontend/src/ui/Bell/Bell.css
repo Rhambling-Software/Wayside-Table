@@ -97,7 +97,46 @@
   align-self: center;
 }
 
+/* "Show older": the last thing in the scroll region, so the panel stays short.
+   44px on every screen, not only the narrow ones (WCAG 2.5.8 with room). */
+.notes__more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--rule);
+}
+.notes__more .btn {
+  min-height: 44px;
+}
+
 /* Busy and the failure line get the empty state's room. */
 .notes__state {
   padding: var(--sp-4);
+}
+
+/* On a phone the bell is not the last thing in the bar (Contents sits to its
+   right), so a 24rem panel hung from the bell's right edge ran off the
+   screen's left: the heading read "ications" (#1000's render check). The
+   panel hangs from the bar instead, inside its 16px gutters, as the search's
+   results do. */
+@container app (max-width: 640px) {
+  /* Inside the shell the bar is `position: static` (AppBar.css), so it has to
+     be made the panel's containing block here, or `top: 100%` is measured
+     from the whole frame and the panel opens below the screen. `z-index:
+     auto` keeps the bar from becoming a stacking context: the panel's own
+     z-index goes on competing where it always has. */
+  .app .appbar:has(.bell-anchor) {
+    position: relative;
+    z-index: auto;
+  }
+  .appbar .anchor.bell-anchor {
+    position: static;
+  }
+  .appbar .bell-anchor > .menu {
+    top: 100%;
+    right: var(--sp-4);
+    width: min(24rem, calc(100% - 2 * var(--sp-4)));
+  }
 }

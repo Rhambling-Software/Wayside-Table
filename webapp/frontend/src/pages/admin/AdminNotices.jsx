@@ -374,7 +374,7 @@ export default function AdminNotices() {
             {notices.length === 0 ? "No notices have been filed." : "Nothing matches this filter."}
           </p>
         ) : (
-          <div className="tscroll">
+          <div className="tscroll" role="region" aria-label="Notices" tabIndex={0}>
             <table className="atbl">
               <thead>
                 <tr>

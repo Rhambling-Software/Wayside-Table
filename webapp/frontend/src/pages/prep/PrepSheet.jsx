@@ -39,7 +39,8 @@ import { closingOf } from "../../components/session/PreviouslyOn.jsx";
 import { rsvpOpen } from "../../components/session/roster.js";
 import { fetchRsvps, fetchSession } from "../../api/sessions.js";
 import { addShelfCard, fetchShelf, updateShelfCard } from "../../api/shelf.js";
-import { createScene, fetchScenes, updateScene } from "../../api/scenes.js";
+import { createScene, deleteScene, fetchScenes, restoreScene, updateScene } from "../../api/scenes.js";
+import { countWord } from "../../components/session/words.js";
 import {
   adoptPlanDraft,
   draftPlan,
@@ -77,6 +78,7 @@ import {
   whenLine,
 } from "./prepText.js";
 import { useSheet } from "./useSheet.js";
+import { useScrollerHeight } from "./useScrollerHeight.js";
 import { PrepToolsContext } from "./tools/PrepTools.jsx";
 import { Margin, TOOL_HOME } from "./tools/Margin.jsx";
 import { ToolsSheet } from "./tools/ToolsSheet.jsx";
@@ -271,7 +273,7 @@ function Blocked({ campaignId, routed }) {
       <Stop
         label={PREP_LABEL}
         voice="You have strayed from the path"
-        plain="Prep is for the GMs of this campaign: it is where each session is got ready. What the table sees of it arrives on the night."
+        plain="Prep is for the GMs of this campaign: it is where a GM gets each session ready. What the table sees of it arrives on the night."
         actions={
           <>
             <Button variant="primary" {...routed(campaignId ? `/campaigns/${campaignId}` : "/dashboard")}>
@@ -316,13 +318,20 @@ function Notice({ notice, where, onDismiss }) {
       title={notice.title}
       actions={
         notice.undo ? (
-          <Button size="sm" onClick={notice.undo}>
+          <Button size="sm" busy={notice.busy} onClick={notice.undo}>
             Undo
           </Button>
         ) : (
-          <Button size="sm" variant="ghost" onClick={onDismiss}>
-            Dismiss
-          </Button>
+          <>
+            {notice.retry && (
+              <Button size="sm" onClick={notice.retry}>
+                Try again
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={onDismiss}>
+              Dismiss
+            </Button>
+          </>
         )
       }
     >
@@ -489,6 +498,9 @@ function Sheet({ sessionId }) {
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
   const [planFailure, setPlanFailure] = useState(null);
+  // Where focus goes after a scene is deleted or brought back: the button
+  // that was pressed has gone each time (`ShelfSection`).
+  const [sceneFocus, setSceneFocus] = useState(null);
 
   /* The margin (PREP-2): which drawer is open, which tool in the two that
      hold several, and a History run being re-opened. `?tool=` (PR-013) opens
@@ -507,7 +519,9 @@ function Sheet({ sessionId }) {
   const onTools = useCallback((next) => setTools((t) => ({ ...t, ...next })), []);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [titling, setTitling] = useState(() => params.get("tool") === "series_titles");
-  const marginRef = useRef(null);
+  // The margin is told how tall the page's scroller is, so a long drawer ends
+  // inside the screen and not behind the footer (#1020).
+  const [marginRef, setMarginRef] = useScrollerHeight();
 
   /* History's Re-open (PREP-3) arrives as ?reopen=<run>: its drawer opens
      with the run in it, once the sheet is here to open it beside. */
@@ -524,7 +538,7 @@ function Sheet({ sessionId }) {
         if (!margin || margin.offsetParent === null) setSheetOpen(true);
       })
       .catch(() => {});
-  }, [reopenId, campaignOf]);
+  }, [reopenId, campaignOf, marginRef]);
 
   /* Table mode may have moved cards between scenes: read the shelf again on
      coming back, as the sheet itself is (PR-068). */
@@ -712,6 +726,74 @@ function Sheet({ sessionId }) {
     } finally {
       setBusy(null);
     }
+  };
+
+  /**
+   * Delete a scene (IS-318, #1020): Table mode's delete, from the sheet — the
+   * same route, at once, with an Undo (D12). The server keeps the scene and
+   * what was filed in it, so its cards read as in no scene until the undo
+   * files them back. `n` is how many of this session's cards were in it.
+   */
+  const removeScene = async (scene, n) => {
+    setBusy(`scene:${scene.id}`);
+    try {
+      await deleteScene(campaignId, scene.id);
+    } catch {
+      setNotice({
+        where: "shelf",
+        kind: "warn",
+        title: `${scene.name} was not deleted`,
+        body: "It is still there, with its cards in it.",
+        retry: () => removeScene(scene, n),
+      });
+      return;
+    } finally {
+      setBusy(null);
+    }
+    await reloadShelf();
+    setNotice({
+      where: "shelf",
+      kind: "quiet",
+      title: `${scene.name} is deleted`,
+      body:
+        n === 1
+          ? "Its one card is unfiled, under “No scene yet”."
+          : n
+            ? `Its ${countWord(n)} cards are unfiled, under “No scene yet”.`
+            : null,
+      sceneId: scene.id,
+      undo: () => bringSceneBack(scene, n),
+    });
+    // Its group has gone, and its Delete with it: to the Undo.
+    setSceneFocus({ what: "notice" });
+  };
+
+  const bringSceneBack = async (scene, n) => {
+    setNotice((was) => (was?.sceneId === scene.id ? { ...was, busy: true } : was));
+    try {
+      await restoreScene(campaignId, scene.id);
+    } catch (e) {
+      setNotice({
+        where: "shelf",
+        kind: "warn",
+        title: `${scene.name} did not come back`,
+        body:
+          e?.status === 409 && e.message
+            ? `${e.message} Rename that one, then try again.`
+            : n
+              ? "It is still deleted, and its cards are still unfiled."
+              : "It is still deleted.",
+        retry: () => bringSceneBack(scene, n),
+      });
+      // The Undo has become Try again: to that.
+      setSceneFocus({ what: "notice" });
+      return;
+    }
+    await reloadShelf();
+    setNotice(null);
+    // The notice has gone, and its button with it: to the scene that is back,
+    // as Table mode's Scenes panel goes to the restored scene's name.
+    setSceneFocus({ what: "scene", id: scene.id });
   };
 
   const blockProps = {
@@ -908,7 +990,9 @@ function Sheet({ sessionId }) {
                 }
                 await reloadShelf();
               },
+              deleteScene: removeScene,
             }}
+            focusOn={sceneFocus}
             notice={<Notice notice={notice} where="shelf" onDismiss={dismiss} />}
           />
 
@@ -927,7 +1011,7 @@ function Sheet({ sessionId }) {
             routed={routed}
           />
         </div>
-        <div className="prep__margin" ref={marginRef}>
+        <div className="prep__margin" ref={setMarginRef}>
           {/* Not mounted on a phone's first paint either way: the container
               query hides it, and its drawers only read once opened. */}
           {!sheetOpen && <Margin tools={tools} onTools={onTools} onBeat={addBeat} />}

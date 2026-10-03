@@ -61,6 +61,7 @@ A = {
     'SE-001': (D, 'breadcrumb'), 'SE-002': (D, 'title'), 'SE-015': d17, 'SE-094': (D, 'the recording state'), 'SE-116': (D, 'How the time was picked'),
     'SE-133': (D, 'Loot & XP, itemised'), 'SE-145': (D, 'Who was there'),
     'SE-147': (C, 'decided while drawing: the calendar is for sessions still to come, as D9 did for cancelled'), 'SE-148': (C, 'as SE-147'),
+    'IS-476': (D, '#read, “The GM, on Read”: “Sweep the shelf” with the count, and “Open the table”, under the tabs; and with one card, and none'),
   },
   'SESS-4': {
     'SE-050': (D, 'An approval that did not go through'), 'SE-053': (D, 'the wiki-updates row'), 'SE-055': (D, 'The model did not answer'),
@@ -81,7 +82,8 @@ A = {
     'IS-236': (D, 'playing …'), 'IS-237': (D, 'the pin'), 'IS-238': (D, 'only Marcus chooses'), 'IS-239': (D, 'events'), 'IS-240': (D, 'did not check out'),
     'IS-241': (D, 'lines …'), 'IS-242': (D, 'Strike'), 'IS-243': (D, 'Reword'), 'IS-244': (D, 'Rewrite, with its question'), 'IS-245': (D, 'D51 puts back any version'),
     'IS-246': (D, 'Rewriting / Done / failed'), 'IS-317': (D, 'Nothing waiting / another device / Applied'), 'IS-379': (D, 'Versions'),
-    'IS-465': (X, '#680, built without a drawing: the transcript’s bin line and Restore, in the words of SE-057’s state line; still to be drawn'),
+    'IS-476': (D, 'the line under Still to do: “Sweep the shelf” and “Open the table”'),
+    'IS-465': (D, '#review, “The transcript in the bin”: “The transcript is in the bin”, the day, Restore; “Restoring did not work”; “Restored”; “Restored, and going back”'),
     'IS-133': (E, 'wiki references'), 'SE-001': (D, 'breadcrumb'), 'SE-002': (D, 'title'), 'SE-004': (D, 'Sweep the shelf'), 'SE-015': d17,
     'SE-028': (D, 'the same state line, drawn in SESS-3'), 'SE-048': (D, 'The recording'), 'SE-051': (D, 'the same state line'), 'SE-052': (D, 'the same state line'),
     'SE-054': (D, 'Review them'), 'SE-057': (D, 'the same state line'), 'SE-069': (C, 'on the Review tab the events are the work, so open, with the count above'),

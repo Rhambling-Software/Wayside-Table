@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Bell } from "./index.jsx";
 
@@ -131,6 +131,77 @@ describe("Bell", () => {
     expect(onRead).toHaveBeenCalledWith("n2");
   });
 
+  describe("opening a row marks it read (#1020)", () => {
+    const rowLink = (panel, name) => within(panel).getByRole("link", { name });
+
+    it("on a click of its link, once", async () => {
+      const onRead = vi.fn();
+      render(<Demo onRead={onRead} />);
+      const panel = await openIt();
+      await userEvent.click(rowLink(panel, /A transcript to review/));
+      expect(onRead).toHaveBeenCalledTimes(1);
+      expect(onRead).toHaveBeenCalledWith("n2");
+    });
+
+    it("on Enter on the focused link", async () => {
+      const onRead = vi.fn();
+      render(<Demo onRead={onRead} />);
+      const panel = await openIt();
+      rowLink(panel, /Marcus asked the table/).focus();
+      await userEvent.keyboard("{Enter}");
+      expect(onRead).toHaveBeenCalledTimes(1);
+      expect(onRead).toHaveBeenCalledWith("n1");
+    });
+
+    it("on ctrl-click and on middle-click, which open a new tab", async () => {
+      const onRead = vi.fn();
+      render(<Demo onRead={onRead} />);
+      const panel = await openIt();
+      const link = rowLink(panel, /A transcript to review/);
+      fireEvent.click(link, { ctrlKey: true });
+      expect(onRead).toHaveBeenCalledTimes(1);
+      fireEvent(link, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+      expect(onRead).toHaveBeenCalledTimes(2);
+      expect(onRead).toHaveBeenLastCalledWith("n2");
+      // Any other auxiliary button (right-click's own event aside) is not opening it.
+      fireEvent(link, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 }));
+      expect(onRead).toHaveBeenCalledTimes(2);
+    });
+
+    it("not for a row that is already read", async () => {
+      const onRead = vi.fn();
+      render(<Demo onRead={onRead} />);
+      const panel = await openIt();
+      await userEvent.click(rowLink(panel, /Priya is out for Session 14/));
+      fireEvent(
+        rowLink(panel, /Priya is out for Session 14/),
+        new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+      );
+      expect(onRead).not.toHaveBeenCalled();
+    });
+
+    it("before anything between the link and React's root can swallow the click", async () => {
+      // The frame closes the panel from a native click listener below React's
+      // root, and a browser flushes that between the two listeners: so the row
+      // is gone before a bubble-phase `onClick` is dispatched. A listener that
+      // stops the click's bubble stands in for it here.
+      const onRead = vi.fn();
+      render(<Demo onRead={onRead} />);
+      const panel = await openIt();
+      panel.addEventListener("click", (e) => e.stopPropagation());
+      await userEvent.click(rowLink(panel, /A transcript to review/));
+      expect(onRead).toHaveBeenCalledWith("n2");
+    });
+
+    it("leaves the separate control alone: it marks without opening", async () => {
+      const onRead = vi.fn();
+      render(<Demo onRead={onRead} />);
+      const panel = await openIt();
+      await userEvent.click(within(panel).getAllByRole("button", { name: /Mark as read/ })[0]);
+      expect(onRead).toHaveBeenCalledTimes(1);
+    });
+  });
+
   // The thing a row is about can be deleted after the row is written. The
   // server says so rather than dropping the row, and a row with nowhere to go
   // must not be a dead link in the tab order.
@@ -159,6 +230,24 @@ describe("Bell", () => {
     render(<Demo items={[]} />);
     await openIt("Notifications");
     expect(screen.getByText(/Nothing needs you/)).toHaveClass("menu__empty");
+  });
+
+  it("offers Show older only when it is given a way to fetch them", async () => {
+    const onMore = vi.fn();
+    const { rerender } = render(<Demo />);
+    await openIt();
+    expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    rerender(<Demo onMore={onMore} />);
+    await userEvent.click(screen.getByRole("button", { name: "Show older" }));
+    expect(onMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Loading… on a busy Show older, and does not fire it again", async () => {
+    const onMore = vi.fn();
+    render(<Demo onMore={onMore} moreBusy />);
+    await openIt();
+    await userEvent.click(screen.getByRole("button", { name: "Loading…" }));
+    expect(onMore).not.toHaveBeenCalled();
   });
 
   it("says it is loading", async () => {

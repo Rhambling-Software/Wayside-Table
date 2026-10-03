@@ -150,7 +150,7 @@ export function Find({ cards, numbers, campaignId, onPickCard, onOpenEntry, onCl
           lastType = item.type;
           const isSel = idx === selected;
           return (
-            <div key={optionId(item)}>
+            <div key={optionId(item)} className="find__item">
               {heading && (
                 <p className="label find__group" role="presentation">
                   {heading}

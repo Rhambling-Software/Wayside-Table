@@ -90,6 +90,18 @@
    its own size, and no height limit, so the whole list can be read at once. */
 .shot--rail .shot__box { width: 237px; }
 .shot--rail .rail { height: auto; overflow: visible; border-right: 0; }
+/* The page of search results (#1033): the panel's rows, in a document. A row's
+   text starts where the heading above it does, and its line is not cut short —
+   there is room for it here, and on a phone none for one that runs off. */
+.srpage .tabs { margin-top: var(--sp-4); }
+.srpage .tabs__btn { text-decoration: none; }
+.srpage .tabs__btn[aria-current="page"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
+.srpage .tabs__btn[aria-current="page"] .tabs__n { color: var(--accent-ink); }
+.srpage .sr { margin: 0 calc(-1 * var(--sp-2)); }
+.srpage .sr__row button { padding-left: var(--sp-2); padding-right: var(--sp-2); font-size: var(--step-0); }
+.srpage .sr__title { font-size: var(--step-0); }
+.srpage .sr__line { font-size: var(--step--1); white-space: normal; overflow-wrap: anywhere; }
+.srpage__deep { margin-top: var(--sp-4); padding: var(--sp-3); max-width: 34rem; background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: var(--r-2); }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -215,7 +227,7 @@ window.QBS.config.sections = sectionsFor('gm');
 window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
 window.QBS.config.wikiToc = function (active, o) {
   const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
-    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'], ['w-quests', 'Quests'], ['w-map', 'The map'],
     ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
   if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
   return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
@@ -236,6 +248,48 @@ function shot(cap, note, inner, cls) {
 }
 function stage(bar, panel, align) {
   return `${bar}<div class="shot__stage"><div style="position:absolute;top:0;${align || 'right'}:var(--sp-4);">${panel || ''}</div></div>`;
+}
+
+/* The page behind the panel's "All 14 in Wiki" and "See all" (#1033,
+   IS-482). The panel was drawn on 15 September with "three per kind, then a
+   way into the rest", and the rest was never drawn; this is it.
+
+   Same hits as the panel (`searchFor`), same row (`searchPanel`'s markup: the
+   kind's icon, the title with the match marked, the chips, the line), same
+   order of kinds. What the page adds is every row instead of three, a count in
+   each heading, and a row of links that narrow it to one kind. It has no
+   search box: the bar's is the only one (#593), and it still holds what was
+   typed. The GM's transcript switch (D16) is the panel's, above the results. */
+const SEARCH_KINDS = ['Sessions', 'People', 'Wiki', 'Rules'];
+function markedIn(text, q) {
+  const t = esc(text);
+  const n = esc(String(q || '').trim());
+  if (!n) return t;
+  return t.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark class="sr__mark">${m}</mark>`);
+}
+function resultsPage(o) {
+  const q = o.q;
+  const hits = window.QBS.searchFor(q, o);
+  const groups = SEARCH_KINDS.map(g => [g, hits.filter(h => h.group === g)]).filter(([, rows]) => rows.length);
+  const row = r => `<li class="sr__row"><button type="button">
+      ${ic(r.icon, 'sr__icon')}
+      <span class="sr__body">
+        <span class="sr__title"><span>${markedIn(r.title, q)}</span>${r.spoken ? `<span class="chip">${ic('record')}Spoken</span>` : ''}${r.gm ? `<span class="chip qbw-chip qbw-chip--gm">${ic('gm-only')}GM only</span>` : ''}</span>
+        <span class="sr__line">${markedIn(r.line, q)}</span>
+      </span></button></li>`;
+  const kind = (label, n, on) => `<a class="tabs__btn" href="#sh9"${on ? ' aria-current="page"' : ''}>${esc(label)} <span class="tabs__n">${n}</span></a>`;
+  const kinds = `<nav class="tabs" aria-label="Kinds of result">${kind('All', hits.length, true)}${groups.map(([g, rows]) => kind(g, rows.length, false)).join('')}</nav>`;
+  const deep = o.viewer === 'player' ? '' : `<div class="srpage__deep"><div class="sr__tog">
+      <button type="button" class="tog__sw" aria-pressed="false" aria-label="Look inside transcripts"></button>
+      <span class="sr__tog__label"><b>Look inside transcripts</b><br><span class="faint">What people actually said, not just the summaries. Yours alone — a player's results never reach them.</span></span>
+    </div></div>`;
+  return `<div class="doc srpage">
+    <span class="label">Search</span>
+    <h1>Results for “${esc(q)}”</h1>
+    ${deep}
+    ${kinds}
+    ${groups.map(([g, rows], i) => `<section class="sec${i ? '' : ' sec--first'}"><h2>${esc(g)} · ${rows.length}</h2><ul class="sr">${rows.map(row).join('')}</ul></section>`).join('')}
+  </div>`;
 }
 
 const SECTIONS = [];
@@ -290,6 +344,19 @@ SECTIONS.push(`<section class="screen" id="sh9">
   <div class="grid grid--pair">
     ${shot('Grouped by kind — settled', 'Three per kind, then a way into the rest.', `<div class="panelbed">${searchPanel({ q: 'tide' })}</div>`)}
     ${shot('The version not taken', 'For the record: ranked, with the kind as a tag.', `<div class="panelbed">${searchPanel({ q: 'tide', flat: true })}</div>`)}
+  </div>
+
+  <p class="screen__cap"><b>The rest</b> (#1033). “All 14 in Wiki” — a kind with more than three — and “See all” lead to a page: every match, grouped
+    the same way, each group with its count, and a row of links to narrow it to one kind. It has no search box of its
+    own — the one in the bar is still the only one, and Enter in it comes here. A rule has no page to go to, so
+    choosing one opens it where you are, here and in the panel.</p>
+  <div class="grid grid--wide">
+    ${shot('The page behind “All N”', 'Dana pressed “See all”. Every match, by kind; the GM’s transcript switch is the panel’s.',
+      appbar2({ pane: 'campaign', q: 'tide', idp: 'srp-' }, `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Search</span>`) + resultsPage({ q: 'tide' }))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The page behind “All N”, on a phone', 'One column. The line under a title wraps rather than running off the side.',
+      appbar2({ pane: 'campaign', phone: true, unread: 3, q: 'tide', idp: 'srpp-' }, 'Search') + resultsPage({ q: 'tide' }), 'shot--phone')}
   </div>
 
   <div class="ask"><p><b>People carry two sets of pronouns (#653).</b> A character's are a fact about the fiction; a

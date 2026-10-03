@@ -91,6 +91,93 @@ describe("reading it", () => {
     expect(screen.getByText("Everyone at the table")).toBeInTheDocument();
   });
 
+  describe("what was unread when it was opened (#1020)", () => {
+    const withNew = (over = {}) =>
+      thread({
+        read_through: "2026-09-26T09:05:00Z",
+        posts: [
+          post({ id: "p0", is_opening: true, author: author(DANA), body: "Opening.", created_at: "2026-09-26T09:00:00Z" }),
+          post({ id: "p1", author: author(DANA), body: "Seen already.", created_at: "2026-09-26T09:04:00Z" }),
+          post({ id: "p2", author: author(DANA), body: "First new.", created_at: "2026-09-26T09:10:00Z", is_new: true }),
+          post({ id: "p3", author: author(DANA), body: "Second new.", created_at: "2026-09-26T09:20:00Z", is_new: true }),
+        ],
+        ...over,
+      });
+
+    it("marks each post that was new, in words and a dot, not by colour alone", async () => {
+      api.fetchThread.mockResolvedValue(withNew());
+      renderThread();
+      const posts = await screen.findAllByRole("article");
+      expect(within(posts[0]).queryByText("New")).not.toBeInTheDocument();
+      expect(within(posts[1]).queryByText("New")).not.toBeInTheDocument();
+      expect(posts[2]).toHaveClass("post--new");
+      expect(posts[3]).toHaveClass("post--new");
+      expect(within(posts[2]).getByText("New")).toBeInTheDocument();
+      expect(within(posts[3]).getByText("New")).toBeInTheDocument();
+      expect(posts[2].querySelector(".post__newdot")).toHaveAttribute("aria-hidden", "true");
+    });
+
+    it("draws one 'New since you were last here' line, just above the first of them", async () => {
+      api.fetchThread.mockResolvedValue(withNew());
+      renderThread();
+      const line = await screen.findByText("New since you were last here");
+      expect(screen.getAllByText("New since you were last here")).toHaveLength(1);
+      const posts = screen.getAllByRole("article");
+      expect(line.nextElementSibling).toBe(posts[2]);
+    });
+
+    it("keeps them marked after the thread is read again, which says nothing is new", async () => {
+      api.fetchThread.mockResolvedValueOnce(withNew());
+      renderThread();
+      await screen.findAllByRole("article");
+      // The server marked it read on the first read: a refresh on focus now
+      // answers with nothing new, and a fourth reply from someone else.
+      api.fetchThread.mockResolvedValue(
+        withNew({
+          read_through: "2026-09-26T09:30:00Z",
+          posts: [
+            post({ id: "p0", is_opening: true, author: author(DANA), body: "Opening." }),
+            post({ id: "p1", author: author(DANA), body: "Seen already." }),
+            post({ id: "p2", author: author(DANA), body: "First new." }),
+            post({ id: "p3", author: author(DANA), body: "Second new." }),
+            post({ id: "p4", author: author(DANA), body: "Arrived while reading.", is_new: true }),
+          ],
+        }),
+      );
+      window.dispatchEvent(new Event("focus"));
+      await screen.findByText("Arrived while reading.");
+      const posts = screen.getAllByRole("article");
+      expect(posts.map((p) => p.classList.contains("post--new"))).toEqual([false, false, true, true, true]);
+      // The line stays where it was drawn on the first read.
+      expect(screen.getByText("New since you were last here").nextElementSibling).toBe(posts[2]);
+      expect(api.fetchThread).toHaveBeenCalledTimes(2);
+    });
+
+    it("marks them, with no 'since you were last here', for a thread never opened before", async () => {
+      api.fetchThread.mockResolvedValue(withNew({ read_through: null }));
+      renderThread();
+      const posts = await screen.findAllByRole("article");
+      expect(posts[2]).toHaveClass("post--new");
+      expect(screen.queryByText("New since you were last here")).not.toBeInTheDocument();
+    });
+
+    it("marks nothing when nothing was new", async () => {
+      renderThread();
+      await screen.findAllByRole("article");
+      expect(document.querySelector(".post--new")).toBeNull();
+      expect(screen.queryByText("New since you were last here")).not.toBeInTheDocument();
+    });
+
+    it("does not scroll to the first of them (D237: nothing the reader did not ask for glides)", async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      api.fetchThread.mockResolvedValue(withNew());
+      renderThread();
+      await screen.findAllByRole("article");
+      expect(scroll).not.toHaveBeenCalled();
+    });
+  });
+
   it("says a thread the reader cannot see is not here", async () => {
     api.fetchThread.mockRejectedValue(new ApiError("Thread not found", 404));
     renderThread();

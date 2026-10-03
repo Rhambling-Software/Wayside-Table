@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   fetchAttention: vi.fn(),
   fetchMeta: vi.fn(),
   searchCampaign: vi.fn(),
+  fetchReferenceEntry: vi.fn(),
   fetchNotifications: vi.fn(),
   fetchUnreadCount: vi.fn(),
   markRead: vi.fn(),
@@ -64,6 +65,11 @@ vi.mock("../api/users.js", async () => ({
 }));
 vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
 vi.mock("../api/search.js", () => ({ searchCampaign: api.searchCampaign }));
+// A rules hit opens in place (#1033), and reads its entry to do it.
+vi.mock("../api/contentPacks.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchReferenceEntry: api.fetchReferenceEntry,
+}));
 vi.mock("../api/notifications.js", () => ({
   fetchNotifications: api.fetchNotifications,
   fetchUnreadCount: api.fetchUnreadCount,
@@ -141,6 +147,8 @@ vi.mock("../pages/session/SessionPage.jsx", async () => {
 vi.mock("../pages/wiki/Party.jsx", () => page("Party page"));
 vi.mock("../pages/wiki/Quests.jsx", () => page("Quests page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
+// The page behind the search box (#1033), as a heading the frame can land on.
+vi.mock("../pages/SearchResults.jsx", () => ({ default: () => <h1>Search results page</h1> }));
 vi.mock("../pages/wiki/Front.jsx", () => page("Wiki page"));
 vi.mock("../pages/wiki/Group.jsx", () => page("Wiki group page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
@@ -698,6 +706,91 @@ describe("inside a campaign", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/highlights"));
     expect(await screen.findByText("Highlights page")).toBeInTheDocument();
   });
+
+  it("takes the wordmark back out to Home, through the router (#1020)", async () => {
+    const user = userEvent.setup();
+    const router = renderAt("/campaigns/c1/highlights");
+
+    const brand = await screen.findByRole("link", { name: "Quest Board, home" });
+    expect(brand).toHaveAttribute("href", "/dashboard");
+    // The two letters of the mark are what the phone shows; the name is the same.
+    expect(brand).toHaveTextContent("Quest Board");
+    await user.click(brand);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+    expect(await screen.findByText("Home page")).toBeInTheDocument();
+  });
+
+  it("carries the same wordmark link on Home itself", async () => {
+    renderAt("/dashboard");
+    expect(await screen.findByRole("link", { name: "Quest Board, home" })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+  });
+});
+
+/* The footer is at the bottom of the page at every width (#1020): inside the
+   scroller, after the `<main>` and not in it. jsdom lays nothing out, so what
+   is asserted is where it is in the document. */
+describe("the footer's place", () => {
+  it("is the one top-level contentinfo, in the scroller after the main and not inside it", async () => {
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
+    const foot = screen.getByRole("contentinfo");
+    const main = document.getElementById("main");
+    expect(main).toHaveClass("book__main");
+    const scroller = main.parentElement;
+    expect(scroller).toHaveClass("book__scroll");
+    expect(foot.parentElement).toBe(scroller);
+    expect(scroller.lastElementChild).toBe(foot);
+    expect(main.nextElementSibling).toBe(foot);
+    // The page's landmark holds the page only, and the footer has no role of
+    // its own to say: nothing above it makes it anything but contentinfo.
+    expect(main.querySelector("footer, .foot, [role=contentinfo]")).toBeNull();
+    expect(foot).not.toHaveAttribute("role");
+    expect(document.querySelectorAll(".foot")).toHaveLength(1);
+    await waitFor(() => expect(foot).toHaveTextContent("Quest Board 4.5.0"));
+  });
+
+  it("is under the page's column only: the Contents rail is beside the scroller, not above it", async () => {
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+    const railEl = document.querySelector(".book .rail");
+    expect(railEl).not.toBeNull();
+    expect(railEl.contains(screen.getByRole("contentinfo"))).toBe(false);
+    expect(railEl.parentElement).toBe(document.querySelector(".book"));
+    expect(screen.getByRole("contentinfo").closest(".book__scroll")).not.toBeNull();
+  });
+
+  it("is there inside a campaign, after the page", async () => {
+    renderAt("/campaigns/c1");
+    await screen.findByText("This week page");
+    const main = document.getElementById("main");
+    expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
+    expect(main.nextElementSibling).toBe(screen.getByRole("contentinfo"));
+    expect(main.firstElementChild).toHaveClass("qb-legacy");
+  });
+
+  it("keeps the skip link landing on the main region, which is still the focus target", async () => {
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+    const main = document.getElementById("main");
+    expect(main).toHaveAttribute("tabindex", "-1");
+    await user.click(screen.getByRole("link", { name: "Skip to the page" }));
+    expect(main).toHaveFocus();
+  });
+
+  it("takes its doors through the router like the rest of the chrome", async () => {
+    const user = userEvent.setup();
+    const router = renderAt("/dashboard");
+    await screen.findByText("Home page");
+    await user.click(within(screen.getByRole("contentinfo")).getByRole("link", { name: "Help" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
+  });
 });
 
 describe("the search box", () => {
@@ -722,6 +815,139 @@ describe("the search box", () => {
     await user.type(box, "o");
     expect(await screen.findByText(/A single one matches most of the campaign/)).toBeInTheDocument();
     expect(api.searchCampaign).not.toHaveBeenCalled();
+  });
+});
+
+/* The page behind the panel (#1033). Until it existed the frame passed neither
+   link, and a kind stopped at the ten the server sends with no way to the
+   rest. */
+describe("the search box and the page of results", () => {
+  const wiki = (n) => ({
+    id: `w${n}`,
+    kind: "wiki",
+    title: `Tidemark ${n}`,
+    line: "location · on the tidal road",
+    href: `/campaigns/c1/wiki/w${n}`,
+  });
+  const RULE = { id: "r1", kind: "rule", title: "Tidal Surge", line: "hazard 3 · the water rises", href: null };
+  const FOUND = {
+    q: "tide",
+    items: [...[0, 1, 2, 3, 4].map(wiki), RULE],
+    total: 15,
+    by_kind: { session: 0, person: 0, wiki: 14, rule: 1 },
+  };
+  const panel = () => screen.findByRole("dialog", { name: "Search results" });
+
+  async function search(user, text = "tide") {
+    api.searchCampaign.mockResolvedValue(FOUND);
+    const router = renderAt("/campaigns/c1");
+    const box = await screen.findByRole("searchbox", { name: "Search this campaign" });
+    await user.type(box, text);
+    return { router, box };
+  }
+
+  it("shows three of a kind, then the way into the rest, with the true counts", async () => {
+    const user = userEvent.setup();
+    await search(user);
+    const results = await panel();
+    const all = await within(results).findByRole("link", { name: "All 14 in Wiki" });
+    expect(all).toHaveAttribute("href", "/campaigns/c1/search?q=tide&kind=wiki");
+    expect(within(results).getByRole("link", { name: "See all 15 results" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/search?q=tide",
+    );
+    expect(within(results).getAllByRole("button", { name: /Tidemark/ })).toHaveLength(3);
+    // Ten of each of the four kinds, so a kind late in the order is not cut
+    // off behind two full ones.
+    expect(api.searchCampaign.mock.calls.at(-1)[2]).toMatchObject({ limit: 40, transcripts: false });
+  });
+
+  it("following See all goes to the page, closes the panel and lands on its heading", async () => {
+    const user = userEvent.setup();
+    const { router } = await search(user);
+    await user.click(await within(await panel()).findByRole("link", { name: "See all 15 results" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/search"));
+    expect(router.state.location.search).toBe("?q=tide");
+    const heading = await screen.findByRole("heading", { level: 1, name: "Search results page" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByRole("dialog", { name: "Search results" })).not.toBeInTheDocument();
+    // The page is named in the bar and in the tab, not left as This week.
+    const crumb = await crumbToCampaign();
+    expect(within(crumb).getByText("Search")).toHaveAttribute("aria-current", "page");
+    expect(document.title).toBe("Search · The Amberwake Accord · Quest Board");
+  });
+
+  it("Enter in the box goes to the page for what was typed", async () => {
+    const user = userEvent.setup();
+    const { router } = await search(user, "black water");
+    await within(await panel()).findByRole("link", { name: /See all/ });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/search"));
+    expect(router.state.location.search).toBe("?q=black+water");
+    expect(screen.queryByRole("dialog", { name: "Search results" })).not.toBeInTheDocument();
+  });
+
+  it("Enter with one letter goes nowhere", async () => {
+    const user = userEvent.setup();
+    const { router } = await search(user, "t");
+    await user.keyboard("{Enter}");
+    expect(router.state.location.pathname).toBe("/campaigns/c1");
+  });
+
+  it("a GM's links carry the transcript switch when it is on", async () => {
+    const user = userEvent.setup();
+    await search(user);
+    const results = await panel();
+    await user.click(await within(results).findByRole("switch", { name: "Look inside transcripts" }));
+    await waitFor(() =>
+      expect(within(results).getByRole("link", { name: "See all 15 results" })).toHaveAttribute(
+        "href",
+        "/campaigns/c1/search?q=tide&transcripts=1",
+      ),
+    );
+    expect(within(results).getByRole("link", { name: "All 14 in Wiki" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/search?q=tide&kind=wiki&transcripts=1",
+    );
+  });
+
+  it("choosing a wiki hit still goes to its page", async () => {
+    const user = userEvent.setup();
+    const { router } = await search(user);
+    await user.click(await within(await panel()).findByRole("button", { name: /Tidemark 1/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/wiki/w1"));
+  });
+
+  it("choosing a rule opens it in place, and Escape gives focus back to its row", async () => {
+    api.fetchReferenceEntry.mockResolvedValue({
+      id: "r1",
+      name: "Tidal Surge",
+      kind: "hazard",
+      level: 3,
+      summary: "The water rises a foot a round.",
+    });
+    const user = userEvent.setup();
+    const { router } = await search(user);
+    const row = await within(await panel()).findByRole("button", { name: /Tidal Surge/ });
+    row.focus();
+    await user.keyboard("{Enter}");
+
+    const preview = await screen.findByRole("dialog", { name: "Tidal Surge" });
+    expect(await within(preview).findByText("The water rises a foot a round.")).toBeInTheDocument();
+    expect(api.fetchReferenceEntry).toHaveBeenCalledWith("r1", { campaignId: "c1" });
+    // Nowhere was gone to, and the panel it was chosen from is still there.
+    expect(router.state.location.pathname).toBe("/campaigns/c1");
+    expect(screen.getByRole("dialog", { name: "Search results" })).toBeInTheDocument();
+
+    // A press inside the preview is not a press outside the panel.
+    await user.click(within(preview).getByText("The water rises a foot a round."));
+    expect(screen.getByRole("dialog", { name: "Search results" })).toBeInTheDocument();
+
+    act(() => {
+      preview.dispatchEvent(new Event("cancel", { bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tidal Surge" })).not.toBeInTheDocument());
+    expect(row).toHaveFocus();
   });
 });
 
@@ -762,6 +988,82 @@ describe("the bell", () => {
     expect(api.markRead).toHaveBeenCalledWith("n1");
     // Optimistic: the badge is gone before the request is.
     expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+  });
+
+  describe("opening a notification clears it (#1020)", () => {
+    const note = (id, unread) => ({
+      id,
+      kind: "vote",
+      what: `Note ${id}`,
+      meta: "10 minutes ago",
+      href: `/sessions/${id}`,
+      unread,
+    });
+    const openWith = async (user, items, unread) => {
+      api.fetchUnreadCount.mockResolvedValue({ unread });
+      api.fetchNotifications.mockResolvedValue({ items, unread });
+      api.markRead.mockResolvedValue(null);
+      const router = renderAt("/dashboard");
+      await user.click(
+        await screen.findByRole("button", { name: unread ? `Notifications, ${unread} unread` : "Notifications" }),
+      );
+      const panel = await screen.findByRole("dialog", { name: "Notifications" });
+      return { router, panel };
+    };
+
+    it("marks it read once when its link is clicked, lowers the count, and still navigates", async () => {
+      const user = userEvent.setup();
+      const { router, panel } = await openWith(user, [note("s1", true), note("s2", true)], 2);
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s1/ }));
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s1");
+      expect(await screen.findByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+      await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/s1"));
+    });
+
+    it("makes no call for a row that is already read", async () => {
+      const user = userEvent.setup();
+      const { router, panel } = await openWith(user, [note("s1", false), note("s2", true)], 1);
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s1/ }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/s1"));
+      expect(api.markRead).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+    });
+
+    it("does the same on Enter", async () => {
+      const user = userEvent.setup();
+      const { panel } = await openWith(user, [note("s1", true)], 1);
+
+      (await within(panel).findByRole("link", { name: /Note s1/ })).focus();
+      await user.keyboard("{Enter}");
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s1");
+      expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    });
+
+    it("does the same for a row Show older added", async () => {
+      const user = userEvent.setup();
+      api.fetchUnreadCount.mockResolvedValue({ unread: 1 });
+      api.fetchNotifications
+        .mockResolvedValueOnce({ items: [note("s1", false)], unread: 1, next_before: "c1" })
+        .mockResolvedValueOnce({ items: [note("s2", true)], unread: 1, next_before: null });
+      api.markRead.mockResolvedValue(null);
+      renderAt("/dashboard");
+      await user.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+      const panel = await screen.findByRole("dialog", { name: "Notifications" });
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+
+      await user.click(await within(panel).findByRole("link", { name: /Note s2/ }));
+
+      expect(api.markRead).toHaveBeenCalledTimes(1);
+      expect(api.markRead).toHaveBeenCalledWith("s2");
+      expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    });
   });
 
   it("draws the server's own kinds, rather than counting them and dropping them", async () => {
@@ -896,6 +1198,7 @@ describe("the bell", () => {
       "audio_deletion_pending",
       "feedback_requested",
       "reveal_taken_back",
+      "level_waiting",
     ];
     for (const kind of SERVER_KINDS) {
       expect(NOTE_KIND[kind], kind).toBeDefined();
@@ -927,6 +1230,117 @@ describe("the bell", () => {
     expect(within(panel).queryByText("It is raining")).not.toBeInTheDocument();
   });
 
+  describe("Show older (#1000)", () => {
+    const page = (from, n, next) => ({
+      items: Array.from({ length: n }, (_, i) => ({
+        id: `n${from + i}`,
+        kind: "vote",
+        what: `Note ${from + i}`,
+        meta: "a while ago",
+        href: `/sessions/s${from + i}`,
+        unread: false,
+      })),
+      unread: 2,
+      next_before: next,
+    });
+    const openBell = async (user) => {
+      api.fetchUnreadCount.mockResolvedValue({ unread: 2 });
+      renderAt("/dashboard");
+      await user.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+      return screen.findByRole("dialog", { name: "Notifications" });
+    };
+
+    it("appends the next twenty with the cursor and moves focus to the first new row", async () => {
+      const user = userEvent.setup();
+      api.fetchNotifications
+        .mockResolvedValueOnce(page(1, 20, "c20"))
+        .mockResolvedValueOnce(page(21, 5, null));
+      const panel = await openBell(user);
+      await within(panel).findByText("Note 20");
+
+      await user.click(within(panel).getByRole("button", { name: "Show older" }));
+      expect(api.fetchNotifications).toHaveBeenLastCalledWith({ limit: 20, before: "c20" });
+      expect(await within(panel).findByText("Note 25")).toBeInTheDocument();
+      expect(within(panel).getByText("Note 1")).toBeInTheDocument();
+      expect(within(panel).getAllByRole("listitem")).toHaveLength(25);
+      expect(within(panel).getByRole("link", { name: /Note 21/ })).toHaveFocus();
+      // Nothing older is left, so the button goes.
+      expect(within(panel).queryByRole("button", { name: /Show older|Loading/ })).not.toBeInTheDocument();
+    });
+
+    it("has no button when the server says there is nothing older", async () => {
+      const user = userEvent.setup();
+      api.fetchNotifications.mockResolvedValue(page(1, 3, null));
+      const panel = await openBell(user);
+      await within(panel).findByText("Note 3");
+      expect(within(panel).queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    });
+
+    it("is disabled and says Loading… while the older rows are on their way", async () => {
+      const user = userEvent.setup();
+      let release;
+      api.fetchNotifications
+        .mockResolvedValueOnce(page(1, 20, "c20"))
+        .mockReturnValueOnce(new Promise((r) => (release = r)));
+      const panel = await openBell(user);
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+      const busy = await within(panel).findByRole("button", { name: "Loading…" });
+      expect(busy).toHaveAttribute("aria-busy", "true");
+      await user.click(busy);
+      expect(api.fetchNotifications).toHaveBeenCalledTimes(2);
+      await act(async () => release(page(21, 1, null)));
+      expect(await within(panel).findByText("Note 21")).toBeInTheDocument();
+    });
+
+    it("says so when the older rows did not come, and keeps the button", async () => {
+      const user = userEvent.setup();
+      api.fetchNotifications
+        .mockResolvedValueOnce(page(1, 20, "c20"))
+        .mockRejectedValueOnce(new Error("down"))
+        .mockResolvedValueOnce(page(21, 2, null));
+      const panel = await openBell(user);
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+      expect(await within(panel).findByRole("alert")).toHaveTextContent(
+        "The older notifications could not be loaded.",
+      );
+      expect(within(panel).getByText("Note 20")).toBeInTheDocument();
+      await user.click(within(panel).getByRole("button", { name: "Show older" }));
+      expect(await within(panel).findByText("Note 22")).toBeInTheDocument();
+      expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("goes back to the newest twenty when the bell is closed and reopened", async () => {
+      const user = userEvent.setup();
+      api.fetchNotifications
+        .mockResolvedValueOnce(page(1, 20, "c20"))
+        .mockResolvedValueOnce(page(21, 5, null))
+        .mockResolvedValueOnce(page(1, 20, "c20"));
+      let panel = await openBell(user);
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+      await within(panel).findByText("Note 25");
+
+      await user.click(screen.getByRole("button", { name: /^Notifications/ }));
+      await user.click(screen.getByRole("button", { name: /^Notifications/ }));
+      panel = await screen.findByRole("dialog", { name: "Notifications" });
+      await within(panel).findByText("Note 20");
+      expect(within(panel).queryByText("Note 25")).not.toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: "Show older" })).toBeInTheDocument();
+      expect(api.fetchNotifications).toHaveBeenLastCalledWith({ limit: 20 });
+    });
+
+    it("still marks an appended row read", async () => {
+      const user = userEvent.setup();
+      const second = page(21, 1, null);
+      second.items[0].unread = true;
+      api.fetchNotifications.mockResolvedValueOnce(page(1, 20, "c20")).mockResolvedValueOnce(second);
+      api.markRead.mockResolvedValue(null);
+      const panel = await openBell(user);
+      await user.click(await within(panel).findByRole("button", { name: "Show older" }));
+      await user.click(await within(panel).findByRole("button", { name: /Mark as read: Note 21/ }));
+      expect(api.markRead).toHaveBeenCalledWith("n21");
+    });
+  });
+
   it("says it did not load, but only once somebody has asked", async () => {
     const user = userEvent.setup();
     api.fetchNotifications.mockImplementation(notFound);
@@ -955,6 +1369,7 @@ describe("the account menu", () => {
     expect(within(menu).queryByText("Dana Whitlock")).not.toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
     expect(within(menu).getByRole("menuitem", { name: "Help" })).toHaveAttribute("href", "/help");
+    expect(within(menu).getByRole("menuitem", { name: "Accessibility" })).toHaveAttribute("href", "/accessibility");
     expect(within(menu).getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/admin");
     expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
   });

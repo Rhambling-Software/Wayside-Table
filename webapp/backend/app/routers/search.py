@@ -19,6 +19,16 @@ for it. A campaign's wiki is hundreds of rows, not millions, and the honest
 version of "we match substrings" is easier to reason about than a half-tuned
 ranking.
 
+**The order inside a kind is the name match first** (#1020): the thing called
+what was typed, then a name that starts with it, then a name with a word that
+starts with it, then the same three for its other names, then everything that
+only mentions it — each of those in the kind's own order (a session's date, a
+person's name, the wiki's kinds, the rules' relevance). The rule is written
+once, in ``app.services.search_rank``; the wiki and the rules arrive here
+already in it, from the same helpers their own pages use, and the sessions and
+the people are put in it below. It is applied to what the reader may see, by
+the names they know, and before the per-kind cap.
+
 **Transcripts are opt-in and GM-only** (``transcripts=1``). A transcript is the
 one place at the table where somebody says something they did not write down on
 purpose, so it is never searched unless asked for, and never by a player.
@@ -43,7 +53,13 @@ from app.models.lore_entry import LoreEntryAlias
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services import lore_service, sheet_projection, wiki_audience, wiki_text
+from app.services import (
+    lore_service,
+    search_rank,
+    sheet_projection,
+    wiki_audience,
+    wiki_text,
+)
 from app.services.audience_service import Roster, load_roster
 
 router = APIRouter()
@@ -59,6 +75,13 @@ KIND_ORDER: tuple[str, ...] = ("session", "person", "wiki", "rule")
 #: there are ten.
 PER_KIND_CAP = 10
 
+#: Per kind, when the caller asks for everything (``full=1``, #1033): the
+#: results page, which is where "All 14 in Wiki" leads. A bound rather than no
+#: limit, because one common word can match most of a long campaign and the
+#: page is one response; past it the page says "the first 200 of N", and
+#: ``by_kind`` is still the N.
+FULL_KIND_CAP = 200
+
 MIN_QUERY = 2
 EXCERPT_RADIUS = 48
 
@@ -72,9 +95,8 @@ class SearchItem(BaseModel):
     # "Session 14" (#760, D86) on a session hit; null for every other kind.
     session_number: int | None = None
     line: str
-    # A client-side route. Null for a rules entry: the app has no page for one
-    # — the prototype opens it in place — so there is nothing honest to point
-    # at yet.
+    # A client-side route. Null for a rules entry: the app has no page for
+    # one. The client opens it in place instead, from its id (#1033).
     href: str | None = None
     # This hit is only visible because the caller is a GM.
     gm: bool = False
@@ -116,9 +138,35 @@ def _excerpt(text: str | None, needle: str) -> str:
     return " ".join(fragment.split())
 
 
+def _lead(text: str | None, *, unless: str | None) -> str:
+    """How *text* starts, cut to an excerpt's length: the line under a hit
+    that was found by its own name (#1020).
+
+    An excerpt of the name there says the title twice ("Odile Marsh" over
+    "npc · Odile Marsh"). What the thing *is* reads better, so the line is
+    the start of its text — the text the caller already has for this reader
+    — and nothing at all when there is none, or when it would only say
+    *unless* (the title) again.
+    """
+    words = " ".join((text or "").split())
+    if not words:
+        return ""
+    limit = EXCERPT_RADIUS * 2
+    lead = words
+    if len(words) > limit:
+        cut = words[:limit]
+        lead = (cut.rsplit(" ", 1)[0] if " " in cut else cut) + "…"
+    said = search_rank.fold(lead.rstrip("…").strip(" .!?:;,"))
+    if said == search_rank.fold((unless or "").strip(" .!?:;,")):
+        return ""
+    return lead
+
+
 def _matches(needle: str, *parts: str | None) -> bool:
-    folded = needle.casefold()
-    return any(folded in (part or "").casefold() for part in parts)
+    """Folded as the wiki's own search folds (case, accents, spacing), so
+    this never disagrees with it about whether a page matched."""
+    folded = search_rank.fold(needle)
+    return any(folded in search_rank.fold(part) for part in parts)
 
 
 def _session_date(session: Session) -> str:
@@ -170,9 +218,15 @@ async def _sessions(
         .order_by(Session.confirmed_time.desc().nullslast(), Session.created_at.desc())
     )
     items: list[SearchItem] = []
-    for session in rows.scalars().all():
+    # A session called what was typed, before the ones that mention it.
+    sessions = search_rank.rank(
+        rows.scalars().all(), q, name=lambda session: session.title
+    )
+    for session in sessions:
+        # Found by its title: the line says how the summary starts rather
+        # than the title again.
         phrase = (
-            _excerpt(session.title, q)
+            _lead(session.summary, unless=session.title)
             if _matches(q, session.title)
             else _excerpt(session.summary, q)
         )
@@ -263,6 +317,9 @@ async def _people(
             aliases.setdefault(entry_id, []).append(alias)
 
     items: list[SearchItem] = []
+    # Every name each hit goes by, for the ranking: its title is the one
+    # shown, the rest count as its aliases.
+    known_as: dict[uuid.UUID, tuple[str, list[str]]] = {}
     for member, user in members:
         person_name = user.effective_display_name
         matched_character: CampaignCharacter | None = None
@@ -297,7 +354,19 @@ async def _people(
         items.append(
             SearchItem(id=user.id, kind="person", title=title, line=line, href=href)
         )
-    return items
+        others = [person_name]
+        if matched_character is not None:
+            others += [
+                *(matched_character.heard_as or []),
+                *aliases.get(matched_character.lore_entry_id, []),
+            ]
+        known_as[user.id] = (title, others)
+    return search_rank.rank(
+        items,
+        q,
+        name=lambda item: known_as[item.id][0],
+        aliases=lambda item: known_as[item.id][1],
+    )
 
 
 async def _wiki(
@@ -330,7 +399,16 @@ async def _wiki(
             wiki_audience.table_text(entry),
             "" if wiki_audience.is_unidentified(entry) else alias_text,
         )
-        phrase = _excerpt(title, q) if _matches(q, title) else _excerpt(readable, q)
+        # A page found by its own name says how its text starts, not its
+        # name a second time (#1020). ``readable`` is the text rendered for
+        # this reader, the same the excerpt is cut from: a player's line
+        # never comes from a GM's block, and an unidentified item's is under
+        # the party's name for it. No text, no line.
+        phrase = (
+            _lead(readable, unless=title)
+            if _matches(q, title)
+            else _excerpt(readable, q)
+        )
         # "NPC · has a block" (lane 11 PR 12, IS-422): Find says which pages
         # the table card will draw a block for — the GMs', whose block it is.
         block = (
@@ -356,21 +434,27 @@ async def _wiki(
 
 
 async def _rules(
-    db: AsyncSession, campaign: Campaign, q: str, user: User
-) -> list[SearchItem]:
-    """Content-pack entries the campaign has loaded, if it has a game system.
+    db: AsyncSession, campaign: Campaign, q: str, user: User, cap: int
+) -> tuple[list[SearchItem], int]:
+    """Content-pack entries the campaign has loaded, if it has a game system:
+    the first *cap* of them, and how many there are.
 
     Reuses the reference search (#553) rather than querying the tables: pack
     visibility, GM-only records and the campaign-overrides-instance grouping
     all live there, and a second implementation would get one of them wrong.
+
+    The other kinds are read whole and cut by the endpoint; the rules are cut
+    by their own search, which is what ranks them. So the count is asked for
+    separately, and only when the list came back full — a list shorter than
+    its cap is its own count (#1033: "All 37 in Rules" was "10" before).
     """
     if campaign.game_system_id is None:
-        return []
+        return [], 0
     system_key = await db.scalar(
         select(GameSystem.key).where(GameSystem.id == campaign.game_system_id)
     )
     if not system_key:
-        return []
+        return [], 0
 
     from app.reference import search_service
 
@@ -380,9 +464,18 @@ async def _rules(
         q=q,
         campaign_id=campaign.id,
         user=user,
-        limit=PER_KIND_CAP,
+        limit=cap,
+        ceiling=cap,
     )
-    return [
+    total = len(results)
+    if total >= cap:
+        total = max(
+            total,
+            await search_service.count(
+                db, system_key=system_key, q=q, campaign_id=campaign.id, user=user
+            ),
+        )
+    items = [
         SearchItem(
             id=row["id"],
             kind="rule",
@@ -396,6 +489,7 @@ async def _rules(
         )
         for row in results
     ]
+    return items, total
 
 
 # ── The endpoint ──────────────────────────────────────────────────────────────
@@ -409,11 +503,28 @@ async def search_campaign(
         default=None, description="Comma-separated: session,person,wiki,rule"
     ),
     transcripts: int = Query(default=0, ge=0, le=1),
+    full: int = Query(
+        default=0,
+        ge=0,
+        le=1,
+        description=(
+            "1 for every match of each kind, up to 200 a kind, instead of the "
+            "panel's ten; `limit` is then not applied"
+        ),
+    ),
     limit: int = Query(default=20, ge=1, le=50),
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SearchResponse:
     """Search one campaign. Members only; transcripts GM-only.
+
+    **``full=1`` is the results page's** (#1033). It is the same search — the
+    same sources through the same permissions, the same order, the same
+    transcript rule — with the per-kind cap lifted from ``PER_KIND_CAP`` to
+    ``FULL_KIND_CAP`` and the overall ``limit`` left off, so the panel's list
+    is always the start of the page's. ``by_kind`` is the true count either
+    way, which is how the page says "the first 200 of 340" when a kind has
+    more than the bound.
 
     **Why ``search-all`` and not ``search``.** ``GET /api/campaigns/{id}/search``
     is taken: it is the session-memory search
@@ -476,16 +587,19 @@ async def search_campaign(
         found["person"] = await _people(db, campaign_id, query, roster, current_user)
     if "wiki" in wanted:
         found["wiki"] = await _wiki(db, campaign_id, query, current_user, roster)
-    if "rule" in wanted and campaign is not None:
-        found["rule"] = await _rules(db, campaign, query, current_user)
-
+    cap = FULL_KIND_CAP if full else PER_KIND_CAP
     by_kind = {kind: len(rows) for kind, rows in found.items()}
+    if "rule" in wanted and campaign is not None:
+        found["rule"], by_kind["rule"] = await _rules(
+            db, campaign, query, current_user, cap
+        )
+
     items: list[SearchItem] = []
     for kind in KIND_ORDER:
-        items.extend(found.get(kind, [])[:PER_KIND_CAP])
+        items.extend(found.get(kind, [])[:cap])
     return SearchResponse(
         q=query,
-        items=items[:limit],
+        items=items if full else items[:limit],
         total=sum(by_kind.values()),
         by_kind=by_kind,
     )

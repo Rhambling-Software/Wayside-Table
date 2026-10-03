@@ -252,11 +252,13 @@
   body.printing-sheet .app > :not(.book) {
     display: none !important;
   }
-  body.printing-sheet .book > :not(.book__main) {
+  body.printing-sheet .book > :not(.book__scroll),
+  body.printing-sheet .book__scroll > :not(.book__main) {
     display: none !important;
   }
   body.printing-sheet .app,
   body.printing-sheet .book,
+  body.printing-sheet .book__scroll,
   body.printing-sheet .book__main {
     height: auto !important;
     overflow: visible !important;

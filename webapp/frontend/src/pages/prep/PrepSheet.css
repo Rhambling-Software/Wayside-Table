@@ -39,9 +39,22 @@
     position: sticky;
     top: var(--sp-4);
     align-self: start;
-    max-height: calc(100dvh - 6rem);
+    /* As tall as the room it sticks in, less its own gap above and below
+       (#1020). That room is the Book's scroller, not the window: the app bar,
+       any banner and the footer all come out of the window first. Measured
+       against the window (`100dvh - 6rem`, which is the fallback here) the
+       margin ended some 36px under the scroller's bottom edge, more with a
+       banner or a wrapped footer — so the last rows of a long drawer were
+       behind the footer, and no scrolling reached them: the margin's own
+       scroll had already ended, and the page's scroll never moves a thing
+       that is stuck. `--scroller-h` is the scroller's height as measured
+       (`useScrollerHeight.js`), so this holds whatever the chrome does. */
+    max-height: calc(var(--scroller-h, calc(100dvh - 4rem)) - 2 * var(--sp-4));
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* Room under the last row, so its focus ring and the drawer's shadow are
+       inside the scroll rather than cut by it. */
+    padding-bottom: var(--sp-2);
   }
   .qb-prep .prep__toolsbtn {
     display: none;
@@ -298,6 +311,22 @@
   justify-content: space-between;
   gap: var(--sp-2);
 }
+/* The words have what the action leaves, and wrap; the action beside them —
+   Insert, Choose, or "In the sheet" once it is — stays whole on one line.
+   At 390 in the Tools sheet the state was the part that gave way, and read
+   "In / the / sheet" down three lines beside a title with room to spare
+   (#1020). */
+.qb-prep .lk > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qb-prep .lk > .ins__state,
+.qb-prep .lk > .btn,
+.qb-prep .lk > .linkish {
+  flex: none;
+  white-space: nowrap;
+}
 .qb-prep .lk__title {
   font-weight: 600;
 }
@@ -305,6 +334,70 @@
 .qb-prep .lk__line {
   font-size: var(--step--1);
   color: var(--ink-faint);
+}
+/* A result's title is the way to read it first (#1020): a button, in the
+   row's own type rather than the small print `.drawer__rows .linkish` gives a
+   link under a result, and tall enough to press (WCAG 2.5.8's 24px). */
+.qb-prep .drawer__rows .lk__title {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  font-size: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* The preview in a lookup drawer (#1020, IS-472): Table mode's own panel
+   (`table/Preview.jsx`'s `Peek`, TableMode.css's `.tm .peek`), on the sheet's
+   paper and at the drawer's width. It takes the results' place, so it is a
+   block inside the drawer rather than a panel beside anything. */
+.qb-prep .peek {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-3);
+  scroll-margin-block: var(--sp-4);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  overflow-wrap: anywhere;
+}
+/* Focus lands on the panel when it opens; it is not a control, so no ring. */
+.qb-prep .peek:focus {
+  outline: none;
+}
+.qb-prep .peek__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.qb-prep .peek__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+}
+.qb-prep .peek .tc__line {
+  font-size: var(--step--1);
+  line-height: 1.45;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+.qb-prep .peek .fc__stats {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.1rem var(--sp-3);
+  margin: 0;
+  font-size: var(--step--1);
+}
+.qb-prep .peek .fc__stats dt {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.qb-prep .peek .fc__stats dd {
+  margin: 0;
 }
 .qb-prep .pick__chosen .chip {
   gap: var(--sp-1);
@@ -706,6 +799,53 @@ ul.plan__list {
 }
 .qb-prep .sg__kind {
   font-weight: 400;
+}
+/* A card's "File it in" menu hangs below its row, and the kit's list clips
+   what leaves it (`overflow: hidden`, for its rounded corners): the menu was
+   drawn inside the list and cut off at its foot, so on a short list only its
+   head and first item could be seen (#1020). The list lets it out, and the
+   end rows carry the corners instead. */
+.qb-prep .sg .list {
+  overflow: visible;
+}
+.qb-prep .sg .list > li:first-child {
+  border-top-left-radius: calc(var(--r-3) - 1px);
+  border-top-right-radius: calc(var(--r-3) - 1px);
+}
+.qb-prep .sg .list > li:last-child {
+  border-bottom-left-radius: calc(var(--r-3) - 1px);
+  border-bottom-right-radius: calc(var(--r-3) - 1px);
+}
+/* Rename and Delete are a line of text's links on a desk. Under a finger each
+   is a 44px target with room between them — Delete is the one that takes
+   something away, and it sat 11px from Rename at 24px high (#1020). The words
+   stay where they were: the target grows round them. Said twice, for a touch
+   screen of any width and for the phone's width whatever points at it. */
+@media (pointer: coarse) {
+  .qb-prep .sg__meta {
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .qb-prep .sg__meta .linkish {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch);
+    min-width: var(--touch);
+    padding: 0 var(--sp-2);
+  }
+}
+@container app (max-width: 640px) {
+  .qb-prep .sg__meta {
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .qb-prep .sg__meta .linkish {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch);
+    min-width: var(--touch);
+    padding: 0 var(--sp-2);
+  }
 }
 .qb-prep .sg__empty {
   padding: var(--sp-3) var(--sp-4);

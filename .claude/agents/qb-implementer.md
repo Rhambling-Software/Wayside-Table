@@ -40,7 +40,7 @@ Rules this tier most often gets wrong here:
   Never prune.
 - Never read `.env`. Never add audio anywhere.
 
-Verify with the targeted tests from the `qb-test` skill (the modules you touched,
+Verify with the targeted suites of `### Test recipes` in CLAUDE.md (the `qb-test` skill; the modules you touched,
 not the whole suite, unless asked). Report what you ran and what you skipped.
 Never claim a pass you didn't see.
 

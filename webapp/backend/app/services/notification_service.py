@@ -33,7 +33,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -529,6 +529,10 @@ class _Context:
     # — never its body, which may hold blocks this reader cannot see; the
     # sentence uses only the title.
     lore_entries: dict[uuid.UUID, LoreEntry]
+    # The level that is waiting on a character's page now (D255,
+    # ``level_waiting``), by that page; absent once it is reached or taken
+    # back, and in a campaign that no longer levels by milestones.
+    waiting_levels: dict[uuid.UUID, int] = field(default_factory=dict)
 
 
 async def _build_context(
@@ -647,6 +651,30 @@ async def _build_context(
         )
         lore_entries = {e.id: e for e in found_entries.scalars().all()}
 
+    waiting_levels: dict[uuid.UUID, int] = {}
+    waiting_pages = {
+        n.subject_id
+        for n in notifications
+        if n.kind == NotificationKind.level_waiting.value
+    }
+    if waiting_pages:
+        from app.models.sheet import CharacterSheet
+
+        found_levels = await db.execute(
+            select(
+                CharacterSheet.lore_entry_id,
+                CharacterSheet.campaign_id,
+                CharacterSheet.level_waiting_to,
+            ).where(
+                CharacterSheet.lore_entry_id.in_(waiting_pages),
+                CharacterSheet.level_waiting_to.is_not(None),
+            )
+        )
+        for page_id, campaign_id, level in found_levels:
+            campaign = campaigns.get(campaign_id)
+            if campaign is not None and campaign.advancement == "milestone":
+                waiting_levels[page_id] = level
+
     return _Context(
         reader=reader,
         now=datetime.now(timezone.utc),
@@ -661,6 +689,7 @@ async def _build_context(
         rsvps=rsvps,
         server_offers=server_offers,
         lore_entries=lore_entries,
+        waiting_levels=waiting_levels,
     )
 
 
@@ -935,6 +964,17 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         # this reader knows it (#877).
         name = _page_name(notification, ctx)
         return f"{name} was shared with you", f"/wiki/{notification.subject_id}"
+
+    if kind is NotificationKind.level_waiting:
+        # The GM of a milestone campaign said so (D255, #1007). The level is
+        # read off the sheet's mark as it stands, like every sentence here: a
+        # level since reached, or taken back, is not said to be waiting.
+        name = _page_name(notification, ctx)
+        sheet_href = f"{campaign_href}/wiki/{notification.subject_id}/sheet"
+        level = ctx.waiting_levels.get(notification.subject_id)
+        if level is None:
+            return f"A level was waiting for {name}", sheet_href
+        return f"Level {level} is waiting for {name}", sheet_href
 
     if kind in DISCUSSION_KINDS:
         # Worked out by ``discussion_telling.bell_lines`` in ``render_many``;

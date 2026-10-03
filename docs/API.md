@@ -83,7 +83,35 @@ To page through a list, request successive `offset` values (`0`, `limit`,
 > Note: on `GET /api/campaigns/{id}/lore`, the `?search=` filter is applied in
 > the application layer (it spans structured fields and aliases), so
 > `X-Total-Count` reflects the post-filter total and pagination slices that
-> filtered result set.
+> filtered result set. The filtered set is ordered before it is sliced — see
+> [Search order](#search-order) — so the page a query names is on the first
+> page whatever `limit` is.
+
+### Search order
+
+Every search a person types into answers in the same order (#1020), written
+once in `app/services/search_rank.py`:
+
+1. the name **is** the query;
+2. the name starts with it;
+3. a word in the name starts with it;
+4. an alias is the query, starts with it, or has a word that starts with it,
+   in that order;
+5. everything else — a match in the text, the summary or the facts.
+
+Inside a tier the rows keep the order that search had before: the wiki's kind
+then title, a session's date, the rules' full-text rank. Case, accents and
+extra spaces are ignored on both sides (`odile marsh` is `Odilé  Marsh`).
+
+It applies to `GET /api/campaigns/{id}/lore?search=`, to every kind of
+[`search-all`](#get-apicampaignscampaign_idsearch-all) and to
+[`GET /api/game-systems/{system_key}/reference`](#get-apigame-systemssystem_keyreference),
+and it is applied **before** any limit, cap or page.
+
+"The name" is the one the reader knows. An unidentified item is matched and
+ranked by what the party calls it for a player, and by its true name only for
+a GM; its aliases are a GM's too. A page the reader may not see is not in the
+results, and nothing about the order or the counts says it matched.
 
 ---
 
@@ -504,7 +532,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -1511,6 +1539,7 @@ One search box over a whole campaign (SH-9, #667). Members only.
 | `q` | string | — | At least 2 characters after trimming |
 | `kinds` | string | all | Comma-separated: `session,person,wiki,rule` |
 | `transcripts` | 0 or 1 | 0 | Also search transcripts. **GM only** |
+| `full` | 0 or 1 | 0 | Every match of each kind, up to **200** a kind, instead of 10; `limit` is not applied. The results page's (#1033) |
 | `limit` | integer 1–50 | 20 | Cap on the returned list |
 
 **Response `200`:**
@@ -1534,10 +1563,23 @@ One search box over a whole campaign (SH-9, #667). Members only.
 ```
 
 Each kind is capped at **10** rows in `items`; `by_kind` reports the true counts,
-so a client can say "all 40 in Sessions".
+so a client can say "all 40 in Sessions". Inside a kind the rows are in the
+[search order](#search-order), best name match first, and the cap is applied
+after it: the ten shown are the ten best. A client should draw them in the
+order given.
+
+`full=1` is the same search with the cap at **200** a kind and no `limit`
+(#1033): the same sources through the same permissions, the same order, the
+same transcript rule. The capped list is always the start of the full one. A
+kind with more than 200 matches returns its first 200, and `by_kind` still
+carries how many there are, so a client can say "the first 200 of 340".
 
 - **session** — title and summary. `line` is the date and the first matching
   phrase.
+- A **session** or **wiki** hit found by its own title does not repeat the
+  title in `line` (#1020): the phrase is how its text starts instead — the
+  summary's first words, or the page's text as this reader may read it — and
+  is left out when there is none, so `line` can be just the date or the kind.
 - **person** — members, their characters, the names a character is heard as, and
   their wiki aliases. `line` is `"Tidecaller · he/him · played by Priya"`.
 - **wiki** — entries by title, body, aliases and the structured fields the
@@ -1547,7 +1589,8 @@ so a client can say "all 40 in Sessions".
 - **rule** — content-pack entries the campaign's game system has loaded, through
   the reference search (#553), so pack visibility and GM-only records are that
   module's rules and not a second copy of them. `href` is `null`: the app has no
-  page for a rules entry yet.
+  page for a rules entry, and opens one in place from its `id`
+  ([`GET /api/reference/{id}`](#get-apireferenceentry_id)).
 
 `transcripts=1` adds `kind: "session"` rows with `spoken: true` and `gm: true`,
 `line` = the spoken phrase, the speaker and the timestamp, and
@@ -1813,6 +1856,49 @@ characters after trimming, or the same entry twice (case-insensitively); with
 `400` for an entry equal to the character's own name, or to another character's
 name in the same campaign — that is a typo, not a rule, and honouring it would
 rewrite every mention of the other character.
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-waiting`
+
+A GM of a campaign that levels by milestones marks a character's **next level as
+waiting**, so its player can run Level up themselves (#1007). One level at a
+time: the mark names the level after the sheet's own and counts only while it
+does. No request body.
+
+It is table state, not sheet content: the sheet's `version` does not move, no
+sheet version is recorded, and no export carries it. The character's player
+gets a `level_waiting` notification in the bell and nowhere else (no email, no
+Discord). Calling it again while that level is already waiting changes nothing
+and notifies nobody. There is at most **one** such row per player and
+character: marking again after a take-back (or for a later level) makes the
+existing row unread and dates it now, rather than adding another.
+
+**Response `200`:** the sheet, as the reader sees it. `advancement.level_waiting`
+is `true` for the GM and for the player; the player's `access.can_level` is then
+`true` unless the GM has locked Level, and `advancement.level_why` says why not
+when it is not. `access.can_offer_level` tells a client whether this reader may
+call this route at all.
+
+Reaching the level clears the mark, whether the player does it or a GM does
+(`POST …/level-up/apply`).
+
+**Error responses:**
+- `403` — not a GM: `"Only a GM says when a character can level up."`
+- `409` — the campaign levels by XP; the character is at its last level; nobody
+  plays the character; or the sheet is not a finished character's
+
+### `DELETE /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-waiting`
+
+The GM takes the mark back. Nothing is waiting, the player's Level up is
+refused again (`403`, `"In this campaign the GM says when a character reaches a
+level."`), and the bell's unread row about it is marked read. Taking back what
+is not waiting is a `200` too.
+
+**Response `200`:** the sheet.
+
+**Error responses:**
+- `403` — not a GM
 
 ---
 
@@ -3828,10 +3914,14 @@ opening post. **`Author`** is
   "hidden": { "at": "datetime", "by": { "user_id": "uuid", "name": "Dana" } },
   "edited": { "at": "datetime", "by": "{ user_id, name } | null" },
   "canon": { "lore_entry_id": "uuid", "title": "The Tidewatch Ledger", "at": "datetime" },
-  "can_edit": true
+  "can_edit": true,
+  "is_new": false
 }
 ```
-`audience` is `null` for a post that reaches the whole thread. A hidden post's
+`is_new` (additive, #1020): the post was new to this reader as they opened the
+thread: written after their read position, not their own, and not hidden from
+them. Only `GET /api/discussions/{thread_id}` is meaningful (a write has
+already moved the position, so its answer carries `false`). `audience` is `null` for a post that reaches the whole thread. A hidden post's
 `body` is `null` for anyone but a GM — withheld by the server. `edited.by` is
 `null` when the writer edited it ("Edited") and names the GM otherwise ("Edited
 by Dana"); no history is kept (T9).
@@ -3878,8 +3968,10 @@ safety, for a GM; `null` for a player (#121: a number, nothing else).
 ### `GET /api/discussions/{thread_id}`
 
 The `Thread` plus
-`{ campaign_id, answer_post_id, verdict: { verdict, at, by } | null, seen_by: [{ user_id, name }], you_are_gm, posts: Post[] }`,
-posts oldest first. Reading it marks it read.
+`{ campaign_id, answer_post_id, verdict: { verdict, at, by } | null, seen_by: [{ user_id, name }], you_are_gm, read_through: datetime | null, posts: Post[] }`,
+posts oldest first. Reading it marks it read, after the answer is built:
+`read_through` is the reader's position as they opened it (`null` if they never
+had), and each post's `is_new` is judged against it (#1020).
 
 ### `PATCH /api/discussions/{thread_id}`
 
@@ -4976,7 +5068,7 @@ Returns all approved lore entries for a campaign.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `search` | string | No | Case-insensitive filter applied to title and body (max 200 chars) |
+| `search` | string | No | Case- and accent-insensitive filter over the title, the text, the facts and the aliases the reader may see (max 200 chars). Results come back in the [search order](#search-order): best name match first |
 
 **Response `200`:** Array of lore entry objects:
 ```json
@@ -5604,6 +5696,24 @@ Returns a user's profile, campaign memberships, and attendance stats.
 
 ---
 
+### `GET /api/admin/recordings`
+
+Every session with audio on disk (processing, ready, failed or in the bin),
+admin only. Besides the status and bin fields, each row says when the nightly
+retention sweep will bin the audio (#872):
+
+| Field | Meaning |
+|---|---|
+| `audio_expires_at` | The instant the sweep's window catches this audio, from `retention.audio_expires_at` (the function `audio_window_catches` itself uses). `null` when the mode keeps audio for good, when it bins on approval and the session is not approved, when it is already in the bin, in flight, has no audio, or its campaign is in the bin |
+| `audio_retention_mode` | The campaign's effective mode (after the instance cap): `trash_after_approval`, `retain_days` or `retain_indefinitely` |
+| `audio_retention_days` | The effective number of days (meaningful for `retain_days`) |
+| `audio_retention_source` | Whose setting that is: `campaign` (its own), `instance` (it uses the instance's) or `cap` (its own was longer than the instance cap and was narrowed) |
+| `content_approved` | Whether a GM has approved the session's summary |
+
+The five fields are additive; existing fields are unchanged.
+
+---
+
 ### `GET /api/admin/campaigns`
 
 Every campaign on the instance, regardless of the caller's membership. Campaign
@@ -5648,7 +5758,8 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
     "retention_overrides": { "audio_retention_mode": "retain_days", "audio_retention_days": 90 },
     "is_archived": false,
     "created_at": "datetime",
-    "deleted_at": null
+    "deleted_at": null,
+    "purge_at": null
   }
 ]
 ```
@@ -5665,6 +5776,7 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 | `uses_own_ai` | `true` when a `campaign_ai_settings` row gives this campaign its own LLM or ASR endpoint, independent of whether `allow_campaign_ai_overrides` currently makes that endpoint effective |
 | `retention_overrides` | Only the per-campaign retention fields that are actually set (`audio_retention_mode`, `audio_retention_days`, `transcript_retention_mode`, `transcript_retention_months`). `{}` means the campaign inherits the instance defaults |
 | `deleted_at` | Always present; `null` unless `include_deleted` surfaced a trashed campaign |
+| `purge_at` | Always present; when a campaign in the bin goes for good (`deleted_at` plus the bin's days, from `retention.trash_purge_at`, the purge's own arithmetic); `null` unless the campaign is in the bin (#872) |
 
 **Error responses:**
 - `403` — Caller is not an admin
@@ -6444,10 +6556,14 @@ Search the reference content visible to the caller for one game system.
 
 Considers active instance packs for that system, plus the campaign's own active
 packs when `campaign_id` is given and the caller is a member. Records with
-`visibility: "gm"` are returned only to that campaign's GM. Ordered
-name-prefix first, then full-text rank, then name; where a campaign pack and an
+`visibility: "gm"` are returned only to that campaign's GM. Ordered by the
+[search order](#search-order) on the record's name — the record called exactly
+that, then a name that starts with the query, then a name with a word that
+starts with it — then full-text rank, then name; where a campaign pack and an
 instance pack define the same kind and slug, both are returned adjacently with
-the campaign's first.
+the campaign's first, at the better of their two tiers. A record is matched by
+the start of its name, the start of a word in its name, or full-text search of
+the rest. The order is applied before `limit`.
 
 **Query parameters:**
 

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppBar } from "./index.jsx";
@@ -21,6 +23,21 @@ describe("AppBar", () => {
     // The tails are what the container query hides; what is left is "QB".
     const tails = [...brand.querySelectorAll(".appbar__word")].map((n) => n.textContent);
     expect(tails).toEqual(["uest ", "oard"]);
+  });
+
+  it("is a link home, named for where it goes, when it is given an address (#1020)", () => {
+    const { container } = render(<AppBar brandHref="/dashboard" />);
+    const brand = screen.getByRole("link", { name: "Quest Board, home" });
+    expect(brand).toHaveAttribute("href", "/dashboard");
+    expect(brand).toHaveClass("appbar__brand");
+    // Still the same mark inside it, for the container query to shrink.
+    expect([...brand.querySelectorAll(".appbar__word")].map((n) => n.textContent)).toEqual(["uest ", "oard"]);
+    expect(container.querySelectorAll("a.appbar__brand")).toHaveLength(1);
+  });
+
+  it("is a plain mark, not a link, with no address (the kit's bars)", () => {
+    render(<AppBar />);
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("gives each crumb segment its full text as a title, for when a long one is cut short", () => {
@@ -81,5 +98,21 @@ describe("AppBar", () => {
 
     rerender(<AppBar onContents={onContents} contentsOpen />);
     expect(screen.getByRole("button", { name: "Contents" })).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+// jsdom does not load the stylesheet, so the target size is read from its rules (#1023).
+describe("AppBar — icon buttons are --touch wide as well as tall on a phone", () => {
+  const css = readFileSync(resolve(__dirname, "AppBar.css"), "utf8").replace(/\r/g, "");
+  it.each([
+    ["a coarse pointer", "@media (pointer: coarse)"],
+    ["the phone-width bar", "@container app (max-width: 640px)"],
+  ])("on %s", (_, at) => {
+    const block = css.slice(css.indexOf(`${at} {`));
+    const rule = block.slice(0, block.indexOf("\n}\n"));
+    expect(rule).toMatch(/\.appbar__bell/);
+    expect(rule).toMatch(/\.appbar__contents/);
+    expect(rule).toMatch(/min-width:\s*var\(--touch\)/);
+    expect(rule).toMatch(/min-height:\s*var\(--touch\)/);
   });
 });

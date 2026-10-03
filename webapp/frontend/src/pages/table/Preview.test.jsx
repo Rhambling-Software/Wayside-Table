@@ -162,6 +162,47 @@ describe("Preview", () => {
     expect(screen.getByText(/players see only its name and what you write/)).toBeInTheDocument();
   });
 
+  describe("coming into view (#1020)", () => {
+    let scroll;
+    beforeEach(() => {
+      scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+    });
+    afterEach(() => {
+      delete Element.prototype.scrollIntoView;
+    });
+
+    it("is brought into view once when it opens with a card's own snapshot, and not again on a later render", async () => {
+      addShelfCard.mockResolvedValue(ADDER_CARD);
+      const { onStage } = renderPreview({ cards: [ADDER_CARD] });
+      expect(scroll).toHaveBeenCalledTimes(1);
+      // Instant, and only as far as it must go (D237).
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" });
+      expect(scroll.mock.contexts[0]).toBe(screen.getByRole("region", { name: "From the wiki" }));
+      // Pressing a button inside re-renders the panel (busy, then not): the
+      // page does not move for it.
+      await userEvent.click(screen.getByRole("button", { name: "Spotlight" }));
+      await waitFor(() => expect(onStage).toHaveBeenCalled());
+      expect(scroll).toHaveBeenCalledTimes(1);
+    });
+
+    it("is brought into view again when a fetched entry arrives and the panel has grown, and then no more", async () => {
+      fetchLoreEntry.mockResolvedValue(article({ entry_type: "creature", title: "Blackfen adder", summary: "A snake." }));
+      addShelfCard.mockRejectedValue(new Error("boom"));
+      renderPreview();
+      // Open, still loading.
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText("Blackfen adder")).toBeInTheDocument();
+      // Drawn: its actions are now where the bottom of the panel is. The
+      // text is there at commit and the scroll comes from a passive effect
+      // after it, so wait for the call itself (#1039).
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2));
+      await userEvent.click(screen.getByRole("button", { name: /Add to the shelf/ }));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(scroll).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("closes on the head's Close button", async () => {
     const { onClose } = renderPreview({ cards: [ADDER_CARD] });
     await userEvent.click(screen.getByRole("button", { name: "Close" }));

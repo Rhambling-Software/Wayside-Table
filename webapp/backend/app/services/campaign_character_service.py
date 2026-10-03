@@ -177,6 +177,57 @@ async def _reject_alias_collisions(
             )
 
 
+async def _reject_name_alias_collision(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    *,
+    name: str,
+    character_id: uuid.UUID | None = None,
+) -> None:
+    """Refuse a character name that another character is already heard as (#634).
+
+    The reverse of ``_reject_alias_collisions``, which only looks at a *new
+    alias*. Without this a campaign could hold Idani heard as "Wyatt" and then
+    accept a character called Wyatt. Nothing is rewritten when that happens:
+    ``vocabulary_service.build_alias_map`` drops an alias that is somebody's
+    name. But it drops it silently, so the misspelling the GM listed for Idani
+    stops being corrected and nothing says why. Refusing here is how the GM
+    finds out, at the moment they can still choose a different name or take
+    the alias off.
+
+    A campaign already holding the collision needs nothing done to it, for the
+    same reason: the alias is inert until one of the two is changed.
+
+    Same comparison as the other direction: whitespace collapsed, case folded.
+    The character's own aliases do not count (``character_id``), and only this
+    campaign's characters are consulted. A stub's aliases are not consulted, for
+    the reason given on ``_reject_alias_collisions``: they cannot snap anything
+    until the stub is claimed, and the claim creates a character through here.
+    """
+    key = " ".join((name or "").split()).casefold()
+    if not key:
+        return
+    rows = (
+        await db.execute(
+            select(
+                CampaignCharacter.id,
+                CampaignCharacter.name,
+                CampaignCharacter.heard_as,
+            ).where(CampaignCharacter.campaign_id == campaign_id)
+        )
+    ).all()
+    for other_id, other_name, aliases in rows:
+        if other_id == character_id:
+            continue
+        for alias in aliases or []:
+            if " ".join(str(alias).split()).casefold() == key:
+                raise ValueError(
+                    f"{name.strip()} is already listed as a misspelling of "
+                    f"{other_name}'s name in this campaign, so it cannot be "
+                    "another character's name."
+                )
+
+
 async def list_characters(
     db: AsyncSession, campaign_id: uuid.UUID, user_id: uuid.UUID
 ) -> list[CampaignCharacter]:
@@ -242,6 +293,7 @@ async def create_character(
 
     aliases = normalise_heard_as(heard_as)
     await _reject_alias_collisions(db, campaign_id, name=cleaned, heard_as=aliases)
+    await _reject_name_alias_collision(db, campaign_id, name=cleaned)
 
     existing = await list_characters(db, campaign_id, user_id)
     if any(c.name.strip().casefold() == cleaned.casefold() for c in existing):
@@ -298,6 +350,12 @@ async def update_character(
         ):
             raise ValueError(f"This player already has a character called {cleaned}.")
         old_name = character.name
+        if old_name != cleaned:
+            # Only on a change, so a campaign already in the state #634 describes
+            # can still edit its other fields.
+            await _reject_name_alias_collision(
+                db, character.campaign_id, name=cleaned, character_id=character.id
+            )
         character.name = cleaned
         if old_name != cleaned:
             # Blocks written ":::for <old name>" follow the character (lane 8).

@@ -170,7 +170,7 @@ function Ownership({ campaignId, campaign }) {
               />
               <p className="form__hint">
                 Who runs the table is set beside each person on{" "}
-                <Link to={`/campaigns/${campaignId}/members`}>{MEMBERS}</Link>, where the rest of
+                <Link className="textlink" to={`/campaigns/${campaignId}/members`}>{MEMBERS}</Link>, where the rest of
                 what you can do to someone already is.
                 {canStepDown && (
                   <>

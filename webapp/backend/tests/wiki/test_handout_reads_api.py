@@ -74,8 +74,14 @@ async def test_revealed_to_her_she_reads_it_and_it_is_listed(api, world, db):
     entry = await _handout(db, world)
     await db.commit()
     assert (await _page(api, world, "priya", entry)).status_code == 403
+    markers = f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/markers"
+    assert (await api("priya", "GET", markers)).status_code == 404
 
     await _reveal(api, world, entry, _to(world, "priya"))
+
+    # "On the map" asks about the page she now reads: none, not a 404 (#1020).
+    on_map = await api("priya", "GET", markers)
+    assert on_map.status_code == 200 and on_map.json() == []
 
     page = await _page(api, world, "priya", entry)
     assert page.status_code == 200, page.text

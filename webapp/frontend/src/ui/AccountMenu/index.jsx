@@ -59,6 +59,7 @@ export const THEME_OPTIONS = [
 const DEFAULT_ITEMS = [
   { label: "Profile", icon: "members", href: "/profile" },
   { label: "Help", icon: "help", href: "/help" },
+  { label: "Accessibility", icon: "view-as", href: "/accessibility" },
 ];
 const BILLING = { label: "Plan & billing", icon: "owner", href: "/billing" };
 

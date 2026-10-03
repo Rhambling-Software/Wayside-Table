@@ -9,7 +9,7 @@
  * (Fighter 3).
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import LevelUp from "./LevelUp.jsx";
@@ -173,6 +173,58 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     );
     expect(await screen.findByText("Chosen:")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next: skill increase" })).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("shows another class's feat disabled with why, as it does a prerequisite (D261)", async () => {
+    sheets.fetchLevelOptions.mockResolvedValue([
+      { entry_id: "feat-gang-up", name: "Gang Up", kind: "feat", level: 4, summary: "Flank with ease.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: true },
+      { entry_id: "feat-sudden-charge", name: "Sudden Charge", kind: "feat", level: 1, summary: "Stride twice, then Strike.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: false, why: "A fighter feat.", other_class: true },
+    ]);
+    const user = userEvent.setup();
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: "Hit points" }, WAIT);
+    await user.click(screen.getByRole("button", { name: "Next: class features" }));
+    await user.click(screen.getByRole("button", { name: "Next: general feat" }));
+
+    await user.click(await screen.findByRole("button", { name: /Sudden Charge/ }));
+    expect(screen.getAllByText("A fighter feat.").length).toBeGreaterThan(0);
+    // Never "not yet": another class's feat does not become takeable.
+    expect(screen.getByText("Class · another class")).toBeInTheDocument();
+    expect(screen.queryByText(/not yet/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Choose Sudden Charge" })).toHaveAttribute("aria-disabled", "true");
+
+    await user.click(screen.getByRole("button", { name: /^Gang Up/ }));
+    expect(screen.getByRole("button", { name: "Choose Gang Up" })).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("keeps the list it has while the next search is asked for (#1030)", async () => {
+    const user = userEvent.setup();
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: "Hit points" }, WAIT);
+    await user.click(screen.getByRole("button", { name: "Next: class features" }));
+    await user.click(screen.getByRole("button", { name: "Next: general feat" }));
+    const row = await screen.findByRole("button", { name: /^Fleet/ });
+
+    // The search that typing starts does not answer until it is let go.
+    let answer;
+    sheets.fetchLevelOptions.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await user.type(screen.getByRole("searchbox", { name: "Search the loaded content" }), "Fleet");
+    await waitFor(() =>
+      expect(sheets.fetchLevelOptions).toHaveBeenLastCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "Fleet" }),
+    );
+
+    // The row is the same element, so focus and a key pressed on it are kept.
+    expect(screen.getByRole("button", { name: /^Fleet/ })).toBe(row);
+    expect(screen.queryByText("Nothing matches.")).toBeNull();
+    row.focus();
+    await user.keyboard(" ");
+    expect(screen.getByRole("button", { name: "Choose Fleet" })).toBeInTheDocument();
+
+    await act(async () => answer(GENERAL_OPTIONS.filter((o) => o.name === "Fleet")));
+    expect(screen.getByRole("button", { name: /^Fleet/ })).toBe(row);
+    expect(row).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /Wall Jump/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Choose Fleet" })).toBeInTheDocument();
   });
 
   it("takes a feat typed by name when the content hasn't it", async () => {
@@ -524,10 +576,10 @@ describe("Level up · D&D 5e, Tam reaches level 4", () => {
 
 /* ── The header: Level n is waiting ───────────────────────────────────────── */
 
-function cue(sheet) {
+function cue(sheet, props = {}) {
   return render(
     <MemoryRouter>
-      <LevelCue sheet={sheet} to="/campaigns/c1/wiki/entry-1/sheet/level-up" />
+      <LevelCue sheet={sheet} to="/campaigns/c1/wiki/entry-1/sheet/level-up" {...props} />
     </MemoryRouter>,
   );
 }
@@ -553,6 +605,78 @@ describe("The sheet's header · Level n is waiting (IS-437)", () => {
     cue({ id: "s1", advancement: { ...ADV, mode: "milestone", level_waiting: false }, access: { can_level: true } });
     expect(screen.queryByText(/is waiting/)).toBeNull();
     expect(screen.getByRole("link", { name: "Level up" })).toBeInTheDocument();
+  });
+
+  /* A milestone campaign's GM hands the level over (D255, #1007). */
+  const MILESTONE = { ...ADV, mode: "milestone", xp_current: null, xp_next: null, level: 3, next_level: 4 };
+  const offerOf = (changes = {}) => ({ busy: false, give: vi.fn(), takeBack: vi.fn(), ...changes });
+
+  it("says the same Level 4 is waiting to a milestone campaign's player once the GM has said so", async () => {
+    const user = userEvent.setup();
+    // The player's page has the same `offer` as anyone's; the server says it is not theirs to use.
+    const offer = offerOf();
+    cue({ id: "s1", advancement: MILESTONE, access: { can_level: true, can_offer_level: false } }, { playedBy: "Priya Nair", offer });
+    expect(screen.getByText("Level 4 is waiting")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Level up" })).toHaveClass("btn--primary");
+    expect(screen.queryByRole("button", { name: "Take it back" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Let / })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Not yet" }));
+    expect(screen.queryByText("Level 4 is waiting")).toBeNull();
+    expect(localStorage.getItem("qb.level.notyet.s1.4")).toBe("1");
+  });
+
+  it("shows a milestone campaign's player nothing until the GM says so", () => {
+    cue({ id: "s1", advancement: { ...MILESTONE, level_waiting: false }, access: { can_level: false, can_offer_level: false } }, { offer: offerOf() });
+    expect(screen.queryByText(/is waiting/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Level up" })).toBeNull();
+  });
+
+  it("gives a milestone campaign's GM Let Priya level up, beside Level up", async () => {
+    const user = userEvent.setup();
+    const offer = offerOf();
+    cue(
+      { id: "s1", advancement: { ...MILESTONE, level_waiting: false }, access: { can_level: true, can_offer_level: true } },
+      { playedBy: "Priya Nair", offer },
+    );
+    expect(screen.queryByText(/is waiting/)).toBeNull();
+    // Level up is the GM's own, as before; the second choice is the quieter one.
+    expect(screen.getByRole("link", { name: "Level up" })).toHaveAttribute("href", "/campaigns/c1/wiki/entry-1/sheet/level-up");
+    const let_ = screen.getByRole("button", { name: "Let Priya level up" });
+    expect(let_).toHaveClass("btn--ghost", "btn--sm");
+    await user.click(let_);
+    expect(offer.give).toHaveBeenCalledTimes(1);
+    expect(offer.takeBack).not.toHaveBeenCalled();
+  });
+
+  it("says who the level is waiting for once the GM has said so, with Take it back", async () => {
+    const user = userEvent.setup();
+    const offer = offerOf();
+    cue({ id: "s1", advancement: MILESTONE, access: { can_level: true, can_offer_level: true } }, { playedBy: "Priya Nair", offer });
+    expect(screen.getByText("Level 4 is waiting for Priya")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Level up" })).toHaveClass("btn--ghost");
+    expect(screen.queryByRole("button", { name: /^Let / })).toBeNull();
+    // Not yet is the player's to say, not the GM's.
+    expect(screen.queryByRole("button", { name: "Not yet" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Take it back" }));
+    expect(offer.takeBack).toHaveBeenCalledTimes(1);
+    expect(offer.give).not.toHaveBeenCalled();
+  });
+
+  it("will not send it twice while it is being said, and names nobody it can't", async () => {
+    const user = userEvent.setup();
+    const offer = offerOf({ busy: true });
+    cue({ id: "s1", advancement: { ...MILESTONE, level_waiting: false }, access: { can_level: true, can_offer_level: true } }, { offer });
+    const let_ = screen.getByRole("button", { name: "Let their player level up" });
+    expect(let_).toHaveAttribute("aria-busy", "true");
+    await user.click(let_);
+    expect(offer.give).not.toHaveBeenCalled();
+  });
+
+  it("keeps a GM's plain Level up where there is nobody to hand the level to", () => {
+    // An XP campaign, or a character nobody plays: the server says no.
+    cue({ id: "s1", advancement: { ...MILESTONE, level_waiting: false }, access: { can_level: true, can_offer_level: false } }, { offer: offerOf() });
+    expect(screen.getByRole("link", { name: "Level up" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("shows nothing to a reader who can't level, nor at the last level", () => {

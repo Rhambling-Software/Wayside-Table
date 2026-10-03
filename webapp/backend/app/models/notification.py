@@ -129,6 +129,12 @@ class NotificationKind(str, enum.Enum):
     # it comes after ``reveal_taken_back`` here too. Its ``subject_id`` is the
     # handout's own page (``subject_type = "lore_entry"``, also widened there).
     handout_shown = "handout_shown"
+    # A milestone campaign's GM said a character's next level is its player's
+    # to take (D255, #1007). To that player only, in the bell only — it never
+    # leaves the instance (``app.tasks.notifications.KINDS_IN_APP_ONLY``). Its
+    # ``subject_id`` is the character's page (``lore_entry``). Widened into the
+    # CHECK by ``c1007a1b2c3d``.
+    level_waiting = "level_waiting"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -169,8 +175,8 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``8a7b8c9d0e1f``'s, the ones in force
-#: (``10b2c3d4e5f6``'s union, plus ``handout_shown``).
+#: and ``NOTIFICATION_KINDS`` matches ``c1007a1b2c3d``'s, the ones in force
+#: (``8a7b8c9d0e1f``'s union, plus ``level_waiting``).
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)

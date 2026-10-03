@@ -203,6 +203,40 @@ describe("AdminRecording", () => {
     await waitFor(() => expect(api.adminRetryAudio).toHaveBeenCalledWith("s1"));
   });
 
+  it("adds a full stop after a quoted error only when it has none", async () => {
+    api.fetchAdminRecordings.mockResolvedValue([
+      RECORDING({ session_id: "s1", audio_processing_error: "model not loaded" }),
+      RECORDING({
+        session_id: "s2",
+        session_title: "Session 9",
+        audio_processing_error: "Transcription failed: the speech server did not answer.",
+      }),
+      RECORDING({ session_id: "s3", session_title: "Session 10", audio_processing_error: "Did it hear?" }),
+    ]);
+    renderPage();
+
+    expect(
+      await screen.findByText("The transcriber answered with an error: “model not loaded”. The audio is safe.", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "The transcriber answered with an error: “Transcription failed: the speech server did not answer.” The audio is safe.",
+        { exact: false },
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/“Did it hear\?” The audio is safe\./)).toBeVisible();
+    expect(screen.queryByText(/\.”\./)).toBeNull();
+  });
+
+  it("scrolls inside a named, keyboard-reachable region", async () => {
+    renderPage();
+    const region = await screen.findByRole("region", { name: "Every recording on disk" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region.querySelector("table")).toHaveClass("atbl--recs");
+  });
+
   it("puts a binned recording back, and says who binned it and when it goes for good", async () => {
     api.fetchAdminRecordings.mockResolvedValue([
       RECORDING({
@@ -221,5 +255,73 @@ describe("AdminRecording", () => {
 
     await user.click(screen.getByRole("button", { name: "Put it back" }));
     await waitFor(() => expect(api.adminRestoreAudio).toHaveBeenCalledWith("s1"));
+  });
+
+  // #872 (ADMIN-6): "Kept 90 days, as the campaign asks: until 23 November".
+  describe("when a recording goes", () => {
+    const EXPIRES = "2026-11-23T12:00:00Z";
+    const day = new Date(EXPIRES).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+    const ready = (over) =>
+      RECORDING({
+        audio_processing_status: "ready",
+        audio_processing_error: null,
+        audio_expires_at: EXPIRES,
+        audio_retention_mode: "retain_days",
+        audio_retention_days: 90,
+        audio_retention_source: "campaign",
+        content_approved: false,
+        ...over,
+      });
+    const show = async (row) => {
+      api.fetchAdminRecordings.mockResolvedValue([row]);
+      renderPage();
+      await screen.findByText(/Hollow & Ash/);
+    };
+
+    it("says the days, whose setting it is, and the day, as the drawing does", async () => {
+      await show(ready());
+      expect(screen.getByText(`Kept 90 days, as the campaign asks: until ${day}`)).toBeVisible();
+    });
+
+    it("says it is the instance's when the campaign uses the instance's", async () => {
+      await show(ready({ audio_retention_days: 30, audio_retention_source: "instance" }));
+      expect(screen.getByText(`Kept 30 days, as the instance asks: until ${day}`)).toBeVisible();
+    });
+
+    it("says the instance allows it when its cap narrowed the campaign's own", async () => {
+      await show(ready({ audio_retention_days: 60, audio_retention_source: "cap" }));
+      expect(screen.getByText(`Kept 60 days, as the instance allows: until ${day}`)).toBeVisible();
+    });
+
+    it("says kept for good when nothing will remove it", async () => {
+      await show(
+        ready({ audio_expires_at: null, audio_retention_mode: "retain_indefinitely", audio_retention_days: 30 }),
+      );
+      expect(screen.getByText("Kept for good, as the campaign asks.")).toBeVisible();
+    });
+
+    it("waits on the approval, with no date, under bin-once-approved", async () => {
+      await show(ready({ audio_expires_at: null, audio_retention_mode: "trash_after_approval" }));
+      expect(screen.getByText("Waiting to be approved.")).toBeVisible();
+      expect(screen.queryByText(/Kept \d+ days/)).toBeNull();
+    });
+
+    it("says an approved recording goes at the next clean-up under bin-once-approved", async () => {
+      await show(ready({ audio_retention_mode: "trash_after_approval", content_approved: true }));
+      expect(screen.getByText(/Approved, so it goes to the bin at the next nightly clean-up/)).toBeVisible();
+    });
+
+    it("leaves a binned recording to its own words", async () => {
+      await show(
+        ready({
+          audio_processing_status: "trashed",
+          audio_expires_at: null,
+          audio_trashed_at: "2026-09-14T00:00:00Z",
+          permanent_deletion_at: "2026-09-21T00:00:00Z",
+        }),
+      );
+      expect(screen.getByText(/goes for good/)).toBeVisible();
+      expect(screen.queryByText(/Kept 90 days/)).toBeNull();
+    });
   });
 });

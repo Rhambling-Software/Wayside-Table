@@ -249,6 +249,10 @@ class PostOut(BaseModel):
     edited: MarkOut | None = None
     canon: CanonOut | None = None
     can_edit: bool
+    # New to this reader as they opened the thread (#1020): after their read
+    # position, not their own, not hidden from them. Only a read of the thread
+    # carries it; a write's response has already moved the position.
+    is_new: bool = False
 
 
 class ThreadSummary(BaseModel):
@@ -286,6 +290,9 @@ class ThreadOut(ThreadSummary):
     verdict: VerdictOut | None = None
     seen_by: list[PersonOut]
     you_are_gm: bool
+    # The reader's read position when this was built, before reading it moved
+    # it on (#1020); None when they had never opened the thread.
+    read_through: datetime | None = None
     posts: list[PostOut]
 
 

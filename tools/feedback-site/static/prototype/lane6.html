@@ -212,7 +212,7 @@ const sectionsFor = (viewer, o) => [
 window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
 window.QBS.config.wikiToc = function (active, o) {
   const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
-    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'], ['w-quests', 'Quests'], ['w-map', 'The map'],
     ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
   if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
   return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
@@ -377,6 +377,11 @@ SECTIONS.push(`<section class="screen" id="camp20">
   <div class="grid grid--wide">
     ${shot('Answered, and made canon', 'Priya’s view. The answer is marked and says where it went (IS-146), and the article links back here for anyone who can see this thread (IS-147).',
       appPage({ viewer: 'player', wviewer: 'Ossian Vale', active: 'discussions', where: 'Discussions' }, threadDoc('twelfth', { viewer: PRIYA, canon: 'The Tidewatch Ledger', following: true })), 'shot--page')}
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('Opened with two unread (IS-481)', 'Priya’s view of the question the board counted 2 for. The posts that were unread as she opened it carry a dot and the word New, with a line above the first. Her own posts never do. They stay marked for this visit, and are read on the next. Nothing scrolls to them.',
+      appPage({ viewer: 'player', wviewer: 'Ossian Vale', active: 'discussions', where: 'Discussions' }, threadDoc('split-key', { viewer: PRIYA, noReply: true, following: true, newFrom: 2, posts: SPLIT.concat([[DANA, 'just now', 'The bridge went at dusk. Ask Marcus which side of the river he was standing on.']]) })), 'shot--page')}
   </div>
 
   <h3>Notes for fewer people</h3>

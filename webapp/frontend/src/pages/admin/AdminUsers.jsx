@@ -48,7 +48,7 @@ function UserCampaigns({ userId }) {
   const { campaigns } = load.result;
   if (campaigns.length === 0) return <p className="muted" style={{ margin: 0 }}>Not in any campaign yet.</p>;
   return (
-    <div className="tscroll">
+    <div className="tscroll" role="region" aria-label="Their campaigns" tabIndex={0}>
       <table className="atbl atbl--inner">
         <thead>
           <tr>
@@ -346,8 +346,10 @@ export default function AdminUsers() {
         <Busy>Loading everyone…</Busy>
       ) : (
         <Section first>
-          <div className="tscroll">
-            <table className="atbl">
+          {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+          <div className="tscroll" role="region" aria-label="Everyone on this server" tabIndex={0}>
+            <table className="atbl atbl--wide">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -383,10 +385,10 @@ export default function AdminUsers() {
                           </span>
                           {u.display_name_override && <span className="atbl__sub2">account {u.display_name}</span>}
                         </td>
-                        <td>{u.email ?? "—"}</td>
+                        <td className="atbl__email">{u.email ?? "—"}</td>
                         <td className="atbl__date">{fmt(u.last_login_at)}</td>
                         <td className="atbl__date">{fmt(u.created_at)}</td>
-                        <td>{u.is_admin && <Chip kind="on">Administrator</Chip>}</td>
+                        <td className="atbl__nowrap">{u.is_admin && <Chip kind="on">Administrator</Chip>}</td>
                         <td className="rowacts" onClick={(e) => e.stopPropagation()}>
                           {isMe ? (
                             u.is_server_owner ? (

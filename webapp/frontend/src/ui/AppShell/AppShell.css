@@ -40,9 +40,15 @@
    phone a tap's click comes a moment after the finger lifts, and lands on
    whatever has slid under it by then (J5's lost Strike and Reword taps). A
    jump the reader asked for glides on its own (`jumpTo`, ui/motion.js). */
-.book__main {
+.book__scroll {
   overflow-y: auto;
   min-height: 0;
+  /* The containing block for anything absolutely positioned inside the page
+     (#1023). Without it that is `.app`, outside the scroller: a visually
+     hidden `.sr-only` far down a long page is not clipped by the scroller,
+     counts toward the document's height, and lets `window.scrollTo` move the
+     whole frame. Here it is clipped like everything else on the page. */
+  position: relative;
 }
 
 /* A place focus is sent to (the skip link, a change of page), not a control:

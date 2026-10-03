@@ -18,7 +18,13 @@ import { makeModel } from "./model.js";
 import { MEMBER, buildSheet, buildSheetOut, loadDefinition } from "./sheetFixtures.js";
 
 const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn() }));
-const sheets = vi.hoisted(() => ({ fetchSheet: vi.fn(), fetchSheetDefinition: vi.fn(), projectSheet: vi.fn() }));
+const sheets = vi.hoisted(() => ({
+  fetchSheet: vi.fn(),
+  fetchSheetDefinition: vi.fn(),
+  projectSheet: vi.fn(),
+  offerLevel: vi.fn(),
+  takeLevelBack: vi.fn(),
+}));
 
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheets }));
@@ -927,5 +933,66 @@ describe("The header's level (IS-437)", () => {
       await screen.findByText("Rogue (Thief) · Human (Versatile) · Sailor · Level 6 · Medium · played by Priya"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Level up" })).toBeNull();
+  });
+
+  /* A milestone campaign's GM hands the level over (D255, #1007). */
+  const MILESTONE = { ...ADV, mode: "milestone", xp_current: null, xp_next: null };
+  const GM_HERE = { role: "gm", can_edit: true, can_level: true, can_offer_level: true };
+  const gmSheet = (waiting) => ossian({ advancement: { ...MILESTONE, level_waiting: waiting }, access: { ...MEMBER, ...GM_HERE } });
+
+  it("lets a milestone campaign's GM hand the level to the player, and take it back", async () => {
+    const user = userEvent.setup();
+    const before = gmSheet(false);
+    const after = gmSheet(true);
+    serve({ with: before });
+    sheets.offerLevel.mockResolvedValue(after.sheet);
+    sheets.takeLevelBack.mockResolvedValue(before.sheet);
+    open();
+
+    const let_ = await screen.findByRole("button", { name: "Let Priya level up" });
+    expect(screen.getByRole("link", { name: "Level up" })).toBeInTheDocument();
+    expect(screen.queryByText(/is waiting/)).toBeNull();
+    await user.click(let_);
+    expect(sheets.offerLevel).toHaveBeenCalledWith("campaign-1", before.sheet.id);
+
+    // The server's answer is the sheet: the header says who it is waiting for.
+    expect(await screen.findByText("Level 7 is waiting for Priya")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Let Priya level up" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Level up" })).toBeInTheDocument();
+    // The header says it, and that is all (D20): it is not a save, and the save line stays empty.
+    expect(document.getElementById("cs-save")).toBeEmptyDOMElement();
+
+    await user.click(screen.getByRole("button", { name: "Take it back" }));
+    expect(sheets.takeLevelBack).toHaveBeenCalledWith("campaign-1", before.sheet.id);
+    expect(await screen.findByRole("button", { name: "Let Priya level up" })).toBeInTheDocument();
+    expect(screen.queryByText(/is waiting/)).toBeNull();
+  });
+
+  it("says so when the level could not be handed over, and leaves the header as it was", async () => {
+    const user = userEvent.setup();
+    serve({ with: gmSheet(false) });
+    sheets.offerLevel.mockRejectedValue(Object.assign(new Error("Nobody plays this character yet."), { status: 409 }));
+    open();
+    await user.click(await screen.findByRole("button", { name: "Let Priya level up" }));
+    expect(await screen.findByText("Nobody plays this character yet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Let Priya level up" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("Nobody plays this character yet.")).toBeNull();
+  });
+
+  it("says Level 7 is waiting to a milestone campaign's player once the GM has said so", async () => {
+    serve({
+      with: ossian({
+        advancement: MILESTONE,
+        access: { ...MEMBER, role: "owner", can_edit: true, can_level: true, can_offer_level: false },
+      }),
+    });
+    open();
+    // The same cue an XP campaign's player gets, and none of the GM's.
+    expect(await screen.findByText("Level 7 is waiting")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Level up" })).toHaveClass("btn--primary");
+    expect(screen.getByRole("button", { name: "Not yet" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Take it back" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Let / })).toBeNull();
   });
 });

@@ -47,6 +47,9 @@ export const QUESTS = "Quests";
  * carries, XP and gold, reputation, downtime. */
 export const PARTY = "The party";
 export const THE_MAP = "The map";
+/** The page of results behind the app bar's search, at `/campaigns/:id/search`
+ * (SH-9, #1033): its step in the crumb and its word in the tab. */
+export const SEARCH = "Search";
 /** Approved session quotes. Formerly the "Quote Board". */
 export const HIGHLIGHTS = "Highlights";
 /** Imported rules and bestiary reference material (#553). Never "library". */
@@ -114,6 +117,14 @@ export const THE_PLAN = "The plan";
 export const THE_SHELF = "The shelf";
 /** The live mode, with a GM face and a player face (D34). */
 export const TABLE_MODE = "Table mode";
+/**
+ * The end-of-session pass over the shelf's cards (TABLE-5), by the one name
+ * it has wherever it is reached: Table mode's bar, the foot of the GM's phone
+ * face, and a played session's page. Table mode was drawn calling it "End of
+ * session…", which the owner's review could not match to the "Sweep the
+ * shelf" the session page says (#1020, IS-476).
+ */
+export const SWEEP_THE_SHELF = "Sweep the shelf";
 /** The forum (D59). Lane 7 builds it. */
 export const DISCUSSIONS = "Discussions";
 /** One conversation in Discussions (D59). */
@@ -202,6 +213,13 @@ export const WHAT_CHANGES = "What changes";
 export const levelIsWaiting = (n) => `Level ${n} is waiting`;
 export const reachLevel = (n) => `Reach level ${n}`;
 export const NOT_YET = "Not yet";
+/**
+ * A milestone campaign's GM hands the next level to the player (D255, #1007):
+ * the button, and what the header says once it is said. The name is the
+ * player's; with nobody to name it is "their player".
+ */
+export const letLevelUp = (who) => `Let ${who || "their player"} level up`;
+export const levelIsWaitingFor = (n, who) => `Level ${n} is waiting for ${who || "their player"}`;
 /** Settings → General (D204, IS-461): how the campaign's characters level. */
 export const LEVELS_BY_XP = "Levels by XP";
 export const LEVELS_BY_MILESTONE = "Levels by milestone";

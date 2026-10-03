@@ -16,7 +16,6 @@
  * page does not have to remember.
  */
 
-import { Fragment } from "react";
 import { cx } from "../cx.js";
 import "./Footer.css";
 
@@ -24,18 +23,23 @@ export function Footer({ version, links = [], className, ...rest }) {
   return (
     <footer className={cx("foot", className)} {...rest}>
       {version && <span className="foot__v">Quest Board {version}</span>}
-      {/* The separators are siblings of the links, not wrappers round them, so
-          the row's own gap spaces them the way the kit draws it. */}
-      {links.map((l, i) => (
-        <Fragment key={l.label}>
-          {(i > 0 || version) && (
+      {/* Each separator travels with the link that follows it, in one
+          no-wrap unit, so a wrapped row can start a line with a dot but never
+          end one with it (#1023). */}
+      {links.map((l, i) =>
+        i > 0 || version ? (
+          <span className="foot__item" key={l.label}>
             <span className="foot__sep" aria-hidden="true">
               ·
             </span>
-          )}
-          <a href={l.href}>{l.label}</a>
-        </Fragment>
-      ))}
+            <a href={l.href}>{l.label}</a>
+          </span>
+        ) : (
+          <a key={l.label} href={l.href}>
+            {l.label}
+          </a>
+        ),
+      )}
     </footer>
   );
 }

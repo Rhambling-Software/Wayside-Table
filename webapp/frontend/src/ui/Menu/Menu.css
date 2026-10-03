@@ -18,6 +18,12 @@
   right: 0;
   z-index: 40;
   width: 17rem;
+  /* Never wider than the screen less its gutters, and moved sideways by
+     whatever `Menu` measured it to be off the screen by (#1029): a panel
+     hangs from one edge of its trigger, and a trigger that has wrapped to the
+     other side of a phone would hang it past the edge. */
+  max-width: calc(100vw - 2 * var(--sp-4));
+  translate: var(--menu-nudge, 0) 0;
   display: flex;
   flex-direction: column;
   max-height: 32rem;
@@ -25,7 +31,11 @@
   border: 1px solid var(--rule-strong);
   border-radius: var(--r-3);
   box-shadow: var(--shadow-lift);
-  overflow: hidden;
+  /* `clip`, not `hidden`: still cuts to the rounded corners, but it is not a
+     scroll container, so neither a script nor the browser's own scroll to
+     reveal a focused row can move the panel inside itself (#1023). Only the
+     list in the middle scrolls. */
+  overflow: clip;
   /* The panel is painted on --paper-raised, but it sits inside `.appbar`,
      which sets `color: var(--chrome-ink)` for the dark chrome. Anything in
      here that does not name its own colour — the name, the pronouns —
@@ -44,6 +54,8 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+  /* Contains a menu's own hidden text, as `.menu__scroll` does (#1023). */
+  position: relative;
 }
 .menu__head,
 .menu__foot {
@@ -53,6 +65,13 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* The containing block for what is absolutely positioned inside the list
+     (#1023). Each notification row carries a visually hidden " — unread"
+     (`.sr-only`, `position: absolute`); with `.menu` as its containing block
+     it was not clipped by this scroller, and a row far down the list put the
+     panel's own scrollable height past its box (514 against 510 on a phone).
+     The same reason `.book__scroll` is positioned. */
+  position: relative;
 }
 .menu--wide {
   width: 24rem;

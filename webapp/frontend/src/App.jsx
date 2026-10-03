@@ -199,6 +199,8 @@ const PlanningHistory = lazy(() => import("./pages/prep/History.jsx"));
 const PrepSheet = lazy(() => import("./pages/prep/PrepSheet.jsx"));
 const NextSheet = lazy(() => import("./pages/prep/NextSheet.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
+// The page behind the app bar's search (SH-9, #1033).
+const SearchResults = lazy(() => import("./pages/SearchResults.jsx"));
 // Discussions (lane 7, #733): the board, a new thread, a thread, and an
 // article's Talk tab. A session's Talk tab is the session page's own.
 const DiscussionsBoard = lazy(() => import("./pages/discussions/Board.jsx"));
@@ -438,6 +440,9 @@ export const routes = createRoutesFromElements(
       {/* "Prep the next session": its sheet, or "No session to prep". */}
       <Route path="/campaigns/:id/prep" element={<NextSheet />} />
       <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
+      {/* Every match of a search, by kind: `?q=`, `?kind=`, and a GM's
+          `?transcripts=1` (SH-9, #1033). Reached from the app bar's box. */}
+      <Route path="/campaigns/:id/search" element={<SearchResults />} />
       <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
       {/* Every member reads it; the GM's and the owner's controls are inline
           on the rows they affect (CAMP-8, #656). */}

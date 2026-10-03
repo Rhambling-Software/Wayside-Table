@@ -93,7 +93,10 @@ it("a campaign with no game system has no rules loaded, and a GM is taken to Con
   api.fetchCampaign.mockResolvedValue({ id: "c1", game_system_ref: null });
   renderPage();
   expect(await screen.findByText(/No rules loaded yet/)).toBeInTheDocument();
-  expect(await screen.findByRole("link", { name: "Settings → Content packs" })).toHaveAttribute("href", "/campaigns/c1/settings/packs");
+  const packs = await screen.findByRole("link", { name: "Settings → Content packs" });
+  expect(packs).toHaveAttribute("href", "/campaigns/c1/settings/packs");
+  // In a sentence, so underlined rather than set apart by colour alone (#367).
+  expect(packs).toHaveClass("textlink");
   expect(rulesApi.searchRules).not.toHaveBeenCalled();
 });
 

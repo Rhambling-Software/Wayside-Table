@@ -1,14 +1,26 @@
 import { useState } from "react";
 import { Bell } from "./index.jsx";
 
-/* Open, because that is the state worth looking at; the bell still works. The
-   bed is room for the panel to hang in — the page gives a component that, not
-   the component itself. */
+/* Open, because that is the state worth looking at. The bed is room for the
+   panel to hang in — the page gives a component that, not the component
+   itself.
+
+   A still that starts open stays open (#1020): the panel closes on a press
+   anywhere outside it and on Escape, and on this page "outside" is everything
+   else, so pressing anything blanked every one of them with nothing to bring
+   it back. The one that starts closed is the one that opens and shuts. */
 function Demo({ startOpen = true, bed = "34rem", ...rest }) {
   const [open, setOpen] = useState(startOpen);
   return (
     <div style={{ minHeight: bed, display: "flex", justifyContent: "flex-end", alignItems: "flex-start" }}>
-      <Bell open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} {...rest} />
+      <Bell
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => {
+          if (!startOpen) setOpen(false);
+        }}
+        {...rest}
+      />
     </div>
   );
 }
@@ -92,6 +104,22 @@ export default {
       name: "It did not load",
       note: "the shared failure shape: what happened, and a way to try again",
       render: () => <Demo items={[]} error="The server did not answer." onRetry={() => {}} />,
+    },
+    {
+      name: "Show older",
+      note: "the last thing in the list, when there may be more",
+      // Two rows, so the foot of the list is in view without scrolling.
+      render: () => <Demo items={NOTES.slice(0, 2)} onRead={() => {}} onMore={() => {}} />,
+    },
+    {
+      name: "Show older, working",
+      note: "it reads Loading… and will not fire twice",
+      render: () => <Demo items={NOTES.slice(0, 2)} onRead={() => {}} onMore={() => {}} moreBusy />,
+    },
+    {
+      name: "Show older, failed",
+      note: "the failure is said above the button, which stays to be tried again",
+      render: () => <Demo items={NOTES.slice(0, 2)} onRead={() => {}} onMore={() => {}} moreError />,
     },
     {
       name: "Closed, with three waiting",

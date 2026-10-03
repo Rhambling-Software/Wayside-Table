@@ -297,6 +297,31 @@ async def test_a_gm_starts_a_5e_character_for_a_player_by_the_standard_array(
     assert page.body == "## Notes\n"
 
 
+async def test_finishing_a_character_named_for_another_s_alias_is_refused(
+    api, world, db
+):
+    """#634: the sheet's "Start a character" makes the character at finish."""
+    await _system(db, world, "dnd5e")
+    other = world.characters["Wren Halloway"]
+    other.heard_as = ["Tam Ridley"]
+    await db.flush()
+    started = await _start(
+        api, "dana", for_user_id=str(world.id("marcus")), name="Tam Ridley"
+    )
+    sheet = await _patch(
+        api,
+        "dana",
+        started["sheet"],
+        data=_scores([15, 14, 13, 12, 10, 8]),
+        creation={"methods": {SCORES: "standard_array"}},
+    )
+
+    r = await _finish(api, "dana", sheet)
+
+    assert r.status_code == 422, r.text
+    assert "Wren Halloway" in r.json()["detail"]
+
+
 async def test_point_buy_keeps_to_its_budget_and_its_bounds(api, world, db):
     await _system(db, world, "dnd5e")
     sheet = (await _start(api, "priya", name="Brin Ashdown"))["sheet"]

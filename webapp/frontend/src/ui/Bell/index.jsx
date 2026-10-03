@@ -37,6 +37,10 @@
  *   settingsHref  where the foot goes
  *   loading       the list has not arrived
  *   error/onRetry it did not arrive
+ *   onMore        "Show older" at the foot of the list; absent when there is
+ *                 nothing older. Focus moves to the first row it adds.
+ *   moreBusy      the older rows are on their way
+ *   moreError     they did not arrive; the button stays so it can be tried again
  */
 
 import { useEffect, useId, useRef } from "react";
@@ -45,6 +49,7 @@ import { Icon } from "../Icon/index.jsx";
 import { Button } from "../Button/index.jsx";
 import { Busy } from "../Busy/index.jsx";
 import { Banner } from "../Banner/index.jsx";
+import { InlineError } from "../InlineError/index.jsx";
 import { useOnClickOutside } from "../useOnClickOutside.js";
 /* The panel's shape is Menu's, deliberately: the kit draws one popover and the
    three things in the app bar hang it in three ways. Only the rows and the
@@ -76,6 +81,9 @@ export const NOTE_ICON = {
   // and wears the safety icon the Contents entry wears.
   rumour: "lore",
   safety: "safety",
+  // "Level 4 is waiting for Tam Ridley" (D255, #1007): the icon the sheet's
+  // own "Level 4 is waiting" wears.
+  level: "xp",
 };
 
 function Row({ item, onRead }) {
@@ -87,7 +95,21 @@ function Row({ item, onRead }) {
      row (`unavailable`, with "No longer available" as its `what`). An anchor
      with no href is not a link and not focusable, so such a row is drawn as
      plain text — still readable, still markable, and not a dead link in the
-     tab order. */
+     tab order.
+
+     **Why the capture phase (#1020).** A plain `onClick` marked nothing in a
+     browser. The frame hears every click on its chrome's links to hand them
+     to the router (`useChromeLinks`), on an element *below* React's own root
+     listener, and its handler closes the panel — which a browser flushes
+     between the two listeners of one real click, unmounting this row before
+     React dispatched `onClick` to it. (A script-dispatched click, which is what
+     a test sends, runs no microtasks between listeners, so the bubble handler
+     passed in jsdom.) Capture is heard first of all. Middle-click is an
+     `auxclick`, not a `click`, so it is its own handler; ctrl- and
+     cmd-click are clicks. Already read: nothing to say. */
+  const markOnOpen = () => {
+    if (item.unread) onRead?.(item.id);
+  };
   const body = (
     <>
       <span className="notes__what">{item.what}</span>
@@ -102,7 +124,12 @@ function Row({ item, onRead }) {
       <span className="notes__mark">{item.unread && <span className="notes__dot" aria-hidden="true" />}</span>
       <Icon name={NOTE_ICON[item.kind]} className="notes__icon" />
       {item.href ? (
-        <a className="notes__body" href={item.href} onClick={() => item.unread && onRead?.(item.id)}>
+        <a
+          className="notes__body"
+          href={item.href}
+          onClickCapture={markOnOpen}
+          onAuxClick={(e) => e.button === 1 && markOnOpen()}
+        >
           {body}
         </a>
       ) : (
@@ -135,6 +162,9 @@ export function Bell({
   loading = false,
   error,
   onRetry,
+  onMore,
+  moreBusy = false,
+  moreError = false,
   className,
 }) {
   const panelId = useId();
@@ -146,6 +176,24 @@ export function Bell({
 
   const known = items.filter((n) => NOTE_ICON[n.kind]);
   const count = unread ?? known.filter((n) => n.unread).length;
+
+  // "Show older" remembers how many rows there were when it was pressed, and
+  // once more have arrived focus goes to the first of them, so a keyboard or
+  // screen-reader reader is not thrown back to the top of the panel.
+  const listRef = useRef(null);
+  const focusFrom = useRef(null);
+  const shown = known.length;
+  useEffect(() => {
+    const from = focusFrom.current;
+    if (from == null || shown <= from) return;
+    focusFrom.current = null;
+    const row = listRef.current?.children[from];
+    if (row) (row.querySelector("a, button") ?? row).focus();
+  }, [shown]);
+  const showOlder = () => {
+    focusFrom.current = shown;
+    onMore?.();
+  };
 
   useOnClickOutside(anchorRef, onClose, open);
 
@@ -210,16 +258,26 @@ export function Bell({
     );
   } else {
     body = (
-      <ul className="notes">
-        {known.map((n) => (
-          <Row key={n.id} item={n} onRead={onRead} />
-        ))}
-      </ul>
+      <>
+        <ul className="notes" ref={listRef}>
+          {known.map((n) => (
+            <Row key={n.id} item={n} onRead={onRead} />
+          ))}
+        </ul>
+        {onMore && (
+          <div className="notes__more">
+            {moreError && <InlineError>The older notifications could not be loaded.</InlineError>}
+            <Button size="sm" busy={moreBusy} onClick={showOlder}>
+              {moreBusy ? "Loading…" : "Show older"}
+            </Button>
+          </div>
+        )}
+      </>
     );
   }
 
   return (
-    <span className={cx("anchor", className)} ref={anchorRef}>
+    <span className={cx("anchor", "bell-anchor", className)} ref={anchorRef}>
       <button
         type="button"
         ref={triggerRef}

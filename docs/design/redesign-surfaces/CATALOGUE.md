@@ -365,11 +365,11 @@ All twelve are recorded here with the rest.
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
 | [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 1 |
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 2 |
-| [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 2 |
+| [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 7 | 3 |
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
 | [SH-7](#sh-7) | Shared patterns | 6 | 0 | 11 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 1 | 0 |
-| [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 6 | 0 |
+| [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 8 | 0 |
 | [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 3 |
 | [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 4 | 1 |
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 1 | 0 |
@@ -396,27 +396,27 @@ All twelve are recorded here with the rest.
 | [CAMP-17](#camp-17) | Settings: Archive, export, clone & delete | 8 | 0 | 4 | 3 |
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
-| [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 8 | 5 |
+| [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 9 | 5 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 6 | 16 |
-| [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 1 | 14 |
-| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 19 | 16 |
+| [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 2 | 14 |
+| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 19 | 17 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
-| [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
+| [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 6 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 2 | 7 |
 | [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 26 | 32 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 4 | 6 |
-| [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
-| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 15 | 5 |
-| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 32 |
+| [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 2 |
+| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 16 | 5 |
+| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 10 | 32 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
-| [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
+| [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 6 |
 | [WIKI-2](#wiki-2) | Browse a group (People, Places, Groups, Things, Events, Lore) | 10 | 4 | 2 | 2 |
 | [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 16 |
-| [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 5 |
+| [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 6 |
 | [WIKI-5](#wiki-5) | Article: History tab | 7 | 1 | 1 | 3 |
 | [WIKI-6](#wiki-6) | Article: More menu | 18 | 0 | 9 | 4 |
 | [WIKI-7](#wiki-7) | Editing an article | 27 | 0 | 21 | 22 |
@@ -424,20 +424,20 @@ All twelve are recorded here with the rest.
 | [WIKI-9](#wiki-9) | Draft review (compare and edit a generated draft) | 27 | 0 | 0 | 8 |
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
 | [WIKI-11](#wiki-11) | The map | 0 | 0 | 14 | 1 |
-| [WIKI-12](#wiki-12) | The party | 22 | 0 | 20 | 3 |
+| [WIKI-12](#wiki-12) | The party | 22 | 0 | 21 | 3 |
 | [WIKI-13](#wiki-13) | A quest and the quest log | 17 | 0 | 10 | 5 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
 | [WIKI-15](#wiki-15) | Rules | 0 | 2 | 9 | 5 |
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 43 | 1 |
+| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 45 | 1 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
-| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
+| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 6 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
 | [ADMIN-4](#admin-4) | Bot, AI & hardware | 47 | 2 | 1 | 3 |
 | [ADMIN-5](#admin-5) | Data retention | 7 | 0 | 1 | 1 |
-| [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 0 | 0 |
+| [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 1 | 0 |
 | [ADMIN-7](#admin-7) | Backup | 10 | 0 | 2 | 0 |
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
 | [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 1 |
@@ -914,7 +914,7 @@ _Today:_ NavBar user cluster (Profile, Admin, theme, Sign out)
 - **Who:** every signed-in user; the Admin entry is admin-only, Plan & billing (planned) is owner-only.
 - **Devices:** desktop identity disc opens it directly; Design A's phone "You" entry (in Home Contents) only names Profile and Help, so where Admin/Theme/Sign out live on phone isn't settled.
 - **Reached from:** the identity disc in the desktop app bar (SH-1).
-- **In Design A:** accepted (#656) as: Profile (with pronouns and notification settings), Help, Admin (admins only), Theme, Sign out, later Plan & billing.
+- **In Design A:** accepted (#656) as: Profile (with pronouns and notification settings), Help, Accessibility (#367), Admin (admins only), Theme, Sign out, later Plan & billing.
 - **States to mock:** admin vs non-admin (Admin entry shown/hidden); theme toggle in light/dark, with its OS-derived initial state; private-browsing (toggle works but doesn't persist); with vs without the later Plan & billing entry.
 - **Opens:** Profile (HOME-5), Help (PUB-5), Admin (ADMIN-1 etc.), theme toggle (in place), Sign out (full-page logout to PUB-1), later Plan & billing (HOME-7).
 - **Watch for:** Sign out today is a plain anchor causing a full page reload, not an SPA transition; the phone home for these items beyond Profile/Help isn't yet decided in Design A.
@@ -938,7 +938,7 @@ _Today:_ NavBar user cluster (Profile, Admin, theme, Sign out)
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-190 | Plan & billing entry in the account menu | owner | #642 | — · also: HOME-7 |
-| IS-197 | Identity disc opens an account menu: Profile (with pronouns and notification settings), Help, Admin (admins only), Theme, Sign out, later Plan & billing | user | #656 (owner decision 2026-09-15) | — |
+| IS-197 | Identity disc opens an account menu: Profile (with pronouns and notification settings), Help, Accessibility (the statement, D4; #367), Admin (admins only), Theme, Sign out, later Plan & billing | user | #656 (owner decision 2026-09-15) | — |
 
 **Also shown or reached here** (2): IS-293 (PUB-10), IS-362 (HOME-7)
 
@@ -955,18 +955,19 @@ _Today:_ new (#655)
 - **Opens:** nothing beyond the list itself — mark-one/mark-all-read are inline actions.
 - **Watch for:** notification text is generated fresh each time it's opened, from the subject and the reader's *current* permissions — so the same notification can read differently for two people, or differently over time as permissions change.
 
-**Planned** (6)
+**Planned** (7)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-150 | A new group thread notifies every campaign member | member | #654 | — |
 | IS-151 | Replies notify only followers: the thread's starter, anyone who has replied, the GM, anyone who clicked Follow | member | #654 | — |
 | IS-159 | Opening the bell lists every notification, newest first | user | #655 | empty / populated |
-| IS-160 | Mark one notification read, or mark all read | user | #655 | — |
+| IS-160 | Mark one notification read, or mark all read; opening a notification (click, Enter, or a new tab) marks it read too, and the tick beside it marks it without opening | user | #655 | — |
 | IS-161 | Notification text is built when opened, from the subject and the reader's current permissions | user | #655 | — |
 | IS-162 | A notification whose subject the reader can no longer see reads "no longer available" instead of the old text | user | #655 | unavailable state |
+| IS-466 | "Show older" at the foot of the bell's list, when there may be more than the newest twenty; it adds the next twenty beneath and moves focus to the first of them, reads "Loading…" while it works, says so if the older ones did not come and stays to be tried again, and is gone when nothing older is left (#1000) | user | #1000 | more / loading / failed / none left |
 
-**Also shown or reached here** (2): IS-158 (SH-1), IS-198 (SH-1)
+**Also shown or reached here** (3): IS-158 (SH-1), IS-198 (SH-1), IS-468 (WIKI-19)
 
 <a id="sh-6"></a>
 ### SH-6 · Live-session bar
@@ -1085,7 +1086,7 @@ _Today:_ new (#667)
 - **Opens:** nothing; results render in place or on their own page, which the mockup decides.
 - **Watch for:** it must not become a second search box — #593's rule is one box with results tagged by kind, and this widens that one rather than adding to it. Two campaigns never share a result list.
 
-**Planned** (6)
+**Planned** (8)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1095,6 +1096,8 @@ _Today:_ new (#667)
 | IS-301 | Results are filtered on the server by the reader's audience, so a player never sees GM-only material in a result | member/GM | #667; same audience model as #593 | player view vs GM view of the same query |
 | IS-302 | GM-only results carry a visible mark, so a GM can tell what a player would not see (open question) | GM | #667 | — |
 | IS-303 | On a phone the app bar has no room for a permanent input: a search icon opens a full-screen search sheet (to settle when drawn) | member | #667 | phone vs desktop · also: SH-1 |
+| IS-482 | The page behind the search panel's "All 14 in Wiki" and "See all 23 results" (the drawing's "Three per kind, then a way into the rest"), at `/campaigns/:id/search?q=…`: every match of the query, grouped by kind in the panel's order, each group headed with its name and how many there are, each row as the panel draws it (the query marked, "GM only" and "Spoken" said by a chip). A row of links narrows it to one kind — "All", then each kind that has matches with its count, the current one marked — and the kind is in the address (`kind=wiki`; several with commas, which is what the wiki's own box means by "See all"). The page has no search box: the app bar's is the only one (#593), and Enter in it comes here. A GM gets the panel's "Look inside transcripts" switch, kept in the address; a player never does, and is sent nothing a player may not see. A kind with more than 200 matches lists the first 200 and says "The first 200 of 340, best matches first." The panel's counts are the true ones (it said "Rules · 10" over more) (#1033) | member, GM | #1033; #667 left the panel's two links unbuilt (`shell/AppFrame.jsx`: "No results page yet"), so a kind stopped at ten with no way to the rest; `webapp/frontend/src/pages/SearchResults.jsx` | fewer than two letters ("One more letter…"); no query; loading; nothing found, naming the campaign; a named kind with nothing; error with retry; many results; more than the page lists; one kind; several kinds; transcripts on (GM); player vs GM; phone (one column) |
+| IS-483 | Choosing a rules hit opens the rule where you are — a dialog named for the rule, with its text or, for a creature, its block (Find's own preview, IS-380, as the prep drawers use it, IS-472), "GM only" when it is, and Close; Escape closes it too, and focus goes back to the row it was opened from. From the app bar's panel, from the wiki's own box, and from the page of results, where a rule's row is a button and every other row a link. Before this a rules hit had nowhere to go (`href: null`) and choosing one did nothing (#1033) | member, GM | #1033; #667 (the server sends a rule no address: the app has no page for a rules entry); `webapp/frontend/src/components/rulePeek/` | loading; open; a rule that would not load, with Try again; GM-only rule (GM) · also: WIKI-1 |
 
 ## HOME — outside any campaign
 
@@ -2132,7 +2135,7 @@ _Today:_ new (#654)
 - **Decided (D59, 2026-09-19):** forum style, as CAMP-19. Whoever asked a Question, or a GM, marks the reply that settles it — never the question itself.
 - **Also settled (lane 6a, 2026-09-19):** the picker has **five choices**, from #593’s model — everyone at the table, the party, just you and the GM, chosen people, and (for a GM) GMs only — and says the GM is always included. Anything narrower than the table wears the GM colour wherever it appears. A reply reaches exactly the thread’s audience; only a GM can make a post narrower (a note), and nobody can make one wider (`IS-145`).
 
-**Planned** (8)
+**Planned** (9)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2144,6 +2147,7 @@ _Today:_ new (#654)
 | IS-148 | A restricted (audience-limited) answer becomes canon as a visibility block carrying the same audience | GM | #654 | — · also: WIKI-7 |
 | IS-149 | Follow / unfollow a thread | member | #654 | — |
 | IS-154 | GM moderation: edit, hide or delete a post; lock a thread | GM | #654 | — |
+| IS-481 | A thread marks the posts that were unread when the reader opened it: a dot and the word "New" beside the name (colour is not the whole of it), and a "New since you were last here" line above the first, for someone who has opened it before. They stay marked for that visit (a refresh on focus does not clear them, and adds what arrived since) and are read on the next; the reader's own posts and, for a player, hidden ones never count; nothing scrolls to them (D237). The server says which: `is_new` on each post and `read_through` on the thread (#1020: "I didn't see any indicator of which posts were unread") | member | #1020; lane 7 (the board's unread count, IS-295's pattern) | opened with some unread; none unread; never opened before (marks, no line) · also: WIKI-4, SESS-6 |
 
 **Also shown or reached here** (5): IS-106 (WIKI-13), IS-126 (WIKI-7), IS-140 (CAMP-19), IS-141 (CAMP-19), IS-155 (WIKI-13)
 
@@ -2327,11 +2331,12 @@ _Today:_ SessionDetail completed: summary, highlights, loot & XP, attendance
 | SE-111 | Highlights load/action error text | member/GM | `SessionHighlights.jsx:159-160` |  |
 | SE-113 | Highlights panel absent entirely for a non-GM with nothing approved | player | `SessionHighlights.jsx:138-140` |  |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-017 | No step of play requires every player to hold a device: a reveal is findable afterward on the session page "the next morning"; a vote or safety tool has a spoken fallback | player | `CONCEPTS.md:614-623`; #542 | with a phone / without one · also: SESS-1, CAMP-18 |
+| IS-476 | A played session's way back to its table, for the GM, on Read and on Review alike: "Sweep the shelf" while any card from the session is still on its shelf, with how many, and "Open the table" always — Table mode does not close when a session ends, and the evening's board, scenes and what was shown are there as they were left. In Table mode the sweep is reached by the same name, "Sweep the shelf…", in the bar and at the foot of the phone face, where the drawing says "End of session…". The sweep itself is as drawn: each row settles on its own, and "Done" closes it (#1020) | GM | #1020; "Sweep the shelf" was at the foot of Review's checklist only (lane 3's drawing, D28), and nothing on a played session's page led to its table. A player has neither: what the table was shown is Read's "Shown at the table" | cards left on the shelf (both links, with the count); nothing left (Open the table alone); a player (neither) · also: SESS-4, TABLE-5 |
 
 **Also shown or reached here** (14): CA-096 (CAMP-2), CA-147 (CAMP-2), CA-230 (CAMP-5), IS-003 (CAMP-1), IS-092 (SESS-2), SE-001 (SESS-2), SE-002 (SESS-2), SE-015 (SESS-2), SE-094 (SESS-2), SE-116 (SESS-1), SE-133 (WIKI-12), SE-145 (SESS-4), SE-147 (SESS-2), SE-148 (SESS-2)
 
@@ -2439,7 +2444,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | IS-379 | Every version of a session’s summary is listed under it — when, and what made it (first write, rewrite after corrections, a GM’s edit) — and any version can be put back | GM | #659 lane 3 backfill (D51); `API-024` | one version; several; putting one back |
 | IS-465 | A transcript in the bin: on the Review tab, where the transcript and its speakers would be, a line saying it is in the bin, the day it is deleted for good and that nobody can read or search it until then, with **Restore**; after a restore, that it is restored, and whether the campaign's window will bin it again (#680) | GM | #680; built without a drawing, in the words of SE-057's state line. A GM restores it, where trashed audio needs an admin: the window is the campaign's own setting | in the bin, with its date; restoring; restored; restored and going back unless transcripts are kept for longer; a restore that failed |
 
-**Also shown or reached here** (16): IS-133 (WIKI-3), SE-001 (SESS-2), SE-002 (SESS-2), SE-004 (TABLE-1), SE-015 (SESS-2), SE-028 (SESS-3), SE-048 (SESS-3), SE-051 (SESS-3), SE-052 (SESS-3), SE-054 (WIKI-10), SE-057 (SESS-3), SE-069 (SESS-3), SE-071 (SESS-3), SE-072 (SESS-3), SE-094 (SESS-2), SH-044 (HOME-1)
+**Also shown or reached here** (17): IS-133 (WIKI-3), IS-476 (SESS-3), SE-001 (SESS-2), SE-002 (SESS-2), SE-004 (TABLE-1), SE-015 (SESS-2), SE-028 (SESS-3), SE-048 (SESS-3), SE-051 (SESS-3), SE-052 (SESS-3), SE-054 (WIKI-10), SE-057 (SESS-3), SE-069 (SESS-3), SE-071 (SESS-3), SE-072 (SESS-3), SE-094 (SESS-2), SH-044 (HOME-1)
 
 <a id="sess-5"></a>
 ### SESS-5 · Session: cancelled
@@ -2478,7 +2483,7 @@ _Today:_ new (#654)
 |---|---|---|---|---|
 | IS-202 | Session gets a Talk tab | member | #656 | — |
 
-**Also shown or reached here** (5): IS-135 (CAMP-19), IS-137 (CAMP-19), IS-138 (WIKI-4), IS-143 (CAMP-20), IS-156 (WIKI-3)
+**Also shown or reached here** (6): IS-135 (CAMP-19), IS-137 (CAMP-19), IS-138 (WIKI-4), IS-143 (CAMP-20), IS-156 (WIKI-3), IS-481 (CAMP-20)
 
 <a id="sess-7"></a>
 ### SESS-7 · Notes: session notes, my notes, GM notes
@@ -2843,7 +2848,7 @@ _Today:_ SessionShelf SweepPanel
 |---|---|---|---|---|
 | IS-264 | Continuity guard: contradictions vs. canon flagged, batched into the end-of-session sweep, never live (speculative) | GM | #237 | — |
 
-**Also shown or reached here** (1): IS-322 (TABLE-1)
+**Also shown or reached here** (2): IS-322 (TABLE-1), IS-476 (SESS-3)
 
 ## PREP — the GM getting ready
 
@@ -2926,7 +2931,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | SE-003 | "Prep this session" quick link | GM | `SessionDetail.jsx:1766-1773` | carries the session id into the picker · also: SESS-2 |
 | TB-086 | Prep-page "Session Shelf" header link — the entry point from Prep into the shelf | GM | `CampaignPlanning.jsx:1050-1057` | shown only when an eligible upcoming/in-progress session exists; hidden on phone · also: TABLE-1 |
 
-**Planned** (15)
+**Planned** (16)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2945,6 +2950,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | IS-342 | “Suggest a title” beside a recurring session’s name on its sheet, replacing the Series Titles tool | GM | #659 lane 5 | recurring only; suggestions; titled |
 | IS-354 | “Plan without a date” from the no-session state opens this page | GM | #659 lane 5 (D41) | — · also: PREP-4 |
 | IS-442 | "Suggest the next beat": an AI tool that reads what you want, the beats so far, the last recap and the open arcs and quests, and proposes one beat under Beats, with Add and Another; nothing goes in without Add | GM | #732 lane 6 scoping (D184); the button was drawn in Beats and in the Story arcs drawer with no tool behind it | busy; a proposed beat; nothing to suggest from yet · also: PREP-2 |
+| IS-475 | "Delete" beside "Rename" on each scene in the prep sheet's Shelf section: the delete Table mode's Scenes panel has (IS-318), at once and with an Undo (D12). The scene's cards stay on the shelf, under "No scene yet", and the undo files them back. And a card's "File it in" menu there offers every scene, the one it is in marked, then "No scene" (#1020) | GM | #1020; built without a drawing. The sheet could make and rename a scene but not delete one, and a card's menu left out the scene it was in | deleted, with Undo and how many cards went to "No scene yet"; an empty scene deleted; not deleted, with Try again; an undo refused because the name was taken since |
 
 **Also shown or reached here** (5): CA-145 (CAMP-2), IS-318 (TABLE-1), IS-347 (PREP-4), IS-348 (PREP-4), IS-352 (PREP-4)
 
@@ -3044,7 +3050,7 @@ _Today:_ GeneratorPanel, workbenchTools
 | PR-144 | AddToShelf: empty state when there's no upcoming session to shelve to | GM | `AddToShelf.jsx:54-74` | "No upcoming session to add this to — schedule one first." with a link to the campaign page when `campaignId` is supplied |
 | TB-085 | The session-prep tool's own dedicated "Add to shelf" — no picker, always targets the session the sheet is already about | GM | `workbenchTools.jsx:649-673,775-782` | success message links "Open the shelf" for that session; deliberately kept separate from the generic `AddToShelf` picker so a GM is never offered "add to shelf" twice with different semantics (`workbenchTools.test.jsx:660-662`) · also: TABLE-1 |
 
-**Planned** (9)
+**Planned** (10)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3057,6 +3063,7 @@ _Today:_ GeneratorPanel, workbenchTools
 | IS-341 | Add to shelf from any tool goes to this sheet’s session, into a scene if you pick one. The separate session picker (`PR-143`) goes | GM | #659 lane 5 | no scene; into a scene · also: TABLE-1 |
 | IS-343 | Names works like every other tool: its runs are in history and Re-open restores them, it can insert into the sheet and go to the shelf (#693) | GM | #659 lane 5; #693 | — · also: PREP-3 |
 | IS-345 | The Story arcs and Quests drawers show what is open, suggest, and quick-add. Full editing lives with the arcs and the quest log, not in Prep | GM | #659 lane 5 | — · also: CAMP-6, WIKI-13 |
+| IS-472 | A result in the Rules & bestiary drawer or the Wiki drawer can be read before it is inserted: its title opens Find's own preview (IS-380) in the drawer, in the results' place — the page as the GM reads it, a creature as its block, a rule as its text — with Insert (Keep, on Planning) still there and "Back to results"; Escape goes back too, and focus returns to the result it was opened from; typing in the search box is another way back (#1020) | GM | #1020, the owner's review ("no way to preview rules or items"); built without a drawing, as Table mode's preview panel (IS-380) at the drawer's width | results; a preview open, loading; a preview open; a preview that would not load, with Try again; inserted from the preview; in the phone's Tools sheet |
 
 **Also shown or reached here** (32): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), IS-353 (PREP-4), IS-432 (WIKI-19), IS-442 (PREP-1), PR-014 (PREP-1), PR-021 (PREP-1), PR-047 (PREP-4), PR-055 (PREP-4), PR-056 (PREP-4), PR-057 (PREP-4), PR-058 (PREP-4), PR-070 (WIKI-13), PR-074 (WIKI-13), PR-075 (WIKI-13), PR-079 (WIKI-13), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
 
@@ -3191,7 +3198,7 @@ _Today:_ `/campaigns/:id/wiki` (CampaignStoryline), WikiSearch
 | IS-065 | Rules-content search results tagged within the one wiki search box | member | #593 (+ #553) | — · also: WIKI-15 |
 | IS-124 | Wiki front page: a map of where the party is, recently revealed/updated articles, and the people the party has met | member | #593 | — |
 
-**Also shown or reached here** (5): CA-181 (CAMP-6), CA-186 (CAMP-6), IS-023 (TABLE-1), IS-203 (WIKI-10), TB-073 (TABLE-1)
+**Also shown or reached here** (6): CA-181 (CAMP-6), CA-186 (CAMP-6), IS-023 (TABLE-1), IS-203 (WIKI-10), IS-483 (SH-9), TB-073 (TABLE-1)
 
 <a id="wiki-2"></a>
 ### WIKI-2 · Browse a group (People, Places, Groups, Things, Events, Lore)
@@ -3236,7 +3243,7 @@ _Today:_ wiki category sidebar
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
-| IS-024 | Browse by group: People, Places, Groups, Things, Events, Lore | member | #593 | — |
+| IS-024 | Browse by group: People, Places, Groups, Things, Events, Lore, and Quests (the seventh row, to the quest log; every entry type has a row, a quest's being Quests, #1020) | member | #593 | — |
 | IS-025 | Quest added as a wiki article type | member | #593 | — · also: WIKI-13 |
 
 **Also shown or reached here** (2): WK-003 (WIKI-1), WK-029 (WIKI-1)
@@ -3375,7 +3382,7 @@ _Today:_ new (#654)
 |---|---|---|---|---|
 | IS-138 | A thread lives on an article's or a session's Talk tab | member | #654 | — · also: SESS-6 |
 
-**Also shown or reached here** (5): IS-135 (CAMP-19), IS-137 (CAMP-19), IS-143 (CAMP-20), IS-156 (WIKI-3), IS-201 (WIKI-3)
+**Also shown or reached here** (6): IS-135 (CAMP-19), IS-137 (CAMP-19), IS-143 (CAMP-20), IS-156 (WIKI-3), IS-201 (WIKI-3), IS-481 (CAMP-20)
 
 <a id="wiki-5"></a>
 ### WIKI-5 · Article: History tab
@@ -3775,7 +3782,7 @@ _Today:_ new (#593); today loot ledger, quest log on CampaignDetail
 | SE-134 | Loot & XP load error + retry | member | `SessionDetail.jsx:2192-2200` | without this the panel would look like "nothing was awarded" (#377) |
 | SE-135 | Loot & XP panel absent when nothing to show and no error | member | `SessionDetail.jsx:2192` | fetched unconditionally regardless of session status — see Notes |
 
-**Planned** (20)
+**Planned** (21)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3799,6 +3806,7 @@ _Today:_ new (#593); today loot ledger, quest log on CampaignDetail
 | IS-220 | GM approves, or edits then approves, a downtime entry | GM | #124 | pending/approved |
 | IS-221 | Per-member downtime-day totals shown between two sessions | member | #124 | — |
 | IS-234 | Pronoun shown on the party page | member | #653 | — |
+| IS-480 | The party page's XP and gold show their figures and a small "History" beside each, which opens the full entries (newest first, with the same Remove and its Undo) in a dialog titled "XP history" / "Gold history"; no History when there is none; Award XP and Add gold stay on the page (#1020: "only the current numbers shown and maybe a small history link") | member, GM | #1020; lane 8 P5 (D6) | the figure with History; the history dialog; none yet, no control |
 
 **Also shown or reached here** (3): CA-066 (CAMP-13), IS-088 (WIKI-3), PR-135 (PREP-2)
 
@@ -4000,7 +4008,7 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 - **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
 - **Decided (D74 to D85, 2026-09-21):** lane 9 drawn from the research: a sheet is its own document with source values, entries with provenance and hot resources, computed from a **definition that is data in a pack** — two per system, character and creature — with per-field visibility, the system's own creation steps and generators, declarative modifiers, prose left on the page, Foundry both ways and Pathbuilder in, versioned definitions and the block as the card's face at the table (`IS-404` to `IS-436`). The shape is `docs/design/character-sheets-spec.md`. **Reviewed by the owner the same day** ("Looks great"): Q11 to Q14 yes; levelling up added to the sheet (`IS-437`, D78); every derivation shown once with its components beneath; rolling during play is Foundry's, not Quest Board's (D85 amended).
 
-**Planned** (43)
+**Planned** (45)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4041,12 +4049,14 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 | IS-434 | Reminders: the printed rules a sheet shows once, from the definition, never per character (the proficiency table, the action icons, hero points) | member | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 reminders | at the foot of the sheet |
 | IS-435 | Versions: every save is a version of the sheet and any version can be put back, as a page's can; resource changes are not versions | GM, char-owner | #659 lane 9 (D74, D69), `docs/design/character-sheets-spec.md` §4.1 | an import as a version |
 | IS-436 | A group or party sheet (a Blades crew, a Fate ship, a Cypher band) as a third definition kind | GM | #659 lane 9, `docs/design/character-sheets-spec.md` §7 phase 3 | deferred: the vocabulary allows it; nothing drawn |
-| IS-437 | Level up on the sheet: when XP reaches the threshold, or the GM says so in a milestone campaign, the header offers Level up and the sheet walks the definition's levels table for the new level in order — hit points, the class's own features, feats and choices from the loaded content, skill increases, boosts — then shows What changes (every value before and after, with why) before Reach level n; a version is kept first so it can be put back | GM, char-owner | #659 owner review 2026-09-21 (D78 amended), `docs/design/character-sheets-spec.md` §5.5; built in lane 11 PR 16 | waiting in the header; a step with nothing to choose; an option outside the rank rules, disabled; Back at every step; 5e's improvement or feat |
+| IS-437 | Level up on the sheet: when XP reaches the threshold, or the GM says so in a milestone campaign, the header offers Level up and the sheet walks the definition's levels table for the new level in order — hit points, the class's own features, feats and choices from the loaded content, skill increases, boosts — then shows What changes (every value before and after, with why) before Reach level n; a version is kept first so it can be put back | GM, char-owner | #659 owner review 2026-09-21 (D78 amended), `docs/design/character-sheets-spec.md` §5.5; built in lane 11 PR 16 | waiting in the header; a step with nothing to choose; an option outside the rank rules, disabled; a feat it can't take, disabled with why: a prerequisite not met, or another class's feat ("A rogue feat.", D261); Back at every step; 5e's improvement or feat |
 | IS-459 | Actions on the sheet's Notes & actions page: the character's actions and activities, from feats, class features and the rules' basic actions, each with its action cost (one, two, three, reaction, free) and its full text; a basic-actions fold; no roll buttons (D85) and no explanatory lines (D208) | GM, char-owner | lane 11 PR 0 (D209, D85, D208) | Ossian's, PF2e; the basic actions fold closed and open; on a phone |
 | IS-460 | "Rest…" in the sheet header's menu: 5e's short rest and long rest, PF2e's daily preparations and Refocus; a small dialog says what the rest restores (hit dice, spell slots, focus, and what else the game's rules name) before Rest is pressed; it is a quick change with no version; hero points refill when a session starts, not by a rest | GM, char-owner | lane 11 PR 0 (D209) | PF2e: daily preparations; Refocus; 5e: short rest; long rest |
 | IS-462 | Reaching a level adds a milestone ("Ossian Vale reached level 7") tied to the campaign's last played session and shown on the campaign's history as milestones are today; the recap is not promised to say it (D210) | member | lane 11 PR 0 (D210); built in lane 11 PR 16 | a level reached; no session played yet |
 | IS-463 | "Make a sheet" on a person's or a creature's page that has none, from the page and from its sheet address: the GM on any of them, a character's own player on theirs; it opens the sheet it makes (IS-426 says what a page with no sheet says) | GM, char-owner | lane 11 PR 10 (D202, IS-426); built in lane 11 PR 10 | the button; making; refused by the server, with Try again · also: WIKI-3 |
 | IS-464 | "Carry on with …" on Members & characters: a character begun and left, kept for 30 days and offered under the person it is for, the GM seeing every one; the same on the page a sheet is being started for, where the sheet is not shown until it is finished (Q7) | GM, player | lane 11 PR 15 (Q7, D202); built in lane 11 PR 15 | a character with a name; one with none yet; cleared after 30 days · also: CAMP-8 |
+| IS-467 | A milestone campaign's GM hands the next level to the player: beside Level up in the sheet's header, a second, quieter choice, "Let Priya level up", marks the character's next level as waiting; once said, the header reads "Level 4 is waiting for Priya" with **Take it back**. The GM can still level the character, and reaching the level either way clears the mark. One level at a time, no version of the sheet, nothing to Discord (D255) | GM | #1007 (D255), on IS-437; built without a drawing, from the header's own pieces (the "Level n is waiting" chip and its ghost buttons) | not said: Level up and "Let Priya level up"; saying it; said: "Level 4 is waiting for Priya", Level up and Take it back; a character nobody plays, the last level, or an XP campaign: Level up alone; refused, in the server's words, with Dismiss |
+| IS-468 | A milestone campaign's player, once the GM has said so: the same "Level 4 is waiting", Level up and Not yet that an XP campaign's player sees at the threshold, and a row in the bell, "Level 4 is waiting for Tam Ridley", that opens the sheet (the bell's only: never an email or a Discord message). Until the GM says so, and after it is taken back, Level up says "In this campaign the GM says when a character reaches a level."; a lock on Level stops the player all the same (D255, D256) | char-owner | #1007 (D255, D256), on IS-437; built without a drawing: the player's state is IS-437's own | waiting; Not yet; not said, or taken back: no cue, and the sentence on Level up; Level locked by the GM; the bell's row while it waits; the bell's row once the level is reached or taken back ("A level was waiting for Tam Ridley", read) · also: SH-5 |
 
 **Also shown or reached here** (1): IS-461 (CAMP-9)
 
@@ -4123,7 +4133,7 @@ _Today:_ new UI (#437; backend shipped)
 | API-014 | Every campaign on the instance regardless of the admin's own membership: owner, GMs, member/session counts, Discord wiring, retention overrides, archived/deleted state (`GET /api/admin/campaigns`) | admin | `admin.py:890`. This is the example named in the sweep brief — confirmed still true; `ADMIN-2` in `SKELETON.md` already notes "backend shipped" |  |
 | API-015 | Reassign a campaign's owner without an offer — the only recovery when an owner has disappeared (`PUT /api/admin/campaigns/{id}/owner`) | admin | `admin.py:1009`. The *only* place this is surfaced today is a sentence of plain text in the admin user-delete confirmation dialog telling the operator to call it by hand: `pages/Admin.jsx:2486` — "…an admin can reassign it with PUT /api/admin/campaigns/{id}/owner" | also: CAMP-11 |
 
-**Planned** (5)
+**Planned** (6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4132,6 +4142,7 @@ _Today:_ new UI (#437; backend shipped)
 | IS-249 | Campaigns with more than one GM visibly distinguished | admin | #437 | — |
 | IS-250 | Discord delivery-failing indicator per campaign | admin | #437 | untested reads as false |
 | IS-395 | A campaign with no channel of its own gets nothing on Discord — there is no instance-wide fallback — and Admin's Campaigns lists it as None | GM, admin | #659 owner review 2026-09-20 (D67) | — · also: CAMP-12 |
+| IS-471 | Admin → Campaigns on a server with no campaigns says so ("No campaigns on this server yet.") where the table would be, rather than drawing a table with only its header (#872) | admin | #872; built without a drawing | no campaigns |
 
 **Also shown or reached here** (1): AD-014 (ADMIN-1)
 
@@ -4306,6 +4317,12 @@ _Today:_ Admin tab
 | AD-086 | Recording row shows the processing error message inline under the session title when audio processing failed | admin | `Admin.jsx:1482-1484` |  |
 | AD-087 | "Restore" action per trashed recording, returns it to "ready" | admin | `Admin.jsx:1364-1377, 1504-1512` | busy "…" |
 | AD-088 | "Retry" action per failed recording, re-queues processing | admin | `Admin.jsx:1379-1392, 1513-1521` | busy "…" |
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-470 | When a recording goes, on the on-disk table's row: "Kept 90 days, as the campaign asks: until 23 November", and the same sentence for the instance's setting and for a campaign narrowed to the instance cap; "Kept for good" where nothing removes it; "Waiting to be approved." and, once approved, that it goes at the next clean-up, under bin-once-approved. The date is the one the nightly sweep acts on (#872) | admin | #872; the first sentence is drawn on ADMIN-6; the other wordings are built without a drawing, in its shape | campaign's own days; the instance's; capped; kept for good; waiting for approval; approved; none for a recording in the bin, in flight or with no audio |
 
 <a id="admin-7"></a>
 ### ADMIN-7 · Backup
@@ -5016,12 +5033,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 466 | 466 |
+| IS | 478 | 478 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1735** | **1735** |
+| **Total** | **1747** | **1747** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

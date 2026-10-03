@@ -46,6 +46,8 @@ A = {
     'IS-150': (B, 'who is notified'), 'IS-151': (B, 'followers'), 'IS-159': (D, 'the panel'),
     'IS-160': (D, 'Mark all read; each unread row'), 'IS-161': (B, 'built when opened'),
     'IS-162': (D, 'A thread that was deleted'), 'IS-158': (D, 'the badge'), 'IS-198': (D, 'the bell in the bar'),
+    'IS-468': (B, 'WIKI-19, #1007: the row "Level 4 is waiting for Tam Ridley" (D255); one more kind in the panel, not drawn'),
+    'IS-466': (D, 'Show older, #1000'),
   },
   'SH-6': {
     'IS-304': (D, 'the live bar'), 'IS-305': (D, 'the session and the running time'),
@@ -60,6 +62,8 @@ A = {
   'SH-9': {
     'IS-298': (D, 'the search box'), 'IS-299': (D, 'one campaign only'), 'IS-300': (D, 'grouped by kind'),
     'IS-301': (D, 'a player searches'), 'IS-302': (D, 'GM only'), 'IS-303': (C, 'a real box in the phone bar'),
+    'IS-482': (D, 'the page behind “All N”, and on a phone (#1033)'),
+    'IS-483': (X, '#1033, built without a drawing: Find’s preview (IS-380, drawn on TABLE-1) in a dialog named for the rule; said in the caption'),
   },
 }
 n = collections.Counter(); unc = []; extra = []

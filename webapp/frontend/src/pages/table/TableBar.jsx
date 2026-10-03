@@ -12,7 +12,8 @@
  *   Find  Ctrl K           tonight's cards, then the wiki (TB-006, TB-046)
  *   Players' view ↗        what the table sees, in a new tab (TB-007, D111)
  *   Stop recording         or Start recording, where the GM is (D35)
- *   End of session…        the sweep (TB-009)
+ *   Sweep the shelf…       the sweep (TB-009), by the name the session page
+ *                          gives it; drawn as "End of session…" (IS-476)
  *   ?                      the keys (TB-043 to TB-045)
  *   Leave                  back to the session page (TB-001)
  *
@@ -24,6 +25,7 @@
  */
 
 import { Button, Icon, cx } from "../../ui/index.js";
+import { SWEEP_THE_SHELF } from "../../vocabulary.js";
 
 export function TableBar({
   sessionId,
@@ -62,7 +64,7 @@ export function TableBar({
             </Button>
             {record}
             <Button size="sm" onClick={onSweep}>
-              <Icon name="prep" /> End of session…
+              <Icon name="prep" /> {SWEEP_THE_SHELF}…
             </Button>
             <Button size="sm" aria-label="Keys" onClick={onKeys}>
               ?

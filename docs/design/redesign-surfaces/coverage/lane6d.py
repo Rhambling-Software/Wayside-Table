@@ -69,6 +69,7 @@ A = {
     'IS-219': (D, 'Pathfinder’s activities to pick from'), 'IS-220': (D, 'Approve; Edit first'),
     'IS-221': (D, 'Days spent: Ossian 4, Wren 2, Nix 3'), 'IS-234': (D, 'pronouns beside each member, in Who has been in it'),
     'CA-066': (E, 'CAMP-13, lane 2b: who may add loot'),
+    'IS-480': (D, 'XP history / Gold history: a small History beside each figure opens the entries (#1020)'),
     'IS-088': (D, 'Where we stand: the Pathfinder 2e scale, each change against a session'),
     'PR-135': prep,
   },

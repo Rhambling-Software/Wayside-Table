@@ -65,6 +65,8 @@ import { fetchMyPlan } from "../api/plan.js";
 import { changesTalk, fetchTalkCounts, onTalkRead } from "../api/discussions.js";
 import { changesSafetyWaiting } from "../api/safety.js";
 import { searchCampaign } from "../api/search.js";
+import { searchPagePath } from "../utils/searchPage.js";
+import { useRulePeek } from "../components/rulePeek/useRulePeek.jsx";
 import {
   fetchNotifications,
   fetchUnreadCount,
@@ -83,7 +85,7 @@ import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { useRouteFocus } from "./useRouteFocus.js";
 import { useScrollRestoration } from "./useScrollRestoration.js";
-import { HELP, PLAN_AND_BILLING, PROFILE, sessionLabel } from "../vocabulary.js";
+import { ACCESSIBILITY, HELP, PLAN_AND_BILLING, PROFILE, sessionLabel } from "../vocabulary.js";
 // The same doors the public pages' footer carries (lane 2, #728); one copy, so
 // the two footers cannot drift apart.
 import { PUBLIC_LINKS } from "./publicLinks.js";
@@ -150,6 +152,9 @@ export const NOTE_KIND = {
   // A handout shown to them (lane 8 PR 5, D61): wiki news, the same icon as
   // a suggestion waiting to be reviewed.
   handout_shown: "suggestions",
+  // "Level 4 is waiting for Tam Ridley" (D255, #1007): a milestone campaign's
+  // GM said so, and the character's player is told.
+  level_waiting: "level",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;
@@ -158,8 +163,13 @@ const ADMIN_PATH = /^\/admin\/([^/]+)$/;
 /** The page's `<main>`, which the skip link names. One frame, so one id. */
 const MAIN_ID = "main";
 const UNREAD_EVERY = 60_000;
+/** How many rows the bell brings back, and how many "Show older" adds. */
+const NOTES_PAGE = 20;
 const LIVE_EVERY = 30_000;
 const SEARCH_DEBOUNCE = 250;
+/** Ten of each of the four kinds: the server's default of twenty would cut
+ *  the wiki and the rules off behind two full kinds before them (#1033). */
+const PANEL_LIMIT = 40;
 
 /* ── The things the frame knows ───────────────────────────────────────────── */
 
@@ -386,24 +396,67 @@ function useNotifications() {
   }, []);
   usePoll(refreshCount, UNREAD_EVERY);
 
+  // The cursor for "Show older" (#1000): the page's `next_before`, null when
+  // the server says there is nothing older. `epoch` stamps each fresh open so
+  // an older page that lands after a re-open is dropped rather than appended
+  // to a list it does not belong to.
+  const [next, setNext] = useState(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const epoch = useRef(0);
+
   const load = useCallback(() => {
+    const mine = ++epoch.current;
     setLoading(true);
-    fetchNotifications({ limit: 20 })
+    setNext(null);
+    setLoadingMore(false);
+    setMoreFailed(false);
+    fetchNotifications({ limit: NOTES_PAGE })
       .then((d) => {
+        if (mine !== epoch.current) return;
         setItems(
           Array.isArray(d?.items)
             ? d.items.map((n) => ({ ...n, kind: NOTE_KIND[n.kind] ?? n.kind }))
             : [],
         );
+        setNext(d?.next_before ?? null);
         if (d?.unread != null) setUnread(Number(d.unread) || 0);
         setFailed(false);
       })
       .catch(() => {
+        if (mine !== epoch.current) return;
         setItems([]);
         setFailed(true);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (mine === epoch.current) setLoading(false);
+      });
   }, []);
+
+  const loadMore = useCallback(() => {
+    if (next == null) return;
+    const mine = epoch.current;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    fetchNotifications({ limit: NOTES_PAGE, before: next })
+      .then((d) => {
+        if (mine !== epoch.current) return;
+        const more = Array.isArray(d?.items)
+          ? d.items.map((n) => ({ ...n, kind: NOTE_KIND[n.kind] ?? n.kind }))
+          : [];
+        setItems((list) => {
+          const have = new Set(list.map((n) => n.id));
+          return [...list, ...more.filter((n) => !have.has(n.id))];
+        });
+        setNext(d?.next_before ?? null);
+      })
+      .catch(() => {
+        if (mine === epoch.current) setMoreFailed(true);
+      })
+      .finally(() => {
+        if (mine === epoch.current) setLoadingMore(false);
+      });
+  }, [next]);
 
   const onRead = useCallback(
     (id) => {
@@ -420,7 +473,18 @@ function useNotifications() {
     markAllRead().catch(refreshCount);
   }, [refreshCount]);
 
-  return { unread, items, loading, failed, load, onRead, onMarkAll };
+  return {
+    unread,
+    items,
+    loading,
+    failed,
+    load,
+    onRead,
+    onMarkAll,
+    onMore: next != null ? loadMore : undefined,
+    loadingMore,
+    moreFailed,
+  };
 }
 
 /**
@@ -436,7 +500,7 @@ function useCampaignSearch(campaignId, gm) {
   const [typed, setTyped] = useState({ id: null, text: "" });
   const [deep, setDeep] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState({ key: null, items: [], failed: false });
+  const [answer, setAnswer] = useState({ key: null, items: [], counts: null, total: null, failed: false });
 
   const value = typed.id === campaignId ? typed.text : "";
   const term = value.trim();
@@ -448,15 +512,25 @@ function useCampaignSearch(campaignId, gm) {
     if (!asking) return undefined;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      searchCampaign(campaignId, term, { transcripts: deep, signal: ctrl.signal })
-        .then((d) => setAnswer({ key, items: Array.isArray(d?.items) ? d.items : [], failed: false }))
+      searchCampaign(campaignId, term, { transcripts: deep, limit: PANEL_LIMIT, signal: ctrl.signal })
+        .then((d) =>
+          setAnswer({
+            key,
+            items: Array.isArray(d?.items) ? d.items : [],
+            // How many there are, which the list in hand stops short of once
+            // a kind has more than the panel is sent (#1033).
+            counts: d?.by_kind ?? null,
+            total: d?.total ?? null,
+            failed: false,
+          }),
+        )
         .catch((err) => {
           if (err?.name === "AbortError") return;
           // CA-095: the server's "One more letter." is not a failure, and the
           // component says it itself from the query's length. We only get here
           // if the server's idea of too-short is longer than ours.
           const short = err?.status === 400 && /one more letter/i.test(err?.message ?? "");
-          setAnswer({ key, items: [], failed: !short });
+          setAnswer({ key, items: [], counts: null, total: null, failed: !short });
         });
     }, SEARCH_DEBOUNCE);
     return () => {
@@ -469,6 +543,8 @@ function useCampaignSearch(campaignId, gm) {
     value,
     onChange: (text) => setTyped({ id: campaignId, text }),
     results: answered && !answer.failed ? answer.items : [],
+    counts: answered && !answer.failed ? answer.counts : null,
+    total: answered && !answer.failed ? answer.total : null,
     loading: asking && !answered,
     error: answered && answer.failed,
     onRetry: () => setAttempt((n) => n + 1),
@@ -584,10 +660,13 @@ export default function AppFrame() {
   // The page's region: where the skip link lands, and where focus goes after
   // a change of page (#780, `IS-292`, `IS-296`).
   const mainRef = useRef(null);
-  // Before `useRouteFocus`: `.book__main` is back where a new page wants it
+  // The element that scrolls: `.book__scroll`, which holds the `<main>` and
+  // the footer after it (#1020). Position is its; focus is `mainRef`'s.
+  const scrollRef = useRef(null);
+  // Before `useRouteFocus`: `.book__scroll` is back where a new page wants it
   // — the top, or a fragment's target — before focus moves onto the same
   // target, so the two land together rather than fighting over it (#796).
-  useScrollRestoration(mainRef, pathname, hash);
+  useScrollRestoration(scrollRef, pathname, hash);
   // `arrived`: the frame was mounted by a navigation from another frame —
   // Leave in Table mode, which is a frame of its own (lane 5) — rather than
   // by the document loading, so its first page is an arrival too (#780).
@@ -663,6 +742,7 @@ export default function AppFrame() {
   useDocumentTitle(titleFor(bar.crumb));
   const notes = useNotifications();
   const search = useCampaignSearch(campaignId, gm);
+  const rulePeek = useRulePeek(campaignId);
   // Never inside Table mode (IS-309), which is a frame of its own now (D111)
   // and so never renders in this one.
   const live = useLiveSession(campaignId, true);
@@ -691,6 +771,7 @@ export default function AppFrame() {
     // sheet, which has no `billing` prop at all.
     if (hosted) rows.push({ label: PLAN_AND_BILLING, icon: "owner", href: "/profile/plan" });
     rows.push({ label: HELP, icon: "help", href: "/help" });
+    rows.push({ label: ACCESSIBILITY, icon: "view-as", href: "/accessibility" });
     if (user?.is_admin) rows.push({ label: "Admin", icon: "settings", href: "/admin" });
     return rows;
   }, [user?.is_admin, hosted]);
@@ -732,14 +813,26 @@ export default function AppFrame() {
     loadNotes();
   }, [loadNotes]);
 
+  // The page behind the panel (#1033): three of a kind here, then "All 14 in
+  // Wiki" and "See all" go to it, and so does Enter in the box. The GM's
+  // transcript switch goes with them, so the page lists what the panel
+  // counted.
+  const deep = Boolean(search.transcripts?.value);
+  const searchPage = (kind) =>
+    searchPagePath(campaignId, search.value, { kinds: kind ? [kind] : undefined, transcripts: deep });
   const searchBox = campaignId ? (
     <Search
       {...search}
       campaign={campaign?.name}
-      onOpen={(r) => r.href && navigate(r.href)}
-      // No results page yet, so neither "All N in Sessions" nor "See all" is
-      // offered: lane 3 builds the one they would lead to.
-    />
+      // A rule has no page of its own, so it opens in place; everything else
+      // is somewhere to go.
+      onOpen={(r, from) => rulePeek.open(r, from) || (r.href && navigate(r.href))}
+      groupHref={searchPage}
+      seeAllHref={searchPage()}
+      onSubmit={() => go(searchPage())}
+    >
+      {rulePeek.dialog}
+    </Search>
   ) : null;
 
   return (
@@ -749,6 +842,7 @@ export default function AppFrame() {
       <SkipLink className="qb" target={MAIN_ID} />
       <AppBar
         className="qb"
+        brandHref="/dashboard"
         crumb={bar.crumb}
         title={bar.title}
         sub={bar.sub}
@@ -765,6 +859,9 @@ export default function AppFrame() {
             loading={notes.loading}
             error={notes.failed}
             onRetry={notes.load}
+            onMore={notes.onMore}
+            moreBusy={notes.loadingMore}
+            moreError={notes.moreFailed}
           />
         }
         me={
@@ -788,6 +885,20 @@ export default function AppFrame() {
       <Book
         mainId={MAIN_ID}
         mainRef={mainRef}
+        scrollRef={scrollRef}
+        /* The same six doors the public pages carry, from the same array
+           (`publicLinks.js`): the version, the project, Help, Accessibility,
+           Privacy and Licences & notices. Signed in or out, the accessibility
+           statement and the privacy policy are the same pages, and the footer
+           is the only door either of them has.
+
+           At the bottom of the page, at every width (#1020): after the
+           `<main>` and inside the scroller, so it is reached by scrolling to
+           the end rather than taking the screen's lines for good, and is a
+           top-level `contentinfo` with the page's landmark holding only the
+           page. It sits under the page's column only — the Contents rail
+           beside it keeps the window's whole height. */
+        foot={<Footer className="qb" version={version} links={PUBLIC_LINKS} />}
         rail={
           <Contents
             className="qb"
@@ -805,13 +916,6 @@ export default function AppFrame() {
           <Outlet />
         </div>
       </Book>
-
-      {/* The same six doors the public pages carry, from the same array
-          (`publicLinks.js`): the version, the project, Help, Accessibility,
-          Privacy and Licences & notices. Signed in or out, the accessibility
-          statement and the privacy policy are the same pages, and the footer
-          is the only door either of them has. */}
-      <Footer className="qb" version={version} links={PUBLIC_LINKS} />
 
       <ContentsSheet
         className="qb"

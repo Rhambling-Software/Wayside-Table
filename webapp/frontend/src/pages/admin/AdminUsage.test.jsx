@@ -118,6 +118,13 @@ describe("AdminUsage", () => {
     expect(screen.getByText("By campaign")).toBeVisible();
     expect(screen.getByText("The latest runs")).toBeVisible();
     expect(screen.getAllByText("The Amberwake Accord").length).toBeGreaterThan(0);
+    // A table that scrolls sideways on a phone is reachable from the keyboard
+    // and named (#367, scrollable-region-focusable).
+    for (const name of ["Usage by month", "Usage by campaign", "The latest runs"]) {
+      const region = screen.getByRole("region", { name });
+      expect(region).toHaveClass("tscroll");
+      expect(region).toHaveAttribute("tabindex", "0");
+    }
   });
 
   it("marks a test run as a test rather than an untitled session (D227)", async () => {

@@ -112,6 +112,9 @@
 .panelbed--full .menu__scroll { overflow: visible; }
 /* A bar drawn on the page it would sit on, with a little of that page under it. */
 .under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+/* IS-472 (#1020): Find's preview (the table's .peek) inside a drawer, on the sheet's paper. */
+.lookup--paper .peek { gap: var(--sp-2); padding: var(--sp-3); background: var(--paper); border-color: var(--rule); border-radius: var(--r-2); }
+.lookup--paper .lk__title.linkish { font-weight: 600; font-size: inherit; }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -271,7 +274,7 @@ const GM_WITH_PLANNING = [['planning', 'Planning', null, null, 'map']].concat(GM
 window.QBS.config.gmSections = GM_WITH_PLANNING;
 window.QBS.config.wikiToc = function (active, o) {
   const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
-    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'], ['w-quests', 'Quests'], ['w-map', 'The map'],
     ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
   if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
   return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
@@ -432,18 +435,50 @@ function sceneGroup(s, o) {
   const map = s.map ? `${ic('map')} Paired with <b>${esc(s.map)}</b>` : `<button type="button" class="linkish">Pair a Foundry map</button>`;
   const name = o.renaming && s === SCENES[0] ? `<span class="row-wrap"><input class="field" value="${esc(s.name)}" aria-label="Scene name" style="max-width: 16rem">${b('Save', { primary: true })}${b('Cancel', { ghost: true })}</span>` : `<span class="sg__name">${esc(s.name)}</span>`;
   return `<div class="sg"><div class="sg__head">${name}
-      <span class="sg__meta">${s.cards.length ? `${s.cards.length} card${s.cards.length === 1 ? '' : 's'}` : 'Empty'} &middot; ${map} &middot; <button type="button" class="linkish">Rename</button></span></div>
+      <span class="sg__meta">${s.cards.length ? `${s.cards.length} card${s.cards.length === 1 ? '' : 's'}` : 'Empty'} &middot; ${map} &middot; <button type="button" class="linkish">Rename</button> &middot; <button type="button" class="linkish">Delete</button></span></div>
     ${s.cards.length ? `<ul class="list">${s.cards.map(shelfRow).join('')}</ul>`
       : `<div class="sg__empty">Nothing in it yet.</div>`}</div>`;
+}
+/* IS-475 (#1020): Delete is in the scene's own line, beside Rename: at once, with an
+   Undo (D12), the delete Table mode's Scenes panel has. Its cards stay on the shelf,
+   under "No scene yet", and the Undo files them back. A notice from the last thing
+   done sits at the top of the section. */
+function shelfNotice(k) {
+  const n = (cls, ico, t, d, acts) => `<div class="banner ${cls}" style="margin-bottom: var(--sp-3)">${ic(ico)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span><span class="banner__acts">${acts}</span></div>`;
+  return {
+    deleted: n('banner--quiet', 'good', 'Sallow Reach ferry is deleted', 'Its two cards are unfiled, under &ldquo;No scene yet&rdquo;.', b('Undo')),
+    deletedOne: n('banner--quiet', 'good', 'Sallow Reach ferry is deleted', 'Its one card is unfiled, under &ldquo;No scene yet&rdquo;.', b('Undo')),
+    deletedEmpty: n('banner--quiet', 'good', 'Kettlebridge is deleted', '', b('Undo')),
+    failed: n('banner--warn', 'warning', 'Sallow Reach ferry was not deleted', 'It is still there, with its cards in it.', b('Try again') + b('Dismiss', { ghost: true })),
+    undoTaken: n('banner--warn', 'warning', 'Sallow Reach ferry did not come back', 'A scene called Sallow Reach ferry was made since. Rename that one, then try again.', b('Try again') + b('Dismiss', { ghost: true })),
+    undoFailed: n('banner--warn', 'warning', 'Sallow Reach ferry did not come back', 'It is still deleted, and its cards are still unfiled.', b('Try again') + b('Dismiss', { ghost: true })),
+  }[k] || '';
 }
 function shelfSection(o) {
   o = o || {};
   const cards = SCENES.reduce((a, s) => a + s.cards.length, 0);
+  const gone = o.gone != null ? SCENES[o.gone] : null;
+  const kept = SCENES.filter(x => x !== gone);
+  const loose = (gone ? gone.cards : []).concat(o.unfiled ? [['The Blackfen adder', 'Creature', false]] : []);
   return `<section class="sec${o.first ? ' sec--first' : ''}" data-sec="p-shelf"><div class="sec__head"><h2>Shelf</h2>
       <span class="faint">${cards} cards &middot; 2 show at the start</span></div>
+    ${shelfNotice(o.notice)}
     <div class="row-wrap" style="margin-bottom: var(--sp-4)">${b(`${ic('table')} Open the board`)}${b(`${ic('add')} New scene`, { ghost: true })}</div>
     ${o.naming ? `<div class="sg"><div class="row-wrap"><input class="field" value="The assay yard" aria-label="Name the new scene" style="max-width: 22rem">${b('Make the scene', { primary: true })}${b('Cancel', { ghost: true })}</div></div>` : ''}
-    ${SCENES.map(x => sceneGroup(x, o)).join('')}${o.unfiled ? `<div class="sg"><div class="sg__head"><span class="sg__name">No scene yet</span><span class="sg__meta">1 card &middot; file it from its menu, or leave it</span></div><ul class="list">${shelfRow(['The Blackfen adder', 'Creature', false])}</ul></div>` : ''}</section>`;
+    ${kept.map(x => sceneGroup(x, o)).join('')}${loose.length ? `<div class="sg"><div class="sg__head"><span class="sg__name">No scene yet</span><span class="sg__meta">${loose.length} card${loose.length === 1 ? '' : 's'} &middot; file it from its menu, or leave it</span></div><ul class="list">${loose.map(shelfRow).join('')}</ul></div>` : ''}</section>`;
+}
+/* IS-475: a card's "File it in" lists every scene, the one it is in marked, then
+   "No scene". It used to leave the card's own scene out. */
+function fileMenuBed() {
+  const row = `<li><div class="list__main"><div class="list__title">Odile Marsh <span class="faint" style="font-weight: 400">&middot; NPC</span></div></div>
+    <span class="list__end">${b('Move', { ghost: true })}</span></li>`;
+  const items = [['The coast road', true], ['Sallow Reach ferry', false], ['Kettlebridge', false], ['No scene', false]];
+  return `<div class="panelbed panelbed--pad"><div style="max-width: 36rem; margin: 0 auto">
+    <div class="sg"><div class="sg__head"><span class="sg__name">The coast road</span><span class="sg__meta">3 cards</span></div><ul class="list">${row}</ul></div>
+    <div class="menu" style="max-width: 17rem; margin: 0 0 0 auto">
+      <div class="menu__head"><b>File it in</b></div>
+      <ul class="menu__list">${items.map(([x, on]) => `<li><button type="button" role="menuitemradio" aria-checked="${on}">${on ? '&check; ' : ''}${esc(x)}</button></li>`).join('')}</ul>
+    </div></div></div>`;
 }
 
 /* ── The margin (PREP-2) ──────────────────────────────────────────────── */
@@ -460,7 +495,7 @@ const TOOLS = [
   ['wiki', 'Wiki', `${QB.wiki.counts.all} articles`, 'wiki'],
 ];
 const chips = (xs, on) => `<div class="row-wrap">${xs.map(x => `<button type="button" class="chip chip--btn" aria-pressed="${x === on}">${esc(x)}</button>`).join('')}</div>`;
-const lk = (title, meta, act) => `<div class="lk"><div><div class="lk__title">${esc(title)}</div><div class="lk__meta">${meta}</div></div>${b(act || 'Insert')}</div>`;
+const lk = (title, meta, act) => `<div class="lk"><div><button type="button" class="linkish lk__title" aria-label="Preview ${esc(title)}">${esc(title)}</button><div class="lk__meta">${meta}</div></div>${b(act || 'Insert')}</div>`;
 const DRAWERS = {
   arcs: () => `<span class="label">Story arcs</span>
     <ul class="drawer__rows">
@@ -551,13 +586,13 @@ function sheetDoc(o) {
 function phoneDoc() {
   return `<div class="doc">${sheetHead({ phone: true })}<div class="prep prep--phone"><div>${sheetSections({})}</div></div></div>`;
 }
-function toolsSheet(open) {
+function toolsSheet(open, inner) {
   return `<div class="sheet"><button type="button" class="sheet__scrim" aria-label="Close tools"></button>
     <div class="sheet__panel"><div class="sheet__grip" aria-hidden="true"></div>
       <div class="spread" style="margin-bottom: var(--sp-3)"><span class="rail__title">Tools</span>${b('Close')}</div>
       <div class="margin" style="position: static">
         ${TOOLS.map(([k, l, s, i]) => `<button type="button" class="btn tool" aria-expanded="${open === k}"><span>${ic(i)}${esc(l)}<small>${esc(s)}</small></span></button>
-          ${open === k ? `<div class="drawer" style="box-shadow: none">${DRAWERS[k]()}</div>` : ''}`).join('')}
+          ${open === k ? `<div class="drawer" style="box-shadow: none">${inner || DRAWERS[k]()}</div>` : ''}`).join('')}
       </div></div></div>`;
 }
 
@@ -963,6 +998,11 @@ SECTIONS.push(`<section class="screen" id="scenes">
   <div class="grid grid--pair">
     ${shot('Making a scene with nothing in it', 'Named now, filled later. Kettlebridge was made the same way on Tuesday.', docBed(shelfSection({ naming: true, first: true })))}
     ${shot('Renaming a scene, and a card with no scene yet', 'Rename is in the scene’s own line; a card added with “No scene” waits in its own group (IS-339).', docBed(shelfSection({ renaming: true, unfiled: true, first: true })))}
+    ${shot('Deleting a scene', 'IS-475 (#1020): Delete sits beside Rename and acts at once, with an Undo (D12). The scene&rsquo;s cards stay on the shelf, under &ldquo;No scene yet&rdquo;, and the Undo files them back.', docBed(shelfSection({ gone: 1, notice: 'deleted', first: true })))}
+    ${shot('Deleting a scene with one card, and one with none', 'The sentence agrees with the count; an empty scene says only that it is deleted.', docBed(shelfNotice('deletedOne') + shelfNotice('deletedEmpty')))}
+    ${shot('It was not deleted', 'The scene is still there, with its cards. Try again, or Dismiss.', docBed(shelfSection({ notice: 'failed', first: true })))}
+    ${shot('An Undo that did not work', 'When the name was taken since, it says which, and to rename that one first. Otherwise it says the scene is still deleted.', docBed(shelfNotice('undoTaken') + shelfNotice('undoFailed')))}
+    ${shot('File it in', 'IS-475: every scene is offered, the one the card is in marked, then &ldquo;No scene&rdquo;. A card already in a scene says Move; one in none says File it.', fileMenuBed())}
     ${shot('Putting something into a scene', 'Add to shelf goes to this session, so the only question left is which scene.',
       `<div class="panelbed panelbed--pad"><div style="max-width: 36rem; margin: 0 auto">
         ${block('Read-aloud', 'Tue 21:22', esc(P.generated[1].out), [b('Pin'), b('Add to shelf', { pressed: true }), b('Remove', { ghost: true })])}
@@ -974,6 +1014,35 @@ SECTIONS.push(`<section class="screen" id="scenes">
   </div>
 </section>`);
 
+/* IS-472 (#1020): a result in Rules & bestiary or Wiki can be read before it is
+   inserted. Its title is a button; choosing it draws Find's own preview (IS-380,
+   TABLE-1) in the results' place, at the drawer's width: the page as the GM reads
+   it, a creature as its block, a rule as its text. Insert is there too, and "Back
+   to results" (Escape does the same, and focus goes back to the result). Typing in
+   the search box is another way back. On Planning, Insert is Keep. */
+function peekDrawer(k, o) {
+  o = o || {};
+  const rule = k === 'rules';
+  const label = rule ? 'Rules &amp; bestiary' : 'Wiki';
+  const lookup = (rule ? 'Search rules and bestiary' : 'Search the wiki');
+  const from = rule ? 'From the rules' : 'From the wiki';
+  const back = b('Back to results', { ghost: true });
+  const head = `<div class="peek__head"><span class="label">${from}</span><span class="grow"></span>${back}</div>`;
+  let body;
+  if (o.loading) body = `<div class="fb fb--state" style="height: 8rem"><span class="busy"><span class="spin" aria-hidden="true"></span> Loading&hellip;</span></div>`;
+  else if (o.failed) body = `<div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">This would not load</span><span class="banner__d">Nothing in the sheet changed.</span></span><span class="banner__acts">${b('Try again')}</span></div>`;
+  else {
+    const face = rule
+      ? `<p class="peek__title"><b>Blackfen adder</b> <span class="faint">Creature 3</span></p>${statline(REFS[0].stats)}`
+      : `<p class="peek__title"><b>Kettlebridge</b> <span class="faint">Place</span></p>
+         <p class="prose" style="margin: 0">A river town of grey stone, where the assay office stamps every cargo that crosses and shuts its gates at dusk.</p>`;
+    const gm = rule ? `<span class="chip">${ic('lock')} GM only</span>` : '';
+    body = `${face}<div class="drawer__acts">${o.done ? `<span class="ins__state" role="status">${ic('good')} In the sheet</span>` : b('Insert')}${gm}</div>`;
+  }
+  return `<div class="lookup lookup--paper"><span class="label">${label}</span>
+    <input class="field" type="search" value="${rule ? 'adder' : 'kettlebridge'}" aria-label="${lookup}">
+    <section class="peek" aria-label="${from}">${head}${body}</section></div>`;
+}
 const drawerShot = (k, cap, note) => shot(cap, note, `<div class="drawerbed"><div class="drawer">${DRAWERS[k]()}</div></div>`);
 SECTIONS.push(`<section class="screen" id="tools">
   <div class="screen__head"><span class="sid">PREP-2</span><h2>The tools</h2></div>
@@ -988,6 +1057,11 @@ SECTIONS.push(`<section class="screen" id="tools">
     ${drawerShot('improv', 'Improv (D44)', 'Was “At the table”. The rumour mill moved in from Quests and kept As a plot thread. True, distorted and false say so in words.')}
     ${drawerShot('rules', 'Rules & bestiary', 'Search across the campaign’s packs, with GM-only records marked. Bulk stat conversion is here, per D5.')}
     ${drawerShot('wiki', 'Wiki', 'Insert puts a link and a summary into the sheet.')}
+    ${shot('Rules &amp; bestiary, reading a result', 'IS-472 (#1020): a result&rsquo;s title opens Find&rsquo;s preview in the results&rsquo; place: a creature as its block, a rule as its text. Insert is still there, and Back to results.', drawerBed(peekDrawer('rules')))}
+    ${shot('Wiki, reading a result', 'The page as the GM reads it. Escape goes back too, and focus returns to the result it was opened from.', drawerBed(peekDrawer('wiki')))}
+    ${shot('Inserted from the preview', 'The row it came from says the same when Back to results is pressed.', drawerBed(peekDrawer('rules', { done: true })))}
+    ${shot('Opening it', '', drawerBed(peekDrawer('wiki', { loading: true })))}
+    ${shot('It would not load', 'Says what was left alone, with Try again; the search box and Back to results still work.', drawerBed(peekDrawer('wiki', { failed: true })))}
   </div>
   <h3 style="margin-top: var(--sp-6)">Each tool, with what it makes</h3>
   <p class="screen__cap">The four tools the first draw left as a chip, with their inputs and results, and the arc
@@ -1064,6 +1138,7 @@ SECTIONS.push(`<section class="screen" id="phone">
   <div class="grid">
     ${shot('The top of the sheet', 'Everything the desktop has, in reading order.', prepPage({ viewer: 'gm', phone: true }, phoneDoc()), 'shot--phone shot--screen')}
     ${shot('Tools, open on Names', 'On the bus, four names for Kettlebridge.', prepPage({ viewer: 'gm', phone: true }, phoneDoc()) + toolsSheet('names'), 'shot--phone shot--screen')}
+    ${shot('Tools, reading a rule', 'IS-472: the preview in the Tools sheet. Escape goes back to the results; it does not close the sheet under it.', prepPage({ viewer: 'gm', phone: true }, phoneDoc()) + toolsSheet('rules', peekDrawer('rules')), 'shot--phone shot--screen')}
   </div>
 </section>`);
 

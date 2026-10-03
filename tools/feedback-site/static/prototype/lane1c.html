@@ -325,7 +325,7 @@ window.QBS.config.sections = sectionsFor('gm');
 window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
 window.QBS.config.wikiToc = function (active, o) {
   const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
-    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'], ['w-quests', 'Quests'], ['w-map', 'The map'],
     ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
   if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
   return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
@@ -689,7 +689,7 @@ function recordingDoc(o) {
           <input class="field" value="" style="max-width: 5.5rem" aria-label="Months to keep transcripts" disabled><span class="faint">months</span>
         </div>
         <div class="form__hint">This instance keeps transcripts <b>for good</b>, and sets no limit.
-          ${ic('warning')} There is no bin behind a deleted transcript, the way there is for audio.</div>
+          A transcript that goes waits in a bin first, as audio does, and you are told three days before it goes for good.</div>
       </div>
     </section>
 
@@ -736,30 +736,32 @@ function retentionConfirm(kind) {
   </div></div>`;
   if (kind === 'both') return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>Shorten both?</h3>
-    <p style="margin: 0"><b class="modal__danger">Transcripts: eight sessions&rsquo; go for good</b> &mdash; Sessions&nbsp;1
-      to&nbsp;8. There is no bin behind a transcript, and for six of them the audio is already gone.</p>
-    <p style="margin: var(--sp-3) 0 0"><b>Recordings: three sessions&rsquo; audio goes to the bin</b> for a week, with
-      three days&rsquo; warning before it goes for good.</p>
+    <p style="margin: 0"><b>Transcripts: eight sessions go to the bin</b> &mdash; Sessions&nbsp;1
+      to&nbsp;8.</p>
+    <p style="margin: var(--sp-3) 0 0"><b>Recordings: three sessions&rsquo; audio goes to the bin</b> as well.</p>
+    <p style="margin: var(--sp-3) 0 0">Both stay in the bin a week, and you are told three days before they go for good.
+      Until then nobody can read or search a transcript in the bin, and a GM can restore it from its session&rsquo;s
+      Review tab.</p>
     <div class="modal__take">
       <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
       <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
     </div>
     <div class="modal__acts"><button type="button" class="btn">Cancel</button>
-      <button type="button" class="btn btn--danger">Shorten both</button></div>
+      <button type="button" class="btn btn--primary">Shorten both</button></div>
   </div></div>`;
   return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>Keep transcripts for 3 months?</h3>
     <p style="margin: 0"><b>Eight sessions have transcripts older than that</b> &mdash; Sessions&nbsp;1 to&nbsp;8, March
-      to June, including <i>The Amberwake Accord</i>. They go the next time the nightly clean-up runs.</p>
-    <p style="margin: var(--sp-3) 0 0"><b class="modal__danger">A deleted transcript is gone.</b> There is no bin behind
-      it the way there is for a recording &mdash; and for six of these eight the audio has already been binned, so the
-      transcript is the only record left of what was said.</p>
+      to June, including <i>The Amberwake Accord</i>. They go to the bin the next time the nightly clean-up runs.</p>
+    <p style="margin: var(--sp-3) 0 0">They stay in the bin a week, and you are told three days before they go for good.
+      Until then nobody can read or search them, and a GM can restore one from its session&rsquo;s Review tab. The
+      summaries are not touched.</p>
     <div class="modal__take">
       <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
       <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
     </div>
     <div class="modal__acts"><button type="button" class="btn">Cancel</button>
-      <button type="button" class="btn btn--danger">Keep for 3 months</button></div>
+      <button type="button" class="btn btn--primary">Keep for 3 months</button></div>
   </div></div>`;
 }
 
@@ -1569,7 +1571,7 @@ function setup(k) {
       <div class="form__hint">${ic('warning')} Audio is the most personal thing this server will hold: it is everyone at the table, in their own voice.</div></div>
     <div class="ret"><div class="ret__h"><b>Transcripts</b><span class="faint">the words</span></div>
       <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Keep them</button><button type="button" class="btn btn--sm" aria-pressed="false">Keep for</button></div>
-      <div class="form__hint">There is no bin behind a transcript. Where audio has already gone, it is the only record of a session.</div></div>
+      <div class="form__hint">A transcript that goes waits in a bin first, as audio does. Where audio has already gone, it is the only record of a session.</div></div>
     <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Next: AI', { primary: true })}${pbtn('Skip for now', { ghost: true })}</div>`, { wide: true });
   if (k === 'ai') return pub(`<span class="label">Setting up this server</span><h1>The models</h1>${steps}
     <p class="pub__lead">One turns speech into text, the other writes summaries. Without the first, sessions can be

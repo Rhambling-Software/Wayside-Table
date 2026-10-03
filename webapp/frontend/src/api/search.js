@@ -1,7 +1,9 @@
 /**
- * The app bar's search (#667, SH-9).
+ * The app bar's search (#667, SH-9), and its results page (#1033; its address
+ * is `utils/searchPage.js`).
  *
  *   GET /api/campaigns/{id}/search-all?q=…[&kinds=session,wiki][&transcripts=1]
+ *       [&full=1][&limit=40]
  *       → { q, items: [{ id, kind, title, line, href, gm, spoken }],
  *           total, by_kind }
  *
@@ -14,8 +16,17 @@
  * the scope is the whole of the scoping (settled 15 September).
  *
  * `transcripts` is D16's switch and is the GM's alone — the server decides
- * that, not this module; a player asking for it simply gets nothing back that
- * they could not already see.
+ * that, not this module, and refuses a player who asks (403). A caller that
+ * is not a GM's does not send it.
+ *
+ * `full` is the results page's: every match of each kind, up to the server's
+ * bound of 200 a kind, where the panel gets ten. `by_kind` is how many there
+ * are either way, so the panel can say "All 14 in Wiki" and the page "the
+ * first 200 of 340".
+ *
+ * `limit` is the cap on the whole list (the server's default is 20, its most
+ * 50). The app bar asks for 40 — ten of each of four kinds — so that a kind
+ * late in the order is not cut off by two full ones before it.
  *
  * Two answers are not failures:
  *   - a 400 whose detail is "One more letter." is CA-095, which the `Search`
@@ -31,10 +42,12 @@
 
 import { request } from "./client.js";
 
-export const searchCampaign = (campaignId, q, { kinds, transcripts = false, signal } = {}) => {
+export const searchCampaign = (campaignId, q, { kinds, transcripts = false, full = false, limit, signal } = {}) => {
   const params = new URLSearchParams({ q });
   if (kinds?.length) params.set("kinds", kinds.join(","));
   if (transcripts) params.set("transcripts", "1");
+  if (full) params.set("full", "1");
+  if (limit) params.set("limit", String(limit));
   return request(`/api/campaigns/${campaignId}/search-all?${params.toString()}`, {
     signal,
     cache: false,
