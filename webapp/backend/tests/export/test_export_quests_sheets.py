@@ -1099,6 +1099,23 @@ async def test_an_older_file_brings_neither_and_imports_as_it_always_did(
     new_id = await _import(api, _zip(file))
     [award] = await _rows(db, XpAward, new_id)
     assert award.created_at.year > 2020
+    # Nor are 17's parties read, or what 17 says an award was for: a
+    # ``parties`` that 17 would refuse is no refusal here, and every award is
+    # the party's, as it always was.
+    file = _file(version)
+    file["parties"] = "not parties at all"
+    file["xp_awards"] = [
+        {
+            "amount": 40,
+            "scope": "member",
+            "character": {"lore_key": "1"},
+            "party_key": "9",
+        }
+    ]
+    new_id = await _import(api, _zip(file))
+    [award] = await _rows(db, XpAward, new_id)
+    assert award.scope == XpAwardScope.party and award.party_id is None
+    assert award.character_id is None and award.member_user_id is None
 
 
 async def test_a_file_that_carries_sheets_keeps_the_day_each_award_was_given(
