@@ -1432,12 +1432,6 @@ describe("on a phone", () => {
       expect(at, selector).toBeGreaterThan(-1);
       return css.slice(at, css.indexOf("}", at));
     };
-    const block = (opening) => {
-      const at = css.lastIndexOf(opening);
-      expect(at, opening).toBeGreaterThan(-1);
-      // To the at-rule's own closing brace: the first one at the start of a line.
-      return css.slice(at, css.indexOf("\n}", at));
-    };
 
     it("sets the phone stage's words at step 0, as drawn, not the desk stage's size up", () => {
       const lines = rule(
@@ -1513,7 +1507,7 @@ describe("turning the phone over", () => {
   it("swaps the face, keeps the card on stage, and keeps an open Show the table", async () => {
     renderBoard();
     await loaded();
-    await userEvent.keyboard("1");
+    fireEvent.keyDown(board(), { key: "1" });
     expect(within(screen.getByRole("region", { name: "The stage" })).getByRole("heading", { name: /Odile Marsh/ })).toBeInTheDocument();
     await turn(true);
     const stage = await screen.findByRole("region", { name: "The stage" });

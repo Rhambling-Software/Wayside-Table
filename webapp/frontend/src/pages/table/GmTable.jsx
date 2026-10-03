@@ -176,12 +176,15 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   // the stage, the shelf and an open reveal or sweep are this component's
   // state and stay. What only the board's face has (Find, a note, Copy from,
   // Scenes, Keys) closes with it rather than waiting to reappear later (D272).
-  useEffect(() => {
-    if (!phone) return;
-    setPalette(false);
-    setPreview(null);
-    setDialog((d) => (d && !["reveal", "revealBlock", "sweep"].includes(d.kind) ? null : d));
-  }, [phone]);
+  const [wasPhone, setWasPhone] = useState(phone);
+  if (phone !== wasPhone) {
+    setWasPhone(phone);
+    if (phone) {
+      setPalette(false);
+      setPreview(null);
+      if (dialog && !["reveal", "revealBlock", "sweep"].includes(dialog.kind)) setDialog(null);
+    }
+  }
 
   /* ── Loading ─────────────────────────────────────────────────────────── */
 
