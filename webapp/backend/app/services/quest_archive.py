@@ -76,6 +76,22 @@ from app.services import archive_json as J
 #: the GMs'.
 KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
 
+#: The most the quest's own form lets a GM write (``QuestDetailsUpdate`` and
+#: ``QuestObjectiveIn`` in ``app.routers.campaigns``; a test holds them
+#: equal). Every quest an export carries is within them, so a file past one
+#: was made by hand, and would come in as a quest no GM could then save.
+OBJECTIVES_MAX = 50
+OBJECTIVE_TEXT_MAX = 1000
+OBJECTIVE_NOTE_MAX = 2000
+GIVER_NOTE_MAX = 1000
+REWARD_MAX = 2000
+
+
+def _at_most(value: str | None, limit: int, what: str) -> str | None:
+    if value is not None and len(value) > limit:
+        raise J.Refused(f"{what} is longer than {limit} characters.")
+    return value
+
 
 # ── Export ───────────────────────────────────────────────────────────────────
 
@@ -266,7 +282,8 @@ def plan(raw, page: str) -> QuestPlan | None:
     """The page's ``quest`` as a plan, or None if the page has none. Raises
     :class:`~app.services.archive_json.Refused` for one that is not a
     quest's details: a status no quest has, objectives that are not a list of
-    objects, a name that is not text."""
+    objects, a name that is not text, or more or longer than the quest's form
+    lets a GM write."""
     if raw is None:
         return None
     what = f"The quest details of page '{page}'"
@@ -279,14 +296,22 @@ def plan(raw, page: str) -> QuestPlan | None:
             f"Invalid quest status '{quest.get('status')}' for page '{page}'."
         ) from None
     objectives = []
-    for row in J.rows(quest.get("objectives"), f"{what}: objectives"):
+    rows = J.rows(quest.get("objectives"), f"{what}: objectives")
+    if len(rows) > OBJECTIVES_MAX:
+        raise J.Refused(f"{what} has more than {OBJECTIVES_MAX} objectives.")
+    for row in rows:
         said = J.text(row.get("text"), f"{what}: an objective's text")
         if not said.strip():
             raise J.Refused(f"{what}: an objective has no text.")
+        _at_most(said, OBJECTIVE_TEXT_MAX, f"{what}: an objective's text")
         objectives.append(
             ObjectivePlan(
                 text=said,
-                note=J.opt_text(row.get("note"), f"{what}: an objective's note"),
+                note=_at_most(
+                    J.opt_text(row.get("note"), f"{what}: an objective's note"),
+                    OBJECTIVE_NOTE_MAX,
+                    f"{what}: an objective's note",
+                ),
                 done_session_key=J.key(row.get("done_session_key")),
                 audience_kind=narrowed(row.get("audience")),
             )
@@ -295,8 +320,16 @@ def plan(raw, page: str) -> QuestPlan | None:
         status=status,
         main=J.flag(quest.get("main", False), f"{what}: main"),
         giver_lore_key=J.key(quest.get("giver_lore_key")),
-        giver_note=J.opt_text(quest.get("giver_note"), f"{what}: giver_note"),
-        reward=J.opt_text(quest.get("reward"), f"{what}: reward"),
+        giver_note=_at_most(
+            J.opt_text(quest.get("giver_note"), f"{what}: giver_note"),
+            GIVER_NOTE_MAX,
+            f"{what}: giver_note",
+        ),
+        reward=_at_most(
+            J.opt_text(quest.get("reward"), f"{what}: reward"),
+            REWARD_MAX,
+            f"{what}: reward",
+        ),
         started_session_key=J.key(quest.get("started_session_key")),
         ended_session_key=J.key(quest.get("ended_session_key")),
         arc_key=J.key(quest.get("arc_key")),

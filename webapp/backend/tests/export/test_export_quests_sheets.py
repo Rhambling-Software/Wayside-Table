@@ -44,6 +44,7 @@ from app.models.sheet import CharacterSheet, CharacterSheetVersion, SheetDefinit
 from app.services import (
     archive_json,
     import_service,
+    quest_archive,
     sheet_archive,
     sheet_definitions_service,
 )
@@ -1142,6 +1143,13 @@ BAD_QUESTS = [
     {"reward": NUL},
     {"reward": "\ud800"},
     {"objectives": [{"text": "x", "audience": DEEP}]},
+    # Longer, or more, than the quest's own form lets a GM write (#991): a
+    # file made by hand, which would come in as a quest no GM could save.
+    {"objectives": [{"text": f"Step {i}"} for i in range(51)]},
+    {"objectives": [{"text": "x" * 1001}]},
+    {"objectives": [{"text": "x", "note": "x" * 2001}]},
+    {"giver_note": "x" * 1001},
+    {"reward": "x" * 2001},
 ]
 
 
@@ -1156,6 +1164,46 @@ async def test_a_quest_that_is_not_one_is_the_imports_ordinary_refusal(
     assert "The sealed writ" in str(refused.value)
     # Refused before anything was written: there is nothing to undo.
     assert not db.new and not db.dirty
+
+
+async def test_a_quest_as_long_as_its_form_allows_comes_in(api, world, db):
+    """The limits are the form's own, so whatever a GM could write travels."""
+    file = _file()
+    file["lore_entries"][0]["quest"].update(
+        giver_note="x" * 1000,
+        reward="x" * 2000,
+        objectives=[
+            {"text": "x" * 1000, "note": "x" * 2000, "audience": {"kind": "table"}}
+            for _ in range(50)
+        ],
+    )
+    new_id = await _import(api, _zip(file))
+    pages = await _pages(db, new_id)
+    count = await db.scalar(
+        select(func.count())
+        .select_from(QuestObjective)
+        .where(QuestObjective.lore_entry_id == pages["The sealed writ"].id)
+    )
+    assert count == 50
+
+
+def test_the_quest_limits_are_the_forms():
+    """The import's limits and the quest form's are one set of numbers."""
+    from app.routers.campaigns import QuestDetailsUpdate, QuestObjectiveIn
+
+    def most(model, name):
+        [limit] = [
+            m.max_length
+            for m in model.model_fields[name].metadata
+            if hasattr(m, "max_length")
+        ]
+        return limit
+
+    assert quest_archive.OBJECTIVES_MAX == most(QuestDetailsUpdate, "objectives")
+    assert quest_archive.OBJECTIVE_TEXT_MAX == most(QuestObjectiveIn, "text")
+    assert quest_archive.OBJECTIVE_NOTE_MAX == most(QuestObjectiveIn, "note")
+    assert quest_archive.GIVER_NOTE_MAX == most(QuestDetailsUpdate, "giver_note")
+    assert quest_archive.REWARD_MAX == most(QuestDetailsUpdate, "reward")
 
 
 def _sheet(**changes) -> dict:
