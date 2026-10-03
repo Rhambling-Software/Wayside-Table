@@ -273,3 +273,70 @@ def test_assemble_check_fails_before_touching_the_changelog(
         clog.assemble(changelog_path=changelog_path, fragments_dir=fragments_dir) == 1
     )
     assert changelog_path.read_bytes() == before
+
+
+# ---------------------------------------------------------------------------
+# render (#1043)
+# ---------------------------------------------------------------------------
+
+
+def test_render_prints_fragments_grouped_in_canonical_order(
+    clog, fragments_dir, capsys
+):
+    _write_fragment(fragments_dir, "2-fix.fixed.md", "- **[bot] a fix.**\n")
+    _write_fragment(fragments_dir, "1-new.added.md", "- **[webapp] a feature.**\n")
+    _write_fragment(fragments_dir, "3-b.added.md", "- **[docs] second feature.**\n")
+
+    assert clog.render(fragments_dir=fragments_dir) == 0
+
+    assert capsys.readouterr().out == (
+        "**Added**\n\n"
+        "- **[webapp] a feature.**\n"
+        "- **[docs] second feature.**\n\n"
+        "**Fixed**\n\n"
+        "- **[bot] a fix.**\n"
+    )
+
+
+def test_render_matches_what_assemble_inserts(clog, tmp_path, fragments_dir, capsys):
+    """One formatter: render's text is the block assemble puts under Unreleased."""
+    _write_fragment(fragments_dir, "1-a.added.md", "- **[repo] one,** with\n  more.\n")
+    _write_fragment(fragments_dir, "2-c.changed.md", "- **[repo] two.**\n")
+    _write_fragment(fragments_dir, "3-s.security.md", "- **[repo] three.**\n")
+    target = tmp_path / "CHANGELOG.md"
+    target.write_text("# Changelog\n\n## [Unreleased]\n\n## [1.0.0]\n", encoding="utf-8")
+
+    assert clog.render(fragments_dir=fragments_dir) == 0
+    rendered = capsys.readouterr().out
+    assert clog.assemble(changelog_path=target, fragments_dir=fragments_dir) == 0
+
+    assert rendered.strip("\n") in target.read_text(encoding="utf-8")
+
+
+def test_render_writes_and_deletes_nothing(clog, fragments_dir, tmp_path):
+    fragment = _write_fragment(
+        fragments_dir, "900-thing.added.md", "- **[webapp] still here.**\n"
+    )
+    before = fragment.read_bytes()
+
+    assert clog.render(fragments_dir=fragments_dir) == 0
+
+    assert fragment.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["changelog.d"]
+
+
+def test_render_with_no_fragments_says_so(clog, fragments_dir, capsys):
+    _write_fragment(fragments_dir, "README.md", "How to write a fragment.\n")
+
+    assert clog.render(fragments_dir=fragments_dir) == 0
+    assert capsys.readouterr().out == "No changes recorded.\n"
+
+
+def test_render_fails_on_an_invalid_fragment_like_check(clog, fragments_dir, capsys):
+    _write_fragment(fragments_dir, "bad.not-a-section.md", "- a bullet.\n")
+
+    assert clog.render(fragments_dir=fragments_dir) == 1
+    captured = capsys.readouterr()
+    assert "changelog.d check FAILED" in captured.err
+    assert "unknown section" in captured.err
+    assert captured.out == ""

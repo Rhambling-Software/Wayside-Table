@@ -48,10 +48,25 @@ def _write_pair(
     return backend, bot
 
 
+_COMPONENTS = ["backend", "backend", "backend", "backend", "frontend", "bot"]
+
+
+def _write_overlay(path: Path, tags: list[str]) -> None:
+    lines = ["services:"]
+    for i, (component, tag) in enumerate(zip(_COMPONENTS, tags)):
+        lines.append(f"  svc{i}:")
+        lines.append(f"    image: git.rhoving.com/rbrooks/quest-board-{component}:{tag}")
+        lines.append("    build: !reset null")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 @pytest.fixture
 def checker(monkeypatch, tmp_path):
     """The script module, with its file paths redirected at temp fixtures."""
     module = _load_checker()
+    # point_at() writes an overlay whose tags agree with the app version, so the
+    # constant cases stay about the constants; overlay cases rewrite it.
+    monkeypatch.setattr(module, "IMAGES_OVERLAY_FILE", tmp_path / "overlay.yml")
 
     def point_at(*, app, backend_contract, expected_app, bot_contract):
         backend, bot = _write_pair(
@@ -61,6 +76,7 @@ def checker(monkeypatch, tmp_path):
             expected_app=expected_app,
             bot_contract=bot_contract,
         )
+        _write_overlay(tmp_path / "overlay.yml", [app] * 6)
         monkeypatch.setattr(module, "BACKEND_VERSION_FILE", backend)
         monkeypatch.setattr(module, "BOT_VERSION_FILE", bot)
         return module
@@ -131,6 +147,56 @@ def test_missing_file_is_an_error(checker, tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         checker.main()
     assert "not found" in str(exc.value)
+
+
+def test_overlay_passes_when_every_tag_matches(checker):
+    checker.point_at(
+        app="4.5.0-rc1", backend_contract=1, expected_app="4.5.0-rc1", bot_contract=1
+    )
+    assert checker.main() == 0
+
+
+def test_overlay_tag_mismatch_fails_and_names_the_versions(checker, tmp_path, capsys):
+    checker.point_at(
+        app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
+    )
+    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 5 + ["4.4.1"])
+    assert checker.main() == 1
+    err = capsys.readouterr().err
+    assert "overlay.yml" in err
+    assert "quest-board-bot image tag is 4.4.1" in err
+    assert "APP_VERSION is 4.5.0" in err
+    assert "release commit must set both" in err
+
+
+def test_overlay_latest_tag_fails(checker, tmp_path, capsys):
+    checker.point_at(
+        app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
+    )
+    _write_overlay(tmp_path / "overlay.yml", ["latest"] * 6)
+    assert checker.main() == 1
+    assert "image tag is latest" in capsys.readouterr().err
+
+
+def test_overlay_with_the_wrong_number_of_images_fails(checker, tmp_path, capsys):
+    checker.point_at(
+        app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
+    )
+    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 6)
+    overlay = tmp_path / "overlay.yml"
+    lines = overlay.read_text(encoding="utf-8").splitlines()
+    overlay.write_text("\n".join(lines[:-3]) + "\n", encoding="utf-8")  # drop one
+    assert checker.main() == 1
+    assert "has 5 quest-board image line(s)" in capsys.readouterr().err
+
+
+def test_missing_overlay_is_a_failure_not_a_silent_pass(checker, tmp_path, capsys):
+    checker.point_at(
+        app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
+    )
+    (tmp_path / "overlay.yml").unlink()
+    assert checker.main() == 1
+    assert "overlay.yml not found" in capsys.readouterr().err
 
 
 def test_the_real_repo_files_are_in_sync():
