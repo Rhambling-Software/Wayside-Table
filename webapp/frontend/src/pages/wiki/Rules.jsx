@@ -315,7 +315,7 @@ export default function Rules() {
             <p className="muted">
               No rules loaded yet. A GM loads a game system’s content pack in{" "}
               {gm ? (
-                <Link to={`/campaigns/${campaignId}/settings/packs`}>Settings → {CONTENT_PACKS}</Link>
+                <Link className="textlink" to={`/campaigns/${campaignId}/settings/packs`}>Settings → {CONTENT_PACKS}</Link>
               ) : (
                 `Settings → ${CONTENT_PACKS}`
               )}
@@ -326,7 +326,7 @@ export default function Rules() {
         {setup.loaded && (
           <Section title="House rules">
             <p className="rules__house">
-              House rules are ordinary pages. <Link to={`/campaigns/${campaignId}/wiki/g/Lore`}>Lore</Link>
+              House rules are ordinary pages. <Link className="textlink" to={`/campaigns/${campaignId}/wiki/g/Lore`}>Lore</Link>
             </p>
           </Section>
         )}

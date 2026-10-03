@@ -2,7 +2,7 @@
 // opened and scanned, never saved.
 
 import { test, expect, canon } from "./fixtures.js";
-import { api, scan, seededCampaignId } from "./scan-pages.js";
+import { api, scanAll, seededCampaignId } from "./scan-pages.js";
 
 test.describe("A11y wiki pages (#367)", () => {
   test("Dana's wiki pages pass axe", async ({ page, signInAs, axe }) => {
@@ -26,6 +26,6 @@ test.describe("A11y wiki pages (#367)", () => {
       `${wiki}/${entry.id}/history`,
       `${wiki}/${entry.id}/talk`,
     ];
-    for (const path of paths) await scan(page, axe, path);
+    await scanAll(page, axe, paths);
   });
 });

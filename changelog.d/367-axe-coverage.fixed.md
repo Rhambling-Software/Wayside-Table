@@ -1,0 +1,1 @@
+[webapp] Links inside a sentence on About this server, Settings -> Ownership and the wiki's Rules page are underlined, so they are not told from the words around them by colour alone (WCAG 1.4.1). The journeys' axe scan now also covers the other campaign, wiki, session, profile and admin pages no journey reached (#367).

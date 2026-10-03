@@ -33,3 +33,19 @@ export async function scan(page, axe, path) {
   await page.waitForLoadState("networkidle").catch(() => {});
   await axe();
 }
+
+/**
+ * Scan every path, and fail once at the end naming all of the pages that failed
+ * -- a page that fails must not hide the ones after it.
+ */
+export async function scanAll(page, axe, paths) {
+  const failures = [];
+  for (const path of paths) {
+    try {
+      await scan(page, axe, path);
+    } catch (error) {
+      failures.push(`${path}\n${error.message.split("expect(received)")[0].trim()}`);
+    }
+  }
+  expect(failures, `${failures.length} of ${paths.length} pages failed`).toEqual([]);
+}

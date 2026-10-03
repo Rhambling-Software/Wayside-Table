@@ -4,7 +4,7 @@
 // is saved, so it leaves nothing behind for the next spec.
 
 import { test, expect, campaign } from "./fixtures.js";
-import { api, scan, seededCampaignId } from "./scan-pages.js";
+import { api, scanAll, seededCampaignId } from "./scan-pages.js";
 
 test.describe("A11y campaign, session and profile pages (#367)", () => {
   test("Dana's pages for the seeded campaign pass axe", async ({ page, signInAs, axe }) => {
@@ -27,6 +27,6 @@ test.describe("A11y campaign, session and profile pages (#367)", () => {
       `/sessions/${upcoming.id}/edit`,
       "/profile/plan",
     ];
-    for (const path of paths) await scan(page, axe, path);
+    await scanAll(page, axe, paths);
   });
 });
