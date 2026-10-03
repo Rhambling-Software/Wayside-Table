@@ -289,7 +289,7 @@ only copy: do not restate them elsewhere.
   - `lint` (ruff 0.4.4, CI-exact): CI runs both format and check, over these three paths.
     ```powershell
     docker build --target backend-dev -t qb-backend-test:local "<repo>"
-    docker run --rm -v "<repo>:/repo" -w /repo qb-backend-test:local sh -c "ruff format --check webapp/backend/ scripts/ webapp/frontend/e2e/ && ruff check webapp/backend/ scripts/ webapp/frontend/e2e/"
+    docker run --rm -v "<repo>:/repo" -w /repo qb-backend-test:local sh -c "ruff format --no-cache --check webapp/backend/ scripts/ webapp/frontend/e2e/ && ruff check --no-cache webapp/backend/ scripts/ webapp/frontend/e2e/"
     ```
   - `frontend` (about 3 min cold): eslint and vitest. `node_modules` lives in a named volume so `npm ci` runs against Linux, not the Windows tree. Only eslint **errors** fail CI; warnings do not.
     ```powershell
@@ -328,6 +328,7 @@ only copy: do not restate them elsewhere.
   - Bot collection error `cannot import name 'voice_recv'`: the image was built without `requirements-git.txt`. Rebuild from the `bot-dev` target; it is not a code bug.
   - `frontend`: the sheet tests (`src/sheets/conformance.test.js`, `src/pages/sheet/*`) read the backend's `app/sheets/` by a path relative to the repository layout, which from `/app` is `/backend/app/sheets`. That is what the second `-v` is for; without it about 130 sheet tests fail in milliseconds with a missing file, and it is not a code bug.
   - `frontend` on a busy host: tests that normally take under a second time out when several suites run on the dev host at once (seen at a load average of 25 to 30). A handful of timeouts in unrelated files, each test having run for 10 s or more, is load: rerun the `frontend` suite by itself before calling it a failure.
+  - `lint`: `--no-cache` because the image runs as an unprivileged user, which cannot write `.ruff_cache` into a mounted work directory on the dev host (`Permission denied`).
   - `lint`: to fix rather than report, an implementer runs the same command with `ruff format` (no `--check`). The test runner only reports.
   - The `backend`, `synthetic`, `lint` and `checks` recipes all tag the same `qb-backend-test:local` image; a parallel rebuild of the same tag is harmless.
 
@@ -356,9 +357,9 @@ only copy: do not restate them elsewhere.
 - **prerelease changelog:** the fragments are not gathered for an rc (no `make changelog`, no `CHANGELOG.md` heading); they stay in `changelog.d/` for the final. `release.yml` renders the rc's notes from `changelog.d/` with `python3 scripts/changelog.py render`, under a first line saying it is a prerelease for the dev server.   # from #1043, docs/OPERATIONS.md "Cutting a prerelease"
 - **tag format:** vX.Y.Z (annotated: `git tag -a vX.Y.Z -m "vX.Y.Z — <milestone name>"`); a tag containing `-` is a prerelease (example in the workflow: vX.Y.Z-rc1)   # from release.yml (`v*.*.*`, `contains(ref_name, '-')`), docs/OPERATIONS.md
 - **what the tag triggers:** `.forgejo/workflows/release.yml`: job `release` (creates the Forgejo release) and job `images` (builds the `backend-prod`, `frontend-prod` and `bot-prod` targets and pushes them as `quest-board-backend`, `quest-board-frontend` and `quest-board-bot` to the Forgejo container registry under `rbrooks/`, tagged with the version without the `v`)   # from release.yml. The `images` job needs the Actions secrets `REGISTRY_USER` and `REGISTRY_TOKEN`.
-- **release object:** created by CI (job `release`, the forgejo-release action, prerelease flag set when the tag contains `-`, body taken from the matching `CHANGELOG.md` section)   # from release.yml
+- **release object:** created by CI (job `release`, the forgejo-release action, prerelease flag set when the tag contains `-`, body taken from the matching `CHANGELOG.md` section for a final, and rendered from `changelog.d/` for a prerelease)   # from release.yml
 - **latest tag:** per fleet rule. The workflow pushes `:latest` only for a final release and never for a prerelease (a tag containing `-` gets `:<version>` only).   # from release.yml, docs/OPERATIONS.md "Running from Published Images"
-- **prod deploy:** image, manual. On the production host: `make backup-now`, then `git fetch --tags && git checkout vX.Y.Z && docker compose pull && docker compose up -d` (and `make migrate-safe` for a risky migration). Never build from source on prod. Dev first with a prerelease, then ask: never deploy to production without the owner's say.   # owner decision 2026-10-03 (#1042, #1043); procedure in docs/OPERATIONS.md "Updating Production"
+- **prod deploy:** image, manual. On the production host: `make backup-now`, then `git fetch --tags && git checkout vX.Y.Z && docker compose pull && docker compose up -d` (for a risky migration, `docker compose run --rm migrate python -m app.cli db_preflight` after the pull and before `up`; never `make migrate-safe` for an update, which runs in the old release's container). Never build from source on prod. Dev first with a prerelease, then ask: never deploy to production without the owner's say.   # owner decision 2026-10-03 (#1042, #1043); procedure in docs/OPERATIONS.md "Updating Production"
 - **verify:** after a deploy, `curl -s https://<host>/api/meta` returns `{"version": "<X.Y.Z>"}`, unauthenticated (`/api/meta` in `webapp/backend/app/main.py`); or `docker compose exec -T backend python -c "import app.version as v; print(v.APP_VERSION)"` on the host. For the release itself, the Forgejo release carries the changelog body and the three images exist at `:<version>`   # from #1042 item 4, the former qb-deploy-dev skill and docs/OPERATIONS.md step 5
 
 ### Deploy

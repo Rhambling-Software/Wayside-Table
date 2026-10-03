@@ -1153,11 +1153,21 @@ git fetch --tags && git checkout vX.Y.Z
 docker compose pull && docker compose up -d
 ```
 
-For a **risky migration**, run `make migrate-safe` (it runs `db_preflight`,
-takes a backup, then `alembic upgrade head`) before `docker compose up -d`.
-Both Makefile targets are plain `docker compose exec backend ...`, so they work
-unchanged on an image host: Compose reads `COMPOSE_FILE` from `.env` for every
-command.
+For a **risky migration**, check the database with the new release's code
+before it migrates. After `docker compose pull` and before `docker compose up -d`:
+
+```bash
+docker compose run --rm migrate python -m app.cli db_preflight
+```
+
+It is read-only: it lists the tables, the Alembic revision and the user and
+campaign counts. Stop if it reports a stamped-but-empty database.
+
+Do **not** use `make migrate-safe` for an update on an image host. It runs
+inside the running `backend` container, which is still the old release, so its
+`alembic upgrade head` would be the old code's. `make backup-now` is a plain
+`docker compose exec backend ...` and works unchanged, because Compose reads
+`COMPOSE_FILE` from `.env` for every command.
 
 To check which version is running without shell access to the host:
 
@@ -1175,8 +1185,8 @@ half-migrated schema.
 Notes:
 
 - the automatic `migrate` service does **not** run `db_preflight` or take a
-  backup; that is why `make backup-now` comes first, and `make migrate-safe`
-  for a risky migration
+  backup; that is why `make backup-now` comes first, and a risky migration
+  gets the `db_preflight` check above
 - active user sessions usually survive container restarts because they live in Redis
 - to inspect what the migrate step did: `docker compose logs migrate`
 
@@ -1247,7 +1257,7 @@ docker compose exec backend alembic upgrade head
 
 ### Safety rules
 
-- use `make migrate-safe` before production migrations
+- before a production migration, take a backup (`make backup-now`), and for a risky one run `db_preflight` from the new release's image (see "Updating Production")
 - do not remove or recreate the production Postgres volume during routine deploys
 - if `db_preflight` reports a stamped-but-empty database, stop and investigate before continuing
 
@@ -1648,7 +1658,7 @@ git fetch --tags && git checkout vX.Y.Z && docker compose pull && docker compose
 
 The `migrate` service applies any pending migration first, as it does for a
 source build. Before a major update, `make backup-now`; for a risky migration,
-`make migrate-safe` (see "Updating Production").
+the `db_preflight` check in "Updating Production".
 
 **Roll back** by checking out the previous tag and running the same
 `docker compose pull && docker compose up -d`, but **only between releases with
