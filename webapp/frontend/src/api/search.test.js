@@ -55,3 +55,18 @@ describe("search API client", () => {
     );
   });
 });
+
+describe("the results page's request and address (#1033)", () => {
+  it("asks for every match only when told to", () => {
+    searchCampaign("campaign-1", "tide", { full: true });
+    expect(request.mock.calls[0][0]).toBe("/api/campaigns/campaign-1/search-all?q=tide&full=1");
+
+    searchCampaign("campaign-1", "tide");
+    expect(request.mock.calls[1][0]).not.toContain("full");
+  });
+
+  it("sends a limit only when given one", () => {
+    searchCampaign("campaign-1", "tide", { limit: 40 });
+    expect(request.mock.calls[0][0]).toBe("/api/campaigns/campaign-1/search-all?q=tide&limit=40");
+  });
+});

@@ -70,6 +70,8 @@ export const peekLabel = (kind) => (kind === "wiki" ? "From the wiki" : "From th
  *                   to read the entry
  * @param close      what goes at the end of the head: the way out
  * @param onKeyDown  keys pressed anywhere in the panel (a drawer's Escape)
+ * @param named      false when what opened it already names the entry (a dialog
+ *                   whose title is the name, #1033): only its kind is said here
  * @param unchanged  what a read that failed left alone, in the opener's words
  * @param children   (snapshot) => what can be done with it, under the face
  */
@@ -80,6 +82,7 @@ export function Peek({
   statLabel,
   close,
   onKeyDown,
+  named = true,
   unchanged = "Nothing on the shelf changed.",
   children,
 }) {
@@ -164,7 +167,7 @@ export function Peek({
       ) : (
         <>
           <p className="peek__title">
-            <b>{displayTitle({ snapshot })}</b> <span className="faint">{kindOf({ snapshot })}</span>
+            {named && <b>{displayTitle({ snapshot })}</b>} <span className="faint">{kindOf({ snapshot })}</span>
           </p>
           <CardFace card={{ snapshot }} open stage statLabel={statLabel} />
           {children?.(snapshot)}

@@ -14,12 +14,13 @@ import { useEffect, useState } from "react";
 import { searchCampaign } from "../api/search.js";
 
 const DEBOUNCE_MS = 200;
-const KINDS = ["wiki", "rule"];
+export const WIKI_SEARCH_KINDS = ["wiki", "rule"];
+const KINDS = WIKI_SEARCH_KINDS;
 
 export function useWikiSearch(campaignId) {
   const [typed, setTyped] = useState({ id: null, text: "" });
   const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState({ key: null, items: [], failed: false });
+  const [answer, setAnswer] = useState({ key: null, items: [], counts: null, total: null, failed: false });
 
   const value = typed.id === campaignId ? typed.text : "";
   const term = value.trim();
@@ -32,12 +33,22 @@ export function useWikiSearch(campaignId) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       searchCampaign(campaignId, term, { kinds: KINDS, signal: ctrl.signal })
-        .then((d) => setAnswer({ key, items: Array.isArray(d?.items) ? d.items : [], failed: false }))
+        .then((d) =>
+          setAnswer({
+            key,
+            items: Array.isArray(d?.items) ? d.items : [],
+            // How many there are (#1033): more than the list once a kind has
+            // passed the ten the box is sent.
+            counts: d?.by_kind ?? null,
+            total: d?.total ?? null,
+            failed: false,
+          }),
+        )
         .catch((err) => {
           if (err?.name === "AbortError") return;
           // CA-095: the server's "One more letter." is not a failure.
           const short = err?.status === 400 && /one more letter/i.test(err?.message ?? "");
-          setAnswer({ key, items: [], failed: !short });
+          setAnswer({ key, items: [], counts: null, total: null, failed: !short });
         });
     }, DEBOUNCE_MS);
     return () => {
@@ -50,6 +61,8 @@ export function useWikiSearch(campaignId) {
     value,
     onChange: (text) => setTyped({ id: campaignId, text }),
     results: answered && !answer.failed ? answer.items : [],
+    counts: answered && !answer.failed ? answer.counts : null,
+    total: answered && !answer.failed ? answer.total : null,
     loading: asking && !answered,
     error: answered && answer.failed,
     onRetry: () => setAttempt((n) => n + 1),

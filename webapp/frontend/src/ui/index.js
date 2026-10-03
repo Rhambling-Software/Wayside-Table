@@ -85,4 +85,4 @@ export { LiveBar } from "./LiveBar/index.jsx";
 export { Banners } from "./Banners/index.jsx";
 export { AccountMenu, THEME_OPTIONS } from "./AccountMenu/index.jsx";
 export { Bell, NOTE_ICON } from "./Bell/index.jsx";
-export { Search, GROUPS, GROUP_ORDER, marked } from "./Search/index.jsx";
+export { Search, GROUPS, GROUP_ORDER, ResultRows, TranscriptSwitch, groupResults, marked } from "./Search/index.jsx";

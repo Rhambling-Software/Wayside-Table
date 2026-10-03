@@ -22,19 +22,40 @@ jobs:
           python3 - <<'PYEOF'
           import os
           import re
+          import subprocess
           import sys
 
           version = os.environ["TAG_NAME"].lstrip("v")
-          with open("CHANGELOG.md", encoding="utf-8") as f:
-              text = f.read()
 
-          pattern = rf"## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)"
-          match = re.search(pattern, text, re.DOTALL)
-          if not match:
-              print(f"WARNING: No CHANGELOG entry found for {version}", file=sys.stderr)
-              notes = "No changelog entry found for this version."
+          if "-" in version:
+              # A prerelease does not gather the fragments that belong to the
+              # final, so there is no CHANGELOG.md heading for it. Its notes are
+              # the pending fragments, rendered without consuming them (#1043).
+              base = version.split("-", 1)[0]
+              pending = subprocess.run(
+                  ["python3", "scripts/changelog.py", "render"],
+                  check=True,
+                  capture_output=True,
+                  text=True,
+              ).stdout.strip()
+              notes = (
+                  f"Prerelease of {base} for testing on the dev server; "
+                  f"not for production.\n\n{pending}"
+              )
           else:
-              notes = match.group(1).strip()
+              with open("CHANGELOG.md", encoding="utf-8") as f:
+                  text = f.read()
+
+              pattern = rf"## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)"
+              match = re.search(pattern, text, re.DOTALL)
+              if not match:
+                  print(
+                      f"WARNING: No CHANGELOG entry found for {version}",
+                      file=sys.stderr,
+                  )
+                  notes = "No changelog entry found for this version."
+              else:
+                  notes = match.group(1).strip()
 
           delimiter = "EOF_NOTES"
           with open(os.environ["FORGEJO_OUTPUT"], "a", encoding="utf-8") as out:

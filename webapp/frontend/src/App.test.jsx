@@ -58,6 +58,7 @@ vi.mock("./pages/wiki/Recent.jsx", () => ({ default: () => <div>Wiki Recent</div
 vi.mock("./pages/wiki/Deleted.jsx", () => ({ default: () => <div>Wiki Deleted</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/Members.jsx", () => ({ default: () => <div>Members and characters</div> }));
+vi.mock("./pages/SearchResults.jsx", () => ({ default: () => <div>Search results</div> }));
 // One page at two addresses (CAMP-3). The `editing` prop is what tells them
 // apart, so the stub prints it rather than being two stubs.
 vi.mock("./pages/SessionForm.jsx", () => ({
@@ -127,6 +128,13 @@ describe("App routes", () => {
 
   // CAMP-8 is a page of its own, not a panel inside Settings (#656): every
   // member opens it, and the address is what the Contents points at.
+  // SH-9's page of results (#1033): what the app bar's "See all" leads to.
+  it("routes /search to the page of search results", async () => {
+    renderAt("/campaigns/campaign-1/search?q=tide&kind=wiki");
+
+    expect(await screen.findByText("Search results")).toBeInTheDocument();
+  });
+
   it("routes /members to Members & characters", async () => {
     renderAt("/campaigns/campaign-1/members");
 

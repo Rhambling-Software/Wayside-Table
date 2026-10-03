@@ -143,3 +143,13 @@ it("draws no list of pages for a sheet that has one (the generic sheet)", () => 
   expect(people.sub).toBeUndefined();
   expect(people.subHead).toBeUndefined();
 });
+
+it("names the page of search results in the crumb and the tab, not as This week (#1033)", () => {
+  const { contents, bar } = sheetContents(null, "/campaigns/c1/search");
+  expect(bar.crumb.map((c) => c.label)).toEqual(["The Amberwake Accord", "Search"]);
+  expect(bar.title).toBe("Search");
+  expect(titleFor(bar.crumb)).toBe("Search · The Amberwake Accord · Quest Board");
+  // Reached from the box, not from the rail: no entry in the Contents is it.
+  const current = contents.groups.flatMap((g) => g.items).filter((i) => i.current);
+  expect(current).toEqual([]);
+});

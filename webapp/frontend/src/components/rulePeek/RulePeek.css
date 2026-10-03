@@ -1,0 +1,44 @@
+/* A rules entry in a dialog (#1033): Table mode's preview panel
+   (`table/Preview.jsx`'s `Peek`; TableMode.css's `.tm .peek`, PrepSheet.css's
+   `.qb-prep .peek`), with the dialog as its paper and its edge — so it is the
+   panel's layout and the card face's type, and no box of its own. */
+.rule-peek .peek {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Focus lands on the panel when it opens; it is not a control, so no ring. */
+.rule-peek .peek:focus {
+  outline: none;
+}
+.rule-peek .peek__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.rule-peek .peek__title {
+  margin: 0;
+}
+.rule-peek .peek .tc__line {
+  margin: 0;
+  font-size: var(--step--1);
+  line-height: 1.45;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+.rule-peek .peek .fc__stats {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.1rem var(--sp-3);
+  margin: 0;
+  font-size: var(--step--1);
+}
+.rule-peek .peek .fc__stats dt {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.rule-peek .peek .fc__stats dd {
+  margin: 0;
+}

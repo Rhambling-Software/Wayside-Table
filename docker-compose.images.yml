@@ -1,0 +1,46 @@
+# Published-image overlay, for hosts that run the released images instead of
+# building from source (#1043).
+#
+# A host enables it with this line in its .env:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml
+#
+# The release commit sets the tag below, and it must equal APP_VERSION in
+# webapp/backend/app/version.py (scripts/check_version_sync.py enforces it).
+# A host checks out the release tag, so this file names that release's images.
+# Never :latest.
+#
+# `build: !reset null` is what stops an image host from building from source:
+# without it the base file's `build:` would still be there. See
+# docs/OPERATIONS.md, "Running from Published Images".
+
+services:
+  migrate:
+    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.0-rc1
+    build: !reset null
+    pull_policy: missing
+
+  backend:
+    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.0-rc1
+    build: !reset null
+    pull_policy: missing
+
+  worker:
+    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.0-rc1
+    build: !reset null
+    pull_policy: missing
+
+  beat:
+    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.0-rc1
+    build: !reset null
+    pull_policy: missing
+
+  frontend:
+    image: git.rhoving.com/rbrooks/quest-board-frontend:4.5.0-rc1
+    build: !reset null
+    pull_policy: missing
+
+  bot:
+    image: git.rhoving.com/rbrooks/quest-board-bot:4.5.0-rc1
+    build: !reset null
+    pull_policy: missing

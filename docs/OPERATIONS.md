@@ -1019,6 +1019,7 @@ land before the tag**, or the release body comes out empty.
    |---|---|---|
    | `webapp/backend/app/version.py` | `APP_VERSION` | the new semantic version |
    | `bot/questboard_bot/api_client.py` | `BOT_EXPECTED_APP_VERSION` | set equal to `APP_VERSION` |
+   | `docker-compose.images.yml` | the six `image:` tags | set equal to `APP_VERSION` (`make check-versions` fails if any differs, or if the count is not six) |
    | both files | `BOT_CONTRACT_VERSION` | **only** on a backwards-incompatible `/api/bot/*` change, and then on both sides in the same commit |
 
    Verify before committing:
@@ -1055,7 +1056,33 @@ land before the tag**, or the release body comes out empty.
    ```
 
 5. **Confirm the release published** with the changelog body, then deploy —
-   dev first, then production (see below).
+   dev first, then production (see "Updating Production" below).
+
+### Cutting a prerelease
+
+A prerelease (`vX.Y.Z-rcN`) is how a change reaches the dev server before
+production. The dev host runs prereleases, not `main` (see "Updating
+Production").
+
+1. **The rc commit sets the versions to `X.Y.Z-rcN`:** `APP_VERSION`,
+   `BOT_EXPECTED_APP_VERSION` and the six image tags in
+   `docker-compose.images.yml`. Run `make check-versions`.
+2. **Do not run `make changelog`.** The fragments stay in `changelog.d/` for the
+   final release; gathering them now would leave the final with nothing to
+   gather. `release.yml` renders the prerelease's notes from the fragments
+   (`python3 scripts/changelog.py render`, which writes and deletes nothing),
+   under a first line saying it is a prerelease of `X.Y.Z` for the dev server and
+   not for production.
+3. **Open a `chore(release): vX.Y.Z-rcN` PR** and merge it once CI is green.
+4. **Tag and push:** `git tag -a vX.Y.Z-rcN -m "vX.Y.Z-rcN"` then
+   `git push origin vX.Y.Z-rcN`.
+5. **The images are `:X.Y.Z-rcN` only.** A prerelease never moves `:latest`.
+6. **Deploy it to dev** (the `/qb-deploy-dev` skill, or "Running from Published
+   Images" below).
+
+The final release then follows the steps above: the same changelog fragments,
+and `APP_VERSION`, `BOT_EXPECTED_APP_VERSION` and the image tags set to
+`X.Y.Z`.
 
 ### Building the starter packs
 
@@ -1111,11 +1138,41 @@ When a release should ship (or refresh) them:
 
 ## Updating Production
 
-Routine updates:
+Production runs the published images, not a build from source (#1043; see
+"Running from Published Images"). **Never build from source on production.**
+
+The order is always: **dev first, with a prerelease, then ask the owner** before
+production. The dev host runs prereleases (`vX.Y.Z-rcN`), not `main`; a change
+reaches it only through a prerelease tag. Production gets the final `vX.Y.Z`.
+
+A routine update, on the production host:
 
 ```bash
-git pull
-docker compose up -d --build
+make backup-now        # snapshot the running (pre-update) database first
+git fetch --tags && git checkout vX.Y.Z
+docker compose pull && docker compose up -d
+```
+
+For a **risky migration**, check the database with the new release's code
+before it migrates. After `docker compose pull` and before `docker compose up -d`:
+
+```bash
+docker compose run --rm migrate python -m app.cli db_preflight
+```
+
+It is read-only: it lists the tables, the Alembic revision and the user and
+campaign counts. Stop if it reports a stamped-but-empty database.
+
+Do **not** use `make migrate-safe` for an update on an image host. It runs
+inside the running `backend` container, which is still the old release, so its
+`alembic upgrade head` would be the old code's. `make backup-now` is a plain
+`docker compose exec backend ...` and works unchanged, because Compose reads
+`COMPOSE_FILE` from `.env` for every command.
+
+To check which version is running without shell access to the host:
+
+```bash
+curl -s https://<host>/api/meta     # {"version": "X.Y.Z"}, no login needed
 ```
 
 The `migrate` service applies pending migrations in order before the app
@@ -1125,19 +1182,11 @@ start (their `depends_on` requires `migrate` to complete successfully) — the
 old containers keep running until you resolve it, rather than serving a
 half-migrated schema.
 
-For a **major** upgrade, take a pre-migration snapshot first — the automatic
-path does not:
-
-```bash
-make backup-now        # snapshot the running (pre-upgrade) database
-git pull
-docker compose up -d --build
-```
-
 Notes:
 
 - the automatic `migrate` service does **not** run `db_preflight` or take a
-  backup; use `make migrate-safe` for that when doing a risky major upgrade
+  backup; that is why `make backup-now` comes first, and a risky migration
+  gets the `db_preflight` check above
 - active user sessions usually survive container restarts because they live in Redis
 - to inspect what the migrate step did: `docker compose logs migrate`
 
@@ -1208,7 +1257,7 @@ docker compose exec backend alembic upgrade head
 
 ### Safety rules
 
-- use `make migrate-safe` before production migrations
+- before a production migration, take a backup (`make backup-now`), and for a risky one run `db_preflight` from the new release's image (see "Updating Production")
 - do not remove or recreate the production Postgres volume during routine deploys
 - if `db_preflight` reports a stamped-but-empty database, stop and investigate before continuing
 
@@ -1564,8 +1613,9 @@ container registry (see `.forgejo/workflows/release.yml`):
 
 `:latest` moves only for final releases; prereleases (`vX.Y.Z-rc1`) publish the
 version tag only. Building from source (`docker compose up -d --build`) still
-works and remains the default; pulling published images lets you pin a
-deployment to exactly what was tested and roll back with a tag change.
+works and remains the default for a self-hoster. The Quest Board hosts, dev and
+production, run the published images (#1043): a host runs exactly what was
+tested, and an update or a rollback is a tag checkout.
 
 ### Registry publishing credentials (CI)
 
@@ -1581,35 +1631,45 @@ independent and still runs.
 
 ### Consuming published images
 
-To run a pinned version instead of building locally, add an override that
-replaces each `build:` with an `image:` and drop it into your `up` command.
-Create `docker-compose.images.yml`:
+`docker-compose.images.yml` is committed at the repo root. It gives the six app
+services (`migrate`, `backend`, `worker`, `beat`, `frontend`, `bot`) an `image:`
+at the release's version and sets `build: !reset null`, which removes the base
+file's `build:` so an image host cannot build from source by mistake. The
+release commit sets the tags, and `make check-versions` fails if any differs
+from `APP_VERSION`. A host checks out the release tag, so the file it has names
+that release's images. It never names `:latest`.
 
-```yaml
-services:
-  migrate:
-    image: git.rhoving.com/rbrooks/quest-board-backend:3.4.0
-  backend:
-    image: git.rhoving.com/rbrooks/quest-board-backend:3.4.0
-  worker:
-    image: git.rhoving.com/rbrooks/quest-board-backend:3.4.0
-  beat:
-    image: git.rhoving.com/rbrooks/quest-board-backend:3.4.0
-  frontend:
-    image: git.rhoving.com/rbrooks/quest-board-frontend:3.4.0
-  bot:
-    image: git.rhoving.com/rbrooks/quest-board-bot:3.4.0
+**Enable it on a host** with one line in the host's `.env`:
+
+```
+COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml
 ```
 
-Then bring the stack up with the base file plus this overlay (the `image:`
-wins over the base `build:`):
+Editing `.env` recreates **every** service on the next `docker compose up -d`,
+`db` and `redis` included, because they all use `env_file: .env`. Do it once,
+at a moment when a short restart is fine. A self-hoster who builds from source
+sets nothing, and nothing changes for them.
+
+**Update** to a release:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.images.yml up -d
+git fetch --tags && git checkout vX.Y.Z && docker compose pull && docker compose up -d
 ```
 
-Pin every service to the **same** version tag. To upgrade, bump the tag in the
-overlay and re-run the same command; to roll back, set it to the previous tag.
+The `migrate` service applies any pending migration first, as it does for a
+source build. Before a major update, `make backup-now`; for a risky migration,
+the `db_preflight` check in "Updating Production".
+
+**Roll back** by checking out the previous tag and running the same
+`docker compose pull && docker compose up -d`, but **only between releases with
+no migration in between**. An image rollback does not undo a migration: the
+older code would meet a newer schema. If a migration ran, restore the database
+from the backup instead (see "Backups and Migration Safety").
+
+**Never build from source on an image host.** `docker compose up -d --build`
+does nothing useful there (there is no `build:`), and a checkout of `main`
+instead of a release tag would leave the host naming images for the wrong
+version. Check the running version with `curl -s https://<host>/api/meta`.
 
 ## Existing Installs — DML-only App User
 

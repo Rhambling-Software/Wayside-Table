@@ -88,25 +88,28 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-async def search(
+async def _matching(
     db: AsyncSession,
     *,
     system_key: str,
-    q: str | None = None,
-    kind: str | None = None,
-    level_min: float | None = None,
-    level_max: float | None = None,
-    campaign_id: uuid.UUID | None = None,
-    user: User | None = None,
-    limit: int = DEFAULT_LIMIT,
-) -> list[dict]:
-    """Return matching reference entries, best first. See the module docstring."""
+    q: str | None,
+    kind: str | None,
+    level_min: float | None,
+    level_max: float | None,
+    campaign_id: uuid.UUID | None,
+    user: User | None,
+):
+    """What *user* may see that matches: the ``WHERE`` that :func:`search` and
+    :func:`count` both run, so the number and the list are never answers to
+    two different questions. ``None`` when the game system is not one we have.
+
+    Returns ``(conditions, rank, prefix_rank, query_text)``.
+    """
     system = await resolve_system(db, system_key)
     if system is None:
-        return []
+        return None
 
     is_member, is_gm = await campaign_standing(db, campaign_id, user)
-    limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
 
     pack_visible = [ContentPack.scope == "instance"]
     if campaign_id is not None and is_member:
@@ -146,6 +149,82 @@ async def search(
         conditions.append(ReferenceEntry.level >= level_min)
     if level_max is not None:
         conditions.append(ReferenceEntry.level <= level_max)
+    return conditions, rank, prefix_rank, query_text
+
+
+async def count(
+    db: AsyncSession,
+    *,
+    system_key: str,
+    q: str | None = None,
+    kind: str | None = None,
+    level_min: float | None = None,
+    level_max: float | None = None,
+    campaign_id: uuid.UUID | None = None,
+    user: User | None = None,
+) -> int:
+    """How many records :func:`search` would return if nothing cut it (#1033).
+
+    A list cut at its limit cannot say how long it would have been, and "the
+    first 200 of 340" needs the 340. Same visibility, same match.
+    """
+    matching = await _matching(
+        db,
+        system_key=system_key,
+        q=q,
+        kind=kind,
+        level_min=level_min,
+        level_max=level_max,
+        campaign_id=campaign_id,
+        user=user,
+    )
+    if matching is None:
+        return 0
+    conditions = matching[0]
+    total = await db.scalar(
+        select(func.count())
+        .select_from(ReferenceEntry)
+        .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
+        .where(and_(*conditions))
+    )
+    return int(total or 0)
+
+
+async def search(
+    db: AsyncSession,
+    *,
+    system_key: str,
+    q: str | None = None,
+    kind: str | None = None,
+    level_min: float | None = None,
+    level_max: float | None = None,
+    campaign_id: uuid.UUID | None = None,
+    user: User | None = None,
+    limit: int = DEFAULT_LIMIT,
+    ceiling: int = MAX_LIMIT,
+) -> list[dict]:
+    """Return matching reference entries, best first. See the module docstring.
+
+    *ceiling* is the most *limit* may ask for: :data:`MAX_LIMIT` unless the
+    caller says otherwise — the campaign search's results page lists every
+    match up to a bound of its own (#1033) — and never past
+    :data:`CANDIDATES`, which is all that is read to be ranked.
+    """
+    matching = await _matching(
+        db,
+        system_key=system_key,
+        q=q,
+        kind=kind,
+        level_min=level_min,
+        level_max=level_max,
+        campaign_id=campaign_id,
+        user=user,
+    )
+    if matching is None:
+        return []
+    conditions, rank, prefix_rank, query_text = matching
+    ceiling = max(1, min(int(ceiling or MAX_LIMIT), CANDIDATES))
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), ceiling))
 
     base = (
         select(
