@@ -55,7 +55,9 @@ def _write_overlay(path: Path, tags: list[str]) -> None:
     lines = ["services:"]
     for i, (component, tag) in enumerate(zip(_COMPONENTS, tags)):
         lines.append(f"  svc{i}:")
-        lines.append(f"    image: git.rhoving.com/rbrooks/quest-board-{component}:{tag}")
+        lines.append(
+            f"    image: git.rhoving.com/rbrooks/quest-board-{component}:{tag}"
+        )
         lines.append("    build: !reset null")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

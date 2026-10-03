@@ -304,7 +304,9 @@ def test_render_matches_what_assemble_inserts(clog, tmp_path, fragments_dir, cap
     _write_fragment(fragments_dir, "2-c.changed.md", "- **[repo] two.**\n")
     _write_fragment(fragments_dir, "3-s.security.md", "- **[repo] three.**\n")
     target = tmp_path / "CHANGELOG.md"
-    target.write_text("# Changelog\n\n## [Unreleased]\n\n## [1.0.0]\n", encoding="utf-8")
+    target.write_text(
+        "# Changelog\n\n## [Unreleased]\n\n## [1.0.0]\n", encoding="utf-8"
+    )
 
     assert clog.render(fragments_dir=fragments_dir) == 0
     rendered = capsys.readouterr().out
