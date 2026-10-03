@@ -1275,44 +1275,133 @@ async def test_a_binned_page_comes_back_in_the_bin_and_restore_brings_it_back_wh
     ]
 
 
-async def test_a_page_past_the_bins_days_arrives_in_the_bin_and_the_next_sweep_takes_it(
-    api, world, db, media_root, tiny_png_bytes, same_task_session
-):
-    """The bin's clock is not started again by a move. A page already past
-    the bin's days when the file is imported is not destroyed by the import;
-    it is in the bin, restorable, until the daily purge runs, and then it
-    goes by the ordinary rule."""
-    seeded = await _seed(api, world, db, tiny_png_bytes)
-    long_ago = datetime.now(timezone.utc) - timedelta(days=200)
-    seeded["page"].deleted_at = long_ago
-    world.trashed_article.deleted_at = datetime.now(timezone.utc) - timedelta(days=2)
-    await db.flush()
-    content, _, _ = await _export(api, world)
-    # Only the new campaign's bin is being watched.
-    seeded["page"].deleted_at = datetime.now(timezone.utc)
-    await db.flush()
+def _timed_bin_file(*ages_in_days: int) -> dict:
+    """A hand-made file whose bin holds one page per age, each binned that
+    many days ago. Titles are ``"Page <age>"``."""
+    now = datetime.now(timezone.utc)
+    file = _bin_file()
+    file["lore_entries"][0]["body"] = "For the table."
+    file["lore_entries"][0]["sidebar_fields"] = []
+    file["lore_relationships"] = []
+    file["wiki"] = {"name_targets": []}
+    file["wiki_bin"]["pages"] = [
+        {
+            "key": str(i + 1),
+            "entry_type": "document",
+            "title": f"Page {age}",
+            "body": "Nothing much.",
+            "audience": {"kind": "table"},
+            "deleted_at": (now - timedelta(days=age)).isoformat(),
+        }
+        for i, age in enumerate(ages_in_days)
+    ]
+    return file
 
-    new_id = await _import(api, content)
+
+async def _imported_bin(api, db, file: dict) -> tuple[uuid.UUID, dict]:
+    new_id = await _import(api, _zip(file))
+    rows = {e.title: e for e in await _rows(db, LoreEntry, new_id)}
+    return new_id, rows
+
+
+async def test_a_page_past_the_bins_days_gets_a_week_from_the_import(
+    api, world, db, same_task_session
+):
+    """The bin's clock is not started again by a move, with one mercy
+    (#1055, D270): a page whose time is already up gets seven days from the
+    import; a page with any time left, even one day, keeps its day. The bin's
+    list shows the date the purge will use, and the purge keeps to it."""
+    day = timedelta(days=1)
+    # The bin's default is 30 days: 200 is long overdue, 10 has 20 left, 29 has 1.
+    file = _timed_bin_file(200, 10, 29)
+    stamps = {
+        p["title"]: datetime.fromisoformat(p["deleted_at"])
+        for p in file["wiki_bin"]["pages"]
+    }
+    before = datetime.now(timezone.utc)
+    new_id, rows = await _imported_bin(api, db, file)
+    after = datetime.now(timezone.utc)
     base = f"/api/campaigns/{new_id}"
     here = {
         e["title"]: e for e in await _ok(await api("dana", "GET", f"{base}/lore-trash"))
     }
-    assert set(here) == {TITLE, TORN}
-    assert here[TITLE]["deleted_at"] == long_ago.isoformat()
-    # Overdue, and said so: the countdown is the purge's own arithmetic.
-    assert datetime.fromisoformat(here[TITLE]["purge_at"]) < datetime.now(timezone.utc)
-    assert datetime.fromisoformat(here[TORN]["purge_at"]) > datetime.now(timezone.utc)
+    assert set(here) == {"Page 200", "Page 10", "Page 29"}
 
-    counts = await _purge_trashed_lore_entries_async()
-    assert counts["purged"] == 1
+    def at(title, key):
+        return datetime.fromisoformat(here[title][key])
+
+    # The overdue page: a week from the import, on the list and on the row,
+    # and its stamp is not in the future.
+    assert before + 7 * day <= at("Page 200", "purge_at") <= after + 7 * day
+    assert at("Page 200", "deleted_at") <= after
+    assert rows["Page 200"].deleted_at == at("Page 200", "deleted_at")
+    # The others keep their own day, to the second.
+    for title in ("Page 10", "Page 29"):
+        assert at(title, "deleted_at") == stamps[title]
+        assert rows[title].deleted_at == stamps[title]
+    assert at("Page 10", "purge_at") == stamps["Page 10"] + 30 * day
+    assert at("Page 29", "purge_at") == stamps["Page 29"] + 30 * day
+
+    # A sweep straight after the import takes nothing.
+    assert (await _purge_trashed_lore_entries_async())["purged"] == 0
+
+    # Seven days (and a minute) on, the overdue page is due, and so is the
+    # 1-day one, as it always was; the 20-day page is not.
+    for row in await _rows(db, LoreEntry, new_id):
+        if row.deleted_at is not None:
+            row.deleted_at -= 7 * day + timedelta(minutes=1)
+    await db.flush()
+    assert (await _purge_trashed_lore_entries_async())["purged"] == 2
     left = {
         e["title"] for e in await _ok(await api("dana", "GET", f"{base}/lore-trash"))
     }
-    assert left == {TORN}
-    assert TITLE not in {e.title for e in await _rows(db, LoreEntry, new_id)}
-    # What pointed at it reads as it does when any binned page is purged.
+    assert left == {"Page 10"}
     for url in (f"{base}/lore", f"{base}/lore/relationships", f"{base}/wiki/health"):
         assert (await api("dana", "GET", url)).status_code == 200, url
+
+
+async def test_a_page_whose_time_is_up_gets_the_week_and_one_minute_short_does_not(
+    api, world, db, same_task_session
+):
+    """The purge's own boundary: ``deleted_at + days <= now`` is due, so it is
+    overdue here; a minute short of it is not."""
+    day = timedelta(days=1)
+    file = _timed_bin_file(30)
+    file["wiki_bin"]["pages"].append(
+        {
+            **file["wiki_bin"]["pages"][0],
+            "key": "9",
+            "title": "A minute short",
+            "deleted_at": (
+                datetime.now(timezone.utc) - 30 * day + timedelta(minutes=1)
+            ).isoformat(),
+        }
+    )
+    short = file["wiki_bin"]["pages"][1]["deleted_at"]
+    _, rows = await _imported_bin(api, db, file)
+    assert rows["Page 30"].deleted_at > datetime.now(timezone.utc) - 30 * day
+    assert rows["A minute short"].deleted_at == datetime.fromisoformat(short)
+
+
+async def test_an_extended_page_exported_again_is_not_extended_twice(
+    api, world, db, same_task_session
+):
+    """Round trip: the extended page's stamp is in the past and is written to
+    the next file as it stands. Imported again at once it has about a week
+    left and is left alone, and no stamp is ever in the future."""
+    first_id, first_rows = await _imported_bin(api, db, _timed_bin_file(200, 10))
+    first = first_rows["Page 200"].deleted_at
+    assert first <= datetime.now(timezone.utc)
+
+    # Export the new campaign itself, as its GM would, and import that.
+    response = await api("dana", "GET", f"/api/campaigns/{first_id}/export")
+    assert response.status_code == 200, response.text
+    data = json.loads(zipfile.ZipFile(io.BytesIO(response.content)).read("data.json"))
+    _, second_rows = await _imported_bin(api, db, data)
+    assert second_rows["Page 200"].deleted_at == first
+    assert second_rows["Page 10"].deleted_at == first_rows["Page 10"].deleted_at
+    now = datetime.now(timezone.utc)
+    assert all(e.deleted_at <= now for e in second_rows.values() if e.deleted_at)
 
 
 # ── A failed import ──────────────────────────────────────────────────────────

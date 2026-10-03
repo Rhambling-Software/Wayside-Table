@@ -88,6 +88,7 @@ from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.schemas.safety import SAFETY_ENTRY_TEXT_MAX
 from app.services import archive_bin, archive_json, wiki_text
+from app.services.settings_service import get_trash_retention_days
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
 from app.services.session_note_service import combine
@@ -691,6 +692,8 @@ async def import_campaign(
     # row is made with ``deleted_at`` on it. It is never inserted live and
     # then stamped.
     arrived = datetime.now(timezone.utc)
+    # The bin's days on this server: a page already past them gets a week (#1055).
+    grace_days = await get_trash_retention_days(db)
     # ``data.json`` is text anyone can edit. A ``lore_entries`` that is not a
     # list, or a row in it that is not an object, is refused as a row with no
     # key always was, before anything below asks it for one.
@@ -704,7 +707,8 @@ async def import_campaign(
     pages_in: list[tuple[dict, datetime | None, uuid.UUID]] = [
         (e, None, uuid.uuid4()) for e in lore_data
     ] + [
-        (e, archive_bin.binned_time(e, arrived), uuid.uuid4()) for e in binned_lore_data
+        (e, archive_bin.binned_time(e, arrived, grace_days), uuid.uuid4())
+        for e in binned_lore_data
     ]
     # A live page keeps its key if the bin holds a page that claims the same
     # one: a file made by hand must not be able to turn a link to a live page
