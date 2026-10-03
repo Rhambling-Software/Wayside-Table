@@ -57,7 +57,7 @@ function LastRuns({ logs, load }) {
       ) : logs.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>No backups have run yet.</p>
       ) : (
-        <div className="tscroll">
+        <div className="tscroll" role="region" aria-label="Backups that have run" tabIndex={0}>
           <table className="atbl">
             <thead>
               <tr>

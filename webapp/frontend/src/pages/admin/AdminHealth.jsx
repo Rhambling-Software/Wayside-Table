@@ -85,7 +85,7 @@ function Queue() {
         <p className="muted" style={{ margin: 0 }}>Nothing has run against any provider yet.</p>
       ) : (
         <>
-          <div className="tscroll">
+          <div className="tscroll" role="region" aria-label="Provider health by model" tabIndex={0}>
             <table className="atbl">
               <thead>
                 <tr>

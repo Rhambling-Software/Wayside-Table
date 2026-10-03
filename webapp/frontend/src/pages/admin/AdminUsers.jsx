@@ -48,7 +48,7 @@ function UserCampaigns({ userId }) {
   const { campaigns } = load.result;
   if (campaigns.length === 0) return <p className="muted" style={{ margin: 0 }}>Not in any campaign yet.</p>;
   return (
-    <div className="tscroll">
+    <div className="tscroll" role="region" aria-label="Their campaigns" tabIndex={0}>
       <table className="atbl atbl--inner">
         <thead>
           <tr>
