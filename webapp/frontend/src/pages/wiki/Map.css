@@ -241,8 +241,10 @@
    box back by half, and `.qmk__pt` is the zero-size origin the glyph and label
    hang from, exactly where they hung when the icon itself had no size (D278,
    #367, WCAG 2.5.8). The dot is the size it was. Two markers closer than 24px
-   have overlapping targets; the one on top takes the press, and the other is
-   still reached by Tab. Position is Leaflet's own (`absolute`). */
+   have overlapping targets, and the browser gives a press in the overlap to
+   the one on top; MapCanvas hands it to the marker whose point is nearest
+   (mapHit.js), so a press on a dot opens that dot. Every marker is in the
+   list beside the map as well. Position is Leaflet's own (`absolute`). */
 .qmk {
   width: 24px;
   height: 24px;

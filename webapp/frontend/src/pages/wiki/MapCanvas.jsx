@@ -22,6 +22,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { mapImageUrl, mapTileTemplate } from "../../api/maps.js";
+import { pressedMarker } from "./mapHit.js";
 
 export const KIND_NAME = {
   place: "Place",
@@ -154,9 +155,23 @@ export default function MapCanvas({
     const group = layer.current;
     if (!group) return;
     group.clearLayers();
+    // Where every marker of this drawing is. A marker's pressable area is
+    // bigger than its dot, so two close markers overlap and the one on top
+    // gets the click: the press goes to the nearest point instead (mapHit.js).
+    const drawn = [];
+    const pressed = (id, e) => {
+      const lm = leaflet.current;
+      const ev = e?.originalEvent;
+      if (!lm || typeof ev?.clientX !== "number") return id;
+      const at = lm.mouseEventToContainerPoint(ev);
+      const points = drawn.map((d) => ({ id: d.id, ...lm.latLngToContainerPoint(d.at) }));
+      return pressedMarker(points, at, id);
+    };
     const add = (id, x, y, opts, name) => {
-      const mk = L.marker(toLatLng(x, y), { icon: iconFor(opts), keyboard: true, title: name, riseOnHover: true });
-      mk.on("click", () => cb.current.onSelect?.(id));
+      const at = toLatLng(x, y);
+      drawn.push({ id, at });
+      const mk = L.marker(at, { icon: iconFor(opts), keyboard: true, title: name, riseOnHover: true });
+      mk.on("click", (e) => cb.current.onSelect?.(pressed(id, e)));
       mk.addTo(group);
       const node = mk.getElement();
       if (node) {
