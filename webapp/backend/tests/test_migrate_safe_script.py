@@ -79,5 +79,7 @@ def test_another_service_having_a_build_section_does_not_count():
 
 
 def test_a_key_that_only_resembles_build_does_not_count():
-    config = _SOURCE_BUILD.replace("  migrate:\n    build:", "  migrate:\n    image: y\n    xbuild:")
+    config = _SOURCE_BUILD.replace(
+        "  migrate:\n    build:", "  migrate:\n    image: y\n    xbuild:"
+    )
     assert _migrate_has_build(config) is False
