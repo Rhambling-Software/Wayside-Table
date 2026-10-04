@@ -836,6 +836,13 @@ describe("the search box and the page of results", () => {
     total: 15,
     by_kind: { session: 0, person: 0, wiki: 14, rule: 1 },
   };
+  // The rule preview is a lazy chunk (`useRulePeek`), fetched at the first
+  // press. In the app that is a network fetch behind a Suspense; here it is a
+  // module transform, which on a loaded machine outlasts findBy's one second
+  // (#1080). Loaded here, outside any test's own clock, the press is answered
+  // from the module cache.
+  beforeAll(() => import("../components/rulePeek/RulePeek.jsx"), 60_000);
+
   const panel = () => screen.findByRole("dialog", { name: "Search results" });
 
   async function search(user, text = "tide") {
