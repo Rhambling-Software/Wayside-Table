@@ -42,9 +42,9 @@ bin, for the GMs only until one restores it, with the days it had left.
 * Every page in ``wiki_bin.pages`` is written with ``deleted_at`` set in the
   same INSERT as the row: :func:`binned_time`. It is never live and then
   stamped, and the whole import is one transaction, so a failure leaves no
-  row at all. (A picture already written to the private store when the
-  import fails is left there, for a live page as for a binned one: a file
-  with no row, which no route can serve.)
+  row at all, and no file either: what a failed import had written to the
+  private store is removed with it, for a live page as for a binned one
+  (#991 part 2).
 * It gets what a live page gets, from the same code, and the two steps that
   ask "which pages are live" answer as they do on the old server: links to
   its name find no page (``wiki_links.load_names``), and its own links are

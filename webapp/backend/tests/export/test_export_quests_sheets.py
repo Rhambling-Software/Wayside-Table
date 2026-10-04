@@ -910,7 +910,7 @@ async def test_a_sheet_under_a_packs_definition_comes_in_under_that_definition_o
     campaign = await import_service.import_campaign(
         Archive.from_bytes(content), world.users["dana"], db, report
     )
-    assert report == {"sheets_left_out": []}
+    assert report["sheets_left_out"] == [] and report["files_left_out"] == []
     page = (await _pages(db, campaign.id))["The harbour pilot"]
     sheet = await db.scalar(
         select(CharacterSheet).where(CharacterSheet.lore_entry_id == page.id)
@@ -1502,7 +1502,7 @@ async def test_a_generated_definition_is_made_again_where_the_schema_is_and_matc
     campaign = await import_service.import_campaign(
         Archive.from_bytes(content), world.users["dana"], db, report
     )
-    assert report == {"sheets_left_out": []}
+    assert report["sheets_left_out"] == [] and report["files_left_out"] == []
     [sheet] = await _rows(db, CharacterSheet, campaign.id)
     definition = await db.get(SheetDefinition, sheet.definition_id)
     assert definition.id != old_definition and definition.source == "generated"

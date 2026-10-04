@@ -265,6 +265,19 @@ async def off_loop(fn: Callable[..., T], /, *args: Any) -> T:
     return await loop.run_in_executor(_READER, call)
 
 
+def after_reads(fn: Callable[..., T], /, *args: Any) -> asyncio.Future[T]:
+    """Queue ``fn(*args)`` on the archive thread, behind whatever it is doing
+    now, and return a future for it. The call is queued before this returns
+    and runs whether or not the future is ever awaited.
+
+    For clearing up after an import that failed. A request that is cancelled
+    stops waiting for a read, but the read itself runs on to its end on the
+    archive thread, and may still write a file. What is queued here runs
+    after it, so nothing is written behind the clear-up's back.
+    """
+    return asyncio.wrap_future(_READER.submit(fn, *args))
+
+
 def new_spool() -> IO[bytes]:
     """An anonymous temp file, in the spool directory if one is set."""
     return tempfile.TemporaryFile(dir=settings.transfer_spool_dir or None)
@@ -628,6 +641,22 @@ class Archive:
         """Whether there is an entry called *name*. A name that is not text
         (``data.json`` is hand-editable) is no entry."""
         return isinstance(name, str) and name in self._entries
+
+    def declared_size(self, name: Any) -> int | None:
+        """What entry *name* says it unpacks to, or ``None`` for no such
+        entry. Only what the archive says: a read still counts the bytes."""
+        info = self._entries.get(name) if isinstance(name, str) else None
+        return None if info is None else info.file_size
+
+    def fits(self, name: Any) -> bool:
+        """Whether entry *name*, at the size it declares, is within what the
+        archive has left to unpack. For a file that may be **left out**
+        rather than refuse the import (#991, schema 18): asked before the
+        read, so a file that would go over is not read at all and what is
+        left stays for the files after it. An entry that declares less than
+        it holds passes here and is refused by the read, as ever."""
+        size = self.declared_size(name)
+        return size is not None and size <= self._left
 
     def _read(self, name: str, cap: int, sink: Callable[[bytes], Any]) -> int:
         """Decompress entry *name* into *sink*, at most *cap* bytes and no

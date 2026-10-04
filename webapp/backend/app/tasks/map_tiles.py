@@ -124,3 +124,102 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
                 await db.commit()
             logger.warning("cut_map_tiles %s failed: %s", map_id, exc)
             return {"status": "failed", "map_id": map_id, "error": str(exc)}
+
+
+# ── A map's picture that came in an import (#991, export schema 18) ─────────
+
+#: What the GM's map page says when an imported picture did not pass.
+IMPORTED_NOT_AN_IMAGE = (
+    "This map's picture came in an import and couldn't be read as an image, "
+    "so the map has no picture. Add its picture again."
+)
+IMPORTED_CHECK_DIED = (
+    "This map's picture came in an import and the server couldn't finish "
+    "checking it, so the map has no picture. Add its picture again."
+)
+IMPORTED_TOO_LARGE = (
+    "This map's picture came in an import and is too large for this server "
+    "to check, so the map has no picture."
+)
+
+
+@celery_app.task(name="app.tasks.map_tiles.restore_imported_map")
+def restore_imported_map(map_id: str) -> dict:
+    return asyncio.run(_restore_imported_map_async(map_id))
+
+
+async def _restore_imported_map_async(map_id: str) -> dict:
+    """Check the picture an import left for this map, make it the map's
+    image, and cut its tiles.
+
+    The import copied the file to ``files_service.imported_map_path`` without
+    decoding it, which the backend has no room to do (see that module). Here
+    it goes through ``files_service.save_map_image``, the same check an upload
+    gets: type by content, size cap, re-encoded clean. Only then does the map
+    have an image, and its tiles are cut by the same code as an upload's.
+
+    **Tried once.** Tasks are redelivered when their worker dies
+    (``task_acks_late``), and a picture that takes more memory than the
+    worker has would be redelivered to kill the next one. So the file is
+    renamed before it is opened, and a delivery that finds the renamed file
+    knows an earlier one died on it: the map is marked failed, in words, and
+    the file removed.
+    """
+    from app.models.map import Map
+    from app.services import files_service
+
+    async with task_session() as db:
+        m = await db.get(Map, uuid.UUID(map_id))
+        if m is None:
+            logger.warning("restore_imported_map: map %s no longer exists", map_id)
+            return {"status": "gone", "map_id": map_id}
+
+        waiting = files_service.imported_map_path(m.campaign_id, m.id)
+        checking = files_service.imported_map_checking_path(m.campaign_id, m.id)
+
+        async def failed(words: str, why: str) -> dict:
+            # Nothing has been written to the row by any path that ends
+            # here, so there is nothing to roll back first.
+            waiting.unlink(missing_ok=True)
+            checking.unlink(missing_ok=True)
+            m.tiles_status = "failed"
+            m.tiles_failure_reason = words
+            await db.commit()
+            logger.warning("restore_imported_map %s failed: %s", map_id, why)
+            return {"status": "failed", "map_id": map_id, "error": why}
+
+        if checking.exists():
+            return await failed(IMPORTED_CHECK_DIED, "an earlier check did not finish")
+        if not waiting.exists():
+            if m.image_path:
+                # Already checked (this delivery is a repeat): only the tiles.
+                return await _cut_map_tiles_async(map_id)
+            return await failed(IMPORTED_NOT_AN_IMAGE, "no imported picture found")
+        waiting.rename(checking)
+
+        try:
+            files_service.imported_map_size(checking)
+            data = checking.read_bytes()
+            path, width, height, size = files_service.save_map_image(
+                data, m.campaign_id, m.id
+            )
+            del data
+        except files_service.MapTooLarge as exc:
+            return await failed(IMPORTED_TOO_LARGE, str(exc))
+        except files_service.AttachmentError as exc:
+            return await failed(IMPORTED_NOT_AN_IMAGE, str(exc))
+        except Exception as exc:  # noqa: BLE001 — told plainly, the log has it
+            return await failed(IMPORTED_CHECK_DIED, repr(exc))
+
+        m.image_path = path
+        m.width = width
+        m.height = height
+        m.bytes = size
+        m.tiles_status = "cutting"
+        m.tiles_failure_reason = None
+        # Committed before the tiles: the map shows its picture, untiled,
+        # while they are cut.
+        await db.commit()
+        checking.unlink(missing_ok=True)
+
+    return await _cut_map_tiles_async(map_id)
