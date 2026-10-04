@@ -170,7 +170,9 @@ async def test_a_damaged_map_image_is_a_422_not_a_500(api, world, db):
     It used to pass the checks and fail in the re-encode, as a 500."""
     whole = io.BytesIO()
     img = Image.new("RGB", (96, 64))
-    img.putdata([((x * 7) % 256, (y * 11) % 256, 90) for y in range(64) for x in range(96)])
+    img.putdata(
+        [((x * 7) % 256, (y * 11) % 256, 90) for y in range(64) for x in range(96)]
+    )
     img.save(whole, format="JPEG")
     half = whole.getvalue()[: len(whole.getvalue()) // 2]
 

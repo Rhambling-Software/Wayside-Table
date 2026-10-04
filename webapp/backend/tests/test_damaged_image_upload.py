@@ -31,7 +31,11 @@ def _noisy(fmt: str, size=(96, 64)) -> bytes:
     """A sound picture with enough detail that half of it is not all of it."""
     img = Image.new("RGB", size)
     img.putdata(
-        [((x * 7) % 256, (y * 11) % 256, (x * y) % 256) for y in range(size[1]) for x in range(size[0])]
+        [
+            ((x * 7) % 256, (y * 11) % 256, (x * y) % 256)
+            for y in range(size[1])
+            for x in range(size[0])
+        ]
     )
     out = io.BytesIO()
     img.save(out, format=fmt)
