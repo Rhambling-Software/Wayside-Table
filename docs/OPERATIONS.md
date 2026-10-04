@@ -2227,6 +2227,72 @@ The backend has 512 MB and runs at 340 to 425 MB warm, so 69 MB fits and
   in the container's own `/tmp` (`qb-picture.lock`) holds the second until the
   first is done, and the memory is handed back to the system after each.
 
+**A picture is turned the way up its EXIF says before it is stored (#1079).**
+A phone stores a portrait photograph as landscape pixels and an EXIF
+`Orientation` tag that says which way to turn them. The tag is stripped with
+the rest of the metadata, so until #1079 such a photograph was stored on its
+side. Now the turn (all eight orientations, the mirrored ones too) is made in
+the pixels first, for a JPEG, a PNG and a WebP, on upload and on import, and
+a map's stored width and height are the upright ones. A picture with no tag,
+or one that says "upright", is stored byte for byte as before.
+
+It costs no more memory than a picture that needs no turn, so a turned
+picture counts once and nothing in the bounds above changed. That took two
+things, both in `app/services/image_service.py`:
+
+- **The turn never holds two copies.** Pillow's `Image.transpose`, and
+  `ImageOps.exif_transpose` with `in_place` or without, build the turned
+  picture beside the original: 50 MB more at the bound, which does not fit.
+  So the picture is turned a strip at a time (about 1 MB) into a temporary
+  file, the original is let go, and the turned picture is read back
+  (`_upright`). The file is in the container's own `/tmp`, three bytes a
+  pixel: up to 38 MB in the backend, and up to 151 MB in the worker for a
+  map at its bound, for under a second. It shows in the container's memory
+  as page cache, which the kernel takes back when it needs the room: the
+  check passed in a container with 3 MB to spare, where `transpose` was
+  killed.
+- **What is stored is collected in pieces, not in a buffer that grows**
+  (`_Pieces`), for every still picture, turned or not. A growing buffer is
+  moved as it grows, and in a process that had freed a large picture before
+  (as a turn always has) the old and the new were both held beside the
+  picture: 10 MB more for the worst file. The pieces are joined after the
+  picture is let go.
+
+Measured as above (`docker run -m 512m`, the validator alone, peak resident
+memory over what the process held just before the call, with the file
+already read), on the one decode thread the routes use:
+
+| Picture, tagged `Orientation` 6 | Not turned (before #1079) | `transpose`, original dropped at once | `exif_transpose(in_place=True)` | Now |
+|---------------------------------|--------------------------:|--------------------------------------:|--------------------------------:|----:|
+| 4032×3024 JPEG, a photograph, 4.1 MB | 53 MB | 93 MB | 93 MB | 51 MB |
+| 4080×3072 JPEG of noise, 7.5 MB in and 10.6 MB out (the worst found) | 63 to 67 MB | 96 MB | 96 MB | 58 MB |
+| 4080×3072 PNG, RGBA, 4.3 MB | 53 MB | 96 MB | 96 MB | 52 MB |
+| Progressive JPEG at its bound, 2884×2172, 5.4 MB | 60 MB | 60 MB | 60 MB | 60 MB |
+| WebP at its bound, 2040×1536 | 55 MB | 55 MB | 55 MB | 55 MB |
+| A map, 8192×6144 JPEG, 13.5 MB, in 1 GB | 210 MB | 384 MB | | 209 MB |
+
+The same files with no tag now take 51, 58, 52, 60, 55 and 209 MB. The
+progressive JPEG and the WebP are bounded at half and a quarter of the
+pixels, so their decode is the peak and a second copy of the picture stays
+under it; they are turned the same way all the same. "Not turned" for the
+noise JPEG was 63 MB in a fresh process and 67 MB in one that had checked a
+picture before; it is 58 MB in both now. In a container of 128 MB (122 MiB)
+the noise JPEG was turned and stored with no kill; with `transpose` a
+larger one, of 139 MB, was killed.
+
+The tag is read by hand from the raw EXIF block, at most 512 entries of its
+first directory, and nothing those entries point to. Pillow's own EXIF parser
+(`Image.getexif`) is not used for it: it reads the data of every entry, and a
+7 MB PNG whose directory had 5,000 entries each claiming the same 6 MB ended
+a 512 MB container when it was asked. A tag that is not a plain 2 to 8 (0, 9,
+65535, text, several values, a damaged block) is no tag: the picture is
+stored as its pixels lie, and is never refused for it.
+
+Pictures stored before #1079 are not touched. Their EXIF was stripped when
+they were stored, so nothing says which were on their side, and a map's
+markers are placed on the picture as it is stored. One that is on its side
+is put right by adding it again.
+
 **An animated GIF is counted by what it costs, not by its pixels alone.**
 Writing one again takes memory for two things, measured apart: 15 to 26 bytes
 a pixel of *one frame*, while it is compared with the frame before (the most

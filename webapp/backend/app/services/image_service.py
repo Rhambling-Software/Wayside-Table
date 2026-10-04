@@ -3,7 +3,8 @@
 Security model:
 - MIME type validated via python-magic (file header, not extension).
 - Images re-encoded through Pillow — neutralises polyglot/embedded-script files.
-- EXIF metadata stripped before save.
+- EXIF metadata stripped before save, after the orientation it asks for has
+  been applied to the pixels (#1079).
 - URL import: https-only, SSRF IP blocklist (RFC 1918 + loopback + link-local).
 - Files stored under a campaign-scoped path; no user-controlled filename in path.
 - Stored privately and served only through the page's authorised route (#894).
@@ -24,6 +25,7 @@ import ipaddress
 import logging
 import os
 import socket
+import struct
 import tempfile
 import threading
 import uuid
@@ -363,6 +365,172 @@ _STRIP_INFO = frozenset(
 )
 
 
+# ── A picture is stored the way up its EXIF says it is (#1079) ──────────────
+#
+# A phone stores a portrait photograph as landscape pixels and a tag that says
+# "turn me": EXIF ``Orientation``. Every viewer honours the tag. Re-encoding
+# strips it with the rest of the metadata, so until #1079 such a photograph
+# was stored on its side. Now the turn is made in the pixels first, and the
+# tag is stripped as before.
+#
+# Two things about how:
+#
+# * **The tag is read by hand, from the raw EXIF block Pillow hands over at
+#   open, and Pillow's own EXIF parser is never asked.** ``Image.getexif``
+#   reads the data of every entry in the directory, and what an entry says
+#   about where and how long its data is belongs to whoever made the file.
+#   Here only the directory's own twelve-byte entries are looked at, at most
+#   :data:`_EXIF_MAX_ENTRIES` of them, and nothing they point to. Anything
+#   that is not a plain ``Orientation`` of 2 to 8 is "upright": no error.
+# * **The turn never holds two copies of the picture** (:func:`_upright`).
+#   ``Image.transpose``, and ``ImageOps.exif_transpose`` with or without
+#   ``in_place``, build the turned picture beside the one it came from, which
+#   at the picture bound is another 50 MB, and that does not fit beside a warm
+#   backend. The table is in ``docs/OPERATIONS.md``.
+
+_EXIF_ORIENTATION = 0x0112
+
+#: How many entries of the first EXIF directory are looked at for the
+#: orientation. A camera writes ten to twenty, in order of tag, and
+#: ``Orientation`` is among the first; the directory's own count may say
+#: 65,535.
+_EXIF_MAX_ENTRIES = 512
+
+#: What each ``Orientation`` asks of the pixels, as ``ImageOps.exif_transpose``
+#: has it. 1 is upright already; 2, 4, 5 and 7 are the mirrored ones.
+_UPRIGHT_METHOD = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
+
+#: About how many bytes of picture are turned at a time (:func:`_upright`),
+#: and how large a turned picture may be before it is kept on disk and not in
+#: memory while the original is let go.
+_UPRIGHT_STRIP_BYTES = 1024 * 1024
+
+
+def exif_orientation(exif) -> int:
+    """The EXIF ``Orientation`` (1 to 8) in the raw EXIF block *exif*, as
+    Pillow leaves it in ``Image.info["exif"]``; 1, which is "upright", for
+    anything else: no block, not bytes, a damaged one, no tag, or a value
+    that is not 2 to 8. Never an error, and it costs the same for a block of
+    any size: see the note above."""
+    if not isinstance(exif, bytes | bytearray):
+        return 1
+    base = 6 if exif[:6] == b"Exif\x00\x00" else 0
+    mark = bytes(exif[base : base + 4])
+    if mark == b"II*\x00":
+        order = "<"
+    elif mark == b"MM\x00*":
+        order = ">"
+    else:
+        return 1
+    try:
+        (offset,) = struct.unpack_from(order + "L", exif, base + 4)
+        at = base + offset
+        (count,) = struct.unpack_from(order + "H", exif, at)
+        at += 2
+        count = min(count, _EXIF_MAX_ENTRIES, (len(exif) - at) // 12)
+        for _ in range(count):
+            tag, kind, values = struct.unpack_from(order + "HHL", exif, at)
+            if tag == _EXIF_ORIENTATION:
+                # One number: a SHORT as the standard has it, or the BYTE or
+                # LONG some writers use, which Pillow reads the same.
+                code = {1: "B", 3: "H", 4: "L"}.get(kind)
+                if values != 1 or code is None:
+                    return 1
+                (value,) = struct.unpack_from(order + code, exif, at + 8)
+                return value if value in _UPRIGHT_METHOD else 1
+            at += 12
+    except struct.error:
+        return 1
+    return 1
+
+
+def _orientation(img) -> int:
+    """The orientation the opened picture *img* carries (1 to 8; 1 when it
+    carries none). A GIF has no EXIF and is always 1."""
+    if img.format == "GIF":
+        return 1
+    return exif_orientation(img.info.get("exif"))
+
+
+def _upright(img, orientation: int):
+    """The loaded picture *img* turned the way *orientation* says, as a new
+    picture; *img* itself when it is upright already (1), with nothing
+    copied.
+
+    **img is closed, and its pixels are let go, before the turned picture is
+    made**, whoever else still holds it: that is the point. The picture is
+    turned a strip at a time into a temporary file (in memory when it is
+    small, :data:`_UPRIGHT_STRIP_BYTES`), the original is closed, and the
+    turned picture is read back from the strips. So one copy of the pixels is
+    held at any moment, and a strip. ``transpose`` alone holds both.
+
+    The palette and what is left of ``info`` (transparency) go with it.
+    """
+    method = _UPRIGHT_METHOD.get(orientation)
+    if method is None:
+        return img
+    width, height = img.size
+    turned = method in (
+        Image.Transpose.TRANSPOSE,
+        Image.Transpose.ROTATE_270,
+        Image.Transpose.TRANSVERSE,
+        Image.Transpose.ROTATE_90,
+    )
+    out_width, out_height = (height, width) if turned else (width, height)
+    # Rows of the turned picture a strip, by four bytes a pixel.
+    rows = max(1, _UPRIGHT_STRIP_BYTES // (4 * out_width))
+    mode, info = img.mode, dict(img.info)
+    palette = None
+    if img.palette is not None:
+        palette_mode = img.palette.mode
+        palette = (img.getpalette(palette_mode), palette_mode)
+
+    with tempfile.SpooledTemporaryFile(max_size=_UPRIGHT_STRIP_BYTES) as strips:
+        sizes: list[int] = []
+        for top in range(0, out_height, rows):
+            bottom = min(top + rows, out_height)
+            # The part of the original that rows ``top`` to ``bottom`` of the
+            # turned picture come from: a band of its rows, or of its columns.
+            if method is Image.Transpose.FLIP_LEFT_RIGHT:
+                box = (0, top, width, bottom)
+            elif method in (
+                Image.Transpose.ROTATE_180,
+                Image.Transpose.FLIP_TOP_BOTTOM,
+            ):
+                box = (0, height - bottom, width, height - top)
+            elif method in (Image.Transpose.TRANSPOSE, Image.Transpose.ROTATE_270):
+                box = (top, 0, bottom, height)
+            else:  # TRANSVERSE, ROTATE_90
+                box = (width - bottom, 0, width - top, height)
+            strip = img.crop(box).transpose(method).tobytes()
+            sizes.append(len(strip))
+            strips.write(strip)
+            del strip
+        img.close()
+
+        out = Image.new(mode, (out_width, out_height))
+        if palette is not None:
+            out.putpalette(*palette)
+        out.info = info
+        strips.seek(0)
+        for n, top in enumerate(range(0, out_height, rows)):
+            bottom = min(top + rows, out_height)
+            strip = Image.frombytes(
+                mode, (out_width, bottom - top), strips.read(sizes[n])
+            )
+            out.paste(strip, (0, top))
+            del strip
+    return out
+
+
 class ImageTooLarge(ImageError):
     """A picture with more pixels than this server checks."""
 
@@ -470,7 +638,10 @@ def _gif_screen_and_frames(raw: bytes) -> tuple[int, int, int]:
 
 def read_header(source) -> tuple[int, int, int, str, str]:
     """``(width, height, frames, format, mode)`` of the picture in *source*
-    (a path or a file object), from its header alone. Nothing is decoded: the
+    (a path or a file object), from its header alone. The width and height
+    are the picture's as it will be stored: one whose EXIF orientation turns
+    it a quarter (5 to 8) has them the other way round from its stored rows
+    (#1079). Nothing is decoded: the
     frame count is what the file says it holds (a GIF's is found by walking
     its frame descriptors in the bytes, :func:`_gif_screen_and_frames`, which
     also refuses a frame larger than the screen — never by ``n_frames`` or
@@ -492,6 +663,10 @@ def read_header(source) -> tuple[int, int, int, str, str]:
                     width, height, frames = _gif_screen_and_frames(_raw_bytes(source))
                 else:
                     frames = int(getattr(img, "n_frames", 1) or 1)
+                    if _orientation(img) >= 5:
+                        # Stored on its side, and turned before it is kept
+                        # (#1079): the size told is the one it will have.
+                        width, height = height, width
                 return width, height, frames, fmt, mode
     except ImageError:
         raise
@@ -693,6 +868,31 @@ class _Capped:
         return self._file.write(data)
 
 
+class _Pieces:
+    """What a still picture is written to: the pieces as they come, joined
+    once at the end (:meth:`joined`). ``write`` and nothing else, as
+    :class:`_Capped` has.
+
+    Not a ``BytesIO``, which grows by being moved: while it moves, the old
+    buffer and the new are both held, beside the picture. That was 10 MB more
+    for the worst picture taken, in a process that had freed a large picture
+    before (glibc then keeps buffers of this size in the heap, where growing
+    one copies it), and a picture that is turned (#1079) always has. The
+    pieces are joined after the picture is let go, so the two are never held
+    beside it."""
+
+    def __init__(self) -> None:
+        self._pieces: list[bytes] = []
+
+    def write(self, data) -> int:
+        self._pieces.append(bytes(data))
+        return len(data)
+
+    def joined(self) -> bytes:
+        pieces, self._pieces = self._pieces, []
+        return b"".join(pieces)
+
+
 def give_back_memory() -> None:
     """Hand freed memory back to the system (``malloc_trim``, glibc's; on
     anything else this does nothing). Freeing is not enough: glibc keeps
@@ -759,6 +959,11 @@ def validate_and_reencode(
     (:func:`check_pixels`), and one over the bound is refused
     (:class:`ImageTooLarge`) with nothing decoded (#1074).
 
+    A picture whose EXIF says it is to be turned or mirrored to be seen
+    upright (``Orientation`` 2 to 8) is turned before the EXIF is stripped,
+    so that it is stored the way every viewer showed it (#1079,
+    :func:`_upright`). It costs no more memory than one that is not.
+
     A WebP comes out as a JPEG, or as a PNG if it has transparency or was
     stored without loss. Encoding a WebP took up to 35 bytes a pixel, nine
     times what the picture itself takes, and how much depends on what is in
@@ -809,9 +1014,10 @@ def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
     except (UnidentifiedImageError, Exception) as exc:
         raise ImageError(f"Could not decode image: {exc}") from exc
 
-    # Strip EXIF by re-encoding without metadata.
+    # Strip EXIF by re-encoding without metadata, once the orientation it
+    # carries has been applied (#1079).
     ext = _EXTENSION[mime]
-    out = io.BytesIO()
+    out = _Pieces()
     # The pixels are only decoded here: ``open`` and ``verify`` above read the
     # header and the chunk checksums, so a file that was cut short, or whose
     # image data is not what its header promises, gets this far and fails in
@@ -825,6 +1031,10 @@ def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
         # has not loaded yet as read-only, and ``save`` loads a read-only
         # picture and then copies it, so that both are held at once.
         img.load()
+        # Which way up it is, read before the tag is dropped with the rest
+        # (#1079). After ``load``, so that a PNG whose EXIF chunk follows its
+        # image data is seen too.
+        orientation = _orientation(img)
         # Drop every scrap of metadata the save would otherwise carry over
         # from ``img.info`` (#1078). EXIF — a phone's GPS above all — XMP and
         # ICC are already gone on every path, but a JPEG's and a GIF's
@@ -856,16 +1066,23 @@ def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
             # second copy of it for nothing.
             if img.mode not in ("RGB", "L"):
                 img = img.convert("RGB")
+            img = _upright(img, orientation)
             img.save(out, format="JPEG", quality=90, exif=b"")
         elif mime == "image/webp":
-            if img.mode == "RGB" and not _webp_is_lossless(data):
+            lossy = img.mode == "RGB" and not _webp_is_lossless(data)
+            img = _upright(img, orientation)
+            if lossy:
                 ext = ".jpg"
                 img.save(out, format="JPEG", quality=90, exif=b"")
             else:
                 ext = ".png"
                 img.save(out, format="PNG")
         else:
+            img = _upright(img, orientation)
             img.save(out, format="PNG")
+        # Let go before the pieces are joined: see ``_Pieces``.
+        img.close()
+        del img
     except ImageTooLarge:
         raise
     except Exception as exc:  # noqa: BLE001 — any undecodable image, told plainly
@@ -873,7 +1090,7 @@ def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
             "This image is damaged or incomplete, so it could not be read."
         ) from exc
 
-    return ext, out.getvalue()
+    return ext, out.joined()
 
 
 def _validate_and_save(data: bytes, campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str:
