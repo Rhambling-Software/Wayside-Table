@@ -32,7 +32,9 @@ def _api_block() -> str:
 
 def _limit_bytes(block: str) -> int:
     match = re.search(r"^\s*client_max_body_size\s+(\d+)([kKmMgG]?)\s*;", block, re.M)
-    assert match, "the /api/ location sets no client_max_body_size: nginx's default is 1 MB"
+    assert (
+        match
+    ), "the /api/ location sets no client_max_body_size: nginx's default is 1 MB"
     return int(match.group(1)) * _UNITS[match.group(2).lower()]
 
 
