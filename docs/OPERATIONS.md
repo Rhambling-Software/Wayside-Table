@@ -2141,7 +2141,7 @@ alone, over the 57 MB a bare interpreter holds:
 | Grey JPEG | | 22 MB |
 | CMYK JPEG at its bound, 2884×2172 | | 50 MB |
 | WebP at its bound, 2040×1536: noise, a photograph, with alpha, lossless | | 61, 57, 58, 60 MB |
-| Animated GIF at its bound (6.27 million over its frames): 2, 3, 4, 8 frames | | 56, 54, 41, 25 MB |
+| Animated GIF, the worst at its bound (see below) | | 62 MB; 67 MB with the file |
 | APNG of 2 and of 8 frames, 12.5 million over its frames | | 26, 8 MB |
 | **Over the bound, with the bound lifted** | | |
 | 4096×4096 JPEG of noise, 5.5 MB | | 79 MB; 84 MB with the file |
@@ -2160,13 +2160,51 @@ The backend has 512 MB and runs at 340 to 425 MB warm, so 69 MB fits and
   counts four times, for the decode, so the largest taken is 3.13 million
   pixels (2040×1536).
 - **A GIF is saved straight from the file**, a frame at a time, not from a
-  list of every frame held at once. An animated one counts twice: writing it
-  compares each frame with the one before. So does a CMYK JPEG, which is held
-  as it came and as RGB.
+  list of every frame held at once, and written to a temporary file on disk
+  so that the output is not held beside the frames. A CMYK JPEG counts
+  twice: it is held as it came and as RGB.
 - **One picture at a time in the container.** The backend runs two
   processes, and two decodes at once would be twice the figure. A lock file
   in the container's own `/tmp` (`qb-picture.lock`) holds the second until the
   first is done, and the memory is handed back to the system after each.
+
+**An animated GIF is counted by what it costs, not by its pixels alone.**
+Writing one again takes memory for two things, measured apart: 15 to 26 bytes
+a pixel of *one frame*, while it is compared with the frame before (the most
+where frames have transparency), and 1.25 bytes a pixel of *all the frames*,
+which the writer keeps until the last is in. So many small frames are cheap
+and two large ones are not. The rule, in pixels and against the same 12.53
+million a still picture has, is **6 × one frame + all frames ÷ 4**, with at
+most **1,000 frames**. That allows 50 million pixels over all frames, which
+is what bounds the time: the check runs one picture at a time, and every
+other picture upload waits behind it. Measured as above, on a host at a load
+of 5:
+
+| Animated GIF | Frames in all | Memory | Time |
+|--------------|--------------:|-------:|-----:|
+| 480×270, 60 frames (an ordinary one) | 7.8 MP | 14 MB | 1.4 s |
+| 480×270, 300 frames | 38.9 MP | 51 MB | 5.7 s |
+| 480×270, 362 frames (the most at that size) | 46.9 MP | 60 MB | 5.2 to 6.3 s |
+| 220×220, 1,000 frames | 48.4 MP | 62 MB (the worst found) | 5.8 to 7.1 s (the slowest found) |
+| 100×100, 1,000 frames | 10 MP | 20 MB | 3.5 s |
+| 1180×663, 40 frames | 31.3 MP | 52 MB | 4.1 s |
+| 1619×910, 10 frames | 14.7 MP | 47 MB | 1.9 s |
+| 1669×938, 8 frames, with transparency | 12.5 MP | 56 MB | 1.7 s |
+| 1784×1003, 4 frames: plain, with transparency | 7.2 MP | 46, 57 MB | 1.1 s |
+| 1817×1021, 3 frames: plain, with transparency | 5.6 MP | 47, 51 MB | 0.8 s |
+| 1851×1041, 2 frames (the largest frame): plain, with transparency | 3.9 MP | 35, 44 MB | 0.5 s |
+| **Refused, with the bound lifted** | | | |
+| 800×600, 100 frames (80 are taken) | 48 MP | 69 MB | 5.1 s |
+| 1280×720, 60 frames (30 are taken) | 55.3 MP | 86 MB | 5.9 s |
+| 1920×1080, 30 frames (the frame is too large) | 62.2 MP | 116 MB | 6.7 s |
+
+What is stored is the GIF written again from its decoded frames. Every file
+above came out the size it went in, but a GIF made by a tool that squeezes
+harder than Pillow comes out larger, so the output is counted as it is
+written and refused past **twice the upload cap** (16 MB). An animated PNG
+or WebP is not kept as an animation: only its first frame is decoded and
+stored (480×270 at 60 frames took 3 MB and a tenth of a second), so the GIF
+rule is not applied to them and their frames are counted plainly.
 
 A request that is over the size cap is now refused by the size it arrived at,
 before it is read into memory: the proxy lets 110 MB through to every route

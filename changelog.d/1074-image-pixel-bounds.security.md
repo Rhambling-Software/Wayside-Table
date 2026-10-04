@@ -16,9 +16,14 @@
   time. **What changes for a picture that is within the bound:** a WebP is
   stored as a JPEG, or as a PNG if it has transparency or was stored without
   loss, because encoding a WebP took up to nine times the memory of the
-  picture itself; and three kinds count for more than their pixels, because
+  picture itself; and two kinds count for more than their pixels, because
   they cost more to check: a WebP four times (the largest taken is 3.13
-  million pixels, 2040×1536), and a CMYK JPEG or an animated GIF twice. An
+  million pixels, 2040×1536) and a CMYK JPEG twice. An animated GIF is
+  counted by what it costs to write again, six times one frame and a quarter
+  of all its frames, so that an ordinary one of many small frames is taken
+  (480×270 may have 362 frames) and one of a few very large frames is not;
+  it may have 1,000 frames, and is refused if it would be stored at more
+  than twice the size cap. An
   upload over the size cap is now refused before it is read into memory.
   **A map's picture is checked by the worker after the upload has
   answered**, as an imported map's already was: a legitimate 70 MB map took

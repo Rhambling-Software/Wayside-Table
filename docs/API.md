@@ -5190,22 +5190,27 @@ Three routes take a picture as `multipart/form-data` with one part, `file`:
 
 A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `Content-Type`. It is re-encoded before it is stored, which strips its metadata. A WebP is stored as a JPEG, or as a PNG if it has transparency or was stored without loss; the others keep their type.
 
-**The pixels are counted from the picture's header, before anything is decoded (#1074).** Memory to decode a picture goes by its pixels and not by the size of its file: a 450 KB PNG of 12000×12000 in one flat colour used to end the backend. The count is width × height × frames, and each side may be at most 16,384. Three kinds cost more to check, and count for more:
+**The pixels are counted from the picture's header, before anything is decoded (#1074).** Memory to decode a picture goes by its pixels and not by the size of its file: a 450 KB PNG of 12000×12000 in one flat colour used to end the backend. The count is width × height × frames, and each side may be at most 16,384. Two kinds cost more to check and count for more, and an animated GIF has a rule of its own:
 
 | Kind | Counts | Largest page picture or attachment | Largest map |
 |------|--------|------------------------------------|-------------|
 | JPEG (RGB or grey), PNG, a GIF of one frame | once | 12.53 million pixels | 50.33 million |
 | A CMYK JPEG | twice | 6.27 million | 25.17 million |
-| An animated GIF (all its frames together) | twice | 6.27 million | not taken: a map is one picture |
+| An animated GIF | 6 × one frame + all its frames ÷ 4, and at most 1,000 frames | see below | not taken: a map is one picture |
 | WebP | four times | 3.13 million (2040×1536) | 12.58 million |
 
 A JPEG that says it holds more than one picture (a phone's HDR photograph, with its gain map behind it) counts once: only the first is read.
+
+**An animated GIF** is held to what it costs to write again, which goes mostly by the size of one frame: `6 × width × height + width × height × frames ÷ 4` may be at most 12.53 million, and it may have at most 1,000 frames. Many small frames are cheap and two large ones are not: 480×270 may have 362 frames, 800×600 may have 80, 1280×720 may have 30, and the largest frame an animation may have is 1.93 million pixels (1851×1041, with two frames). The total over all frames is at most 50 million pixels, which also keeps the check to a few seconds. A GIF is written again from its decoded frames, and one that would come out at more than twice the size cap (16 MB) is refused while it is being written. An animated PNG or WebP is not kept as an animation (its first frame is stored), and is counted by the plain rule above.
 
 **Refusals**, all `422` with `{ "detail": "…" }`, and all before the picture is decoded:
 
 | When | `detail` |
 |------|----------|
-| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` With frames: `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
+| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` With frames (an animated PNG): `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
+| An animated GIF with too many frames for its size | `This picture is 800 × 600 pixels in 100 frames, 48 million pixels in all. At 800 × 600 an animated GIF may have 80 frames here.` |
+| An animated GIF whose frames are too large | `This picture is 1920 × 1080 pixels in 30 frames. The largest frame an animated GIF may have here is 1.93 million pixels.` |
+| A GIF that would be stored at more than twice the size cap | `This animation would be stored as more than 16 MB. One with fewer frames, or smaller ones, will fit.` |
 | A side over 16,384 | `This picture is 20000 × 300 pixels. The longest side taken here is 16,384 pixels.` |
 | More pixels than the image library opens at all | `This picture has more than 178.96 million pixels, which is more than this server opens.` |
 | A map with more than one frame | `A map is one picture, and this one has 3 frames. Save it as a still picture and add that.` |
@@ -5463,7 +5468,7 @@ What an import does with it:
 |----------|------|------------------|
 | `export` | The archive, with the file, would be larger than the exporting server's import limit. Files are asked in turn (pictures, then attachments, then maps), so a large file with no room does not keep out a smaller one after it. In `data.json` the file's object keeps its place with its path `null` and `"left_out": true` (`"image_left_out": true` for a page's or a map's picture) | The archive's `README.md`, under `## Files left out`, each with its page or its map and its size (a page in the bin is not named); and `files_left_out` when the archive is imported |
 | `limit` | The archive is within the importing server's limit as a file, but with this file the import would unpack to more than it. The file is not read, so what is left of the limit stays for the files after it | `files_left_out` |
-| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). The bounds are the ones an upload has ("Picture uploads: what is taken", above; #1074). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4080×3072 (about 12.5 million), in a file of any schema version. A WebP counts four times, and a CMYK JPEG or an animated GIF twice | `files_left_out` |
+| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). The bounds are the ones an upload has ("Picture uploads: what is taken", above; #1074). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4080×3072 (about 12.5 million), in a file of any schema version. A WebP counts four times and a CMYK JPEG twice, and an animated GIF has the rule it has on upload | `files_left_out` |
 | `too_large` | The file is larger than the server takes for one file of its kind (`MEDIA_MAX_UPLOAD_BYTES` for a page's picture or an attachment, `MAP_MAX_UPLOAD_BYTES` for a map's picture). A stored file can be over the cap its own upload passed, because what is stored is the upload re-encoded; and two servers' caps can differ. The export leaves such a file out by its own server's caps (`"left_out_reason": "too_large"`, or `"image_left_out_reason"`), and the import by the importing server's. Only for a size the entry declares honestly: one that holds more than it says is refused | The README, in a paragraph of its own; `files_left_out` |
 | `count` | The file holds more than an import brings: a picture for at most **200 maps**, and at most **5,000 attachments**. The maps and pages past that still come, without those files | `files_left_out` |
 

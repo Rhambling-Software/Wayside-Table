@@ -184,16 +184,146 @@ def test_the_bound_counts_frames():
     )
 
 
-def test_an_animated_gif_counts_twice():
-    """Writing one compares each frame with the one before, and holds
-    several copies of both: twice a still picture's memory, measured."""
-    film = _frames("GIF", 3)
-    assert image_service.check_pixels(io.BytesIO(film), 40 * 30 * 3 * 2)
+# ── An animated GIF: by what it costs, not by its pixels alone ────────────────
+
+
+def _declares_gif(width: int, height: int, frames: int) -> bytes:
+    """A GIF of a few bytes a frame that says it has *frames* frames of
+    *width* × *height*. Each frame is a header and a few bytes that are not
+    its pixels, so it is counted and never decoded."""
+    size = struct.pack("<HH", width, height)
+    frame = b"\x2c\x00\x00\x00\x00" + size + b"\x00" + b"\x02\x02\x4c\x01\x00"
+    return (
+        b"GIF89a"
+        + size
+        + b"\x80\x00\x00"
+        + b"\x00\x00\x00\xff\xff\xff"
+        + frame * frames
+        + b"\x3b"
+    )
+
+
+def _gif_taken(width: int, height: int, frames: int, bound: int = PICTURE):
+    return image_service.check_pixels(
+        io.BytesIO(_declares_gif(width, height, frames)), bound
+    )
+
+
+def _gif_refused(width: int, height: int, frames: int, bound: int = PICTURE) -> str:
     with pytest.raises(image_service.ImageTooLarge) as refused:
-        image_service.check_pixels(io.BytesIO(film), 40 * 30 * 3 * 2 - 2)
-    assert "The largest animated GIF taken here is 3,599 pixels." in str(refused.value)
-    # A GIF of one frame is a still picture.
+        _gif_taken(width, height, frames, bound)
+    return str(refused.value)
+
+
+def test_an_animated_gif_is_counted_by_six_frames_and_a_quarter_of_them_all():
+    """Writing one holds up to 26 bytes a pixel of a single frame, while it
+    is compared with the one before, and one and a quarter of every frame,
+    which the writer keeps to the end. Many small frames are cheap; two
+    large ones are not."""
+    film = _frames("GIF", 3)
+    # 6 × 1,200 + 3,600 ÷ 4 = 8,100
+    assert image_service.check_pixels(io.BytesIO(film), 8100) == (40, 30, 3)
+    with pytest.raises(image_service.ImageTooLarge) as refused:
+        image_service.check_pixels(io.BytesIO(film), 8099)
+    assert str(refused.value) == (
+        "This picture is 40 × 30 pixels in 3 frames, 3,600 pixels in all. "
+        "At 40 × 30 an animated GIF may have 2 frames here."
+    )
+    # Where two frames of its size are already too many, the size is said.
+    with pytest.raises(image_service.ImageTooLarge) as refused:
+        image_service.check_pixels(io.BytesIO(film), 7200)
+    assert str(refused.value) == (
+        "This picture is 40 × 30 pixels in 3 frames. "
+        "The largest frame an animated GIF may have here is 1,107 pixels."
+    )
+    # A GIF of one frame is a still picture, counted once.
     assert image_service.check_pixels(io.BytesIO(_picture("GIF")), 40 * 30)
+
+
+@pytest.mark.parametrize(
+    "width, height, frames",
+    [
+        (480, 270, 60),  # an ordinary reaction GIF: 7.8 million in all
+        (480, 270, 300),
+        (480, 270, 362),  # the most frames at that size
+        (220, 220, 1000),  # 48 million in all, in small frames
+        (1180, 663, 40),
+        (1851, 1041, 2),  # the largest two frames
+    ],
+)
+def test_the_animated_gifs_that_are_taken(width, height, frames):
+    assert _gif_taken(width, height, frames) == (width, height, frames)
+
+
+def test_the_animated_gifs_that_are_refused_and_what_each_is_told():
+    assert _gif_refused(480, 270, 363) == (
+        "This picture is 480 × 270 pixels in 363 frames, 47.04 million pixels in "
+        "all. At 480 × 270 an animated GIF may have 362 frames here."
+    )
+    assert _gif_refused(800, 600, 100) == (
+        "This picture is 800 × 600 pixels in 100 frames, 48 million pixels in "
+        "all. At 800 × 600 an animated GIF may have 80 frames here."
+    )
+    assert _gif_refused(1280, 720, 60) == (
+        "This picture is 1280 × 720 pixels in 60 frames, 55.3 million pixels in "
+        "all. At 1280 × 720 an animated GIF may have 30 frames here."
+    )
+    for width, height, frames in ((1920, 1080, 30), (1853, 1042, 2)):
+        assert _gif_refused(width, height, frames) == (
+            f"This picture is {width} × {height} pixels in {frames} frames. The "
+            "largest frame an animated GIF may have here is 1.93 million pixels."
+        )
+
+
+def test_an_animated_gif_may_have_a_thousand_frames_and_no_more():
+    """Each frame costs a few kilobytes however small it is, and 8 MB of
+    file holds hundreds of thousands of frames of a few pixels each."""
+    assert image_service.GIF_MAX_FRAMES == 1000
+    assert _gif_taken(10, 10, 1000) == (10, 10, 1000)
+    assert _gif_refused(10, 10, 1001) == (
+        "This picture is 10 × 10 pixels in 1,001 frames, 100,100 pixels in all. "
+        "At 10 × 10 an animated GIF may have 1,000 frames here."
+    )
+
+
+def test_a_480_by_270_gif_of_sixty_frames_is_taken_whole():
+    """The real thing, decoded and written again: every frame comes out."""
+    frames = [Image.new("RGB", (480, 270), (4 * n, 90, 160)) for n in range(60)]
+    out = io.BytesIO()
+    frames[0].save(
+        out, format="GIF", save_all=True, append_images=frames[1:], duration=50
+    )
+    ext, clean = image_service.validate_and_reencode(out.getvalue(), max_pixels=PICTURE)
+    assert ext == ".gif"
+    with Image.open(io.BytesIO(clean)) as img:
+        assert (img.size, img.n_frames) == ((480, 270), 60)
+
+
+def test_a_gif_that_would_be_stored_too_large_is_refused_as_it_is_written(monkeypatch):
+    """What is stored is written again from the decoded frames, and can come
+    out larger than it went in. It is counted as it is written, and stopped
+    at twice the upload cap."""
+    assert image_service._GIF_OUTPUT_CAPS == 2
+    film = _frames("GIF", 3)
+    ext, clean = image_service.validate_and_reencode(
+        film, max_bytes=len(film), max_pixels=PICTURE
+    )
+    assert len(clean) <= 2 * len(film)
+    monkeypatch.setattr(image_service, "_GIF_OUTPUT_CAPS", 0)
+    with pytest.raises(image_service.ImageTooLarge) as refused:
+        image_service.validate_and_reencode(film, max_pixels=PICTURE)
+    assert str(refused.value) == (
+        "This animation would be stored as more than 0 MB. "
+        "One with fewer frames, or smaller ones, will fit."
+    )
+
+
+def test_the_counter_has_no_descriptor_for_pillow_to_write_past():
+    capped = image_service._Capped(io.BytesIO(), 10)
+    assert not hasattr(capped, "fileno")
+    assert capped.write(b"12345") == 5
+    with pytest.raises(image_service.ImageTooLarge):
+        capped.write(b"123456")
 
 
 def test_a_webp_counts_four_times_and_says_what_would_be_taken():

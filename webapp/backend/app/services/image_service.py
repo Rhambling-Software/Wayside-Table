@@ -229,14 +229,46 @@ MAX_SIDE_PIXELS = 16384
 #: What a pixel of each kind costs to check, in pixels of a JPEG or PNG.
 #: Pillow's WebP decoder holds four copies of the picture while it works
 #: (15.6 bytes a pixel measured, against 4). A CMYK JPEG is held twice, as it
-#: came and as RGB. Writing an animated GIF compares each frame with the one
-#: before it, and holds several copies of both while it does (17.5 bytes a
-#: pixel of one frame, and 2 of them all: with two frames, twice a still
-#: picture's). A picture's pixels are multiplied by this before they are held
-#: against the bound.
+#: came and as RGB. A picture's pixels are multiplied by this before they are
+#: held against the bound.
 _WEBP_WEIGHT = 4
 _CMYK_WEIGHT = 2
-_ANIMATED_GIF_WEIGHT = 2
+
+#: What an animated GIF costs, which is not its pixels times a number. Two
+#: things take the memory, and they were measured apart:
+#:
+#: * while a frame is written it is compared with the one before, and several
+#:   copies of both are held: 15 to 20 bytes a pixel **of one frame**, and up
+#:   to 26 where the frames have transparency, against a still picture's
+#:   four;
+#: * the writer keeps every frame, one byte a pixel and a little over, until
+#:   the last is in: 1.25 bytes a pixel **of all the frames together**.
+#:
+#: So a GIF of many small frames is cheap and one of two large frames is not,
+#: and counting only the total refused the first to keep out the second
+#: (480×270 at 60 frames is 7.8 million pixels and took 14 MB). The rule is
+#:
+#:     6 × one frame  +  all the frames ÷ 4   ≤   the bound
+#:
+#: in pixels, against the same bound a still picture has. A quarter and not
+#: the 1.25/4 that was measured: at the bound that is 50 million pixels over
+#: all frames and 63 MB, which is what the worst still picture takes. The
+#: same 50 million bounds the time, which goes by the total (about a second
+#: for every 9 million pixels): the check is made one picture at a time, and
+#: every other upload waits behind it.
+_GIF_FRAME_WEIGHT = 6
+_GIF_TOTAL_DIVISOR = 4
+
+#: The most frames an animated GIF may have. Each frame costs a few kilobytes
+#: however small it is, and 8 MB of file holds hundreds of thousands of
+#: frames of a few pixels each.
+GIF_MAX_FRAMES = 1000
+
+#: How large a re-encoded GIF may come out, in upload caps. What is stored is
+#: written again from the decoded frames, and a GIF made by a tool that
+#: squeezes harder than Pillow comes out larger than it went in. Past this it
+#: is refused while it is being written, not after.
+_GIF_OUTPUT_CAPS = 2
 
 
 class ImageTooLarge(ImageError):
@@ -287,10 +319,12 @@ def check_pixels(source, max_pixels: int) -> tuple[int, int, int]:
     from the header: nothing is decoded, so this costs the same for a picture
     of any size, and it is asked before anything that does decode.
 
-    Frames are counted because each is decoded at the full size, with one
-    exception. A JPEG that says it holds more than one picture is a
+    Frames are counted because each is decoded at the full size, with two
+    exceptions. A JPEG that says it holds more than one picture is a
     photograph with a second, smaller one packed behind it (a phone's HDR
-    gain map, or its depth map), and only the first is ever read.
+    gain map, or its depth map), and only the first is ever read. And an
+    animated GIF is held to what it was measured to cost, which goes mostly
+    by the size of one frame (:func:`_check_animated_gif`).
     """
     width, height, frames, fmt, mode = read_header(source)
     if fmt in {"JPEG", "MPO"}:
@@ -301,17 +335,18 @@ def check_pixels(source, max_pixels: int) -> tuple[int, int, int]:
         weight, kind = _WEBP_WEIGHT, "WebP picture"
     elif mode == "CMYK":
         weight, kind = _CMYK_WEIGHT, "CMYK picture"
-    elif fmt == "GIF" and frames > 1:
-        weight, kind = _ANIMATED_GIF_WEIGHT, "animated GIF"
     size = f"{width} × {height} pixels"
     if frames > 1:
-        size += f" in {frames} frames"
+        size += f" in {frames:,} frames"
     if max(width, height) > MAX_SIDE_PIXELS:
         raise ImageTooLarge(
             f"This picture is {size}. "
             f"The longest side taken here is {MAX_SIDE_PIXELS:,} pixels."
         )
     total = width * height * frames
+    if fmt == "GIF" and frames > 1:
+        _check_animated_gif(width, height, frames, size, max_pixels)
+        return width, height, frames
     largest = max_pixels // weight
     if total > largest:
         words = (
@@ -322,6 +357,53 @@ def check_pixels(source, max_pixels: int) -> tuple[int, int, int]:
             words += f" As an RGB JPEG or a PNG it may be {_millions(max_pixels)}."
         raise ImageTooLarge(words)
     return width, height, frames
+
+
+def _check_animated_gif(
+    width: int, height: int, frames: int, size: str, max_pixels: int
+) -> None:
+    """Refuse an animated GIF that costs more to check than a still picture
+    at the bound (see :data:`_GIF_FRAME_WEIGHT`). The refusal says what
+    would be taken: how many frames at this size, or how large a frame."""
+    frame = width * height
+    total = frame * frames
+    # 6 × frame + total ÷ 4 ≤ max, in whole numbers.
+    scale = _GIF_TOTAL_DIVISOR
+    room = scale * max_pixels - scale * _GIF_FRAME_WEIGHT * frame
+    if frames <= GIF_MAX_FRAMES and total <= room:
+        return
+    fit = min(room // frame, GIF_MAX_FRAMES)
+    if fit >= 2:
+        raise ImageTooLarge(
+            f"This picture is {size}, {_millions(total)} in all. "
+            f"At {width} × {height} an animated GIF may have {fit:,} frames here."
+        )
+    # Two frames of this size are already too many.
+    largest = scale * max_pixels // (scale * _GIF_FRAME_WEIGHT + 2)
+    raise ImageTooLarge(
+        f"This picture is {size}. "
+        f"The largest frame an animated GIF may have here is {_millions(largest)}."
+    )
+
+
+class _Capped:
+    """A file to write to that refuses (:class:`ImageTooLarge`) to grow past
+    *cap* bytes. It has ``write`` and nothing else on purpose: given a file
+    with a descriptor, Pillow writes to the descriptor and this would count
+    nothing."""
+
+    def __init__(self, file, cap: int) -> None:
+        self._file, self._cap, self._size = file, cap, 0
+
+    def write(self, data) -> int:
+        self._size += len(data)
+        if self._size > self._cap:
+            raise ImageTooLarge(
+                "This animation would be stored as more than "
+                f"{self._cap // (1024 * 1024)} MB. "
+                "One with fewer frames, or smaller ones, will fit."
+            )
+        return self._file.write(data)
 
 
 def give_back_memory() -> None:
@@ -402,7 +484,7 @@ def validate_and_reencode(
         # Under both of Pillow's own limits by now (check_pixels), so its
         # warning has nothing to say; see read_header.
         warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-        return _reencode(data, mime)
+        return _reencode(data, mime, limit)
 
 
 def _webp_is_lossless(data: bytes) -> bool:
@@ -424,9 +506,10 @@ def _webp_is_lossless(data: bytes) -> bool:
     return False
 
 
-def _reencode(data: bytes, mime: str) -> tuple[str, bytes]:
+def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
     """The decode and the re-encode: :func:`validate_and_reencode`'s second
-    half, and never to be called before its first."""
+    half, and never to be called before its first. *limit* is the cap the
+    upload had, which a GIF's output is held to a multiple of."""
     try:
         img = Image.open(io.BytesIO(data))
         img.verify()
@@ -455,7 +538,19 @@ def _reencode(data: bytes, mime: str) -> tuple[str, bytes]:
             # Every frame, kept as an animation, and saved straight from the
             # file a frame at a time. Making a list of every frame as RGBA
             # first, as this did, held sixteen bytes a pixel.
-            img.save(out, format="GIF", save_all=True, loop=0, optimize=False)
+            #
+            # Written to a file on disk, not into memory: the writer holds
+            # every frame until the last is in, and the output would be held
+            # beside them. It is read back once the frames are let go. And
+            # written through a counter, which stops it at a multiple of the
+            # upload cap (``_GIF_OUTPUT_CAPS``).
+            with tempfile.TemporaryFile() as stored:
+                capped = _Capped(stored, _GIF_OUTPUT_CAPS * limit)
+                img.save(capped, format="GIF", save_all=True, loop=0, optimize=False)
+                img.close()
+                del img
+                stored.seek(0)
+                return ext, stored.read()
         elif mime == "image/jpeg":
             # Only CMYK needs converting (JPEG has no alpha, and Pillow reads
             # one as L, RGB or CMYK). Converting an RGB picture to RGB made a
@@ -472,6 +567,8 @@ def _reencode(data: bytes, mime: str) -> tuple[str, bytes]:
                 img.save(out, format="PNG")
         else:
             img.save(out, format="PNG")
+    except ImageTooLarge:
+        raise
     except Exception as exc:  # noqa: BLE001 — any undecodable image, told plainly
         raise ImageError(
             "This image is damaged or incomplete, so it could not be read."
