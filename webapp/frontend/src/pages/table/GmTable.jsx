@@ -76,6 +76,15 @@ import { RecWord } from "../session/RecWord.jsx";
 import { WaitingCount, useWaitingCount } from "../safety/WaitingCount.jsx";
 
 const REFRESH_MS = 20_000;
+
+/** The live showings that make a card read as shown: of the card itself, or of
+ * the page it is of, shown by its block from the page (D206). */
+const showingsOf = (card, reveals) =>
+  reveals.filter(
+    (r) =>
+      r.shelf_card_id === card.id ||
+      (r.kind === "stat_block" && r.lore_entry_id && r.lore_entry_id === card.lore_entry_id),
+  );
 const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
 
 /** Someone is typing, or a menu has the keys: the single keys are not ours. */
@@ -117,13 +126,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const cards = useMemo(
     () =>
       shelfCards.map((c) => {
-        const up =
-          c.revealed ||
-          reveals.some(
-            (r) =>
-              r.shelf_card_id === c.id ||
-              (r.kind === "stat_block" && r.lore_entry_id && r.lore_entry_id === c.lore_entry_id),
-          );
+        const up = c.revealed || showingsOf(c, reveals).length > 0;
         return up === c.revealed ? c : { ...c, revealed: up };
       }),
     [shelfCards, reveals],
@@ -142,6 +145,8 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const [preview, setPreview] = useState(null);
   const [emptyMenu, setEmptyMenu] = useState(false);
   const [takingId, setTakingId] = useState(null);
+  // A take-back on the phone's stage that did not work, for the card it was for.
+  const [takeBackFailed, setTakeBackFailed] = useState(null);
   const [pinBusyId, setPinBusyId] = useState(null);
   // The one banner above the board: a card taken off (with Undo), or an
   // action that did not work (with what to do next).
@@ -166,6 +171,20 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     cardsRef.current = cards;
     cards.forEach((c, i) => cardsBefore.current.set(c.id, i));
   }, [cards]);
+
+  // Turning the phone one way or the other swaps the face and nothing else:
+  // the stage, the shelf and an open reveal or sweep are this component's
+  // state and stay. What only the board's face has (Find, a note, Copy from,
+  // Scenes, Keys) closes with it rather than waiting to reappear later (D272).
+  const [wasPhone, setWasPhone] = useState(phone);
+  if (phone !== wasPhone) {
+    setWasPhone(phone);
+    if (phone) {
+      setPalette(false);
+      setPreview(null);
+      if (dialog && !["reveal", "revealBlock", "sweep"].includes(dialog.kind)) setDialog(null);
+    }
+  }
 
   /* ── Loading ─────────────────────────────────────────────────────────── */
 
@@ -555,7 +574,8 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     setReveals((prev) => [reveal, ...prev.filter((r) => r.id !== reveal.id)]);
   }, []);
 
-  const takeBack = async (reveal) => {
+  /** Takes one showing down; whether it went. The one call both faces use. */
+  const revoke = async (reveal) => {
     setTakingId(reveal.id);
     try {
       await revokeSessionReveal(sessionId, reveal.id);
@@ -568,10 +588,30 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
         }
         return left;
       });
+      return true;
     } catch {
-      failed(`${reveal.title} is still up on the table`, () => takeBack(reveal));
+      return false;
     } finally {
       setTakingId(null);
+    }
+  };
+
+  const takeBack = async (reveal) => {
+    if (!(await revoke(reveal))) {
+      failed(`${reveal.title} is still up on the table`, () => takeBack(reveal));
+    }
+  };
+
+  // The phone's Take it back (D271): everything up for the card on stage —
+  // its own showing and a stat block shown by field alike, as each row of the
+  // desktop's list would — one after another, stopping at the first that fails.
+  const takeCardBack = async (card, showings) => {
+    setTakeBackFailed(null);
+    for (const reveal of showings) {
+      if (!(await revoke(reveal))) {
+        setTakeBackFailed({ cardId: card.id });
+        return;
+      }
     }
   };
 
@@ -859,6 +899,10 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           onSpotlight={setSpotlightId}
           statLabel={statLabel}
           onReveal={(card) => openReveal(card)}
+          shownOf={(card) => showingsOf(card, reveals)}
+          takingId={takingId}
+          takeBackFailed={takeBackFailed}
+          onTakeBack={takeCardBack}
           record={recordButton({ size: null, block: true })}
           onSweep={() => setDialog({ kind: "sweep" })}
           campaignId={campaignId}

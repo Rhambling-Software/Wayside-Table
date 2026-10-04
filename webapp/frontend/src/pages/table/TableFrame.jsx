@@ -11,6 +11,8 @@
  *   the bar's heading, which names the session, so a screen reader says where
  *   you are; loading the address fresh leaves the browser's own start alone.
  * - It is the `.app` container, so the kit's phone rules apply (D34), and it
+ *   says which face it is (`data-face`, from `usePhone`, which also counts a
+ *   phone held sideways, D272) for the table's own phone rules. It
  *   carries `.tablemode`, the midnight palette in either theme, on purpose.
  */
 
@@ -19,6 +21,7 @@ import { useLocation } from "react-router";
 import { AppShell, SkipLink, cx } from "../../ui/index.js";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle.js";
 import { useRouteFocus } from "../../shell/useRouteFocus.js";
+import { usePhone } from "./usePhone.js";
 import "./TableMode.css";
 
 export const TABLE_MAIN = "table-main";
@@ -27,12 +30,13 @@ export const TABLE_MAIN = "table-main";
 export function TableFrame({ bar, title, bodyClass, children }) {
   const { pathname, hash, key } = useLocation();
   const frameRef = useRef(null);
+  const phone = usePhone();
   useDocumentTitle(title);
   // The whole frame, so the bar's heading is what an arrival lands on.
   useRouteFocus(frameRef, pathname, hash, { arrived: key !== "default" });
 
   return (
-    <AppShell className="tm tablemode" ref={frameRef} tabIndex={-1}>
+    <AppShell className="tm tablemode" ref={frameRef} tabIndex={-1} data-face={phone ? "phone" : undefined}>
       <SkipLink className="qb" target={TABLE_MAIN} />
       {bar}
       <main className={cx("tm__body qb", bodyClass)} id={TABLE_MAIN} tabIndex={-1}>

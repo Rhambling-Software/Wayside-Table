@@ -58,6 +58,8 @@ A = {
     'IS-321': (X, 'D113: no Foundry connection yet; the map mark waits for v5.0.0, #5, #6'), 'IS-330': prep, 'IS-333': (D, 'Pinned / Carried'), 'IS-339': prep, 'IS-341': prep, 'IS-349': (E, 'PREP-4, lane 5'),
     'PR-004': prep, 'PR-032': prep, 'PR-059': prep, 'PR-087': prep, 'PR-096': prep, 'PR-122': prep, 'PR-129': prep, 'PR-136': prep, 'PR-143': prep,
     'SE-008': (D, '1 card carried forward'), 'SH-041': (E, 'HOME-1, lane 1b'), 'IS-439': (D, 'Add a card: Find something…, Write a note (D119)'),
+    'IS-484': (D, 'the phone’s stage, “Take it back” beside Show the table, and “It did not work”'),
+    'IS-485': (D, 'the phone face on a phone held sideways, and the board on a short desktop window and a tablet'),
     'TB-081': prep, 'TB-082': prep, 'TB-083': prep, 'TB-084': prep, 'TB-085': prep, 'TB-086': prep,
   },
   'TABLE-2': {
@@ -83,10 +85,10 @@ A = {
     'IS-450': (E, 'lane8.html ?only=unannounced, lane 10: the announcement nobody could post (D171)'),
   },
   'TABLE-5': {
-    'TB-009': (D, 'End of session…'), 'TB-057': (D, 'the sweep'), 'TB-058': (D, 'draft made; A row that could not be kept; the wiki could not be reached'),
+    'TB-009': (D, 'Sweep the shelf…'), 'TB-057': (D, 'the sweep'), 'TB-058': (D, 'draft made; A row that could not be kept; the wiki could not be reached'),
     'TB-059': (D, 'Carried'), 'TB-060': (D, 'Let go'), 'TB-061': (D, 'Writing the draft…'), 'TB-062': (D, 'Nothing on the shelf'), 'TB-063': (D, 'Done'),
     'IS-264': spec, 'IS-322': (D, 'on a phone'),
-    'IS-476': (C, '#1020: the bar’s and the phone foot’s “End of session…” is built as “Sweep the shelf…”, the session page’s name for it; the page still draws the old words'),
+    'IS-476': (C, '#1020: the bar’s and the phone foot’s “Sweep the shelf…” was drawn “End of session…” and is now drawn “Sweep the shelf…”, the session page’s name for it (D276: the drawing follows the build)'),
   },
 }
 n = collections.Counter(); unc = []; extra = []

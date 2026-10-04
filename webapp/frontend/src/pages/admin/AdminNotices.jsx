@@ -393,7 +393,7 @@ export default function AdminNotices() {
                     <Fragment key={n.id}>
                       <tr>
                         <td className="atbl__nowrap">
-                          <button type="button" className="linkish" onClick={() => setOpenId(open ? null : n.id)} aria-expanded={open}>
+                          <button type="button" className="linkish linkish--block" onClick={() => setOpenId(open ? null : n.id)} aria-expanded={open}>
                             {n.id.slice(0, 8)}
                           </button>
                         </td>

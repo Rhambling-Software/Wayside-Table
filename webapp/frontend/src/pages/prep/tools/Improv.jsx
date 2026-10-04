@@ -195,7 +195,7 @@ function LootItem({ item }) {
         ) : (
           <button
             type="button"
-            className="linkish"
+            className="linkish linkish--block"
             disabled={state.item === "busy"}
             onClick={() =>
               act("item", () =>
@@ -217,7 +217,7 @@ function LootItem({ item }) {
         ) : (
           <button
             type="button"
-            className="linkish"
+            className="linkish linkish--block"
             disabled={state.ledger === "busy"}
             onClick={() =>
               act("ledger", () =>
@@ -316,7 +316,7 @@ function Rumour({ rumour }) {
         ) : (
           <button
             type="button"
-            className="linkish"
+            className="linkish linkish--block"
             disabled={state.insert === "busy"}
             onClick={() =>
               act("insert", () => insert({ kind: "note", title: `Rumour (${TRUTH[truth].toLowerCase()})`, text: rumour.text }))
@@ -330,7 +330,7 @@ function Rumour({ rumour }) {
         ) : (
           <button
             type="button"
-            className="linkish"
+            className="linkish linkish--block"
             disabled={state.thread === "busy"}
             onClick={() =>
               act("thread", () =>

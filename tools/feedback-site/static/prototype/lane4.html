@@ -76,6 +76,10 @@
 }
 .shot__box .appbar { position: static; }
 .shot--phone .shot__box { width: 390px; max-width: 100%; }
+/* D272: a phone held sideways, 844 wide, with the phone face (the same face, in a wider window). */
+.shot--side .shot__box { width: 844px; max-width: 100%; }
+/* The stage's ‹ and › are one unit: they wrap together and sit at the row's end. */
+.spot__steps { display: flex; gap: var(--sp-3); margin-left: auto; }
 
 /* A whole page, drawn at its natural height.
    The product scrolls the document inside a fixed viewport; a still must not,
@@ -457,7 +461,7 @@ function tmBar(o) {
     <button type="button" class="btn btn--sm">${ic('members')} Players&rsquo; view &nearr;</button>
     ${rec ? `<button type="button" class="btn btn--sm btn--stop">${ic('record')} Stop recording</button>`
           : `<button type="button" class="btn btn--sm">${ic('record')} Start recording</button>`}
-    <button type="button" class="btn btn--sm">${ic('prep')} End of session&hellip;</button>
+    <button type="button" class="btn btn--sm">${ic('prep')} Sweep the shelf&hellip;</button>
     <button type="button" class="btn btn--sm" aria-label="Keys">?</button>
     <button type="button" class="btn btn--sm">${ic('leave')} Leave</button>
   </div>`;
@@ -775,17 +779,19 @@ function tableGMPhone(o) {
         <p class="spot__line" style="font-size: var(--step-0)">${esc(c.l)}</p>
         <div class="row-wrap">
           <button type="button" class="btn btn--primary">${ic('reveal')} Show the table</button>
-          <button type="button" class="btn" aria-label="Previous card">&lsaquo;</button>
-          <button type="button" class="btn" aria-label="Next card">&rsaquo;</button>
+          ${o.up ? (o.busy ? `<button type="button" class="btn" aria-busy="true"><span class="spin" aria-hidden="true"></span> Take it back</button>` : `<button type="button" class="btn">Take it back</button>`) : ''}
+          <span class="spot__steps"><button type="button" class="btn" aria-label="Previous card">&lsaquo;</button>
+          <button type="button" class="btn" aria-label="Next card">&rsaquo;</button></span>
         </div>
+        ${o.fail ? warn(`${esc(c.t)} is still up on the table`, 'Nothing else on the shelf changed.', b('Try again')) : ''}
       </div>
       <div><span class="label">Tonight&rsquo;s cards &middot; tap one to put it on stage</span>
         <ul class="plist">${CARDS.map((x, i) => `<li class="plist__row ${i === SPOT ? 'plist__row--on' : ''}">
           <span class="plist__n">${i + 1}</span><span class="plist__t">${esc(x.t)}</span>
-          <span class="tag ${x.on ? 'tag--on' : ''}">${x.on ? 'Shown' : x.k}</span></li>`).join('')}</ul></div>
+          <span class="tag ${x.on || (o.up && i === SPOT) ? 'tag--on' : ''}">${x.on || (o.up && i === SPOT) ? 'Shown' : x.k}</span></li>`).join('')}</ul></div>
       <div class="phone-acts">
         <button type="button" class="btn btn--stop">${ic('record')} Stop recording</button>
-        <button type="button" class="btn">${ic('prep')} End of session&hellip;</button>
+        <button type="button" class="btn">${ic('prep')} Sweep the shelf&hellip;</button>
       </div>
     </div>
   </div>`;
@@ -1076,9 +1082,27 @@ SECTIONS.push(`<section class="screen" id="t1phone">
   <div class="grid">
     ${shot('Mid-session', 'The spotlight card first and largest. ‹ and › do what the arrow keys do; tapping a card in the list does what its number key does (IS-009).',
       tableFrame(tableGMPhone({})), 'shot--phone shot--page shot--table')}
+    ${shot('A card that is up on the table', 'IS-484 (#1020, D271): Take it back appears beside Show the table only while the card on stage is shown, and the list says Shown. One button, the call and the words of the desktop&rsquo;s &ldquo;Shown to the table&rdquo; list.',
+      tableFrame(tableGMPhone({ up: true })), 'shot--phone shot--page shot--table')}
+    ${shot('Taking it back', 'The button says it is working and cannot be pressed twice.',
+      tableFrame(tableGMPhone({ up: true, busy: true })), 'shot--phone shot--page shot--table')}
+    ${shot('It did not work', 'The card is still up, so Take it back stays. The failure and Try again are under the stage. When it works the button goes and Show the table is offered alone again, as in the first drawing.',
+      tableFrame(tableGMPhone({ up: true, fail: true })), 'shot--phone shot--page shot--table')}
     ${shot('The sweep, from the same phone', 'D34 brings it here.',
       `<div class="tmbed tablemode" style="padding: var(--sp-3)">${sweep({ phone: true })}</div>`, 'shot--phone')}
     ${shot('The keys, and their phone equivalents', 'Behind a ? in the bar on a desktop (TB-043 to TB-046).', tbed(KEYS))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="t1side">
+  <div class="screen__head"><span class="sid">D272</span><h2>A phone held sideways</h2></div>
+  <p class="screen__cap">IS-485 (#1020). The phone face is not chosen by width alone: a window <b>narrow</b> (640px) <b>or short</b>
+    (500px) <b>on a touch screen</b> gets it, so a phone at 844 &times; 390 is not handed the board in 390px of height. A desktop window that is merely short
+    has a mouse and keeps the board; a tablet on its side (1180 &times; 820) keeps it too. Turning the phone swaps the face and nothing else:
+    the card on stage stays on stage, and an open Show the table or sweep stays open.</p>
+  <div class="grid grid--wide">
+    ${shot('Sideways, 844 wide, with a card up', 'The same face in the wider window, still one column; it scrolls inside the short window. Shown at its natural height.',
+      tableFrame(tableGMPhone({ up: true })), 'shot--side shot--page shot--table')}
   </div>
 </section>`);
 

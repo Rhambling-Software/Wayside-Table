@@ -136,22 +136,43 @@
   flex: 1;
 }
 
-/* A link inside a sentence. Tailwind's preflight strips the underline a browser
-   gives an anchor, so on the accent colour alone a link in running text is told
-   from the words around it by colour (about 2:1 against them), which WCAG 1.4.1
-   does not accept (#367). The ink variant of the accent is the one that meets
-   contrast on paper. */
-.qb a.textlink {
+/* A link in running text is underlined, and uses the ink variant of the accent
+   (D277, #367). Tailwind's preflight strips the browser underline, so on the
+   accent colour alone such a link is told from the words around it by colour
+   (about 2:1), which WCAG 1.4.1 does not accept. One rule, by where the link
+   sits, not a class per link:
+
+   - Included: an anchor inside a paragraph (`p`), a definition (`dd`), a
+     quote, `.prose` (wiki text, summaries, Help guides rendered as markdown,
+     and the lists inside them), and the small-print carriers `.muted`,
+     `.form__hint`, `.doc__lead`, `.banner__d`, `.modal__note`, `.ngrid__note`.
+   - Excluded: a component with its own look: a button (`.btn`,
+     `[role="button"]`), `.linkish` (underlined already), a chip, the current
+     page's link, and any anchor inside navigation (`nav`,
+     `[role="navigation"]`), the footer, the app bar or the Contents rail. A
+     bare `li` is deliberately not on the list: menus, nav and card lists are
+     `li > a`.
+   - `.textlink` stays as an explicit opt-in for the odd case the rule cannot
+     see.
+
+   `:where()` keeps the specificity at a bare `.qb a`; the layer this file is
+   in already lets a component's own rule win. */
+.qb a.textlink,
+.qb :where(p, dd, blockquote, figcaption, .prose, .muted, .form__hint, .doc__lead, .banner__d, .modal__note, .ngrid__note)
+  a:where(:not(.btn, .linkish, .chip, [role="button"], [aria-current], nav a, [role="navigation"] a, .appbar a, .foot a, .toc a)) {
   color: var(--accent-ink);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }
-.qb a.textlink:hover {
+.qb a.textlink:hover,
+.qb :where(p, dd, blockquote, figcaption, .prose, .muted, .form__hint, .doc__lead, .banner__d, .modal__note, .ngrid__note)
+  a:where(:not(.btn, .linkish, .chip, [role="button"], [aria-current], nav a, [role="navigation"] a, .appbar a, .foot a, .toc a)):hover {
   text-decoration-thickness: 2px;
 }
 
-/* A link that is a button: an action inside a sentence. */
+/* A link that is a button: an action inside a sentence. Inline, no extra
+   height. */
 .linkish {
   background: none;
   border: 0;
@@ -164,6 +185,21 @@
 }
 .linkish:hover {
   text-decoration-thickness: 2px;
+}
+/* One that stands alone (not in a sentence) is a target of its own: 24px high
+   (2.5.8), 44px on a coarse pointer. The look does not change; the line box
+   does. No selector can tell the two apart, so the stand-alone ones say so
+   (D278, #367). */
+.linkish--block {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  text-align: start;
+}
+@media (pointer: coarse) {
+  .linkish--block {
+    min-height: var(--touch);
+  }
 }
 
 /* The spinner: a busy line's dot, and a busy button's. */

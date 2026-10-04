@@ -207,32 +207,42 @@ def validate_and_reencode(
     ext = _EXTENSION[mime]
     out = io.BytesIO()
     save_kwargs: dict = {"format": pillow_fmt}
-    if mime == "image/gif":
-        # Preserve animation frames.
-        frames = []
-        try:
-            while True:
-                frames.append(img.copy().convert("RGBA"))
-                img.seek(img.tell() + 1)
-        except EOFError:
-            pass
-        if frames:
-            frames[0].save(
-                out,
-                format="GIF",
-                save_all=True,
-                append_images=frames[1:],
-                loop=0,
-                optimize=False,
-            )
+    # The pixels are only decoded here: ``open`` and ``verify`` above read the
+    # header and the chunk checksums, so a file that was cut short, or whose
+    # image data is not what its header promises, gets this far and fails in
+    # ``convert``/``save`` with an OSError. That is a bad upload like any
+    # other, and is refused in words rather than answered with a 500.
+    try:
+        if mime == "image/gif":
+            # Preserve animation frames.
+            frames = []
+            try:
+                while True:
+                    frames.append(img.copy().convert("RGBA"))
+                    img.seek(img.tell() + 1)
+            except EOFError:
+                pass
+            if frames:
+                frames[0].save(
+                    out,
+                    format="GIF",
+                    save_all=True,
+                    append_images=frames[1:],
+                    loop=0,
+                    optimize=False,
+                )
+            else:
+                img.save(out, **save_kwargs)
+        elif mime == "image/jpeg":
+            # Convert to RGB (drops alpha channel, which JPEG doesn't support).
+            img = img.convert("RGB")
+            img.save(out, format="JPEG", quality=90, exif=b"")
         else:
             img.save(out, **save_kwargs)
-    elif mime == "image/jpeg":
-        # Convert to RGB (drops alpha channel, which JPEG doesn't support).
-        img = img.convert("RGB")
-        img.save(out, format="JPEG", quality=90, exif=b"")
-    else:
-        img.save(out, **save_kwargs)
+    except Exception as exc:  # noqa: BLE001 — any undecodable image, told plainly
+        raise ImageError(
+            "This image is damaged or incomplete, so it could not be read."
+        ) from exc
 
     out.seek(0)
     return ext, out.read()

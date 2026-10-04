@@ -128,7 +128,7 @@ export function ArcsDrawer({ open, reopen, onBeat }) {
       {sessionId && onBeat && <NextBeat compact onAdd={onBeat} />}
       <ArcSuggester key={run?.id ?? "new"} initialRun={run} />
       {/* The arcs are edited on Planning (PREP-4, IS-351). */}
-      <a className="linkish drawer__foot" {...routed(`/campaigns/${campaignId}/planning#arcs`)}>
+      <a className="linkish linkish--block drawer__foot" {...routed(`/campaigns/${campaignId}/planning#arcs`)}>
         Edit the arcs
       </a>
     </>
@@ -190,7 +190,7 @@ export function QuestsDrawer({ open }) {
         </p>
       )}
       {/* The wiki's own quest log (WIKI-13, lane 8 PR P5, #734). */}
-      <a className="linkish drawer__foot" {...routed(`/campaigns/${campaignId}/wiki/quests`)}>
+      <a className="linkish linkish--block drawer__foot" {...routed(`/campaigns/${campaignId}/wiki/quests`)}>
         The quest log
       </a>
     </>

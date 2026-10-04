@@ -26,7 +26,7 @@ export function ListRow({ leading, title, sub, end, onClick, className, ...rest 
       <div className="list__main">
         <div className="list__title">
           {onClick ? (
-            <button type="button" className="linkish" onClick={onClick}>
+            <button type="button" className="linkish linkish--block" onClick={onClick}>
               {title}
             </button>
           ) : (
