@@ -5,7 +5,8 @@
  */
 
 import { render, screen, within } from "@testing-library/react";
-import { ImportedBanner } from "./ImportCampaignForm.jsx";
+import { ApiError } from "../api/client.js";
+import { ImportedBanner, ImportFailedBanner } from "./ImportCampaignForm.jsx";
 
 const imported = { id: "c7", name: "The Amberwake Accord", unlinked_member_count: 4 };
 
@@ -83,5 +84,56 @@ describe("ImportedBanner", () => {
       "Void SkiffNeeds Starfall creature, version 1",
       "Void SkiffNeeds Starfall creature, version 1",
     ]);
+  });
+});
+
+describe("ImportFailedBanner (#991 part 2)", () => {
+  const OURS = "Something went wrong on our side. Nothing was saved — try again.";
+
+  it("says what the server said about a file over the limit", () => {
+    const detail =
+      "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign.";
+    render(<ImportFailedBanner error={new ApiError(detail, 413, { detail })} />);
+    expect(screen.getByText("The file was not imported")).toBeInTheDocument();
+    expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.queryByText(OURS)).toBeNull();
+  });
+
+  it("has words of its own for a 413 that came with none", () => {
+    // A proxy in front of Quest Board answers with a page, not with JSON.
+    render(<ImportFailedBanner error={new ApiError("Import failed", 413, {})} />);
+    expect(
+      screen.getByText("The file is larger than this server accepts. Nothing was imported."),
+    ).toBeInTheDocument();
+  });
+
+  it("says what the server said about a file it would not read", () => {
+    const detail = "This archive is password-protected, and an import cannot read it. Import the export as Quest Board made it.";
+    render(<ImportFailedBanner error={new ApiError(detail, 422, { detail })} />);
+    expect(screen.getByText(detail)).toBeInTheDocument();
+  });
+
+  it.each([
+    [503, "Another import is in progress on this server. Try again in a few minutes."],
+    [429, "You already have an import in progress. Wait for it to finish before starting another."],
+    [408, "The upload stopped partway and was not received in time. Nothing was imported. Try again."],
+  ])("shows the server's sentence for a %i (#991 part 2)", (status, detail) => {
+    render(<ImportFailedBanner error={new ApiError(detail, status, { detail })} />);
+    expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.queryByText(OURS)).toBeNull();
+  });
+
+  it("does not print a refusal that is not a sentence", () => {
+    const detail = [{ loc: ["body", "file"], msg: "Field required" }];
+    render(<ImportFailedBanner error={new ApiError("Import failed", 422, { detail })} />);
+    expect(screen.getByText(OURS)).toBeInTheDocument();
+  });
+
+  it("says it is ours for anything else", () => {
+    const { rerender } = render(<ImportFailedBanner error={new Error("nope")} />);
+    expect(screen.getByText(OURS)).toBeInTheDocument();
+    rerender(<ImportFailedBanner error={new ApiError("Internal Server Error", 500, { detail: "Internal Server Error" })} />);
+    expect(screen.getByText(OURS)).toBeInTheDocument();
+    expect(screen.queryByText("Internal Server Error")).toBeNull();
   });
 });

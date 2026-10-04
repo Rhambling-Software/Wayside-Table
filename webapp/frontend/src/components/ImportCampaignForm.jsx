@@ -42,6 +42,31 @@ export function ImportFields({ onFile }) {
   );
 }
 
+/**
+ * Why the file was not imported (IS-487). The server refuses a file in words written
+ * for the person importing it: one over the import limit (a 413, #991 part 2)
+ * and one it cannot read (a 422). Those are shown as they came. A 413 with no
+ * words is a proxy in front of Quest Board refusing the upload before the
+ * server saw it. Anything else is ours, and says so.
+ */
+export function ImportFailedBanner({ error }) {
+  const said = typeof error?.body?.detail === "string" ? error.body.detail : null;
+  let why = "Something went wrong on our side. Nothing was saved — try again.";
+  if (error?.status === 413) {
+    why = said ?? "The file is larger than this server accepts. Nothing was imported.";
+  } else if ([422, 408, 429, 503].includes(error?.status) && said) {
+    // The server's own sentence: too large, unreadable, the server busy
+    // (503), this user already importing (429), or the upload stalled (408).
+    // #991 part 2 added the last three.
+    why = said;
+  }
+  return (
+    <Banner kind="warn" title="The file was not imported">
+      {why}
+    </Banner>
+  );
+}
+
 export function ImportedBanner({ imported, actions }) {
   const leftOut = imported.sheets_left_out ?? [];
   return (

@@ -8,18 +8,80 @@
  * administrator need not be a member of what they just imported, so instead
  * of opening the campaign this opens its Members, where the unlinked
  * players the import left behind can start being matched (AD-130).
+ *
+ * Under it, the largest file an import takes (IS-486, #991 part 2, D273): a
+ * number of megabytes the server enforces as the upload arrives, here and on
+ * Home's import alike. A number outside the range, or not whole, leaves Save
+ * off and says why, in the app's words and not the browser's; the server
+ * holds the number to the range as well, and the field shows what it stored.
  */
 
 import { useState } from "react";
-import { Banner, Button, Form, FormActions, Section, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Field, Form, FormActions, Section, useAsync } from "../../ui/index.js";
+import { fetchImportLimit, saveImportLimit } from "../../api/admin.js";
 import { importCampaign } from "../../api/campaigns.js";
-import { ImportedBanner, ImportFields } from "../../components/ImportCampaignForm.jsx";
+import { ImportedBanner, ImportFailedBanner, ImportFields } from "../../components/ImportCampaignForm.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
+
+/** Megabytes as a person says them: "1,024 MB (1 GB)", "1,536 MB (1.5 GB)". */
+function inWords(mb) {
+  const gb = mb / 1024;
+  const size = `${mb.toLocaleString("en-US")} MB`;
+  return gb >= 1 ? `${size} (${Number(gb.toFixed(2))} GB)` : size;
+}
+
+function LimitForm({ initial }) {
+  const [limit, setLimit] = useState(initial);
+  const [typed, setTyped] = useState(String(initial.mb));
+  const wanted = Number(typed);
+  const usable =
+    typed.trim() !== "" && Number.isInteger(wanted) && wanted >= limit.min_mb && wanted <= limit.max_mb;
+  const range = `${limit.min_mb.toLocaleString("en-US")} to ${limit.max_mb.toLocaleString("en-US")}`;
+  const save = useAsync(async () => {
+    const stored = await saveImportLimit(wanted);
+    setLimit(stored);
+    setTyped(String(stored.mb));
+    return stored;
+  });
+
+  return (
+    <Form noValidate onSubmit={() => usable && !save.busy && save.run()}>
+      <Field
+        label="Largest import"
+        type="number"
+        inputMode="numeric"
+        min={limit.min_mb}
+        max={limit.max_mb}
+        step="1"
+        style={{ maxWidth: "8rem" }}
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        hint={`In megabytes, from ${range}. A bigger export file is refused, here and on Home's import. Now ${inWords(limit.mb)}.`}
+      />
+      {save.status === "done" && (
+        <Banner kind="quiet" title="Saved">
+          An import now takes a file of up to {inWords(save.result.mb)}.
+        </Banner>
+      )}
+      {save.failed && (
+        <Banner kind="warn" title="Not saved">
+          The server did not answer, so nothing changed. Try again.
+        </Banner>
+      )}
+      <FormActions>
+        <Button type="submit" busy={save.busy} why={!usable ? `Type a whole number from ${range}.` : undefined}>
+          {save.busy ? "Saving…" : "Save"}
+        </Button>
+      </FormActions>
+    </Form>
+  );
+}
 
 export default function AdminImport() {
   const [file, setFile] = useState(null);
   const runImport = useAsync((f) => importCampaign(f));
   const imported = runImport.status === "done" ? runImport.result : null;
+  const limit = useAsync(fetchImportLimit, { immediate: true });
 
   return (
     <AdminDoc
@@ -40,11 +102,7 @@ export default function AdminImport() {
           ) : (
             <>
               <ImportFields onFile={setFile} />
-              {runImport.failed && (
-                <Banner kind="warn" title="The file was not imported">
-                  Something went wrong on our side. Nothing was saved — try again.
-                </Banner>
-              )}
+              {runImport.failed && <ImportFailedBanner error={runImport.error} />}
               <FormActions>
                 <Button
                   type="submit"
@@ -58,6 +116,26 @@ export default function AdminImport() {
             </>
           )}
         </Form>
+      </Section>
+
+      <Section title="How large a file">
+        {limit.failed ? (
+          <Banner
+            kind="warn"
+            title="The limit could not be loaded"
+            actions={
+              <Button size="sm" onClick={limit.retry}>
+                Try again
+              </Button>
+            }
+          >
+            Nothing has changed. Importing still works.
+          </Banner>
+        ) : limit.status !== "done" ? (
+          <Busy>Loading the limit…</Busy>
+        ) : (
+          <LimitForm initial={limit.result} />
+        )}
       </Section>
     </AdminDoc>
   );

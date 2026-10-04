@@ -51,10 +51,7 @@ Design invariants:
   be refuses the import. See ``quest_archive`` and ``sheet_archive``.
 """
 
-import io
-import json
 import uuid
-import zipfile
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -87,7 +84,8 @@ from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.schemas.safety import SAFETY_ENTRY_TEXT_MAX
-from app.services import archive_bin, archive_json, wiki_text
+from app.config import settings
+from app.services import archive_bin, archive_json, archive_zip, wiki_text
 from app.services.settings_service import get_trash_retention_days
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
@@ -315,37 +313,41 @@ def _stub_character_fields(m: dict) -> dict:
 
 
 async def import_campaign(
-    zip_bytes: bytes,
+    archive: archive_zip.Archive,
     importing_user: User,
     db: AsyncSession,
     report: dict | None = None,
 ) -> Campaign:
-    """Parse *zip_bytes*, validate, and write a new campaign to *db*.
+    """Read *archive*, validate, and write a new campaign to *db*.
 
     The caller is responsible for committing the transaction.  On validation
     failure an ImportError is raised before any writes occur.
+
+    *archive* is the export zip on disk, opened by the caller
+    (``archive_zip.Archive``, #991 part 2). ``data.json`` and each page's
+    picture are read through it, within their caps and its total, and off the
+    event loop; a refusal of its own is an ImportError like any other.
 
     Returns the newly created Campaign instance. *report*, when given, is
     filled with what the import has to say beyond that: ``sheets_left_out``,
     the sheets whose definition this server does not have (#991).
     """
-    # ── Parse zip ────────────────────────────────────────────────────────────
-    try:
-        zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
-    except zipfile.BadZipFile:
-        raise ImportError("Uploaded file is not a valid zip archive.")
-
-    if "data.json" not in zf.namelist():
+    # ── Read data.json ───────────────────────────────────────────────────────
+    if not archive.has("data.json"):
         raise ImportError(
             "This archive does not contain a data.json file. "
             "Only Quest Board exports from schema version 2 or later can be imported. "
             "Re-export the campaign using the current version of Quest Board."
         )
 
-    try:
-        data = json.loads(zf.read("data.json").decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise ImportError(f"data.json is not valid JSON: {exc}") from exc
+    data = await archive_zip.off_loop(
+        archive.read_json, "data.json", archive_zip.DATA_JSON_MAX_BYTES
+    )
+    if not isinstance(data, dict):
+        # A list or a bare value parses, and then nothing below can read it.
+        raise ImportError(
+            "data.json is not a Quest Board export: it must hold one object."
+        )
 
     schema_version = str(data.get("schema_version", ""))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
@@ -803,13 +805,24 @@ async def import_campaign(
 
         image_asset_path = e.get("image_asset_path")
         if image_asset_path:
-            if image_asset_path not in zf.namelist():
+            if not archive.has(image_asset_path):
                 raise ImportError(
                     f"Lore entry '{title}' references missing image asset '{image_asset_path}'."
                 )
             try:
+                picture = await archive_zip.off_loop(
+                    archive.read_bytes,
+                    image_asset_path,
+                    settings.media_max_upload_bytes,
+                )
+            except archive_zip.Refused as exc:
+                # Named by its page, as an invalid picture is below.
+                raise ImportError(
+                    f"Lore entry '{title}' has an invalid bundled image: {exc}"
+                ) from exc
+            try:
                 entry.image_url = restore_exported_image(
-                    zf.read(image_asset_path),
+                    picture,
                     campaign.id,
                     entry.id,
                 )
