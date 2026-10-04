@@ -110,12 +110,26 @@ services:
     # keep their non-root posture rather than starting as root to fix a
     # directory. Alembic connects with its own database credentials, so running
     # it as root inside a throwaway container grants nothing extra.
+    #
+    # The same goes for the `media` volume (#1064). The image creates
+    # /app/media owned by appuser (#914), but Docker copies an image
+    # directory's ownership into a named volume only when the volume is first
+    # created, so an install whose volume predates #914 kept it root-owned and
+    # the backend could not write uploads. Mounting it here lets an upgrade
+    # repair it by itself. The check is one `stat` of the top-level owner and
+    # the recursive chown runs only when that is wrong: a media tree with
+    # thousands of map tiles must not be walked on every start. The frontend
+    # still mounts it read-only; nothing here changes who can read it.
     user: root
     volumes:
       - ./backups:/app/backups
+      - media:/app/media
     command: >
       sh -c "mkdir -p /app/backups
       && chown -R appuser:appuser /app/backups
+      && if [ \"$$(stat -c %u /app/media)\" != \"$$(id -u appuser)\" ];
+      then echo 'migrate: /app/media is not owned by appuser; repairing (#1064)'
+      && chown -R appuser:appuser /app/media; fi
       && alembic upgrade head"
     restart: "no"
 
