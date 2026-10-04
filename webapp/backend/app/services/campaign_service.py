@@ -1370,7 +1370,7 @@ async def assign_unlinked_member(
     # recorded. Deriving the link again would make this member primary owner of
     # their character's page, silently discarding a recorded `secondary`.
     if stub.character_name and stub.character_name.strip():
-        await campaign_character_service.create_character(
+        character = await campaign_character_service.create_character(
             db,
             campaign_id,
             user_id,
@@ -1382,9 +1382,26 @@ async def assign_unlinked_member(
             # This is the point of holding them on the stub at all.
             heard_as=list(stub.character_heard_as or []),
             lore_entry_id=character_lore_entry_id,
-            make_active=True,
+            # Made active below, once the character has what an import kept
+            # for it (#991): the party it was in, written against its page
+            # because an import makes no characters, and the XP awards that
+            # were its own. Activating first would put a character that had
+            # left, or was in another party, into the main one.
+            make_active=False,
             actor_id=user_id,
             link_lore=False,
+        )
+        if character_lore_entry_id is not None:
+            from app.services import party_archive, sheet_archive
+
+            await party_archive.claim(
+                db, campaign_id, character_lore_entry_id, character
+            )
+            await sheet_archive.claim_awards(
+                db, campaign_id, character_lore_entry_id, character.id, user_id
+            )
+        await campaign_character_service.set_active(
+            db, campaign_id, user_id, character.id
         )
 
     await db.delete(stub)

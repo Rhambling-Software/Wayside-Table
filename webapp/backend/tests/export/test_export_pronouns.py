@@ -55,3 +55,42 @@ async def test_the_export_carries_the_fictions_pronouns_and_no_players(api, worl
     for name in archive.namelist():
         text = archive.read(name).decode("utf-8", errors="replace")
         assert PLAYERS not in text, name
+
+
+async def test_members_md_says_whose_the_pronouns_are(api, world, db):
+    """``members.md`` printed a character's pronouns straight after the
+    player's name and role — "**Marcus** (Player) — *Wren Halloway* (ey/em)"
+    — where they read as Marcus's own, and for a member with pronouns and no
+    character name they stood beside the player's name alone (#991). The
+    character is on a line of its own now, and its pronouns say whose they
+    are."""
+    world.users["marcus"].pronouns = PLAYERS
+    world.characters["Wren Halloway"].pronouns = CHARACTERS
+    # A character nobody has named yet, with pronouns all the same.
+    nameless = world.characters["Nix Tallow"]
+    nameless.is_active = True
+    nameless.name = ""
+    nameless.pronouns = PAGES
+    await db.flush()
+
+    _content, archive, _data = await _export(api, world)
+    lines = archive.read("members.md").decode("utf-8").split("\n")
+
+    marcus = lines.index("- **Marcus** (Player)")
+    assert lines[marcus + 1] == (
+        f"  - Character: *Wren Halloway* (the character's pronouns: {CHARACTERS})"
+    )
+    ines = lines.index("- **Ines** (Player)")
+    assert lines[ines + 1] == (
+        f"  - Character: *Unnamed* (the character's pronouns: {PAGES})"
+    )
+    # No pronouns on any line that names a player, and never a player's own.
+    for line in lines:
+        if line.startswith("- **"):
+            assert "(" not in line.split("**")[2].replace("(Player)", "").replace(
+                "(GM)", ""
+            ), line
+    assert PLAYERS not in "\n".join(lines)
+    # A member with no character has just their own line.
+    ade = lines.index("- **Ade** (Player)")
+    assert ade == len(lines) - 1 or lines[ade + 1].startswith("- **")

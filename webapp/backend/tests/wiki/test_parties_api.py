@@ -684,6 +684,10 @@ async def test_an_export_never_widens_what_it_carries(api, world, db):
     assert (
         await db.execute(select(XpAward).where(XpAward.campaign_id == new_id))
     ).scalars().all() == []
-    # The new campaign has its own party, for "the party" to mean.
+    # The new campaign has its own party, for "the party" to mean. Since
+    # schema 17 the other parties come too (#991: a sheet's XP is its party's),
+    # but only as a party and its members: a page that was for the Watch is
+    # still the GMs', above.
     parties = await party_service.list_parties(db, new_id)
-    assert [p.is_main for p in parties] == [True]
+    assert sorted(p.is_main for p in parties) == [False, True]
+    assert sum(p.is_main for p in parties) == 1

@@ -1360,10 +1360,22 @@ async def create_campaign(
 # ── Import (literal path — must precede /{campaign_id}) ───────────────────────
 
 
+class ImportLeftOut(BaseModel):
+    """A sheet the import could not bring (#991): the page it is on, and the
+    rules it was made under, which this server does not have."""
+
+    page: str
+    rules: str
+
+
 class ImportResponse(BaseModel):
     id: uuid.UUID
     name: str
     unlinked_member_count: int
+    # The sheets whose definition is not on this server (#991). Their pages
+    # came in, with the block they printed; loading the rules and importing
+    # again brings the sheets. See ``sheet_archive``.
+    sheets_left_out: list[ImportLeftOut] = Field(default_factory=list)
 
 
 @router.post(
@@ -1398,8 +1410,9 @@ async def import_campaign_endpoint(
             detail="Export file exceeds the 100 MB import limit.",
         )
 
+    report: dict = {}
     try:
-        campaign = await import_campaign(zip_bytes, current_user, db)
+        campaign = await import_campaign(zip_bytes, current_user, db, report)
     except ImportErr as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -1420,7 +1433,10 @@ async def import_campaign_endpoint(
     ) or 0
 
     return ImportResponse(
-        id=campaign.id, name=campaign.name, unlinked_member_count=stub_count
+        id=campaign.id,
+        name=campaign.name,
+        unlinked_member_count=stub_count,
+        sheets_left_out=report.get("sheets_left_out") or [],
     )
 
 
@@ -7605,7 +7621,19 @@ async def regenerate_session_title_suggestions(
 # time it was binned; an import puts them straight back in the bin. Not
 # additive: 15 said "nothing in the bin is in the file", and keys all over
 # the file now name pages that only this section holds. See ``archive_bin``.
-EXPORT_SCHEMA_VERSION = "16"
+#
+# 17 (#991): a page carries its ``quest`` (the quest's details and objectives)
+# and its ``sheet`` (the character sheet or stat block, with the definition it
+# was made under by name), each on the page's own object, so both go into the
+# bin with a binned page. ``sheet_definitions`` lists the definitions the
+# sheets use, a story arc has a ``key``, and the campaign says which game
+# system it is linked to and how its characters level. A sheet's printed block
+# (``stats``) names the people a line is for by member key, where 16 wrote the
+# old server's account ids. An older Quest Board would show nothing wider for
+# any of it, but it would bring the pages in without their quests and sheets
+# and say nothing, so the version says the file carries them and an older
+# one refuses it. See ``quest_archive`` and ``sheet_archive``.
+EXPORT_SCHEMA_VERSION = "17"
 
 #: Where a page's picture goes in the archive. A binned page's is named apart
 #: from the live pages', as its page is.
@@ -7644,8 +7672,9 @@ async def export_campaign(
 
     The archive contains:
     - data.json  — everything the import endpoint restores, the GMs' prep,
-      story arcs and shelf included (``prep_shelf_archive``), and the wiki's
-      bin (``wiki_bin``)
+      story arcs and shelf included (``prep_shelf_archive``), the wiki's
+      bin (``wiki_bin``), and each page's quest details and sheet
+      (``quest_archive``, ``sheet_archive``)
     - README.md  — human-readable campaign overview
     - sessions/  — one Markdown file per non-cancelled session
     - wiki/      — one Markdown file per approved lore entry
@@ -7678,7 +7707,15 @@ async def export_campaign(
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
     from app.models.user import User as UserModel
-    from app.services import discussion_archive, prep_shelf_archive, safety_service
+    from app.models.game_system import GameSystem
+    from app.services import (
+        discussion_archive,
+        party_archive,
+        prep_shelf_archive,
+        quest_archive,
+        safety_service,
+        sheet_archive,
+    )
     from app.services.image_service import get_entry_image_path
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
@@ -7973,6 +8010,49 @@ async def export_campaign(
         member.user_id: str(i) for i, (member, _) in enumerate(members_rows)
     }
 
+    # What hangs off a page and is written on the page's own object (v17,
+    # #991): a quest's details and a sheet, for the live pages and the binned
+    # ones alike. See ``quest_archive`` and ``sheet_archive``.
+    arc_key: dict[uuid.UUID, str] = {
+        arc.id: str(i)
+        for i, arc in enumerate(await prep_shelf_archive.live_arcs(db, campaign_id))
+    }
+    quests_out, quest_markdown = await quest_archive.export_quests(
+        db,
+        campaign_id,
+        sessions=sessions,
+        lore_key=lore_key,
+        session_key=session_key,
+        member_key=member_key,
+        arc_key=arc_key,
+    )
+    sheets_out, sheet_definitions, sheet_people = await sheet_archive.export_sheets(
+        db,
+        campaign_id,
+        lore_key=lore_key,
+        member_key=member_key,
+        main_party=main_party,
+    )
+    # The parties and who was in them (v17, #991): what a sheet's XP is worked
+    # out from, so an award below can say which party or character it was
+    # for. See ``party_archive``.
+    parties_out, party_key, character_out = await party_archive.export_parties(
+        db,
+        campaign_id,
+        lore_key=lore_key,
+        session_key=session_key,
+        member_key=member_key,
+    )
+    # The registry system the campaign is linked to (#133), by its key: an
+    # id means nothing on another server.
+    game_system_key = (
+        await db.scalar(
+            sel(GameSystem.key).where(GameSystem.id == campaign.game_system_id)
+        )
+        if campaign.game_system_id is not None
+        else None
+    )
+
     # ── Build data.json ───────────────────────────────────────────────────────
 
     data: dict = {
@@ -7981,6 +8061,11 @@ async def export_campaign(
         "campaign": {
             "name": campaign.name,
             "game_system": campaign.game_system,
+            # v17 (#991): the linked system and how characters level (D204).
+            # A sheet reads both: which rules a new row is picked from, and
+            # whether a level waits on XP.
+            "game_system_key": game_system_key,
+            "advancement": campaign.advancement,
             "description": campaign.description,
             "timezone": campaign.timezone,
             "reminder_offsets_minutes": campaign.reminder_offsets_minutes,
@@ -8192,7 +8277,14 @@ async def export_campaign(
                 # key + schema version, so import restores it as-is without
                 # re-validating against the destination campaign's linked system
                 # (a mismatch is handled by the dormant-state stat-block UI).
-                "stats": e.stats,
+                # A sheet's printed block (lane 11) is here too, with the
+                # people each line is for written by member key (v17).
+                "stats": sheet_archive.projection_out(e.stats, **sheet_people),
+                # v17 (#991): the page's quest details and its sheet, when it
+                # has them. On the page's own object, so they go where it
+                # goes: into ``wiki_bin`` with a binned page.
+                "quest": quests_out.get(e.id),
+                "sheet": sheets_out.get(e.id),
                 "owners": [
                     {
                         "member_key": member_key.get(owner["user_id"]),
@@ -8295,6 +8387,11 @@ async def export_campaign(
                 "member_key": member_key.get(award.member_user_id)
                 if award.member_user_id
                 else None,
+                # v17 (#991): the party it was for (none: no party's), and
+                # the character a ``member`` award was for. An import keeps
+                # each what it was; it used to make them all the party's.
+                "party_key": party_key.get(award.party_id),
+                "character": character_out.get(award.character_id),
                 "created_at": _iso(award.created_at),
             }
             for award in xp_awards_data
@@ -8353,6 +8450,12 @@ async def export_campaign(
         "audience": {"kind": "gm"},
         "pages": written_pages[len(lore_entries) :],
     }
+    # The definitions the sheets were made under (v17, #991), each once. An
+    # import matches a sheet to this server's own copy and installs nothing;
+    # a definition that is not built in carries its document, so the file
+    # still says what its sheets mean. See ``sheet_archive``.
+    data["sheet_definitions"] = sheet_definitions
+    data["parties"] = parties_out
     # Story arcs, prep sheets and the shelf (v15, #830): the GMs', and marked
     # so. See ``prep_shelf_archive`` for what travels and what does not.
     data.update(
@@ -8486,6 +8589,11 @@ async def export_campaign(
                         lines.append(f"  - {details}")
                     if wiki_audience.legacy_visibility(event) != "public":
                         lines.append(f"  - Visibility: {event.get('visibility')}")
+            # A quest's facts and objectives, and a sheet's printed block
+            # (#991): the GM's own view, with what the table cannot read
+            # marked, as a fact's is above.
+            lines += quest_markdown.get(entry.id, [])
+            lines += sheet_archive.readable(entry.stats)
             if entry.summary:
                 lines += ["", "## Summary", "", entry.summary]
             zf.writestr(fname, "\n".join(lines))
@@ -8535,17 +8643,18 @@ async def export_campaign(
             lines = ["# Campaign Members", ""]
             for member, user_obj in members_rows:
                 role_label = "GM" if member.role.value == "gm" else "Player"
-                char_info = (
-                    f" — *{member.character_name}*" if member.character_name else ""
-                )
-                pronouns = (
-                    f" ({member.character_pronouns})"
-                    if member.character_pronouns
-                    else ""
-                )
-                lines.append(
-                    f"- **{user_obj.effective_display_name}** ({role_label}){char_info}{pronouns}"
-                )
+                lines.append(f"- **{user_obj.effective_display_name}** ({role_label})")
+                # The character on a line of its own, with its pronouns said
+                # to be the character's (#991): beside the player's name they
+                # read as the player's, and a player's own never travel
+                # (``tests/export/test_export_pronouns.py``).
+                if member.character_name or member.character_pronouns:
+                    character = f"*{member.character_name or 'Unnamed'}*"
+                    if member.character_pronouns:
+                        character += (
+                            f" (the character's pronouns: {member.character_pronouns})"
+                        )
+                    lines.append(f"  - Character: {character}")
                 if member.character_sheet_url:
                     lines.append(f"  - Sheet: {member.character_sheet_url}")
                 if member.character_sheet_notes:

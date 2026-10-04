@@ -14,9 +14,16 @@
  * of; Admin, which is not itself a member, opens its Members instead, so an
  * administrator can start matching unlinked players, AD-130) — so `actions`
  * is the one thing left to the caller.
+ *
+ * Under the success state, when the import says so (`sheets_left_out`,
+ * #991, IS-469): the sheets that did not come, each page with the rules it
+ * needs. A sheet is only ever put under the rules it was made under, and an
+ * import brings no rules with it, so a sheet whose rules this server lacks
+ * stays behind; its page came, with the block it printed. A one-off flow, so
+ * it says what to do about it (D20 exempts a flow like this one).
  */
 
-import { Banner, Field } from "../ui/index.js";
+import { Banner, Field, List, ListRow } from "../ui/index.js";
 
 export function ImportFields({ onFile }) {
   return (
@@ -36,11 +43,35 @@ export function ImportFields({ onFile }) {
 }
 
 export function ImportedBanner({ imported, actions }) {
+  const leftOut = imported.sheets_left_out ?? [];
   return (
-    <Banner kind="quiet" title={`Imported “${imported.name}”`} actions={actions}>
-      {imported.unlinked_member_count === 1
-        ? "1 member is waiting to be claimed. They are asked to link up when they next sign in."
-        : `${imported.unlinked_member_count ?? 0} members are waiting to be claimed. Each is asked to link up when they next sign in.`}
-    </Banner>
+    <>
+      <Banner kind="quiet" title={`Imported “${imported.name}”`} actions={actions}>
+        {imported.unlinked_member_count === 1
+          ? "1 member is waiting to be claimed. They are asked to link up when they next sign in."
+          : `${imported.unlinked_member_count ?? 0} members are waiting to be claimed. Each is asked to link up when they next sign in.`}
+      </Banner>
+      {leftOut.length > 0 && (
+        <>
+          <Banner
+            kind="warn"
+            title={
+              leftOut.length === 1
+                ? "1 sheet did not come over"
+                : `${leftOut.length} sheets did not come over`
+            }
+          >
+            {leftOut.length === 1
+              ? "Its page came over, with the stat block it printed. The sheet needs rules this server does not have. Once an administrator has loaded them as a content pack, import the file again and the sheet comes with it."
+              : "Their pages came over, each with the stat block it printed. The sheets need rules this server does not have. Once an administrator has loaded them as a content pack, import the file again and the sheets come with it."}
+          </Banner>
+          <List aria-label="Sheets that did not come over">
+            {leftOut.map((sheet, i) => (
+              <ListRow key={`${i}-${sheet.page}`} title={sheet.page} sub={`Needs ${sheet.rules}`} />
+            ))}
+          </List>
+        </>
+      )}
+    </>
   );
 }

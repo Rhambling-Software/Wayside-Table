@@ -22,7 +22,9 @@ bin, for the GMs only until one restores it, with the days it had left.
   picture is under ``media/bin/lore/``, not beside the live pages'.
 * **What hangs off it travels as it stands in the campaign**, where binning a
   page changes one row and no other (``lore_service.delete_lore_entry``): its
-  aliases, owners, appearances, facts, timeline rows and stat block; its name
+  aliases, owners, appearances, facts, timeline rows and stat block; its
+  quest details and its sheet (#991), which are written on the page's own
+  object and so are in ``wiki_bin`` with it and in nothing else; its name
   targets; its relationships, either end; a thread about it and an answer
   made canon in it; a wiki card, a pin and a prep item of it, and a plan's
   NPC that names it; a reveal of it. Each names the page by its key, as it
@@ -30,8 +32,10 @@ bin, for the GMs only until one restores it, with the days it had left.
   page out, because that is the state they are in on the old server.
 * **What a page has that no page's export carries stays behind**, binned or
   live: its history, drafts and suggestions, files (``lore_attachments``),
-  sheet, quest details, map pins, the wiki's feed, and each person's own
-  notes. A proposal in the bin stays behind too: no proposal travels.
+  map pins, the wiki's feed, and each person's own notes; and of its sheet,
+  the sheet's own history and a character still being started
+  (``sheet_archive``). A proposal in the bin stays behind too: no proposal
+  travels.
 
 **And on the way in** (``import_service``, schema 16 on):
 
