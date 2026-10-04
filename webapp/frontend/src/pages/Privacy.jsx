@@ -264,7 +264,9 @@ export default function Privacy() {
       <ul>
         <li>
           <b>Your account</b>: the name and email your sign-in provider gives us, your
-          pronouns if you choose to add them, and which campaigns you are in.
+          pronouns if you choose to add them, and which campaigns you are in. Your
+          email is shown to the GMs of the campaigns you are in and to this server&apos;s
+          administrators; other players do not see it.
         </li>
         <li>
           <b>Recordings</b>: the audio of everyone at the table, one track per person, while

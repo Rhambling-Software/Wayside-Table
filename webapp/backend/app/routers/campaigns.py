@@ -2576,7 +2576,9 @@ async def set_member_role(
     except ownership_service.OwnershipError as exc:
         raise await _ownership_refusal(db, exc)
     await db.commit()
-    for member in await campaign_service.list_members(db, campaign_id):
+    for member in await campaign_service.list_members(
+        db, campaign_id, viewer_id=current_user.id
+    ):
         if member.user_id == user_id:
             return member
     raise HTTPException(
@@ -2762,7 +2764,9 @@ async def add_member(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    members = await campaign_service.list_members(db, campaign_id)
+    members = await campaign_service.list_members(
+        db, campaign_id, viewer_id=current_user.id
+    )
     for m in members:
         if m.user_id == body.user_id:
             return m
@@ -2776,13 +2780,18 @@ async def list_members(
     campaign_id: uuid.UUID,
     response: Response,
     page: Pagination = Depends(pagination),
-    _: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[MemberResponse]:
+    """Members of the campaign. Another member's email is the GM's to read (#677)."""
     total = await campaign_service.count_members(db, campaign_id)
     response.headers["X-Total-Count"] = str(total)
     return await campaign_service.list_members(
-        db, campaign_id, limit=page.limit, offset=page.offset
+        db,
+        campaign_id,
+        viewer_id=current_user.id,
+        limit=page.limit,
+        offset=page.offset,
     )
 
 
@@ -2838,7 +2847,7 @@ async def assign_unlinked_member(
     campaign_id: uuid.UUID,
     unlinked_member_id: uuid.UUID,
     body: AssignUnlinkedMemberRequest,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MemberResponse:
     """Assign an imported member stub to a real user account (GM only)."""
@@ -2857,7 +2866,9 @@ async def assign_unlinked_member(
             else status.HTTP_400_BAD_REQUEST
         )
         raise HTTPException(status_code=status_code, detail=detail)
-    members = await campaign_service.list_members(db, campaign_id)
+    members = await campaign_service.list_members(
+        db, campaign_id, viewer_id=current_user.id
+    )
     for item in members:
         if item.user_id == member.user_id:
             return item
@@ -2938,7 +2949,9 @@ async def update_member(
             status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
         )
     # Re-fetch with user info to build MemberResponse
-    members = await campaign_service.list_members(db, campaign_id)
+    members = await campaign_service.list_members(
+        db, campaign_id, viewer_id=current_user.id
+    )
     for m in members:
         if m.user_id == user_id:
             return m
