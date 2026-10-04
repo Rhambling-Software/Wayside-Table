@@ -404,7 +404,7 @@ All twelve are recorded here with the rest.
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 6 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 2 | 7 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 26 | 32 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 28 | 32 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 4 | 6 |
@@ -914,7 +914,7 @@ _Today:_ NavBar user cluster (Profile, Admin, theme, Sign out)
 - **Who:** every signed-in user; the Admin entry is admin-only, Plan & billing (planned) is owner-only.
 - **Devices:** desktop identity disc opens it directly; Design A's phone "You" entry (in Home Contents) only names Profile and Help, so where Admin/Theme/Sign out live on phone isn't settled.
 - **Reached from:** the identity disc in the desktop app bar (SH-1).
-- **In Design A:** accepted (#656) as: Profile (with pronouns and notification settings), Help, Accessibility (#367), Admin (admins only), Theme, Sign out, later Plan & billing.
+- **In Design A:** accepted (#656) as: Profile (with pronouns and notification settings), Help, Admin (admins only), Theme, Sign out, later Plan & billing.
 - **States to mock:** admin vs non-admin (Admin entry shown/hidden); theme toggle in light/dark, with its OS-derived initial state; private-browsing (toggle works but doesn't persist); with vs without the later Plan & billing entry.
 - **Opens:** Profile (HOME-5), Help (PUB-5), Admin (ADMIN-1 etc.), theme toggle (in place), Sign out (full-page logout to PUB-1), later Plan & billing (HOME-7).
 - **Watch for:** Sign out today is a plain anchor causing a full page reload, not an SPA transition; the phone home for these items beyond Profile/Help isn't yet decided in Design A.
@@ -938,7 +938,7 @@ _Today:_ NavBar user cluster (Profile, Admin, theme, Sign out)
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-190 | Plan & billing entry in the account menu | owner | #642 | — · also: HOME-7 |
-| IS-197 | Identity disc opens an account menu: Profile (with pronouns and notification settings), Help, Accessibility (the statement, D4; #367), Admin (admins only), Theme, Sign out, later Plan & billing | user | #656 (owner decision 2026-09-15) | — |
+| IS-197 | Identity disc opens an account menu: Profile (with pronouns and notification settings), Help, Admin (admins only), Theme, Sign out, later Plan & billing | user | #656 (owner decision 2026-09-15) | — |
 
 **Also shown or reached here** (2): IS-293 (PUB-10), IS-362 (HOME-7)
 
@@ -2654,7 +2654,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | TB-096 | Flavour-only preview | GM | `generationPreview.js:119` |  |
 | TB-097 | Unrecognised output shape falls back to the first list-shaped field (bulleted), else any plain string fields, so an unknown generator tool still shows something rather than a blank card | GM | `generationPreview.js:121-129` |  |
 
-**Planned** (26)
+**Planned** (28)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2684,6 +2684,8 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-380 | Find at the table searches tonight’s cards, the wiki and the game’s rules in one box; a result opens as a preview card in the side panel — an article or a stat block — with Spotlight, Show the table and Add to the shelf | GM | #659 lane 4 backfill (D53) | nothing typed; results in three sections; no matches; a preview open |
 | IS-381 | A quick note at the table, each line stamped with the recording time, saved into the GM’s “just me” notes for the session | GM | #659 lane 4 backfill (D54) | recording; not recording (no stamp) · also: SESS-7 |
 | IS-439 | "Add a card" opens a small menu: "Find something…" opens Find, and a hit is filed into the current scene when added; "Write a note" takes a title and text and creates a note card, written on the shelf itself, filed into the current scene when opened from "Add a card to it" | GM | #731 lane 5 scoping (D119); the drawing puts [+ Add a card] in the shelf head, the empty shelf and an empty scene, and a note card that reads text, but no row described the action and the server had nowhere to store a note's title or text | opened from the shelf head; opened from an empty scene ("Add a card to it"); the note card's text shown on the board and, once revealed, at the table |
+| IS-484 | On the GM's phone, "Take it back" sits on the stage beside "Show the table" while the card on stage is up on the table, and is not there otherwise; one button, the call and the words of the desktop's "Shown to the table" list. Busy while it works; if it fails, the card's name and "is still up on the table" with Try again, beside the stage. When it is done the button goes and "Show the table" is offered again. A card shown by its stat block from the page has every showing of it taken down, as each row of that list would be (D271, #1020: "is there a way to take it back from the phone?") | GM | #1020, Q143; D34 and D122 kept the phone face to four acts, and the desktop's list of what is shown (TB-053 to TB-056) has no room on it | not shown (no button); shown; taking it back; it did not work, with Try again; shown by field |
+| IS-485 | A phone held sideways gets the phone face, not the desktop board squeezed into its height: the phone face applies when the window is narrow (640px), or short (500px) on a touch screen. A desktop window that is merely short keeps the board, and so does a tablet on its side. Turning the phone swaps the face and nothing else: the card on stage stays on stage, and an open Show the table or sweep stays open; a dialog or panel only the board has (Find, a note, Copy from, Scenes, the keys) is closed (D272, #1020) | GM, member | #1020, Q144; D34 chose the phone face by width alone, so 844 x 390 got the board in 390px of height | the phone face on a phone upright; the same on its side; the board on a short desktop window; the board on a tablet on its side |
 
 **Also shown or reached here** (32): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), IS-330 (PREP-1), IS-333 (PREP-1), IS-339 (PREP-1), IS-341 (PREP-2), IS-349 (PREP-4), IS-414 (WIKI-19), IS-420 (WIKI-19), IS-422 (WIKI-19), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
@@ -5030,12 +5032,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 477 | 477 |
+| IS | 479 | 479 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1746** | **1746** |
+| **Total** | **1748** | **1748** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
