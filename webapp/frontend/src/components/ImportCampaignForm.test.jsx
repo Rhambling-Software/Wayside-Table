@@ -113,6 +113,16 @@ describe("ImportFailedBanner (#991 part 2)", () => {
     expect(screen.getByText(detail)).toBeInTheDocument();
   });
 
+  it.each([
+    [503, "Another import is in progress on this server. Try again in a few minutes."],
+    [429, "You already have an import in progress. Wait for it to finish before starting another."],
+    [408, "The upload stopped partway and was not received in time. Nothing was imported. Try again."],
+  ])("shows the server's sentence for a %i (#991 part 2)", (status, detail) => {
+    render(<ImportFailedBanner error={new ApiError(detail, status, { detail })} />);
+    expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.queryByText(OURS)).toBeNull();
+  });
+
   it("does not print a refusal that is not a sentence", () => {
     const detail = [{ loc: ["body", "file"], msg: "Field required" }];
     render(<ImportFailedBanner error={new ApiError("Import failed", 422, { detail })} />);

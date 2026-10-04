@@ -2013,11 +2013,15 @@ see the end of this section.
   somewhere else, set `TRANSFER_SPOOL_DIR` in `.env` to a directory inside the
   backend container that it can write to, and mount a volume there.
 - **How much.** Each import under way holds up to the import limit (1 GB unless
-  changed, at most 4 GB) while it uploads and is read. Each export under way
-  holds its own size: `data.json` plus the campaign's pictures. Imports are
-  rate-limited to 5 a minute per client, so the worst case is several at once.
-  Leave a few gigabytes free, or the import limit several times over if you
-  have raised it.
+  changed, at most 4 GB) while it uploads and is read. **Only two imports run
+  at once per worker process**, and the backend runs two workers
+  (`docker-compose.yml`), so the worst case is `workers × 2 ×` the import
+  limit — about 4 GB at the default, or four times whatever you raise it to.
+  A third import per worker is refused at once (`503`) without being spooled,
+  and a second from the same user (`429`). Each export under way holds its own
+  size: `data.json` plus the campaign's pictures. So size the spool for
+  `(workers × 2 ×` import limit`)` plus a little, not for the rate limit (5 a
+  minute per client bounds how fast they start, not how many run).
 - **Nothing to clean up.** The files have no name: they are created anonymous
   (`O_TMPFILE`) and the kernel frees them the moment they are closed, or the
   process dies, or the container stops. A failed or abandoned import or export

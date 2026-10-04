@@ -5202,6 +5202,12 @@ Any signed-in user. `multipart/form-data` with one field, `file`: the export's `
 - `413` `{"detail": "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign."}`: the file is over the limit. A request with a `Content-Length` over it is refused before any of the file is read; one without (a chunked upload) is refused the moment the bytes received pass it. Nothing over the limit is written to disk. The server may answer while the client is still sending.
 - `507` `{"detail": "This server ran out of room while receiving the file. Nothing was imported."}`: the disk the upload is held on filled up.
 
+**When the import is refused before its body is read** (#991 part 2, so that a slow or many-at-once upload cannot exhaust the server's disk or memory):
+
+- `503` `{"detail": "Another import is in progress on this server. Try again in a few minutes."}`, with a `Retry-After` header: the server is already running as many imports at once as it allows (two per worker process). Retry shortly.
+- `429` `{"detail": "You already have an import in progress. Wait for it to finish before starting another."}`: this user already has an import under way; only one per user runs at a time.
+- `408` `{"detail": "The upload stopped partway and was not received in time. Nothing was imported. Try again."}`: no bytes of the body arrived for 120 seconds while it was being received.
+
 **What is refused, each with a `422` `{"detail": "…"}` in words and nothing imported** (#1054). The file is held on disk and read one named entry at a time; an entry's declared size is checked before it is read, and the bytes it really unpacks to are counted as they are read, so a file that lies about a size is refused without being unpacked.
 
 | The file | `detail` |
@@ -5213,6 +5219,7 @@ Any signed-in user. `multipart/form-data` with one field, `file`: the export's `
 | It has more than 20,000 entries | `This archive has more than 20,000 files in it, which is more than a Quest Board export holds. Nothing was imported.` |
 | Two entries share a name | `This archive holds two files named '<name>'. A Quest Board export never does. Nothing was imported.` |
 | An entry is encrypted | `This archive is password-protected, and an import cannot read it. Import the export as Quest Board made it.` |
+| An entry is compressed with anything but store or deflate (e.g. bzip2 or LZMA) | `'<name>' in this archive is compressed in a way a Quest Board export never uses. Nothing was imported.` |
 | `data.json` unpacks to more than 8 MB | `'data.json' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
 | `data.json` holds more than 400,000 values (its commas, colons and opening brackets outside strings: every value and every key) | `data.json holds more than an import reads (400,000 values). Nothing was imported.` |
 | `data.json` is not JSON, or is nested too deeply to parse | `data.json is not valid JSON: …` / `data.json is nested too deeply to read.` |

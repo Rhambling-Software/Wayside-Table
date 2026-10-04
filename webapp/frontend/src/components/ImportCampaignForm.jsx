@@ -54,7 +54,10 @@ export function ImportFailedBanner({ error }) {
   let why = "Something went wrong on our side. Nothing was saved — try again.";
   if (error?.status === 413) {
     why = said ?? "The file is larger than this server accepts. Nothing was imported.";
-  } else if (error?.status === 422 && said) {
+  } else if ([422, 408, 429, 503].includes(error?.status) && said) {
+    // The server's own sentence: too large, unreadable, the server busy
+    // (503), this user already importing (429), or the upload stalled (408).
+    // #991 part 2 added the last three.
     why = said;
   }
   return (

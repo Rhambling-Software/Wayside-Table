@@ -13,6 +13,8 @@ as they arrive, the temp file is gone after every way a request can end, and
 the routes say all of it as ``{"detail": …}``.
 """
 
+import asyncio
+import bz2
 import io
 import json
 import os
@@ -23,6 +25,7 @@ import zipfile
 import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
+from starlette.requests import ClientDisconnect
 
 from app.config import settings
 from app.services import archive_zip, import_service, settings_service
@@ -902,4 +905,305 @@ async def test_an_error_in_the_middle_of_an_export_leaves_no_file(
     monkeypatch.setattr(archive_zip, "write_json", breaks)
     with pytest.raises(RuntimeError, match="the disk went away"):
         await api("dana", "GET", f"/api/campaigns/{world.campaign.id}/export")
+    assert spools.gone()
+
+
+# -- Finding 1: an entry compressed in a way an export never uses -------------
+#
+# ``zipfile`` decompresses a bzip2 or LZMA block whole before truncating it to
+# the declared size, so the bounded reader cannot stop it: a tiny entry that
+# declares two bytes but holds a block of 800 MB of zeros takes all 800 MB.
+# The export writes only stored and deflated entries, so anything else is
+# refused at ``Archive`` construction, before a byte is read.
+
+
+def _one_entry(name, data, method):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=method) as zf:
+        zf.writestr(name, data)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize(
+    "method, label",
+    [(zipfile.ZIP_BZIP2, "bzip2"), (zipfile.ZIP_LZMA, "LZMA")],
+)
+def test_an_entry_not_stored_or_deflated_is_refused_before_any_read(
+    method, label, monkeypatch
+):
+    content = _one_entry("data.json", b'{"schema_version": "17"}' * 500, method)
+    # Prove it never reaches a read: opening an entry would fail loudly.
+    monkeypatch.setattr(
+        zipfile.ZipFile, "open", lambda *a, **k: pytest.fail("an entry was opened")
+    )
+    with pytest.raises(Refused) as refused:
+        Archive.from_bytes(content)
+    assert "compressed in a way a Quest Board export never uses" in str(refused.value)
+
+
+def test_a_bzip2_bomb_is_refused_without_decompressing():
+    """A 60 MB block of zeros in a kilobyte of bzip2, declaring two bytes. The
+    old reader decompressed the block whole first; this one never opens it."""
+    payload = bz2.compress(b"\0" * (60 * MB))
+    assert len(payload) < 4096
+    name = b"data.json"
+    lh = (
+        struct.pack(
+            "<4sHHHHHLLLHH",
+            b"PK\x03\x04",
+            46,
+            0,
+            12,
+            0,
+            0,
+            0,
+            len(payload),
+            2,
+            len(name),
+            0,
+        )
+        + name
+    )
+    cd = (
+        struct.pack(
+            "<4sHHHHHHLLLHHHHHLL",
+            b"PK\x01\x02",
+            46,
+            46,
+            0,
+            12,
+            0,
+            0,
+            0,
+            len(payload),
+            2,
+            len(name),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        )
+        + name
+    )
+    end = struct.pack(
+        "<4sHHHHLLH", b"PK\x05\x06", 0, 0, 1, 1, len(cd), len(lh) + len(payload), 0
+    )
+    content = lh + payload + cd + end
+    assert len(content) < 4096
+    with pytest.raises(Refused, match="compressed in a way"):
+        Archive.from_bytes(content).read_json(
+            "data.json", archive_zip.DATA_JSON_MAX_BYTES
+        )
+
+
+# -- Finding 2: the directory pre-check reads what zipfile will act on --------
+#
+# ``zipfile`` consults a zip64 record whenever a locator sits before the end
+# record, not only when the classic record holds the 0xFFFF sentinels. So a
+# file whose classic record says "1 entry" but which carries a locator and a
+# zip64 record saying 400,000 is read by ``zipfile`` as 400,000. The pre-check
+# must read the same number, or it is a hole that lets the bomb through.
+
+
+def _zipfile_directory(raw):
+    endrec = zipfile._EndRecData(io.BytesIO(raw))
+    if endrec is None:
+        return None
+    return endrec[zipfile._ECD_ENTRIES_TOTAL], endrec[zipfile._ECD_SIZE]
+
+
+def _as_zip64(n, classic_count=None):
+    """A real ``n``-entry zip rewritten into the zip64 layout: a zip64 end
+    record and its locator in front of the classic end record. ``zipfile``
+    emits a zip64 end record only past 65,535 entries, so it is crafted here,
+    the way a real zip64 file is laid out. ``classic_count`` overrides the
+    classic record's (count, size) fields; the default is the 0xFFFF /
+    0xFFFFFFFF sentinels of a genuine zip64 file."""
+    classic = _zip({f"f{i}": b"" for i in range(n)}, compression=zipfile.ZIP_STORED)
+    at = classic.rfind(b"PK\x05\x06")
+    count = struct.unpack_from("<H", classic, at + 10)[0]
+    size = struct.unpack_from("<L", classic, at + 12)[0]
+    offset = struct.unpack_from("<L", classic, at + 16)[0]
+    body = classic[:at]
+    record = struct.pack(
+        "<4sQHHLLQQQQ", b"PK\x06\x06", 44, 45, 45, 0, 0, count, count, size, offset
+    )
+    locator = struct.pack("<4sLQL", b"PK\x06\x07", 0, len(body), 1)
+    ec, es = classic_count or (0xFFFF, 0xFFFFFFFF)
+    end = struct.pack("<4sHHHHLLH", b"PK\x05\x06", 0, 0, ec, ec, es, offset, 0)
+    return body + record + locator + end
+
+
+def _lie_in_classic_record(_ignored=None):
+    """A genuine zip64 file of three entries whose classic end record says one
+    entry of 46 bytes. zipfile still reads the zip64 record (the locator is
+    there); a sentinel-only pre-check would believe the lie."""
+    return _as_zip64(3, classic_count=(1, 46))
+
+
+def test_the_directory_pre_check_matches_zipfile_on_crafted_files():
+    classic = _zip({"data.json": b"{}", "README.md": b"hi"})
+    zip64 = _as_zip64(3)
+    lying = _lie_in_classic_record()
+    commented = bytearray(classic)
+    # A zip with an archive comment: the end record is not the last bytes.
+    commented[commented.rfind(b"PK\x05\x06") + 20 :] = struct.pack("<H", 5) + b"xxxxx"
+    for label, raw in [
+        ("classic", classic),
+        ("genuine zip64", zip64),
+        ("lying classic with a locator", lying),
+        ("comment-padded end record", bytes(commented)),
+    ]:
+        mine = archive_zip._mirror_declared_directory(io.BytesIO(raw))
+        theirs = _zipfile_directory(raw)
+        assert mine == theirs, label
+        assert archive_zip._declared_directory(io.BytesIO(raw)) == theirs, label
+    # The lie is real: the classic record alone says one entry.
+    at = lying.rfind(b"PK\x05\x06")
+    assert struct.unpack_from("<H", lying, at + 10)[0] == 1
+    assert _zipfile_directory(lying)[0] == 3
+
+
+def test_a_classic_record_lying_under_a_zip64_record_is_caught(monkeypatch):
+    """The pre-check sees the zip64 count and refuses before zipfile builds a
+    ZipInfo per entry."""
+    monkeypatch.setattr(archive_zip, "MAX_ENTRIES", 2)
+    lying = _lie_in_classic_record()
+    monkeypatch.setattr(
+        zipfile, "ZipFile", lambda *a, **k: pytest.fail("the directory was read")
+    )
+    with pytest.raises(Refused, match="more than 2 files"):
+        Archive(io.BytesIO(lying), MB)
+
+
+def test_the_pre_check_refuses_when_its_two_readings_disagree(monkeypatch):
+    """If this module and zipfile ever read different bytes, the file is
+    refused rather than let through on the smaller number."""
+    monkeypatch.setattr(archive_zip, "_mirror_declared_directory", lambda f: (1, 46))
+    monkeypatch.setattr(archive_zip, "_zipfile_declared_directory", lambda f: (999, 46))
+    with pytest.raises(Refused, match="not a valid zip archive"):
+        archive_zip._declared_directory(io.BytesIO(_zip({"data.json": b"{}"})))
+
+
+# -- Finding 4: a number of more than 4,300 digits is a refusal, not a 500 ----
+
+
+def test_a_giant_integer_in_json_is_refused_not_a_server_error():
+    content = _zip({"data.json": b"[" + b"9" * 5000 + b"]"})
+    with pytest.raises(Refused) as refused:
+        Archive.from_bytes(content).read_json(
+            "data.json", archive_zip.DATA_JSON_MAX_BYTES
+        )
+    assert "is not valid JSON" in str(refused.value)
+
+
+# -- Finding 3: imports in flight are bounded ---------------------------------
+
+
+@pytest.fixture
+def reset_slots():
+    archive_zip._imports_in_flight = 0
+    archive_zip._users_importing = set()
+    yield
+    archive_zip._imports_in_flight = 0
+    archive_zip._users_importing = set()
+
+
+async def test_the_in_flight_cap_and_the_per_user_limit(reset_slots):
+    assert archive_zip.MAX_CONCURRENT_IMPORTS == 2
+    async with archive_zip.import_slot("u1"):
+        async with archive_zip.import_slot("u2"):
+            # A third, a new user: the server is at its cap.
+            with pytest.raises(HTTPException) as busy:
+                async with archive_zip.import_slot("u3"):
+                    pass
+            assert busy.value.status_code == 503
+            assert busy.value.headers["Retry-After"]
+            assert "Another import is in progress" in busy.value.detail
+        # u2's slot is freed; u1 trying a second is the per-user refusal, even
+        # though there is now room.
+        with pytest.raises(HTTPException) as again:
+            async with archive_zip.import_slot("u1"):
+                pass
+        assert again.value.status_code == 429
+        assert "already have an import" in again.value.detail
+    # All released.
+    assert archive_zip._imports_in_flight == 0
+    assert archive_zip._users_importing == set()
+
+
+async def test_a_slot_is_released_after_an_error_inside(reset_slots):
+    with pytest.raises(ClientDisconnect):
+        async with archive_zip.import_slot("u1"):
+            raise ClientDisconnect()
+    assert archive_zip._imports_in_flight == 0
+    assert archive_zip._users_importing == set()
+
+
+async def test_the_route_refuses_a_third_import_before_its_body(
+    api, world, limit, spools, reset_slots
+):
+    limit(MB)
+    async with archive_zip.import_slot("other-1"), archive_zip.import_slot("other-2"):
+        response = await _post(api, _export())
+    assert response.status_code == 503
+    assert response.headers["retry-after"]
+    assert "Another import is in progress" in response.json()["detail"]
+    # Refused before a byte was read: no spool was ever made.
+    assert spools.files == []
+
+
+async def test_the_route_refuses_a_second_import_from_the_same_user(
+    api, world, limit, spools, reset_slots
+):
+    limit(MB)
+    async with archive_zip.import_slot(world.users["dana"].id):
+        response = await _post(api, _export())
+    assert response.status_code == 429
+    assert "already have an import" in response.json()["detail"]
+    assert spools.files == []
+
+
+async def test_the_route_frees_the_slot_after_a_success(api, world, limit, reset_slots):
+    limit(MB)
+    response = await _post(api, _export())
+    assert response.status_code == 201, response.text
+    assert archive_zip._imports_in_flight == 0
+    assert archive_zip._users_importing == set()
+
+
+async def test_the_route_frees_the_slot_after_a_refusal(api, world, limit, reset_slots):
+    limit(MB)
+    response = await _post(api, b"not a zip")
+    assert response.status_code == 422
+    assert archive_zip._imports_in_flight == 0
+    assert archive_zip._users_importing == set()
+
+
+class _StallBody:
+    """A body that sends one chunk, then nothing: the receive never returns."""
+
+    def __init__(self, first, gap):
+        self.first = first
+        self.gap = gap
+        self.sent = False
+
+    async def receive(self):
+        if not self.sent:
+            self.sent = True
+            return {"type": "http.request", "body": self.first, "more_body": True}
+        await asyncio.sleep(self.gap)
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+
+async def test_a_stalled_upload_is_refused_and_leaves_no_spool(monkeypatch, spools):
+    monkeypatch.setattr(archive_zip, "UPLOAD_STALL_SECONDS", 0.2)
+    head = _multipart(b"z" * 1000)[:500]  # a partial body, then silence
+    body = _StallBody(head, gap=5)
+    with pytest.raises(HTTPException) as refused:
+        await archive_zip.spool_upload(_request(body, length=None), MB)
+    assert refused.value.status_code == 408
+    assert "stopped partway" in refused.value.detail
     assert spools.gone()

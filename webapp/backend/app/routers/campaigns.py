@@ -1421,30 +1421,36 @@ async def import_campaign_endpoint(
     from app.services import archive_zip
     from app.services.import_service import ImportError as ImportErr, import_campaign
 
-    limit = await settings_service.get_campaign_import_limit_bytes(db)
-    # Reading the limit opened a transaction. An upload can take many minutes,
-    # and a connection held idle in a transaction for all of them is one the
-    # pool does not have: end it here. Nothing has been written.
-    await db.commit()
-
-    upload = await archive_zip.spool_upload(request, limit)
-    try:
-        report: dict = {}
-        try:
-            archive = await archive_zip.off_loop(
-                archive_zip.Archive, upload.file, limit
-            )
-            campaign = await import_campaign(archive, current_user, db, report)
-        except ImportErr as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
-            )
-
+    # A place in the in-flight limit, taken before a byte of the body is read
+    # (reviewer finding 3): a server already at its cap is a 503 with
+    # Retry-After, a user already importing a 429, and the slot is released on
+    # every path by the context manager. The 5/minute limiter above still
+    # applies; this bounds what one burst can hold open, which that does not.
+    async with archive_zip.import_slot(current_user.id):
+        limit = await settings_service.get_campaign_import_limit_bytes(db)
+        # Reading the limit opened a transaction. An upload can take many
+        # minutes, and a connection held idle in a transaction for all of them
+        # is one the pool does not have: end it here. Nothing has been written.
         await db.commit()
-        await db.refresh(campaign)
-    finally:
-        # Closing it is removing it: the file never had a name.
-        upload.file.close()
+
+        upload = await archive_zip.spool_upload(request, limit)
+        try:
+            report: dict = {}
+            try:
+                archive = await archive_zip.off_loop(
+                    archive_zip.Archive, upload.file, limit
+                )
+                campaign = await import_campaign(archive, current_user, db, report)
+            except ImportErr as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+                )
+
+            await db.commit()
+            await db.refresh(campaign)
+        finally:
+            # Closing it is removing it: the file never had a name.
+            upload.file.close()
 
     from sqlalchemy import select as sel, func as sqlfunc
     from app.models.unlinked_member import UnlinkedMember as UnlinkedMemberModel
@@ -8516,13 +8522,13 @@ async def export_campaign(
     # ── Build the zip on disk ─────────────────────────────────────────────────
     # In a temp file and on a thread (#991 part 2): the zip, the text of
     # data.json and the pictures were all held in memory at once, and written
-    # on the event loop. Everything ``write_entries`` reads was loaded above;
+    # on the event loop. Everything ``_write_export_entries`` reads was loaded above;
     # it awaits nothing and touches the database not at all.
 
     non_cancelled = [s for s in sessions if s.status.value != "cancelled"]
     approved_lore = lore_entries  # already filtered above
 
-    def write_entries(zf: zipfile.ZipFile) -> None:
+    def _write_export_entries(zf: zipfile.ZipFile) -> None:
         # data.json — machine-readable, used by import. Encoded as it is
         # written, never held whole as text.
         archive_zip.write_json(zf, "data.json", data)
@@ -8713,7 +8719,9 @@ async def export_campaign(
     filename = f"{safe_name}_export.zip"
     spool = archive_zip.new_spool()
     try:
-        size = await asyncio.to_thread(archive_zip.write_zip, spool, write_entries)
+        size = await asyncio.to_thread(
+            archive_zip.write_zip, spool, _write_export_entries
+        )
     except BaseException:
         # Closing it is removing it: the file never had a name.
         spool.close()

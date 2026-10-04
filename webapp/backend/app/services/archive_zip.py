@@ -129,6 +129,85 @@ MAX_DIRECTORY_BYTES = MAX_ENTRIES * 256
 #: that lets ``Content-Length`` be judged before the file has been seen.
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
+#: How many imports may be spooling or being read at once, **in one worker
+#: process**. The backend runs two uvicorn workers (``Dockerfile``,
+#: ``docker-compose.yml``), so the whole server allows up to ``workers × this``
+#: — four by default — and a third per worker is refused before its body is
+#: read. There is no cross-process coordination on purpose: a per-process
+#: count needs no shared state, and the bound it gives is enough to keep spool
+#: disk and parse memory in hand. See ``docs/OPERATIONS.md``.
+MAX_CONCURRENT_IMPORTS = 2
+
+#: If no body bytes arrive for this long while an upload is spooling, it is
+#: abandoned (408). A real upload of a gigabyte sends steadily; a client
+#: trickling a byte at a time to hold a spool open does not.
+UPLOAD_STALL_SECONDS = 120
+
+#: Guards the two counters below. One event loop per worker, so this is a
+#: plain lock and the counters are that worker's own.
+_slots_lock = asyncio.Lock()
+_imports_in_flight = 0
+_users_importing: set = set()
+
+
+def _too_many_in_flight() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail=(
+            "Another import is in progress on this server. "
+            "Try again in a few minutes."
+        ),
+        headers={"Retry-After": str(UPLOAD_STALL_SECONDS)},
+    )
+
+
+def _already_importing() -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail=(
+            "You already have an import in progress. "
+            "Wait for it to finish before starting another."
+        ),
+    )
+
+
+class import_slot:
+    """A place in the in-flight limit, held for one import.
+
+    Entered before a byte of the body is read, so a server already at its
+    limit (503) or a user already importing (429) is refused at once. Left on
+    every path — a refusal, a success, or the client going away — so a slot is
+    never stranded.
+    """
+
+    def __init__(self, user_id) -> None:
+        self._user_id = user_id
+        self._held = False
+
+    async def __aenter__(self) -> "import_slot":
+        global _imports_in_flight
+        async with _slots_lock:
+            # The user's own second import is the more specific refusal, so it
+            # is checked first: it is 429, not "the server is busy".
+            if self._user_id in _users_importing:
+                raise _already_importing()
+            if _imports_in_flight >= MAX_CONCURRENT_IMPORTS:
+                raise _too_many_in_flight()
+            _imports_in_flight += 1
+            _users_importing.add(self._user_id)
+            self._held = True
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        global _imports_in_flight
+        if not self._held:
+            return
+        async with _slots_lock:
+            _imports_in_flight -= 1
+            _users_importing.discard(self._user_id)
+            self._held = False
+
+
 _END = b"PK\x05\x06"
 _END64_LOCATOR = b"PK\x06\x07"
 _END64 = b"PK\x06\x06"
@@ -218,6 +297,16 @@ def _unreadable_upload() -> HTTPException:
     return HTTPException(
         status_code=422,
         detail="The upload could not be read. Choose the export's .zip file and try again.",
+    )
+
+
+def _stalled_upload() -> HTTPException:
+    return HTTPException(
+        status_code=408,
+        detail=(
+            "The upload stopped partway and was not received in time. "
+            "Nothing was imported. Try again."
+        ),
     )
 
 
@@ -322,7 +411,19 @@ async def spool_upload(
     spool = new_spool()
     try:
         received = 0
-        async for chunk in request.stream():
+        # Iterated by hand so each receive can be bounded: a client that sends
+        # the first byte and then nothing holds the connection, request
+        # buffering is off, and uvicorn sets no body timeout. A gap longer
+        # than the stall bound ends it with a 408 rather than a held spool.
+        stream = request.stream().__aiter__()
+        while True:
+            try:
+                chunk = await asyncio.wait_for(stream.__anext__(), UPLOAD_STALL_SECONDS)
+            except StopAsyncIteration:
+                break
+            except asyncio.TimeoutError:
+                spool.close()
+                raise _stalled_upload() from None
             received += len(chunk)
             if received > limit_bytes + MULTIPART_OVERHEAD_BYTES:
                 raise too_large(limit_bytes)
@@ -365,17 +466,20 @@ async def spool_upload(
 # ── Reading an archive ───────────────────────────────────────────────────────
 
 
-def _declared_directory(fileobj: IO[bytes]) -> tuple[int, int] | None:
-    """The entry count and central directory size the file's end record
-    declares, or ``None`` when it has no readable end record.
-
-    Read here, with ``struct``, so both can be judged before ``zipfile``
-    builds an object for every entry: its constructor reads the whole
-    directory, and offers no public way to ask first.
+def _mirror_declared_directory(fileobj: IO[bytes]) -> tuple[int, int] | None:
+    """The entry count and central directory size, read with ``struct`` the
+    way ``zipfile._EndRecData`` does: find the classic end record, then
+    **always** look for a zip64 locator just before it — not only when the
+    classic record holds the 0xFFFF / 0xFFFFFFFF sentinels — and when the
+    locator is there, read the record it sits in front of. A file whose
+    classic record says "1 entry" but which carries a zip64 locator and a
+    record saying 400,000 is read by ``zipfile`` as 400,000, so this must be
+    too, or the pre-check it feeds is a hole (reviewer finding 2).
     """
     fileobj.seek(0, io.SEEK_END)
     size = fileobj.tell()
-    # The end record is 22 bytes and a comment of at most 65,535.
+    if size < 22:
+        return None
     span = min(size, 22 + 0xFFFF)
     fileobj.seek(size - span)
     tail = fileobj.read(span)
@@ -383,26 +487,65 @@ def _declared_directory(fileobj: IO[bytes]) -> tuple[int, int] | None:
     if at < 0 or len(tail) - at < 22:
         return None
     count, directory_bytes = struct.unpack_from("<HL", tail, at + 10)
-    if count != 0xFFFF and directory_bytes != 0xFFFFFFFF:
-        return count, directory_bytes
-    # Zip64: the real numbers are in a second record, which a locator just
-    # before the end record points at.
-    locator_at = size - span + at - 20
-    if locator_at < 0:
+    end_at = size - span + at
+    # The locator sits 20 bytes before the classic end record, whatever the
+    # classic record says of itself.
+    locator_at = end_at - 20
+    if locator_at >= 0:
+        fileobj.seek(locator_at)
+        locator = fileobj.read(20)
+        if len(locator) == 20 and locator[:4] == _END64_LOCATOR:
+            # zipfile reads the zip64 record from the 56 bytes directly before
+            # the locator, not from the locator's offset field (which it only
+            # uses to validate). Mirror that.
+            record_at = locator_at - 56
+            if record_at >= 0:
+                fileobj.seek(record_at)
+                record = fileobj.read(56)
+                if len(record) == 56 and record[:4] == _END64:
+                    count, directory_bytes = struct.unpack_from("<QQ", record, 32)
+    # Sentinels still in place means the classic record pointed at a zip64
+    # record that is not there: a malformed file, whose count cannot be read.
+    if count == 0xFFFF or directory_bytes == 0xFFFFFFFF:
         return None
-    fileobj.seek(locator_at)
-    locator = fileobj.read(20)
-    if len(locator) < 20 or locator[:4] != _END64_LOCATOR:
-        return None
-    (record_at,) = struct.unpack_from("<Q", locator, 8)
-    if record_at > size - 56:
-        return None
-    fileobj.seek(record_at)
-    record = fileobj.read(56)
-    if len(record) < 56 or record[:4] != _END64:
-        return None
-    count, directory_bytes = struct.unpack_from("<QQ", record, 32)
     return count, directory_bytes
+
+
+def _zipfile_declared_directory(fileobj: IO[bytes]) -> tuple[int, int] | None:
+    """The same, from ``zipfile`` itself: the one function
+    ``zipfile.ZipFile`` uses to locate the directory. This is the authority —
+    whatever it returns is what the constructor will act on — guarded so a
+    future Python that renames it cannot silently drop the pre-check."""
+    end_rec_data = getattr(zipfile, "_EndRecData", None)
+    if end_rec_data is None:  # pragma: no cover - the private name is gone
+        return None
+    endrec = end_rec_data(fileobj)
+    if endrec is None:
+        return None
+    return endrec[zipfile._ECD_ENTRIES_TOTAL], endrec[zipfile._ECD_SIZE]
+
+
+def _declared_directory(fileobj: IO[bytes]) -> tuple[int, int] | None:
+    """The entry count and central directory size ``zipfile`` will act on,
+    judged before it builds a :class:`~zipfile.ZipInfo` for every entry (its
+    constructor reads the whole directory and offers no public way to ask
+    first). ``None`` means no readable end record.
+
+    Two readings are taken — one mirrored by hand, one from ``zipfile`` — and
+    a disagreement refuses the file: it means this module and the library it
+    guards no longer read the same bytes, which is exactly the hole finding 2
+    was. ``tests/export/test_archive_zip.py`` pins the mirror to the library
+    on crafted files so the two are known to agree on the shapes that matter.
+    """
+    mine = _mirror_declared_directory(fileobj)
+    try:
+        theirs = _zipfile_declared_directory(fileobj)
+    except _DAMAGED:
+        theirs = None
+    if theirs is not None and mine != theirs:
+        raise Refused(NOT_A_ZIP)
+    # The library's answer is the authority when it has one.
+    return theirs if theirs is not None else mine
 
 
 def _too_many_entries() -> Refused:
@@ -458,6 +601,18 @@ class Archive:
                 raise Refused(
                     "This archive is password-protected, and an import cannot "
                     "read it. Import the export as Quest Board made it."
+                )
+            # Refused here, before any read (reviewer finding 1). ``zipfile``
+            # decompresses a bzip2 or LZMA block whole before truncating to the
+            # declared size, so a tiny entry declaring two bytes but holding
+            # 800 MB of compressed zeros takes the whole 800 MB before the
+            # bounded reader can refuse it. The export writes only stored and
+            # deflated entries, and deflate ``zipfile`` does feed in bounded
+            # chunks, so anything else is refused outright.
+            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise Refused(
+                    f"'{info.filename}' in this archive is compressed in a way "
+                    "a Quest Board export never uses. Nothing was imported."
                 )
             self._entries[info.filename] = info
 
@@ -553,10 +708,15 @@ class Archive:
             text = held.decode("utf-8")
             del held
             return json.loads(text)
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise Refused(f"{name} is not valid JSON: {exc}") from exc
         except RecursionError:
             raise Refused(f"{name} is nested too deeply to read.") from None
+        except ValueError as exc:
+            # ``ValueError`` covers ``JSONDecodeError`` and the
+            # ``UnicodeDecodeError`` of a bad decode, and also the bare
+            # ``ValueError`` ``json.loads`` raises for an integer of more than
+            # 4,300 digits (Python's int-string-conversion guard), which would
+            # otherwise leave the route as a 500 (reviewer finding 4).
+            raise Refused(f"{name} is not valid JSON: {exc}") from exc
 
     def close(self) -> None:
         """Let go of the zip. The file under it is the caller's to close."""

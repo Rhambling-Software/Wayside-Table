@@ -12,8 +12,13 @@
   from there one entry at a time: an entry's declared size is checked before
   it is read and its real size counted as it is, `data.json` may unpack to at
   most 8 MB and hold at most 400,000 values, and an archive with an encrypted
-  entry, two entries of one name or more than 20,000 entries is refused. Each
-  refusal is a `422` that says what was wrong. An export is built in a
+  entry, two entries of one name, more than 20,000 entries, or an entry
+  compressed with anything but store or deflate (a bzip2 or LZMA bomb
+  decompresses a whole block before the size is checked) is refused. Each
+  refusal is a `422` that says what was wrong. Imports are also bounded while
+  in flight: two at a time per worker process, one per user, and an upload
+  that stalls for two minutes is dropped — so a slow or many-at-once upload
+  cannot fill the server's disk or memory. An export is built in a
   temporary file and downloaded by the browser from a link, with its length,
   where the page used to hold the whole zip in memory first. **The largest
   file an import takes is now set on Admin → Import a campaign**: 1 GB by
