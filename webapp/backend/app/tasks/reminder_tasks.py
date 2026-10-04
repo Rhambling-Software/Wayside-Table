@@ -7952,7 +7952,7 @@ async def _unstick_lost_tasks_async(
 
     logger = logging.getLogger(__name__)
     cutoff = datetime.now(timezone.utc) - timedelta(hours=threshold_hours)
-    counts = {"audio": 0, "lore": 0, "draft": 0, "workbench": 0}
+    counts = {"audio": 0, "lore": 0, "draft": 0, "workbench": 0, "map": 0}
 
     # The message every unstuck row carries. It says what happened and what to
     # do, because this text is what a GM actually sees on the session.
@@ -8041,6 +8041,35 @@ async def _unstick_lost_tasks_async(
             result.error = reason
             counts["workbench"] += 1
 
+        # ── Maps whose imported picture was never checked (#991 part 2) ───────
+        # An import commits, then asks the worker to check each map's
+        # picture. If the process dies between the two, or the task is
+        # lost, the map says "cutting" for good, with no picture and a file
+        # waiting that nothing will read. Only an import leaves a map
+        # cutting with no image: an upload sets the image first. The same
+        # threshold as the rest, not a shorter one: 200 maps wait their turn
+        # one at a time, and a map failed here loses the picture it was
+        # still waiting to have checked.
+        from app.models.map import Map
+        from app.tasks.map_tiles import fail_lost_imported_map
+
+        stuck_maps = (
+            (
+                await db.execute(
+                    select(Map).where(
+                        Map.tiles_status == "cutting",
+                        Map.image_path.is_(None),
+                        Map.created_at < cutoff,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for stuck_map in stuck_maps:
+            fail_lost_imported_map(stuck_map)
+            counts["map"] += 1
+
         total = sum(counts.values())
         if total:
             # Auditable, as the issue asks: counts only, never user content.
@@ -8051,7 +8080,8 @@ async def _unstick_lost_tasks_async(
                     f"Watchdog released {total} row(s) stranded in an in-progress "
                     f"state for more than {threshold_hours}h: "
                     f"{counts['audio']} audio, {counts['lore']} lore, "
-                    f"{counts['draft']} draft, {counts['workbench']} workbench"
+                    f"{counts['draft']} draft, {counts['workbench']} workbench, "
+                    f"{counts['map']} map"
                 ),
                 context={"threshold_hours": threshold_hours, **counts},
             )

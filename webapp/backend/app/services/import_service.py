@@ -458,8 +458,13 @@ async def import_campaign(
     # Attachments and the map (v18, #991 part 2), read and checked here like
     # the quests and sheets. In an older file neither is read.
     carries_files = int(schema_version) >= FILES_SINCE
+    # What the files have claimed, across the pages and the map: an archive
+    # entry is one file's, and an import brings so many files and no more.
+    tally = files_archive.Tally()
     atlas_plan = (
-        atlas_archive.plan(data.get("atlas")) if carries_files else atlas_archive.Plan()
+        atlas_archive.plan(data.get("atlas"), tally)
+        if carries_files
+        else atlas_archive.Plan()
     )
     attachment_plans: dict[int, list[files_archive.AttachmentPlan]] = {}
     page_plans: dict[int, tuple] = {}
@@ -483,7 +488,7 @@ async def import_campaign(
             )
         if carries_files:
             attachment_plans[id(page)] = files_archive.plan_attachments(
-                page.get("attachments"), label
+                page.get("attachments"), label, tally
             )
 
     # The registry system the old campaign was linked to (#133), if this
@@ -859,62 +864,85 @@ async def import_campaign(
         if page_id_by_key[key] == page_id:
             lore_by_key[key] = entry
 
-        image_asset_path = e.get("image_asset_path")
-        if carries_files and not image_asset_path and e.get("image_left_out"):
-            # The export left the picture out to stay within its server's
-            # limit (v18). The address it had is the old server's.
-            entry.image_url = None
+        def left(kind: str, reason: str, size: int | None) -> None:
             files_left_out.append(
-                files_archive.left_out(
-                    files_archive.KIND_PICTURE,
-                    str(title),
-                    files_archive.REASON_EXPORT,
-                    None,
-                )
+                files_archive.left_out(kind, str(title), reason, size)
+            )
+
+        image_asset_path = e.get("image_asset_path")
+        picture_size = archive.declared_size(image_asset_path)
+        if carries_files and not image_asset_path and e.get("image_left_out"):
+            # The export left the picture out (v18): to stay within its
+            # server's limit, or because the stored file was over that
+            # server's cap. The address it had is the old server's.
+            entry.image_url = None
+            left(
+                files_archive.KIND_PICTURE,
+                files_archive.exports_reason(e, "image_left_out"),
+                None,
             )
         elif (
             carries_files
-            and archive.has(image_asset_path)
+            and picture_size is not None
+            and picture_size > settings.media_max_upload_bytes
+        ):
+            # Larger than this server takes for a picture: left out and said
+            # so (v18). An honest size only: an entry that holds more than it
+            # says is refused when it is read. In an older file this refuses
+            # the import, as it always did.
+            entry.image_url = None
+            left(
+                files_archive.KIND_PICTURE,
+                files_archive.REASON_TOO_LARGE,
+                picture_size,
+            )
+        elif (
+            carries_files
+            and picture_size is not None
             and not archive.fits(image_asset_path)
         ):
             # It would take the import past what the archive may unpack to:
             # left out and said so, and the page comes without it (v18). In
             # an older file this refuses the import, as it always did.
             entry.image_url = None
-            files_left_out.append(
-                files_archive.left_out(
-                    files_archive.KIND_PICTURE,
-                    str(title),
-                    files_archive.REASON_LIMIT,
-                    archive.declared_size(image_asset_path),
-                )
-            )
+            left(files_archive.KIND_PICTURE, files_archive.REASON_LIMIT, picture_size)
         elif image_asset_path:
             if not archive.has(image_asset_path):
                 raise ImportError(
                     f"Lore entry '{title}' references missing image asset '{image_asset_path}'."
                 )
+            picture = None
             try:
                 picture = await archive_zip.off_loop(
-                    archive.read_bytes,
-                    image_asset_path,
-                    settings.media_max_upload_bytes,
+                    files_archive.read_picture, archive, image_asset_path
+                )
+            except files_service.MapTooLarge:
+                # More pixels than the backend decodes, by its header: not
+                # decoded to find out. Left out and said so, in a file of
+                # any version: a picture like that ends the backend.
+                entry.image_url = None
+                left(
+                    files_archive.KIND_PICTURE,
+                    files_archive.REASON_PIXELS,
+                    picture_size,
                 )
             except archive_zip.Refused as exc:
                 # Named by its page, as an invalid picture is below.
                 raise ImportError(
                     f"Lore entry '{title}' has an invalid bundled image: {exc}"
                 ) from exc
-            try:
-                entry.image_url = restore_exported_image(
-                    picture,
-                    campaign.id,
-                    entry.id,
-                )
-            except ImageError as exc:
-                raise ImportError(
-                    f"Lore entry '{title}' has an invalid bundled image: {exc}"
-                ) from exc
+            if picture is not None:
+                try:
+                    entry.image_url = restore_exported_image(
+                        picture,
+                        campaign.id,
+                        entry.id,
+                    )
+                except ImageError as exc:
+                    raise ImportError(
+                        f"Lore entry '{title}' has an invalid bundled image: {exc}"
+                    ) from exc
+                del picture
 
         # The page's files (v18, #991 part 2). Each is read within an
         # upload's cap and checked by the upload's own check, which stores
@@ -922,27 +950,30 @@ async def import_campaign(
         # The entry's name in the archive is only what it is looked up by.
         for index, wanted in enumerate(attachment_plans.get(id(e), [])):
             if wanted.asset is None:
-                files_left_out.append(
-                    files_archive.left_out(
-                        files_archive.KIND_ATTACHMENT,
-                        str(title),
-                        files_archive.REASON_EXPORT,
-                        wanted.size,
-                    )
+                left(
+                    files_archive.KIND_ATTACHMENT,
+                    wanted.left_out or files_archive.REASON_EXPORT,
+                    wanted.size,
                 )
                 continue
             if not archive.has(wanted.asset):
                 raise ImportError(
                     f"Lore entry '{title}' references missing file '{wanted.asset}'."
                 )
+            declared = archive.declared_size(wanted.asset)
+            if declared > settings.media_max_upload_bytes:
+                # Larger than this server takes for one file. A stored file
+                # can be: what is stored is the upload re-encoded, and
+                # another server's cap may be higher. Left out, not refused.
+                left(
+                    files_archive.KIND_ATTACHMENT,
+                    files_archive.REASON_TOO_LARGE,
+                    declared,
+                )
+                continue
             if not archive.fits(wanted.asset):
-                files_left_out.append(
-                    files_archive.left_out(
-                        files_archive.KIND_ATTACHMENT,
-                        str(title),
-                        files_archive.REASON_LIMIT,
-                        archive.declared_size(wanted.asset),
-                    )
+                left(
+                    files_archive.KIND_ATTACHMENT, files_archive.REASON_LIMIT, declared
                 )
                 continue
             try:
@@ -952,6 +983,11 @@ async def import_campaign(
                     wanted.asset,
                     campaign.id,
                 )
+            except files_service.MapTooLarge:
+                left(
+                    files_archive.KIND_ATTACHMENT, files_archive.REASON_PIXELS, declared
+                )
+                continue
             except (archive_zip.Refused, files_service.AttachmentError) as exc:
                 raise ImportError(
                     f"Lore entry '{title}' has an invalid bundled file: {exc}"
@@ -1405,30 +1441,30 @@ async def import_campaign(
         party_by_key=party_by_key,
     ):
         asset = wanted_map.image_asset
+
+        def without(reason: str, size: int | None, name=wanted_map.name) -> None:
+            files_left_out.append(
+                files_archive.left_out(files_archive.KIND_MAP, name, reason, size)
+            )
+
         if asset is None:
             if wanted_map.image_left_out:
-                files_left_out.append(
-                    files_archive.left_out(
-                        files_archive.KIND_MAP,
-                        wanted_map.name,
-                        files_archive.REASON_EXPORT,
-                        None,
-                    )
-                )
+                without(wanted_map.image_left_out, None)
             continue
         if not archive.has(asset):
             raise ImportError(
                 f"Map '{wanted_map.name}' references missing image asset '{asset}'."
             )
+        declared = archive.declared_size(asset)
+        if declared > settings.map_max_upload_bytes:
+            # Larger than this server takes for a map's picture. A stored
+            # one can be (the upload re-encoded; another server's cap). Left
+            # out, not refused; an entry that lies about its size is refused
+            # when it is read.
+            without(files_archive.REASON_TOO_LARGE, declared)
+            continue
         if not archive.fits(asset):
-            files_left_out.append(
-                files_archive.left_out(
-                    files_archive.KIND_MAP,
-                    wanted_map.name,
-                    files_archive.REASON_LIMIT,
-                    archive.declared_size(asset),
-                )
-            )
+            without(files_archive.REASON_LIMIT, declared)
             continue
         try:
             await archive_zip.off_loop(
@@ -1439,14 +1475,7 @@ async def import_campaign(
                 map_row.id,
             )
         except files_service.MapTooLarge:
-            files_left_out.append(
-                files_archive.left_out(
-                    files_archive.KIND_MAP,
-                    wanted_map.name,
-                    files_archive.REASON_PIXELS,
-                    archive.declared_size(asset),
-                )
-            )
+            without(files_archive.REASON_PIXELS, declared)
             continue
         except (archive_zip.Refused, files_service.AttachmentError) as exc:
             raise ImportError(

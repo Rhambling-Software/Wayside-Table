@@ -25,9 +25,10 @@
  * And the files that did not come (`files_left_out`, #991 part 2, IS-488): a
  * page's picture, a file on a page, or a map's picture, each with the page
  * or the map it belongs to and why. A file is left out when the export, or
- * this import, would otherwise be past a server's limit for imports, and a
- * map's picture when it has more pixels than this server checks. The page or
- * the map itself always came.
+ * this import, would otherwise be past a server's limit for imports; when it
+ * is larger than a server takes for one file; when a picture has more pixels
+ * than this server checks; and when the file holds more maps or attachments
+ * than one import brings. The page or the map itself always came.
  */
 
 import { Banner, Field, List, ListRow } from "../ui/index.js";
@@ -90,6 +91,8 @@ const FILE_WHY = {
   export: "The export left it out, to stay within the import limit of the server that made it.",
   limit: "With it, this import would have gone over this server’s limit.",
   pixels: "It has more pixels than this server checks.",
+  too_large: "It is larger than a server takes for one file of its kind.",
+  count: "The export file holds more of these than one import brings.",
 };
 
 /** What a row of `files_left_out` says under the page's or the map's name. */

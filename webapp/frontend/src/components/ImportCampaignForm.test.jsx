@@ -184,6 +184,28 @@ describe("ImportedBanner: the files that did not come (#991 part 2, IS-488)", ()
     expect(screen.getAllByRole("alert")).toHaveLength(2);
   });
 
+  it("says why for a file over a cap and for one past the count, without pointing at the limit", () => {
+    render(
+      <ImportedBanner
+        imported={{
+          ...imported,
+          files_left_out: [
+            { kind: "attachment", name: "The harbourmaster’s letter", reason: "too_large", size_bytes: 9 * 1024 * 1024 },
+            { kind: "map", name: "Map 201", reason: "count", size_bytes: null },
+            { kind: "picture", name: "Sister Quill", reason: "pixels", size_bytes: 4096 },
+          ],
+        }}
+      />,
+    );
+    const rows = within(screen.getByRole("list", { name: "Files that did not come over" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "The harbourmaster’s letterA file on this page (9.0 MB). It is larger than a server takes for one file of its kind.",
+      "Map 201This map’s picture. The export file holds more of these than one import brings.",
+      "Sister QuillThis page’s picture (4 KB). It has more pixels than this server checks.",
+    ]);
+    expect(screen.queryByText(/import limit in Admin/)).toBeNull();
+  });
+
   it("has words for a kind or a reason a newer server might send", () => {
     expect(fileLeftOutLine({ kind: "tiles", name: "x", reason: "weather" })).toBe("A file. It was left out.");
   });

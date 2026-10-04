@@ -15,8 +15,14 @@
   its map, in the archive's `README.md`, and an import that would unpack to
   more than the limit leaves the file out the same way. The import's result
   screen lists every file that did not come and why (`files_left_out` in the
-  response). A file that is not what it says it is still refuses the whole
-  import. **A refused or failed import now removes the files it had
+  response). A file larger than the server takes for one file of its kind is
+  left out and listed in the same way, by the export and by the import: a
+  stored file can be over the cap its own upload passed. An import brings a
+  picture for at most 200 maps and at most 5,000 attachments, and a page's
+  picture or an image attachment of more than 4000×3000 pixels is left out
+  without being decoded (in a file of any version). A file that is not what
+  it says it is, or an archive entry named as two files, still refuses the
+  whole import. **A refused or failed import now removes the files it had
   written**; a page's picture used to be left behind in the media store.
   A map's picture is checked by the worker after the import commits, because
   decoding a large map does not fit in the backend's 512 MB (a 70 MB PNG

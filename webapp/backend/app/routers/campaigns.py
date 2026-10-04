@@ -1380,9 +1380,12 @@ class ImportFileLeftOut(BaseModel):
     name: str
     # ``export``: the export left it out, to stay within the limit of the
     # server that made it. ``limit``: with it this import would have unpacked
-    # to more than this server's limit. ``pixels`` (a map's picture only): it
-    # has more pixels than this server checks.
-    reason: Literal["export", "limit", "pixels"]
+    # to more than this server's limit. ``pixels``: the picture has more
+    # pixels than this server checks.
+    # ``too_large``: it is larger than this server, or the one that made the
+    # export, takes for one file of its kind. ``count``: the file holds more
+    # files of its kind than an import brings.
+    reason: Literal["export", "limit", "pixels", "too_large", "count"]
     size_bytes: int | None = None
 
 
@@ -1465,6 +1468,7 @@ async def import_campaign_endpoint(
         upload = await archive_zip.spool_upload(request, limit)
         report: dict = {}
         committed = False
+        commit_tried = False
         try:
             try:
                 archive = await archive_zip.off_loop(
@@ -1487,6 +1491,7 @@ async def import_campaign_endpoint(
                     ) from None
                 raise
 
+            commit_tried = True
             await db.commit()
             committed = True
             await db.refresh(campaign)
@@ -1500,7 +1505,20 @@ async def import_campaign_endpoint(
             # thread, behind any read still running there, before anything
             # is awaited: so it happens even if this request is cancelled
             # again while it waits, and nothing is written after it.
-            if not committed and report.get("campaign_id") is not None:
+            #
+            # One case is not known to have failed: the commit was sent and
+            # the wait for it raised or was cancelled. It may have landed,
+            # and then these are a live campaign's files. So after a commit
+            # was tried they go only if a fresh look finds no such campaign;
+            # if the look cannot be had, they stay. (Files left with no
+            # campaign are a waste of disk. Files removed from under a
+            # campaign are its handouts and maps.)
+            new_id = report.get("campaign_id")
+            if (
+                not committed
+                and new_id is not None
+                and (not commit_tried or await _import_never_landed(new_id))
+            ):
                 await asyncio.shield(
                     archive_zip.after_reads(
                         files_service.discard_campaign_media, report["campaign_id"]
@@ -1527,6 +1545,30 @@ async def import_campaign_endpoint(
         sheets_left_out=report.get("sheets_left_out") or [],
         files_left_out=report.get("files_left_out") or [],
     )
+
+
+async def _import_never_landed(campaign_id: uuid.UUID) -> bool:
+    """Whether the campaign an import was committing is known not to exist:
+    asked in a session of its own, after a commit that did not return. True
+    only for a look that worked and found no row."""
+    from sqlalchemy import select as sel
+
+    from app.database import AsyncSessionLocal
+    from app.models.campaign import Campaign
+
+    try:
+        async with AsyncSessionLocal() as fresh:
+            found = await fresh.scalar(
+                sel(Campaign.id).where(Campaign.id == campaign_id)
+            )
+    except Exception:  # noqa: BLE001 — not known, so not assumed
+        logger.warning(
+            "Could not tell whether imported campaign %s was committed; "
+            "its files are kept",
+            campaign_id,
+        )
+        return False
+    return found is None
 
 
 async def _check_imported_maps(db: AsyncSession, map_ids: list[uuid.UUID]) -> None:

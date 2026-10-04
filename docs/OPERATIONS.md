@@ -2073,7 +2073,7 @@ stood at 361 MB before), and the worker peaked at 562 MB; four 54 MB maps of
 map's picture at a time**, an upload's tiles included, by a lock file on the
 media volume (`media/private/.map-pictures.lock`), and hands the memory back
 after each. Without that, two at a time, the same five maps took it to 806 MB
-and left it holding 425 MB idle. Three things to know:
+and left it holding 425 MB idle. Things to know:
 
 - **The worker must be running** for an imported map to get its picture. Until
   it has checked the file the map shows no picture and says its tiles are
@@ -2085,6 +2085,21 @@ and left it holding 425 MB idle. Three things to know:
   alike, so file size is no guide. A check that does kill its worker is not
   retried: the next delivery marks the map's picture as failed instead of
   opening the file again.
+- **A page's picture or an image attachment of more than 4000×3000 pixels
+  (12 million, over all its frames) is not brought over either.** Those are
+  decoded in the backend, where a 4000×3000 JPEG costs about 100 MB over
+  what the process holds already. The same picture can still be *uploaded*:
+  the upload routes have no such bound yet (#1074).
+- **An import brings a picture for at most 200 maps, and at most 5,000
+  attachments.** Each map's picture is a worker task and a set of tiles,
+  taken one at a time; 200 large maps are under two hours of the worker's
+  time. Past either number the maps and pages still come, and the result
+  screen lists the files that did not.
+- **A map left waiting is failed after 8 hours.** If the backend stops
+  between an import's commit and handing its maps to the worker, the maps
+  would say their tiles are being cut for ever. The hourly
+  `unstick_lost_tasks` sweep marks such a map's picture as failed and
+  removes the file that was waiting; a GM adds the picture again.
 - **If you have lowered the worker's `mem_limit`** below 1 GB, a large
   imported map may fail its check; the map then says so on its page and a GM
   adds its picture again. The lock needs a media volume that supports

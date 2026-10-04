@@ -37,7 +37,7 @@ import random
 import threading
 import uuid
 import zipfile
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -70,7 +70,6 @@ from app.services import (
     files_service,
     image_service,
     party_service,
-    settings_service,
 )
 from app.services.archive_zip import Archive
 from app.tasks import map_tiles
@@ -113,41 +112,6 @@ FOR_PRIYA = "What Ossian found in the margins"
 BINNED = "A burnt manifest"
 
 
-@pytest.fixture
-def queued(monkeypatch):
-    """The maps whose check an import asked the worker for, and nothing sent
-    to a broker."""
-    asked: list[str] = []
-    monkeypatch.setattr(map_tiles.restore_imported_map, "delay", asked.append)
-    monkeypatch.setattr(map_tiles.cut_map_tiles, "delay", lambda *a: None)
-    return asked
-
-
-@pytest.fixture
-def worker(db, monkeypatch):
-    """Run the worker's check in the test's own session."""
-
-    @asynccontextmanager
-    async def _session():
-        yield db
-
-    monkeypatch.setattr(map_tiles, "task_session", _session)
-    return map_tiles._restore_imported_map_async
-
-
-@pytest.fixture
-def limit(monkeypatch):
-    def set_to(size: int) -> None:
-        async def limit_bytes(db):
-            return size
-
-        monkeypatch.setattr(
-            settings_service, "get_campaign_import_limit_bytes", limit_bytes
-        )
-
-    return set_to
-
-
 def _base(campaign_id) -> str:
     return f"/api/campaigns/{campaign_id}"
 
@@ -188,23 +152,6 @@ async def _attach(api, db, world, page: LoreEntry, name: str, content: bytes) ->
     )
     await db.flush()
     return made
-
-
-@pytest.fixture
-def discarded(monkeypatch):
-    """What a failed import had written when its files were removed."""
-    seen: list[int] = []
-    real = files_service.discard_campaign_media
-
-    def recording(campaign_id):
-        root = Path(files_service.settings.media_root)
-        seen.append(
-            len(_files_under(root / "private" / "campaigns" / str(campaign_id)))
-        )
-        return real(campaign_id)
-
-    monkeypatch.setattr(files_service, "discard_campaign_media", recording)
-    return seen
 
 
 async def _page(db, world, title: str, **kw) -> LoreEntry:
@@ -1145,38 +1092,6 @@ async def test_a_map_picture_that_is_no_picture_refuses_the_import_at_the_last_e
     assert queued == []
 
 
-@pytest.mark.parametrize(
-    "entry, cap, said",
-    [
-        (
-            "media/maps/0.png",
-            "map_max_upload_bytes",
-            "Map 'The coast road' has an invalid bundled image",
-        ),
-        ("media/files/", "media_max_upload_bytes", "has an invalid bundled file"),
-    ],
-    ids=["a map", "an attachment"],
-)
-async def test_a_file_over_its_uploads_cap_refuses_the_import(
-    api, world, db, media_root, queued, monkeypatch, entry, cap, said
-):
-    """The caps are the upload routes' own settings. A file over one could
-    not have been uploaded here, and is refused by its page or its map, as a
-    page's picture over its cap is."""
-    await _seed(api, world, db, queued)
-    content, archive, _data = await _export(api, world)
-    name = next(n for n in sorted(archive.namelist()) if n.startswith(entry))
-    monkeypatch.setattr(
-        files_service.settings, cap, archive.getinfo(name).file_size - 1
-    )
-
-    response = await _post(api, content)
-    assert response.status_code == 422, response.text
-    assert said in response.json()["detail"]
-    assert "larger than an import takes" in response.json()["detail"]
-    assert _campaign_dirs(media_root) == {str(world.campaign.id)}
-
-
 async def test_a_file_the_archive_lies_about_refuses_the_import(
     api, world, db, media_root, queued
 ):
@@ -1418,7 +1333,7 @@ def _marker(**kw) -> dict:
     [
         ({"kind": "table"}, "table"),
         ({"kind": "party"}, "party"),
-        (None, "table"),
+        (None, "gm"),
         ({"kind": "gm"}, "gm"),
         ({"kind": "mine"}, "gm"),
         ({"kind": "chosen", "people": [{"member_key": "0"}]}, "gm"),
@@ -1460,7 +1375,11 @@ async def test_an_audience_is_kept_or_narrowed_and_never_widened(
 
 
 async def test_a_revealed_time_in_the_future_is_now(api, db, world, media_root):
-    file = _file(markers=[_marker(revealed_at="2999-01-01T00:00:00+00:00")])
+    file = _file(
+        markers=[
+            _marker(audience={"kind": "table"}, revealed_at="2999-01-01T00:00:00+00:00")
+        ]
+    )
     new_id, _ = await _import(api, _zip(file))
     marker = (await _new_rows(db, new_id))["markers"]["Here"]
     assert marker.revealed_at <= datetime.now(timezone.utc)

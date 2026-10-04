@@ -264,8 +264,73 @@ def save_map_image(
 IMPORTED_MAP_MAX_PIXELS = 8192 * 6144
 
 
+#: The most pixels a page's picture or an image attachment in an import may
+#: have, over all its frames: a 4000×3000 picture. These are decoded in the
+#: backend, which has 512 MB and runs at 340 to 425 MB warm, and decoding
+#: goes by pixels, not by file size: a 4000×3000 JPEG took 103 MB over where
+#: the process started, and a 12000×12000 PNG of one flat colour (450 KB as a
+#: file, and so well inside the 8 MB cap) killed it mid-import. One over
+#: this is left out of the import and listed. Issue 1074 is to apply the
+#: same bound to the upload routes, which have none today; nothing an upload
+#: does is changed here.
+IMPORTED_IMAGE_MAX_PIXELS = 4000 * 3000
+
+
 class MapTooLarge(AttachmentError):
-    """A map's picture with more pixels than an import checks."""
+    """A picture with more pixels, over all its frames, than an import
+    checks: a map's, or (``IMPORTED_IMAGE_MAX_PIXELS``) a page's picture or
+    an image attachment."""
+
+
+def header_pixels(source) -> tuple[int, int, int]:
+    """``(width, height, frames)`` of the picture in *source* (a path or a
+    file object), from its header alone. Nothing is decoded: the frame count
+    is what the file says it holds (a GIF's is found by stepping over its
+    frames without unpacking them). :class:`MapTooLarge` for one Pillow
+    itself will not open for size; :class:`AttachmentError` for one whose
+    header cannot be read.
+    """
+    import warnings
+
+    from PIL import Image
+
+    try:
+        with warnings.catch_warnings():
+            # Pillow warns past 89 MP and refuses past 178 MP. Both are
+            # "too large" to the callers, who have a lower bound of their own.
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            with Image.open(source) as img:
+                width, height = img.size
+                frames = int(getattr(img, "n_frames", 1) or 1)
+    except Image.DecompressionBombError as exc:
+        raise MapTooLarge("The picture has more pixels than an import checks.") from exc
+    except Exception as exc:  # noqa: BLE001 — any unreadable header, told plainly
+        raise AttachmentError(f"Could not decode image: {exc}") from exc
+    return width, height, frames
+
+
+def check_imported_image(data: bytes) -> None:
+    """Refuse *data* (:class:`MapTooLarge`) if it is an image with more than
+    :data:`IMPORTED_IMAGE_MAX_PIXELS` over all its frames. Asked of a page's
+    picture and of an attachment in an import before the upload's check
+    decodes it, in the backend. Anything that is not an image this app
+    takes, or whose header does not read, passes: the upload's check is what
+    refuses those, in its own words.
+    """
+    import io
+
+    try:
+        image_service.allowed_image_type(data[:8192])
+    except image_service.ImageError:
+        return
+    try:
+        width, height, frames = header_pixels(io.BytesIO(data))
+    except MapTooLarge:
+        raise
+    except AttachmentError:
+        return
+    if width * height * frames > IMPORTED_IMAGE_MAX_PIXELS:
+        raise MapTooLarge("The picture has more pixels than an import checks.")
 
 
 def imported_map_path(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
@@ -286,14 +351,13 @@ def imported_map_size(path: Path) -> tuple[int, int]:
 
     :class:`AttachmentError` if its first bytes are not an image type an
     upload takes, or its header cannot be read; :class:`MapTooLarge` if it
-    has more than :data:`IMPORTED_MAP_MAX_PIXELS`. Nothing is decoded, so
-    this costs no more than the header, whatever the picture's size. It is
-    not the check: :func:`save_map_image` is, in the worker.
+    has more than :data:`IMPORTED_MAP_MAX_PIXELS`, or more than one frame. A
+    map is one picture: an animated one is decoded a frame at a time, each
+    the full size, and 2,000 frames of 8192×6144 in one bit deflate to a
+    file of a few kilobytes. Nothing is decoded, so this costs no more than
+    the header, whatever the picture's size. It is not the check:
+    :func:`save_map_image` is, in the worker, which asks this again first.
     """
-    import warnings
-
-    from PIL import Image
-
     with open(path, "rb") as f:
         head = f.read(8192)
     if not head:
@@ -302,18 +366,8 @@ def imported_map_size(path: Path) -> tuple[int, int]:
         image_service.allowed_image_type(head)
     except image_service.ImageError as exc:
         raise AttachmentError(str(exc)) from exc
-    try:
-        with warnings.catch_warnings():
-            # Pillow warns past 89 MP and refuses past 178 MP. Both are
-            # "too large" here, said below.
-            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-            with Image.open(path) as img:
-                width, height = img.size
-    except Image.DecompressionBombError as exc:
-        raise MapTooLarge("The picture has more pixels than an import checks.") from exc
-    except Exception as exc:  # noqa: BLE001 — any unreadable header, told plainly
-        raise AttachmentError(f"Could not decode image: {exc}") from exc
-    if width * height > IMPORTED_MAP_MAX_PIXELS:
+    width, height, frames = header_pixels(path)
+    if frames > 1 or width * height * frames > IMPORTED_MAP_MAX_PIXELS:
         raise MapTooLarge("The picture has more pixels than an import checks.")
     return width, height
 

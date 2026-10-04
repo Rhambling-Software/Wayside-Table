@@ -254,38 +254,70 @@ async def _restore_imported_map_async(map_id: str) -> dict:
             logger.warning("restore_imported_map %s failed: %s", map_id, why)
             return {"status": "failed", "map_id": map_id, "error": why}
 
-        if checking.exists():
+        if m.image_path:
+            # The map has a picture already, and it is the one to keep. Three
+            # ways here: this delivery is a repeat of one that finished; an
+            # earlier one died after it had saved the picture and before it
+            # had removed the file it checked; or a GM added a picture
+            # while this check was waiting its turn, and theirs is not to be
+            # written over by the import's. Only the tiles are left to do.
+            waiting.unlink(missing_ok=True)
+            checking.unlink(missing_ok=True)
+        elif checking.exists():
             return await failed(IMPORTED_CHECK_DIED, "an earlier check did not finish")
-        if not waiting.exists():
-            if m.image_path:
-                # Already checked (this delivery is a repeat): only the tiles.
-                return await _cut_map_tiles_async(map_id)
+        elif not waiting.exists():
             return await failed(IMPORTED_NOT_AN_IMAGE, "no imported picture found")
-        waiting.rename(checking)
-
-        try:
-            files_service.imported_map_size(checking)
-            data = checking.read_bytes()
-            path, width, height, size = files_service.save_map_image(
-                data, m.campaign_id, m.id
-            )
-            del data
-        except files_service.MapTooLarge as exc:
-            return await failed(IMPORTED_TOO_LARGE, str(exc))
-        except files_service.AttachmentError as exc:
-            return await failed(IMPORTED_NOT_AN_IMAGE, str(exc))
-        except Exception as exc:  # noqa: BLE001 — told plainly, the log has it
-            return await failed(IMPORTED_CHECK_DIED, repr(exc))
-
-        m.image_path = path
-        m.width = width
-        m.height = height
-        m.bytes = size
-        m.tiles_status = "cutting"
-        m.tiles_failure_reason = None
-        # Committed before the tiles: the map shows its picture, untiled,
-        # while they are cut.
-        await db.commit()
-        checking.unlink(missing_ok=True)
+        else:
+            waiting.rename(checking)
+            done = await _check_imported_picture(db, m, checking, failed)
+            if done is not None:
+                return done
 
     return await _cut_map_tiles_async(map_id)
+
+
+async def _check_imported_picture(db, m, checking, failed) -> dict | None:
+    """Put the file at *checking* through the upload's check and make it
+    the map's image. None when it is; the failure's answer when it is not."""
+    from app.services import files_service
+
+    try:
+        files_service.imported_map_size(checking)
+        data = checking.read_bytes()
+        path, width, height, size = files_service.save_map_image(
+            data, m.campaign_id, m.id
+        )
+        del data
+    except files_service.MapTooLarge as exc:
+        return await failed(IMPORTED_TOO_LARGE, str(exc))
+    except files_service.AttachmentError as exc:
+        return await failed(IMPORTED_NOT_AN_IMAGE, str(exc))
+    except Exception as exc:  # noqa: BLE001 — told plainly, the log has it
+        return await failed(IMPORTED_CHECK_DIED, repr(exc))
+
+    m.image_path = path
+    m.width = width
+    m.height = height
+    m.bytes = size
+    m.tiles_status = "cutting"
+    m.tiles_failure_reason = None
+    # Committed before the tiles: the map shows its picture, untiled,
+    # while they are cut.
+    await db.commit()
+    checking.unlink(missing_ok=True)
+    return None
+
+
+def fail_lost_imported_map(m) -> None:
+    """A map whose imported picture was never checked, because the task that
+    would have checked it was never queued or was lost: say so on its page,
+    and remove the file that was waiting. For the hourly sweep
+    (``reminder_tasks.unstick_lost_tasks``)."""
+    from app.services import files_service
+
+    files_service.imported_map_path(m.campaign_id, m.id).unlink(missing_ok=True)
+    files_service.imported_map_checking_path(m.campaign_id, m.id).unlink(
+        missing_ok=True
+    )
+    m.tiles_status = "failed"
+    m.tiles_failure_reason = IMPORTED_CHECK_DIED

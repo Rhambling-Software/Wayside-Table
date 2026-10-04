@@ -260,7 +260,13 @@ async def test_a_terminal_row_is_never_touched(engine):
 
         counts = await _unstick_lost_tasks_async()
 
-        assert counts == {"audio": 0, "lore": 0, "draft": 0, "workbench": 0}
+        assert counts == {
+            "audio": 0,
+            "lore": 0,
+            "draft": 0,
+            "workbench": 0,
+            "map": 0,
+        }
         async with AsyncSessionLocal() as db:
             refreshed = await db.get(Session, session_id)
             assert refreshed.audio_processing_status == AudioProcessingStatus.approved

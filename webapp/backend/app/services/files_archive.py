@@ -44,7 +44,7 @@ import io
 import json
 import uuid
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -71,11 +71,21 @@ KIND_ATTACHMENT = "attachment"
 KIND_MAP = "map"
 
 #: Why it was left out: the export left it out to stay within its server's
-#: limit; this import would have gone past its own; or (a map's picture
-#: only) it has more pixels than this server checks.
+#: limit; this import would have gone past its own; it has more pixels than
+#: this server checks; it is larger than this server (or the one that made
+#: the export) takes for a file of its kind; or the import holds more files
+#: of its kind than an import brings.
 REASON_EXPORT = "export"
 REASON_LIMIT = "limit"
 REASON_PIXELS = "pixels"
+REASON_TOO_LARGE = "too_large"
+REASON_COUNT = "count"
+
+#: The most attachments one import brings. Each is read, checked and stored
+#: in the backend while the request waits, and a file made by hand can name
+#: tens of thousands of them. A campaign has tens, a very large one a few
+#: hundred. Past this the pages still come; the files are left out and listed.
+MAX_ATTACHMENTS = 5000
 
 #: Kept back from the files' share of an export for what is written after
 #: them and cannot be sized first: the README and the zip's own directory.
@@ -135,9 +145,22 @@ class ExportFile:
     path_key: str
     left_out_key: str
 
-    def leave_out(self) -> None:
+    #: Why the export left it out, once it has: ``limit`` or ``too_large``.
+    reason: str | None = None
+
+    def leave_out(self, reason: str) -> None:
+        self.reason = reason
         self.holder[self.path_key] = None
         self.holder[self.left_out_key] = True
+        self.holder[f"{self.left_out_key}_reason"] = reason
+
+    @property
+    def cap(self) -> int:
+        """The most this server takes for a file of this kind: its upload's
+        cap."""
+        if self.kind == KIND_MAP:
+            return settings.map_max_upload_bytes
+        return settings.media_max_upload_bytes
 
 
 def _stored(path: Path) -> int | None:
@@ -266,16 +289,25 @@ def settle(
     written and ``data.json`` at its full size. Each file is asked in turn,
     pictures first and maps last, and one that does not fit is left out
     without stopping the smaller ones after it.
+
+    A file larger than this server's own cap for its kind is left out
+    first, whatever room there is: an import here would not take it. A
+    stored file can be over the cap its upload passed, because what is
+    stored is the upload re-encoded (a 60 MB JPEG saved again at quality 90
+    came to more than 75 MB), or because the cap was lowered since.
     """
     written = zf.fp.tell() + sum(len(i.filename) + 128 for i in zf.infolist())
     left = limit_bytes - written - json_size(data) - _EXPORT_RESERVE
     left_out: list[ExportFile] = []
     for file in files:
         cost = file.size + 2 * len(file.arcname) + 128
-        if cost <= left:
+        if file.size > file.cap:
+            file.leave_out(REASON_TOO_LARGE)
+            left_out.append(file)
+        elif cost <= left:
             left -= cost
         else:
-            file.leave_out()
+            file.leave_out(REASON_LIMIT)
             left_out.append(file)
     return left_out
 
@@ -300,38 +332,87 @@ def _named(file: ExportFile) -> str:
 
 
 def readme_left_out(left_out: list[ExportFile], limit_bytes: int) -> list[str]:
-    """The README's account of the files the export left out; nothing if it
-    left none."""
+    """The README's account of the files the export left out, by why;
+    nothing if it left none."""
     if not left_out:
         return []
-    limit = megabytes(limit_bytes)
-    return [
-        "",
-        "## Files left out",
-        "",
-        f"This server takes an import of up to {limit}. With the files below "
-        "this archive would be larger than that, and could not be imported "
-        "here, so they were left out. Everything else is in it: each page and "
-        "each map below is here, without that file. An administrator can "
-        "raise the limit in Admin, under Import a campaign; an export made "
-        "after that carries them.",
-        "",
-        *(f"- {_named(file)}" for file in left_out),
-    ]
+    lines = ["", "## Files left out", ""]
+    lines.append(
+        "Everything else is in this archive: each page and each map below is "
+        "here, without that file."
+    )
+    no_room = [f for f in left_out if f.reason != REASON_TOO_LARGE]
+    too_large = [f for f in left_out if f.reason == REASON_TOO_LARGE]
+    if no_room:
+        lines += [
+            "",
+            f"This server takes an import of up to {megabytes(limit_bytes)}. "
+            "With these files the archive would be larger than that, and could "
+            "not be imported here, so they were left out. An administrator can "
+            "raise the limit in Admin, under Import a campaign; an export made "
+            "after that carries them.",
+            "",
+            *(f"- {_named(file)}" for file in no_room),
+        ]
+    if too_large:
+        lines += [
+            "",
+            "These files are larger than this server takes for one file of "
+            f"their kind ({megabytes(settings.media_max_upload_bytes)} for a "
+            "page's picture or a file on a page, "
+            f"{megabytes(settings.map_max_upload_bytes)} for a map's picture), "
+            "so an import here would not take them, and they were left out. "
+            "A stored file can be larger than the one that was uploaded.",
+            "",
+            *(f"- {_named(file)}" for file in too_large),
+        ]
+    return lines
 
 
 # ── Import ───────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Tally:
+    """What an import's files have claimed so far, kept across the pages and
+    the map while the file is read and before anything is written."""
+
+    #: The archive entries already named as a file.
+    claimed: set[str] = field(default_factory=set)
+    attachments: int = 0
+
+    def claim(self, asset: str) -> None:
+        """Name entry *asset* as one file's. An entry named twice refuses
+        the import: an export gives every file an entry of its own, and one
+        small entry named ten thousand times is ten thousand files to check
+        and store for the price of one."""
+        if asset in self.claimed:
+            raise J.Refused(
+                f"This archive names '{asset}' as more than one file. "
+                "A Quest Board export never does. Nothing was imported."
+            )
+        self.claimed.add(asset)
+
+
+def exports_reason(row: dict, left_out_key: str) -> str:
+    """Why the export left a file out, as the import says it: that it was
+    too large for one file, if the export said so; else that the export
+    left it out."""
+    if row.get(f"{left_out_key}_reason") == REASON_TOO_LARGE:
+        return REASON_TOO_LARGE
+    return REASON_EXPORT
 
 
 @dataclass(frozen=True)
 class AttachmentPlan:
     """One of a page's ``attachments``, read and checked before anything is
     written. ``asset`` is the archive entry that holds it, or None for one
-    the export left out."""
+    that will not be brought, with why in ``left_out``."""
 
     asset: str | None
     size: int | None
     created_at: datetime | None
+    left_out: str | None = None
 
 
 def _size(value: Any) -> int | None:
@@ -340,22 +421,33 @@ def _size(value: Any) -> int | None:
     return None
 
 
-def plan_attachments(raw: Any, page: str) -> list[AttachmentPlan]:
+def plan_attachments(raw: Any, page: str, tally: Tally) -> list[AttachmentPlan]:
     """The page's ``attachments`` as plans. Raises
     :class:`~app.services.archive_json.Refused` for a list that is not one of
-    objects, or a path that is not text. A row that names no file and does
-    not say it was left out names nothing, and is skipped."""
+    objects, a path that is not text, or an entry another file has already
+    been given (*tally*). A row that names no file and does not say it was
+    left out names nothing, and is skipped. Past :data:`MAX_ATTACHMENTS` in
+    the whole import, a file is planned as left out."""
     what = f"The attachments of page '{page}'"
     out: list[AttachmentPlan] = []
     for row in J.rows(raw, what):
         asset = J.opt_text(row.get("asset_path"), f"{what}: asset_path")
         if asset is None and not row.get("left_out"):
             continue
+        reason = None
+        if asset is None:
+            reason = exports_reason(row, "left_out")
+        else:
+            tally.claim(asset)
+            tally.attachments += 1
+            if tally.attachments > MAX_ATTACHMENTS:
+                asset, reason = None, REASON_COUNT
         out.append(
             AttachmentPlan(
                 asset=asset,
                 size=_size(row.get("bytes")),
                 created_at=parse_time(row.get("created_at")),
+                left_out=reason,
             )
         )
     return out
@@ -376,7 +468,20 @@ def restore_attachment(
     The entry is read within the cap an upload has, and checked by the
     upload's own check, which also decides where it is stored: a random name
     under the new campaign's private directory. Raises
-    ``archive_zip.Refused`` or ``files_service.AttachmentError``.
+    ``archive_zip.Refused`` or ``files_service.AttachmentError``
+    (``MapTooLarge`` for an image with more pixels than the backend decodes:
+    asked of its header, before the check decodes it).
     """
     data = archive.read_bytes(asset, settings.media_max_upload_bytes)
+    files_service.check_imported_image(data)
     return files_service.save_attachment(data, campaign_id)
+
+
+def read_picture(archive: archive_zip.Archive, asset: str) -> bytes:
+    """A page's picture out of the archive, within the cap its upload has,
+    and refused (``files_service.MapTooLarge``) before it is decoded if it
+    has more pixels than the backend decodes. Blocking: for
+    ``archive_zip.off_loop``."""
+    data = archive.read_bytes(asset, settings.media_max_upload_bytes)
+    files_service.check_imported_image(data)
+    return data

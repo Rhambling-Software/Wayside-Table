@@ -19,7 +19,8 @@ the marker loses its "revealed" with it.
 importer's:
 
 * ``table`` and ``party`` come back as they were; ``mine``, ``chosen``, a
-  kind this server does not know and ``gm`` come back as **GMs only**.
+  kind this server does not know, no audience at all and ``gm`` come back
+  as **GMs only**.
   Narrowed, never widened. That is so for an atlas, a map, a marker and a
   link alike.
 * **A marker that comes back as the GMs' was never revealed**
@@ -82,6 +83,16 @@ SCALE_LABEL_MAX = 200
 MARKER_LABEL_MAX = 200
 MARKER_LINE_MAX = 2000
 LINK_NOTE_MAX = 500
+
+#: The most maps one import brings a picture for. Each picture is a task for
+#: the worker, which takes them one at a time and cuts a few hundred to a few
+#: thousand tiles from each: at half a minute a map, 200 is under two hours.
+#: A file made by hand can name tens of thousands (45,000 of them, each
+#: naming one 6 KB entry, would have held the worker for days and written
+#: tens of millions of tiles). A campaign has a handful of maps, a very
+#: large one a few dozen. Past this the maps still come, with their markers;
+#: their pictures are left out and listed.
+MAX_MAP_PICTURES = 200
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -292,10 +303,11 @@ class MapPlan:
     audience_kind: str
     parent_marker_key: str | None
     created_at: datetime | None
-    #: The archive entry that holds its picture; None for no picture, or one
-    #: the export left out (``image_left_out``).
+    #: The archive entry that holds its picture; None for no picture, or
+    #: one that will not be brought, with why in ``image_left_out`` (a
+    #: reason of ``files_archive``'s).
     image_asset: str | None
-    image_left_out: bool
+    image_left_out: str | None
 
 
 @dataclass(frozen=True)
@@ -349,11 +361,10 @@ class Plan:
 
 def narrowed(audience: Any) -> str:
     """The audience a row comes back with: its own if the table or the main
-    party had it, else the GMs'. A row that says nothing was the table's, as
-    one made with no audience is; one that says something this server cannot
-    read is the GMs'."""
-    if audience is None:
-        return AUDIENCE_TABLE
+    party had it, else the GMs'. That includes a row that says nothing, or
+    says something this server cannot read: the export writes an audience
+    on every row of this section, so one without it was made by hand, and
+    what is not said to be the table's is not shown to the table."""
     kind = audience.get("kind") if isinstance(audience, dict) else None
     return kind if kind in KEPT_ON_IMPORT else AUDIENCE_GM
 
@@ -389,14 +400,18 @@ def _opt_place(value: Any, what: str) -> float | None:
     return None if value is None else _place(value, what)
 
 
-def plan(raw: Any) -> Plan:
+def plan(raw: Any, tally: files_archive.Tally | None = None) -> Plan:
     """The file's ``atlas`` as a plan; an empty one for a file with no
     section. Raises :class:`~app.services.archive_json.Refused` for a
     section that is not the map's: a list that is not one of objects, a
     name that is not text or is longer than its form allows, a marker of no
-    known kind, a position that is not a number."""
+    known kind, a position that is not a number, or a picture's entry that
+    another file has already been given (*tally*). Past
+    :data:`MAX_MAP_PICTURES`, a map's picture is planned as left out."""
     if raw is None:
         return Plan()
+    tally = tally if tally is not None else files_archive.Tally()
+    pictures = 0
     what = "The map"
     section = J.obj(raw, f"{what} (atlas)")
     J.check(section, what)
@@ -415,6 +430,18 @@ def plan(raw: Any) -> Plan:
     maps = []
     for row in J.rows(section.get("maps"), f"{what}: maps"):
         name = _name(row.get("name"), NAME_MAX, "A map's name")
+        image_asset = J.opt_text(
+            row.get("image_asset_path"), f"The picture of map '{name}'"
+        )
+        image_left_out = None
+        if image_asset is not None:
+            tally.claim(image_asset)
+            pictures += 1
+            if pictures > MAX_MAP_PICTURES:
+                image_asset = None
+                image_left_out = files_archive.REASON_COUNT
+        elif row.get("image_left_out"):
+            image_left_out = files_archive.exports_reason(row, "image_left_out")
         maps.append(
             MapPlan(
                 key=J.key(row.get("key")),
@@ -428,10 +455,8 @@ def plan(raw: Any) -> Plan:
                 audience_kind=narrowed(row.get("audience")),
                 parent_marker_key=J.key(row.get("parent_marker_key")),
                 created_at=files_archive.parse_time(row.get("created_at")),
-                image_asset=J.opt_text(
-                    row.get("image_asset_path"), f"The picture of map '{name}'"
-                ),
-                image_left_out=bool(row.get("image_left_out")),
+                image_asset=image_asset,
+                image_left_out=image_left_out,
             )
         )
 
