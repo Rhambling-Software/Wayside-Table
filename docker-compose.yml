@@ -84,6 +84,11 @@ services:
   # no-op and exits 0. Alembic connects as questboard_migrate via
   # DATABASE_MIGRATE_URL (env.py). This path does NOT take a pre-migration
   # backup — for major upgrades run `make migrate-safe` first (see OPERATIONS.md).
+  # That target runs this service (and `backend`) from the NEW image with
+  # `docker compose run --rm --no-deps` (#1045): this service's own command is
+  # its migration step, so it runs as it stands, while the preflight and the
+  # backup run in `backend` so the dump is written by the same user as
+  # `make backup-now`.
   migrate:
     build:
       context: .

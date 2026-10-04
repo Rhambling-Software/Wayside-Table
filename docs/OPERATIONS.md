@@ -69,11 +69,20 @@ backup, run the guarded flow explicitly **before** bringing up the new stack
 make migrate-safe
 ```
 
-This runs, against the currently-running stack:
+It runs from the **new** release (#1045), without touching the running
+services. It first fetches the new image (`docker compose pull` on an image
+host, `docker compose build` on a source build, decided by asking Compose
+whether the `migrate` service has a `build:` section), then runs, each in a
+throwaway container of that image:
 
 1. `python -m app.cli db_preflight`
-2. `python -m app.cli backup_now`
-3. `alembic upgrade head`
+2. `python -m app.cli backup_now` (to `./backups`, where `make backup-now`
+   writes)
+3. `alembic upgrade head` (the `migrate` service, with its own credentials)
+
+It stops at the first step that fails and says which one. Afterwards
+`docker compose up -d` starts the new release; the `migrate` service then finds
+nothing to do.
 
 ### 4. Configure reverse proxy
 
@@ -1153,21 +1162,23 @@ git fetch --tags && git checkout vX.Y.Z
 docker compose pull && docker compose up -d
 ```
 
-For a **risky migration**, check the database with the new release's code
-before it migrates. After `docker compose pull` and before `docker compose up -d`:
+For a **risky migration**, use `make migrate-safe` in place of the `pull` and
+`up` pair. After checking out the tag:
 
 ```bash
-docker compose run --rm migrate python -m app.cli db_preflight
+make migrate-safe
+docker compose up -d
 ```
 
-It is read-only: it lists the tables, the Alembic revision and the user and
-campaign counts. Stop if it reports a stamped-but-empty database.
-
-Do **not** use `make migrate-safe` for an update on an image host. It runs
-inside the running `backend` container, which is still the old release, so its
-`alembic upgrade head` would be the old code's. `make backup-now` is a plain
-`docker compose exec backend ...` and works unchanged, because Compose reads
-`COMPOSE_FILE` from `.env` for every command.
+It pulls the new images, then runs `db_preflight`, `backup_now` and
+`alembic upgrade head` from them, in throwaway containers, while the old
+release keeps serving (#1045). `db_preflight` is read-only: it lists the
+tables, the Alembic revision and the user and campaign counts, and the command
+stops if it reports a stamped-but-empty database. It works on an image host
+because Compose reads `COMPOSE_FILE` from `.env` and the target asks Compose
+whether to pull or build. The routine `make backup-now` first is still the
+snapshot of the running, pre-update database; `migrate-safe` takes its own,
+from the new release's tooling, just before it migrates.
 
 To check which version is running without shell access to the host:
 
@@ -1186,7 +1197,7 @@ Notes:
 
 - the automatic `migrate` service does **not** run `db_preflight` or take a
   backup; that is why `make backup-now` comes first, and a risky migration
-  gets the `db_preflight` check above
+  uses `make migrate-safe` above
 - active user sessions usually survive container restarts because they live in Redis
 - to inspect what the migrate step did: `docker compose logs migrate`
 
@@ -1257,7 +1268,7 @@ docker compose exec backend alembic upgrade head
 
 ### Safety rules
 
-- before a production migration, take a backup (`make backup-now`), and for a risky one run `db_preflight` from the new release's image (see "Updating Production")
+- before a production migration, take a backup (`make backup-now`), and for a risky one run `make migrate-safe`, which runs `db_preflight`, a backup and the migration from the new release's image (see "Updating Production")
 - do not remove or recreate the production Postgres volume during routine deploys
 - if `db_preflight` reports a stamped-but-empty database, stop and investigate before continuing
 
@@ -1658,7 +1669,9 @@ git fetch --tags && git checkout vX.Y.Z && docker compose pull && docker compose
 
 The `migrate` service applies any pending migration first, as it does for a
 source build. Before a major update, `make backup-now`; for a risky migration,
-the `db_preflight` check in "Updating Production".
+`make migrate-safe` in place of the `pull` and `up` pair (see "Updating
+Production"): on an image host it pulls the new images and runs the preflight,
+a backup and the migration from them.
 
 **Roll back** by checking out the previous tag and running the same
 `docker compose pull && docker compose up -d`, but **only between releases with
@@ -1963,7 +1976,7 @@ Useful targets:
 - `make down` - stop services
 - `make logs` - tail all logs
 - `make migrate` - run Alembic directly
-- `make migrate-safe` - preflight, backup, migrate
+- `make migrate-safe` - fetch the new release, then preflight, back up and migrate from it
 - `make backup-now` - write a manual `pg_dump` snapshot
 - `make set-admin EMAIL=user@example.com` - grant admin to a user
 - `make check-versions` - verify the bot and backend version constants agree
