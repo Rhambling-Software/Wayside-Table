@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pressedMarker } from "./mapHit.js";
+import { isPressKey, pressedMarker } from "./mapHit.js";
 
 // Two markers 12px apart: their 24px pressable areas overlap, and the right
 // one is drawn on top, so the browser hands it every press in the overlap.
@@ -37,5 +37,25 @@ describe("pressedMarker", () => {
 
   it("keeps the pressed marker when it is not in the list", () => {
     expect(pressedMarker([], { x: 1, y: 1 }, "gone")).toBe("gone");
+  });
+});
+
+describe("isPressKey", () => {
+  it("is Enter or Space", () => {
+    expect(isPressKey({ key: "Enter" })).toBe(true);
+    expect(isPressKey({ key: " " })).toBe(true);
+  });
+
+  it("is not the keys the map itself answers to", () => {
+    for (const key of ["ArrowLeft", "ArrowUp", "+", "-", "=", "Tab", "Escape"]) {
+      expect(isPressKey({ key })).toBe(false);
+    }
+  });
+
+  it("is not a key with a modifier, or one held down", () => {
+    expect(isPressKey({ key: "Enter", ctrlKey: true })).toBe(false);
+    expect(isPressKey({ key: "Enter", metaKey: true })).toBe(false);
+    expect(isPressKey({ key: " ", altKey: true })).toBe(false);
+    expect(isPressKey({ key: "Enter", repeat: true })).toBe(false);
   });
 });

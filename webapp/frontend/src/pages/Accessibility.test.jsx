@@ -49,13 +49,19 @@ describe("Accessibility", () => {
 
     // The gaps are the drawing's own bordered list, not the bulleted one above.
     const listed = document.querySelector("ul.gapl");
-    expect(within(listed).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(listed).getAllByRole("listitem")).toHaveLength(5);
     expect(listed).toHaveTextContent("The board at the table");
     expect(listed).toHaveTextContent("there is a keyboard way, and it is slower");
     expect(listed).toHaveTextContent("The map");
     expect(listed).toHaveTextContent("panning and zooming need a pointer");
     expect(listed).toHaveTextContent("Long transcripts");
-    expect(listed).not.toHaveTextContent("Map markers");
+    // Not "they are small" any more (#367): what is left is two markers too
+    // close together to have a full target each, and how to reach both.
+    expect(listed).toHaveTextContent("Map markers");
+    expect(listed).not.toHaveTextContent("they are small");
+    expect(listed).toHaveTextContent("a press goes to the nearer one");
+    expect(listed).toHaveTextContent("reached with Tab and opened with Enter");
+    expect(listed).toHaveTextContent("the “On this map” list opens any of them");
     expect(listed).toHaveTextContent("not every screen reader announces it");
   });
 

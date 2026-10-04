@@ -28,3 +28,13 @@ export function pressedMarker(points, at, own) {
   }
   return best;
 }
+
+/**
+ * Whether a keydown presses the focused marker: Enter or Space, as on any
+ * button, and never with a modifier (Ctrl+Enter and the like are the
+ * browser's). A held key repeats; one press is one press.
+ */
+export function isPressKey(ev) {
+  if (!ev || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+  return ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar";
+}

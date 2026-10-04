@@ -10,9 +10,14 @@
  *
  * **Keyboard and pointer (WCAG 2.1.1, 2.5.7).** The map is focusable: arrow
  * keys pan, + and − zoom, and the zoom buttons do the same without a drag.
- * Every marker is a focusable button that Enter selects. The page lists every
- * marker beside the map as well, which is the text alternative and a
- * phone's easiest way in.
+ * Every marker is a focusable button, and Enter or Space on it selects it
+ * exactly as a click does. Leaflet does not do that for a marker (it only
+ * opens a bound popup on Enter), so the keydown is handled here. Every other
+ * key is left to Leaflet, which pans and zooms only while the map itself has
+ * focus, not one of its markers. Selecting redraws the markers, so focus is
+ * put back on the one that had it. The page
+ * lists every marker beside the map as well, which is the text alternative
+ * and a phone's easiest way in.
  *
  * Labels are built as DOM text, never HTML strings: a marker's label is
  * whatever a player typed.
@@ -22,7 +27,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { mapImageUrl, mapTileTemplate } from "../../api/maps.js";
-import { pressedMarker } from "./mapHit.js";
+import { isPressKey, pressedMarker } from "./mapHit.js";
 
 export const KIND_NAME = {
   place: "Place",
@@ -154,6 +159,8 @@ export default function MapCanvas({
   useEffect(() => {
     const group = layer.current;
     if (!group) return;
+    // The marker that has focus is about to be thrown away with the rest.
+    const focused = group.getLayers().find((l) => l.getElement?.() === document.activeElement)?.options.markerId;
     group.clearLayers();
     // Where every marker of this drawing is. A marker's pressable area is
     // bigger than its dot, so two close markers overlap and the one on top
@@ -170,14 +177,23 @@ export default function MapCanvas({
     const add = (id, x, y, opts, name) => {
       const at = toLatLng(x, y);
       drawn.push({ id, at });
-      const mk = L.marker(at, { icon: iconFor(opts), keyboard: true, title: name, riseOnHover: true });
+      const mk = L.marker(at, { icon: iconFor(opts), keyboard: true, title: name, riseOnHover: true, markerId: id });
       mk.on("click", (e) => cb.current.onSelect?.(pressed(id, e)));
+      // Enter and Space press it, as they press any button (WCAG 2.1.1). The
+      // focused marker is the one meant, so there is no nearest point to find.
+      mk.on("keydown", (e) => {
+        const ev = e.originalEvent;
+        if (!isPressKey(ev)) return;
+        ev.preventDefault();
+        cb.current.onSelect?.(id);
+      });
       mk.addTo(group);
       const node = mk.getElement();
       if (node) {
         node.setAttribute("role", "button");
         node.setAttribute("aria-label", name);
         node.setAttribute("aria-pressed", String(selected === id));
+        if (focused === id) node.focus({ preventScroll: true });
       }
     };
     if (trail?.line?.length > 1) {
