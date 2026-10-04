@@ -28,6 +28,13 @@
 #                  on a runner they only stop a second stack from starting.
 #                  Leave it unset locally — the ports are the whole point of
 #                  KEEP_STACK.
+#   QB_E2E_RM_IMAGES=1  remove the images this run built when the stack comes
+#                  down. What CI sets: there the project name carries the run
+#                  id, so every run builds a set of images under names no later
+#                  run will ever use again, and nothing else removes them. They
+#                  filled the runners' disks (about ten images a project, the
+#                  Playwright one near 4 GB). Leave it unset locally, where the
+#                  project name is fixed and the next run reuses them.
 #   PLAYWRIGHT_WORKERS=N   see the note in e2e/playwright.config.js first
 #   QB_E2E_STRICT_A11Y=1   ignore the accessibility baseline (a11y-baseline.js)
 set -eu
@@ -48,6 +55,15 @@ fi
 # Named rather than `--rm`, because the traces, videos and the HTML report are
 # inside it and have to be copied out after it stops. See run_suite below.
 RUNNER="${PROJECT}-playwright-run"
+
+# How the stack is taken down. `--profile tools` so that `seed` and
+# `playwright`, which are behind that profile, are part of what `--rmi` removes;
+# `local` removes only images named after this project, never one that was
+# pulled.
+DOWN="down -v --remove-orphans"
+if [ "${QB_E2E_RM_IMAGES:-}" = "1" ]; then
+    DOWN="--profile tools $DOWN --rmi local"
+fi
 ARTEFACTS="$ROOT/webapp/frontend/e2e"
 
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
@@ -105,7 +121,8 @@ cleanup() {
         say "KEEP_STACK=1 — the stack is still up (frontend on http://localhost:8099)"
     else
         say "tearing the stack down"
-        $COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
+        # shellcheck disable=SC2086  # $DOWN is words on purpose
+        $COMPOSE $DOWN >/dev/null 2>&1 || true
     fi
     exit $status
 }
