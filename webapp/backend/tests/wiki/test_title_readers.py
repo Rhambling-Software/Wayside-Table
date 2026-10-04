@@ -274,7 +274,9 @@ PAGE_TITLES = {
         1,
         "the GM's export (player_title travels beside it)",
     ),
-    ("routers/campaigns.py", "export_campaign", "entry"): (2, "the GM's export"),
+    # ``write_entries`` is the part of ``export_campaign`` that writes the
+    # zip's files, on a thread (#991 part 2): the same reads, the same route.
+    ("routers/campaigns.py", "write_entries", "entry"): (2, "the GM's export"),
     ("services/quest_archive.py", "export_quests", "LoreEntry"): (
         1,
         "the GM's export (require_gm): a quest's live giver, selected to be "
@@ -371,7 +373,9 @@ NOT_A_PAGE = {
     ("routers/campaigns.py", "create_quest_page", "data"),  # the request's
     ("routers/campaigns.py", "export_campaign", "m"),
     ("routers/campaigns.py", "export_campaign", "s"),
-    ("routers/campaigns.py", "export_campaign", "sessions[idx]"),
+    ("routers/campaigns.py", "write_entries", "m"),
+    ("routers/campaigns.py", "write_entries", "s"),
+    ("routers/campaigns.py", "write_entries", "sessions[idx]"),
     ("routers/campaigns.py", "get_campaign_live", "session"),
     ("routers/campaigns.py", "list_my_handouts", "getattr(s)"),  # a session
     ("routers/campaigns.py", "get_lore_entry", "s"),  # a session

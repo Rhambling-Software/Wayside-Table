@@ -88,7 +88,9 @@ PAGE_TEXT_RAW = {
     ),
     # The GM's own: an export, and Prep's context (#687 lane 6).
     ("routers/campaigns.py", "export_campaign", "e"): "the GM's export",
-    ("routers/campaigns.py", "export_campaign", "entry"): "the GM's export",
+    # ``write_entries`` is the part of ``export_campaign`` that writes the
+    # zip's files, on a thread (#991 part 2): the same reads, the same route.
+    ("routers/campaigns.py", "write_entries", "entry"): "the GM's export",
     ("services/generation_service.py", "lore_context", "entry"): (
         "the GM's Prep: a GM reads every block"
     ),
