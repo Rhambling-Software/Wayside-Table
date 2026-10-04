@@ -833,6 +833,50 @@ def test_a_normal_progressive_jpeg_has_few_scans():
     assert prog is False and scans == 1
 
 
+def _jpeg_markers(frame: int, components: int, scans: list[int]) -> bytes:
+    """A JPEG's markers alone: one frame of *components*, then a scan for
+    each entry of *scans* carrying that many components. Enough for the
+    walk, which decodes nothing."""
+    out = b"\xff\xd8"
+    sof = b"\x08" + struct.pack(">HH", 30, 40) + bytes([components])
+    sof += b"".join(bytes([i + 1, 0x11, 0]) for i in range(components))
+    out += bytes([0xFF, frame]) + struct.pack(">H", len(sof) + 2) + sof
+    for carried in scans:
+        sos = bytes([carried]) + b"".join(bytes([i + 1, 0]) for i in range(carried))
+        sos += b"\x00\x3f\x00"
+        out += b"\xff\xda" + struct.pack(">H", len(sos) + 2) + sos + b"\x12\x34"
+    return out + b"\xff\xd9"
+
+
+@pytest.mark.parametrize(
+    "frame, components, scans, heavy",
+    [
+        (0xC0, 3, [3], False),  # baseline, one scan of everything
+        (0xC0, 1, [1], False),  # baseline greyscale
+        (0xC1, 3, [3], False),  # extended sequential
+        (0xC2, 3, [3], True),  # progressive
+        (0xC6, 3, [3], True),  # differential progressive
+        (0xCA, 3, [3], True),  # progressive, arithmetic-coded
+        (0xCE, 3, [3], True),  # differential progressive, arithmetic-coded
+        (0xC0, 3, [1], True),  # sequential, but its one scan is one component
+        (0xC0, 3, [1, 1, 1], True),  # sequential, a scan for each component
+        (0xC9, 3, [3, 3], True),  # more than one scan of any kind
+    ],
+)
+def test_every_jpeg_libjpeg_buffers_whole_counts_as_progressive(
+    frame, components, scans, heavy
+):
+    """What costs the memory is libjpeg holding the whole picture's
+    coefficients, and it does that for more than the SOF2 frame: for every
+    progressive frame type, and for a sequential file whose scans do not
+    each carry every component."""
+    prog, counted = image_service._jpeg_profile(
+        _jpeg_markers(frame, components, scans)
+    )
+    assert counted == len(scans)
+    assert prog is heavy
+
+
 # ── Metadata is stripped on every path (#1078) ───────────────────────────────
 
 

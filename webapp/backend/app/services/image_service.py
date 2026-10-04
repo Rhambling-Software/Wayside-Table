@@ -505,14 +505,30 @@ def read_header(source) -> tuple[int, int, int, str, str]:
         raise ImageError(f"Could not decode image: {exc}") from exc
 
 
+#: The frame markers of a JPEG (``SOF0`` to ``SOF15``, less the three in that
+#: range that are not frames), and those among them that are progressive.
+_JPEG_FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+_JPEG_PROGRESSIVE_FRAMES = frozenset({0xC2, 0xC6, 0xCA, 0xCE})
+
+
 def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
     """``(progressive, scans)`` of the JPEG in *raw*, by walking its markers
-    in the bytes: whether a progressive ``SOF2`` frame is present, and how
-    many ``SOS`` scans. Nothing is decoded. Entropy data is jumped over with
-    :meth:`bytes.find` so a large file is not walked byte by byte, and the
-    walk stops once the scans pass :data:`_JPEG_MAX_SCANS`."""
+    in the bytes, and how many ``SOS`` scans it has. Nothing is decoded.
+    Entropy data is jumped over with :meth:`bytes.find` so a large file is
+    not walked byte by byte, and the walk stops once the scans pass
+    :data:`_JPEG_MAX_SCANS`.
+
+    *progressive* here means "libjpeg will hold the whole picture's
+    coefficients while it reads", which is what costs the memory, and that is
+    wider than the ``SOF2`` frame Pillow calls progressive. libjpeg does it
+    for every progressive frame type (``SOF2``, ``SOF6``, and the
+    arithmetic-coded ``SOF10`` and ``SOF14``), and for a sequential file
+    whose scans do not each carry every component (``jdinput.c``:
+    ``comps_in_scan < num_components`` sets ``has_multiple_scans``). So all
+    of those count, as does any file with more than one scan."""
     progressive = False
     scans = 0
+    components = 0
     at, end = 2, len(raw)
     while at < end - 1:
         if raw[at] != 0xFF:
@@ -533,10 +549,14 @@ def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
         if at + 1 >= end:
             break
         length = (raw[at] << 8) | raw[at + 1]
-        if marker == 0xC2:
+        if marker in _JPEG_PROGRESSIVE_FRAMES:
             progressive = True
+        if marker in _JPEG_FRAMES and at + 7 < end:
+            components = raw[at + 7]
         if marker == 0xDA:  # a scan
             scans += 1
+            if scans > 1 or (at + 2 < end and raw[at + 2] < components):
+                progressive = True
             if scans > _JPEG_MAX_SCANS:
                 break
             at += length
