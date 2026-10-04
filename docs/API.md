@@ -5188,18 +5188,23 @@ Three routes take a picture as `multipart/form-data` with one part, `file`:
 
 `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image/from-url` (GM only, body `{ "url": "https://…" }`) fetches a picture and puts it through the same check as the first row.
 
-A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `Content-Type`. It is re-encoded before it is stored, which strips its metadata. A WebP is stored as a JPEG, or as a PNG if it has transparency or was stored without loss; the others keep their type.
+A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `Content-Type`. It is re-encoded before it is stored, which strips every scrap of metadata on every path — EXIF (a phone photo's **GPS** above all), XMP, ICC profiles, JPEG and GIF comments, and PNG text chunks — keeping only what a format needs to render (transparency, and an animation's frame timing). A WebP is stored as a JPEG, or as a PNG if it has transparency or was stored without loss; the others keep their type.
 
 **The pixels are counted from the picture's header, before anything is decoded (#1074).** Memory to decode a picture goes by its pixels and not by the size of its file: a 450 KB PNG of 12000×12000 in one flat colour used to end the backend. The count is width × height × frames, and each side may be at most 16,384. Two kinds cost more to check and count for more, and an animated GIF has a rule of its own:
 
 | Kind | Counts | Largest page picture or attachment | Largest map |
 |------|--------|------------------------------------|-------------|
-| JPEG (RGB or grey), PNG, a GIF of one frame | once | 12.53 million pixels | 50.33 million |
+| JPEG (RGB or grey, baseline), PNG, a GIF of one frame | once | 12.53 million pixels | 50.33 million |
 | A CMYK JPEG | twice | 6.27 million | 25.17 million |
+| A progressive JPEG | twice for a page picture or attachment; **once** for a map | 6.27 million | 50.33 million |
 | An animated GIF | 6 × one frame + all its frames ÷ 4, and at most 1,000 frames | see below | not taken: a map is one picture |
 | WebP | four times | 3.13 million (2040×1536) | 12.58 million |
 
 A JPEG that says it holds more than one picture (a phone's HDR photograph, with its gain map behind it) counts once: only the first is read.
+
+**A progressive JPEG** holds the whole image as coefficients and decodes it in several passes, about 2.4 times a baseline JPEG of the same size, so a page picture or an attachment may be 6.27 million pixels as a progressive JPEG against 12.53 million as a baseline. A map is decoded in the worker (1 GB), which has room, so a map progressive JPEG counts once. A JPEG with more than 32 scans (`SOS` markers) is refused whatever its pixels: a normal progressive has about ten, and a crafted file with hundreds would be slow to decode.
+
+**A GIF's frames may not reach past the logical screen.** A GIF carries a screen size and a size and position per frame; a frame that reaches past the screen makes the image library grow its buffer and allocate at the larger size on decode. Every frame's extent is checked from the raw bytes before anything is decoded, and a GIF with a frame larger than the screen is refused.
 
 **An animated GIF** is held to what it costs to write again, which goes mostly by the size of one frame: `6 × width × height + width × height × frames ÷ 4` may be at most 12.53 million, and it may have at most 1,000 frames. Many small frames are cheap and two large ones are not: 480×270 may have 362 frames, 800×600 may have 80, 1280×720 may have 30, and the largest frame an animation may have is 1.93 million pixels (1851×1041, with two frames). The total over all frames is at most 50 million pixels, which also keeps the check to a few seconds. A GIF is written again from its decoded frames, and one that would come out at more than twice the size cap (16 MB) is refused while it is being written. An animated PNG or WebP is not kept as an animation (its first frame is stored), and is counted by the plain rule above.
 
@@ -5207,7 +5212,9 @@ A JPEG that says it holds more than one picture (a phone's HDR photograph, with 
 
 | When | `detail` |
 |------|----------|
-| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` With frames (an animated PNG): `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
+| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` A progressive JPEG: `… The largest progressive JPEG taken here is 6.27 million pixels. As a baseline JPEG it may be 12.53 million pixels.` With frames (an animated PNG): `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
+| A GIF with a frame larger than the screen | `This GIF has a frame larger than the picture itself, which no ordinary GIF does. It was not read.` |
+| A JPEG with too many scans | `This JPEG has more than 32 scans, which no ordinary one does and which would be slow to read. It was not read.` |
 | An animated GIF with too many frames for its size | `This picture is 800 × 600 pixels in 100 frames, 48 million pixels in all. At 800 × 600 an animated GIF may have 80 frames here.` |
 | An animated GIF whose frames are too large | `This picture is 1920 × 1080 pixels in 30 frames. The largest frame an animated GIF may have here is 1.93 million pixels.` |
 | A GIF that would be stored at more than twice the size cap | `This animation would be stored as more than 16 MB. One with fewer frames, or smaller ones, will fit.` |

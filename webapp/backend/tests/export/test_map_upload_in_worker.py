@@ -95,8 +95,18 @@ def _map_dir(media_root, world, m):
 
 
 def _names(media_root, world, m) -> list[str]:
+    # The stored picture is ``original.<content-hash>.<ext>`` (#1078 fix 6);
+    # collapse the hash so a test can name the file without knowing it.
     root = _map_dir(media_root, world, m)
-    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+    out = []
+    for p in root.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = str(p.relative_to(root))
+        if rel.startswith("original."):
+            rel = "original" + p.suffix
+        out.append(rel)
+    return sorted(out)
 
 
 @pytest.fixture
@@ -170,16 +180,23 @@ async def test_the_worker_checks_it_and_the_map_has_its_picture(
     assert (body["has_image"], body["tiles_status"]) == (True, "ready")
 
 
-async def test_a_second_delivery_only_cuts_the_tiles_again(
+async def test_a_second_delivery_of_a_ready_map_does_nothing(
     api, world, db, media_root, queued, worker, monkeypatch
 ):
+    """A redelivery after the map is ready, with no file left, neither
+    re-checks the picture nor re-cuts the tiles: it leaves the row alone
+    (#1078 fix 4)."""
     m = await _a_map(db, world)
     await _upload(api, world, m, _png())
     assert (await worker(str(m.id)))["status"] == "ready"
     monkeypatch.setattr(
         files_service, "save_map_image", lambda *a: pytest.fail("checked again")
     )
-    assert (await worker(str(m.id)))["status"] == "ready"
+    # "nothing" returns before any tile cut, so a cut here would be a bug.
+    result = await worker(str(m.id))
+    assert result["status"] == "nothing"
+    await db.refresh(m)
+    assert m.tiles_status == "ready"
 
 
 # ── What needs no decoding is refused at once ────────────────────────────────
@@ -370,7 +387,10 @@ async def test_the_old_picture_is_served_until_the_new_one_has_passed(
     assert (await worker(str(m.id)))["status"] == "ready"
     await db.refresh(m)
     assert (m.width, m.height, m.tiles_status) == (96, 64, "ready")
-    assert m.image_path.endswith("original.jpg")
+    assert m.image_path.startswith(
+        f"campaigns/{world.campaign.id}/maps/{m.id}/original."
+    )
+    assert m.image_path.endswith(".jpg")
     # The old picture and the tiles cut from it are gone; the new one's
     # tiles are the only ones.
     assert _names(media_root, world, m) == ["original.jpg", "tiles/0/0/0.jpg"]
@@ -404,11 +424,13 @@ async def test_a_second_upload_before_the_first_is_checked_is_the_one_checked(
     await _upload(api, world, m, _png((64, 48)))
     await _upload(api, world, m, _png((80, 60)))
     assert queued == [str(m.id), str(m.id)]
+    # The second upload overwrote the first's file, so there is one to check.
     assert _names(media_root, world, m) == ["uploaded"]
-    for _ in queued:
-        assert (await worker(str(m.id)))["status"] == "ready"
+    results = [(await worker(str(m.id)))["status"] for _ in queued]
+    # One delivery checks and cuts; the other finds nothing left to do.
+    assert sorted(results) == ["nothing", "ready"]
     await db.refresh(m)
-    assert (m.width, m.height) == (80, 60)
+    assert (m.width, m.height) == (80, 60) and m.tiles_status == "ready"
 
 
 async def test_an_upload_takes_the_place_of_an_imports_waiting_picture(
@@ -454,3 +476,162 @@ async def test_the_hourly_sweep_leaves_an_upload_that_is_waiting_its_turn(
         "The map has no picture. Add its picture again."
     )
     assert _names(media_root, world, lost) == []
+
+
+# ── Redelivery and lost tasks (#1078 fixes 3, 4, 6, 8) ───────────────────────
+
+
+async def test_a_redelivery_after_a_successful_upload_is_not_marked_failed(
+    api, world, db, media_root, queued, worker
+):
+    """A worker that committed the new picture and died before removing the
+    file it checked would, on redelivery, have found the renamed file and
+    marked the finished map failed (#1078 fix 6b). The row now points at a
+    file newer than the leftover, so the redelivery reads it as done."""
+    m = await _a_map(db, world)
+    await _upload(api, world, m, _png((300, 280)))
+    assert (await worker(str(m.id)))["status"] == "ready"
+    await db.refresh(m)
+    kept = m.image_path
+
+    # Recreate the crash: the checked file is back, older than the saved
+    # picture, and the row is mid-"cutting" as it was just after the commit.
+    checking = _checking(world, m)
+    checking.write_bytes(_png((300, 280)))
+    saved = files_service.absolute_path(world.campaign.id, kept)
+    old = saved.stat().st_mtime - 10
+    os.utime(checking, (old, old))
+    m.tiles_status = "cutting"
+    await db.flush()
+
+    result = await worker(str(m.id))
+    assert result["status"] == "ready"
+    await db.refresh(m)
+    assert m.image_path == kept and m.tiles_status == "ready"
+    assert not checking.exists()
+
+
+async def test_a_redelivery_after_a_failed_first_upload_does_not_rewrite_it(
+    api, world, db, media_root, queued, worker
+):
+    """The first upload (no earlier picture) failed and left no file. A
+    redelivery finds nothing and must leave the failure exactly as it is,
+    not write an import's reason over it (#1078 fix 4)."""
+    whole = _jpeg()
+    m = await _a_map(db, world)
+    await _upload(api, world, m, whole[: len(whole) // 2])
+    assert (await worker(str(m.id)))["status"] == "failed"
+    await db.refresh(m)
+    reason = m.tiles_failure_reason
+    assert "The map has no picture" in reason
+
+    result = await worker(str(m.id))
+    assert result["status"] == "nothing"
+    await db.refresh(m)
+    assert m.tiles_status == "failed" and m.tiles_failure_reason == reason
+
+
+async def test_two_versions_in_a_row_do_not_collide_on_disk(
+    api, world, db, media_root, queued, worker
+):
+    """A replacement is written under a name of its own, so the old file is
+    whole until the row switches (#1078 fix 6a); afterwards only the new one
+    is left."""
+    m = await _a_map(db, world)
+    await _upload(api, world, m, _png((300, 280), (1, 2, 3)))
+    assert (await worker(str(m.id)))["status"] == "ready"
+    await _upload(api, world, m, _png((300, 280), (9, 8, 7)))
+    assert (await worker(str(m.id)))["status"] == "ready"
+    await db.refresh(m)
+    # Exactly one original.* remains, and it is the one the row names.
+    originals = [n for n in _names(media_root, world, m) if n.startswith("original")]
+    assert originals == ["original.png"]
+
+
+async def test_the_sweep_keeps_the_old_picture_when_a_replacement_is_lost(
+    api, world, db, media_root, queued, worker, same_task_session
+):
+    """A replacement upload to a map that already has a picture, whose task
+    was lost between the commit and the enqueue: the map stayed "cutting"
+    forever, because the sweep only looked at maps with no picture (#1078
+    fix 3). Now its stale file is removed and it goes back to "ready" on the
+    picture it still has."""
+    long_ago = datetime.now(timezone.utc) - timedelta(days=30)
+    m = await _a_map(db, world, created_at=long_ago)
+    await _upload(api, world, m, _png((300, 280)))
+    assert (await worker(str(m.id)))["status"] == "ready"
+    await db.refresh(m)
+    kept = m.image_path
+
+    # A replacement upload arrives and the task is lost: the row is "cutting"
+    # and a stale `uploaded` file waits.
+    m.tiles_status = "cutting"
+    await db.flush()
+    waiting = _waiting(world, m)
+    waiting.write_bytes(_png((64, 48)))
+    stale = (datetime.now(timezone.utc) - timedelta(hours=9)).timestamp()
+    os.utime(waiting, (stale, stale))
+
+    counts = await reminder_tasks._unstick_lost_tasks_async()
+    assert counts.get("map") == 1
+    await db.refresh(m)
+    assert m.tiles_status == "ready"
+    assert m.image_path == kept  # the picture it still has
+    assert m.tiles_failure_reason is None
+    assert not waiting.exists()
+
+
+async def test_the_sweep_leaves_a_mid_cut_map_with_a_picture_alone(
+    api, world, db, media_root, queued, worker, same_task_session
+):
+    """A map that is genuinely mid-tile-cut has a picture and no waiting
+    upload file; the sweep must not disturb it."""
+    long_ago = datetime.now(timezone.utc) - timedelta(days=30)
+    m = await _a_map(db, world, created_at=long_ago)
+    await _upload(api, world, m, _png((300, 280)))
+    assert (await worker(str(m.id)))["status"] == "ready"
+    await db.refresh(m)
+    m.tiles_status = "cutting"  # as if a cut were still running
+    await db.flush()
+
+    counts = await reminder_tasks._unstick_lost_tasks_async()
+    assert counts.get("map", 0) == 0
+    await db.refresh(m)
+    assert m.tiles_status == "cutting"
+
+
+async def test_a_cancelled_upload_removes_the_file_it_left(
+    api, world, db, media_root, monkeypatch
+):
+    """If the client goes away while the copy runs, the thread still finishes
+    and renames the file into place; the route notices the cancellation and
+    removes it (#1078 fix 8)."""
+    from app.services import map_service
+
+    atlas = Atlas(campaign_id=world.campaign.id, name="A")
+    db.add(atlas)
+    await db.flush()
+    m = Map(campaign_id=world.campaign.id, atlas_id=atlas.id, name="M")
+    db.add(m)
+    await db.commit()
+
+    real = files_service.store_uploaded_map
+
+    def copy_then_cancel(source, declared, cid, mid):
+        real(source, declared, cid, mid)  # the file is now in place
+        raise __import__("asyncio").CancelledError()
+
+    async def to_thread(fn, *a):
+        return fn(*a)
+
+    monkeypatch.setattr(files_service, "store_uploaded_map", copy_then_cancel)
+    monkeypatch.setattr(map_service.asyncio, "to_thread", to_thread)
+
+    import io as _io
+
+    from starlette.datastructures import UploadFile
+
+    upload = UploadFile(filename="m.png", file=_io.BytesIO(_png()))
+    with pytest.raises(__import__("asyncio").CancelledError):
+        await map_service.upload_map_image(db, m, upload)
+    assert not _waiting(world, m).exists()

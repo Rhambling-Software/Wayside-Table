@@ -18,13 +18,23 @@
   loss, because encoding a WebP took up to nine times the memory of the
   picture itself; and two kinds count for more than their pixels, because
   they cost more to check: a WebP four times (the largest taken is 3.13
-  million pixels, 2040×1536) and a CMYK JPEG twice. An animated GIF is
+  million pixels, 2040×1536), a CMYK JPEG twice, and a progressive JPEG twice
+  (so a page picture may be 6.27 million pixels as a progressive JPEG against
+  12.53 million as a baseline; a map, decoded in the roomier worker, is not
+  weighted). An animated GIF is
   counted by what it costs to write again, six times one frame and a quarter
   of all its frames, so that an ordinary one of many small frames is taken
   (480×270 may have 362 frames) and one of a few very large frames is not;
   it may have 1,000 frames, and is refused if it would be stored at more
-  than twice the size cap. An
-  upload over the size cap is now refused before it is read into memory.
+  than twice the size cap. A GIF whose later frames reach past its own screen
+  (which made the image library allocate at the larger size), and a JPEG with
+  more than 32 scans (slow however few its pixels), are refused before any
+  decode. An upload over the size cap is now refused before it is read into
+  memory, and the picture decode runs off the event loop so one upload's wait
+  never freezes the process for every other request. **Every scrap of
+  metadata is stripped on re-encode, on every path** — EXIF including a phone
+  photo's GPS, XMP, ICC profiles, JPEG and GIF comments, PNG text — so a
+  player's photograph does not carry its location into the campaign.
   **A map's picture is checked by the worker after the upload has
   answered**, as an imported map's already was: a legitimate 70 MB map took
   more memory to check than the backend has. The map's page waits and shows

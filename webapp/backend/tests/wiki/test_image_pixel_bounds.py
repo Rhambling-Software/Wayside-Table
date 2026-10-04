@@ -27,7 +27,7 @@ import zlib
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import ExifTags, Image, PngImagePlugin
 
 from app.models.map import Atlas, Map
 from app.services import files_service, image_service
@@ -686,3 +686,276 @@ async def test_an_upload_over_the_size_cap_is_refused_before_it_is_read(
     )
     assert response.status_code == 422, response.text
     assert "exceeds maximum size of 0 MB" in response.json()["detail"]
+
+
+# ── A GIF frame larger than the screen (#1078 fix 1, HIGH) ───────────────────
+#
+# Pillow sizes a GIF from its logical screen at open, but grows the image to a
+# frame that reaches past the screen and allocates at that larger size on
+# decode. A 48 KB file whose screen is 1x1 and whose later frame is 8000x8000
+# reported (1, 1, 2) to the header check and peaked over 1 GB on decode. The
+# frame extents are now walked in the raw bytes before anything is decoded.
+
+
+def _gif_with_frames(screen, frames) -> bytes:
+    """A GIF of *screen* ``(w, h)`` whose image descriptors are *frames*, each
+    ``(x, y, w, h)``, with a few bytes of LZW data that is never a picture of
+    the frame's size. Hand-built so a frame can be made to reach past the
+    screen, which Pillow itself will not write."""
+    out = (
+        b"GIF89a"
+        + struct.pack("<HHBBB", screen[0], screen[1], 0x80, 0, 0)
+        + b"\x00\x00\x00\xff\xff\xff"
+    )
+    for x, y, w, h in frames:
+        out += b"\x2c" + struct.pack("<HHHHB", x, y, w, h, 0) + b"\x02\x02\x44\x01\x00"
+    return out + b"\x3b"
+
+
+HOSTILE_GIFS = {
+    "a later frame far larger than the screen": _gif_with_frames(
+        (1, 1), [(0, 0, 1, 1), (0, 0, 8000, 8000)]
+    ),
+    "a later frame of 13000x13000": _gif_with_frames(
+        (1, 1), [(0, 0, 1, 1), (0, 0, 13000, 13000)]
+    ),
+    "a first frame past the screen": _gif_with_frames((1, 1), [(0, 0, 13000, 13000)]),
+    "a frame placed past the screen edge": _gif_with_frames(
+        (10, 10), [(0, 0, 10, 10), (5, 5, 10, 10)]
+    ),
+}
+
+
+@pytest.mark.parametrize("name", HOSTILE_GIFS)
+def test_a_gif_frame_past_the_screen_is_refused_before_any_decode(name, never_decoded):
+    data = HOSTILE_GIFS[name]
+    assert len(data) < 64 * 1024
+    with pytest.raises(image_service.ImageTooLarge) as refused:
+        image_service.check_pixels(io.BytesIO(data), PICTURE)
+    assert "frame larger than the picture itself" in str(refused.value)
+    # The whole pipeline refuses it too, and never reaches the decode.
+    with pytest.raises(image_service.ImageTooLarge):
+        image_service.validate_and_reencode(data, max_pixels=PICTURE)
+
+
+@pytest.mark.parametrize("name", HOSTILE_GIFS)
+def test_a_gif_frame_past_the_screen_is_refused_in_the_import(name):
+    # ``check_imported_image`` guards a page's picture and an attachment in an
+    # import; it must refuse the same files, as ``MapTooLarge``.
+    with pytest.raises(files_service.MapTooLarge):
+        files_service.check_imported_image(HOSTILE_GIFS[name])
+
+
+def test_an_honest_optimised_gif_with_small_later_frames_is_taken():
+    """The common optimised case: a full first frame, then small frames that
+    change only part of the screen. Every frame is within the screen."""
+    first = Image.new("P", (400, 300), 5)
+    small = [Image.new("P", (120, 90), i + 1) for i in range(8)]
+    out = io.BytesIO()
+    first.save(out, format="GIF", save_all=True, append_images=small, duration=50)
+    ext, clean = image_service.validate_and_reencode(out.getvalue(), max_pixels=PICTURE)
+    assert ext == ".gif"
+    with Image.open(io.BytesIO(clean)) as img:
+        assert img.size == (400, 300)
+
+
+def test_the_gif_frame_walk_is_bounded_by_the_frame_cap(never_decoded):
+    """A file claiming a vast number of frames is walked no further than the
+    cap: it is refused for its frame count, not walked to the end."""
+    data = _gif_with_frames((1, 1), [(0, 0, 1, 1)] * 5000)
+    with pytest.raises(image_service.ImageTooLarge) as refused:
+        image_service.check_pixels(io.BytesIO(data), PICTURE)
+    assert "may have 1,000 frames here" in str(refused.value)
+
+
+# ── A progressive JPEG costs more (#1078 fix 2, MEDIUM) ──────────────────────
+
+
+def _jpeg(size, *, progressive=False, subsampling=0, mode="RGB", colour=(10, 200, 30)):
+    out = io.BytesIO()
+    Image.new(mode, size, colour[: len(mode)]).save(
+        out, format="JPEG", quality=95, progressive=progressive, subsampling=subsampling
+    )
+    return out.getvalue()
+
+
+def test_a_progressive_jpeg_counts_twice_in_the_backend():
+    """It holds the whole image as coefficients and decodes in passes, about
+    2.4x a baseline. Weighted so the worst accepted fits beside a warm
+    backend; a baseline of the same size is still taken."""
+    assert image_service._JPEG_PROGRESSIVE_WEIGHT == 2
+    big = (3200, 2400)  # 7.68 million: inside the bound as a baseline
+    assert image_service.check_pixels(io.BytesIO(_jpeg(big)), PICTURE) == (*big, 1)
+    with pytest.raises(image_service.ImageTooLarge) as refused:
+        image_service.check_pixels(io.BytesIO(_jpeg(big, progressive=True)), PICTURE)
+    assert str(refused.value) == (
+        "This picture is 3200 x 2400 pixels, 7.68 million pixels in all. "
+        "The largest progressive JPEG taken here is 6.27 million pixels. "
+        "As a baseline JPEG it may be 12.53 million pixels."
+    ).replace(" x ", " × ")
+
+
+def test_a_progressive_jpeg_is_not_weighted_for_a_map():
+    """A map is decoded in the worker (1 GB), where a progressive 4:4:4 at the
+    map bound fits, so it is taken."""
+    big = (6000, 4000)  # 24 million: over the picture bound, inside the map's
+    assert image_service.check_pixels(
+        io.BytesIO(_jpeg(big, progressive=True)), MAP, generous=True
+    ) == (*big, 1)
+
+
+def test_a_4032_by_3024_baseline_photo_is_still_taken():
+    photo = _jpeg((4032, 3024))
+    assert image_service.check_pixels(io.BytesIO(photo), PICTURE) == (4032, 3024, 1)
+    ext, _ = image_service.validate_and_reencode(photo, max_pixels=PICTURE)
+    assert ext == ".jpg"
+
+
+def test_a_jpeg_with_too_many_scans_is_refused(never_decoded):
+    """A crafted JPEG with hundreds of scans is slow however few its pixels.
+    The scans are counted from the raw bytes and capped."""
+    assert image_service._JPEG_MAX_SCANS == 32
+    base = bytearray(_jpeg((40, 30), progressive=True))
+    # Splice extra SOS marker segments (FF DA, length 2) before the EOI.
+    extra = b"\xff\xda\x00\x02"
+    hostile = bytes(base[:-2]) + extra * 40 + b"\xff\xd9"
+    _prog, scans = image_service._jpeg_profile(hostile)
+    assert scans > image_service._JPEG_MAX_SCANS
+    with pytest.raises(image_service.ImageTooLarge) as refused:
+        image_service.check_pixels(io.BytesIO(hostile), PICTURE)
+    assert "more than 32 scans" in str(refused.value)
+
+
+def test_a_normal_progressive_jpeg_has_few_scans():
+    prog, scans = image_service._jpeg_profile(_jpeg((400, 300), progressive=True))
+    assert prog is True and 1 < scans <= image_service._JPEG_MAX_SCANS
+    prog, scans = image_service._jpeg_profile(_jpeg((400, 300)))
+    assert prog is False and scans == 1
+
+
+# ── Metadata is stripped on every path (#1078) ───────────────────────────────
+
+
+def _exif_with_gps():
+    ex = Image.Exif()
+    ex[0x010E] = "SECRET DESCRIPTION"
+    ex[ExifTags.IFD.GPSInfo] = {
+        1: "N",
+        2: (51.0, 30.0, 0.0),
+        3: "W",
+        4: (0.0, 7.0, 0.0),
+    }
+    return ex
+
+
+def _no_metadata(clean: bytes):
+    with Image.open(io.BytesIO(clean)) as img:
+        info = img.info
+        exif = img.getexif()
+        gps = exif.get_ifd(ExifTags.IFD.GPSInfo) if exif else {}
+    assert not gps, "GPS survived"
+    assert not exif, "EXIF survived"
+    assert "xmp" not in info, "XMP survived"
+    assert "icc_profile" not in info, "ICC survived"
+    assert not info.get("comment"), "a comment survived"
+    assert not any(
+        isinstance(v, str) and "HIDDEN" in v for v in info.values()
+    ), "a text chunk survived"
+
+
+def test_a_jpeg_keeps_no_gps_comment_or_other_metadata():
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), (3, 4, 5)).save(
+        out, "JPEG", exif=_exif_with_gps(), comment=b"HIDDEN", xmp=b"<x>HIDDEN</x>"
+    )
+    _, clean = image_service.validate_and_reencode(out.getvalue(), max_pixels=PICTURE)
+    _no_metadata(clean)
+
+
+def test_a_png_keeps_no_gps_text_or_other_metadata():
+    meta = PngImagePlugin.PngInfo()
+    meta.add_text("Author", "HIDDEN PERSON")
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), (3, 4, 5)).save(
+        out, "PNG", pnginfo=meta, exif=_exif_with_gps()
+    )
+    _, clean = image_service.validate_and_reencode(out.getvalue(), max_pixels=PICTURE)
+    _no_metadata(clean)
+
+
+def test_a_gif_keeps_no_comment():
+    out = io.BytesIO()
+    Image.new("P", (64, 48), 3).save(out, "GIF", comment=b"HIDDEN GIF COMMENT")
+    _, clean = image_service.validate_and_reencode(out.getvalue(), max_pixels=PICTURE)
+    _no_metadata(clean)
+
+
+@pytest.mark.parametrize("mode, kw", [("RGB", {}), ("RGBA", {"lossless": True})])
+def test_a_webp_keeps_no_gps_when_turned_into_a_jpeg_or_png(mode, kw):
+    out = io.BytesIO()
+    Image.new(mode, (64, 48), (3, 4, 5, 200)[: len(mode)]).save(
+        out, "WEBP", exif=_exif_with_gps(), xmp=b"<x>HIDDEN</x>", **kw
+    )
+    _, clean = image_service.validate_and_reencode(out.getvalue(), max_pixels=PICTURE)
+    _no_metadata(clean)
+
+
+# ── The decode is off the event loop (#1078 fix 5) ───────────────────────────
+
+
+async def test_the_event_loop_keeps_serving_while_a_decode_is_in_flight(
+    api, world, monkeypatch
+):
+    """A page picture is decoded on a dedicated thread, so the loop answers
+    other requests meanwhile. Before #1078 the decode ran on the loop and a
+    held lock froze the whole process, health checks included."""
+    import asyncio
+    import threading
+
+    release = threading.Event()
+    started = threading.Event()
+    real = image_service._reencode
+
+    def blocking(data, mime, limit):
+        started.set()
+        release.wait(10)
+        return real(data, mime, limit)
+
+    monkeypatch.setattr(image_service, "_reencode", blocking)
+    upload = asyncio.create_task(
+        api(
+            "dana",
+            "POST",
+            f"{_base(world)}/lore/{world.article.id}/image",
+            files={"file": ("p.png", _picture("PNG"), "image/png")},
+        )
+    )
+    try:
+        for _ in range(200):
+            if started.is_set():
+                break
+            await asyncio.sleep(0.02)
+        assert started.is_set(), "the decode never started on its thread"
+        # The loop must still answer while the decode blocks.
+        quick = await asyncio.wait_for(api("dana", "GET", "/api/me"), timeout=3)
+        assert quick.status_code == 200
+    finally:
+        release.set()
+    done = await asyncio.wait_for(upload, timeout=10)
+    assert done.status_code == 200
+
+
+async def test_decodes_share_one_reused_thread():
+    """One dedicated worker, not a pool: PR 1072 found a pooled thread keeps
+    about 17 MB in its arena, so a pool ratchets RSS up per thread."""
+    import threading
+
+    assert image_service._pictures_pool()._max_workers == 1
+    names = set()
+
+    def who():
+        return threading.current_thread().name
+
+    for _ in range(3):
+        names.add(await image_service.run_off_loop(who))
+    assert len(names) == 1 and next(iter(names)).startswith("qb-image")

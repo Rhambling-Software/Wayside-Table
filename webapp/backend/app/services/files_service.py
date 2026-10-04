@@ -241,6 +241,7 @@ def save_map_image(
             data,
             max_bytes=settings.map_max_upload_bytes,
             max_pixels=image_service.MAP_MAX_PIXELS,
+            generous=True,
         )
     except image_service.ImageTooLarge as exc:
         raise MapTooLarge(str(exc)) from exc
@@ -252,13 +253,20 @@ def save_map_image(
     with Image.open(io.BytesIO(clean)) as img:
         width, height = img.size
 
+    import hashlib
+
     dest_dir = _private_map_dir(campaign_id, map_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"original{ext}"
-    # Written beside the picture the map has, then put in its place in one
-    # step: a reader is never handed half a picture, and the old one is
-    # whole until the new one is.
-    partial = dest_dir / f"{filename}.partial"
+    # A name of the new picture's own, not a bare ``original.<ext>`` (#1078).
+    # The map it replaces keeps its file untouched until the row is switched
+    # to this one (:func:`drop_replaced_map_image`), so a crash between the
+    # write and the commit cannot leave the map's ``image_path`` pointing at
+    # a file whose bytes are already the new ones but whose row says the old
+    # size. Written whole under a hidden name and renamed, so a reader is
+    # never handed half a picture.
+    token = hashlib.sha256(clean).hexdigest()[:12]
+    filename = f"original.{token}{ext}"
+    partial = dest_dir / f".{token}{ext}.partial"
     partial.write_bytes(clean)
     partial.replace(dest_dir / filename)
 
@@ -456,7 +464,7 @@ def map_picture_size(path: Path) -> tuple[int, int]:
         raise AttachmentError(str(exc)) from exc
     try:
         width, height, frames = image_service.check_pixels(
-            path, image_service.MAP_MAX_PIXELS
+            path, image_service.MAP_MAX_PIXELS, generous=True
         )
     except image_service.ImageTooLarge as exc:
         raise MapTooLarge(str(exc)) from exc

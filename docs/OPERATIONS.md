@@ -2206,6 +2206,31 @@ or WebP is not kept as an animation: only its first frame is decoded and
 stored (480×270 at 60 frames took 3 MB and a tenth of a second), so the GIF
 rule is not applied to them and their frames are counted plainly.
 
+**A progressive JPEG counts for more** (#1078). It holds the whole image as
+DCT coefficients and decodes it in several passes, about 2.4 times a baseline
+JPEG: a 4080×3072 4:4:4 baseline took +54 MB and the same progressive +122 MB
+in a 512 MB container, and at the map bound +196 and +483 MB. So a page
+picture or an attachment may be 6.27 million pixels as a progressive JPEG
+against 12.53 million as a baseline (the worst accepted progressive took
++62 MB, measured, the same envelope as the worst still). A map is decoded in
+the worker (1 GB), where a progressive 4:4:4 at the map bound (+482 MB over a
+207 MB baseline, 3.9 s) still fits, so a map progressive JPEG is not weighted.
+A JPEG with more than 32 scans is refused whatever its pixels: a normal
+progressive has about ten, and the decode's time is linear in the scans (ten
+scans of an 8K map took 1.3 s), so a crafted file with hundreds would be slow.
+
+**A GIF's frames are checked against its screen** (#1078). A GIF carries a
+logical screen and a size and position per frame, and a frame that reaches
+past the screen makes Pillow grow its buffer and allocate at the frame's
+size on decode — a 48 KB file whose screen is 1×1 and whose second frame is
+8000×8000 peaked over 1 GB. The frame extents are now walked in the raw bytes
+before anything is decoded, and such a GIF is refused.
+
+**Metadata is stripped on every path.** The re-encode drops EXIF (a phone
+photo's GPS above all), XMP, ICC profiles, JPEG and GIF comments and PNG text
+chunks, keeping only what a format needs to render. A player's photograph does
+not carry its location into the campaign.
+
 A request that is over the size cap is now refused by the size it arrived at,
 before it is read into memory: the proxy lets 110 MB through to every route
 for a map's sake, and a route that read all of it to find it was over 8 MB

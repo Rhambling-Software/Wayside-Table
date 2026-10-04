@@ -179,6 +179,16 @@ async def upload_map_image(db: AsyncSession, map_: Map, upload) -> Map:
         )
     except files_service.AttachmentError as exc:
         raise MapError(str(exc)) from exc
+    except asyncio.CancelledError:
+        # The client went away while the copy ran. The thread finished the
+        # copy and renamed the file into place, but the row is not committed
+        # and no task is queued, so the file would sit unread (#1078 fix 8).
+        # Remove it. If it is already gone, or the delete loses a race with a
+        # retry, the hourly sweep (fix 3) is the backstop.
+        files_service.uploaded_map_path(map_.campaign_id, map_.id).unlink(
+            missing_ok=True
+        )
+        raise
 
     # A picture that came in an import and is still waiting for the worker
     # to check it (#991) is not this map's picture any more: the GM has

@@ -8041,26 +8041,29 @@ async def _unstick_lost_tasks_async(
             result.error = reason
             counts["workbench"] += 1
 
-        # ── Maps whose imported picture was never checked (#991 part 2) ───────
-        # An import commits, then asks the worker to check each map's
-        # picture. If the process dies between the two, or the task is
-        # lost, the map says "cutting" for good, with no picture and a file
-        # waiting that nothing will read. A GM's upload to a map that had
-        # no picture waits the same way (#1074), and may be to a map made
-        # long ago, so one whose file was left since the cutoff is waiting
-        # its turn and is let be. The same
-        # threshold as the rest, not a shorter one: 200 maps wait their turn
-        # one at a time, and a map failed here loses the picture it was
-        # still waiting to have checked.
+        # ── Maps whose picture check was never run (#991 part 2, #1078) ───────
+        # An import, and a GM's upload (#1074), commit the map as "cutting"
+        # and then ask the worker to check the picture. If the process dies
+        # between the two, or the task is lost, the map says "cutting" for
+        # good, with a file waiting that nothing will read. A file left since
+        # the cutoff is still waiting its turn and is let be; one older than
+        # the cutoff is lost. A map with no picture is failed (an import, or a
+        # first upload); a map that **had** a picture — a replacement upload
+        # whose task was lost — keeps it, its tiles intact, and is put back to
+        # "ready" (#1078 fix 3). The same threshold as the rest, not a shorter
+        # one: 200 maps wait their turn one at a time.
         from app.models.map import Map
-        from app.tasks.map_tiles import fail_lost_imported_map, picture_still_waiting
+        from app.tasks.map_tiles import (
+            clear_stuck_upload,
+            fail_lost_imported_map,
+            picture_still_waiting,
+        )
 
         stuck_maps = (
             (
                 await db.execute(
                     select(Map).where(
                         Map.tiles_status == "cutting",
-                        Map.image_path.is_(None),
                         Map.created_at < cutoff,
                     )
                 )
@@ -8071,8 +8074,11 @@ async def _unstick_lost_tasks_async(
         for stuck_map in stuck_maps:
             if picture_still_waiting(stuck_map, cutoff):
                 continue
-            fail_lost_imported_map(stuck_map)
-            counts["map"] += 1
+            if stuck_map.image_path is None:
+                fail_lost_imported_map(stuck_map)
+                counts["map"] += 1
+            elif clear_stuck_upload(stuck_map):
+                counts["map"] += 1
 
         total = sum(counts.values())
         if total:

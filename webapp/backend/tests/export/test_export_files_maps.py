@@ -730,7 +730,11 @@ async def test_the_files_and_the_map_come_back(
     result = await worker(str(region.id))
     assert result["status"] == "ready" and result["tiles"] == 4
     await db.refresh(region)
-    assert region.image_path == f"campaigns/{new_id}/maps/{region.id}/original.png"
+    # ``original.<hash>.png`` since #1078 fix 6 (a name of the picture's own).
+    assert region.image_path.startswith(
+        f"campaigns/{new_id}/maps/{region.id}/original."
+    )
+    assert region.image_path.endswith(".png")
     assert (region.width, region.height, region.tiles_status) == (300, 300, "ready")
     stored = files_service.absolute_path(new_id, region.image_path)
     assert stored.read_bytes() == archive.read("media/maps/0.png")
@@ -741,7 +745,7 @@ async def test_the_files_and_the_map_come_back(
     ).is_file()
     response = await api("dana", "GET", f"{_base(new_id)}/maps/{region.id}/image")
     assert response.headers["X-Accel-Redirect"] == (
-        f"/internal-files/campaigns/{new_id}/maps/{region.id}/original.png"
+        f"/internal-files/{region.image_path}"
     )
 
 
@@ -1667,13 +1671,16 @@ async def test_a_check_that_killed_its_worker_is_not_tried_again(
     assert m.image_path is None and not checking.exists() and not waiting.exists()
 
 
-async def test_a_second_delivery_after_the_check_only_cuts_the_tiles(
+async def test_a_second_delivery_after_the_check_does_nothing(
     api, db, world, media_root, queued, worker
 ):
+    # A redelivery of a finished import finds no file left and the map
+    # already ready: it leaves the row alone rather than re-cutting (#1078
+    # fix 4).
     new_id, m, _answer = await _one_map(api, db, _png((40, 40)))
     assert (await worker(str(m.id)))["status"] == "ready"
     again = await worker(str(m.id))
-    assert again["status"] == "ready"
+    assert again["status"] == "nothing"
     await db.refresh(m)
     assert m.image_path and m.tiles_status == "ready"
     assert (await worker(str(uuid.uuid4())))["status"] == "gone"

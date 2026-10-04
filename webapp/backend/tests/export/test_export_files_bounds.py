@@ -613,8 +613,9 @@ async def test_an_upload_removes_the_imports_waiting_picture(
     )
     assert not waiting.exists()
     assert queued == [str(m.id), str(m.id)]
-    for _ in queued:
-        assert (await worker(str(m.id)))["status"] == "ready"
+    # One delivery checks the upload and cuts; the other finds nothing left.
+    results = [(await worker(str(m.id)))["status"] for _ in queued]
+    assert sorted(results) == ["nothing", "ready"]
     await db.refresh(m)
     assert (m.width, m.height) == (64, 48)
 

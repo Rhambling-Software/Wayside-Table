@@ -12,20 +12,27 @@ Security model:
   anything is decoded (#1074).
 """
 
+import asyncio
+import contextvars
 import ctypes
 import fcntl
+import functools
 import gc
 import hashlib
 import io
 import ipaddress
 import logging
+import os
 import socket
 import tempfile
+import threading
 import uuid
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TypeVar
 
 import httpx
 import magic
@@ -34,6 +41,49 @@ from PIL import Image, UnidentifiedImageError
 from app.config import settings
 
 log = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
+
+# ── Decoding happens off the event loop (#1078 fix 5) ───────────────────────
+#
+# A page's picture, an attachment and a URL import are stored by a decode that
+# blocks: it waits on the one-picture-at-a-time lock, then decodes for up to a
+# few seconds. Called straight from an ``async def`` route it froze that
+# process's event loop for the whole of it — the other uvicorn worker's decode
+# held the lock, and this one could not answer a health check meanwhile. So
+# the decode runs on a thread.
+#
+# One dedicated thread, not ``asyncio.to_thread``'s shared pool: PR 1072 found
+# a big buffer handed to a pooled thread left about 17 MB per thread in glibc's
+# arenas, so a pool ratchets RSS up one arena per thread. One thread reuses one
+# arena, and ``give_back_memory`` trims it after each decode. Re-created after
+# a fork, because a Celery prefork worker runs this code too and a thread does
+# not survive ``fork``.
+_decode_lock = threading.Lock()
+_decode_pool: ThreadPoolExecutor | None = None
+_decode_pid: int | None = None
+
+
+def _pictures_pool() -> ThreadPoolExecutor:
+    global _decode_pool, _decode_pid
+    with _decode_lock:
+        if _decode_pool is None or _decode_pid != os.getpid():
+            _decode_pool = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="qb-image"
+            )
+            _decode_pid = os.getpid()
+        return _decode_pool
+
+
+async def run_off_loop(fn: Callable[..., _T], /, *args, **kwargs) -> _T:
+    """Await *fn(\\*args, \\*\\*kwargs)* on the one picture-decode thread, so a
+    decode and its lock wait never freeze the caller's event loop."""
+    loop = asyncio.get_running_loop()
+    call = functools.partial(
+        contextvars.copy_context().run, functools.partial(fn, *args, **kwargs)
+    )
+    return await loop.run_in_executor(_pictures_pool(), call)
+
 
 _ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _EXTENSION = {
@@ -234,6 +284,26 @@ MAX_SIDE_PIXELS = 16384
 _WEBP_WEIGHT = 4
 _CMYK_WEIGHT = 2
 
+#: A progressive JPEG holds the whole image as DCT coefficients and decodes it
+#: in several passes, so it costs about 2.4 times a baseline JPEG of the same
+#: size (measured at the picture bound in a 512 MB container: a 4080×3072
+#: 4:4:4 baseline took +54 MB, the same progressive +122 MB; at the map bound
+#: +196 and +483 MB). ``img.draft`` cannot help at full size — the
+#: coefficient array is the whole image — so a progressive JPEG counts for
+#: more. Only in the backend: a map is decoded in the worker, which has 1 GB,
+#: where a progressive 4:4:4 at the map bound (+483 over a 207 MB baseline)
+#: still fits, so a map passes ``generous=True`` and is not weighted (#1078).
+_JPEG_PROGRESSIVE_WEIGHT = 2
+
+#: The most scans (``SOS`` markers) a JPEG may have. libjpeg decodes a
+#: progressive JPEG once per scan over the whole image, and sets no limit of
+#: its own, so a crafted file with hundreds of scans is slow however few its
+#: pixels. A normal progressive has about ten; at 32 the slowest a map-bound
+#: JPEG can take under the lock stays in single-digit seconds (ten scans of an
+#: 8K map took 1.3 s, and the time is linear in the scans). Counted from the
+#: raw bytes, before anything is decoded.
+_JPEG_MAX_SCANS = 32
+
 #: What an animated GIF costs, which is not its pixels times a number. Two
 #: things take the memory, and they were measured apart:
 #:
@@ -271,6 +341,28 @@ GIF_MAX_FRAMES = 1000
 _GIF_OUTPUT_CAPS = 2
 
 
+#: The keys in ``Image.info`` that are metadata, not pixels, and are dropped
+#: on re-encode so nothing a camera or an editor wrote travels with the stored
+#: picture — a phone photo's GPS above all (#1078). Rendering-relevant keys
+#: (``transparency``, and an animation's ``duration``/``loop``/``disposal``)
+#: are deliberately not here.
+_STRIP_INFO = frozenset(
+    {
+        "exif",
+        "xmp",
+        "icc_profile",
+        "comment",
+        "description",
+        "dpi",
+        "aspect",
+        "photoshop",
+        "adobe",
+        "adobe_transform",
+        "parsed_exif",
+    }
+)
+
+
 class ImageTooLarge(ImageError):
     """A picture with more pixels than this server checks."""
 
@@ -284,13 +376,107 @@ def _millions(pixels: int) -> str:
     return f"{millions} million pixels"
 
 
+def _raw_bytes(source) -> bytes:
+    """The bytes behind *source* (a ``BytesIO``, a path, or a file object),
+    without disturbing it for a reader that opens it again."""
+    if hasattr(source, "getvalue"):
+        return source.getvalue()
+    if hasattr(source, "read"):
+        pos = source.tell()
+        source.seek(0)
+        try:
+            return source.read()
+        finally:
+            source.seek(pos)
+    with open(source, "rb") as fh:
+        return fh.read()
+
+
+def _gif_screen_and_frames(raw: bytes) -> tuple[int, int, int]:
+    """``(screen_width, screen_height, frames)`` of the GIF in *raw*, by
+    walking its blocks in the bytes without decoding anything.
+
+    Pillow sizes a GIF from its *logical screen* at open, but each frame
+    carries its own position and size, and on decode Pillow **grows** the
+    image to any frame that reaches past the screen — and allocates at that
+    larger size (``GifImagePlugin`` ``_seek``: ``self._size = max(...)``).
+    ``n_frames`` steps over the frames without updating ``size``, so the
+    header check never sees it: a 48 KB file whose screen is 1×1 and whose
+    second frame is 8000×8000 reports ``(1, 1, 2)`` and peaks over 1 GB on
+    decode (#1078). So every frame's extent is checked here, against the
+    screen, before anything is decoded; a frame that reaches past the screen
+    (or is itself larger than it) is refused as a damaged upload, which it
+    is. ``seek`` is not used — it is what allocates.
+
+    Linear and bounded: each step moves forward, sub-blocks are skipped by
+    their length, and the walk stops once it has seen more than
+    :data:`GIF_MAX_FRAMES`.
+    """
+    if raw[:6] not in (b"GIF87a", b"GIF89a"):
+        raise ImageError("Could not decode image: not a GIF")
+    if len(raw) < 13:
+        raise ImageError("Could not decode image: truncated GIF header")
+    screen_w = raw[6] | (raw[7] << 8)
+    screen_h = raw[8] | (raw[9] << 8)
+    flags = raw[10]
+    at = 13
+    if flags & 0x80:  # a global colour table
+        at += 3 * (2 << (flags & 7))
+    frames = 0
+    end = len(raw)
+
+    def skip_sub_blocks(pos: int) -> int:
+        while pos < end:
+            n = raw[pos]
+            pos += 1
+            if n == 0:
+                return pos
+            pos += n
+        return pos
+
+    while at < end:
+        block = raw[at]
+        if block == 0x3B:  # trailer
+            break
+        if block == 0x21:  # an extension: a label, then sub-blocks
+            at = skip_sub_blocks(at + 2)
+            continue
+        if block == 0x2C:  # an image descriptor
+            if at + 10 > end:
+                break
+            x = raw[at + 1] | (raw[at + 2] << 8)
+            y = raw[at + 3] | (raw[at + 4] << 8)
+            w = raw[at + 5] | (raw[at + 6] << 8)
+            h = raw[at + 7] | (raw[at + 8] << 8)
+            fl = raw[at + 9]
+            if w > screen_w or h > screen_h or x + w > screen_w or y + h > screen_h:
+                raise ImageTooLarge(
+                    "This GIF has a frame larger than the picture itself, "
+                    "which no ordinary GIF does. It was not read."
+                )
+            frames += 1
+            at += 10
+            if fl & 0x80:  # a local colour table
+                at += 3 * (2 << (fl & 7))
+            at += 1  # the LZW minimum-code-size byte
+            at = skip_sub_blocks(at)
+            if frames > GIF_MAX_FRAMES:
+                break
+            continue
+        # Any other byte here is a malformed stream.
+        raise ImageError("Could not decode image: bad GIF block")
+    return screen_w, screen_h, max(frames, 1)
+
+
 def read_header(source) -> tuple[int, int, int, str, str]:
     """``(width, height, frames, format, mode)`` of the picture in *source*
     (a path or a file object), from its header alone. Nothing is decoded: the
-    frame count is what the file says it holds (a GIF's is found by stepping
-    over its frames without unpacking them). :class:`ImageTooLarge` for one
-    Pillow itself will not open for size; :class:`ImageError` for one whose
-    header cannot be read.
+    frame count is what the file says it holds (a GIF's is found by walking
+    its frame descriptors in the bytes, :func:`_gif_screen_and_frames`, which
+    also refuses a frame larger than the screen — never by ``n_frames`` or
+    ``seek``, which on a GIF allocate at the frame's size, #1078).
+    :class:`ImageTooLarge` for one Pillow itself will not open for size;
+    :class:`ImageError` for one whose header cannot be read.
     """
     try:
         with warnings.catch_warnings():
@@ -300,8 +486,15 @@ def read_header(source) -> tuple[int, int, int, str, str]:
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
             with Image.open(source) as img:
                 width, height = img.size
-                frames = int(getattr(img, "n_frames", 1) or 1)
-                return width, height, frames, img.format or "", img.mode
+                fmt = img.format or ""
+                mode = img.mode
+                if fmt == "GIF":
+                    width, height, frames = _gif_screen_and_frames(_raw_bytes(source))
+                else:
+                    frames = int(getattr(img, "n_frames", 1) or 1)
+                return width, height, frames, fmt, mode
+    except ImageError:
+        raise
     except Image.DecompressionBombError as exc:
         most = 2 * (Image.MAX_IMAGE_PIXELS or 0)
         raise ImageTooLarge(
@@ -312,12 +505,70 @@ def read_header(source) -> tuple[int, int, int, str, str]:
         raise ImageError(f"Could not decode image: {exc}") from exc
 
 
-def check_pixels(source, max_pixels: int) -> tuple[int, int, int]:
+def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
+    """``(progressive, scans)`` of the JPEG in *raw*, by walking its markers
+    in the bytes: whether a progressive ``SOF2`` frame is present, and how
+    many ``SOS`` scans. Nothing is decoded. Entropy data is jumped over with
+    :meth:`bytes.find` so a large file is not walked byte by byte, and the
+    walk stops once the scans pass :data:`_JPEG_MAX_SCANS`."""
+    progressive = False
+    scans = 0
+    at, end = 2, len(raw)
+    while at < end - 1:
+        if raw[at] != 0xFF:
+            nxt = raw.find(0xFF, at)
+            if nxt < 0:
+                break
+            at = nxt
+            continue
+        marker = raw[at + 1]
+        if marker == 0xFF:  # a fill byte
+            at += 1
+            continue
+        at += 2
+        if marker == 0xD9:  # end of image
+            break
+        if marker == 0xD8 or 0xD0 <= marker <= 0xD7 or marker == 0x01:
+            continue  # start of image, a restart, or a lone marker: no length
+        if at + 1 >= end:
+            break
+        length = (raw[at] << 8) | raw[at + 1]
+        if marker == 0xC2:
+            progressive = True
+        if marker == 0xDA:  # a scan
+            scans += 1
+            if scans > _JPEG_MAX_SCANS:
+                break
+            at += length
+            while True:  # over the entropy data to the next real marker
+                nxt = raw.find(0xFF, at)
+                if nxt < 0 or nxt + 1 >= end:
+                    at = end
+                    break
+                following = raw[nxt + 1]
+                if following == 0x00 or 0xD0 <= following <= 0xD7:
+                    at = nxt + 2
+                    continue
+                at = nxt
+                break
+            continue
+        at += length
+    return progressive, scans
+
+
+def check_pixels(
+    source, max_pixels: int, *, generous: bool = False
+) -> tuple[int, int, int]:
     """Refuse the picture in *source* (:class:`ImageTooLarge`) if it has more
     than *max_pixels* over all its frames, or a side over
     :data:`MAX_SIDE_PIXELS`; ``(width, height, frames)`` if it has not. Read
     from the header: nothing is decoded, so this costs the same for a picture
     of any size, and it is asked before anything that does decode.
+
+    *generous* is set by a caller whose decode runs in the worker (1 GB), not
+    the backend (512 MB): a map. A progressive JPEG is weighted only in the
+    backend (:data:`_JPEG_PROGRESSIVE_WEIGHT`), where it would not otherwise
+    fit.
 
     Frames are counted because each is decoded at the full size, with two
     exceptions. A JPEG that says it holds more than one picture is a
@@ -327,14 +578,30 @@ def check_pixels(source, max_pixels: int) -> tuple[int, int, int]:
     by the size of one frame (:func:`_check_animated_gif`).
     """
     width, height, frames, fmt, mode = read_header(source)
-    if fmt in {"JPEG", "MPO"}:
-        frames = 1
     weight = 1
     kind = "picture"
-    if fmt == "WEBP":
-        weight, kind = _WEBP_WEIGHT, "WebP picture"
+    still = "a JPEG or a PNG"
+    if fmt in {"JPEG", "MPO"}:
+        frames = 1
+        progressive, scans = _jpeg_profile(_raw_bytes(source))
+        if scans > _JPEG_MAX_SCANS:
+            raise ImageTooLarge(
+                f"This JPEG has more than {_JPEG_MAX_SCANS} scans, which no "
+                "ordinary one does and which would be slow to read. It was "
+                "not read."
+            )
+        if mode == "CMYK":
+            weight, kind, still = _CMYK_WEIGHT, "CMYK picture", "an RGB JPEG or a PNG"
+        if progressive and not generous and _JPEG_PROGRESSIVE_WEIGHT > weight:
+            weight, kind, still = (
+                _JPEG_PROGRESSIVE_WEIGHT,
+                "progressive JPEG",
+                "a baseline JPEG",
+            )
+    elif fmt == "WEBP":
+        weight, kind, still = _WEBP_WEIGHT, "WebP picture", "an RGB JPEG or a PNG"
     elif mode == "CMYK":
-        weight, kind = _CMYK_WEIGHT, "CMYK picture"
+        weight, kind, still = _CMYK_WEIGHT, "CMYK picture", "an RGB JPEG or a PNG"
     size = f"{width} × {height} pixels"
     if frames > 1:
         size += f" in {frames:,} frames"
@@ -353,8 +620,8 @@ def check_pixels(source, max_pixels: int) -> tuple[int, int, int]:
             f"This picture is {size}, {_millions(total)} in all. "
             f"The largest {kind} taken here is {_millions(largest)}."
         )
-        if kind in {"WebP picture", "CMYK picture"}:
-            words += f" As an RGB JPEG or a PNG it may be {_millions(max_pixels)}."
+        if weight > 1:
+            words += f" As {still} it may be {_millions(max_pixels)}."
         raise ImageTooLarge(words)
     return width, height, frames
 
@@ -448,7 +715,11 @@ def _one_picture_at_a_time() -> Iterator[None]:
 
 
 def validate_and_reencode(
-    data: bytes, max_bytes: int | None = None, *, max_pixels: int
+    data: bytes,
+    max_bytes: int | None = None,
+    *,
+    max_pixels: int,
+    generous: bool = False,
 ) -> tuple[str, bytes]:
     """Validate *data* is an allowed image type and re-encode it clean.
 
@@ -478,7 +749,7 @@ def validate_and_reencode(
         raise ImageError(f"Image exceeds maximum size of {limit // (1024 * 1024)} MB")
 
     mime = allowed_image_type(data)
-    check_pixels(io.BytesIO(data), max_pixels)
+    check_pixels(io.BytesIO(data), max_pixels, generous=generous)
 
     with _one_picture_at_a_time(), warnings.catch_warnings():
         # Under both of Pillow's own limits by now (check_pixels), so its
@@ -534,6 +805,14 @@ def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
         # has not loaded yet as read-only, and ``save`` loads a read-only
         # picture and then copies it, so that both are held at once.
         img.load()
+        # Drop every scrap of metadata the save would otherwise carry over
+        # from ``img.info`` (#1078). EXIF — a phone's GPS above all — XMP and
+        # ICC are already gone on every path, but a JPEG's and a GIF's
+        # ``comment`` are copied through by Pillow unless cleared, so clear
+        # them all. What a format needs to render is kept: transparency, and
+        # an animation's frame timing, loop and disposal.
+        for key in _STRIP_INFO:
+            img.info.pop(key, None)
         if mime == "image/gif":
             # Every frame, kept as an animation, and saved straight from the
             # file a frame at a time. Making a list of every frame as RGBA
@@ -657,7 +936,8 @@ async def import_image_from_url(
     # Re-resolve after fetch to guard against DNS rebinding.
     _resolve_and_check(parsed.hostname)
 
-    return _validate_and_save(data, campaign_id, entry_id)
+    # The decode is off the event loop, like the upload route's (#1078).
+    return await run_off_loop(_validate_and_save, data, campaign_id, entry_id)
 
 
 def delete_image(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> None:
