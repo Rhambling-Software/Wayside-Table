@@ -11,7 +11,7 @@ help:
 	@echo "  make logs                    Tail logs for all services"
 	@echo "  make migrate                 Run Alembic migrations"
 	@echo "  make backup-now              Write an immediate pg_dump snapshot"
-	@echo "  make migrate-safe            Preflight DB, take backup, then run migrations"
+	@echo "  make migrate-safe            Fetch the new release, then preflight, back up, migrate from it"
 	@echo "  make set-admin EMAIL=x@x.x   Grant admin status to a user by email"
 	@echo "  make check-versions          Verify bot/backend version constants agree"
 	@echo "  make changelog               Gather changelog.d/ fragments into CHANGELOG.md"
@@ -122,10 +122,10 @@ journeys-down:
 backup-now:
 	docker compose exec backend python -m app.cli backup_now
 
+# Fetches the new release's image, then runs preflight, backup and migrations
+# from it in throwaway containers (#1045). See scripts/migrate-safe.sh.
 migrate-safe:
-	docker compose exec backend python -m app.cli db_preflight
-	docker compose exec backend python -m app.cli backup_now
-	docker compose exec backend alembic upgrade head
+	sh scripts/migrate-safe.sh
 
 set-admin:
 ifndef EMAIL

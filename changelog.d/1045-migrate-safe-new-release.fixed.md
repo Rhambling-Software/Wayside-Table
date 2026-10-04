@@ -1,0 +1,1 @@
+- **[repo]** `make migrate-safe` now fetches the new release's image (pull on an image host, build on a source build) and runs the preflight, backup and migration from it, instead of from the old running container; the docs no longer tell image hosts to avoid it (#1045).
