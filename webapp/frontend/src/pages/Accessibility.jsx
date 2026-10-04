@@ -42,7 +42,10 @@ const GAPS = [
     "The board at the table",
     "cards are moved by dragging; there is a keyboard way, and it is slower.",
   ],
-  ["The map", "panning and zooming need a pointer."],
+  [
+    "The map",
+    "the arrow keys pan and + and − zoom only while the map itself has focus, not one of its markers; the zoom buttons work anywhere.",
+  ],
   [
     "Map markers",
     "two drawn very close together overlap where they can be pressed, and a press goes to the nearer one; each is still reached with Tab and opened with Enter, and the “On this map” list opens any of them.",

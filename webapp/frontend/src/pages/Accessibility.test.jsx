@@ -53,7 +53,7 @@ describe("Accessibility", () => {
     expect(listed).toHaveTextContent("The board at the table");
     expect(listed).toHaveTextContent("there is a keyboard way, and it is slower");
     expect(listed).toHaveTextContent("The map");
-    expect(listed).toHaveTextContent("panning and zooming need a pointer");
+    expect(listed).toHaveTextContent("the arrow keys pan and + and − zoom only while the map itself has focus, not one of its markers; the zoom buttons work anywhere");
     expect(listed).toHaveTextContent("Long transcripts");
     // Not "they are small" any more (#367): what is left is two markers too
     // close together to have a full target each, and how to reach both.
