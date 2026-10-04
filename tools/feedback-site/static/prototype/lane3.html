@@ -1050,7 +1050,7 @@ function recordingSection(o) {
     ${transcriptState(st === 'failed' ? 'failedGm' : st)}
     ${pending ? `<p class="sess__meta" style="margin-top: var(--sp-3)">From the table on Discord: ${ic('yes')} 3 say it looks right &middot; ${ic('warning')} 1 flagged a problem</p>` : ''}
     ${o.audioErr ? `<div style="margin-top: var(--sp-3)">${warn('The approval did not go through', 'The transcript is still waiting for you, and nothing was moved to the bin.', b('Try again'))}</div>` : ''}
-    ${st === 'failed' || pending ? `<div class="row-wrap" style="margin-top: var(--sp-3)">${st === 'failed' ? b('Try again', { primary: true }) : b('Approve the transcript', { primary: true })}</div>` : ''}
+    ${st === 'failed' || pending ? `<div class="row-wrap" style="margin-top: var(--sp-3)">${st === 'failed' ? b('Try again', { primary: true }) : b('Approve&hellip;', { primary: true })}</div>` : ''}
     ${transcriptBin(o.bin)}
     ${o.bin === 'in' || o.bin === 'failed' ? '' : `<details class="log" style="margin-top: var(--sp-4)"${o.speakers ? ' open' : ''}><summary><span class="log__chev">&rsaquo;</span>
       <span class="log__sum">Who the recording heard</span><span class="log__sub">6 voices &middot; one looks thin</span></summary>
