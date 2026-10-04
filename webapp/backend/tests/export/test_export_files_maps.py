@@ -74,7 +74,7 @@ from app.services import (
 )
 from app.services.archive_zip import Archive
 from app.tasks import map_tiles
-from tests.export.test_export_bin import _export, _ok, _rows
+from tests.export.test_export_bin import _export, _join, _ok, _rows
 
 MB = 1024 * 1024
 
@@ -598,10 +598,21 @@ async def test_the_files_and_the_map_come_back(
     # of the old one moved.
     assert not (media_root / "campaigns" / str(new_id)).exists()
     assert {p: p.read_bytes() for p in _files_under(old_private)} == before
-    for player in ("priya", "ade"):
-        for row in [*await files_of(SECRET), *await files_of(FOR_PRIYA)]:
-            response = await api(player, "GET", f"{_base(new_id)}/files/{row.id}")
-            assert response.status_code in (403, 404)
+    # A player who joins the new campaign reads the table's handout through
+    # the private files route, and neither of the others: not the GMs' page,
+    # and not the one that was for her by name (she is not named here; it
+    # came back as the GMs').
+    await _join(db, world, new_id, "priya")
+    for row in handout:
+        response = await api("priya", "GET", f"{_base(new_id)}/files/{row.id}")
+        assert response.status_code == 200
+        assert response.headers["X-Accel-Redirect"] == f"/internal-files/{row.path}"
+    for row in [*await files_of(SECRET), *await files_of(FOR_PRIYA)]:
+        response = await api("priya", "GET", f"{_base(new_id)}/files/{row.id}")
+        assert response.status_code == 404
+        assert (
+            await api("dana", "GET", f"{_base(new_id)}/files/{row.id}")
+        ).status_code == 200
 
     # ── The map's rows ───────────────────────────────────────────────────
     assert {n: a.audience_kind for n, a in new["atlases"].items()} == {
@@ -646,6 +657,22 @@ async def test_the_files_and_the_map_come_back(
                 )
             )
         ).all() == []
+    # Read as the player who was named on the old server: she sees what the
+    # table sees, and nothing that was the GMs', hers by name, or a party's
+    # she is not in here. The GMs' atlas is not listed to her at all.
+    seen = await _ok(await api("priya", "GET", f"{_base(new_id)}/atlases"))
+    assert [a["name"] for a in seen] == ["The Amber Coast"]
+    seen = await _ok(
+        await api("priya", "GET", f"{_base(new_id)}/maps/{region.id}/markers")
+    )
+    assert sorted(k["label"] for k in seen) == [
+        "Kettlebridge harbour",
+        "The tide stair",
+        "The wreck of the Amber Gull",
+    ]
+    assert (
+        await api("priya", "GET", f"{_base(new_id)}/maps/{vault.id}")
+    ).status_code == 404
     # Revealed to the table stays revealed (its Undo still works); revealed
     # to one person came back as the GMs', and is not revealed.
     assert markers["The wreck of the Amber Gull"].revealed_at is not None
