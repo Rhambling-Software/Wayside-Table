@@ -80,15 +80,20 @@ DAMAGED = {
 @pytest.mark.parametrize("name", DAMAGED)
 def test_a_damaged_image_is_refused_in_words(name):
     with pytest.raises(image_service.ImageError) as refused:
-        image_service.validate_and_reencode(DAMAGED[name]())
+        image_service.validate_and_reencode(
+            DAMAGED[name](), max_pixels=image_service.PICTURE_MAX_PIXELS
+        )
     # What the person reads. Not Pillow's own wording, and no server path.
     assert "damaged or incomplete" in str(refused.value)
 
 
 @pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "GIF"])
 def test_a_sound_image_still_goes_through(fmt):
-    ext, clean = image_service.validate_and_reencode(_noisy(fmt))
-    assert ext in {".jpg", ".png", ".webp", ".gif"}
+    ext, clean = image_service.validate_and_reencode(
+        _noisy(fmt), max_pixels=image_service.PICTURE_MAX_PIXELS
+    )
+    # A WebP comes out as a JPEG or a PNG (#1074).
+    assert ext in {".jpg", ".png", ".gif"}
     with Image.open(io.BytesIO(clean)) as img:
         assert img.size == (96, 64)
 

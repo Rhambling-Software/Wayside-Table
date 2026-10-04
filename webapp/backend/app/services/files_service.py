@@ -91,6 +91,23 @@ def _private_dir(campaign_id: uuid.UUID) -> Path:
     )
 
 
+async def read_upload(file, limit: int, what: str = "File") -> bytes:
+    """An upload's bytes, refused (:class:`AttachmentError`) by the size it
+    was received at before any of it is read into memory (#1074).
+
+    The proxy lets 110 MB through to every route under ``/api/``, because a
+    map may be 75 MB, and the upload is on disk by the time a route runs. A
+    route that read it whole to find it was over its own 8 MB had already
+    held all of it.
+    """
+    declared = getattr(file, "size", None)
+    if declared is not None and declared > limit:
+        raise AttachmentError(
+            f"{what} exceeds maximum size of {limit // (1024 * 1024)} MB"
+        )
+    return await file.read()
+
+
 def save_attachment(
     data: bytes, campaign_id: uuid.UUID
 ) -> tuple[str, str, int, int | None]:
@@ -118,8 +135,14 @@ def save_attachment(
         kind = "image"
         # Re-encode through the same pipeline a page picture uses: strips
         # EXIF, refuses a polyglot, never trusts the extension.
+        # Its pixels are counted from its header first, and one over the
+        # bound is refused with nothing decoded (#1074).
         try:
-            ext, data = image_service.validate_and_reencode(data)
+            ext, data = image_service.validate_and_reencode(
+                data, max_pixels=image_service.PICTURE_MAX_PIXELS
+            )
+        except image_service.ImageTooLarge as exc:
+            raise MapTooLarge(str(exc)) from exc
         except image_service.ImageError as exc:
             raise AttachmentError(str(exc)) from exc
         filename = f"{uuid.uuid4()}{ext}"
@@ -215,8 +238,13 @@ def save_map_image(
 
     try:
         ext, clean = image_service.validate_and_reencode(
-            data, max_bytes=settings.map_max_upload_bytes
+            data,
+            max_bytes=settings.map_max_upload_bytes,
+            max_pixels=image_service.MAP_MAX_PIXELS,
+            generous=True,
         )
+    except image_service.ImageTooLarge as exc:
+        raise MapTooLarge(str(exc)) from exc
     except image_service.ImageError as exc:
         raise AttachmentError(str(exc)) from exc
 
@@ -225,97 +253,78 @@ def save_map_image(
     with Image.open(io.BytesIO(clean)) as img:
         width, height = img.size
 
+    import hashlib
+
     dest_dir = _private_map_dir(campaign_id, map_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"original{ext}"
-    (dest_dir / filename).write_bytes(clean)
+    # A name of the new picture's own, not a bare ``original.<ext>`` (#1078).
+    # The map it replaces keeps its file untouched until the row is switched
+    # to this one (:func:`drop_replaced_map_image`), so a crash between the
+    # write and the commit cannot leave the map's ``image_path`` pointing at
+    # a file whose bytes are already the new ones but whose row says the old
+    # size. Written whole under a hidden name and renamed, so a reader is
+    # never handed half a picture.
+    token = hashlib.sha256(clean).hexdigest()[:12]
+    filename = f"original.{token}{ext}"
+    partial = dest_dir / f".{token}{ext}.partial"
+    partial.write_bytes(clean)
+    partial.replace(dest_dir / filename)
 
     relative = f"campaigns/{campaign_id}/maps/{map_id}/{filename}"
     return relative, width, height, len(clean)
 
 
-# ── A map's picture that came in an import (#991, export schema 18) ─────────
+# ── A map's picture is checked in the worker (#991, #1074) ──────────────────
 #
 # Checking a map's picture means decoding it, and that does not fit in the
 # backend. Measured on ``save_map_image`` in a bare interpreter (70 MB before
-# it starts): a 10 MB JPEG of 4000×3000 peaks at 173 MB, a 70 MB PNG of
-# 5000×4900 at 403 MB, a 54 MB JPEG of 7000×7000 at 500 MB, a 60 MB PNG of
-# 8192×6144 with transparency at 515 MB. The backend has 512 MB and runs at
-# 340 to 425 MB warm. So an import does not check a map's
-# picture itself: it copies the file, in pieces, to :func:`imported_map_path`
-# — beside where the map's image will live, under no name anything serves —
-# and the worker, which has 1 GB, checks it there after the import commits
-# (``app.tasks.map_tiles.restore_imported_map``), with the same
-# :func:`save_map_image` an upload goes through. Until it has, the map has no
-# image: ``image_path`` is only ever set to a file that function wrote.
+# it starts), as it was before #1074: a 10 MB JPEG of 4000×3000 peaks at
+# 173 MB, a 70 MB PNG of 5000×4900 at 403 MB, a 54 MB JPEG of 7000×7000 at
+# 500 MB, a 60 MB PNG of 8192×6144 with transparency at 515 MB. The backend
+# has 512 MB and runs at 340 to 425 MB warm. So neither an import nor an
+# upload checks a map's picture in the backend. Each writes the file, in
+# pieces, beside where the map's image will live and under no name anything
+# serves (:func:`imported_map_path`, :func:`uploaded_map_path`), and the
+# worker, which has 1 GB, checks it there
+# (``app.tasks.map_tiles.restore_imported_map``) with :func:`save_map_image`.
+# Until it has, the map's image is whatever it was: ``image_path`` is only
+# ever set to a file that function wrote.
 #
-# What the import can tell without decoding, it does (:func:`imported_map_size`):
-# that the file is one of the image types an upload takes, that its header
+# What can be told without decoding is told at once (:func:`map_picture_size`):
+# that the file is one of the image types a map takes, that its header
 # reads, and how many pixels it says it has.
-
-#: The most pixels a map's picture in an import may have: an 8K map export,
-#: 8192×6144, about 50 million. Memory to check a picture goes by its pixels,
-#: not its file size: a 450 KB PNG of 12000×12000 (144 MP of flat colour) was
-#: killed for memory at 512 MB **and** at 1 GB. At this size the check peaks
-#: about 445 MB over where it started, and the worker, taking one map at a
-#: time, peaked at 702 MB of its 1 GB on four 49 MP pictures in a row
-#: (``app.tasks.map_tiles.one_map_at_a_time``). A picture over this is left
-#: out of the import and listed; nothing an upload does is changed by it.
-IMPORTED_MAP_MAX_PIXELS = 8192 * 6144
-
-
-#: The most pixels a page's picture or an image attachment in an import may
-#: have, over all its frames: a 4000×3000 picture. These are decoded in the
-#: backend, which has 512 MB and runs at 340 to 425 MB warm, and decoding
-#: goes by pixels, not by file size: a 4000×3000 JPEG took 103 MB over where
-#: the process started, and a 12000×12000 PNG of one flat colour (450 KB as a
-#: file, and so well inside the 8 MB cap) killed it mid-import. One over
-#: this is left out of the import and listed. Issue 1074 is to apply the
-#: same bound to the upload routes, which have none today; nothing an upload
-#: does is changed here.
-IMPORTED_IMAGE_MAX_PIXELS = 4000 * 3000
 
 
 class MapTooLarge(AttachmentError):
-    """A picture with more pixels, over all its frames, than an import
-    checks: a map's, or (``IMPORTED_IMAGE_MAX_PIXELS``) a page's picture or
-    an image attachment."""
+    """A picture with more pixels, over all its frames, than this server
+    checks (``image_service.ImageTooLarge``, as an attachment's error): a
+    map's, a page's picture or an image attachment."""
 
 
 def header_pixels(source) -> tuple[int, int, int]:
     """``(width, height, frames)`` of the picture in *source* (a path or a
-    file object), from its header alone. Nothing is decoded: the frame count
-    is what the file says it holds (a GIF's is found by stepping over its
-    frames without unpacking them). :class:`MapTooLarge` for one Pillow
-    itself will not open for size; :class:`AttachmentError` for one whose
-    header cannot be read.
+    file object), from its header alone: ``image_service.read_header``, with
+    this module's errors. :class:`MapTooLarge` for one Pillow itself will not
+    open for size; :class:`AttachmentError` for one whose header cannot be
+    read.
     """
-    import warnings
-
-    from PIL import Image
-
     try:
-        with warnings.catch_warnings():
-            # Pillow warns past 89 MP and refuses past 178 MP. Both are
-            # "too large" to the callers, who have a lower bound of their own.
-            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-            with Image.open(source) as img:
-                width, height = img.size
-                frames = int(getattr(img, "n_frames", 1) or 1)
-    except Image.DecompressionBombError as exc:
-        raise MapTooLarge("The picture has more pixels than an import checks.") from exc
-    except Exception as exc:  # noqa: BLE001 — any unreadable header, told plainly
-        raise AttachmentError(f"Could not decode image: {exc}") from exc
+        width, height, frames, _format, _mode = image_service.read_header(source)
+    except image_service.ImageTooLarge as exc:
+        raise MapTooLarge(str(exc)) from exc
+    except image_service.ImageError as exc:
+        raise AttachmentError(str(exc)) from exc
     return width, height, frames
 
 
 def check_imported_image(data: bytes) -> None:
     """Refuse *data* (:class:`MapTooLarge`) if it is an image with more than
-    :data:`IMPORTED_IMAGE_MAX_PIXELS` over all its frames. Asked of a page's
-    picture and of an attachment in an import before the upload's check
-    decodes it, in the backend. Anything that is not an image this app
-    takes, or whose header does not read, passes: the upload's check is what
-    refuses those, in its own words.
+    ``image_service.PICTURE_MAX_PIXELS`` over all its frames: the bound an
+    upload has (#1074). Asked of a page's picture and of an attachment in an
+    import before anything else is, so that one over the bound is left out
+    and listed, where an upload would be refused. Anything that is not an
+    image this app takes, or whose header does not read, passes: the
+    upload's check is what refuses those, in its own words.
     """
     import io
 
@@ -324,13 +333,11 @@ def check_imported_image(data: bytes) -> None:
     except image_service.ImageError:
         return
     try:
-        width, height, frames = header_pixels(io.BytesIO(data))
-    except MapTooLarge:
-        raise
-    except AttachmentError:
+        image_service.check_pixels(io.BytesIO(data), image_service.PICTURE_MAX_PIXELS)
+    except image_service.ImageTooLarge as exc:
+        raise MapTooLarge(str(exc)) from exc
+    except image_service.ImageError:
         return
-    if width * height * frames > IMPORTED_IMAGE_MAX_PIXELS:
-        raise MapTooLarge("The picture has more pixels than an import checks.")
 
 
 def imported_map_path(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
@@ -346,17 +353,106 @@ def imported_map_checking_path(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Pat
     return _private_map_dir(campaign_id, map_id) / "imported.checking"
 
 
-def imported_map_size(path: Path) -> tuple[int, int]:
-    """``(width, height)`` of the picture at *path*, from its header alone.
+def uploaded_map_path(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
+    """Where an upload leaves a map's picture for the worker to check
+    (#1074). Its own name, apart from an import's: a GM's upload replaces
+    the picture the map has, where an import's never does, and what the map's
+    page says when one fails is not the same. No route serves it."""
+    return _private_map_dir(campaign_id, map_id) / "uploaded"
+
+
+def uploaded_map_checking_path(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
+    """What :func:`uploaded_map_path` is renamed to while the worker checks
+    it, as :func:`imported_map_checking_path` is for an import's."""
+    return _private_map_dir(campaign_id, map_id) / "uploaded.checking"
+
+
+def store_uploaded_map(
+    source, declared: int | None, campaign_id: uuid.UUID, map_id: uuid.UUID
+) -> None:
+    """Leave the upload in *source* (a file object) at
+    :func:`uploaded_map_path` for the worker to check (#1074). Blocking: for
+    a thread.
+
+    Copied 64 KB at a time and never held whole: a map may be 75 MB, and the
+    backend has no room for that beside itself, let alone for decoding it.
+    What can be told without decoding is told here, so that the person
+    uploading hears it at once: the size cap, the type by its first bytes,
+    and its pixels by its header (:func:`map_picture_size`).
+    :class:`AttachmentError` for any of them (:class:`MapTooLarge` for the
+    pixels), and then nothing is left behind. The picture the map has, and
+    one already waiting, are untouched until the new file is whole and has
+    passed: it is written under a name of its own and renamed.
+    """
+    limit = settings.map_max_upload_bytes
+    too_big = AttachmentError(
+        f"Image exceeds maximum size of {limit // (1024 * 1024)} MB"
+    )
+    if declared is not None and declared > limit:
+        raise too_big
+    source.seek(0)
+    head = source.read(8192)
+    if not head:
+        raise AttachmentError("The file is empty.")
+    try:
+        image_service.allowed_image_type(head)
+    except image_service.ImageError as exc:
+        raise AttachmentError(str(exc)) from exc
+
+    directory = _private_map_dir(campaign_id, map_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    partial = directory / f"uploaded.{uuid.uuid4().hex}.partial"
+    try:
+        written = len(head)
+        with open(partial, "wb") as out:
+            out.write(head)
+            while chunk := source.read(65536):
+                written += len(chunk)
+                if written > limit:
+                    raise too_big
+                out.write(chunk)
+        map_picture_size(partial)
+        partial.replace(uploaded_map_path(campaign_id, map_id))
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+        raise
+
+
+def drop_replaced_map_image(
+    campaign_id: uuid.UUID, map_id: uuid.UUID, kept: str
+) -> None:
+    """Remove what a map's new picture replaced: a picture of another type
+    (``original.png`` beside the new ``original.jpg``) and the tiles cut from
+    the old one. *kept* is the new ``image_path``. Called once the map's row
+    says the new picture is its picture, and not before: until then the old
+    one is what the map has."""
+    import shutil
+
+    directory = _private_map_dir(campaign_id, map_id)
+    keep = Path(kept).name
+    for other in directory.glob("original.*"):
+        if other.name != keep:
+            other.unlink(missing_ok=True)
+    shutil.rmtree(directory / "tiles", ignore_errors=True)
+
+
+def map_picture_size(path: Path) -> tuple[int, int]:
+    """``(width, height)`` of the map picture at *path*, from its header
+    alone.
 
     :class:`AttachmentError` if its first bytes are not an image type an
     upload takes, or its header cannot be read; :class:`MapTooLarge` if it
-    has more than :data:`IMPORTED_MAP_MAX_PIXELS`, or more than one frame. A
-    map is one picture: an animated one is decoded a frame at a time, each
-    the full size, and 2,000 frames of 8192×6144 in one bit deflate to a
-    file of a few kilobytes. Nothing is decoded, so this costs no more than
-    the header, whatever the picture's size. It is not the check:
-    :func:`save_map_image` is, in the worker, which asks this again first.
+    has more than ``image_service.MAP_MAX_PIXELS``, a side too long, or more
+    than one frame. A map is one picture: an animated one is decoded a frame
+    at a time, each the full size, and 2,000 frames of 8192×6144 in one bit
+    deflate to a file of a few kilobytes. Nothing is decoded, so this costs
+    no more than the header, whatever the picture's size. It is not the
+    check: :func:`save_map_image` is, in the worker, which asks this again
+    first.
     """
     with open(path, "rb") as f:
         head = f.read(8192)
@@ -366,9 +462,19 @@ def imported_map_size(path: Path) -> tuple[int, int]:
         image_service.allowed_image_type(head)
     except image_service.ImageError as exc:
         raise AttachmentError(str(exc)) from exc
-    width, height, frames = header_pixels(path)
-    if frames > 1 or width * height * frames > IMPORTED_MAP_MAX_PIXELS:
-        raise MapTooLarge("The picture has more pixels than an import checks.")
+    try:
+        width, height, frames = image_service.check_pixels(
+            path, image_service.MAP_MAX_PIXELS, generous=True
+        )
+    except image_service.ImageTooLarge as exc:
+        raise MapTooLarge(str(exc)) from exc
+    except image_service.ImageError as exc:
+        raise AttachmentError(str(exc)) from exc
+    if frames > 1:
+        raise MapTooLarge(
+            f"A map is one picture, and this one has {frames} frames. "
+            "Save it as a still picture and add that."
+        )
     return width, height
 
 

@@ -30,7 +30,7 @@ from app.models.shelf_reveal import (
     ShelfReveal,
     ShelfRevealAudiencePerson,
 )
-from app.services import files_service, wiki_audience
+from app.services import files_service, image_service, wiki_audience
 from app.services.audience_service import Audience, PeopleTable, Viewer, audience_of
 
 #: For a future list-query reader (a "who has this been shown to" board that
@@ -64,7 +64,10 @@ async def add_attachment(
     created_by: uuid.UUID | None,
 ) -> LoreAttachment:
     """Validate and store *data* as a new attachment on *entry*."""
-    kind, path, size, pages = files_service.save_attachment(data, entry.campaign_id)
+    # Off the event loop: an image attachment is decoded, which blocks (#1078).
+    kind, path, size, pages = await image_service.run_off_loop(
+        files_service.save_attachment, data, entry.campaign_id
+    )
     attachment = LoreAttachment(
         lore_entry_id=entry.id,
         kind=kind,

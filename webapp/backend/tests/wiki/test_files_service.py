@@ -173,7 +173,9 @@ def test_a_map_image_is_stored_under_the_private_maps_subtree(tmp_path, monkeypa
 
     assert width == 64 and height == 32
     assert size > 0
-    assert path == f"campaigns/{campaign_id}/maps/{map_id}/original.png"
+    # A name of the new picture's own (#1078 fix 6): ``original.<hash>.png``.
+    assert path.startswith(f"campaigns/{campaign_id}/maps/{map_id}/original.")
+    assert path.endswith(".png")
     # Under media_root/private, exactly like an attachment (W7) — never bare
     # media_root, which nginx's public /media/ location also serves.
     assert (tmp_path / "private" / path).is_file()

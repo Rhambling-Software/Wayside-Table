@@ -111,7 +111,11 @@ from app.services import (
 )
 from app.services.settings_service import get_trash_retention_days
 from app.services.campaign_character_service import normalise_heard_as
-from app.services.image_service import ImageError, restore_exported_image
+from app.services.image_service import (
+    ImageError,
+    ImageTooLarge,
+    restore_exported_image,
+)
 from app.services.session_note_service import combine
 from app.services.session_numbering import allocate_session_number
 
@@ -933,10 +937,19 @@ async def import_campaign(
                 ) from exc
             if picture is not None:
                 try:
-                    entry.image_url = restore_exported_image(
-                        picture,
-                        campaign.id,
-                        entry.id,
+                    # Decoded off the loop, on the archive thread (#1078).
+                    entry.image_url = await archive_zip.off_loop(
+                        restore_exported_image, picture, campaign.id, entry.id
+                    )
+                except ImageTooLarge:
+                    # The re-encode's output cap: leave the picture out and
+                    # list it, as a too-large attachment is (#1078 fix 7),
+                    # not refuse the whole import.
+                    entry.image_url = None
+                    left(
+                        files_archive.KIND_PICTURE,
+                        files_archive.REASON_PIXELS,
+                        picture_size,
                     )
                 except ImageError as exc:
                     raise ImportError(

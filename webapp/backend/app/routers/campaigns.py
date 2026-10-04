@@ -6346,14 +6346,22 @@ async def upload_lore_image(
     EXIF and neutralise polyglot files, then saves to the media volume.
     Returns the public URL stored on the entry.
     """
+    from app.services import image_service
     from app.services.image_service import ImageError, save_uploaded_image
 
     entry = await _picture_page(db, campaign_id, entry_id, current_user)
 
-    data = await file.read()
+    from app.config import settings
+
     try:
-        image_url = save_uploaded_image(data, campaign_id, entry_id)
-    except ImageError as exc:
+        data = await files_service.read_upload(
+            file, settings.media_max_upload_bytes, "Image"
+        )
+        # Off the event loop: the decode blocks and waits on a lock (#1078).
+        image_url = await image_service.run_off_loop(
+            save_uploaded_image, data, campaign_id, entry_id
+        )
+    except (ImageError, files_service.AttachmentError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
@@ -6511,9 +6519,11 @@ async def upload_lore_attachment(
     are validated by magic bytes and their page count is read; nothing here
     executes anything inside the file.
     """
+    from app.config import settings
+
     entry = await _picture_page(db, campaign_id, entry_id, current_user)
-    data = await file.read()
     try:
+        data = await files_service.read_upload(file, settings.media_max_upload_bytes)
         attachment = await handout_service.add_attachment(
             db, entry, data, created_by=current_user.id
         )

@@ -21,6 +21,8 @@ to exactly ``gm``, with nothing else to remember (see
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -42,6 +44,8 @@ from app.models.map import (
 )
 from app.services import files_service
 from app.services.audience_service import Audience
+
+logger = logging.getLogger(__name__)
 
 
 class MapError(ValueError):
@@ -142,20 +146,49 @@ async def list_maps(db: AsyncSession, atlas_id: uuid.UUID) -> list[Map]:
     return list(rows.scalars().all())
 
 
-async def upload_map_image(db: AsyncSession, map_: Map, data: bytes) -> Map:
-    """Validate and store *data* as *map_*'s image (up to the map cap, W9),
-    then queue tiling (§4: the page polls ``tiles_status``).
+async def upload_map_image(db: AsyncSession, map_: Map, upload) -> Map:
+    """Take *upload* (the route's ``UploadFile``) as *map_*'s picture to be,
+    and ask the worker to check it and cut its tiles (#1074). **Commits.**
 
-    Raises :class:`MapError` for anything :func:`files_service.save_map_image`
-    refuses. Replaces any previous image and starts tiling over — this is a
-    new upload, not an edit of the tiles.
+    The picture is not decoded here. Checking a map's picture takes memory
+    by its pixels, and a legitimate 70 MB map took more than the backend has
+    (``files_service``, "A map's picture is checked in the worker"). So the
+    upload is copied to disk in pieces, beside where the map's image lives,
+    and the worker checks it there, exactly as it does a picture that came
+    in an import. What can be told without decoding is told now, as
+    :class:`MapError`: the size cap, the type by its first bytes, and the
+    pixels by its header.
+
+    The map answers "cutting" until the worker is done, which is what its
+    page already polls on (§4). A map that had a picture keeps it, and keeps
+    showing it, until the new one has passed; if the new one fails, the
+    page says why and the old one stays.
+
+    The row is committed before the task is queued, so the worker never
+    finishes ahead of a "cutting" that would then be written over its
+    "ready". If the task cannot be queued the map says so, and the file that
+    was waiting is removed.
     """
     try:
-        path, width, height, size = files_service.save_map_image(
-            data, map_.campaign_id, map_.id
+        await asyncio.to_thread(
+            files_service.store_uploaded_map,
+            upload.file,
+            getattr(upload, "size", None),
+            map_.campaign_id,
+            map_.id,
         )
     except files_service.AttachmentError as exc:
         raise MapError(str(exc)) from exc
+    except asyncio.CancelledError:
+        # The client went away while the copy ran. The thread finished the
+        # copy and renamed the file into place, but the row is not committed
+        # and no task is queued, so the file would sit unread (#1078 fix 8).
+        # Remove it. If it is already gone, or the delete loses a race with a
+        # retry, the hourly sweep (fix 3) is the backstop.
+        files_service.uploaded_map_path(map_.campaign_id, map_.id).unlink(
+            missing_ok=True
+        )
+        raise
 
     # A picture that came in an import and is still waiting for the worker
     # to check it (#991) is not this map's picture any more: the GM has
@@ -163,17 +196,25 @@ async def upload_map_image(db: AsyncSession, map_: Map, data: bytes) -> Map:
     # place.
     files_service.imported_map_path(map_.campaign_id, map_.id).unlink(missing_ok=True)
 
-    map_.image_path = path
-    map_.width = width
-    map_.height = height
-    map_.bytes = size
     map_.tiles_status = "cutting"
     map_.tiles_failure_reason = None
-    await db.flush()
+    await db.commit()
 
-    from app.tasks.map_tiles import cut_map_tiles
+    from app.tasks.map_tiles import restore_imported_map, uploaded_words
 
-    await enqueue(cut_map_tiles, str(map_.id))
+    try:
+        await enqueue(restore_imported_map, str(map_.id))
+    except Exception:  # noqa: BLE001 — the broker is down; told on the map
+        logger.warning("Could not queue the check of map %s's upload", map_.id)
+        files_service.uploaded_map_path(map_.campaign_id, map_.id).unlink(
+            missing_ok=True
+        )
+        map_.tiles_status = "failed"
+        map_.tiles_failure_reason = uploaded_words(
+            "The server couldn't start checking that picture.",
+            had_picture=map_.image_path is not None,
+        )
+        await db.commit()
     return map_
 
 
