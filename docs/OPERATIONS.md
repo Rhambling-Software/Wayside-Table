@@ -2030,12 +2030,19 @@ see the end of this section.
 
 **`data.json` and the backend's memory.** Whatever the limit is set to, an
 import parses `data.json` in the backend's memory, and two fixed bounds apply
-to it: it may unpack to at most 32 MB and hold at most 2,000,000 values.
-Parsing costs more than the file's size. A 30 MB `data.json` of ordinary
-session text took about 70 MB while it was read; one written to be expensive
-can take several times that and still be inside both bounds. If a large import
-fails with a `502` and `docker inspect` shows the backend was OOM-killed (see
-"Container Resource Limits"), raise the backend's `mem_limit` and import again.
+to it: it may unpack to at most **8 MB** and hold at most **400,000 values**
+(every value and every key; text inside strings is not counted). They are that
+low because parsing costs many times the file's size: text with one emoji in
+it is held at four bytes a character, twice over, and every object is a few
+hundred bytes. The backend has 512 MB and runs at 340 to 380 MB once warm. With
+these bounds the dearest file found inside both took about 117 MB while it was
+parsed, measured in a 512 MB container; 8 MB of ordinary session text with
+emoji took about 60 MB. So a file written to be expensive is refused or
+parsed, not the end of the backend, at the default `mem_limit`. A real
+campaign's `data.json` is a few megabytes. One that outgrows the bounds is
+refused in words and cannot be imported until the parse moves to the worker,
+which has the room (#1054); raising the backend's `mem_limit` does not raise
+the bounds.
 See `docs/API.md`, "Importing", for every refusal and its wording.
 
 ---

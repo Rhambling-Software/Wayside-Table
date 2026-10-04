@@ -33,6 +33,7 @@ import functools
 import io
 import json
 import lzma
+import re
 import struct
 import tempfile
 import zipfile
@@ -59,23 +60,59 @@ CHUNK = 64 * 1024
 #: a hop to a thread, and a gigabyte is a lot of hops.
 _SEND_CHUNK = 256 * 1024
 
-#: ``data.json``'s decompressed size.
-DATA_JSON_MAX_BYTES = 32 * 1024 * 1024
+#: ``data.json``'s decompressed size, and how many values it may hold. It is
+#: the one part of an archive that is read into memory, and parsing costs far
+#: more than the file's size: Python holds a string with one emoji in it at
+#: four bytes a character, and holds it twice (the decoded text, then the
+#: parsed value), and every object is a dict of a few hundred bytes. The
+#: backend has 512 MB and runs at 340 to 380 MB once warm, so the two caps are
+#: set for the worst file inside both to cost under 120 MB while it is parsed.
+#: The dearest found measured 117 MB: dicts nested in dicts, each under a key
+#: of its own, up to the value count, then one long string with an emoji in
+#: it. A real export's is a few megabytes. Parsing in the worker, which has
+#: the room, is what would let the caps rise (#1054).
+DATA_JSON_MAX_BYTES = 8 * 1024 * 1024
 
-#: How many values ``data.json`` may hold, counted as its commas and opening
-#: brackets before it is parsed. A size cap alone does not bound what parsing
-#: costs: 32 MB of ``[],[],…`` is 22 million lists and about 800 MB once
-#: Python has built them, from a file that deflates to a few kilobytes. The
-#: count is taken over the raw bytes, so commas in prose count too. An export
-#: is written one value to an indented line, most of them with a key, so a
-#: genuine file would have to be little but short values to reach this before
-#: it reached the size cap.
-#:
-#: The two bounds together do not make parsing cheap, only bounded: the worst
-#: file inside both measured about 380 MB while it was parsed (a string with
-#: one astral character in it costs four bytes a character, twice over). See
-#: docs/OPERATIONS.md.
-DATA_JSON_MAX_VALUES = 2_000_000
+#: Counted before parsing by :func:`count_json_values`: every comma, colon and
+#: opening bracket outside a string, which is every value and every key. A
+#: size cap alone does not bound what parsing costs: 8 MB of ``[],[],…`` is
+#: five million lists from a file that deflates to a few kilobytes. Text
+#: inside strings is not counted, so a long transcript full of commas is as
+#: many values as it has fields. A genuine file reaches the size cap before
+#: this one unless it is nothing but short fields.
+DATA_JSON_MAX_VALUES = 400_000
+
+#: A JSON string (or the start of one that never ends), or one of the four
+#: characters that are counted. The string half is possessive and always
+#: matches from an opening quote (a string cut off at the end of the file is
+#: taken to the end), so the scan is one pass however the file is written: a
+#: pattern that could fail from a quote would be tried again from every later
+#: one.
+_JSON_TOKEN = re.compile(rb'"(?:[^"\\]|\\.)*+(?:"|\\?\Z)|([,:\[{])', re.DOTALL)
+
+
+def count_json_values(raw: bytes | bytearray, stop_after: int | None = None) -> int:
+    """How many values and keys the JSON text *raw* holds, without parsing
+    it: its commas, colons and opening brackets, outside strings.
+
+    With *stop_after*, the count stops one past it: enough to know the text
+    is over, without walking the rest. Nothing is built while counting; a
+    substitution or a list of matches would cost more memory than the parse
+    this exists to prevent.
+    """
+    # Most files are settled without looking inside strings at all: the four
+    # characters cannot be more outside strings than they are in total.
+    total = raw.count(b",") + raw.count(b":") + raw.count(b"[") + raw.count(b"{")
+    if stop_after is not None and total <= stop_after:
+        return total
+    counted = 0
+    for token in _JSON_TOKEN.finditer(raw):
+        if token.lastindex:
+            counted += 1
+            if stop_after is not None and counted > stop_after:
+                break
+    return counted
+
 
 #: An archive with more entries than this is refused. A campaign of several
 #: hundred sessions and a few thousand pages has a few thousand.
@@ -507,8 +544,7 @@ class Archive:
         :data:`DATA_JSON_MAX_VALUES` values."""
         held = bytearray()
         self._read(name, cap, held.extend)
-        values = held.count(b",") + held.count(b"[") + held.count(b"{")
-        if values > DATA_JSON_MAX_VALUES:
+        if count_json_values(held, DATA_JSON_MAX_VALUES) > DATA_JSON_MAX_VALUES:
             raise Refused(
                 f"{name} holds more than an import reads "
                 f"({DATA_JSON_MAX_VALUES:,} values). Nothing was imported."

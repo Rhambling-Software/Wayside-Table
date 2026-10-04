@@ -119,10 +119,13 @@ def test_an_entry_over_its_cap_by_an_honest_header_is_refused_unread(monkeypatch
     )
 
 
-def test_data_json_has_a_fixed_cap_of_32_mb():
-    assert archive_zip.DATA_JSON_MAX_BYTES == 32 * MB
-    # 33 MB of spaces around a valid document: a few kilobytes on the wire.
-    content = _zip({"data.json": b" " * (33 * MB) + b"{}"})
+def test_data_json_has_a_fixed_cap_of_8_mb():
+    """8 MB, not more, because of what parsing costs in a 512 MB backend: see
+    the constants in ``archive_zip``. The worst file found inside this cap and
+    the value count measured about 117 MB while it was parsed."""
+    assert archive_zip.DATA_JSON_MAX_BYTES == 8 * MB
+    # 9 MB of spaces around a valid document: a few kilobytes on the wire.
+    content = _zip({"data.json": b" " * (9 * MB) + b"{}"})
     assert len(content) < 64 * 1024
     with pytest.raises(Refused, match="larger than an import takes"):
         Archive.from_bytes(content).read_json(
@@ -149,7 +152,7 @@ def test_a_header_that_declares_large_is_refused_before_it_is_read(monkeypatch):
         zipfile.ZipFile, "open", lambda *a, **k: pytest.fail("the entry was opened")
     )
     with pytest.raises(Refused, match="larger than an import takes"):
-        archive.read_bytes("data.json", 32 * MB)
+        archive.read_bytes("data.json", 8 * MB)
 
 
 def test_a_header_that_declares_more_than_the_stream_holds_is_refused():
@@ -334,11 +337,93 @@ def test_json_nested_past_the_parsers_depth_is_refused():
 def test_json_with_more_values_than_an_import_reads_is_refused_unparsed(monkeypatch):
     """Size alone does not bound what parsing costs: every ``[]`` is three
     bytes in the file and a list in memory. Counted before it is parsed."""
-    assert archive_zip.DATA_JSON_MAX_VALUES == 2_000_000
-    content = _zip({"data.json": b"[" + b"[]," * 1_100_000 + b"0]"})
+    assert archive_zip.DATA_JSON_MAX_VALUES == 400_000
+    content = _zip({"data.json": b"[" + b"[]," * 210_000 + b"0]"})
     monkeypatch.setattr(json, "loads", lambda *a, **k: pytest.fail("it was parsed"))
+    with pytest.raises(Refused) as refused:
+        Archive.from_bytes(content).read_json("data.json", 8 * MB)
+    assert str(refused.value) == (
+        "data.json holds more than an import reads (400,000 values). "
+        "Nothing was imported."
+    )
+
+
+def test_exactly_the_most_values_is_read_and_one_more_is_not():
+    most = archive_zip.DATA_JSON_MAX_VALUES
+    # One opening bracket, then a comma between each pair of numbers.
+    at_the_bound = b"[" + b"1," * (most - 1) + b"1]"
+    assert archive_zip.count_json_values(at_the_bound) == most
+    parsed = Archive.from_bytes(_zip({"data.json": at_the_bound})).read_json(
+        "data.json", 8 * MB
+    )
+    assert len(parsed) == most
     with pytest.raises(Refused, match="holds more than an import reads"):
-        Archive.from_bytes(content).read_json("data.json", 32 * MB)
+        Archive.from_bytes(_zip({"data.json": b"[" + b"1," * most + b"1]"})).read_json(
+            "data.json", 8 * MB
+        )
+
+
+def test_values_are_counted_outside_strings_only():
+    """A value is a comma, a colon or an opening bracket that JSON means. The
+    same characters in a transcript are text."""
+    count = archive_zip.count_json_values
+    assert count(b'{"a": [1, 2, {"b": null}]}') == 7
+    assert count(b'{"a, b: [x]{": [1, "c,d", {"e\\"f,": null}]}') == 7
+    assert count(b'"a string, alone: [not] {structure}"') == 0
+    # A string cut off at the end of the file is a string to its end.
+    assert count(b'["never closed, : [ {') == 1
+    assert count(b'["ends in a backslash\\') == 1
+    # Stopping early says "over" and no more.
+    assert count(b"[" * 50, stop_after=10) == 11
+    assert count(b"[" * 5, stop_after=10) == 5
+
+
+def test_a_file_that_is_mostly_prose_is_as_many_values_as_it_has_fields():
+    """Seven megabytes of transcript with a comma and a colon on every line
+    is a handful of values, and is read."""
+    line = (
+        "Priya: we pay, then, the harbour toll, and ask, again, about it \U0001f600\n"
+    )
+    data = {"schema_version": "17", "sessions": [{"transcript": line * 16_000}] * 7}
+    raw = json.dumps(data, ensure_ascii=False, indent=2).encode()
+    assert 7 * MB < len(raw) < 8 * MB
+    # Enough of them that the quick total cannot settle it: the strings have
+    # to be looked past.
+    assert raw.count(b",") + raw.count(b":") > archive_zip.DATA_JSON_MAX_VALUES
+    assert archive_zip.count_json_values(raw) < 50
+    parsed = Archive.from_bytes(_zip({"data.json": raw})).read_json("data.json", 8 * MB)
+    assert len(parsed["sessions"]) == 7
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'"' + b'\\"' * 2_000_000 + b",:" * 250_000,
+        b'"' + b'\\"' * 2_000_000 + b"\\",
+        b'"\\' * 2_000_000,
+        b'"' + b'\\\n"x' * 1_000_000 + b"\\",
+        b'"' * 4_000_000 + b"," * 500_000,
+        b'"",' * 1_400_000,
+    ],
+    ids=[
+        "escaped quotes, never closed",
+        "ends on a lone backslash",
+        "quote, backslash",
+        "backslash, newline",
+        "nothing but quotes",
+        "empty strings",
+    ],
+)
+def test_counting_is_one_pass_whatever_the_file_holds(raw):
+    """The count runs on every upload before anything else looks at the
+    JSON, so it must not be the expensive thing: a pattern that can fail from
+    a quote is tried again from every later quote, and four megabytes of them
+    is hours. Each of these is seconds at the worst."""
+    import time
+
+    started = time.monotonic()
+    archive_zip.count_json_values(raw, archive_zip.DATA_JSON_MAX_VALUES)
+    assert time.monotonic() - started < 30
 
 
 def test_json_within_its_bounds_is_read():
@@ -683,15 +768,15 @@ async def test_the_route_refuses_a_chunked_upload_with_no_length(api, limit, spo
 
 
 async def test_the_route_refuses_a_data_json_that_unpacks_past_its_cap(api, spools):
-    """#1054: a few kilobytes of zip, 33 MB of ``data.json``. It was read
+    """#1054: a few kilobytes of zip, 9 MB of ``data.json``. It was read
     whole, with no cap, and parsed."""
-    content = _zip({"data.json": b" " * (33 * MB) + json.dumps(_minimal()).encode()})
+    content = _zip({"data.json": b" " * (9 * MB) + json.dumps(_minimal()).encode()})
     assert len(content) < 64 * 1024
     response = await _post(api, content)
     assert response.status_code == 422, response.text
     assert response.json() == {
         "detail": (
-            "'data.json' in this archive is larger than an import takes (32 MB). "
+            "'data.json' in this archive is larger than an import takes (8 MB). "
             "Nothing was imported."
         )
     }

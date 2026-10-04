@@ -3,11 +3,16 @@
   unless changed (#991 part 2, #1054).** An import used to hold the whole
   upload in memory, up to 100 MB, and read `data.json` out of it with no cap
   on what it unpacked to, so a small file could exhaust the backend's memory.
+  That read is now bounded, and a file written to be expensive that is inside
+  the bounds no longer exhausts a backend at its default 512 MB (the dearest
+  found took about 117 MB while it was parsed). The bounds on `data.json` are
+  low for that reason; parsing it in the worker, which would let them rise,
+  remains (#1054).
   The upload is now received into a temporary file as it arrives and read
   from there one entry at a time: an entry's declared size is checked before
   it is read and its real size counted as it is, `data.json` may unpack to at
-  most 32 MB and 2,000,000 values, and an archive with an encrypted entry,
-  two entries of one name or more than 20,000 entries is refused. Each
+  most 8 MB and hold at most 400,000 values, and an archive with an encrypted
+  entry, two entries of one name or more than 20,000 entries is refused. Each
   refusal is a `422` that says what was wrong. An export is built in a
   temporary file and downloaded by the browser from a link, with its length,
   where the page used to hold the whole zip in memory first. **The largest

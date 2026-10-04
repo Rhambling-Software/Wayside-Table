@@ -5213,15 +5213,15 @@ Any signed-in user. `multipart/form-data` with one field, `file`: the export's `
 | It has more than 20,000 entries | `This archive has more than 20,000 files in it, which is more than a Quest Board export holds. Nothing was imported.` |
 | Two entries share a name | `This archive holds two files named '<name>'. A Quest Board export never does. Nothing was imported.` |
 | An entry is encrypted | `This archive is password-protected, and an import cannot read it. Import the export as Quest Board made it.` |
-| `data.json` unpacks to more than 32 MB | `'data.json' in this archive is larger than an import takes (32 MB). Nothing was imported.` |
-| `data.json` holds more than 2,000,000 values (counted as its commas and opening brackets) | `data.json holds more than an import reads (2,000,000 values). Nothing was imported.` |
+| `data.json` unpacks to more than 8 MB | `'data.json' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
+| `data.json` holds more than 400,000 values (its commas, colons and opening brackets outside strings: every value and every key) | `data.json holds more than an import reads (400,000 values). Nothing was imported.` |
 | `data.json` is not JSON, or is nested too deeply to parse | `data.json is not valid JSON: …` / `data.json is nested too deeply to read.` |
 | `data.json` is JSON but not an object | `data.json is not a Quest Board export: it must hold one object.` |
 | A page's picture unpacks to more than the picture limit (`MEDIA_MAX_UPLOAD_BYTES`, 8 MB) | `Lore entry '<title>' has an invalid bundled image: '<path>' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
 | An entry is larger than its header says, or does not match its checksum | `'<name>' in this archive is damaged and could not be read. Nothing was imported.` (or `… is not the size the archive says it is.`) |
 | Everything read from it, together, is over the import limit | `This archive unpacks to more than the 1,024 MB this server takes in an import. Nothing was imported.` |
 
-The fixed bounds (`data.json`'s 32 MB and 2,000,000 values, 20,000 entries) are not settings. `data.json` is the one part of the archive that is read into memory, and parsing it costs more than its size: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk".
+The fixed bounds (`data.json`'s 8 MB and 400,000 values, 20,000 entries) are not settings. `data.json` is the one part of the archive that is read into memory, and parsing it costs many times its size, so its bounds are set by the backend's 512 MB and not by how large an export might be: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". They would rise if the parse moved to the worker (#1054, still open for that).
 
 An import of a file whose `schema_version` is newer than this server reads is refused with a `422` that says so: `This archive was made by a newer Quest Board (export schema version N); this one reads up to version M. Update this Quest Board, then import it again.` (A server older than #1009 words it `Unsupported export schema version 'N'. Supported versions: …`.)
 
