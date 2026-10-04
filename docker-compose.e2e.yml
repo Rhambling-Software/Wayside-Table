@@ -84,6 +84,7 @@ services:
     # `mkdir -p` working without touching the host.
     volumes: !override
       - backups:/app/backups
+      - media:/app/media
 
   backend:
     env_file: !override [.env.e2e]

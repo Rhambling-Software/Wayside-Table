@@ -1288,6 +1288,9 @@ docker compose exec backend alembic upgrade head
   redefines `worker`'s volumes needs it
   added by hand), or the snapshot silently does nothing rather than failing —
   `snapshot_directory` logs and skips a volume that is not mounted.
+  An install whose `media` volume predates v4.5.0 and is still root-owned needs
+  no manual step: the `migrate` service, which runs as root on every `up` and
+  under `make migrate-safe`, hands it to the app user once (#1064).
 - **`audio_temp` volume** — **not** transient, despite the name, and covered by
   the built-in backup only if you turn it on (below). Recordings here are
   frequently the only copy of something:
