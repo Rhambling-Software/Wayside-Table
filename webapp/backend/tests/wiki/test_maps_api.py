@@ -165,6 +165,31 @@ async def test_a_map_over_the_cap_is_refused(api, world, db, monkeypatch):
     assert response.status_code == 422
 
 
+async def test_a_damaged_map_image_is_a_422_not_a_500(api, world, db):
+    """A picture whose header reads and whose pixels do not: a JPEG cut short.
+    It used to pass the checks and fail in the re-encode, as a 500."""
+    whole = io.BytesIO()
+    img = Image.new("RGB", (96, 64))
+    img.putdata([((x * 7) % 256, (y * 11) % 256, 90) for y in range(64) for x in range(96)])
+    img.save(whole, format="JPEG")
+    half = whole.getvalue()[: len(whole.getvalue()) // 2]
+
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    await db.commit()
+
+    url = f"/api/campaigns/{world.campaign.id}/maps/{m.id}"
+    response = await api(
+        "dana", "POST", f"{url}/image", files={"file": ("map.jpg", half, "image/jpeg")}
+    )
+    assert response.status_code == 422, response.text
+    assert "damaged or incomplete" in response.json()["detail"]
+
+    after = (await api("dana", "GET", url)).json()
+    assert after["has_image"] is False
+    assert after["tiles_status"] == "none"
+
+
 # ── The private files route: the image, and a tile (W7) ────────────────────
 
 
