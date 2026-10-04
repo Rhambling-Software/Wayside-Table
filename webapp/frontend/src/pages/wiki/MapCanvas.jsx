@@ -37,6 +37,7 @@ const ALWAYS_LABELLED = new Set(["place", "portal"]);
 
 function iconFor({ kind, label, gm, selected, quiet }) {
   const root = document.createElement("span");
+  root.className = "qmk__pt";
   const glyph = document.createElement("span");
   glyph.className = "qmk__glyph";
   glyph.setAttribute("aria-hidden", "true");

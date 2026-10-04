@@ -236,12 +236,33 @@
 
 /* Markers on the canvas (Leaflet divIcons). The glyph sits on the point;
    the label hangs under it. */
+/* The marker is a 24px target (44px on a coarse pointer), centred on its
+   point: Leaflet places the icon's top-left, so the negative margin pulls the
+   box back by half, and `.qmk__pt` is the zero-size origin the glyph and label
+   hang from, exactly where they hung when the icon itself had no size (D278,
+   #367, WCAG 2.5.8). The dot is the size it was. Two markers closer than 24px
+   have overlapping targets; the one on top takes the press, and the other is
+   still reached by Tab. Position is Leaflet's own (`absolute`). */
 .qmk {
-  position: relative;
-  width: 0;
-  height: 0;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
   background: none;
   border: 0;
+}
+@media (pointer: coarse) {
+  .qmk {
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+  }
+}
+.qmk__pt {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
 }
 .qmk__glyph {
   position: absolute;

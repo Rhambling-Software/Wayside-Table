@@ -61,7 +61,7 @@ export function ShownStrip({ reveals, cardIds, takingId, failed, onTakeBack, onR
                 ) : (
                   <button
                     type="button"
-                    className="linkish"
+                    className="linkish linkish--block"
                     aria-describedby={`shown-${r.id}`}
                     onClick={() => onTakeBack(r)}
                   >

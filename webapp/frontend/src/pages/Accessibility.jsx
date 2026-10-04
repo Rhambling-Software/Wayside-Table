@@ -43,7 +43,6 @@ const GAPS = [
     "cards are moved by dragging; there is a keyboard way, and it is slower.",
   ],
   ["The map", "panning and zooming need a pointer."],
-  ["Map markers", "they are small for a finger or a pointer."],
   [
     "Status changes",
     "when one appears with its message, not every screen reader announces it; a manual pass with a screen reader is still to do.",

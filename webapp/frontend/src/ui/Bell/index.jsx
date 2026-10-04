@@ -314,7 +314,7 @@ export function Bell({
               Notifications
             </h2>
             {count > 0 ? (
-              <button type="button" className="linkish" onClick={onMarkAll}>
+              <button type="button" className="linkish linkish--block" onClick={onMarkAll}>
                 Mark all read
               </button>
             ) : (

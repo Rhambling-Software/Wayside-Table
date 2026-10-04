@@ -82,11 +82,11 @@ function Name({ opt, kind, feel, campaignId, sessionId, onDescription, onReroll 
         {state.wiki === "done" ? (
           <Done>In the wiki as {opt.name}</Done>
         ) : (
-          <button type="button" className="linkish" disabled={state.wiki === "busy"} onClick={save}>
+          <button type="button" className="linkish linkish--block" disabled={state.wiki === "busy"} onClick={save}>
             {state.wiki === "failed" ? "Not saved. Try again" : "Save to the wiki"}
           </button>
         )}
-        <button type="button" className="linkish" disabled={state.reroll === "busy"} onClick={reroll}>
+        <button type="button" className="linkish linkish--block" disabled={state.reroll === "busy"} onClick={reroll}>
           {state.reroll === "busy" ? "Writing…" : state.reroll === "failed" ? "Not rewritten. Try again" : "Another description"}
         </button>
       </span>

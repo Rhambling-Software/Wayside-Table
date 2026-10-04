@@ -104,7 +104,7 @@ export function ArticlePicker({ campaignId, label, value, onChange, multiple = f
             {g.items.map((r) => (
               <li key={r.id} className="lk">
                 <span className="lk__title">{r.title}</span>
-                <button type="button" className="linkish" onClick={() => pick(r)} aria-label={`Choose ${r.title}`}>
+                <button type="button" className="linkish linkish--block" onClick={() => pick(r)} aria-label={`Choose ${r.title}`}>
                   Choose
                 </button>
               </li>

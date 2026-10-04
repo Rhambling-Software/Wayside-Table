@@ -123,7 +123,7 @@ function Recap({ sessionId }) {
   if (folded) {
     return (
       <div>
-        <button type="button" className="linkish coldfold" aria-expanded="false" onClick={() => fold(false)}>
+        <button type="button" className="linkish linkish--block coldfold" aria-expanded="false" onClick={() => fold(false)}>
           <Icon name="recap" /> Previously on — show
         </button>
       </div>
