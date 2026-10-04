@@ -433,6 +433,24 @@ describe("New campaign · importing a file", () => {
     ).toBeInTheDocument();
   });
 
+  it("says what the server said when the file is over the limit (#991 part 2)", async () => {
+    const detail =
+      "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign.";
+    const refused = Object.assign(new Error(detail), { status: 413, body: { detail } });
+    api.importCampaign.mockRejectedValue(refused);
+    await chooseImport();
+
+    await userEvent.upload(
+      screen.getByLabelText("The export file"),
+      new File(["zip"], "a.zip", { type: "application/zip" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(screen.getByText("The file was not imported")).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong on our side/)).toBeNull();
+  });
+
   it("says so when the file did not import", async () => {
     api.importCampaign.mockRejectedValue(new Error("nope"));
     await chooseImport();

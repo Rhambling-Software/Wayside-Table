@@ -74,6 +74,25 @@ export const saveMemberSearchScope = (scope) =>
     errorMessage: "Could not save the search setting",
   });
 
+// ── The largest campaign import (#991 part 2, IS-486) ───────────────────────
+//
+// `{ mb, min_mb, max_mb, default_mb }`. The server holds a number outside the
+// range to it and answers with what it stored.
+
+export const fetchImportLimit = (options = {}) =>
+  request("/api/admin/settings/import-limit", {
+    ...options,
+    cache: false,
+    errorMessage: "Could not read the import limit",
+  });
+
+export const saveImportLimit = (mb) =>
+  request("/api/admin/settings/import-limit", {
+    method: "PUT",
+    body: JSON.stringify({ mb }),
+    errorMessage: "Could not save the import limit",
+  });
+
 // ── Campaigns, instance-wide (ADMIN-2, API-014/015) ─────────────────────────
 
 // `includeDeleted` also lists the campaigns in the bin (they come back with

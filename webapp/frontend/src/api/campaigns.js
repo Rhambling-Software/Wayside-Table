@@ -759,21 +759,27 @@ export const appendStorylineChapter = (campaignId) =>
 
 /**
  * Download a campaign data export as a zip file.
- * Triggers a browser download rather than returning parsed JSON.
+ *
+ * The browser makes the download itself, from a link (#991 part 2): an export
+ * can be a gigabyte, and fetching it as a blob held all of it in the page's
+ * memory before a byte reached the disk. The server names the file
+ * (`Content-Disposition`) and says how long it is, so the browser shows its
+ * own progress.
+ *
+ * A link cannot report a failure back, so the campaign is asked for first:
+ * a session that has ended, a campaign that is gone or a server that is not
+ * answering rejects here, and the button shows it as it always did. A failure
+ * while the server builds the file is the browser's failed download.
  */
-export async function exportCampaign(campaignId, campaignName) {
-  const blob = await request(`${BASE}/${campaignId}/export`, {
-    responseType: "blob",
-    errorMessage: "Export failed",
-  });
-  const url = URL.createObjectURL(blob);
+export async function exportCampaign(campaignId) {
+  await request(`${BASE}/${campaignId}`, { cache: false, errorMessage: "Export failed" });
   const a = document.createElement("a");
-  a.href = url;
-  a.download = `${campaignName.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "_") || "campaign"}_export.zip`;
+  a.href = `${BASE}/${campaignId}/export`;
+  // Empty: a download, named by the server.
+  a.download = "";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 /**

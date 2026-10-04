@@ -37,7 +37,7 @@ import { createCampaign, fetchCampaigns, importCampaign } from "../api/campaigns
 import { fetchGameSystems } from "../api/gameSystems.js";
 import { HOME, NEW_CAMPAIGN } from "../vocabulary.js";
 import { browserZone, formatSessionTime, zonedNaiveToUtcIso } from "../utils/datetime.js";
-import { ImportedBanner, ImportFields } from "../components/ImportCampaignForm.jsx";
+import { ImportedBanner, ImportFailedBanner, ImportFields } from "../components/ImportCampaignForm.jsx";
 import "./NewCampaign.css";
 
 /** The four ways in, each with the one line that says what it means. */
@@ -390,11 +390,9 @@ export default function NewCampaign() {
           />
         )}
 
-        {(create.failed || runImport.failed) && (
-          <Banner
-            kind="warn"
-            title={start === "import" ? "The file was not imported" : "The campaign was not created"}
-          >
+        {start === "import" && runImport.failed && <ImportFailedBanner error={runImport.error} />}
+        {start !== "import" && create.failed && (
+          <Banner kind="warn" title="The campaign was not created">
             Something went wrong on our side. Nothing was saved — try again.
           </Banner>
         )}

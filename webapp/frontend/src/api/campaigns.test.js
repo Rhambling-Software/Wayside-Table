@@ -10,6 +10,7 @@ import { request } from "./client.js";
 import {
   changesCampaignList,
   eraseMemberRecordings,
+  exportCampaign,
   fetchSessionTitleSuggestions,
   regenerateSessionTitleSuggestions,
   startLoreDraft,
@@ -167,5 +168,52 @@ describe("changesCampaignList", () => {
     "/api/campaignsx",
   ])("ignores %s", (path) => {
     expect(changesCampaignList(path)).toBe(false);
+  });
+});
+
+// ── The export is a download the browser makes (#991 part 2) ─────────────────
+
+describe("campaigns API client — exportCampaign", () => {
+  let clicked;
+  let click;
+
+  beforeEach(() => {
+    clicked = [];
+    click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+      clicked.push({ href: this.getAttribute("href"), download: this.getAttribute("download") });
+    });
+  });
+
+  afterEach(() => {
+    click.mockRestore();
+  });
+
+  it("asks for the campaign, then follows a link to the export", async () => {
+    request.mockResolvedValue({ id: "campaign-1" });
+    await exportCampaign("campaign-1", "The Amberwake Accord");
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1", {
+      cache: false,
+      errorMessage: "Export failed",
+    });
+    // A plain link: the browser downloads it, named and sized by the server.
+    expect(clicked).toEqual([{ href: "/api/campaigns/campaign-1/export", download: "" }]);
+    expect(document.querySelector("a[download]")).toBeNull();
+  });
+
+  it("never fetches the export itself, so none of it is held in the page", async () => {
+    request.mockResolvedValue({ id: "campaign-1" });
+    await exportCampaign("campaign-1", "The Amberwake Accord");
+    for (const [path, options] of request.mock.calls) {
+      expect(path).not.toMatch(/\/export$/);
+      expect(options?.responseType).toBeUndefined();
+    }
+  });
+
+  it("rejects, and follows no link, when the campaign cannot be reached", async () => {
+    request.mockRejectedValue(new Error("Export failed"));
+    await expect(exportCampaign("campaign-1", "The Amberwake Accord")).rejects.toThrow("Export failed");
+    expect(clicked).toEqual([]);
   });
 });
