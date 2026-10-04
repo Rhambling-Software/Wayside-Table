@@ -157,6 +157,12 @@ async def upload_map_image(db: AsyncSession, map_: Map, data: bytes) -> Map:
     except files_service.AttachmentError as exc:
         raise MapError(str(exc)) from exc
 
+    # A picture that came in an import and is still waiting for the worker
+    # to check it (#991) is not this map's picture any more: the GM has
+    # just given it one. Removed, so the check finds nothing to put in its
+    # place.
+    files_service.imported_map_path(map_.campaign_id, map_.id).unlink(missing_ok=True)
+
     map_.image_path = path
     map_.width = width
     map_.height = height

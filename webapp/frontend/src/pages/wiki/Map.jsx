@@ -488,7 +488,9 @@ export default function MapPage() {
     const t = setInterval(() => {
       fetchMap(campaignId, current.id)
         .then((m) => {
-          if (m?.tiles_status && m.tiles_status !== "cutting") run();
+          // Its tiles are cut; or its picture has just arrived (a map that
+          // came in an import has none until the server has checked it, #991).
+          if (m?.tiles_status && (m.tiles_status !== "cutting" || m.has_image !== current.has_image)) run();
         })
         .catch(() => {});
     }, 4000);
@@ -735,8 +737,9 @@ export default function MapPage() {
       )}
       {current.tiles_status === "cutting" && <Busy>Cutting {current.name} into tiles, so it pans smoothly on a phone…</Busy>}
       {current.tiles_status === "failed" && gm && (
-        <Banner kind="warn" title="The map couldn’t be cut into tiles">
-          {current.tiles_failure_reason || "Try its picture again."} It still shows, just more slowly.
+        <Banner kind="warn" title={current.has_image ? "The map couldn’t be cut into tiles" : "The map’s picture couldn’t be used"}>
+          {current.tiles_failure_reason || "Try its picture again."}
+          {current.has_image && " It still shows, just more slowly."}
         </Banner>
       )}
 

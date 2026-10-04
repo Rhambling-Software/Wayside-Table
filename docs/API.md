@@ -5181,26 +5181,29 @@ Returns the edit history for a lore entry, newest first. Requires GM role.
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `data.json` — everything, for `POST /api/campaigns/import` (schema version 17: each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–16, including 2–10's `private`/`public` notes and `session_notes`)
+- `data.json` — everything, for `POST /api/campaigns/import` (schema version 18: each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–17, including 2–10's `private`/`public` notes and `session_notes`)
 - `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
 - `wiki/<type>_<title>.md` — one file per approved lore entry that is not in the bin. A quest's file has a `## Quest` section (status, main or side, who gave it, the reward, the sessions it started and ended in, and its objectives), and a page with a sheet a `## Stat block` section (the block as the page prints it). Both are the GM's own view: an objective or a line the table does not read is there, followed by `  - Visibility: <kind>`, as a fact is
 - `media/lore/<key>.<ext>` — a live page's picture; `media/bin/lore/<key>.<ext>` — the picture of a page in the bin
+- `media/files/<key>_<n>.<ext>` — a live page's attachments (a handout's PDF, an image, a text file), in the order they were added; `media/bin/files/<key>_<n>.<ext>` — those of a page in the bin (schema 18)
+- `media/maps/<key>.<ext>` — each map's original image (schema 18). A map's tiles are not in the archive: they are cut again on the server that imports it
 - `milestones.md` — all milestones in chronological order
 - `members.md` — member roster: each member's name and role on one line, and their character under it (`  - Character: *Name* (the character's pronouns: …)`), then sheet URL and notes. The pronouns are the character's and say so; a player's own pronouns are never in the archive
-- `README.md` — campaign overview; it counts the live pages, and says how many pages are in the bin
+- `README.md` — campaign overview; it counts the live pages, says how many pages are in the bin, and under `## Files left out` lists each file the archive had no room for, with its page or its map (see "Files and the map", below)
 
-**Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"` and a `Content-Length`. The archive is built in a temporary file on the server and sent from it (#991 part 2), so it is the server's disk that an export needs room on, not its memory: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". Pictures are stored in the archive as they are; the text is deflated. The web app follows a link to this route, so the browser makes the download itself.
+**Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"` and a `Content-Length`. The archive is built in a temporary file on the server and sent from it (#991 part 2), so it is the server's disk that an export needs room on, not its memory: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". Pictures, attachments and maps are stored in the archive as they are, copied from their files and never held in memory; the text is deflated. **The archive is made to fit this server's own import limit** (`GET /api/admin/settings/import-limit`): a file that would take it past the limit is left out and listed, so an export can always be imported where it was made. The web app follows a link to this route, so the browser makes the download itself.
 
 #### Importing: `POST /api/campaigns/import`
 
 Any signed-in user. `multipart/form-data` with one field, `file`: the export's `.zip`. It always makes a new campaign, owned and run by whoever imports it. Rate limit: 5 a minute.
 
-**Response `201`:** `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }] }`
+**Response `201`:** `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }], "files_left_out": [{ "kind": "picture|attachment|map", "name": "string", "reason": "export|limit|pixels|too_large|count", "size_bytes": 0 }] }`. `files_left_out` (schema 18) is each file that did not come, with the page or the map it belongs to: see "Files and the map", below. Both lists are `[]` when everything came.
 
 **The file's size.** The largest file an import takes is an instance setting, **1 GB unless an administrator has changed it** (`GET|PUT /api/admin/settings/import-limit`, 100 MB to 4 GB). The limit is the file's own size, and the same number bounds what the archive may unpack to.
 
 - `413` `{"detail": "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign."}`: the file is over the limit. A request with a `Content-Length` over it is refused before any of the file is read; one without (a chunked upload) is refused the moment the bytes received pass it. Nothing over the limit is written to disk. The server may answer while the client is still sending.
 - `507` `{"detail": "This server ran out of room while receiving the file. Nothing was imported."}`: the disk the upload is held on filled up.
+- `507` `{"detail": "This server ran out of room while storing the campaign's files. Nothing was imported."}`: the media volume filled up as a picture, an attachment or a map was stored (schema 18). What the import had stored is removed.
 
 **When the import is refused before its body is read** (#991 part 2, so that a slow or many-at-once upload cannot exhaust the server's disk or memory):
 
@@ -5224,9 +5227,13 @@ Any signed-in user. `multipart/form-data` with one field, `file`: the export's `
 | `data.json` holds more than 400,000 values (its commas, colons and opening brackets outside strings: every value and every key) | `data.json holds more than an import reads (400,000 values). Nothing was imported.` |
 | `data.json` is not JSON, or is nested too deeply to parse | `data.json is not valid JSON: …` / `data.json is nested too deeply to read.` |
 | `data.json` is JSON but not an object | `data.json is not a Quest Board export: it must hold one object.` |
-| A page's picture unpacks to more than the picture limit (`MEDIA_MAX_UPLOAD_BYTES`, 8 MB) | `Lore entry '<title>' has an invalid bundled image: '<path>' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
+| In a file older than schema 18, a page's picture unpacks to more than the picture limit (`MEDIA_MAX_UPLOAD_BYTES`, 8 MB). In a schema 18 file it is left out and listed instead (`too_large`) | `Lore entry '<title>' has an invalid bundled image: '<path>' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
+| Two files in `data.json` (attachments or maps' pictures) name one entry (schema 18) | `This archive names '<path>' as more than one file. A Quest Board export never does. Nothing was imported.` |
+| An attachment is not an image, a PDF or plain text, or is one that cannot be read (schema 18) | `Lore entry '<title>' has an invalid bundled file: Unsupported file type: <type>. Allowed: an image, a PDF or plain text.` (or the upload route's own words for a damaged image or PDF) |
+| A map's picture is not a JPEG, PNG, WebP or GIF, or its header cannot be read (schema 18) | `Map '<name>' has an invalid bundled image: Unsupported image type: <type>. Allowed: JPEG, PNG, WebP, GIF.` |
+| `data.json` names a file that is not in the archive, and does not say it was left out | `Lore entry '<title>' references missing file '<path>'.` / `Map '<name>' references missing image asset '<path>'.` |
 | An entry is larger than its header says, or does not match its checksum | `'<name>' in this archive is damaged and could not be read. Nothing was imported.` (or `… is not the size the archive says it is.`) |
-| Everything read from it, together, is over the import limit | `This archive unpacks to more than the 1,024 MB this server takes in an import. Nothing was imported.` |
+| Everything read from it, together, is over the import limit | `This archive unpacks to more than the 1,024 MB this server takes in an import. Nothing was imported.` In a schema 18 file this is `data.json` alone going over: a picture, an attachment or a map that would go over is **left out and listed** instead (`files_left_out`), and the import goes on |
 
 The fixed bounds (`data.json`'s 8 MB and 400,000 values, 20,000 entries) are not settings. `data.json` is the one part of the archive that is read into memory, and parsing it costs many times its size, so its bounds are set by the backend's 512 MB and not by how large an export might be: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". They would rise if the parse moved to the worker (#1054, still open for that).
 
@@ -5270,7 +5277,7 @@ Each page has every field a page in `lore_entries` has, plus `deleted_at` (when 
 
 What a wiki page has that no page's export carries stays behind, for a binned page as for a live one: its history, drafts and suggestions, attached files, map pins, the wiki's feed, and each person's own notes; and of its sheet, the sheet's own history and a character still being started (below).
 
-**On import** every page in `wiki_bin.pages` is written with `deleted_at` already set, in the same INSERT as the row. It is never live and then binned, and the import is one transaction, so a failed import leaves no row at all. (A page's picture already written to the private store when an import fails is left there, for a live page as for a binned one: a file with no row behind it, which no route serves.) Then:
+**On import** every page in `wiki_bin.pages` is written with `deleted_at` already set, in the same INSERT as the row. It is never live and then binned, and the import is one transaction, so a failed import leaves no row at all, and no file: what it had written to the private store is removed with it (#991 part 2; before that a page's picture stayed there, with no row behind it). Then:
 
 - **It keeps its time.** `deleted_at` is the file's, so the bin counts down from where it was. A time in the future, one that cannot be read, or none at all, becomes the moment of the import: being listed in `wiki_bin` is what bins a page, and a file cannot buy one longer in the bin than the bin gives. `deleted_by_member_key` is read by nobody: members come in as placeholders, so who binned it is `null`.
 - **A page already past the bin's days when it arrives gets seven days from the import (#1055, D270).** One whose time is already up (`deleted_at` plus the instance's bin days is no later than the moment of the import) is not destroyed by the import and is not left to the next daily purge either: it is in the bin with a `purge_at` seven days away, and a GM can restore it until then. It is stored as `deleted_at` = the import's moment + 7 days - the bin's days (never later than the import, since the bin's days are never under 7), so the bin's list and `purge_trashed_lore_entries` both count `deleted_at` plus the bin's days and agree on the date; the list's `deleted_at` for such a page is therefore earlier than the day the page was really binned in either campaign. A page with any time left, even one day, keeps its own `deleted_at` and its own `purge_at`. Exporting an imported campaign writes the stored time as it stands, so an extended page imported again at once has about seven days left and is not extended a second time, and no stored time is ever in the future.
@@ -5362,6 +5369,62 @@ Before schema 17 a quest came back as a plain page (no status, giver, reward or 
 - A file from before schema 17 has no `parties`, and its awards all come back as the party's, as they did.
 
 **A part that is not what it should be refuses the import** with the ordinary `422` `{"detail": "…"}` naming the page: a page's `stats` whose lines are not lines or whose values are not a map (in a file of any schema version: it is stored as it arrives, and used to come in and then fail whenever the page was opened); `parties` that is not a list of named parties; a `quest` or `sheet` that is not an object, a status no quest has, rows that are not objects, two rows of a sheet with one `id`, text PostgreSQL cannot hold (a NUL, half a surrogate pair), a number JSON cannot (`NaN`, `Infinity`), or nesting deeper than 64. Each sheet that comes in is also read once, as a GM's page reads it, before the import answers; one that cannot be read refuses the import. A file from before schema 17 has neither key, and a `quest` or `sheet` in a file that says it is older is not read.
+
+#### Files and the map (schema 18, #991 part 2)
+
+Before schema 18 an export carried a page's picture and no other file. A handout came back without its PDF, and no part of the map travelled at all.
+
+**A page's attachments** are on the page's own object, in upload order:
+
+```json
+"attachments": [
+  {"kind": "pdf", "bytes": 482113, "pages": 3, "created_at": "…", "asset_path": "media/files/12_0.pdf"}
+]
+```
+
+So they go where the page goes: a page in the bin is in `wiki_bin.pages` and nowhere else, and its files are under `media/bin/files/`. On import each file is read within the upload's cap (`MEDIA_MAX_UPLOAD_BYTES`) and put through the check its upload went through (type by content; an image re-encoded clean; a PDF's pages counted), which stores it under a new random name in the new campaign's **private** store. `kind`, `bytes` and `pages` in the file are not trusted: the stored row says what the check found. `asset_path` is only the name of an entry to look up in the archive. It is never used as a path: where a file lands is built from ids the importing server has just made. **Who may read a file is its page's to say**, as it is for an upload: the page's audience, or a live showing of it. Both come back narrowed (a page for named people is the GMs'), so a file is never open to anyone its page is not.
+
+**The map** is one section, `atlas`, with five lists. Rows name each other by keys the export gives them; no id of the old server is in it.
+
+| List | Each row |
+|------|----------|
+| `atlases` | `{key, name, audience: {kind}, root_map_key, created_at}` |
+| `maps` | `{key, atlas_key, name, scale_label, audience: {kind}, parent_marker_key, created_at, image_asset_path}`. `image_asset_path` is the map's original image in the archive (`media/maps/<key>.<ext>`), or `null` for a map with none |
+| `markers` | `{key, map_key, x, y, kind, label, line, lore_key, org_lore_key, child_map_key, audience: {kind}, revealed_at, created_at}`: the page it is about, its organisation's page and the map it zooms into, by their keys |
+| `links` | `{from_marker_key, to_marker_key, note, audience: {kind}}`: a travel link, which may join markers on two maps |
+| `trail` | `{party_key, session_key, marker_key, map_key, x, y, days_on_road, created_at}`: each party's stops, oldest first |
+
+What an import does with it:
+
+- **Audiences narrow, and never widen.** `table` and `party` are kept. Everything else (`mine`, `chosen`, a kind this server does not know, and a row with no `audience` at all: the export always writes one) comes back as `gm`, for an atlas, a map, a marker and a link alike. A party other than the main one is already written as `gm` by the export.
+- **A marker that comes back as the GMs' is not revealed.** `revealed_at` means "widened from GM-only, and can be narrowed back"; a marker narrowed to `gm` has it dropped, whatever the file says. One the table or the party kept keeps it (never later than now), so its Undo still works.
+- **References are remapped or dropped.** A marker's page, organisation and child map, a map's parent marker, an atlas's first map, a stop's session and marker are looked up among the rows this import made; a key that finds nothing leaves the reference empty. A row that cannot exist without what it names is left out: a map with no atlas, a marker with no map, a link missing an end, a stop with no party or no place. No reference is ever left pointing at a row of another campaign.
+- **Tiles are cut again.** A map's picture is copied in, in pieces, and checked by the worker once the import has committed (it has the memory to decode a map; the backend does not: `docs/OPERATIONS.md`). Until then the map has no image and `tiles_status` is `cutting`, as it is after an upload. The worker puts the file through the upload's own check, makes it the map's image, and cuts its tiles. If the check fails there, the import has already answered: the map has no picture, `tiles_status` is `failed`, and `tiles_failure_reason` says why in words. A picture the map was given by an upload in the meantime is kept, and the import's is dropped. A map whose check was never queued or was lost (the server stopped between the import's commit and the hand-off) is failed the same way by the hourly sweep, once it has waited 8 hours.
+- **A part that is not what it should be refuses the import**, with the ordinary `422` naming it: `atlas` that is not an object, a list in it that is not a list of objects, a name that is not text or is longer than the map's own forms allow (200 characters for a name, a scale or a marker's label, 2,000 for a marker's line, 500 for a link's note), a marker of no known kind, a position that is not a finite number, days on the road that is not a whole number of zero or more.
+- **In a file that says it is older than 18**, `atlas` and every page's `attachments` are not read, and no file of theirs is unpacked.
+
+**A file with no room is left out, and listed.** Five things can leave a file out:
+
+| `reason` | When | Where it is said |
+|----------|------|------------------|
+| `export` | The archive, with the file, would be larger than the exporting server's import limit. Files are asked in turn (pictures, then attachments, then maps), so a large file with no room does not keep out a smaller one after it. In `data.json` the file's object keeps its place with its path `null` and `"left_out": true` (`"image_left_out": true` for a page's or a map's picture) | The archive's `README.md`, under `## Files left out`, each with its page or its map and its size (a page in the bin is not named); and `files_left_out` when the archive is imported |
+| `limit` | The archive is within the importing server's limit as a file, but with this file the import would unpack to more than it. The file is not read, so what is left of the limit stays for the files after it | `files_left_out` |
+| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4000×3000 (12 million), in a file of any schema version | `files_left_out` |
+| `too_large` | The file is larger than the server takes for one file of its kind (`MEDIA_MAX_UPLOAD_BYTES` for a page's picture or an attachment, `MAP_MAX_UPLOAD_BYTES` for a map's picture). A stored file can be over the cap its own upload passed, because what is stored is the upload re-encoded; and two servers' caps can differ. The export leaves such a file out by its own server's caps (`"left_out_reason": "too_large"`, or `"image_left_out_reason"`), and the import by the importing server's. Only for a size the entry declares honestly: one that holds more than it says is refused | The README, in a paragraph of its own; `files_left_out` |
+| `count` | The file holds more than an import brings: a picture for at most **200 maps**, and at most **5,000 attachments**. The maps and pages past that still come, without those files | `files_left_out` |
+
+```json
+"files_left_out": [
+  {"kind": "map", "name": "The Amber Coast", "reason": "limit", "size_bytes": 64312887},
+  {"kind": "attachment", "name": "The harbourmaster's letter", "reason": "export", "size_bytes": 7340032}
+]
+```
+
+`name` is the page's title or the map's name. `size_bytes` is `null` where the file does not say (a picture the export left out). The page or the map itself always comes; only the file does not. Raising the limit (Admin → Import a campaign) and exporting or importing again brings it.
+
+**Left out is only for a file that is honestly too big.** An entry that is larger than it says, damaged, encrypted, compressed in a way an export never uses, named as more than one file, or not a file of an allowed type refuses the whole import, as before.
+
+**A refused or failed import leaves no file behind.** Files are written as the import reads them, under the new campaign's id. If the import does not commit, for any reason and at any point (a refusal on the last map as much as on the first page, an error, the client going away), everything stored under that id is removed. Before this a page's picture written by a failed import stayed in the private store, with no row to serve it by.
 
 #### What is in any other bin does not travel (#990)
 

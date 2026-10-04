@@ -5,6 +5,8 @@ parameterised paths (/{campaign_id}) so FastAPI matches them first.
 """
 
 import asyncio
+import errno
+import logging
 import re
 import uuid
 import zipfile
@@ -626,6 +628,7 @@ class NPCResponse(BaseModel):
 
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _hide_pending_proposal(entry, is_gm: bool):
@@ -1368,6 +1371,24 @@ class ImportLeftOut(BaseModel):
     rules: str
 
 
+class ImportFileLeftOut(BaseModel):
+    """A file the import did not bring (#991 part 2): a page's picture, an
+    attachment on a page, or a map's picture. Its page or its map came."""
+
+    kind: Literal["picture", "attachment", "map"]
+    # The page's title, or the map's name.
+    name: str
+    # ``export``: the export left it out, to stay within the limit of the
+    # server that made it. ``limit``: with it this import would have unpacked
+    # to more than this server's limit. ``pixels``: the picture has more
+    # pixels than this server checks.
+    # ``too_large``: it is larger than this server, or the one that made the
+    # export, takes for one file of its kind. ``count``: the file holds more
+    # files of its kind than an import brings.
+    reason: Literal["export", "limit", "pixels", "too_large", "count"]
+    size_bytes: int | None = None
+
+
 class ImportResponse(BaseModel):
     id: uuid.UUID
     name: str
@@ -1376,6 +1397,9 @@ class ImportResponse(BaseModel):
     # came in, with the block they printed; loading the rules and importing
     # again brings the sheets. See ``sheet_archive``.
     sheets_left_out: list[ImportLeftOut] = Field(default_factory=list)
+    # The files that did not come (#991 part 2, export schema 18), each with
+    # the page or the map it belongs to. See ``files_archive``.
+    files_left_out: list[ImportFileLeftOut] = Field(default_factory=list)
 
 
 @router.post(
@@ -1417,8 +1441,16 @@ async def import_campaign_endpoint(
     campaign) is a 413, refused on its ``Content-Length`` or, without one, the
     moment it goes over. An archive that is not what it says it is, or
     unpacks to more than the limit, is a 422.
+
+    A page's attachments and the map come with their files (export schema
+    18). A file that would take the import past the limit is left out and
+    listed in the answer (``files_left_out``); one that is not what it says
+    it is refuses the import. An import that fails, for any reason and at
+    any point, leaves none of its files behind. A map's picture is checked by
+    the worker once the import has committed, and its tiles cut then
+    (``app.tasks.map_tiles.restore_imported_map``).
     """
-    from app.services import archive_zip
+    from app.services import archive_zip, files_service
     from app.services.import_service import ImportError as ImportErr, import_campaign
 
     # A place in the in-flight limit, taken before a byte of the body is read
@@ -1434,8 +1466,10 @@ async def import_campaign_endpoint(
         await db.commit()
 
         upload = await archive_zip.spool_upload(request, limit)
+        report: dict = {}
+        committed = False
+        commit_tried = False
         try:
-            report: dict = {}
             try:
                 archive = await archive_zip.off_loop(
                     archive_zip.Archive, upload.file, limit
@@ -1445,12 +1479,53 @@ async def import_campaign_endpoint(
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
                 )
+            except OSError as exc:
+                if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                    # The media volume filled up as a file was stored.
+                    raise HTTPException(
+                        status_code=507,
+                        detail=(
+                            "This server ran out of room while storing the "
+                            "campaign's files. Nothing was imported."
+                        ),
+                    ) from None
+                raise
 
+            commit_tried = True
             await db.commit()
+            committed = True
             await db.refresh(campaign)
         finally:
             # Closing it is removing it: the file never had a name.
             upload.file.close()
+            # The files the import wrote are the new campaign's, and if the
+            # import did not commit there is no such campaign (#991 part 2):
+            # a refusal, an error, a failed commit or the client going away,
+            # on the first page or the last map. Queued on the archive
+            # thread, behind any read still running there, before anything
+            # is awaited: so it happens even if this request is cancelled
+            # again while it waits, and nothing is written after it.
+            #
+            # One case is not known to have failed: the commit was sent and
+            # the wait for it raised or was cancelled. It may have landed,
+            # and then these are a live campaign's files. So after a commit
+            # was tried they go only if a fresh look finds no such campaign;
+            # if the look cannot be had, they stay. (Files left with no
+            # campaign are a waste of disk. Files removed from under a
+            # campaign are its handouts and maps.)
+            new_id = report.get("campaign_id")
+            if (
+                not committed
+                and new_id is not None
+                and (not commit_tried or await _import_never_landed(new_id))
+            ):
+                await asyncio.shield(
+                    archive_zip.after_reads(
+                        files_service.discard_campaign_media, report["campaign_id"]
+                    )
+                )
+
+        await _check_imported_maps(db, report.get("maps_to_check") or [])
 
     from sqlalchemy import select as sel, func as sqlfunc
     from app.models.unlinked_member import UnlinkedMember as UnlinkedMemberModel
@@ -1468,7 +1543,63 @@ async def import_campaign_endpoint(
         name=campaign.name,
         unlinked_member_count=stub_count,
         sheets_left_out=report.get("sheets_left_out") or [],
+        files_left_out=report.get("files_left_out") or [],
     )
+
+
+async def _import_never_landed(campaign_id: uuid.UUID) -> bool:
+    """Whether the campaign an import was committing is known not to exist:
+    asked in a session of its own, after a commit that did not return. True
+    only for a look that worked and found no row."""
+    from sqlalchemy import select as sel
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+
+    try:
+        # A connection of its own, outside the pool the lost commit came from
+        # (and the only session helper allowed outside database.py, #814).
+        async with task_session() as fresh:
+            found = await fresh.scalar(
+                sel(Campaign.id).where(Campaign.id == campaign_id)
+            )
+    except Exception:  # noqa: BLE001 — not known, so not assumed
+        logger.warning(
+            "Could not tell whether imported campaign %s was committed; "
+            "its files are kept",
+            campaign_id,
+        )
+        return False
+    return found is None
+
+
+async def _check_imported_maps(db: AsyncSession, map_ids: list[uuid.UUID]) -> None:
+    """Ask the worker to check each imported map's picture and cut its
+    tiles, now that the import has committed (#991 part 2). A map that could
+    not be queued says so on its page, and its unchecked file is removed: an
+    import that worked is not failed for it."""
+    if not map_ids:
+        return
+    from app.models.map import Map
+    from app.tasks.map_tiles import IMPORTED_CHECK_DIED, restore_imported_map
+
+    unqueued: list[uuid.UUID] = []
+    for map_id in map_ids:
+        try:
+            await enqueue(restore_imported_map, str(map_id))
+        except Exception:  # noqa: BLE001 — the broker is down; told on the map
+            logger.warning("Could not queue the check of imported map %s", map_id)
+            unqueued.append(map_id)
+    if not unqueued:
+        return
+    for map_id in unqueued:
+        m = await db.get(Map, map_id)
+        if m is None:
+            continue
+        m.tiles_status = "failed"
+        m.tiles_failure_reason = IMPORTED_CHECK_DIED
+        files_service.imported_map_path(m.campaign_id, m.id).unlink(missing_ok=True)
+    await db.commit()
 
 
 # ── Join (literal path — must precede /{campaign_id}) ─────────────────────────
@@ -7677,12 +7808,19 @@ async def regenerate_session_title_suggestions(
 # any of it, but it would bring the pages in without their quests and sheets
 # and say nothing, so the version says the file carries them and an older
 # one refuses it. See ``quest_archive`` and ``sheet_archive``.
-EXPORT_SCHEMA_VERSION = "17"
-
-#: Where a page's picture goes in the archive. A binned page's is named apart
-#: from the live pages', as its page is.
-_EXPORT_LIVE_MEDIA = "media/lore"
-_EXPORT_BIN_MEDIA = "media/bin/lore"
+#
+# 18 (#991 part 2, D273): the files. A page carries its ``attachments``, each
+# with the archive entry that holds it (``media/files/``, or
+# ``media/bin/files/`` for a page in the bin), and ``atlas`` holds the map:
+# atlases, maps, markers, links and the parties' trails, with each map's
+# original image under ``media/maps/``. Tiles do not travel. A file that would
+# take the archive past this server's import limit is left out: its object
+# keeps its place with no path and ``left_out`` (``image_left_out`` for a
+# picture), and the README lists it. An older Quest Board would bring the
+# pages in without their files and the campaign without its map and say
+# nothing, so the version says the file carries them and an older one refuses
+# it. See ``files_archive`` and ``atlas_archive``.
+EXPORT_SCHEMA_VERSION = "18"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -7728,6 +7866,10 @@ async def export_campaign(
     - npcs.md    — NPC roster
     - milestones.md
     - members.md
+    - media/     — each page's picture and attachments, and each map's
+      original image (``files_archive``, ``atlas_archive``). A file that
+      would take the archive past this server's import limit is left out,
+      and the README lists it with its page or its map.
 
     Nothing in a bin is in any of them (#990): a soft-deleted row, and what
     hangs off it, stays behind. The one exception is a wiki page (#1009,
@@ -7756,7 +7898,9 @@ async def export_campaign(
     from app.models.game_system import GameSystem
     from app.services import (
         archive_zip,
+        atlas_archive,
         discussion_archive,
+        files_archive,
         party_archive,
         prep_shelf_archive,
         quest_archive,
@@ -8250,13 +8394,8 @@ async def export_campaign(
                 "audience": {"kind": _export_kind(e, main_party)},
                 "summary": e.summary,
                 "image_url": e.image_url,
-                "image_asset_path": (
-                    (_EXPORT_LIVE_MEDIA if e.deleted_at is None else _EXPORT_BIN_MEDIA)
-                    + f"/{lore_key[e.id]}{image_path.suffix.lower()}"
-                    if (image_path := get_entry_image_path(campaign.id, e.id))
-                    is not None
-                    else None
-                ),
+                # Set below, with the page's other files (``files_archive``).
+                "image_asset_path": None,
                 "created_at": _iso(e.created_at),
                 "updated_at": _iso(e.updated_at),
                 "session_appearances": lore_appearances.get(e.id, []),
@@ -8503,6 +8642,46 @@ async def export_campaign(
     # still says what its sheets mean. See ``sheet_archive``.
     data["sheet_definitions"] = sheet_definitions
     data["parties"] = parties_out
+    # The files (v18, #991 part 2): each page's picture and attachments, on
+    # the page's own object so a binned page's go into the bin with it, and
+    # the map with each map's original image. Which of them the archive has
+    # room for is settled as it is written, below. See ``files_archive`` and
+    # ``atlas_archive``.
+    page_objects = [
+        (e.id, page, e.deleted_at is not None)
+        for e, page in zip(
+            all_pages,
+            [*data["lore_entries"], *data["wiki_bin"]["pages"]],
+            strict=True,
+        )
+    ]
+    export_files: list[files_archive.ExportFile] = [
+        picture
+        for page_id, page, binned in page_objects
+        if (
+            picture := files_archive.picture_file(
+                page,
+                lore_key[page_id],
+                get_entry_image_path(campaign.id, page_id),
+                binned=binned,
+            )
+        )
+        is not None
+    ]
+    export_files += await files_archive.export_attachments(
+        db, campaign_id, page_objects, lore_key
+    )
+    data["atlas"], map_files = await atlas_archive.export_atlas(
+        db,
+        campaign_id,
+        lore_key=lore_key,
+        session_key=session_key,
+        party_key=party_key,
+        main_party=main_party,
+    )
+    export_files += map_files
+    # The archive is made to fit what this server would take back (D273).
+    import_limit = await settings_service.get_campaign_import_limit_bytes(db)
     # Story arcs, prep sheets and the shelf (v15, #830): the GMs', and marked
     # so. See ``prep_shelf_archive`` for what travels and what does not.
     data.update(
@@ -8529,26 +8708,8 @@ async def export_campaign(
     approved_lore = lore_entries  # already filtered above
 
     def _write_export_entries(zf: zipfile.ZipFile) -> None:
-        # data.json — machine-readable, used by import. Encoded as it is
-        # written, never held whole as text.
-        archive_zip.write_json(zf, "data.json", data)
-
-        for entry in all_pages:
-            image_path = get_entry_image_path(campaign.id, entry.id)
-            if image_path is None:
-                continue
-            folder = (
-                _EXPORT_LIVE_MEDIA if entry.deleted_at is None else _EXPORT_BIN_MEDIA
-            )
-            # From its file to the zip's, never through memory. Stored, not
-            # deflated: a picture is compressed already.
-            zf.write(
-                image_path,
-                f"{folder}/{lore_key[entry.id]}{image_path.suffix.lower()}",
-                compress_type=zipfile.ZIP_STORED,
-            )
-
-        # README.md
+        # README.md: put together here, and written last, when it is known
+        # which files the archive had room for.
         readme_lines = [f"# {campaign.name}", ""]
         if campaign.game_system:
             readme_lines.append(f"**System:** {campaign.game_system}  ")
@@ -8571,7 +8732,6 @@ async def export_campaign(
                 "was exported. They are in `data.json` only, and an import puts "
                 "them back in the bin, with the time left that they had._",
             ]
-        zf.writestr("README.md", "\n".join(readme_lines))
 
         # sessions/<date>_<title>.md
         # The table note: what everyone at the table could read (D97). The
@@ -8714,6 +8874,18 @@ async def export_campaign(
                 if member.character_sheet_notes:
                     lines.append(f"  - Notes: {member.character_sheet_notes}")
             zf.writestr("members.md", "\n".join(lines))
+
+        # The files, and what names them. Everything a person reads is in
+        # the zip by now, so what is left of the limit is known: a file with
+        # no room is left out and marked so in ``data``, which is why
+        # data.json is written only here (machine-readable, used by import;
+        # encoded as it is written, never held whole as text). Each file
+        # goes from its own file to the zip's, never through memory.
+        left_out = files_archive.settle(zf, data, export_files, import_limit)
+        archive_zip.write_json(zf, "data.json", data)
+        files_archive.write_files(zf, export_files)
+        readme_lines.extend(files_archive.readme_left_out(left_out, import_limit))
+        zf.writestr("README.md", "\n".join(readme_lines))
 
     safe_name = _safe_filename(campaign.name)
     filename = f"{safe_name}_export.zip"

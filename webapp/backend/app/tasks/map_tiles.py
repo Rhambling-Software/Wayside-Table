@@ -21,9 +21,12 @@ claimed as done — see the PR description and the report.
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import logging
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
 from app.database import task_session
 from app.tasks.celery_app import celery_app
@@ -76,9 +79,69 @@ def cut_tiles(img) -> Iterator[tuple[int, int, bytes]]:
             yield x0 // TILE_SIZE, y0 // TILE_SIZE, out.getvalue()
 
 
+@contextmanager
+def one_map_at_a_time() -> Iterator[None]:
+    """Hold the worker to one map's picture at a time, across its processes.
+
+    Decoding a map takes memory by its pixels: checking a 49 MP picture
+    peaked at 500 MB, and cutting its tiles decodes it again. The worker has
+    1 GB and runs two tasks at once, and an import queues one task per map.
+    Five 70 MB maps imported together, two at a time, took the worker to
+    806 MB (measured, #991 part 2); two 49 MP ones would not have fitted.
+    One at a time, and with what each frees handed back, the same five
+    peaked at 562 MB and four 49 MP ones at 702 MB.
+
+    A lock on a file in the media volume, which every worker process shares.
+    The kernel lets it go when the process that holds it dies, so a killed
+    check does not hold the next one up. Where the volume cannot lock (some
+    network filesystems) the work goes ahead unlocked, as it did before.
+    """
+    from app.config import settings
+
+    try:
+        directory = Path(settings.media_root) / "private"
+        directory.mkdir(parents=True, exist_ok=True)
+        lock = open(directory / ".map-pictures.lock", "w")  # noqa: SIM115
+    except OSError:
+        yield
+        return
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError:
+            logger.warning("map pictures: the media volume cannot lock; going on")
+        yield
+    finally:
+        # Before the next process takes the lock: what this one freed is
+        # the room the next one needs.
+        _give_back_memory()
+        lock.close()
+
+
+def _give_back_memory() -> None:
+    """Hand the memory a map's picture took back to the system.
+
+    Freeing it is not enough. glibc keeps freed memory in the process that
+    freed it, and each worker process that had decoded a map went on holding
+    a hundred megabytes or more of nothing: after five maps the idle worker
+    stood at 425 MB where it had started at 207 MB (measured, #991 part 2),
+    and the next map's peak is counted on top of that. ``malloc_trim`` is
+    glibc's; on anything else this does nothing.
+    """
+    import ctypes
+    import gc
+
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 @celery_app.task(name="app.tasks.map_tiles.cut_map_tiles")
 def cut_map_tiles(map_id: str) -> dict:
-    return asyncio.run(_cut_map_tiles_async(map_id))
+    with one_map_at_a_time():
+        return asyncio.run(_cut_map_tiles_async(map_id))
 
 
 async def _cut_map_tiles_async(map_id: str) -> dict:
@@ -124,3 +187,137 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
                 await db.commit()
             logger.warning("cut_map_tiles %s failed: %s", map_id, exc)
             return {"status": "failed", "map_id": map_id, "error": str(exc)}
+
+
+# ── A map's picture that came in an import (#991, export schema 18) ─────────
+
+#: What the GM's map page says when an imported picture did not pass.
+IMPORTED_NOT_AN_IMAGE = (
+    "This map's picture came in an import and couldn't be read as an image, "
+    "so the map has no picture. Add its picture again."
+)
+IMPORTED_CHECK_DIED = (
+    "This map's picture came in an import and the server couldn't finish "
+    "checking it, so the map has no picture. Add its picture again."
+)
+IMPORTED_TOO_LARGE = (
+    "This map's picture came in an import and is too large for this server "
+    "to check, so the map has no picture."
+)
+
+
+@celery_app.task(name="app.tasks.map_tiles.restore_imported_map")
+def restore_imported_map(map_id: str) -> dict:
+    # An import queues one of these per map. One at a time, the check and
+    # the tiles both: see ``one_map_at_a_time``.
+    with one_map_at_a_time():
+        return asyncio.run(_restore_imported_map_async(map_id))
+
+
+async def _restore_imported_map_async(map_id: str) -> dict:
+    """Check the picture an import left for this map, make it the map's
+    image, and cut its tiles.
+
+    The import copied the file to ``files_service.imported_map_path`` without
+    decoding it, which the backend has no room to do (see that module). Here
+    it goes through ``files_service.save_map_image``, the same check an upload
+    gets: type by content, size cap, re-encoded clean. Only then does the map
+    have an image, and its tiles are cut by the same code as an upload's.
+
+    **Tried once.** Tasks are redelivered when their worker dies
+    (``task_acks_late``), and a picture that takes more memory than the
+    worker has would be redelivered to kill the next one. So the file is
+    renamed before it is opened, and a delivery that finds the renamed file
+    knows an earlier one died on it: the map is marked failed, in words, and
+    the file removed.
+    """
+    from app.models.map import Map
+    from app.services import files_service
+
+    async with task_session() as db:
+        m = await db.get(Map, uuid.UUID(map_id))
+        if m is None:
+            logger.warning("restore_imported_map: map %s no longer exists", map_id)
+            return {"status": "gone", "map_id": map_id}
+
+        waiting = files_service.imported_map_path(m.campaign_id, m.id)
+        checking = files_service.imported_map_checking_path(m.campaign_id, m.id)
+
+        async def failed(words: str, why: str) -> dict:
+            # Nothing has been written to the row by any path that ends
+            # here, so there is nothing to roll back first.
+            waiting.unlink(missing_ok=True)
+            checking.unlink(missing_ok=True)
+            m.tiles_status = "failed"
+            m.tiles_failure_reason = words
+            await db.commit()
+            logger.warning("restore_imported_map %s failed: %s", map_id, why)
+            return {"status": "failed", "map_id": map_id, "error": why}
+
+        if m.image_path:
+            # The map has a picture already, and it is the one to keep. Three
+            # ways here: this delivery is a repeat of one that finished; an
+            # earlier one died after it had saved the picture and before it
+            # had removed the file it checked; or a GM added a picture
+            # while this check was waiting its turn, and theirs is not to be
+            # written over by the import's. Only the tiles are left to do.
+            waiting.unlink(missing_ok=True)
+            checking.unlink(missing_ok=True)
+        elif checking.exists():
+            return await failed(IMPORTED_CHECK_DIED, "an earlier check did not finish")
+        elif not waiting.exists():
+            return await failed(IMPORTED_NOT_AN_IMAGE, "no imported picture found")
+        else:
+            waiting.rename(checking)
+            done = await _check_imported_picture(db, m, checking, failed)
+            if done is not None:
+                return done
+
+    return await _cut_map_tiles_async(map_id)
+
+
+async def _check_imported_picture(db, m, checking, failed) -> dict | None:
+    """Put the file at *checking* through the upload's check and make it
+    the map's image. None when it is; the failure's answer when it is not."""
+    from app.services import files_service
+
+    try:
+        files_service.imported_map_size(checking)
+        data = checking.read_bytes()
+        path, width, height, size = files_service.save_map_image(
+            data, m.campaign_id, m.id
+        )
+        del data
+    except files_service.MapTooLarge as exc:
+        return await failed(IMPORTED_TOO_LARGE, str(exc))
+    except files_service.AttachmentError as exc:
+        return await failed(IMPORTED_NOT_AN_IMAGE, str(exc))
+    except Exception as exc:  # noqa: BLE001 — told plainly, the log has it
+        return await failed(IMPORTED_CHECK_DIED, repr(exc))
+
+    m.image_path = path
+    m.width = width
+    m.height = height
+    m.bytes = size
+    m.tiles_status = "cutting"
+    m.tiles_failure_reason = None
+    # Committed before the tiles: the map shows its picture, untiled,
+    # while they are cut.
+    await db.commit()
+    checking.unlink(missing_ok=True)
+    return None
+
+
+def fail_lost_imported_map(m) -> None:
+    """A map whose imported picture was never checked, because the task that
+    would have checked it was never queued or was lost: say so on its page,
+    and remove the file that was waiting. For the hourly sweep
+    (``reminder_tasks.unstick_lost_tasks``)."""
+    from app.services import files_service
+
+    files_service.imported_map_path(m.campaign_id, m.id).unlink(missing_ok=True)
+    files_service.imported_map_checking_path(m.campaign_id, m.id).unlink(
+        missing_ok=True
+    )
+    m.tiles_status = "failed"
+    m.tiles_failure_reason = IMPORTED_CHECK_DIED

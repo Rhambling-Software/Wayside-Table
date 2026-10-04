@@ -195,3 +195,34 @@ it("a filter takes a kind off the map and out of the list", async () => {
   expect(await screen.findByRole("heading", { name: "On this map · 1" })).toBeInTheDocument();
   expect(drawn.props.markers.map((m) => m.id)).toEqual(["k-town"]);
 });
+
+// A map that came in an import has no picture until the server has checked
+// the file (#991 part 2, IS-489). If the check fails there is nothing to
+// show, and the page must not say there is.
+it("a map whose imported picture could not be used says so, and does not say it still shows", async () => {
+  world({ gm: true });
+  const reason =
+    "This map’s picture came in an import and couldn’t be read as an image, so the map has no picture. Add its picture again.";
+  api.fetchMaps.mockResolvedValue([
+    { ...COAST, has_image: false, width: null, height: null, tiles_status: "failed", tiles_failure_reason: reason },
+    TOWN,
+  ]);
+  renderPage();
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("The map’s picture couldn’t be used")).toBeInTheDocument();
+  expect(within(alert).getByText(reason)).toBeInTheDocument();
+  expect(screen.queryByText(/It still shows/)).toBeNull();
+  expect(screen.getByText("The Amber Coast has no picture yet.")).toBeInTheDocument();
+});
+
+it("a map whose tiles failed still has its picture, and says it still shows", async () => {
+  world({ gm: true });
+  api.fetchMaps.mockResolvedValue([
+    { ...COAST, tiles_status: "failed", tiles_failure_reason: "The server couldn’t save the map’s tiles." },
+    TOWN,
+  ]);
+  renderPage();
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("The map couldn’t be cut into tiles")).toBeInTheDocument();
+  expect(alert.textContent).toContain("The server couldn’t save the map’s tiles. It still shows, just more slowly.");
+});

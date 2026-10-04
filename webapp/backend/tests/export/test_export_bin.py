@@ -18,9 +18,9 @@ off the binned page everything that can hang off a page, and then look:
   original time, a player reads nothing of it in either, and Restore brings
   back the same page in both;
 * at **the rows as they are inserted**: the page is never live, not even
-  inside the import's transaction, and a failed import leaves no row (a
-  picture it had already written stays in the private store, with no row to
-  serve it by, as a live page's does);
+  inside the import's transaction, and a failed import leaves no row (nor,
+  since #991 part 2, a picture it had already written: see
+  ``test_export_files_maps``);
 * at a **hand-made file**: a row marked deleted anywhere but ``wiki_bin`` is
   still skipped, and an older file imports as it always did.
 
@@ -616,7 +616,7 @@ async def test_a_binned_page_is_in_the_wiki_bin_and_in_nothing_a_person_reads(
 ):
     seeded = await _seed(api, world, db, tiny_png_bytes)
     _, archive, data = await _export(api, world)
-    assert data["schema_version"] == "17"
+    assert data["schema_version"] == "18"
     key = _bin_key(data)
 
     # ── What a person reads: none of the page, and none of any other bin ──

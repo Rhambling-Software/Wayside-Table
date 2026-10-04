@@ -61,6 +61,7 @@ A = {
     'IS-356': (D, '‘How do you want to start?’ — blank, a template, a one-shot, import; then Creating and Created'),
     'IS-469': (X, '#991, built without a drawing: under “Imported …”, the sheets that did not come over and the rules each needs; still to be drawn'),
     'IS-487': (X, '#991 part 2, built without a drawing: under “The file was not imported”, the server’s own sentence for a file over the limit or one it would not read; still to be drawn'),
+    'IS-488': (X, '#991 part 2, built without a drawing: under “Imported …”, the files that did not come over, each with its page or map and why; still to be drawn'),
     'IS-376': (D, 'Hosted, no free slot: ‘You have no free campaign slot’, Create waiting, Add a slot'),
   },
   'HOME-3': {

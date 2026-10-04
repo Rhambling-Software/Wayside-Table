@@ -2019,7 +2019,8 @@ see the end of this section.
   limit — about 4 GB at the default, or four times whatever you raise it to.
   A third import per worker is refused at once (`503`) without being spooled,
   and a second from the same user (`429`). Each export under way holds its own
-  size: `data.json` plus the campaign's pictures. So size the spool for
+  size: `data.json` plus the campaign's pictures, attachments and map images,
+  and never more than the import limit (below). So size the spool for
   `(workers × 2 ×` import limit`)` plus a little, not for the rate limit (5 a
   minute per client bounds how fast they start, not how many run).
 - **Nothing to clean up.** The files have no name: they are created anonymous
@@ -2031,6 +2032,84 @@ see the end of this section.
 - **Time.** The frontend's nginx waits 30 minutes on the import route. An
   import that would take longer than your proxies wait fails at the proxy;
   there is no background import.
+
+**Files in an archive, and the media volume (export schema 18).** An export
+carries each page's picture and attachments and each map's original image
+(#991 part 2). Three things follow for whoever runs the server.
+
+- **An export fits the import limit.** A file that would take the archive past
+  this server's import limit is left out, and the archive's `README.md` lists
+  it with its page or its map. If a GM reports files missing from an export,
+  that list says which, and raising the limit (Admin → Import a campaign)
+  before exporting again brings them. An import leaves a file out the same
+  way when it would unpack to more than the limit, and says so on its result
+  screen.
+- **An import writes to the media volume as it reads.** Files land under
+  `media/private/campaigns/<new campaign id>/`, so an import needs room on the
+  media volume for the archive's files as well as room in the spool for the
+  archive. A map's tiles are not in the archive: the worker cuts them again,
+  and they take about as much room again as the map's image.
+- **A failed import removes what it wrote.** If an import is refused or fails
+  at any point, everything under the new campaign's media directory is
+  removed before the request ends. (If the backend process is killed
+  mid-import, that directory is left with no campaign row; it is safe to
+  delete a directory under `media/private/campaigns/` whose id is not a
+  campaign's.)
+
+**Map images are checked in the worker, not the backend.** Checking a picture
+means decoding it, and decoding goes by pixels. Measured on the upload's own
+check in a bare interpreter (70 MB before it starts), in a container held to
+512 MB: a 10 MB JPEG of 4000×3000 peaked at 173 MB, a 70 MB PNG of 5000×4900
+at 403 MB, a 54 MB JPEG of 7000×7000 at 500 MB, and a 60 MB PNG of 8192×6144
+with transparency at 515 MB. The backend has 512 MB and runs at 340 to 425 MB
+warm, so none of these fits there. An import therefore copies each map's image
+to disk in pieces, without decoding it, and the worker (1 GB) checks it after
+the import has committed, then cuts its tiles.
+
+Measured through nginx on a seeded stack at the default limits: an import of
+five 70 MB maps answered in about 20 seconds with the backend at 374 MB (it
+stood at 361 MB before), and the worker peaked at 562 MB; four 54 MB maps of
+49 million pixels each took the worker to 702 MB. **The worker takes one
+map's picture at a time**, an upload's tiles included, by a lock file on the
+media volume (`media/private/.map-pictures.lock`), and hands the memory back
+after each. Without that, two at a time, the same five maps took it to 806 MB
+and left it holding 425 MB idle. Things to know:
+
+- **The worker must be running** for an imported map to get its picture. Until
+  it has checked the file the map shows no picture and says its tiles are
+  being cut. If the broker is down when the import commits, the map says its
+  picture could not be checked, and a GM adds it again.
+- **A picture larger than an 8K map export (8192×6144, about 50 million
+  pixels) is not brought over**, and the import's result screen says so. A
+  450 KB PNG of 12000×12000 was killed for memory at 512 MB and at 1 GB
+  alike, so file size is no guide. A check that does kill its worker is not
+  retried: the next delivery marks the map's picture as failed instead of
+  opening the file again.
+- **A page's picture or an image attachment of more than 4000×3000 pixels
+  (12 million, over all its frames) is not brought over either.** Those are
+  decoded in the backend, where a 4000×3000 JPEG costs about 100 MB over
+  what the process holds already. The same picture can still be *uploaded*:
+  the upload routes have no such bound yet (#1074).
+- **An import brings a picture for at most 200 maps, and at most 5,000
+  attachments.** Each map's picture is a worker task and a set of tiles,
+  taken one at a time; 200 large maps are under two hours of the worker's
+  time. Past either number the maps and pages still come, and the result
+  screen lists the files that did not.
+- **A map left waiting is failed after 8 hours.** If the backend stops
+  between an import's commit and handing its maps to the worker, the maps
+  would say their tiles are being cut for ever. The hourly
+  `unstick_lost_tasks` sweep marks such a map's picture as failed and
+  removes the file that was waiting; a GM adds the picture again.
+- **If you have lowered the worker's `mem_limit`** below 1 GB, a large
+  imported map may fail its check; the map then says so on its page and a GM
+  adds its picture again. The lock needs a media volume that supports
+  `flock`; on one that does not, maps are handled two at a time as before.
+
+The same check runs **in the backend** for an ordinary upload of a map
+(`POST /api/campaigns/{id}/maps/{map_id}/image`), a page's picture and an
+image attachment, where these figures mean a large picture can take the
+backend past its `mem_limit`. That was so before an import carried files, and
+this does not change it.
 
 **`data.json` and the backend's memory.** Whatever the limit is set to, an
 import parses `data.json` in the backend's memory, and two fixed bounds apply

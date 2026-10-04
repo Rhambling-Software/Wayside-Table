@@ -168,6 +168,23 @@ def is_legacy_url(url: str | None) -> bool:
     return bool(url) and url.startswith(settings.media_url.rstrip("/") + "/campaigns/")
 
 
+def allowed_image_type(data: bytes) -> str:
+    """The MIME type of *data*, read from its first bytes and never from a
+    name, if it is a kind of image this app takes; :class:`ImageError` if not.
+
+    The first step of :func:`validate_and_reencode`, on its own for a caller
+    that has only the start of a file in hand: an import checks a map's
+    picture is a picture at all before the worker re-encodes it
+    (``files_service.imported_map_size``, #991).
+    """
+    mime = magic.from_buffer(data, mime=True)
+    if mime not in _ALLOWED_MIME_TYPES:
+        raise ImageError(
+            f"Unsupported image type: {mime}. Allowed: JPEG, PNG, WebP, GIF."
+        )
+    return mime
+
+
 def validate_and_reencode(
     data: bytes, max_bytes: int | None = None
 ) -> tuple[str, bytes]:
@@ -186,11 +203,7 @@ def validate_and_reencode(
     if len(data) > limit:
         raise ImageError(f"Image exceeds maximum size of {limit // (1024 * 1024)} MB")
 
-    mime = magic.from_buffer(data, mime=True)
-    if mime not in _ALLOWED_MIME_TYPES:
-        raise ImageError(
-            f"Unsupported image type: {mime}. Allowed: JPEG, PNG, WebP, GIF."
-        )
+    mime = allowed_image_type(data)
 
     try:
         import io

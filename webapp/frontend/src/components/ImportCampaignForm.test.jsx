@@ -6,7 +6,7 @@
 
 import { render, screen, within } from "@testing-library/react";
 import { ApiError } from "../api/client.js";
-import { ImportedBanner, ImportFailedBanner } from "./ImportCampaignForm.jsx";
+import { fileLeftOutLine, ImportedBanner, ImportFailedBanner } from "./ImportCampaignForm.jsx";
 
 const imported = { id: "c7", name: "The Amberwake Accord", unlinked_member_count: 4 };
 
@@ -84,6 +84,130 @@ describe("ImportedBanner", () => {
       "Void SkiffNeeds Starfall creature, version 1",
       "Void SkiffNeeds Starfall creature, version 1",
     ]);
+  });
+});
+
+describe("ImportedBanner: the files that did not come (#991 part 2, IS-488)", () => {
+  it("says nothing about files when every file came over", () => {
+    const { rerender } = render(<ImportedBanner imported={{ ...imported, files_left_out: [] }} />);
+    expect(screen.queryByText(/did not come over/)).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // An older server's answer has no such list at all.
+    rerender(<ImportedBanner imported={imported} />);
+    expect(screen.queryByText(/did not come over/)).toBeNull();
+  });
+
+  it("names the one file that stayed behind, with its map, its size and why", () => {
+    render(
+      <ImportedBanner
+        imported={{
+          ...imported,
+          files_left_out: [
+            { kind: "map", name: "The Amber Coast", reason: "limit", size_bytes: 64 * 1024 * 1024 + 52429 },
+          ],
+        }}
+      />,
+    );
+    // The import itself is still said to have worked.
+    expect(screen.getByText("Imported “The Amberwake Accord”")).toBeInTheDocument();
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("1 file did not come over")).toBeInTheDocument();
+    expect(
+      within(alert).getByText(
+        "Everything else came over: the page or map below is here, without the file. An administrator can raise a server’s import limit in Admin, under Import a campaign.",
+      ),
+    ).toBeInTheDocument();
+    const rows = within(screen.getByRole("list", { name: "Files that did not come over" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]).getByText("The Amber Coast")).toBeInTheDocument();
+    expect(
+      within(rows[0]).getByText(
+        "This map’s picture (64.1 MB). With it, this import would have gone over this server’s limit.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("lists several in the order the import gave them, each with its page or map and its reason", () => {
+    render(
+      <ImportedBanner
+        imported={{
+          ...imported,
+          files_left_out: [
+            { kind: "picture", name: "Sister Quill", reason: "export", size_bytes: null },
+            { kind: "attachment", name: "The harbourmaster’s letter", reason: "export", size_bytes: 7_340_032 },
+            // Two files on one page are two rows.
+            { kind: "attachment", name: "The harbourmaster’s letter", reason: "limit", size_bytes: 2048 },
+            { kind: "map", name: "The Drowned Halls", reason: "pixels", size_bytes: 300 },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText("4 files did not come over")).toBeInTheDocument();
+    const rows = within(screen.getByRole("list", { name: "Files that did not come over" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Sister QuillThis page’s picture. The export left it out, to stay within the import limit of the server that made it.",
+      "The harbourmaster’s letterA file on this page (7.0 MB). The export left it out, to stay within the import limit of the server that made it.",
+      "The harbourmaster’s letterA file on this page (2 KB). With it, this import would have gone over this server’s limit.",
+      "The Drowned HallsThis map’s picture (1 KB). It has more pixels than this server checks.",
+    ]);
+  });
+
+  it("does not point at the limit when no file was left out for one", () => {
+    render(
+      <ImportedBanner
+        imported={{
+          ...imported,
+          files_left_out: [{ kind: "map", name: "The Drowned Halls", reason: "pixels", size_bytes: 9_000_000 }],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Everything else came over: the page or map below is here, without the file."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/import limit in Admin/)).toBeNull();
+  });
+
+  it("shows the sheets and the files that stayed behind as two lists", () => {
+    render(
+      <ImportedBanner
+        imported={{
+          ...imported,
+          sheets_left_out: [{ page: "The harbour pilot", rules: "Saltmaw creature, version 2" }],
+          files_left_out: [{ kind: "attachment", name: "The harbour pilot", reason: "limit", size_bytes: 5000 }],
+        }}
+      />,
+    );
+    expect(screen.getByRole("list", { name: "Sheets that did not come over" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Files that did not come over" })).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+  });
+
+  it("says why for a file over a cap and for one past the count, without pointing at the limit", () => {
+    render(
+      <ImportedBanner
+        imported={{
+          ...imported,
+          files_left_out: [
+            { kind: "attachment", name: "The harbourmaster’s letter", reason: "too_large", size_bytes: 9 * 1024 * 1024 },
+            { kind: "map", name: "Map 201", reason: "count", size_bytes: null },
+            { kind: "picture", name: "Sister Quill", reason: "pixels", size_bytes: 4096 },
+          ],
+        }}
+      />,
+    );
+    const rows = within(screen.getByRole("list", { name: "Files that did not come over" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "The harbourmaster’s letterA file on this page (9.0 MB). It is larger than a server takes for one file of its kind.",
+      "Map 201This map’s picture. The export file holds more of these than one import brings.",
+      "Sister QuillThis page’s picture (4 KB). It has more pixels than this server checks.",
+    ]);
+    expect(screen.queryByText(/import limit in Admin/)).toBeNull();
+  });
+
+  it("has words for a kind or a reason a newer server might send", () => {
+    expect(fileLeftOutLine({ kind: "tiles", name: "x", reason: "weather" })).toBe("A file. It was left out.");
   });
 });
 

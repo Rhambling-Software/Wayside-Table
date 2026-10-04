@@ -49,6 +49,21 @@ Design invariants:
   does not have is left out and said so (``report["sheets_left_out"]``); the
   import installs no definition. A part of either that is not what it should
   be refuses the import. See ``quest_archive`` and ``sheet_archive``.
+- A page's attachments and the map (v18, #991 part 2) come back with their
+  files. An attachment is checked as its upload was and stored privately
+  under a new name; who may read it is its page's to say, and the page comes
+  back narrowed. The map (``atlas``) comes back with every audience but the
+  table's and the party's narrowed to the GMs, and a marker narrowed to the
+  GMs is no longer "revealed". A map's picture is copied in and checked by
+  the worker once the import has committed, which then cuts its tiles
+  (``report["maps_to_check"]``). A file that would take the import past what
+  the archive may unpack to, or that the export left out to stay within its
+  own server's limit, is left out and said so (``report["files_left_out"]``);
+  a file that is not what it says it is refuses the import. See
+  ``files_archive`` and ``atlas_archive``.
+- An import that fails leaves no file behind: the caller removes the new
+  campaign's media (``report["campaign_id"]``,
+  ``files_service.discard_campaign_media``).
 """
 
 import uuid
@@ -61,6 +76,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_storyline import CampaignStoryline
 from app.models.lore_entry import (
+    LoreAttachment,
     LoreEntry,
     LoreEntryAlias,
     LoreEntryOwnerRole,
@@ -85,7 +101,14 @@ from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.schemas.safety import SAFETY_ENTRY_TEXT_MAX
 from app.config import settings
-from app.services import archive_bin, archive_json, archive_zip, wiki_text
+from app.services import (
+    archive_bin,
+    archive_json,
+    archive_zip,
+    files_archive,
+    files_service,
+    wiki_text,
+)
 from app.services.settings_service import get_trash_retention_days
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
@@ -109,6 +132,7 @@ SUPPORTED_SCHEMA_VERSIONS = {
     "15",
     "16",
     "17",
+    "18",
 }
 
 #: The first version whose ``wiki_bin`` an import reads (#1009). An older
@@ -119,6 +143,11 @@ WIKI_BIN_SINCE = 16
 #: and whose campaign says its linked system and how it levels. An older file
 #: has none of them, and a key of that name in one is not read.
 QUESTS_AND_SHEETS_SINCE = 17
+
+#: The first version whose pages carry their ``attachments`` and whose file
+#: has an ``atlas`` (#991 part 2), and the first in which a file may be left
+#: out and say so. In an older file none of them is read.
+FILES_SINCE = 18
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
 #: shared a note with others (migration ``e9a0b1c2d3f4``).
@@ -330,8 +359,17 @@ async def import_campaign(
 
     Returns the newly created Campaign instance. *report*, when given, is
     filled with what the import has to say beyond that: ``sheets_left_out``,
-    the sheets whose definition this server does not have (#991).
+    the sheets whose definition this server does not have (#991);
+    ``files_left_out``, the files that did not come (``files_archive``);
+    ``maps_to_check``, the ids of the maps whose picture the worker is to
+    check once the caller has committed; and ``campaign_id``, set as soon as
+    the new campaign has an id, so a caller whose import fails knows whose
+    media to remove.
     """
+    if report is None:
+        report = {}
+    files_left_out: list[dict] = report.setdefault("files_left_out", [])
+    maps_to_check: list[uuid.UUID] = report.setdefault("maps_to_check", [])
     # ── Read data.json ───────────────────────────────────────────────────────
     if not archive.has("data.json"):
         raise ImportError(
@@ -409,6 +447,7 @@ async def import_campaign(
     from app.models.campaign import ADVANCEMENT_MODES
     from app.models.game_system import GameSystem
     from app.services import (
+        atlas_archive,
         game_system_service,
         party_archive,
         quest_archive,
@@ -416,6 +455,18 @@ async def import_campaign(
     )
 
     carries_sheets = int(schema_version) >= QUESTS_AND_SHEETS_SINCE
+    # Attachments and the map (v18, #991 part 2), read and checked here like
+    # the quests and sheets. In an older file neither is read.
+    carries_files = int(schema_version) >= FILES_SINCE
+    # What the files have claimed, across the pages and the map: an archive
+    # entry is one file's, and an import brings so many files and no more.
+    tally = files_archive.Tally()
+    atlas_plan = (
+        atlas_archive.plan(data.get("atlas"), tally)
+        if carries_files
+        else atlas_archive.Plan()
+    )
+    attachment_plans: dict[int, list[files_archive.AttachmentPlan]] = {}
     page_plans: dict[int, tuple] = {}
     # The parties and who was in them (v17): what a sheet's XP is worked out
     # from. See ``party_archive``.
@@ -434,6 +485,10 @@ async def import_campaign(
             page_plans[id(page)] = (
                 quest_archive.plan(page.get("quest"), label),
                 sheet_archive.plan(page.get("sheet"), label),
+            )
+        if carries_files:
+            attachment_plans[id(page)] = files_archive.plan_attachments(
+                page.get("attachments"), label, tally
             )
 
     # The registry system the old campaign was linked to (#133), if this
@@ -479,6 +534,9 @@ async def import_campaign(
         next_session_number=max(kept_numbers.values(), default=0) + 1,
     )
     db.add(campaign)
+    # From here a file may be written under this id. If the import fails,
+    # whoever called removes them (``files_service.discard_campaign_media``).
+    report["campaign_id"] = campaign.id
 
     db.add(
         CampaignMember(
@@ -727,6 +785,9 @@ async def import_campaign(
             page_id_by_key[str(e.get("key"))] = page_id
 
     written_pages: list[LoreEntry] = []
+    # The pages' files, as rows: added once the pages' own rows are written,
+    # since nothing but the page already being there orders the two.
+    attachment_rows: list[LoreAttachment] = []
     for e, binned_at, page_id in pages_in:
         key = str(_require(e, "key", "lore_entry"))
         title = _require(e, "title", f"lore_entry[{key}]")
@@ -803,33 +864,146 @@ async def import_campaign(
         if page_id_by_key[key] == page_id:
             lore_by_key[key] = entry
 
+        def left(kind: str, reason: str, size: int | None) -> None:
+            files_left_out.append(
+                files_archive.left_out(kind, str(title), reason, size)
+            )
+
         image_asset_path = e.get("image_asset_path")
-        if image_asset_path:
+        picture_size = archive.declared_size(image_asset_path)
+        if carries_files and not image_asset_path and e.get("image_left_out"):
+            # The export left the picture out (v18): to stay within its
+            # server's limit, or because the stored file was over that
+            # server's cap. The address it had is the old server's.
+            entry.image_url = None
+            left(
+                files_archive.KIND_PICTURE,
+                files_archive.exports_reason(e, "image_left_out"),
+                None,
+            )
+        elif (
+            carries_files
+            and picture_size is not None
+            and picture_size > settings.media_max_upload_bytes
+        ):
+            # Larger than this server takes for a picture: left out and said
+            # so (v18). An honest size only: an entry that holds more than it
+            # says is refused when it is read. In an older file this refuses
+            # the import, as it always did.
+            entry.image_url = None
+            left(
+                files_archive.KIND_PICTURE,
+                files_archive.REASON_TOO_LARGE,
+                picture_size,
+            )
+        elif (
+            carries_files
+            and picture_size is not None
+            and not archive.fits(image_asset_path)
+        ):
+            # It would take the import past what the archive may unpack to:
+            # left out and said so, and the page comes without it (v18). In
+            # an older file this refuses the import, as it always did.
+            entry.image_url = None
+            left(files_archive.KIND_PICTURE, files_archive.REASON_LIMIT, picture_size)
+        elif image_asset_path:
             if not archive.has(image_asset_path):
                 raise ImportError(
                     f"Lore entry '{title}' references missing image asset '{image_asset_path}'."
                 )
+            picture = None
             try:
                 picture = await archive_zip.off_loop(
-                    archive.read_bytes,
-                    image_asset_path,
-                    settings.media_max_upload_bytes,
+                    files_archive.read_picture, archive, image_asset_path
+                )
+            except files_service.MapTooLarge:
+                # More pixels than the backend decodes, by its header: not
+                # decoded to find out. Left out and said so, in a file of
+                # any version: a picture like that ends the backend.
+                entry.image_url = None
+                left(
+                    files_archive.KIND_PICTURE,
+                    files_archive.REASON_PIXELS,
+                    picture_size,
                 )
             except archive_zip.Refused as exc:
                 # Named by its page, as an invalid picture is below.
                 raise ImportError(
                     f"Lore entry '{title}' has an invalid bundled image: {exc}"
                 ) from exc
-            try:
-                entry.image_url = restore_exported_image(
-                    picture,
-                    campaign.id,
-                    entry.id,
+            if picture is not None:
+                try:
+                    entry.image_url = restore_exported_image(
+                        picture,
+                        campaign.id,
+                        entry.id,
+                    )
+                except ImageError as exc:
+                    raise ImportError(
+                        f"Lore entry '{title}' has an invalid bundled image: {exc}"
+                    ) from exc
+                del picture
+
+        # The page's files (v18, #991 part 2). Each is read within an
+        # upload's cap and checked by the upload's own check, which stores
+        # it under a new random name in the new campaign's private store.
+        # The entry's name in the archive is only what it is looked up by.
+        for index, wanted in enumerate(attachment_plans.get(id(e), [])):
+            if wanted.asset is None:
+                left(
+                    files_archive.KIND_ATTACHMENT,
+                    wanted.left_out or files_archive.REASON_EXPORT,
+                    wanted.size,
                 )
-            except ImageError as exc:
+                continue
+            if not archive.has(wanted.asset):
                 raise ImportError(
-                    f"Lore entry '{title}' has an invalid bundled image: {exc}"
+                    f"Lore entry '{title}' references missing file '{wanted.asset}'."
+                )
+            declared = archive.declared_size(wanted.asset)
+            if declared > settings.media_max_upload_bytes:
+                # Larger than this server takes for one file. A stored file
+                # can be: what is stored is the upload re-encoded, and
+                # another server's cap may be higher. Left out, not refused.
+                left(
+                    files_archive.KIND_ATTACHMENT,
+                    files_archive.REASON_TOO_LARGE,
+                    declared,
+                )
+                continue
+            if not archive.fits(wanted.asset):
+                left(
+                    files_archive.KIND_ATTACHMENT, files_archive.REASON_LIMIT, declared
+                )
+                continue
+            try:
+                kind, stored_path, stored_size, pages = await archive_zip.off_loop(
+                    files_archive.restore_attachment,
+                    archive,
+                    wanted.asset,
+                    campaign.id,
+                )
+            except files_service.MapTooLarge:
+                left(
+                    files_archive.KIND_ATTACHMENT, files_archive.REASON_PIXELS, declared
+                )
+                continue
+            except (archive_zip.Refused, files_service.AttachmentError) as exc:
+                raise ImportError(
+                    f"Lore entry '{title}' has an invalid bundled file: {exc}"
                 ) from exc
+            attachment_rows.append(
+                LoreAttachment(
+                    id=uuid.uuid4(),
+                    lore_entry_id=entry.id,
+                    kind=kind,
+                    path=stored_path,
+                    bytes=stored_size,
+                    pages=pages,
+                    created_by=importing_user.id,
+                    created_at=files_archive.made_at(wanted.created_at, arrived, index),
+                )
+            )
 
         for sk in e.get("session_appearances", []):
             linked_session = session_by_key.get(str(sk))
@@ -982,6 +1156,7 @@ async def import_campaign(
     # target) finds its row: nothing orders a thread's INSERT after its
     # page's but the page already being there.
     await db.flush()
+    db.add_all(attachment_rows)
 
     # ── Parties (v17, #991) ──────────────────────────────────────────────────
     # After the pages: a member comes back as its page (``party_archive``).
@@ -1251,8 +1426,66 @@ async def import_campaign(
         page_id_by_key=page_id_by_key,
         awards_waiting=awards_waiting,
     )
-    if report is not None:
-        report["sheets_left_out"] = left_out
+    report["sheets_left_out"] = left_out
+
+    # The map (v18, #991 part 2): atlases, maps, markers, links and the
+    # trail, then each map's picture. After the pages, the sessions and the
+    # parties, which they name. See ``atlas_archive``.
+    for map_row, wanted_map in await atlas_archive.write(
+        db,
+        campaign.id,
+        atlas_plan,
+        importing_user_id=importing_user.id,
+        page_id_by_key=page_id_by_key,
+        session_by_key=session_by_key,
+        party_by_key=party_by_key,
+    ):
+        asset = wanted_map.image_asset
+
+        def without(reason: str, size: int | None, name=wanted_map.name) -> None:
+            files_left_out.append(
+                files_archive.left_out(files_archive.KIND_MAP, name, reason, size)
+            )
+
+        if asset is None:
+            if wanted_map.image_left_out:
+                without(wanted_map.image_left_out, None)
+            continue
+        if not archive.has(asset):
+            raise ImportError(
+                f"Map '{wanted_map.name}' references missing image asset '{asset}'."
+            )
+        declared = archive.declared_size(asset)
+        if declared > settings.map_max_upload_bytes:
+            # Larger than this server takes for a map's picture. A stored
+            # one can be (the upload re-encoded; another server's cap). Left
+            # out, not refused; an entry that lies about its size is refused
+            # when it is read.
+            without(files_archive.REASON_TOO_LARGE, declared)
+            continue
+        if not archive.fits(asset):
+            without(files_archive.REASON_LIMIT, declared)
+            continue
+        try:
+            await archive_zip.off_loop(
+                atlas_archive.receive_map_image,
+                archive,
+                asset,
+                campaign.id,
+                map_row.id,
+            )
+        except files_service.MapTooLarge:
+            without(files_archive.REASON_PIXELS, declared)
+            continue
+        except (archive_zip.Refused, files_service.AttachmentError) as exc:
+            raise ImportError(
+                f"Map '{wanted_map.name}' has an invalid bundled image: {exc}"
+            ) from exc
+        # No image yet: the worker gives it one when it has checked the
+        # file, and the page waits as it does for an upload's tiles.
+        map_row.tiles_status = "cutting"
+        maps_to_check.append(map_row.id)
+    await db.flush()
 
     await _import_wiki_settings(db, campaign, data.get("wiki"), lore_by_key)
     # Every page's links and footnotes, read out of its text (lane 8 PR 2a).
