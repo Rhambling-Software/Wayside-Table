@@ -4,7 +4,7 @@ Route ordering matters: literal paths (/join, /me) must come before
 parameterised paths (/{campaign_id}) so FastAPI matches them first.
 """
 
-import io
+import asyncio
 import re
 import uuid
 import zipfile
@@ -1379,12 +1379,29 @@ class ImportResponse(BaseModel):
 
 
 @router.post(
-    "/import", response_model=ImportResponse, status_code=status.HTTP_201_CREATED
+    "/import",
+    response_model=ImportResponse,
+    status_code=status.HTTP_201_CREATED,
+    # The body is read as it arrives (see below), so FastAPI is not told of a
+    # ``File`` parameter and would document no body at all.
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
 )
 @limiter.limit("5/minute")
 async def import_campaign_endpoint(
     request: Request,
-    file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ImportResponse:
@@ -1393,33 +1410,41 @@ async def import_campaign_endpoint(
     Always creates a brand-new campaign; never overwrites existing data.
     The importing user becomes the owner and the GM (#644).  Existing campaign members are
     imported as unlinked stubs pending GM assignment.
+
+    The file (multipart field ``file``) is received onto disk as it arrives
+    and read from there within bounds (#991 part 2, #1054,
+    ``archive_zip``). One larger than the import limit (Admin → Import a
+    campaign) is a 413, refused on its ``Content-Length`` or, without one, the
+    moment it goes over. An archive that is not what it says it is, or
+    unpacks to more than the limit, is a 422.
     """
+    from app.services import archive_zip
     from app.services.import_service import ImportError as ImportErr, import_campaign
 
-    if not file.filename or not file.filename.lower().endswith(".zip"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Uploaded file must be a .zip archive.",
-        )
-
-    MAX_BYTES = 100 * 1024 * 1024  # 100 MB
-    zip_bytes = await file.read(MAX_BYTES + 1)
-    if len(zip_bytes) > MAX_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Export file exceeds the 100 MB import limit.",
-        )
-
-    report: dict = {}
-    try:
-        campaign = await import_campaign(zip_bytes, current_user, db, report)
-    except ImportErr as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
-        )
-
+    limit = await settings_service.get_campaign_import_limit_bytes(db)
+    # Reading the limit opened a transaction. An upload can take many minutes,
+    # and a connection held idle in a transaction for all of them is one the
+    # pool does not have: end it here. Nothing has been written.
     await db.commit()
-    await db.refresh(campaign)
+
+    upload = await archive_zip.spool_upload(request, limit)
+    try:
+        report: dict = {}
+        try:
+            archive = await archive_zip.off_loop(
+                archive_zip.Archive, upload.file, limit
+            )
+            campaign = await import_campaign(archive, current_user, db, report)
+        except ImportErr as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            )
+
+        await db.commit()
+        await db.refresh(campaign)
+    finally:
+        # Closing it is removing it: the file never had a name.
+        upload.file.close()
 
     from sqlalchemy import select as sel, func as sqlfunc
     from app.models.unlinked_member import UnlinkedMember as UnlinkedMemberModel
@@ -7670,6 +7695,9 @@ async def export_campaign(
 ) -> StreamingResponse:
     """Download a zip archive of all campaign data (GM only).
 
+    Built in a temp file and streamed from it, with its length
+    (``archive_zip``, #991 part 2).
+
     The archive contains:
     - data.json  — everything the import endpoint restores, the GMs' prep,
       story arcs and shelf included (``prep_shelf_archive``), the wiki's
@@ -7688,7 +7716,6 @@ async def export_campaign(
     an import puts it back in the bin. It is in none of the files a person
     reads. ``archive_bin`` has the rule, table by table.
     """
-    import json
     from sqlalchemy import select as sel
     from app.models.campaign import Campaign, CampaignMember
     from app.models.session import Session
@@ -7709,6 +7736,7 @@ async def export_campaign(
     from app.models.user import User as UserModel
     from app.models.game_system import GameSystem
     from app.services import (
+        archive_zip,
         discussion_archive,
         party_archive,
         prep_shelf_archive,
@@ -8472,15 +8500,19 @@ async def export_campaign(
         )
     )
 
-    # ── Build zip in memory ───────────────────────────────────────────────────
+    # ── Build the zip on disk ─────────────────────────────────────────────────
+    # In a temp file and on a thread (#991 part 2): the zip, the text of
+    # data.json and the pictures were all held in memory at once, and written
+    # on the event loop. Everything ``write_entries`` reads was loaded above;
+    # it awaits nothing and touches the database not at all.
 
     non_cancelled = [s for s in sessions if s.status.value != "cancelled"]
     approved_lore = lore_entries  # already filtered above
 
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        # data.json — machine-readable, used by import
-        zf.writestr("data.json", json.dumps(data, ensure_ascii=False, indent=2))
+    def write_entries(zf: zipfile.ZipFile) -> None:
+        # data.json — machine-readable, used by import. Encoded as it is
+        # written, never held whole as text.
+        archive_zip.write_json(zf, "data.json", data)
 
         for entry in all_pages:
             image_path = get_entry_image_path(campaign.id, entry.id)
@@ -8489,9 +8521,12 @@ async def export_campaign(
             folder = (
                 _EXPORT_LIVE_MEDIA if entry.deleted_at is None else _EXPORT_BIN_MEDIA
             )
-            zf.writestr(
+            # From its file to the zip's, never through memory. Stored, not
+            # deflated: a picture is compressed already.
+            zf.write(
+                image_path,
                 f"{folder}/{lore_key[entry.id]}{image_path.suffix.lower()}",
-                image_path.read_bytes(),
+                compress_type=zipfile.ZIP_STORED,
             )
 
         # README.md
@@ -8661,14 +8696,17 @@ async def export_campaign(
                     lines.append(f"  - Notes: {member.character_sheet_notes}")
             zf.writestr("members.md", "\n".join(lines))
 
-    buf.seek(0)
     safe_name = _safe_filename(campaign.name)
     filename = f"{safe_name}_export.zip"
-    return StreamingResponse(
-        buf,
-        media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    spool = archive_zip.new_spool()
+    try:
+        size = await asyncio.to_thread(archive_zip.write_zip, spool, write_entries)
+    except BaseException:
+        # Closing it is removing it: the file never had a name.
+        spool.close()
+        raise
+    # The response closes the file when it has been sent, or has failed.
+    return archive_zip.SpoolResponse(spool, size, filename=filename)
 
 
 # ── GM Planning Workspace ──────────────────────────────────────────────────────

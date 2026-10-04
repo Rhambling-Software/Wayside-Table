@@ -121,6 +121,9 @@ KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
 # purged. Separate from the audio trash: they answer different questions and a
 # self-hoster short of disk should be able to shorten one without the other.
 KEY_TRASH_RETENTION_DAYS = "trash_retention_days"
+# The largest campaign export an import takes (#991 part 2, D273), as
+# ``{"mb": 1024}``. The backend is the only place it is enforced.
+KEY_CAMPAIGN_IMPORT_LIMIT = "campaign_import_limit"
 KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
 KEY_SUMMARISATION_MODE = "summarisation_mode"
@@ -470,6 +473,9 @@ _MIN_AUDIO_TRASH_RETENTION_DAYS = 7
 # right floor for audio you know you just recorded, and too short here.
 _MIN_TRASH_RETENTION_DAYS = 7
 _DEFAULT_TRASH_RETENTION_DAYS = 30
+DEFAULT_CAMPAIGN_IMPORT_LIMIT_MB = 1024
+MIN_CAMPAIGN_IMPORT_LIMIT_MB = 100
+MAX_CAMPAIGN_IMPORT_LIMIT_MB = 4096
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
 
@@ -1296,6 +1302,36 @@ async def get_trash_retention_days(db: AsyncSession) -> int:
     if value and isinstance(value.get("days"), int):
         return max(_MIN_TRASH_RETENTION_DAYS, value["days"])
     return max(_MIN_TRASH_RETENTION_DAYS, _DEFAULT_TRASH_RETENTION_DAYS)
+
+
+def clamp_campaign_import_limit_mb(mb: int) -> int:
+    """*mb* held to the range an import limit may take."""
+    return max(MIN_CAMPAIGN_IMPORT_LIMIT_MB, min(MAX_CAMPAIGN_IMPORT_LIMIT_MB, mb))
+
+
+async def get_campaign_import_limit_mb(db: AsyncSession) -> int:
+    """The largest export file an import takes, in megabytes (#991 part 2).
+
+    1 GB unless an administrator has set it, and held to 100 MB–4 GB in code
+    whatever the row says. The floor is what the limit was before it could be
+    set, so no setting makes an export that used to import too large. The
+    ceiling is what one request can reasonably carry: the file is spooled to
+    disk while it uploads and read from there, so it is disk and time that
+    run out, not memory, and past 4 GB it is both.
+
+    The same number bounds what the archive may unpack to in total.
+    """
+    value = await get_setting(db, KEY_CAMPAIGN_IMPORT_LIMIT)
+    mb = value.get("mb") if value else None
+    # ``True`` is an ``int`` to Python and never a size.
+    if isinstance(mb, int) and not isinstance(mb, bool):
+        return clamp_campaign_import_limit_mb(mb)
+    return DEFAULT_CAMPAIGN_IMPORT_LIMIT_MB
+
+
+async def get_campaign_import_limit_bytes(db: AsyncSession) -> int:
+    """:func:`get_campaign_import_limit_mb`, in bytes."""
+    return await get_campaign_import_limit_mb(db) * 1024 * 1024
 
 
 async def get_audit_log_retention_years(db: AsyncSession) -> int:

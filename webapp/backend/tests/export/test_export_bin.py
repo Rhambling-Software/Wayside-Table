@@ -76,6 +76,7 @@ from app.models.shelf_reveal import ShelfReveal
 from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.routers import campaigns as campaigns_router
+from app.services.archive_zip import Archive
 from app.services import (
     archive_bin,
     discussion_archive,
@@ -1462,7 +1463,9 @@ async def test_a_failed_import_leaves_no_page_live_or_binned(api, world, db):
     with _Inserts() as rows:
         async with db.begin_nested() as attempt:
             with pytest.raises(import_service.ImportError):
-                await import_service.import_campaign(content, world.users["dana"], db)
+                await import_service.import_campaign(
+                    Archive.from_bytes(content), world.users["dana"], db
+                )
             written = (
                 await db.scalars(select(LoreEntry).where(LoreEntry.title == TITLE))
             ).all()
@@ -1766,7 +1769,9 @@ async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
     for odd in ("one", "²", "١٧", "", "16.5", None, 0):
         with pytest.raises(import_service.ImportError) as refused:
             await import_service.import_campaign(
-                _zip(_bin_file(schema_version=odd)), world.users["dana"], db
+                Archive.from_bytes(_zip(_bin_file(schema_version=odd))),
+                world.users["dana"],
+                db,
             )
         assert f"Supported versions: 2 to {newest}" in str(refused.value), odd
     response = await api(

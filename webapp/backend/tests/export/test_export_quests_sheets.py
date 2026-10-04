@@ -41,6 +41,7 @@ from app.models.loot import XpAward, XpAwardScope
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.quest import QuestDetails, QuestObjective
 from app.models.sheet import CharacterSheet, CharacterSheetVersion, SheetDefinition
+from app.services.archive_zip import Archive
 from app.services import (
     archive_json,
     import_service,
@@ -907,7 +908,7 @@ async def test_a_sheet_under_a_packs_definition_comes_in_under_that_definition_o
     # On a server that has it (this one): the same definition, by its digest.
     report: dict = {}
     campaign = await import_service.import_campaign(
-        content, world.users["dana"], db, report
+        Archive.from_bytes(content), world.users["dana"], db, report
     )
     assert report == {"sheets_left_out": []}
     page = (await _pages(db, campaign.id))["The harbour pilot"]
@@ -1177,7 +1178,9 @@ async def test_a_quest_that_is_not_one_is_the_imports_ordinary_refusal(
     file = _file()
     file["lore_entries"][0]["quest"] = quest
     with pytest.raises(import_service.ImportError) as refused:
-        await import_service.import_campaign(_zip(file), world.users["dana"], db)
+        await import_service.import_campaign(
+            Archive.from_bytes(_zip(file)), world.users["dana"], db
+        )
     assert "The sealed writ" in str(refused.value)
     # Refused before anything was written: there is nothing to undo.
     assert not db.new and not db.dirty
@@ -1340,7 +1343,9 @@ async def test_a_sheet_that_is_not_one_is_the_imports_ordinary_refusal(
     file = _file()
     file["lore_entries"][1]["sheet"] = sheet
     with pytest.raises(import_service.ImportError) as refused:
-        await import_service.import_campaign(_zip(file), world.users["dana"], db)
+        await import_service.import_campaign(
+            Archive.from_bytes(_zip(file)), world.users["dana"], db
+        )
     assert "The pilot" in str(refused.value)
     assert isinstance(refused.value, archive_json.Refused)
     assert not db.new and not db.dirty
@@ -1451,7 +1456,9 @@ async def test_a_sheet_that_cannot_be_read_once_written_refuses_the_import(
 
     monkeypatch.setattr(sheet_archive.S, "sheet_out", trips)
     with pytest.raises(import_service.ImportError) as refused:
-        await import_service.import_campaign(_zip(_file()), world.users["dana"], db)
+        await import_service.import_campaign(
+            Archive.from_bytes(_zip(_file())), world.users["dana"], db
+        )
     assert "The sheet of page 'The pilot' could not be read" in str(refused.value)
     assert "nothing was imported" in str(refused.value)
 
@@ -1493,7 +1500,7 @@ async def test_a_generated_definition_is_made_again_where_the_schema_is_and_matc
 
     report: dict = {}
     campaign = await import_service.import_campaign(
-        content, world.users["dana"], db, report
+        Archive.from_bytes(content), world.users["dana"], db, report
     )
     assert report == {"sheets_left_out": []}
     [sheet] = await _rows(db, CharacterSheet, campaign.id)
@@ -1508,7 +1515,7 @@ async def test_a_generated_definition_is_made_again_where_the_schema_is_and_matc
     _file_page(other, "Void Skiff")["sheet"]["definition"]["digest"] = "f" * 64
     report = {}
     campaign = await import_service.import_campaign(
-        _zip(other), world.users["dana"], db, report
+        Archive.from_bytes(_zip(other)), world.users["dana"], db, report
     )
     assert [left["page"] for left in report["sheets_left_out"]] == ["Void Skiff"]
     assert await _rows(db, CharacterSheet, campaign.id) == []
@@ -1805,7 +1812,9 @@ async def test_parties_that_are_not_parties_are_the_imports_ordinary_refusal(
     file = _file()
     file["parties"] = parties
     with pytest.raises(import_service.ImportError):
-        await import_service.import_campaign(_zip(file), world.users["dana"], db)
+        await import_service.import_campaign(
+            Archive.from_bytes(_zip(file)), world.users["dana"], db
+        )
     assert not db.new and not db.dirty
 
 
@@ -1887,7 +1896,9 @@ async def test_a_stat_block_that_is_not_one_is_the_imports_ordinary_refusal(
     file["lore_entries"][1].pop("sheet")
     file["lore_entries"][1]["stats"] = stats
     with pytest.raises(import_service.ImportError) as refused:
-        await import_service.import_campaign(_zip(file), world.users["dana"], db)
+        await import_service.import_campaign(
+            Archive.from_bytes(_zip(file)), world.users["dana"], db
+        )
     assert "The stat block of page 'The pilot'" in str(refused.value)
     assert not db.new and not db.dirty
 

@@ -454,6 +454,64 @@ async def set_audio_retention(
     return {"days": days}
 
 
+# ── The largest campaign import (#991 part 2, D273) ──────────────────────────
+
+
+class ImportLimitRequest(BaseModel):
+    mb: int
+
+
+def _import_limit_payload(mb: int) -> dict:
+    from app.services import settings_service
+
+    return {
+        "mb": mb,
+        "min_mb": settings_service.MIN_CAMPAIGN_IMPORT_LIMIT_MB,
+        "max_mb": settings_service.MAX_CAMPAIGN_IMPORT_LIMIT_MB,
+        "default_mb": settings_service.DEFAULT_CAMPAIGN_IMPORT_LIMIT_MB,
+    }
+
+
+@router.get("/admin/settings/import-limit", status_code=status.HTTP_200_OK)
+async def get_import_limit(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """The largest export file an import takes, in MB, and the range it may
+    be set within."""
+    from app.services.settings_service import get_campaign_import_limit_mb
+
+    return _import_limit_payload(await get_campaign_import_limit_mb(db))
+
+
+@router.put("/admin/settings/import-limit", status_code=status.HTTP_200_OK)
+async def set_import_limit(
+    data: ImportLimitRequest,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Set the largest export file an import takes. A number outside the
+    range is held to it, and the answer says what was stored."""
+    from app.services import audit_service
+    from app.services.settings_service import (
+        KEY_CAMPAIGN_IMPORT_LIMIT,
+        clamp_campaign_import_limit_mb,
+        set_setting,
+    )
+
+    mb = clamp_campaign_import_limit_mb(data.mb)
+    await set_setting(db, KEY_CAMPAIGN_IMPORT_LIMIT, {"mb": mb})
+    await audit_service.log_event(
+        db,
+        event="admin.settings.import_limit.updated",
+        description="Largest campaign import updated",
+        actor_id=current_user.id,
+        context={"mb": mb},
+    )
+    await db.commit()
+    return _import_limit_payload(mb)
+
+
 # ── Data retention policy (#119) ───────────────────────────────────────────────
 
 
