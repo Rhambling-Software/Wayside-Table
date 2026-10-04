@@ -1086,7 +1086,7 @@ function summarySection(o) {
     ${body}
     ${o.editing ? '' : `<div class="row-wrap" style="margin-top: var(--sp-3)">
       ${b('Edit it yourself')}${b('Rewrite from the events', { disabled: o.regen === 'running' })}
-      ${o.approve ? b('Approve the summary', { primary: true, style: 'margin-left: auto' }) : b('Withdraw approval', { ghost: true, style: 'margin-left: auto' })}
+      ${o.approve ? b('Approve&hellip;', { primary: true, style: 'margin-left: auto' }) : b('Withdraw approval', { ghost: true, style: 'margin-left: auto' })}
     </div>`}
     ${o.editing ? '' : versionsFold(o.versions)}
   </section>`;
