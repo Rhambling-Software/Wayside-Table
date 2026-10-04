@@ -21,9 +21,12 @@ claimed as done — see the PR description and the report.
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import logging
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
 from app.database import task_session
 from app.tasks.celery_app import celery_app
@@ -76,9 +79,44 @@ def cut_tiles(img) -> Iterator[tuple[int, int, bytes]]:
             yield x0 // TILE_SIZE, y0 // TILE_SIZE, out.getvalue()
 
 
+@contextmanager
+def one_map_at_a_time() -> Iterator[None]:
+    """Hold the worker to one map's picture at a time, across its processes.
+
+    Decoding a map takes memory by its pixels: checking a 49 MP picture
+    peaked at 500 MB, and cutting its tiles decodes it again. The worker has
+    1 GB and runs two tasks at once, and an import queues one task per map.
+    Five 70 MB maps imported together, two at a time, took the worker to
+    806 MB (measured, #991 part 2); two 49 MP ones would not have fitted.
+
+    A lock on a file in the media volume, which every worker process shares.
+    The kernel lets it go when the process that holds it dies, so a killed
+    check does not hold the next one up. Where the volume cannot lock (some
+    network filesystems) the work goes ahead unlocked, as it did before.
+    """
+    from app.config import settings
+
+    try:
+        directory = Path(settings.media_root) / "private"
+        directory.mkdir(parents=True, exist_ok=True)
+        lock = open(directory / ".map-pictures.lock", "w")  # noqa: SIM115
+    except OSError:
+        yield
+        return
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError:
+            logger.warning("map pictures: the media volume cannot lock; going on")
+        yield
+    finally:
+        lock.close()
+
+
 @celery_app.task(name="app.tasks.map_tiles.cut_map_tiles")
 def cut_map_tiles(map_id: str) -> dict:
-    return asyncio.run(_cut_map_tiles_async(map_id))
+    with one_map_at_a_time():
+        return asyncio.run(_cut_map_tiles_async(map_id))
 
 
 async def _cut_map_tiles_async(map_id: str) -> dict:
@@ -145,7 +183,10 @@ IMPORTED_TOO_LARGE = (
 
 @celery_app.task(name="app.tasks.map_tiles.restore_imported_map")
 def restore_imported_map(map_id: str) -> dict:
-    return asyncio.run(_restore_imported_map_async(map_id))
+    # An import queues one of these per map. One at a time, the check and
+    # the tiles both: see ``one_map_at_a_time``.
+    with one_map_at_a_time():
+        return asyncio.run(_restore_imported_map_async(map_id))
 
 
 async def _restore_imported_map_async(map_id: str) -> dict:

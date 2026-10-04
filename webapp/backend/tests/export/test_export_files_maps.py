@@ -37,7 +37,7 @@ import random
 import threading
 import uuid
 import zipfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1727,6 +1727,55 @@ async def test_a_map_that_could_not_be_queued_says_so_and_keeps_no_file(
     assert m.tiles_status == "failed"
     assert m.tiles_failure_reason == map_tiles.IMPORTED_CHECK_DIED
     assert _files_under(_private(media_root, new_id)) == []
+
+
+def test_the_worker_takes_one_maps_picture_at_a_time(tmp_path, monkeypatch):
+    """An import queues a task per map, and the worker runs two tasks at
+    once. Two large pictures decoded together do not fit in it, so the check
+    and the tiles hold a lock that every worker process shares. The tasks
+    themselves take it, an upload's tiles as well as an import's check."""
+    monkeypatch.setattr(files_service.settings, "media_root", str(tmp_path))
+    inside = 0
+    most = 0
+    count = threading.Lock()
+
+    def work() -> None:
+        nonlocal inside, most
+        with map_tiles.one_map_at_a_time():
+            with count:
+                inside += 1
+                most = max(most, inside)
+            threading.Event().wait(0.05)
+            with count:
+                inside -= 1
+
+    threads = [threading.Thread(target=work) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert most == 1
+    # The lock is no campaign's file, and nothing a failed import removes.
+    assert [p.name for p in _files_under(tmp_path)] == [".map-pictures.lock"]
+
+    entered = []
+
+    @contextmanager
+    def recording():
+        entered.append("locked")
+        yield
+        entered.append("unlocked")
+
+    async def checked(map_id):
+        entered.append(f"ran {map_id}")
+        return {}
+
+    monkeypatch.setattr(map_tiles, "one_map_at_a_time", recording)
+    monkeypatch.setattr(map_tiles, "_restore_imported_map_async", checked)
+    monkeypatch.setattr(map_tiles, "_cut_map_tiles_async", checked)
+    map_tiles.restore_imported_map.run("a")
+    map_tiles.cut_map_tiles.run("b")
+    assert entered == ["locked", "ran a", "unlocked", "locked", "ran b", "unlocked"]
 
 
 def test_a_map_picture_is_copied_in_pieces_and_never_read_whole(tmp_path, monkeypatch):
