@@ -36,7 +36,7 @@ importer's:
 * A map's picture is **not checked here**. Decoding one does not fit in the
   backend (``files_service``), so the import copies it to a holding place
   and the worker checks it once the import has committed
-  (``app.tasks.map_tiles.restore_imported_map``), then cuts its tiles. What
+  (``app.tasks.map_tiles.restore_imported_maps``), then cuts its tiles. What
   can be told from the file's first bytes is told here, and refuses the
   import: that it is an image at all. A picture with more pixels than the
   worker checks is left out and listed.

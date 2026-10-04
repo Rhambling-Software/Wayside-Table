@@ -8052,11 +8052,26 @@ async def _unstick_lost_tasks_async(
         # whose task was lost — keeps it, its tiles intact, and is put back to
         # "ready" (#1078 fix 3). The same threshold as the rest, not a shorter
         # one: 200 maps wait their turn one at a time.
+        #
+        # An import's maps are taken in turn by one task (#1077), which
+        # writes its place to a file at every step. While that file is newer
+        # than the cutoff the walk is alive and its maps are waiting their
+        # turn, however long ago they were made; once it is older, the task
+        # was lost, its maps are failed here and the file removed. In
+        # between, a walk that has been quiet for a quarter of an hour is
+        # queued again: if its task was lost (the worker was killed outright
+        # with it in hand) the maps left are done within the hour rather
+        # than failed at the eighth, and if it was not, the second finds the
+        # first at work, or nothing left, and returns.
+        from app.enqueue import enqueue
         from app.models.map import Map
         from app.tasks.map_tiles import (
             clear_stuck_upload,
+            drop_stale_import_walks,
             fail_lost_imported_map,
             picture_still_waiting,
+            restore_imported_maps,
+            stalled_import_walks,
         )
 
         stuck_maps = (
@@ -8079,6 +8094,21 @@ async def _unstick_lost_tasks_async(
                 counts["map"] += 1
             elif clear_stuck_upload(stuck_map):
                 counts["map"] += 1
+        for stalled in stalled_import_walks(cutoff):
+            try:
+                await enqueue(restore_imported_maps, stalled)
+                logger.warning(
+                    "unstick_lost_tasks: queued the walk of campaign %s's "
+                    "imported maps again",
+                    stalled,
+                )
+            except Exception:  # noqa: BLE001 — the next sweep asks again
+                logger.warning(
+                    "unstick_lost_tasks: could not queue the walk of campaign "
+                    "%s's imported maps",
+                    stalled,
+                )
+        drop_stale_import_walks(cutoff)
 
         total = sum(counts.values())
         if total:

@@ -503,7 +503,7 @@ async def test_the_export_carries_each_file_once_and_the_map(
 
 
 async def test_the_files_and_the_map_come_back(
-    api, world, db, media_root, queued, worker
+    api, world, db, media_root, queued, walks, worker
 ):
     seeded = await _seed(api, world, db, queued)
     content, archive, data = await _export(api, world)
@@ -714,7 +714,11 @@ async def test_the_files_and_the_map_come_back(
     assert not old_ids & set(pointers)
 
     # ── The pictures: copied in, then the worker's ───────────────────────
-    assert sorted(queued) == sorted([str(region.id), str(halls.id)])
+    # One task for the import, whose maps are these two (#1077).
+    assert walks == [str(new_id)] and queued == []
+    assert sorted(await map_tiles._maps_waiting(new_id, None)) == sorted(
+        [str(region.id), str(halls.id)]
+    )
     for m, entry in ((region, "media/maps/0.png"), (halls, "media/maps/1.png")):
         # No image until it has been checked, and the page waits for it.
         assert m.image_path is None and m.width is None
@@ -750,7 +754,7 @@ async def test_the_files_and_the_map_come_back(
 
 
 async def test_an_exported_campaign_exports_the_same_again(
-    api, world, db, media_root, queued, worker
+    api, world, db, media_root, queued, walks, walker
 ):
     """Export, import, let the worker finish, export the new campaign: the
     files and the map are the same, by what they hold."""
@@ -758,8 +762,8 @@ async def test_an_exported_campaign_exports_the_same_again(
     content, first, data = await _export(api, world)
     queued.clear()
     new_id, _ = await _import(api, content)
-    for map_id in queued:
-        await worker(map_id)
+    assert walks == [str(new_id)]
+    assert (await walker(str(new_id)))["status"] == "done"
 
     response = await api("dana", "GET", f"{_base(new_id)}/export")
     assert response.status_code == 200, response.text
@@ -814,7 +818,7 @@ async def test_an_exported_campaign_exports_the_same_again(
 
 @pytest.mark.parametrize("version", ["16", "17"])
 async def test_a_file_that_claims_to_be_older_has_its_files_and_map_left_unread(
-    api, world, db, media_root, queued, version
+    api, world, db, media_root, queued, walks, version
 ):
     """18's sections in a file that says it is older are not read: no map,
     no attachment, no file written for either, nothing queued."""
@@ -839,7 +843,7 @@ async def test_a_file_that_claims_to_be_older_has_its_files_and_map_left_unread(
     ).all()
     assert attachments == []
     assert _files_under(_private(media_root, new_id)) == []
-    assert queued == []
+    assert queued == [] and walks == []
 
 
 async def test_a_schema_17_file_imports_as_it_did(api, world, db, media_root, queued):
@@ -869,7 +873,7 @@ async def test_a_schema_17_file_imports_as_it_did(api, world, db, media_root, qu
 
 
 async def test_an_export_leaves_out_a_file_that_would_take_it_past_the_limit(
-    api, world, db, media_root, queued, limit
+    api, world, db, media_root, queued, walks, limit
 ):
     """The export fits what its own server would import. The file with no
     room is left out and listed with its map; the smaller ones after it
@@ -916,7 +920,11 @@ async def test_an_export_leaves_out_a_file_that_would_take_it_past_the_limit(
     ]
     new = await _new_rows(db, new_id)
     assert new["maps"]["The coast road"].tiles_status == "none"
-    assert queued == [str(new["maps"]["The Drowned Halls"].id)]
+    # One task, and the one picture that came is what waits for it.
+    assert walks == [str(new_id)] and queued == []
+    assert files_service.imported_map_path(
+        new_id, new["maps"]["The Drowned Halls"].id
+    ).is_file()
 
 
 async def test_an_export_with_no_room_for_any_file_lists_each_with_its_page(
@@ -970,7 +978,7 @@ async def test_an_export_with_no_room_for_any_file_lists_each_with_its_page(
 
 
 async def test_an_import_leaves_out_a_file_that_would_take_it_past_the_limit(
-    api, world, db, media_root, queued, limit
+    api, world, db, media_root, queued, walks, limit
 ):
     """The archive is under the limit as a file, and unpacks to more: its
     ``data.json`` is mostly one long description. The files that fit come;
@@ -1000,7 +1008,10 @@ async def test_an_import_leaves_out_a_file_that_would_take_it_past_the_limit(
         }
     ]
     new = await _new_rows(db, new_id)
-    assert queued == [str(new["maps"]["The coast road"].id)]
+    assert walks == [str(new_id)] and queued == []
+    assert files_service.imported_map_path(
+        new_id, new["maps"]["The coast road"].id
+    ).is_file()
     assert new["maps"]["The Drowned Halls"].tiles_status == "none"
     assert not files_service.imported_map_path(
         new_id, new["maps"]["The Drowned Halls"].id
@@ -1062,7 +1073,7 @@ def test_fits_asks_before_the_read_and_a_lie_is_still_refused():
 
 
 async def test_an_invalid_attachment_refuses_the_import_and_leaves_no_file(
-    api, world, db, media_root, queued, tiny_png_bytes, discarded
+    api, world, db, media_root, queued, walks, tiny_png_bytes, discarded
 ):
     """Earlier pages' pictures and files were already written when the bad
     file was met. They go with the rest."""
@@ -1091,13 +1102,13 @@ async def test_an_invalid_attachment_refuses_the_import_and_leaves_no_file(
     assert "Traceback" not in response.text and list(response.json()) == ["detail"]
     # No new campaign has anything stored, and nothing was asked of the worker.
     assert _campaign_dirs(media_root) == campaigns_before == {str(world.campaign.id)}
-    assert queued == []
+    assert queued == [] and walks == []
     assert seeded["pages"][HANDOUT].id  # the old campaign is as it was
     assert len(_files_under(_private(media_root, world.campaign.id))) > 6
 
 
 async def test_a_map_picture_that_is_no_picture_refuses_the_import_at_the_last_entry(
-    api, world, db, media_root, queued, discarded
+    api, world, db, media_root, queued, walks, discarded
 ):
     """The maps are the last thing an import reads: every page's file is on
     disk by then. A refusal there removes them all."""
@@ -1114,7 +1125,7 @@ async def test_a_map_picture_that_is_no_picture_refuses_the_import_at_the_last_e
     # Six attachments, and the first map's picture, copied in and waiting.
     assert discarded == [7]
     assert _campaign_dirs(media_root) == {str(world.campaign.id)}
-    assert queued == []
+    assert queued == [] and walks == []
 
 
 async def test_a_file_the_archive_lies_about_refuses_the_import(
@@ -1608,7 +1619,7 @@ async def _one_map(api, db, picture: bytes) -> tuple[uuid.UUID, Map, dict]:
 
 
 async def test_a_picture_with_too_many_pixels_is_left_out_and_listed(
-    api, db, world, media_root, queued, monkeypatch
+    api, db, world, media_root, queued, walks, monkeypatch
 ):
     """Memory to check a picture goes by its pixels. One over what the
     worker checks is not copied in for it: the map comes, and the answer
@@ -1620,7 +1631,7 @@ async def test_a_picture_with_too_many_pixels_is_left_out_and_listed(
         {"kind": "map", "name": "A map", "reason": "pixels", "size_bytes": len(picture)}
     ]
     assert (m.image_path, m.tiles_status) == (None, "none")
-    assert queued == []
+    assert queued == [] and walks == []
     assert _files_under(_private(media_root, new_id)) == []
 
 
@@ -1630,14 +1641,14 @@ def test_the_pixel_limit_is_what_was_measured():
 
 
 async def test_a_picture_that_passes_at_first_sight_fails_in_the_worker_in_words(
-    api, db, world, media_root, queued, worker
+    api, db, world, media_root, queued, walks, worker
 ):
     """Its first bytes are a PNG's and its header reads, so the import took
     it. The worker decodes it, as an upload is decoded, and it is cut short:
     the map has no image, and its page says why."""
     whole = _png((300, 300), (5, 6, 7))
     new_id, m, answer = await _one_map(api, db, whole[: len(whole) - 40])
-    assert answer["files_left_out"] == [] and queued == [str(m.id)]
+    assert answer["files_left_out"] == [] and walks == [str(new_id)]
 
     result = await worker(str(m.id))
     assert result["status"] == "failed"
@@ -1693,10 +1704,10 @@ async def test_a_map_that_could_not_be_queued_says_so_and_keeps_no_file(
     the map says its picture could not be checked, and the unchecked file
     is not kept for a check that will never come."""
 
-    def refuses(map_id):
+    def refuses(campaign_id):
         raise ConnectionError("no broker")
 
-    monkeypatch.setattr(map_tiles.restore_imported_map, "delay", refuses)
+    monkeypatch.setattr(map_tiles.restore_imported_maps, "delay", refuses)
     new_id, m, _answer = await _one_map(api, db, _png((40, 40)))
     await db.refresh(m)
     assert m.tiles_status == "failed"
@@ -1705,10 +1716,11 @@ async def test_a_map_that_could_not_be_queued_says_so_and_keeps_no_file(
 
 
 def test_the_worker_takes_one_maps_picture_at_a_time(tmp_path, monkeypatch):
-    """An import queues a task per map, and the worker runs two tasks at
-    once. Two large pictures decoded together do not fit in it, so the check
-    and the tiles hold a lock that every worker process shares. The tasks
-    themselves take it, an upload's tiles as well as an import's check."""
+    """The worker runs two tasks at once. Two large pictures decoded
+    together do not fit in it, so the check and the tiles hold a lock that
+    every worker process shares. The tasks themselves take it, an upload's
+    tiles as well as an import's check. (What a task does when it cannot
+    have the lock is in ``test_map_jobs_one_per_import``, #1077.)"""
     monkeypatch.setattr(files_service.settings, "media_root", str(tmp_path))
     inside = 0
     most = 0
@@ -1716,7 +1728,7 @@ def test_the_worker_takes_one_maps_picture_at_a_time(tmp_path, monkeypatch):
 
     def work() -> None:
         nonlocal inside, most
-        with map_tiles.one_map_at_a_time():
+        with map_tiles.one_map_at_a_time(wait=60):
             with count:
                 inside += 1
                 most = max(most, inside)
@@ -1728,10 +1740,14 @@ def test_the_worker_takes_one_maps_picture_at_a_time(tmp_path, monkeypatch):
     for t in threads:
         t.start()
     for t in threads:
-        t.join(10)
+        t.join(60)
     assert most == 1
-    # The lock is no campaign's file, and nothing a failed import removes.
-    assert [p.name for p in _files_under(tmp_path)] == [".map-pictures.lock"]
+    # The lock and its gate are no campaign's files, and nothing a failed
+    # import removes.
+    assert [p.name for p in _files_under(tmp_path)] == [
+        ".map-pictures.gate",
+        ".map-pictures.lock",
+    ]
 
     entered = []
 

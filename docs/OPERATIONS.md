@@ -2075,7 +2075,8 @@ stood at 361 MB before), and the worker peaked at 562 MB; four 54 MB maps of
 map's picture at a time**, an upload's tiles included, by a lock file on the
 media volume (`media/private/.map-pictures.lock`), and hands the memory back
 after each. Without that, two at a time, the same five maps took it to 806 MB
-and left it holding 425 MB idle. Things to know:
+and left it holding 425 MB idle. A map task that finds the lock held does not
+wait for it in the worker: it comes back later (#1077, below). Things to know:
 
 - **The worker must be running** for a map to get its picture, imported or
   uploaded. Until it has checked the file the map shows no picture (or the
@@ -2096,19 +2097,77 @@ and left it holding 425 MB idle. Things to know:
   pixels a picture may have", below, for what it was measured at and for the
   kinds of picture that count for more.
 - **An import brings a picture for at most 200 maps, and at most 5,000
-  attachments.** Each map's picture is a worker task and a set of tiles,
-  taken one at a time; 200 large maps are under two hours of the worker's
-  time. Past either number the maps and pages still come, and the result
-  screen lists the files that did not.
+  attachments.** Each map's picture is a check and a set of tiles, taken one
+  at a time; 200 large maps are under two hours of the worker's time. Past
+  either number the maps and pages still come, and the result screen lists
+  the files that did not.
+- **An import's maps are one worker task, and the rest of the worker's work
+  goes on beside it** (#1077). See "Maps and the worker's two slots", below.
 - **A map left waiting is failed after 8 hours.** If the backend stops
   between an import's commit and handing its maps to the worker, the maps
   would say their tiles are being cut for ever. The hourly
   `unstick_lost_tasks` sweep marks such a map's picture as failed and
-  removes the file that was waiting; a GM adds the picture again.
+  removes the file that was waiting; a GM adds the picture again. A map
+  whose import is still being worked through is not failed, however long
+  ago it was made: the sweep goes by when the import's task last said where
+  it was, not by the map's age.
 - **If you have lowered the worker's `mem_limit`** below 1 GB, a large
   imported map may fail its check; the map then says so on its page and a GM
   adds its picture again. The lock needs a media volume that supports
-  `flock`; on one that does not, maps are handled two at a time as before.
+  `flock`; on one that does not, one import's maps are still taken in turn,
+  but an upload, or a second import, can be decoded beside them.
+
+**Maps and the worker's two slots (#1077).** The worker is one Celery pool,
+`--concurrency=2`, and everything runs in it: transcription, reminders, the
+hourly sweeps, maps. Until #1077 an import queued a task for each map. Maps
+are taken one at a time, so with a batch queued one slot was decoding a map
+and the other held the next map's task, waiting for the lock: both slots were
+the maps', and nothing else ran until the last map was done. A recording
+handed off during an import waited for all of it.
+
+Measured on a throwaway stack at the default limits (worker 1 GB, two
+slots), an import of 30 maps of 4000×3000 (192 tiles each), with a quick task
+that is not a map's (`check_bot_event_stream`) sent 5, 15 and 25 seconds into
+the batch. Before: the three ran together 39 seconds in, after 29 of the 30
+maps; the batch took 41 seconds and the worker peaked at 585 MB. After: each
+ran within 0.3 seconds of being sent; the batch took 36 to 45 seconds over
+three runs and the worker peaked at 534 to 579 MB. No out-of-memory kill
+either way. With the pool process that held a map killed outright mid-batch,
+the task was delivered again 0.2 seconds later and all 30 maps were done.
+
+- **An import queues one task** (`restore_imported_maps`, by campaign), which
+  takes that import's maps in turn. Each map still goes from "cutting" to
+  ready or failed as it is done, so the map page fills in as before.
+- **No map task waits in a slot.** One that finds another map's picture in
+  the worker (an upload's task during an import, a second import's task)
+  waits at most 3 seconds, then asks Celery to deliver it again in 5 to 30
+  seconds and returns. In the worker's log that is `Retry in …s`, at the
+  usual level for a retry; it is not an error. A task for a single map asks
+  up to 360 times, about three hours, and then the map says the server was
+  busy with other maps for too long and a GM adds its picture again.
+- **An upload during an import gets its turn** between two of the import's
+  maps (a second file beside the lock, `media/private/.map-pictures.gate`,
+  is what lets a waiting task in ahead of the import's next map).
+- **The import's task steps out of the queue's way every 30 seconds**: it
+  stops between two maps and goes to the back of the queue, so with a long
+  transcription in the other slot a reminder still gets a turn.
+- **Its place is on disk**, in `media/private/.map-imports/<campaign id>.json`
+  (and a `.lock` beside it, which keeps a second delivery from walking the
+  same import). Written at every map. The hourly sweep reads its age: under
+  8 hours, the import is alive and its maps are left alone; over 15 minutes,
+  the task is queued again in case it was lost (a second one finds the first
+  at work, or nothing left, and returns); over 8 hours, the maps left are
+  failed and the file removed. The file is removed when the last map is
+  done. Nothing in it is a secret: a map's id and four counters.
+- **A worker killed on a map** (out of memory on one picture) has the task
+  delivered again. It does not open that picture a second time: the map is
+  failed in words and the maps after it are done. A map whose tiles were
+  being cut is tried once more, then failed. Six deliveries in a row that
+  die without finishing a map fail the maps that are left.
+- **A worker killed outright** (`docker kill`, or a `docker stop` that ran
+  out its 10 seconds on a large map) keeps the task it held until the
+  broker's visibility timeout, which is 8 days. The sweep's re-queue above
+  is what brings the import back, within the hour.
 
 **How many pixels a picture may have (#1074).** A page's picture and an image
 attachment are checked in the backend, on upload and on import, and until

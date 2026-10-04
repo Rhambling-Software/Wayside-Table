@@ -16,9 +16,19 @@ from tests.discussions.world import api, world  # noqa: F401
 
 
 @pytest.fixture
-def queued(monkeypatch):
-    """The maps whose check an import asked the worker for, and nothing sent
+def walks(monkeypatch):
+    """The campaigns whose imported maps the worker was asked to take in
+    turn: one task for an import, whatever its maps (#1077). Nothing is sent
     to a broker."""
+    asked: list[str] = []
+    monkeypatch.setattr(map_tiles.restore_imported_maps, "delay", asked.append)
+    return asked
+
+
+@pytest.fixture
+def queued(monkeypatch, walks):
+    """The maps whose check an **upload** asked the worker for, one task
+    each, and nothing sent to a broker. An import's are in ``walks``."""
     asked: list[str] = []
     monkeypatch.setattr(map_tiles.restore_imported_map, "delay", asked.append)
     monkeypatch.setattr(map_tiles.cut_map_tiles, "delay", lambda *a: None)
@@ -35,6 +45,13 @@ def worker(db, monkeypatch):
 
     monkeypatch.setattr(map_tiles, "task_session", _session)
     return map_tiles._restore_imported_map_async
+
+
+@pytest.fixture
+def walker(worker):
+    """Run one delivery of an import's walk of its maps in the test's own
+    session (#1077)."""
+    return map_tiles._restore_imported_maps_async
 
 
 @pytest.fixture
