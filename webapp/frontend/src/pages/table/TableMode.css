@@ -1273,6 +1273,14 @@
 .tm .spot--phone .spot__actions .btn {
   min-width: var(--touch);
 }
+/* ‹ and › are one unit: they wrap together, never one alone, and sit at the
+   row's end — beside the other buttons when all four fit, on a row of their
+   own when they do not. */
+.tm .spot--phone .spot__steps {
+  display: flex;
+  gap: var(--sp-3);
+  margin-left: auto;
+}
 .tm .plist {
   list-style: none;
   margin: var(--sp-2) 0 0;
@@ -1447,67 +1455,69 @@
 }
 
 /* ── A phone (D34) ──────────────────────────────────────────────────────── */
+/* Keyed to `data-face="phone"` on the frame, which `usePhone` sets: narrow, or
+   short on a touch screen (a phone held sideways, D272). A container query
+   cannot see a pointer or a height, so the one answer is made in JS and the
+   stylesheet follows it. */
 /* The bar is the recording with its word, the session and Leave; Start and
    Stop are at the foot of the phone face. The sweep's rows stack, and its
    buttons wrap as whole buttons rather than a label breaking in two. */
-@container app (max-width: 640px) {
-  .tm .stale {
-    margin: 0 calc(-1 * var(--sp-4));
-    padding: var(--sp-2) var(--sp-4);
-  }
-  .tm .sw__row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .tm .sw__acts .btn {
-    flex: 1 1 auto;
-    white-space: nowrap;
-  }
-  .tm__bar {
-    padding: var(--sp-3) var(--sp-4);
-    gap: var(--sp-3);
-  }
-  .tm__acts > :not(.tm__leave) {
-    display: none;
-  }
-  /* The players' bar has room for the word, as drawn; the GM's has the clock. */
-  .tm__bar:not(.tm__bar--players) .tm__leave .tm__word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  .tm__body {
-    padding: var(--sp-4);
-  }
-  .tm__grid--aside {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* The bar, as drawn for a phone: the clock a size down. A session's name
-     that fits stays beside the recording; a longer one takes the next row,
-     with Leave beside it, and wraps there rather than run off the side. */
-  .tm .clock {
-    font-size: var(--step-1);
-  }
-  .tm__meta {
-    max-width: calc(100% - var(--touch) - var(--sp-3));
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tm__meta h1,
-  .tm__meta span {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  /* Everything a finger presses is 44px here (#1020). Table mode's small
-     button is 36px, which is a desk's: Leave, the stage's ×, a banner's Try
-     again and the sweep's rows are all small buttons. */
-  .tm .btn--sm,
-  .tm .spot__top .btn {
-    min-height: var(--touch);
-    min-width: var(--touch);
-  }
+.tm[data-face="phone"] .stale {
+  margin: 0 calc(-1 * var(--sp-4));
+  padding: var(--sp-2) var(--sp-4);
+}
+.tm[data-face="phone"] .sw__row {
+  flex-direction: column;
+  align-items: stretch;
+}
+.tm[data-face="phone"] .sw__acts .btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.tm[data-face="phone"] .tm__bar {
+  padding: var(--sp-3) var(--sp-4);
+  gap: var(--sp-3);
+}
+.tm[data-face="phone"] .tm__acts > :not(.tm__leave) {
+  display: none;
+}
+/* The players' bar has room for the word, as drawn; the GM's has the clock. */
+.tm[data-face="phone"] .tm__bar:not(.tm__bar--players) .tm__leave .tm__word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.tm[data-face="phone"] .tm__body {
+  padding: var(--sp-4);
+}
+.tm[data-face="phone"] .tm__grid--aside {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* The bar, as drawn for a phone: the clock a size down. A session's name
+   that fits stays beside the recording; a longer one takes the next row,
+   with Leave beside it, and wraps there rather than run off the side. */
+.tm[data-face="phone"] .clock {
+  font-size: var(--step-1);
+}
+.tm[data-face="phone"] .tm__meta {
+  max-width: calc(100% - var(--touch) - var(--sp-3));
+  grid-template-columns: minmax(0, 1fr);
+}
+.tm[data-face="phone"] .tm__meta h1,
+.tm[data-face="phone"] .tm__meta span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Everything a finger presses is 44px here (#1020). Table mode's small
+   button is 36px, which is a desk's: Leave, the stage's ×, a banner's Try
+   again and the sweep's rows are all small buttons. */
+.tm[data-face="phone"] .btn--sm,
+.tm[data-face="phone"] .spot__top .btn {
+  min-height: var(--touch);
+  min-width: var(--touch);
 }
 /* The same on any touch screen, as the kit's own small button is (Button.css):
    a tablet at the table has the desktop face and a finger. */
@@ -1518,8 +1528,9 @@
     min-width: var(--touch);
   }
 }
-/* The dialogs on a phone. They are the viewport's, not the frame's, so this is
-   a media query at the frame's phone width (`usePhone`).
+/* The dialogs on a phone: keyed to the frame's face (`usePhone`, narrow or
+   held sideways, D272), as the rules above are, so a dialog and the face
+   under it never disagree.
    - A field under 16px makes iOS Safari zoom the whole page in when the field
      takes focus, and "Show the table" gives its field focus as it opens: on a
      phone the page jumped to a larger size the moment the dialog appeared,
@@ -1527,21 +1538,19 @@
      is 16px.
    - Their small buttons are 44px, as the face's are, and the sweep's heading
      keeps clear of the taller Done beside it. */
-@media (max-width: 640px) {
-  .tm .modal .note,
-  .tm .modal .field {
-    font-size: 1rem;
-  }
-  .tm .modal > h3 {
-    overflow-wrap: anywhere;
-  }
-  .tm .modal .btn--sm {
-    min-height: var(--touch);
-    min-width: var(--touch);
-  }
-  .tm .modal.sw > h3 {
-    min-height: var(--touch);
-  }
+.tm[data-face="phone"] .modal .note,
+.tm[data-face="phone"] .modal .field {
+  font-size: 1rem;
+}
+.tm[data-face="phone"] .modal > h3 {
+  overflow-wrap: anywhere;
+}
+.tm[data-face="phone"] .modal .btn--sm {
+  min-height: var(--touch);
+  min-width: var(--touch);
+}
+.tm[data-face="phone"] .modal.sw > h3 {
+  min-height: var(--touch);
 }
 @container app (max-width: 1100px) {
   .tm__grid--aside {

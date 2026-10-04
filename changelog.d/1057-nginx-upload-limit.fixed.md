@@ -1,0 +1,2 @@
+- **[webapp] Uploads over 1 MB work in a deployed build (#1057).**
+  nginx had no upload limit set, so its default of 1 MB refused every map image, handout file, larger picture and campaign import before Quest Board saw it, with a bare "413" page. The proxy now lets through anything up to just above the largest upload Quest Board accepts, and Quest Board's own limits and messages apply. A self-hoster behind another reverse proxy should check its limit too.

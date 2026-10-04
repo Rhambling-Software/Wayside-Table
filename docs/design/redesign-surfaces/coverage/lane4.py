@@ -58,6 +58,8 @@ A = {
     'IS-321': (X, 'D113: no Foundry connection yet; the map mark waits for v5.0.0, #5, #6'), 'IS-330': prep, 'IS-333': (D, 'Pinned / Carried'), 'IS-339': prep, 'IS-341': prep, 'IS-349': (E, 'PREP-4, lane 5'),
     'PR-004': prep, 'PR-032': prep, 'PR-059': prep, 'PR-087': prep, 'PR-096': prep, 'PR-122': prep, 'PR-129': prep, 'PR-136': prep, 'PR-143': prep,
     'SE-008': (D, '1 card carried forward'), 'SH-041': (E, 'HOME-1, lane 1b'), 'IS-439': (D, 'Add a card: Find something…, Write a note (D119)'),
+    'IS-484': (D, 'the phone’s stage, “Take it back” beside Show the table, and “It did not work”'),
+    'IS-485': (D, 'the phone face on a phone held sideways, and the board on a short desktop window and a tablet'),
     'TB-081': prep, 'TB-082': prep, 'TB-083': prep, 'TB-084': prep, 'TB-085': prep, 'TB-086': prep,
   },
   'TABLE-2': {

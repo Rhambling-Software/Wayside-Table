@@ -1763,6 +1763,14 @@ The old campaign journal (D47 retired it), kept until the old campaign page stop
 
 Lists all members of a campaign. Requires campaign membership.
 
+`email` is a member's account address and is not every reader's to see (#677,
+D275): it is present for a campaign's **GMs** (the GM role; an owner who only
+plays does not count) and for each person's **own** row, and `null` for every
+other member when a player reads the list. The same rule applies to the member
+returned by `POST /members`, `PATCH /members/{user_id}`,
+`PUT /members/{user_id}/role` and `POST /unlinked-members/{id}/assign`. No
+other campaign or session response carries an address.
+
 **Response `200`:**
 ```json
 [
@@ -5226,7 +5234,7 @@ What a wiki page has that no page's export carries stays behind, for a binned pa
 **On import** every page in `wiki_bin.pages` is written with `deleted_at` already set, in the same INSERT as the row. It is never live and then binned, and the import is one transaction, so a failed import leaves no row at all. (A page's picture already written to the private store when an import fails is left there, for a live page as for a binned one: a file with no row behind it, which no route serves.) Then:
 
 - **It keeps its time.** `deleted_at` is the file's, so the bin counts down from where it was. A time in the future, one that cannot be read, or none at all, becomes the moment of the import: being listed in `wiki_bin` is what bins a page, and a file cannot buy one longer in the bin than the bin gives. `deleted_by_member_key` is read by nobody: members come in as placeholders, so who binned it is `null`.
-- **A page already past the bin's days when it arrives is not destroyed by the import.** It is in the bin, listed with a `purge_at` in the past, and a GM can restore it until the daily purge (`purge_trashed_lore_entries`) next runs, which deletes it by the ordinary rule. So importing an archive older than the bin's days leaves at most a day, and possibly minutes, to restore its binned pages.
+- **A page already past the bin's days when it arrives gets seven days from the import (#1055, D270).** One whose time is already up (`deleted_at` plus the instance's bin days is no later than the moment of the import) is not destroyed by the import and is not left to the next daily purge either: it is in the bin with a `purge_at` seven days away, and a GM can restore it until then. It is stored as `deleted_at` = the import's moment + 7 days - the bin's days (never later than the import, since the bin's days are never under 7), so the bin's list and `purge_trashed_lore_entries` both count `deleted_at` plus the bin's days and agree on the date; the list's `deleted_at` for such a page is therefore earlier than the day the page was really binned in either campaign. A page with any time left, even one day, keeps its own `deleted_at` and its own `purge_at`. Exporting an imported campaign writes the stored time as it stands, so an extended page imported again at once has about seven days left and is not extended a second time, and no stored time is ever in the future.
 - **Everything else is as it is beside a binned page in the old campaign.** A link to its name finds no page; its own links are recorded for when it comes back. A relationship to it, a fact that points at it, a thread about it and an answer made canon in it are kept and read as they do there: a player is shown no relationship, a fact whose page they cannot open, a thread about nothing. Its card and prep item read from their snapshot. A reveal of it opens nothing until the page is restored and is not in a player's handouts list; but **what was shown at the table stays shown** until a GM takes it back (D265). That is a card shown from it, and also the page's own reveal when it has a session on it (a handout shown with a session, a stat block shown during play): `GET /api/sessions/{session_id}/revealed` lists it for the people it was shown to while the page is in the bin, in the old campaign and in the new one, by the title it was shown with (the table's name for it, never an unidentified item's true one).
 - **Restore** is the ordinary `POST /api/campaigns/{campaign_id}/lore/{entry_id}/restore`, and brings back what it would have in the old campaign.
 - A file from before schema 16 has no `wiki_bin`; a `wiki_bin` in a file that says it is older is not read.

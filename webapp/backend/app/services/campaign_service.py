@@ -1194,10 +1194,19 @@ async def search_non_members(
 async def list_members(
     db: AsyncSession,
     campaign_id: uuid.UUID,
+    *,
+    viewer_id: uuid.UUID | None,
     limit: int | None = None,
     offset: int = 0,
 ) -> list[MemberResponse]:
     """Return members of a campaign ordered by join date (oldest first).
+
+    *viewer_id* is who is reading, and it is required so no caller can forget
+    it (#677). A member's email is readable by the campaign's GMs and by that
+    member; for everyone else it is ``None``. ``None`` as the viewer means
+    nobody: no address at all. "GM" is the GM role, not the owner: an owner who
+    only plays does not see their players' addresses (the Members page needs
+    none for managing who joins, and search by name never returned one).
 
     When *limit* is given the query is paginated; ``user_id`` is a stable
     tiebreaker so pages never overlap or shuffle.
@@ -1213,6 +1222,15 @@ async def list_members(
     from app.services.sheet_service import sheet_ids_for_pages
 
     rows = (await db.execute(query)).all()
+    viewer_is_gm = viewer_id is not None and bool(
+        await db.scalar(
+            select(CampaignMember.user_id).where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id == viewer_id,
+                CampaignMember.role == MemberRole.gm,
+            )
+        )
+    )
     # CAMP-8 (lane 11 PR 14): each character whose page has a finished sheet
     # names it, in one query for the whole page of members.
     sheets = await sheet_ids_for_pages(
@@ -1234,7 +1252,11 @@ async def list_members(
             user_id=row.CampaignMember.user_id,
             display_name=row.User.effective_display_name,
             pronouns=row.User.pronouns,
-            email=row.User.email,
+            email=(
+                row.User.email
+                if viewer_is_gm or row.CampaignMember.user_id == viewer_id
+                else None
+            ),
             avatar_url=row.User.avatar_url,
             role=row.CampaignMember.role,
             character_name=row.CampaignMember.character_name,

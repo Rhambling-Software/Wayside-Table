@@ -50,9 +50,13 @@ bin, for the GMs only until one restores it, with the days it had left.
   its name find no page (``wiki_links.load_names``), and its own links are
   recorded for when it comes back. Restore then does what it does anywhere:
   clears the stamp and relinks.
-* **The bin's clock does not start again.** A page already past the bin's
-  days when it arrives is not destroyed by the import; the next daily
-  ``purge_trashed_lore_entries`` treats it as it treats any page that old.
+* **The bin's clock does not start again, with one mercy** (#1055, D270). A
+  page with any time left keeps its day. A page whose time is already up is
+  not destroyed by the import either: it gets seven days from the import,
+  stored as ``deleted_at = import + 7 days - the bin's days``, so the purge
+  and the bin's list, which both count ``deleted_at`` plus the bin's days,
+  agree on the new date. The stamp is never in the future, and a file
+  exported from it and imported again does not extend it twice.
 * Being in ``wiki_bin`` is the only way in. A row marked deleted anywhere
   else, a wiki page under ``lore_entries`` included, is still skipped, and a
   file older than schema 16 has no such section.
@@ -107,7 +111,7 @@ appears without a line here.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 #: The keys a row in ``data.json`` can say "I was deleted" with.
 DELETED_MARKS = ("deleted_at", "deleted")
@@ -152,7 +156,13 @@ def binned_pages(data) -> list[dict]:
 EARLIEST_BINNED = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
 
-def binned_time(row: dict, now: datetime) -> datetime:
+#: Days an imported page whose bin time was already up gets, from the import
+#: (#1055, the owner's D270). The bin's own floor, so ``deleted_at`` below
+#: stays at or before the import and never in the future.
+OVERDUE_GRACE_DAYS = 7
+
+
+def binned_time(row: dict, now: datetime, grace_days: int | None = None) -> datetime:
     """When a page from :func:`binned_pages` went into the bin: the file's
     ``deleted_at``, so the bin's days carry on from where they were.
 
@@ -176,7 +186,10 @@ def binned_time(row: dict, now: datetime) -> datetime:
         return now
     if at < EARLIEST_BINNED:
         return now
-    return min(at, now)
+    at = min(at, now)
+    if grace_days is not None and at + timedelta(days=grace_days) <= now:
+        at = min(now, now + timedelta(days=OVERDUE_GRACE_DAYS - grace_days))
+    return at
 
 
 def marked_deleted(row, marks: tuple[str, ...] = DELETED_MARKS) -> bool:

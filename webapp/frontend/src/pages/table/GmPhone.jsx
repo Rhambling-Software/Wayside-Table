@@ -9,6 +9,10 @@
  * key does (IS-009); then Stop (or Start) and Sweep the shelf… (drawn as
  * "End of session…"; one name wherever the sweep is reached, IS-476).
  *
+ * **Take it back** sits beside Show the table, and only while the card on
+ * stage is up on the table (D271): the same call and words as the desktop's
+ * "Shown to the table" list, which a phone has no room for.
+ *
  * No board, no Find, no quick note, no scenes (D34, D122) — and no pointer to
  * the desktop either (D20): the phone is for when the laptop has died.
  *
@@ -32,6 +36,10 @@ export function GmPhone({
   onSpotlight,
   statLabel,
   onReveal,
+  shownOf,
+  takingId,
+  takeBackFailed,
+  onTakeBack,
   record,
   onSweep,
   campaignId,
@@ -39,6 +47,10 @@ export function GmPhone({
 }) {
   const at = cards.findIndex((c) => c.id === spotlightId);
   const card = at >= 0 ? cards[at] : null;
+  // What is up on the table for the card on stage: nothing, one showing, or a
+  // card shown more than once, or a stat block shown by field (D271).
+  const up = card && shownOf ? shownOf(card) : [];
+  const taking = Boolean(card) && up.length > 0 && up.some((r) => r.id === takingId);
   const step = (dir) => {
     if (!cards.length) return;
     const next = ((at < 0 ? 0 : at) + dir + cards.length) % cards.length;
@@ -107,17 +119,35 @@ export function GmPhone({
                 <Button variant="primary" onClick={() => onReveal(card)}>
                   <Icon name="reveal" /> Show the table
                 </Button>
+                {up.length > 0 && (
+                  <Button busy={taking} onClick={() => onTakeBack(card, up)}>
+                    Take it back
+                  </Button>
+                )}
                 {cards.length > 1 && (
-                  <>
+                  <span className="spot__steps">
                     <Button aria-label="Previous card" onClick={() => step(-1)}>
                       ‹
                     </Button>
                     <Button aria-label="Next card" onClick={() => step(1)}>
                       ›
                     </Button>
-                  </>
+                  </span>
                 )}
               </div>
+              {takeBackFailed?.cardId === card.id && (
+                <Banner
+                  kind="warn"
+                  title={`${displayTitle(card)} is still up on the table`}
+                  actions={
+                    <Button size="sm" onClick={() => onTakeBack(card, up)}>
+                      Try again
+                    </Button>
+                  }
+                >
+                  Nothing else on the shelf changed.
+                </Banner>
+              )}
             </>
           ) : (
             <p className="faint" style={{ margin: 0 }}>
