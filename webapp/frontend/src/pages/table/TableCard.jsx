@@ -337,7 +337,7 @@ export const TableCard = forwardRef(function TableCard(
 
       {/* Outside the body, which scrolls, so it is never the part cut off. */}
       {more && (
-        <button type="button" className="linkish fc__more" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="linkish linkish--block fc__more" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Show less" : "Show more"}
         </button>
       )}

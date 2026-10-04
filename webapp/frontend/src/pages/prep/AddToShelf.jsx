@@ -56,15 +56,15 @@ export function AddToShelf({
         {open && (
           <span className="shelfpick__list" role="group" aria-label="Add to the shelf, in">
             <span className="drawer__sub">Add to the shelf, in</span>
-            <button type="button" className="linkish" onClick={() => { setOpen(false); onAdd(null); }}>
+            <button type="button" className="linkish linkish--block" onClick={() => { setOpen(false); onAdd(null); }}>
               No scene
             </button>
             {(scenes ?? []).map((s) => (
-              <button key={s.id} type="button" className="linkish" onClick={() => { setOpen(false); onAdd(s.id); }}>
+              <button key={s.id} type="button" className="linkish linkish--block" onClick={() => { setOpen(false); onAdd(s.id); }}>
                 {s.name}
               </button>
             ))}
-            <button type="button" className="linkish" onClick={() => { setOpen(false); setNaming(true); }}>
+            <button type="button" className="linkish linkish--block" onClick={() => { setOpen(false); setNaming(true); }}>
               New scene…
             </button>
           </span>
@@ -88,7 +88,7 @@ export function AddToShelf({
             <button
               ref={ref}
               type="button"
-              className="linkish plan__act"
+              className="linkish linkish--block plan__act"
               aria-label={`${label}: ${what}`}
               aria-busy={busy || undefined}
               disabled={busy}

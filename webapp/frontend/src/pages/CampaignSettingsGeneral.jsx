@@ -435,7 +435,7 @@ function Conversion({ campaignId, system }) {
             ))}
             {rest > 0 && (
               <li className="conv__more">
-                <button type="button" className="linkish" onClick={() => setAll(true)}>
+                <button type="button" className="linkish linkish--block" onClick={() => setAll(true)}>
                   and {rest} more
                 </button>
               </li>

@@ -131,7 +131,7 @@ function AboutPick({ campaignId, value, onChange }) {
             <Icon name={ABOUT_ICON[value.kind]} />
             {value.label}
           </span>
-          <button type="button" className="linkish" onClick={() => onChange(null)}>
+          <button type="button" className="linkish linkish--block" onClick={() => onChange(null)}>
             Not about this
           </button>
         </div>

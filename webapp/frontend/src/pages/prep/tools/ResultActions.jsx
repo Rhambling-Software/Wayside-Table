@@ -60,7 +60,7 @@ export function SaveToWiki({ text, title: initialTitle = "", kind: initialKind =
   }
   if (!open) {
     return linkish ? (
-      <button type="button" className="linkish" onClick={() => setOpen(true)}>
+      <button type="button" className="linkish linkish--block" onClick={() => setOpen(true)}>
         {label}
       </button>
     ) : (
@@ -132,7 +132,7 @@ export function CopyButton({ text, linkish = false }) {
     );
   }
   return linkish ? (
-    <button type="button" className="linkish" onClick={copy}>
+    <button type="button" className="linkish linkish--block" onClick={copy}>
       Copy
     </button>
   ) : (

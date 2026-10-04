@@ -147,7 +147,7 @@ function AuditRow({ entry, open, onToggle }) {
         <tr className="atbl__sub">
           <td colSpan={6}>
             <KV rows={Object.entries(entry.context).map(([k, v]) => [humanizeKey(k), formatValue(v)])} />
-            <button type="button" className="linkish" style={{ marginTop: "var(--sp-2)" }} onClick={() => setShowRaw((s) => !s)}>
+            <button type="button" className="linkish linkish--block" style={{ marginTop: "var(--sp-2)" }} onClick={() => setShowRaw((s) => !s)}>
               {showRaw ? "Hide the record as stored" : "The record as stored"}
             </button>
             {showRaw && (

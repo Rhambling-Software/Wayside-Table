@@ -105,11 +105,13 @@
 
 .wtx-link {
   color: var(--accent-ink);
-  text-decoration: none;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
 }
 
 .wtx-link:hover {
-  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .wtx-link--gm {
