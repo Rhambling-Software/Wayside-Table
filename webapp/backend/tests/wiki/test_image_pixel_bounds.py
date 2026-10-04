@@ -870,9 +870,7 @@ def test_every_jpeg_libjpeg_buffers_whole_counts_as_progressive(
     coefficients, and it does that for more than the SOF2 frame: for every
     progressive frame type, and for a sequential file whose scans do not
     each carry every component."""
-    prog, counted = image_service._jpeg_profile(
-        _jpeg_markers(frame, components, scans)
-    )
+    prog, counted = image_service._jpeg_profile(_jpeg_markers(frame, components, scans))
     assert counted == len(scans)
     assert prog is heavy
 
