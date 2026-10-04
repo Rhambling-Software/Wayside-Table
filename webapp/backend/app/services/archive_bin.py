@@ -162,9 +162,7 @@ EARLIEST_BINNED = datetime(2000, 1, 1, tzinfo=timezone.utc)
 OVERDUE_GRACE_DAYS = 7
 
 
-def binned_time(
-    row: dict, now: datetime, grace_days: int | None = None
-) -> datetime:
+def binned_time(row: dict, now: datetime, grace_days: int | None = None) -> datetime:
     """When a page from :func:`binned_pages` went into the bin: the file's
     ``deleted_at``, so the bin's days carry on from where they were.
 
