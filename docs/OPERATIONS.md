@@ -2060,22 +2060,35 @@ carries each page's picture and attachments and each map's original image
 means decoding it, and decoding goes by pixels. Measured on the upload's own
 check in a bare interpreter (70 MB before it starts), in a container held to
 512 MB: a 10 MB JPEG of 4000×3000 peaked at 173 MB, a 70 MB PNG of 5000×4900
-at 403 MB, and a 54 MB JPEG of 7000×7000 at 500 MB. The backend has 512 MB and
-runs at 340 to 425 MB warm, so none of these fits there. An import therefore
-copies each map's image to disk in pieces, without decoding it, and the worker
-(1 GB) checks it after the import has committed, one map per task, then cuts
-its tiles. Five such images in a row peaked at 500 MB there and left nothing
-behind (72 MB between images). Two things to know:
+at 403 MB, a 54 MB JPEG of 7000×7000 at 500 MB, and a 60 MB PNG of 8192×6144
+with transparency at 515 MB. The backend has 512 MB and runs at 340 to 425 MB
+warm, so none of these fits there. An import therefore copies each map's image
+to disk in pieces, without decoding it, and the worker (1 GB) checks it after
+the import has committed, then cuts its tiles.
+
+Measured through nginx on a seeded stack at the default limits: an import of
+five 70 MB maps answered in about 20 seconds with the backend at 374 MB (it
+stood at 361 MB before), and the worker peaked at 562 MB; four 54 MB maps of
+49 million pixels each took the worker to 702 MB. **The worker takes one
+map's picture at a time**, an upload's tiles included, by a lock file on the
+media volume (`media/private/.map-pictures.lock`), and hands the memory back
+after each. Without that, two at a time, the same five maps took it to 806 MB
+and left it holding 425 MB idle. Three things to know:
 
 - **The worker must be running** for an imported map to get its picture. Until
   it has checked the file the map shows no picture and says its tiles are
   being cut. If the broker is down when the import commits, the map says its
   picture could not be checked, and a GM adds it again.
-- **A picture of more than 50 million pixels is not brought over**, and the
-  import's result screen says so. A 450 KB PNG of 12000×12000 was killed for
-  memory at 512 MB and at 1 GB alike, so file size is no guide. A check that
-  does kill its worker is not retried: the next delivery marks the map's
-  picture as failed instead of opening the file again.
+- **A picture larger than an 8K map export (8192×6144, about 50 million
+  pixels) is not brought over**, and the import's result screen says so. A
+  450 KB PNG of 12000×12000 was killed for memory at 512 MB and at 1 GB
+  alike, so file size is no guide. A check that does kill its worker is not
+  retried: the next delivery marks the map's picture as failed instead of
+  opening the file again.
+- **If you have lowered the worker's `mem_limit`** below 1 GB, a large
+  imported map may fail its check; the map then says so on its page and a GM
+  adds its picture again. The lock needs a media volume that supports
+  `flock`; on one that does not, maps are handled two at a time as before.
 
 The same check runs **in the backend** for an ordinary upload of a map
 (`POST /api/campaigns/{id}/maps/{map_id}/image`), a page's picture and an

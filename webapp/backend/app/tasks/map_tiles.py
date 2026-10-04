@@ -88,6 +88,8 @@ def one_map_at_a_time() -> Iterator[None]:
     1 GB and runs two tasks at once, and an import queues one task per map.
     Five 70 MB maps imported together, two at a time, took the worker to
     806 MB (measured, #991 part 2); two 49 MP ones would not have fitted.
+    One at a time, and with what each frees handed back, the same five
+    peaked at 562 MB and four 49 MP ones at 702 MB.
 
     A lock on a file in the media volume, which every worker process shares.
     The kernel lets it go when the process that holds it dies, so a killed
@@ -110,7 +112,30 @@ def one_map_at_a_time() -> Iterator[None]:
             logger.warning("map pictures: the media volume cannot lock; going on")
         yield
     finally:
+        # Before the next process takes the lock: what this one freed is
+        # the room the next one needs.
+        _give_back_memory()
         lock.close()
+
+
+def _give_back_memory() -> None:
+    """Hand the memory a map's picture took back to the system.
+
+    Freeing it is not enough. glibc keeps freed memory in the process that
+    freed it, and each worker process that had decoded a map went on holding
+    a hundred megabytes or more of nothing: after five maps the idle worker
+    stood at 425 MB where it had started at 207 MB (measured, #991 part 2),
+    and the next map's peak is counted on top of that. ``malloc_trim`` is
+    glibc's; on anything else this does nothing.
+    """
+    import ctypes
+    import gc
+
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
 
 
 @celery_app.task(name="app.tasks.map_tiles.cut_map_tiles")

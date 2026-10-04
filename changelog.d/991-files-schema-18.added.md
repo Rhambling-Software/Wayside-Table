@@ -21,9 +21,11 @@
   A map's picture is checked by the worker after the import commits, because
   decoding a large map does not fit in the backend's 512 MB (a 70 MB PNG
   peaked at 403 MB); until it has, the map shows no picture. A map picture of
-  more than 50 million pixels is not brought over, and the result screen
-  says so. Every older file imports as it did, and a file that says it is
-  older than 18 has its map and its attachments left unread. No migration,
+  more than 8192×6144 pixels (an 8K export, about 50 million) is not brought
+  over, and the result screen says so. The worker now handles one map's
+  picture at a time, an upload's tiles included. Every older file imports as
+  it did, and a file that says it is older than 18 has its map and its
+  attachments left unread. No migration,
   and no change to the bot. **Self-hosters:** an import now needs room on
   the media volume for the archive's files, and the worker must be running
   for an imported map to get its picture: see `docs/OPERATIONS.md`,

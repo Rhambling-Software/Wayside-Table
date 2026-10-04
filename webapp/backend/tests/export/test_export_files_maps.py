@@ -1654,7 +1654,8 @@ async def test_a_picture_with_too_many_pixels_is_left_out_and_listed(
 
 
 def test_the_pixel_limit_is_what_was_measured():
-    assert files_service.IMPORTED_MAP_MAX_PIXELS == 50_000_000
+    # An 8K map export, and no more: the worker's 1 GB was measured at it.
+    assert files_service.IMPORTED_MAP_MAX_PIXELS == 8192 * 6144
 
 
 async def test_a_picture_that_passes_at_first_sight_fails_in_the_worker_in_words(

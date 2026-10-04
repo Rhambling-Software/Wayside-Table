@@ -5410,7 +5410,7 @@ What an import does with it:
 |----------|------|------------------|
 | `export` | The archive, with the file, would be larger than the exporting server's import limit. Files are asked in turn (pictures, then attachments, then maps), so a large file with no room does not keep out a smaller one after it. In `data.json` the file's object keeps its place with its path `null` and `"left_out": true` (`"image_left_out": true` for a page's or a map's picture) | The archive's `README.md`, under `## Files left out`, each with its page or its map and its size (a page in the bin is not named); and `files_left_out` when the archive is imported |
 | `limit` | The archive is within the importing server's limit as a file, but with this file the import would unpack to more than it. The file is not read, so what is left of the limit stays for the files after it | `files_left_out` |
-| `pixels` | A map's picture has more than 50 million pixels, which is more than the worker checks (memory to decode a picture goes by its pixels, not its file size) | `files_left_out` |
+| `pixels` | A map's picture has more pixels than an 8K map export (8192×6144, about 50 million), which is more than the worker checks (memory to decode a picture goes by its pixels, not its file size) | `files_left_out` |
 
 ```json
 "files_left_out": [

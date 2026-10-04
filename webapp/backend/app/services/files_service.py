@@ -239,8 +239,9 @@ def save_map_image(
 # Checking a map's picture means decoding it, and that does not fit in the
 # backend. Measured on ``save_map_image`` in a bare interpreter (70 MB before
 # it starts): a 10 MB JPEG of 4000×3000 peaks at 173 MB, a 70 MB PNG of
-# 5000×4900 at 403 MB, a 54 MB JPEG of 7000×7000 at 500 MB. The backend has
-# 512 MB and runs at 340 to 425 MB warm. So an import does not check a map's
+# 5000×4900 at 403 MB, a 54 MB JPEG of 7000×7000 at 500 MB, a 60 MB PNG of
+# 8192×6144 with transparency at 515 MB. The backend has 512 MB and runs at
+# 340 to 425 MB warm. So an import does not check a map's
 # picture itself: it copies the file, in pieces, to :func:`imported_map_path`
 # — beside where the map's image will live, under no name anything serves —
 # and the worker, which has 1 GB, checks it there after the import commits
@@ -252,13 +253,15 @@ def save_map_image(
 # that the file is one of the image types an upload takes, that its header
 # reads, and how many pixels it says it has.
 
-#: The most pixels a map's picture in an import may have. Memory to check a
-#: picture goes by its pixels, not its file size: a 450 KB PNG of 12000×12000
-#: (144 MP of flat colour) was killed for memory at 512 MB **and** at 1 GB.
-#: 49 MP peaked at 500 MB, which the worker has room for beside its other
-#: work. A picture over this is left out of the import and listed; nothing an
-#: upload does is changed by it.
-IMPORTED_MAP_MAX_PIXELS = 50_000_000
+#: The most pixels a map's picture in an import may have: an 8K map export,
+#: 8192×6144, about 50 million. Memory to check a picture goes by its pixels,
+#: not its file size: a 450 KB PNG of 12000×12000 (144 MP of flat colour) was
+#: killed for memory at 512 MB **and** at 1 GB. At this size the check peaks
+#: about 445 MB over where it started, and the worker, taking one map at a
+#: time, peaked at 702 MB of its 1 GB on four 49 MP pictures in a row
+#: (``app.tasks.map_tiles.one_map_at_a_time``). A picture over this is left
+#: out of the import and listed; nothing an upload does is changed by it.
+IMPORTED_MAP_MAX_PIXELS = 8192 * 6144
 
 
 class MapTooLarge(AttachmentError):
