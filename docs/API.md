@@ -5181,7 +5181,39 @@ The archive contains:
 - `members.md` — member roster: each member's name and role on one line, and their character under it (`  - Character: *Name* (the character's pronouns: …)`), then sheet URL and notes. The pronouns are the character's and say so; a player's own pronouns are never in the archive
 - `README.md` — campaign overview; it counts the live pages, and says how many pages are in the bin
 
-**Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"`.
+**Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"` and a `Content-Length`. The archive is built in a temporary file on the server and sent from it (#991 part 2), so it is the server's disk that an export needs room on, not its memory: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". Pictures are stored in the archive as they are; the text is deflated. The web app follows a link to this route, so the browser makes the download itself.
+
+#### Importing: `POST /api/campaigns/import`
+
+Any signed-in user. `multipart/form-data` with one field, `file`: the export's `.zip`. It always makes a new campaign, owned and run by whoever imports it. Rate limit: 5 a minute.
+
+**Response `201`:** `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }] }`
+
+**The file's size.** The largest file an import takes is an instance setting, **1 GB unless an administrator has changed it** (`GET|PUT /api/admin/settings/import-limit`, 100 MB to 4 GB). The limit is the file's own size, and the same number bounds what the archive may unpack to.
+
+- `413` `{"detail": "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign."}`: the file is over the limit. A request with a `Content-Length` over it is refused before any of the file is read; one without (a chunked upload) is refused the moment the bytes received pass it. Nothing over the limit is written to disk. The server may answer while the client is still sending.
+- `507` `{"detail": "This server ran out of room while receiving the file. Nothing was imported."}`: the disk the upload is held on filled up.
+
+**What is refused, each with a `422` `{"detail": "…"}` in words and nothing imported** (#1054). The file is held on disk and read one named entry at a time; an entry's declared size is checked before it is read, and the bytes it really unpacks to are counted as they are read, so a file that lies about a size is refused without being unpacked.
+
+| The file | `detail` |
+|----------|----------|
+| Its name does not end in `.zip` | `Uploaded file must be a .zip archive.` |
+| The form has no `file` | `No file was uploaded. Choose the export's .zip file.` |
+| It is not a zip, or is cut short | `Uploaded file is not a valid zip archive.` |
+| It has no `data.json` | `This archive does not contain a data.json file. …` |
+| It has more than 20,000 entries | `This archive has more than 20,000 files in it, which is more than a Quest Board export holds. Nothing was imported.` |
+| Two entries share a name | `This archive holds two files named '<name>'. A Quest Board export never does. Nothing was imported.` |
+| An entry is encrypted | `This archive is password-protected, and an import cannot read it. Import the export as Quest Board made it.` |
+| `data.json` unpacks to more than 32 MB | `'data.json' in this archive is larger than an import takes (32 MB). Nothing was imported.` |
+| `data.json` holds more than 2,000,000 values (counted as its commas and opening brackets) | `data.json holds more than an import reads (2,000,000 values). Nothing was imported.` |
+| `data.json` is not JSON, or is nested too deeply to parse | `data.json is not valid JSON: …` / `data.json is nested too deeply to read.` |
+| `data.json` is JSON but not an object | `data.json is not a Quest Board export: it must hold one object.` |
+| A page's picture unpacks to more than the picture limit (`MEDIA_MAX_UPLOAD_BYTES`, 8 MB) | `Lore entry '<title>' has an invalid bundled image: '<path>' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
+| An entry is larger than its header says, or does not match its checksum | `'<name>' in this archive is damaged and could not be read. Nothing was imported.` (or `… is not the size the archive says it is.`) |
+| Everything read from it, together, is over the import limit | `This archive unpacks to more than the 1,024 MB this server takes in an import. Nothing was imported.` |
+
+The fixed bounds (`data.json`'s 32 MB and 2,000,000 values, 20,000 entries) are not settings. `data.json` is the one part of the archive that is read into memory, and parsing it costs more than its size: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk".
 
 An import of a file whose `schema_version` is newer than this server reads is refused with a `422` that says so: `This archive was made by a newer Quest Board (export schema version N); this one reads up to version M. Update this Quest Board, then import it again.` (A server older than #1009 words it `Unsupported export schema version 'N'. Supported versions: …`.)
 
@@ -5931,6 +5963,32 @@ Every field defaults to empty (or `true` for `show_numbers`) on a fresh server.
 Saving resets the public front door's cached numbers, so a changed
 `show_numbers` takes effect immediately rather than after the cache's minute-
 long TTL. Audited as `admin.about.updated`.
+
+---
+
+### `GET /api/admin/settings/import-limit`
+
+The largest export file `POST /api/campaigns/import` takes (#991 part 2, D273, IS-486), and the range it may be set within. Administrators only.
+
+**Response `200`:** `{ "mb": 1024, "min_mb": 100, "max_mb": 4096, "default_mb": 1024 }`
+
+`mb` is megabytes. It is 1024 (1 GB) until it is set.
+
+---
+
+### `PUT /api/admin/settings/import-limit`
+
+**Request body:** `{ "mb": 2048 }` (a whole number)
+
+**Response `200`:** the same shape as the `GET`, with the number that was stored. One outside 100 to 4096 is stored as the nearer end, not refused, so read `mb` back.
+
+**Error responses:**
+- `403` — not an administrator
+- `422` — `mb` is missing or not a whole number
+
+The backend is the only place the limit is enforced; the frontend image's nginx sets no body limit on the import route. A reverse proxy in front of the stack has a limit of its own to raise: see `docs/OPERATIONS.md`.
+
+Audited as `admin.settings.import_limit.updated`, with the stored `mb`.
 
 ---
 

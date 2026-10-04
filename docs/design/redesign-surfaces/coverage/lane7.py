@@ -111,6 +111,8 @@ A = {
     'AD-129': (D, 'you become its GM; its players come in unmatched'), 'AD-130': (D, 'In: 3 players to match, and where'),
     'AD-131': (D, 'The export, a .zip'), 'AD-132': (D, 'Not a Quest Board export'), 'AD-133': (D, 'Nothing chosen'),
     'IS-469': (X, '#991, built without a drawing: under “In: …”, the sheets that did not come over and the rules each needs; still to be drawn'),
+    'IS-486': (X, '#991 part 2, built without a drawing: “How large a file”, the Largest import field in megabytes, Save, and what it says after; still to be drawn'),
+    'IS-487': (X, '#991 part 2, built without a drawing: under “The file was not imported”, the server’s own sentence for a file over the limit or one it would not read (AD-132 draws one of them); still to be drawn'),
   },
   'ADMIN-10': {
     'AD-134': (C, 'filtered by name and date, not ids'), 'AD-135': (D, 'Show these'), 'AD-136': (D, 'Loading'),

@@ -135,6 +135,59 @@ same line in it; check each of them. Error reporting (`SENTRY_DSN`) sends no
 client address unless you have turned on Sentry's `send_default_pii`, which
 Quest Board does not.
 
+#### Campaign imports and your proxy's upload limit
+
+A campaign's export can be imported into another Quest Board (New campaign →
+Import a file, and Admin → Import a campaign). The file can be large: the limit
+is **1 GB unless an administrator changes it**, on Admin → Import a campaign,
+between 100 MB and 4 GB.
+
+Quest Board enforces that limit in one place, the backend, which counts the
+upload as it arrives and refuses one that is too large with a message the
+person importing can read. The frontend image's nginx therefore sets **no body
+limit on that one route** and passes the upload through without buffering it
+(`location = /api/campaigns/import` in `webapp/frontend/nginx.conf`). Every
+other `/api/` route keeps nginx's own limit.
+
+**Your own reverse proxy has a limit too, and it is usually much smaller**
+(nginx: 1 MB; Cloudflare's free plan: 100 MB). An import larger than it is
+refused by the proxy with its own error page, before Quest Board sees it, and
+the import form can only say that the file was too large for the server. For
+exactly this path, raise the proxy's limit to at least the import limit, and
+give it time: a gigabyte takes minutes to upload and then to read.
+
+```
+POST /api/campaigns/import
+```
+
+```nginx
+# nginx
+location = /api/campaigns/import {
+    client_max_body_size 0;          # or the import limit, with room to spare
+    proxy_request_buffering off;     # do not hold the upload in a file first
+    proxy_http_version 1.1;
+    proxy_read_timeout 1800s;
+    proxy_send_timeout 1800s;
+    proxy_pass http://questboard-frontend;   # your usual upstream
+}
+```
+
+```caddy
+# Caddy: no body limit by default. If you set one, exempt this path:
+@import path /api/campaigns/import
+request_body @import {
+    max_size 5GB
+}
+```
+
+Traefik has no body limit unless a `buffering` middleware sets one
+(`maxRequestBodyBytes`); leave that middleware off this route. Behind a CDN or
+tunnel with a fixed upload cap, the cap is the real limit: set Quest Board's to
+match, so the refusal is the one in words.
+
+Exports go out through the same proxies as a download with a `Content-Length`.
+They need no setting, but a proxy that buffers responses needs the disk for it.
+
 ### 5. Finish admin setup
 
 After first sign-in:
@@ -1941,6 +1994,46 @@ If a service is OOM-killed (check `docker compose logs <service>` and
 There's no need to edit anything else — Compose recreates only the changed
 service. To add a CPU limit, set `cpus: "1.5"` (or similar) alongside
 `mem_limit` on the same service.
+
+---
+
+## Campaign exports and imports: size, time and disk
+
+An export is built in a temporary file and sent from it, and an import is
+received into one and read from there (#991 part 2). Neither holds the archive
+or its pictures in memory, however large the file is. What they need instead
+is **disk**. The one part an import still reads into memory is `data.json`:
+see the end of this section.
+
+- **Where.** The backend container's temp directory (`/tmp`), which is the
+  container's own writable layer, on the Docker host's disk. To put the files
+  somewhere else, set `TRANSFER_SPOOL_DIR` in `.env` to a directory inside the
+  backend container that it can write to, and mount a volume there.
+- **How much.** Each import under way holds up to the import limit (1 GB unless
+  changed, at most 4 GB) while it uploads and is read. Each export under way
+  holds its own size: `data.json` plus the campaign's pictures. Imports are
+  rate-limited to 5 a minute per client, so the worst case is several at once.
+  Leave a few gigabytes free, or the import limit several times over if you
+  have raised it.
+- **Nothing to clean up.** The files have no name: they are created anonymous
+  (`O_TMPFILE`) and the kernel frees them the moment they are closed, or the
+  process dies, or the container stops. A failed or abandoned import or export
+  leaves nothing behind, and there is no spool directory to sweep.
+- **A full disk** during an import is a `507` saying the server ran out of
+  room, with nothing imported.
+- **Time.** The frontend's nginx waits 30 minutes on the import route. An
+  import that would take longer than your proxies wait fails at the proxy;
+  there is no background import.
+
+**`data.json` and the backend's memory.** Whatever the limit is set to, an
+import parses `data.json` in the backend's memory, and two fixed bounds apply
+to it: it may unpack to at most 32 MB and hold at most 2,000,000 values.
+Parsing costs more than the file's size. A 30 MB `data.json` of ordinary
+session text took about 70 MB while it was read; one written to be expensive
+can take several times that and still be inside both bounds. If a large import
+fails with a `502` and `docker inspect` shows the backend was OOM-killed (see
+"Container Resource Limits"), raise the backend's `mem_limit` and import again.
+See `docs/API.md`, "Importing", for every refusal and its wording.
 
 ---
 
