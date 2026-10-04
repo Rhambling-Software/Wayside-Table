@@ -2019,7 +2019,8 @@ see the end of this section.
   limit — about 4 GB at the default, or four times whatever you raise it to.
   A third import per worker is refused at once (`503`) without being spooled,
   and a second from the same user (`429`). Each export under way holds its own
-  size: `data.json` plus the campaign's pictures. So size the spool for
+  size: `data.json` plus the campaign's pictures, attachments and map images,
+  and never more than the import limit (below). So size the spool for
   `(workers × 2 ×` import limit`)` plus a little, not for the rate limit (5 a
   minute per client bounds how fast they start, not how many run).
 - **Nothing to clean up.** The files have no name: they are created anonymous
@@ -2031,6 +2032,56 @@ see the end of this section.
 - **Time.** The frontend's nginx waits 30 minutes on the import route. An
   import that would take longer than your proxies wait fails at the proxy;
   there is no background import.
+
+**Files in an archive, and the media volume (export schema 18).** An export
+carries each page's picture and attachments and each map's original image
+(#991 part 2). Three things follow for whoever runs the server.
+
+- **An export fits the import limit.** A file that would take the archive past
+  this server's import limit is left out, and the archive's `README.md` lists
+  it with its page or its map. If a GM reports files missing from an export,
+  that list says which, and raising the limit (Admin → Import a campaign)
+  before exporting again brings them. An import leaves a file out the same
+  way when it would unpack to more than the limit, and says so on its result
+  screen.
+- **An import writes to the media volume as it reads.** Files land under
+  `media/private/campaigns/<new campaign id>/`, so an import needs room on the
+  media volume for the archive's files as well as room in the spool for the
+  archive. A map's tiles are not in the archive: the worker cuts them again,
+  and they take about as much room again as the map's image.
+- **A failed import removes what it wrote.** If an import is refused or fails
+  at any point, everything under the new campaign's media directory is
+  removed before the request ends. (If the backend process is killed
+  mid-import, that directory is left with no campaign row; it is safe to
+  delete a directory under `media/private/campaigns/` whose id is not a
+  campaign's.)
+
+**Map images are checked in the worker, not the backend.** Checking a picture
+means decoding it, and decoding goes by pixels. Measured on the upload's own
+check in a bare interpreter (70 MB before it starts), in a container held to
+512 MB: a 10 MB JPEG of 4000×3000 peaked at 173 MB, a 70 MB PNG of 5000×4900
+at 403 MB, and a 54 MB JPEG of 7000×7000 at 500 MB. The backend has 512 MB and
+runs at 340 to 425 MB warm, so none of these fits there. An import therefore
+copies each map's image to disk in pieces, without decoding it, and the worker
+(1 GB) checks it after the import has committed, one map per task, then cuts
+its tiles. Five such images in a row peaked at 500 MB there and left nothing
+behind (72 MB between images). Two things to know:
+
+- **The worker must be running** for an imported map to get its picture. Until
+  it has checked the file the map shows no picture and says its tiles are
+  being cut. If the broker is down when the import commits, the map says its
+  picture could not be checked, and a GM adds it again.
+- **A picture of more than 50 million pixels is not brought over**, and the
+  import's result screen says so. A 450 KB PNG of 12000×12000 was killed for
+  memory at 512 MB and at 1 GB alike, so file size is no guide. A check that
+  does kill its worker is not retried: the next delivery marks the map's
+  picture as failed instead of opening the file again.
+
+The same check runs **in the backend** for an ordinary upload of a map
+(`POST /api/campaigns/{id}/maps/{map_id}/image`), a page's picture and an
+image attachment, where these figures mean a large picture can take the
+backend past its `mem_limit`. That was so before an import carried files, and
+this does not change it.
 
 **`data.json` and the backend's memory.** Whatever the limit is set to, an
 import parses `data.json` in the backend's memory, and two fixed bounds apply

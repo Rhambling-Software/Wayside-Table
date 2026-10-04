@@ -380,7 +380,7 @@ All twelve are recorded here with the rest.
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 1 | 0 |
 | [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 8 | 0 |
 | [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 3 |
-| [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 5 | 1 |
+| [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 6 | 1 |
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 1 | 0 |
 | [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 1 | 1 |
 | [HOME-5](#home-5) | Profile | 42 | 0 | 2 | 1 |
@@ -432,7 +432,7 @@ All twelve are recorded here with the rest.
 | [WIKI-8](#wiki-8) | New article | 24 | 0 | 0 | 21 |
 | [WIKI-9](#wiki-9) | Draft review (compare and edit a generated draft) | 27 | 0 | 0 | 8 |
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
-| [WIKI-11](#wiki-11) | The map | 0 | 0 | 14 | 1 |
+| [WIKI-11](#wiki-11) | The map | 0 | 0 | 15 | 1 |
 | [WIKI-12](#wiki-12) | The party | 22 | 0 | 21 | 3 |
 | [WIKI-13](#wiki-13) | A quest and the quest log | 17 | 0 | 10 | 5 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
@@ -449,7 +449,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 1 | 0 |
 | [ADMIN-7](#admin-7) | Backup | 10 | 0 | 2 | 0 |
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
-| [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 1 | 2 |
+| [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 1 | 3 |
 | [ADMIN-10](#admin-10) | Audit log | 8 | 0 | 0 | 0 |
 | [ADMIN-11](#admin-11) | Content packs (instance) | 30 | 0 | 4 | 7 |
 | [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 1 | 0 |
@@ -1183,7 +1183,7 @@ _Today:_ Dashboard create/import forms
 | SH-059 | Import form: explains the new-campaign/ownership/unlinked-stub consequences, `.zip` file picker (required) | user | `Dashboard.jsx:422-477` | inline error; "Importing..." busy/disabled submit, disabled until a file is chosen |
 | SH-060 | Import success panel: "Import successful: <name>", plus a pluralized count of unlinked member stubs to assign afterward | user | `Dashboard.jsx:432-442` |  |
 
-**Planned** (5)
+**Planned** (6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1192,6 +1192,7 @@ _Today:_ Dashboard create/import forms
 | IS-356 | A New campaign page that opens on a choice: blank, from a template, a one-shot, or import a file | user | #659 lanes 1b/2c (D46) | each choice; creating; created |
 | IS-469 | After an import, under "Imported …": the sheets that did not come over, when there are any. A plain sentence (their pages came, each with the stat block it printed; the sheets need rules this server does not have; once an administrator has loaded them as a content pack, importing the file again brings them) and a short list, each page with the rules it needs. Nothing is shown when every sheet came (#991) | user, admin | #991; built without a drawing, in the import form's own banner and the shared list. The import puts a sheet only under the definition it was made under and installs none (owner answer L9), so this is the one place the importer learns a sheet stayed behind | none left out (nothing shown); one sheet; several · also: ADMIN-9 |
 | IS-487 | An import that the server refuses says why, in the server's own words, under "The file was not imported": a file over the largest import ("This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign."), and a file it would not read (not a zip, password-protected, made by a newer Quest Board, a part that is not what it should be). A file a proxy in front of the server turned away, which comes with no words, says "The file is larger than this server accepts. Nothing was imported." Anything else still says it went wrong on our side. Before this every failure said that, whatever the server had answered (#991 part 2, #1054) | user, admin | #991 part 2; the same banner on Home's import and Admin's (`components/ImportCampaignForm.jsx`, `ImportFailedBanner`). AD-132 draws one refusal, "Not a Quest Board export"; these are the rest | over the limit (the server's sentence); refused as unreadable (the server's sentence); refused with no words (a proxy); our fault · also: ADMIN-9 |
+| IS-488 | After an import, under "Imported …": the files that did not come over, when there are any. A plain sentence (everything else came over: each page or map below is here, without the file; and, when a limit was the reason, that an administrator can raise a server's import limit in Admin, under Import a campaign) and a short list, each page or map by name with what the file was (the page's picture, a file on the page, the map's picture), its size where known, and why: the export left it out to stay within the import limit of the server that made it; with it this import would have gone over this server's limit; or (a map's picture) it has more pixels than this server checks. Beside the sheets' list (IS-469) when both have something to say. Nothing is shown when every file came (#991 part 2, D273) | user, admin | #991 part 2 (D273: a file over the limit is left out and listed, with its page); built without a drawing, in the import form's own banner and the shared list (`components/ImportCampaignForm.jsx`, `ImportedBanner`). The export says the same in its `README.md`; this is where the importer learns of it | none left out (nothing shown); one file; several; left out by the export; left out by this import; a map's picture with too many pixels (no word about the limit); with sheets left out as well (two lists) · also: ADMIN-9 |
 
 **Also shown or reached here** (1): IS-376 (HOME-7)
 
@@ -3730,7 +3731,7 @@ _Today:_ new (#593)
 - **Also settled (lane 6d, 2026-09-19):** a player's marker uses lane 6a's picker, cut to #593's three choices; the GM reveals a GM-only marker with the same picker, to everyone or to some, and a reveal is undone rather than confirmed (D12). Where the party ended a session is recorded from the map with the days the road took, which is what a trail stop's "12 days on the road" comes from (`IS-093`).
 - **Decided (D195, 2026-09-26):** map images **are** covered — D143 (A6) brought every uploaded image, maps included, into the nightly backup, on by default — so `IS-081`'s "still an open, unverified item" no longer applies. Maps also gain their own upload cap, **75 MB**, cut into tiles on the server.
 
-**Planned** (14)
+**Planned** (15)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3748,6 +3749,7 @@ _Today:_ new (#593)
 | IS-082 | Map label collision: a party marker standing in a town merges with the town's label, drops to hover when crowded | member | #593 comment | — |
 | IS-087 | Organization's territory shown on the map | member | #593 | — · also: WIKI-3 |
 | IS-093 | Map trail states elapsed in-world time, e.g. "12 days on the road" | member | #593 | — |
+| IS-489 | A map that came in an import, on its page, for the GM. Until the server has checked the map's picture the map has none and the page says its tiles are being cut, as after an upload, and shows the picture as soon as it has passed, without waiting for the tiles. If the picture does not pass, the banner is headed "The map's picture couldn't be used" and says why in the server's words (it came in an import and couldn't be read as an image, or the server couldn't finish checking it, so the map has no picture; add its picture again), and does not say "It still shows, just more slowly", which is only true of a map whose tiles failed (#991 part 2) | GM | #991 part 2; built without a drawing, on IS-080's banner. A map's picture is checked after the import, in the worker, because decoding it does not fit in the backend | waiting for the check (no picture, "Cutting … into tiles"); passed, tiles still being cut (the picture shows); the picture could not be used (the banner, no picture); tiles failed on a map with a picture (the old banner, unchanged) |
 
 **Also shown or reached here** (1): IS-112 (WIKI-12)
 
@@ -4424,7 +4426,7 @@ _Today:_ Admin tab
 |---|---|---|---|---|
 | IS-486 | The largest file an import takes, as a setting on Admin → Import a campaign, under the import itself: a section "How large a file" with one number field, "Largest import", in megabytes, and Save. Its hint says the range (100 to 4,096), that a bigger export file is refused here and on Home's import, and what the limit is now, in megabytes and gigabytes ("Now 1,024 MB (1 GB)"). 1 GB until it is set. A number that is not whole, or is outside the range, leaves Save off and says what would do ("Type a whole number from 100 to 4,096."). Saving says "Saved" and what an import now takes, and the field shows the number the server stored; a failed save says "Not saved" and keeps what was typed. The change is in the audit log (#991 part 2, D273) | admin | #991 part 2; built without a drawing. Before it the limit was 100 MB, fixed in code; `webapp/frontend/src/pages/admin/AdminImport.jsx`, `GET\|PUT /api/admin/settings/import-limit` | loading; loaded; saving; saved; not saved; not a whole number, or outside the range (Save off, with why); the limit would not load, with Try again (the import above still works) |
 
-**Also shown or reached here** (2): IS-469 (HOME-2), IS-487 (HOME-2)
+**Also shown or reached here** (3): IS-469 (HOME-2), IS-487 (HOME-2), IS-488 (HOME-2)
 
 <a id="admin-10"></a>
 ### ADMIN-10 · Audit log
@@ -5051,12 +5053,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 482 | 482 |
+| IS | 484 | 484 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1751** | **1751** |
+| **Total** | **1753** | **1753** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
