@@ -2064,7 +2064,9 @@ at 403 MB, a 54 MB JPEG of 7000×7000 at 500 MB, and a 60 MB PNG of 8192×6144
 with transparency at 515 MB. The backend has 512 MB and runs at 340 to 425 MB
 warm, so none of these fits there. An import therefore copies each map's image
 to disk in pieces, without decoding it, and the worker (1 GB) checks it after
-the import has committed, then cuts its tiles.
+the import has committed, then cuts its tiles. **A map picture a GM uploads
+goes the same way** (#1074): the upload is stored in pieces and answered at
+once, with the map waiting, and the worker checks it.
 
 Measured through nginx on a seeded stack at the default limits: an import of
 five 70 MB maps answered in about 20 seconds with the backend at 374 MB (it
@@ -2075,21 +2077,24 @@ media volume (`media/private/.map-pictures.lock`), and hands the memory back
 after each. Without that, two at a time, the same five maps took it to 806 MB
 and left it holding 425 MB idle. Things to know:
 
-- **The worker must be running** for an imported map to get its picture. Until
-  it has checked the file the map shows no picture and says its tiles are
-  being cut. If the broker is down when the import commits, the map says its
-  picture could not be checked, and a GM adds it again.
-- **A picture larger than an 8K map export (8192×6144, about 50 million
-  pixels) is not brought over**, and the import's result screen says so. A
-  450 KB PNG of 12000×12000 was killed for memory at 512 MB and at 1 GB
-  alike, so file size is no guide. A check that does kill its worker is not
-  retried: the next delivery marks the map's picture as failed instead of
-  opening the file again.
-- **A page's picture or an image attachment of more than 4000×3000 pixels
-  (12 million, over all its frames) is not brought over either.** Those are
-  decoded in the backend, where a 4000×3000 JPEG costs about 100 MB over
-  what the process holds already. The same picture can still be *uploaded*:
-  the upload routes have no such bound yet (#1074).
+- **The worker must be running** for a map to get its picture, imported or
+  uploaded. Until it has checked the file the map shows no picture (or the
+  one it had) and says its tiles are being cut. If the broker is down when
+  the import commits or the upload arrives, the map says its picture could
+  not be checked, and a GM adds it again.
+- **A map picture larger than an 8K map export (8192×6144, about 50 million
+  pixels) is not taken**: an upload is refused with a sentence that says so,
+  and an import leaves it out and its result screen says so. A 450 KB PNG of
+  12000×12000 was killed for memory at 512 MB and at 1 GB alike, so file size
+  is no guide. A check that does kill its worker is not retried: the next
+  delivery marks the map's picture as failed instead of opening the file
+  again.
+- **A page's picture or an image attachment of more than 4080×3072 pixels
+  (about 12.5 million, over all its frames) is not taken either**, uploaded
+  or imported (#1074). Those are decoded in the backend. The bound takes a
+  phone's 12 MP photograph (4000×3000, 4032×3024 or 4080×3072); see "How many
+  pixels a picture may have", below, for what it was measured at and for the
+  kinds of picture that count for more.
 - **An import brings a picture for at most 200 maps, and at most 5,000
   attachments.** Each map's picture is a worker task and a set of tiles,
   taken one at a time; 200 large maps are under two hours of the worker's
@@ -2105,11 +2110,88 @@ and left it holding 425 MB idle. Things to know:
   adds its picture again. The lock needs a media volume that supports
   `flock`; on one that does not, maps are handled two at a time as before.
 
-The same check runs **in the backend** for an ordinary upload of a map
-(`POST /api/campaigns/{id}/maps/{map_id}/image`), a page's picture and an
-image attachment, where these figures mean a large picture can take the
-backend past its `mem_limit`. That was so before an import carried files, and
-this does not change it.
+**How many pixels a picture may have (#1074).** A page's picture and an image
+attachment are checked in the backend, on upload and on import, and until
+#1074 nothing bounded their pixels: a 450 KB PNG of 12000×12000 in one flat
+colour, well inside the 8 MB cap, ended the backend (and ended a container of
+1 GB too), so anyone who could upload a picture could. Now every picture's
+pixels are read from its header, which costs nothing, and one over the bound
+is refused with a `422` that says its size and the largest taken, before
+anything is decoded. The check is inside the one function every upload and
+import goes through, which will not run without being told the bound.
+
+The bound for a page's picture or an attachment is **4080×3072, about 12.5
+million pixels**, over all its frames, and a side of at most 16,384. It takes
+a phone's 12 MP photograph at each of its usual sizes (4000×3000, 4032×3024,
+4080×3072). A 24 MP or 48 MP photograph is refused, and the sentence says so.
+It was chosen by measurement, in `docker run -m 512m` with the validator
+alone, over the 57 MB a bare interpreter holds:
+
+| Picture | Before #1074 | Now |
+|---------|-------------:|----:|
+| 4032×3024 JPEG, 3.6 MB | 95 MB | 53 MB |
+| 4032×3024 PNG with transparency, 7.5 MB | 94 MB | 56 MB |
+| 4032×3024 WebP, 2.1 MB | 257 MB | refused (a WebP may be 3.13 million pixels) |
+| 4032×3024 GIF, one frame | 201 MB | 25 MB |
+| 12000×12000 PNG of one colour, 450 KB | killed, at 512 MB and at 1 GB | refused, 1 MB |
+| **At the bound, 4080×3072** | | |
+| JPEG of noise, 7.2 MB in and 10.1 MB out (the worst found) | | 62 MB; 69 MB with the file |
+| PNG, RGBA, RGB or grey with alpha, 7.6 MB | | 58 MB; 65 MB with the file |
+| PNG of one colour: RGBA, 16-bit, palette, 1-bit | | 49, 26, 13, 13 MB |
+| Grey JPEG | | 22 MB |
+| CMYK JPEG at its bound, 2884×2172 | | 50 MB |
+| WebP at its bound, 2040×1536: noise, a photograph, with alpha, lossless | | 61, 57, 58, 60 MB |
+| Animated GIF at its bound (6.27 million over its frames): 2, 3, 4, 8 frames | | 56, 54, 41, 25 MB |
+| APNG of 2 and of 8 frames, 12.5 million over its frames | | 26, 8 MB |
+| **Over the bound, with the bound lifted** | | |
+| 4096×4096 JPEG of noise, 5.5 MB | | 79 MB; 84 MB with the file |
+
+The backend has 512 MB and runs at 340 to 425 MB warm, so 69 MB fits and
+84 MB does not. Four things made the room, and all are in
+`app/services/image_service.py`:
+
+- **One decoded copy, not two.** Pillow copied a picture it had not loaded
+  yet when asked to save it, and an RGB JPEG was "converted" to RGB, which is
+  a copy. That halved every figure.
+- **A WebP is stored as a JPEG, or as a PNG** if it has transparency or was
+  stored without loss. Encoding a WebP took between 6 and 35 bytes a pixel
+  depending on what was in the picture, on top of a decode that holds four
+  copies; the JPEG and PNG encoders take nothing to speak of. A WebP still
+  counts four times, for the decode, so the largest taken is 3.13 million
+  pixels (2040×1536).
+- **A GIF is saved straight from the file**, a frame at a time, not from a
+  list of every frame held at once. An animated one counts twice: writing it
+  compares each frame with the one before. So does a CMYK JPEG, which is held
+  as it came and as RGB.
+- **One picture at a time in the container.** The backend runs two
+  processes, and two decodes at once would be twice the figure. A lock file
+  in the container's own `/tmp` (`qb-picture.lock`) holds the second until the
+  first is done, and the memory is handed back to the system after each.
+
+A request that is over the size cap is now refused by the size it arrived at,
+before it is read into memory: the proxy lets 110 MB through to every route
+for a map's sake, and a route that read all of it to find it was over 8 MB
+had held all of it.
+
+Measured through nginx on a seeded stack at the default limits, the backend
+warm at 329 to 347 MB of memory it cannot give back (`anon` in its cgroup's
+`memory.stat`): the 450 KB 12000×12000 PNG sent three times to each of the
+three upload routes was refused nine times and left the backend where it
+was, with `oom_kill` at 0; a 4032×3024 JPEG, and the worst files at the
+bound (the 7.2 MB JPEG of noise, the 7.7 MB PNG with transparency, a WebP at
+2040×1536), each sent as a page's picture and as an attachment, took the
+backend from 347 MB to a peak of 426 MB. So the worst picture costs the
+route about 80 MB, and **a backend already past 430 MB has no room for it**:
+if yours runs that high, raise the backend's `mem_limit`.
+
+A map upload costs the backend almost nothing now. A 73.5 MB PNG of
+5000×4900 was answered in 1.4 seconds with the backend at 388 MB (372 MB
+before), and the worker peaked at 501 MB and had the map ready in 11
+seconds. The largest map there is, 8192×6144 with transparency (60 MB), took
+the worker to 626 MB; a 47 MB JPEG of 7000×7000 to 616 MB. The backend's
+cgroup total did reach 511 MB of 512 while a 73 MB upload was written to
+disk, all but 388 MB of it page cache, which the kernel takes back; nothing
+was killed.
 
 **`data.json` and the backend's memory.** Whatever the limit is set to, an
 import parses `data.json` in the backend's memory, and two fixed bounds apply

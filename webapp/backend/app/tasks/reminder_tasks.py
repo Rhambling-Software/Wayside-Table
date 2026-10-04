@@ -8045,13 +8045,15 @@ async def _unstick_lost_tasks_async(
         # An import commits, then asks the worker to check each map's
         # picture. If the process dies between the two, or the task is
         # lost, the map says "cutting" for good, with no picture and a file
-        # waiting that nothing will read. Only an import leaves a map
-        # cutting with no image: an upload sets the image first. The same
+        # waiting that nothing will read. A GM's upload to a map that had
+        # no picture waits the same way (#1074), and may be to a map made
+        # long ago, so one whose file was left since the cutoff is waiting
+        # its turn and is let be. The same
         # threshold as the rest, not a shorter one: 200 maps wait their turn
         # one at a time, and a map failed here loses the picture it was
         # still waiting to have checked.
         from app.models.map import Map
-        from app.tasks.map_tiles import fail_lost_imported_map
+        from app.tasks.map_tiles import fail_lost_imported_map, picture_still_waiting
 
         stuck_maps = (
             (
@@ -8067,6 +8069,8 @@ async def _unstick_lost_tasks_async(
             .all()
         )
         for stuck_map in stuck_maps:
+            if picture_still_waiting(stuck_map, cutoff):
+                continue
             fail_lost_imported_map(stuck_map)
             counts["map"] += 1
 

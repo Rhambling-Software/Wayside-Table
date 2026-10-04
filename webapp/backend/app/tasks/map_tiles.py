@@ -1,8 +1,11 @@
 """Cutting a map image into tiles (lane 8 PR 6, #734, §3.9, IS-080).
 
-Queued by ``app.services.map_service.upload_map_image`` through
-``await enqueue(cut_map_tiles, ...)`` (#850: async code never publishes to
-Celery directly). Writes a 256 px tile pyramid under the map's own private
+Queued by ``app.services.map_service.upload_map_image`` and by an import
+through ``await enqueue(restore_imported_map, ...)`` (#850: async code never
+publishes to Celery directly), which checks the map's picture here, in the
+worker, before its tiles are cut (#991, #1074: the backend has no room to
+decode a map). ``cut_map_tiles`` is the tiles alone, kept for a task queued
+before an upgrade. Writes a 256 px tile pyramid under the map's own private
 directory (``app.services.files_service.map_tile_dir``) — one level below
 the public media root, exactly where the original image already lives, so a
 tile is exactly as private as the map it was cut from and is served through
@@ -240,6 +243,21 @@ async def _restore_imported_map_async(map_id: str) -> dict:
             logger.warning("restore_imported_map: map %s no longer exists", map_id)
             return {"status": "gone", "map_id": map_id}
 
+        # A GM's upload first (#1074): it is the newer word on what this
+        # map's picture is, and unlike an import's it replaces one the map
+        # has. With none waiting, what follows is the import's check, and a
+        # repeat delivery after an upload finished finds the map with its
+        # picture and only cuts the tiles again.
+        uploaded = files_service.uploaded_map_path(m.campaign_id, m.id)
+        uploaded_checking = files_service.uploaded_map_checking_path(
+            m.campaign_id, m.id
+        )
+        was_uploaded = uploaded.exists() or uploaded_checking.exists()
+        if was_uploaded:
+            done = await _check_uploaded_picture(db, m, uploaded, uploaded_checking)
+            if done is not None:
+                return done
+
         waiting = files_service.imported_map_path(m.campaign_id, m.id)
         checking = files_service.imported_map_checking_path(m.campaign_id, m.id)
 
@@ -254,7 +272,10 @@ async def _restore_imported_map_async(map_id: str) -> dict:
             logger.warning("restore_imported_map %s failed: %s", map_id, why)
             return {"status": "failed", "map_id": map_id, "error": why}
 
-        if m.image_path:
+        if was_uploaded:
+            # Checked above, and it is the map's picture now.
+            pass
+        elif m.image_path:
             # The map has a picture already, and it is the one to keep. Three
             # ways here: this delivery is a repeat of one that finished; an
             # earlier one died after it had saved the picture and before it
@@ -282,7 +303,7 @@ async def _check_imported_picture(db, m, checking, failed) -> dict | None:
     from app.services import files_service
 
     try:
-        files_service.imported_map_size(checking)
+        files_service.map_picture_size(checking)
         data = checking.read_bytes()
         path, width, height, size = files_service.save_map_image(
             data, m.campaign_id, m.id
@@ -308,16 +329,123 @@ async def _check_imported_picture(db, m, checking, failed) -> dict | None:
     return None
 
 
-def fail_lost_imported_map(m) -> None:
-    """A map whose imported picture was never checked, because the task that
-    would have checked it was never queued or was lost: say so on its page,
-    and remove the file that was waiting. For the hourly sweep
-    (``reminder_tasks.unstick_lost_tasks``)."""
+# ── A map's picture that a GM uploaded (#1074) ───────────────────────────────
+
+#: What the GM's map page says when an uploaded picture did not pass. Each is
+#: followed by what became of the map (:func:`uploaded_words`).
+UPLOADED_NOT_AN_IMAGE = "That picture couldn't be read as an image."
+UPLOADED_CHECK_DIED = "The server couldn't finish checking that picture."
+
+
+def uploaded_words(why: str, *, had_picture: bool) -> str:
+    """*why* an uploaded picture was not used, and what the map has now."""
+    if had_picture:
+        return f"{why} The map keeps the picture it had."
+    return f"{why} The map has no picture. Add its picture again."
+
+
+async def _check_uploaded_picture(db, m, waiting, checking) -> dict | None:
+    """Put the upload at *waiting* through the check and make it the map's
+    image, in place of any it had. None when it is; the failure's answer
+    when it is not, and then the map's picture is the one it had.
+
+    Tried once, as an import's is (``_restore_imported_map_async``): the
+    file is renamed before it is opened, and a delivery that finds only the
+    renamed one knows an earlier delivery died on it.
+    """
     from app.services import files_service
 
-    files_service.imported_map_path(m.campaign_id, m.id).unlink(missing_ok=True)
-    files_service.imported_map_checking_path(m.campaign_id, m.id).unlink(
-        missing_ok=True
+    map_id = str(m.id)
+    had_picture = m.image_path is not None
+
+    async def failed(why: str, log: str) -> dict:
+        # Only the file that was checked: one uploaded since is waiting for
+        # a task of its own.
+        checking.unlink(missing_ok=True)
+        m.tiles_status = "failed"
+        m.tiles_failure_reason = uploaded_words(why, had_picture=had_picture)
+        await db.commit()
+        logger.warning("restore_imported_map %s: upload failed: %s", map_id, log)
+        return {"status": "failed", "map_id": map_id, "error": log}
+
+    if not waiting.exists():
+        return await failed(UPLOADED_CHECK_DIED, "an earlier check did not finish")
+    # One that an earlier delivery died on, with a newer upload behind it.
+    checking.unlink(missing_ok=True)
+    waiting.rename(checking)
+
+    try:
+        files_service.map_picture_size(checking)
+        data = checking.read_bytes()
+        path, width, height, size = files_service.save_map_image(
+            data, m.campaign_id, m.id
+        )
+        del data
+    except files_service.MapTooLarge as exc:
+        # Its own sentence: the picture's size and the largest taken.
+        return await failed(str(exc), str(exc))
+    except files_service.AttachmentError as exc:
+        words = str(exc)
+        if "damaged or incomplete" not in words:
+            words = UPLOADED_NOT_AN_IMAGE
+        return await failed(words, str(exc))
+    except Exception as exc:  # noqa: BLE001 — told plainly, the log has it
+        return await failed(UPLOADED_CHECK_DIED, repr(exc))
+
+    m.image_path = path
+    m.width = width
+    m.height = height
+    m.bytes = size
+    m.tiles_status = "cutting"
+    m.tiles_failure_reason = None
+    # Committed before the tiles: the map shows its new picture, untiled,
+    # while they are cut. Only now is the old one's to remove.
+    await db.commit()
+    checking.unlink(missing_ok=True)
+    files_service.drop_replaced_map_image(m.campaign_id, m.id, path)
+    return None
+
+
+def picture_still_waiting(m, since) -> bool:
+    """Whether a picture for this map was left for the worker after *since*
+    (a datetime): it is waiting its turn, not lost. The sweep below goes by
+    when the map was made, and a GM may give an old map its picture today."""
+    from app.services import files_service
+
+    for path in (
+        files_service.uploaded_map_path(m.campaign_id, m.id),
+        files_service.uploaded_map_checking_path(m.campaign_id, m.id),
+    ):
+        try:
+            if path.stat().st_mtime > since.timestamp():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def fail_lost_imported_map(m) -> None:
+    """A map whose picture was never checked, because the task that would
+    have checked it was never queued or was lost: say so on its page, and
+    remove the file that was waiting. For the hourly sweep
+    (``reminder_tasks.unstick_lost_tasks``), which finds maps "cutting" with
+    no image: an import's, or a GM's upload to a map that had none."""
+    from app.services import files_service
+
+    uploads = (
+        files_service.uploaded_map_path(m.campaign_id, m.id),
+        files_service.uploaded_map_checking_path(m.campaign_id, m.id),
     )
+    was_uploaded = any(path.exists() for path in uploads)
+    for path in (
+        *uploads,
+        files_service.imported_map_path(m.campaign_id, m.id),
+        files_service.imported_map_checking_path(m.campaign_id, m.id),
+    ):
+        path.unlink(missing_ok=True)
     m.tiles_status = "failed"
-    m.tiles_failure_reason = IMPORTED_CHECK_DIED
+    m.tiles_failure_reason = (
+        uploaded_words(UPLOADED_CHECK_DIED, had_picture=False)
+        if was_uploaded
+        else IMPORTED_CHECK_DIED
+    )

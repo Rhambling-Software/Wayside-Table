@@ -37,6 +37,7 @@ A = {
     'IS-079': (D, 'the filters; Only quest markers'),
     'IS-080': (D, 'Cutting it into tiles'),
     'IS-489': (X, '#991 part 2, built without a drawing, on IS-080’s banner: a map that came in an import waits for its picture to be checked, and says so when it could not be used; still to be drawn'),
+    'IS-490': (X, '#1074, built without a drawing, on IS-080’s banner and IS-489’s states: a map’s uploaded picture is refused by the form for what its header says, or waits for the server’s check and says so when it could not be used; still to be drawn'),
     'IS-082': (D, 'the party marker in Fogshore sits in the town’s label'),
     'IS-087': (D, 'Tidewatch holdings: markers, a filter and a legend entry'),
     'IS-093': (D, 'A stop on the trail: 12 days on the road'),

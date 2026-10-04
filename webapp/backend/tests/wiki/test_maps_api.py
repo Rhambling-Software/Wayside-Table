@@ -116,7 +116,16 @@ async def test_a_gm_only_map_404s_a_player_who_asks_for_it_by_id(api, world, db)
 # ── Uploading, tiling ────────────────────────────────────────────────────────
 
 
-async def test_a_gm_can_upload_a_map_image_and_tiling_is_queued(api, world, db):
+async def test_a_gm_can_upload_a_map_image_and_its_check_is_queued(
+    api, world, db, media_root, monkeypatch
+):
+    """The picture is checked in the worker (#1074), so the answer is the
+    map waiting: "cutting", with no picture yet. What the worker then does
+    is in ``tests/export/test_map_upload_in_worker.py``."""
+    from app.tasks import map_tiles
+
+    asked: list[str] = []
+    monkeypatch.setattr(map_tiles.restore_imported_map, "delay", asked.append)
     atlas = await _atlas(db, world)
     m = await _map(db, world, atlas)
     await db.commit()
@@ -129,9 +138,10 @@ async def test_a_gm_can_upload_a_map_image_and_tiling_is_queued(api, world, db):
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["width"] == 64 and body["height"] == 32
+    assert body["width"] is None and body["height"] is None
     assert body["tiles_status"] == "cutting"
-    assert body["has_image"] is True
+    assert body["has_image"] is False
+    assert asked == [str(m.id)]
 
 
 async def test_a_player_cannot_upload_a_map_image(api, world, db):
@@ -148,7 +158,7 @@ async def test_a_player_cannot_upload_a_map_image(api, world, db):
     assert response.status_code == 403
 
 
-async def test_a_map_over_the_cap_is_refused(api, world, db, monkeypatch):
+async def test_a_map_over_the_cap_is_refused(api, world, db, media_root, monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "map_max_upload_bytes", 100)
@@ -165,9 +175,17 @@ async def test_a_map_over_the_cap_is_refused(api, world, db, monkeypatch):
     assert response.status_code == 422
 
 
-async def test_a_damaged_map_image_is_a_422_not_a_500(api, world, db):
+async def test_a_damaged_map_image_is_taken_for_the_worker_not_a_500(
+    api, world, db, media_root, monkeypatch
+):
     """A picture whose header reads and whose pixels do not: a JPEG cut short.
-    It used to pass the checks and fail in the re-encode, as a 500."""
+    It used to pass the checks and fail in the re-encode, as a 500; then it
+    was a 422. Now the route does not decode a map's picture at all (#1074):
+    it is the worker that finds this one damaged and says so on the map's
+    page (``tests/export/test_map_upload_in_worker.py``)."""
+    from app.tasks import map_tiles
+
+    monkeypatch.setattr(map_tiles.restore_imported_map, "delay", lambda *a: None)
     whole = io.BytesIO()
     img = Image.new("RGB", (96, 64))
     img.putdata(
@@ -184,12 +202,11 @@ async def test_a_damaged_map_image_is_a_422_not_a_500(api, world, db):
     response = await api(
         "dana", "POST", f"{url}/image", files={"file": ("map.jpg", half, "image/jpeg")}
     )
-    assert response.status_code == 422, response.text
-    assert "damaged or incomplete" in response.json()["detail"]
+    assert response.status_code == 200, response.text
 
     after = (await api("dana", "GET", url)).json()
     assert after["has_image"] is False
-    assert after["tiles_status"] == "none"
+    assert after["tiles_status"] == "cutting"
 
 
 # ── The private files route: the image, and a tile (W7) ────────────────────

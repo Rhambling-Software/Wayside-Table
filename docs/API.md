@@ -5176,6 +5176,60 @@ Returns the edit history for a lore entry, newest first. Requires GM role.
 
 ---
 
+### Picture uploads: what is taken, and what is refused before it is opened
+
+Three routes take a picture as `multipart/form-data` with one part, `file`:
+
+| Route | Who | Size cap | Most pixels |
+|-------|-----|----------|-------------|
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image` — a page's picture. **`200`** `{ "image_url": "string" }` | anyone who may edit the page directly | `MEDIA_MAX_UPLOAD_BYTES` (8 MB) | 4080×3072, about 12.5 million |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/attachments` — a file on a page (an image, a PDF or plain text). **`201`** the attachment | the same | the same | the same, for an image |
+| `POST /api/campaigns/{campaign_id}/maps/{map_id}/image` — a map's picture. **`200`** the map | GM | `MAP_MAX_UPLOAD_BYTES` (75 MB) | 8192×6144, about 50 million, and one frame |
+
+`POST /api/campaigns/{campaign_id}/lore/{entry_id}/image/from-url` (GM only, body `{ "url": "https://…" }`) fetches a picture and puts it through the same check as the first row.
+
+A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `Content-Type`. It is re-encoded before it is stored, which strips its metadata. A WebP is stored as a JPEG, or as a PNG if it has transparency or was stored without loss; the others keep their type.
+
+**The pixels are counted from the picture's header, before anything is decoded (#1074).** Memory to decode a picture goes by its pixels and not by the size of its file: a 450 KB PNG of 12000×12000 in one flat colour used to end the backend. The count is width × height × frames, and each side may be at most 16,384. Three kinds cost more to check, and count for more:
+
+| Kind | Counts | Largest page picture or attachment | Largest map |
+|------|--------|------------------------------------|-------------|
+| JPEG (RGB or grey), PNG, a GIF of one frame | once | 12.53 million pixels | 50.33 million |
+| A CMYK JPEG | twice | 6.27 million | 25.17 million |
+| An animated GIF (all its frames together) | twice | 6.27 million | not taken: a map is one picture |
+| WebP | four times | 3.13 million (2040×1536) | 12.58 million |
+
+A JPEG that says it holds more than one picture (a phone's HDR photograph, with its gain map behind it) counts once: only the first is read.
+
+**Refusals**, all `422` with `{ "detail": "…" }`, and all before the picture is decoded:
+
+| When | `detail` |
+|------|----------|
+| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` With frames: `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
+| A side over 16,384 | `This picture is 20000 × 300 pixels. The longest side taken here is 16,384 pixels.` |
+| More pixels than the image library opens at all | `This picture has more than 178.96 million pixels, which is more than this server opens.` |
+| A map with more than one frame | `A map is one picture, and this one has 3 frames. Save it as a still picture and add that.` |
+| Over the size cap (refused by the size the upload arrived at, before it is read) | `Image exceeds maximum size of 8 MB` (`File exceeds …` for an attachment; `75 MB` for a map) |
+| Not a picture this takes | `Unsupported image type: <type>. Allowed: JPEG, PNG, WebP, GIF.` |
+| A page's picture or an attachment that is damaged | `This image is damaged or incomplete, so it could not be read.` |
+
+**A map's picture is checked after the route has answered, in the worker.** Decoding a large map does not fit in the backend whatever its pixel bound. So the map route stores the upload on disk in pieces, refuses at once what the table above can tell from the header, and answers `200` with the map as it now stands:
+
+```json
+{ "id": "uuid", "tiles_status": "cutting", "tiles_failure_reason": null, "has_image": false, "width": null, "height": null, "…": "…" }
+```
+
+Poll `GET /api/campaigns/{campaign_id}/maps/{map_id}` until `tiles_status` is no longer `cutting`:
+
+- `has_image` turns `true`, with `width` and `height`, as soon as the picture has passed; `tiles_status` turns `ready` when its tiles are cut. `GET …/maps/{map_id}/image` is `404` until the picture has passed.
+- If the picture does not pass, `tiles_status` is `failed` and `tiles_failure_reason` says why, in a sentence for the GM: the pixel sentence above, `That picture couldn't be read as an image.`, `This image is damaged or incomplete, so it could not be read.`, `The server couldn't finish checking that picture.` (the check ended its worker; it is not tried again) or `The server couldn't start checking that picture.` (the task could not be queued; this one is in the upload's own `200`). Each is followed by what the map has now: `The map has no picture. Add its picture again.` or `The map keeps the picture it had.`
+- **A map that already had a picture keeps it, and keeps serving it and its size, until the new one has passed.** Only then are the old picture and the tiles cut from it removed. If the new one fails, nothing of the old one is touched.
+- A second upload before the first has been checked takes its place; so does an upload over a picture that came in an import and is still waiting.
+
+The worker must be running for a map to get its picture (`docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk").
+
+---
+
 ### `GET /api/campaigns/{campaign_id}/export`
 
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
@@ -5409,7 +5463,7 @@ What an import does with it:
 |----------|------|------------------|
 | `export` | The archive, with the file, would be larger than the exporting server's import limit. Files are asked in turn (pictures, then attachments, then maps), so a large file with no room does not keep out a smaller one after it. In `data.json` the file's object keeps its place with its path `null` and `"left_out": true` (`"image_left_out": true` for a page's or a map's picture) | The archive's `README.md`, under `## Files left out`, each with its page or its map and its size (a page in the bin is not named); and `files_left_out` when the archive is imported |
 | `limit` | The archive is within the importing server's limit as a file, but with this file the import would unpack to more than it. The file is not read, so what is left of the limit stays for the files after it | `files_left_out` |
-| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4000×3000 (12 million), in a file of any schema version | `files_left_out` |
+| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). The bounds are the ones an upload has ("Picture uploads: what is taken", above; #1074). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4080×3072 (about 12.5 million), in a file of any schema version. A WebP counts four times, and a CMYK JPEG or an animated GIF twice | `files_left_out` |
 | `too_large` | The file is larger than the server takes for one file of its kind (`MEDIA_MAX_UPLOAD_BYTES` for a page's picture or an attachment, `MAP_MAX_UPLOAD_BYTES` for a map's picture). A stored file can be over the cap its own upload passed, because what is stored is the upload re-encoded; and two servers' caps can differ. The export leaves such a file out by its own server's caps (`"left_out_reason": "too_large"`, or `"image_left_out_reason"`), and the import by the importing server's. Only for a size the entry declares honestly: one that holds more than it says is refused | The README, in a paragraph of its own; `files_left_out` |
 | `count` | The file holds more than an import brings: a picture for at most **200 maps**, and at most **5,000 attachments**. The maps and pages past that still come, without those files | `files_left_out` |
 

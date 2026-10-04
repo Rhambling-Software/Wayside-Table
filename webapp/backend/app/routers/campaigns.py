@@ -6350,10 +6350,14 @@ async def upload_lore_image(
 
     entry = await _picture_page(db, campaign_id, entry_id, current_user)
 
-    data = await file.read()
+    from app.config import settings
+
     try:
+        data = await files_service.read_upload(
+            file, settings.media_max_upload_bytes, "Image"
+        )
         image_url = save_uploaded_image(data, campaign_id, entry_id)
-    except ImageError as exc:
+    except (ImageError, files_service.AttachmentError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
@@ -6511,9 +6515,11 @@ async def upload_lore_attachment(
     are validated by magic bytes and their page count is read; nothing here
     executes anything inside the file.
     """
+    from app.config import settings
+
     entry = await _picture_page(db, campaign_id, entry_id, current_user)
-    data = await file.read()
     try:
+        data = await files_service.read_upload(file, settings.media_max_upload_bytes)
         attachment = await handout_service.add_attachment(
             db, entry, data, created_by=current_user.id
         )

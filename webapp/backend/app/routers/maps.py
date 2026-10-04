@@ -291,17 +291,21 @@ async def upload_map_image(
     _current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Upload a map's image (GM only, up to the map cap, W9). Starts tiling
-    (§4) and starts the map's tiles over if it already had one."""
+    """Upload a map's image (GM only, up to the map cap, W9).
+
+    The picture is checked in the worker, not here (#1074): this answers as
+    soon as the file is stored, with the map "cutting", and its page polls
+    until the worker has checked the picture and cut its tiles. What needs
+    no decoding is refused at once, 422: over the size cap, not an image a
+    map takes, or more pixels than the worker checks. A map that already had
+    a picture keeps it until the new one has passed."""
     m = await _map_or_404(db, campaign_id, map_id)
-    data = await file.read()
     try:
-        m = await map_service.upload_map_image(db, m, data)
+        m = await map_service.upload_map_image(db, m, file)
     except MapError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
-    await db.commit()
     roster = await load_roster(db, campaign_id)
     return _map_out(m, roster)
 

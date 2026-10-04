@@ -738,7 +738,7 @@ def receive_map_image(
                 if disk.error is not None:
                     raise disk.error from None
                 raise
-        files_service.imported_map_size(dest)
+        files_service.map_picture_size(dest)
     except BaseException:
         dest.unlink(missing_ok=True)
         try:

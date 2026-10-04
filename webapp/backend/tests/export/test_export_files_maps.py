@@ -184,6 +184,32 @@ def _campaign_dirs(media_root: Path) -> set[str]:
     return found
 
 
+async def _upload_map(api, db, m: Map, picture: bytes, queued) -> None:
+    """A GM uploads *picture* as *m*'s, and the worker checks it (#1074).
+
+    The route only stores the upload and asks the worker. This is the
+    worker's check, in the test's own session, and no more of the task than
+    that: the map is left as an upload leaves it once it has passed, with
+    its picture and its tiles still to cut.
+    """
+    await _ok(
+        await api(
+            "dana",
+            "POST",
+            f"{_base(m.campaign_id)}/maps/{m.id}/image",
+            files={"file": ("map.png", picture, "image/png")},
+        )
+    )
+    assert queued.pop() == str(m.id)
+    failure = await map_tiles._check_uploaded_picture(
+        db,
+        m,
+        files_service.uploaded_map_path(m.campaign_id, m.id),
+        files_service.uploaded_map_checking_path(m.campaign_id, m.id),
+    )
+    assert failure is None, failure
+
+
 async def _seed(api, world, db, queued) -> dict:
     """Files of each kind and a map with everything on it, made as a GM
     makes them."""
@@ -250,14 +276,7 @@ async def _seed(api, world, db, queued) -> dict:
         (region, _busy_png((300, 300))),
         (halls, _png((120, 80), (40, 40, 40))),
     ):
-        await _ok(
-            await api(
-                "dana",
-                "POST",
-                f"{base}/maps/{m.id}/image",
-                files={"file": ("map.png", picture, "image/png")},
-            )
-        )
+        await _upload_map(api, db, m, picture, queued)
 
     # ── Markers, one of each audience ────────────────────────────────────
     def marker(on: Map, label: str, kind: str = "place", **kw) -> MapMarker:
@@ -525,7 +544,9 @@ async def test_the_files_and_the_map_come_back(
         carried = archive.read(written["asset_path"])
         if row.kind == "image":
             # What its upload would store: re-encoded, as it was the first time.
-            _ext, carried = image_service.validate_and_reencode(carried)
+            _ext, carried = image_service.validate_and_reencode(
+                carried, max_pixels=image_service.PICTURE_MAX_PIXELS
+            )
         assert stored.read_bytes() == carried
         assert row.bytes == len(carried)
         assert row.created_by == world.id("dana")
@@ -1588,7 +1609,7 @@ async def test_a_picture_with_too_many_pixels_is_left_out_and_listed(
     """Memory to check a picture goes by its pixels. One over what the
     worker checks is not copied in for it: the map comes, and the answer
     says its picture did not."""
-    monkeypatch.setattr(files_service, "IMPORTED_MAP_MAX_PIXELS", 100)
+    monkeypatch.setattr(image_service, "MAP_MAX_PIXELS", 100)
     picture = _png((20, 10))
     new_id, m, answer = await _one_map(api, db, picture)
     assert answer["files_left_out"] == [
@@ -1601,7 +1622,7 @@ async def test_a_picture_with_too_many_pixels_is_left_out_and_listed(
 
 def test_the_pixel_limit_is_what_was_measured():
     # An 8K map export, and no more: the worker's 1 GB was measured at it.
-    assert files_service.IMPORTED_MAP_MAX_PIXELS == 8192 * 6144
+    assert image_service.MAP_MAX_PIXELS == 8192 * 6144
 
 
 async def test_a_picture_that_passes_at_first_sight_fails_in_the_worker_in_words(

@@ -432,7 +432,7 @@ All twelve are recorded here with the rest.
 | [WIKI-8](#wiki-8) | New article | 24 | 0 | 0 | 21 |
 | [WIKI-9](#wiki-9) | Draft review (compare and edit a generated draft) | 27 | 0 | 0 | 8 |
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
-| [WIKI-11](#wiki-11) | The map | 0 | 0 | 15 | 1 |
+| [WIKI-11](#wiki-11) | The map | 0 | 0 | 16 | 1 |
 | [WIKI-12](#wiki-12) | The party | 22 | 0 | 21 | 3 |
 | [WIKI-13](#wiki-13) | A quest and the quest log | 17 | 0 | 10 | 5 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
@@ -3731,7 +3731,7 @@ _Today:_ new (#593)
 - **Also settled (lane 6d, 2026-09-19):** a player's marker uses lane 6a's picker, cut to #593's three choices; the GM reveals a GM-only marker with the same picker, to everyone or to some, and a reveal is undone rather than confirmed (D12). Where the party ended a session is recorded from the map with the days the road took, which is what a trail stop's "12 days on the road" comes from (`IS-093`).
 - **Decided (D195, 2026-09-26):** map images **are** covered — D143 (A6) brought every uploaded image, maps included, into the nightly backup, on by default — so `IS-081`'s "still an open, unverified item" no longer applies. Maps also gain their own upload cap, **75 MB**, cut into tiles on the server.
 
-**Planned** (15)
+**Planned** (16)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3750,6 +3750,7 @@ _Today:_ new (#593)
 | IS-087 | Organization's territory shown on the map | member | #593 | — · also: WIKI-3 |
 | IS-093 | Map trail states elapsed in-world time, e.g. "12 days on the road" | member | #593 | — |
 | IS-489 | A map that came in an import, on its page, for the GM. Until the server has checked the map's picture the map has none and the page says its tiles are being cut, as after an upload, and shows the picture as soon as it has passed, without waiting for the tiles. If the picture does not pass, the banner is headed "The map's picture couldn't be used" and says why in the server's words (it came in an import and couldn't be read as an image, or the server couldn't finish checking it, so the map has no picture; add its picture again), and does not say "It still shows, just more slowly", which is only true of a map whose tiles failed (#991 part 2) | GM | #991 part 2; built without a drawing, on IS-080's banner. A map's picture is checked after the import, in the worker, because decoding it does not fit in the backend | waiting for the check (no picture, "Cutting … into tiles"); passed, tiles still being cut (the picture shows); the picture could not be used (the banner, no picture); tiles failed on a map with a picture (the old banner, unchanged) |
+| IS-490 | A map's picture that a GM uploads, on "Add a map" and on the map's page. The form refuses at once, under "The map didn't upload.", what the server can tell without opening the picture, in the server's own sentence: over the size cap, not a picture a map takes, more than one frame, or more pixels than the server checks (the sentence says the picture's size in pixels and the largest taken: 8192 × 6144, about 50 million). Otherwise the map is added and waits as an imported one does (IS-489): no picture and "Cutting … into tiles" until the server has checked it, then the picture, then its tiles. If the picture does not pass the check, IS-489's banner says why in the server's words, ending "The map has no picture. Add its picture again." (#1074) | GM | #1074; built without a drawing, on IS-080's banner and IS-489's states. A map's picture is checked in the worker, not while the upload waits, because decoding a large map does not fit in the backend | refused by the form (the sentence under "The map didn't upload."); waiting for the check; passed, tiles still being cut; the picture could not be used (the banner, no picture) |
 
 **Also shown or reached here** (1): IS-112 (WIKI-12)
 
@@ -5053,12 +5054,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 484 | 484 |
+| IS | 485 | 485 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1753** | **1753** |
+| **Total** | **1754** | **1754** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

@@ -60,6 +60,7 @@ from tests.export.test_export_files_maps import (  # noqa: F401
     _png,
     _post,
     _private,
+    _upload_map,
 )
 
 # ── Builders ─────────────────────────────────────────────────────────────────
@@ -224,12 +225,12 @@ async def test_a_map_picture_with_more_than_one_frame_is_left_out(
 def test_a_maps_pixels_are_its_frames_times_its_size(tmp_path):
     one = tmp_path / "one.png"
     one.write_bytes(_png((40, 30)))
-    assert files_service.imported_map_size(one) == (40, 30)
+    assert files_service.map_picture_size(one) == (40, 30)
     for fmt in ("PNG", "GIF"):
         many = tmp_path / f"many.{fmt.lower()}"
         many.write_bytes(_frames((40, 30), 2, fmt))
         with pytest.raises(files_service.MapTooLarge):
-            files_service.imported_map_size(many)
+            files_service.map_picture_size(many)
 
 
 async def test_the_worker_asks_the_frames_again_before_it_decodes(
@@ -282,14 +283,7 @@ async def test_a_stored_file_over_the_cap_is_left_out_and_listed_not_refused(
     )
     db.add(region)
     await db.flush()
-    await _ok(
-        await api(
-            "dana",
-            "POST",
-            f"{base}/maps/{region.id}/image",
-            files={"file": ("m.png", _busy_png((120, 120)), "image/png")},
-        )
-    )
+    await _upload_map(api, db, region, _busy_png((120, 120)), queued)
     whole, archive, _data = await _export(api, world)
     sizes = {
         n: archive.getinfo(n).file_size
@@ -403,7 +397,7 @@ async def test_an_attachment_with_too_many_pixels_is_left_out_and_never_decoded(
     """12000×12000 of one flat colour is a few kilobytes, inside every cap
     on size, and decoding it took the backend past its memory mid-import,
     leaving the new campaign's directory behind with no row."""
-    assert getattr(files_service, "IMPORTED_IMAGE_MAX_PIXELS", None) == 4000 * 3000
+    assert image_service.PICTURE_MAX_PIXELS == 4080 * 3072
     bomb = _flat_png((12000, 12000))
     assert len(bomb) < 64 * 1024
     file = _file()
@@ -602,8 +596,10 @@ async def test_the_worker_does_not_write_over_a_picture_the_gm_uploaded(
 
 
 async def test_an_upload_removes_the_imports_waiting_picture(
-    api, world, db, media_root, queued
+    api, world, db, media_root, queued, worker
 ):
+    """And the upload is the one the worker checks (#1074): the import's
+    task and the upload's both find the upload, and then the map's picture."""
     new_id, m, _answer = await _one_map(api, db, _png((40, 40)))
     waiting = files_service.imported_map_path(new_id, m.id)
     assert waiting.is_file()
@@ -616,6 +612,9 @@ async def test_an_upload_removes_the_imports_waiting_picture(
         )
     )
     assert not waiting.exists()
+    assert queued == [str(m.id), str(m.id)]
+    for _ in queued:
+        assert (await worker(str(m.id)))["status"] == "ready"
     await db.refresh(m)
     assert (m.width, m.height) == (64, 48)
 

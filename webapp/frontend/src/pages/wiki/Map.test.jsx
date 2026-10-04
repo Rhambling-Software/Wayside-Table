@@ -226,3 +226,43 @@ it("a map whose tiles failed still has its picture, and says it still shows", as
   expect(within(alert).getByText("The map couldn’t be cut into tiles")).toBeInTheDocument();
   expect(alert.textContent).toContain("The server couldn’t save the map’s tiles. It still shows, just more slowly.");
 });
+
+// A GM's upload is checked by the server after the upload has answered
+// (#1074): the map comes back "cutting" with no picture, as one that came in
+// an import does. The page waits on it and shows the picture when it has
+// passed, without being asked.
+it("a map waiting for its uploaded picture says so, and shows the picture once it has passed", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    world({ gm: true });
+    const waiting = { ...COAST, has_image: false, width: null, height: null, tiles_status: "cutting" };
+    api.fetchMaps.mockResolvedValueOnce([waiting, TOWN]);
+    api.fetchMap.mockResolvedValue({ ...COAST, tiles_status: "cutting" });
+    renderPage();
+    expect(await screen.findByText("The Amber Coast has no picture yet.")).toBeInTheDocument();
+    expect(screen.getByText(/Cutting The Amber Coast into tiles/)).toBeInTheDocument();
+    expect(screen.queryByTestId("canvas")).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(api.fetchMap).toHaveBeenCalledWith("c-1", "m-coast");
+    expect(await screen.findByTestId("canvas")).toBeInTheDocument();
+    expect(screen.queryByText("The Amber Coast has no picture yet.")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("a map that was given a picture it could not use says so on its page", async () => {
+  world({ gm: true });
+  const reason =
+    "This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 50.33 million pixels. The map has no picture. Add its picture again.";
+  api.fetchMaps.mockResolvedValue([
+    { ...COAST, has_image: false, width: null, height: null, tiles_status: "failed", tiles_failure_reason: reason },
+    TOWN,
+  ]);
+  renderPage();
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("The map’s picture couldn’t be used")).toBeInTheDocument();
+  expect(within(alert).getByText(reason)).toBeInTheDocument();
+  expect(screen.queryByText(/It still shows/)).toBeNull();
+});
