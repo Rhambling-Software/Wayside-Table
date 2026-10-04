@@ -612,6 +612,10 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: questboard-e2e-${{ github.run_id }}-${{ matrix.project }}
       QB_E2E_NO_PORTS: "1"
+      # The project name above is this run's alone, so the images built under
+      # it are never used again. Without this they stay on the runner: about
+      # ten a project, three projects a run, and the runners' disks filled.
+      QB_E2E_RM_IMAGES: "1"
 
     steps:
       - name: Checkout
@@ -663,10 +667,12 @@ jobs:
       # runner would otherwise keep seven containers and four volumes. Spelled
       # out rather than `make journeys-down`, so it does not depend on `make`
       # being in the runner image — the one step that must not itself fail.
+      # It removes this run's images as the script does (`--rmi local`, with
+      # the `tools` profile so `seed` and `playwright` are included).
       - name: Tear the stack down
         if: always()
         run: >-
           docker compose -p "$COMPOSE_PROJECT_NAME" --env-file .env.e2e
           -f docker-compose.yml -f docker-compose.e2e.yml
           -f docker-compose.e2e.ci.yml
-          down -v --remove-orphans || true
+          --profile tools down -v --remove-orphans --rmi local || true
