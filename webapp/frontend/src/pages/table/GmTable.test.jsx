@@ -1313,6 +1313,9 @@ describe("on a phone", () => {
     expect(within(stage).getByRole("heading", { name: /Blackfen adder/ })).toBeInTheDocument();
     expect(stage).toHaveTextContent("2 of 3");
     expect(within(list).getByRole("button", { name: /Blackfen adder/ })).toHaveAttribute("aria-pressed", "true");
+    expect(within(stage).getByRole("button", { name: "Next card" }).parentElement).toBe(
+      within(stage).getByRole("button", { name: "Previous card" }).parentElement,
+    );
     await userEvent.click(within(stage).getByRole("button", { name: "Next card" }));
     expect(within(stage).getByRole("heading", { name: /Surveyor’s warrant/ })).toBeInTheDocument();
     await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
@@ -1443,6 +1446,10 @@ describe("on a phone", () => {
       );
       expect(first).toMatch(/font: var\(--step-0\)/);
       expect(rule(".tm .spot--phone .spot__title")).toMatch(/font-size: var\(--step-2\)/);
+    });
+
+    it("keeps ‹ and › together as one unit at the row's end, so they wrap as a pair", () => {
+      expect(rule(".tm .spot--phone .spot__steps")).toMatch(/display: flex;[\s\S]*margin-left: auto/);
     });
 
     it("lets nothing on the phone face be wider than the phone", () => {

@@ -125,14 +125,14 @@ export function GmPhone({
                   </Button>
                 )}
                 {cards.length > 1 && (
-                  <>
+                  <span className="spot__steps">
                     <Button aria-label="Previous card" onClick={() => step(-1)}>
                       ‹
                     </Button>
                     <Button aria-label="Next card" onClick={() => step(1)}>
                       ›
                     </Button>
-                  </>
+                  </span>
                 )}
               </div>
               {takeBackFailed?.cardId === card.id && (

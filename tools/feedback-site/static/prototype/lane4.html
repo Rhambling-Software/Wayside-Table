@@ -78,6 +78,8 @@
 .shot--phone .shot__box { width: 390px; max-width: 100%; }
 /* D272: a phone held sideways, 844 wide, with the phone face (the same face, in a wider window). */
 .shot--side .shot__box { width: 844px; max-width: 100%; }
+/* The stage's ‹ and › are one unit: they wrap together and sit at the row's end. */
+.spot__steps { display: flex; gap: var(--sp-3); margin-left: auto; }
 
 /* A whole page, drawn at its natural height.
    The product scrolls the document inside a fixed viewport; a still must not,
@@ -778,8 +780,8 @@ function tableGMPhone(o) {
         <div class="row-wrap">
           <button type="button" class="btn btn--primary">${ic('reveal')} Show the table</button>
           ${o.up ? (o.busy ? `<button type="button" class="btn" aria-busy="true"><span class="spin" aria-hidden="true"></span> Take it back</button>` : `<button type="button" class="btn">Take it back</button>`) : ''}
-          <button type="button" class="btn" aria-label="Previous card">&lsaquo;</button>
-          <button type="button" class="btn" aria-label="Next card">&rsaquo;</button>
+          <span class="spot__steps"><button type="button" class="btn" aria-label="Previous card">&lsaquo;</button>
+          <button type="button" class="btn" aria-label="Next card">&rsaquo;</button></span>
         </div>
         ${o.fail ? warn(`${esc(c.t)} is still up on the table`, 'Nothing else on the shelf changed.', b('Try again')) : ''}
       </div>

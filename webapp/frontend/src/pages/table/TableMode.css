@@ -1273,6 +1273,14 @@
 .tm .spot--phone .spot__actions .btn {
   min-width: var(--touch);
 }
+/* ‹ and › are one unit: they wrap together, never one alone, and sit at the
+   row's end — beside the other buttons when all four fit, on a row of their
+   own when they do not. */
+.tm .spot--phone .spot__steps {
+  display: flex;
+  gap: var(--sp-3);
+  margin-left: auto;
+}
 .tm .plist {
   list-style: none;
   margin: var(--sp-2) 0 0;
