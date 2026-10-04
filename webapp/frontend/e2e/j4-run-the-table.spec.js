@@ -371,6 +371,21 @@ test.describe("J4 a live session", () => {
     } else {
       // The list says so in a word, beside the card (IS-295).
       await expect(row).toContainText("Shown");
+
+      // The card on stage is up on the table, so the stage offers Take it back
+      // beside Show the table (D271). Not pressed: the players' test below
+      // reads what is shown.
+      await expect(stage.getByRole("button", { name: "Take it back" })).toBeVisible();
+
+      // Held sideways (D272): short and touch, so still the phone face, with
+      // the same card on stage — not the board in 390px of height.
+      const upright = page.viewportSize();
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expect(page.getByRole("region", { name: "The board" })).toHaveCount(0);
+      await expect(stage.getByRole("heading", { level: 2, name: new RegExp(`^${NPC.name}`) })).toBeVisible();
+      await expect(stage.getByRole("button", { name: "Take it back" })).toBeVisible();
+      await page.setViewportSize(upright);
+      await expect(stage.getByRole("button", { name: "Take it back" })).toBeVisible();
     }
 
     // The invisible half: the bot was asked to post it, with only what the
