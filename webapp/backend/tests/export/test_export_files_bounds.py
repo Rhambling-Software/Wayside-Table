@@ -558,7 +558,7 @@ async def test_a_commit_that_did_not_return_is_looked_up_before_files_are_remove
         def no_session():
             raise ConnectionError("the database is not answering")
 
-        monkeypatch.setattr(database, "AsyncSessionLocal", no_session)
+        monkeypatch.setattr(database, "task_session", no_session)
     else:
         monkeypatch.setattr(
             campaigns_router, "_import_never_landed", look, raising=False

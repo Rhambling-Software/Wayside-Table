@@ -1553,11 +1553,13 @@ async def _import_never_landed(campaign_id: uuid.UUID) -> bool:
     only for a look that worked and found no row."""
     from sqlalchemy import select as sel
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
     from app.models.campaign import Campaign
 
     try:
-        async with AsyncSessionLocal() as fresh:
+        # A connection of its own, outside the pool the lost commit came from
+        # (and the only session helper allowed outside database.py, #814).
+        async with task_session() as fresh:
             found = await fresh.scalar(
                 sel(Campaign.id).where(Campaign.id == campaign_id)
             )
