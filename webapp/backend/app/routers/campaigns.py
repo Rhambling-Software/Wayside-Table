@@ -1448,7 +1448,7 @@ async def import_campaign_endpoint(
     it is refuses the import. An import that fails, for any reason and at
     any point, leaves none of its files behind. A map's picture is checked by
     the worker once the import has committed, and its tiles cut then
-    (``app.tasks.map_tiles.restore_imported_map``).
+    (``app.tasks.map_tiles.restore_imported_maps``, one task for all of them).
     """
     from app.services import archive_zip, files_service
     from app.services.import_service import ImportError as ImportErr, import_campaign
@@ -1525,7 +1525,9 @@ async def import_campaign_endpoint(
                     )
                 )
 
-        await _check_imported_maps(db, report.get("maps_to_check") or [])
+        await _check_imported_maps(
+            db, report.get("campaign_id"), report.get("maps_to_check") or []
+        )
 
     from sqlalchemy import select as sel, func as sqlfunc
     from app.models.unlinked_member import UnlinkedMember as UnlinkedMemberModel
@@ -1573,26 +1575,30 @@ async def _import_never_landed(campaign_id: uuid.UUID) -> bool:
     return found is None
 
 
-async def _check_imported_maps(db: AsyncSession, map_ids: list[uuid.UUID]) -> None:
-    """Ask the worker to check each imported map's picture and cut its
-    tiles, now that the import has committed (#991 part 2). A map that could
-    not be queued says so on its page, and its unchecked file is removed: an
-    import that worked is not failed for it."""
-    if not map_ids:
+async def _check_imported_maps(
+    db: AsyncSession, campaign_id: uuid.UUID | None, map_ids: list[uuid.UUID]
+) -> None:
+    """Ask the worker to check the imported maps' pictures and cut their
+    tiles, now that the import has committed (#991 part 2). **One task for
+    the import**, which takes its maps in turn (#1077): a task per map held
+    both of the worker's slots until the last map was done. If it could not
+    be queued, each map says so on its page and its unchecked file is
+    removed: an import that worked is not failed for it."""
+    if not map_ids or campaign_id is None:
         return
     from app.models.map import Map
-    from app.tasks.map_tiles import IMPORTED_CHECK_DIED, restore_imported_map
+    from app.tasks.map_tiles import IMPORTED_CHECK_DIED, restore_imported_maps
 
-    unqueued: list[uuid.UUID] = []
-    for map_id in map_ids:
-        try:
-            await enqueue(restore_imported_map, str(map_id))
-        except Exception:  # noqa: BLE001 — the broker is down; told on the map
-            logger.warning("Could not queue the check of imported map %s", map_id)
-            unqueued.append(map_id)
-    if not unqueued:
+    try:
+        await enqueue(restore_imported_maps, str(campaign_id))
         return
-    for map_id in unqueued:
+    except Exception:  # noqa: BLE001 — the broker is down; told on the maps
+        logger.warning(
+            "Could not queue the check of campaign %s's %d imported map(s)",
+            campaign_id,
+            len(map_ids),
+        )
+    for map_id in map_ids:
         m = await db.get(Map, map_id)
         if m is None:
             continue

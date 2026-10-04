@@ -1,11 +1,17 @@
 """Cutting a map image into tiles (lane 8 PR 6, #734, §3.9, IS-080).
 
-Queued by ``app.services.map_service.upload_map_image`` and by an import
-through ``await enqueue(restore_imported_map, ...)`` (#850: async code never
+Queued by ``app.services.map_service.upload_map_image`` through
+``await enqueue(restore_imported_map, ...)`` (#850: async code never
 publishes to Celery directly), which checks the map's picture here, in the
 worker, before its tiles are cut (#991, #1074: the backend has no room to
-decode a map). ``cut_map_tiles`` is the tiles alone, kept for a task queued
-before an upgrade. Writes a 256 px tile pyramid under the map's own private
+decode a map). An import queues **one** task for all its maps,
+``restore_imported_maps``, which takes them in turn (#1077: a task per map
+took both of the worker's two slots, one decoding and one waiting for the
+lock, and a recording handed off meanwhile waited for the whole batch).
+``cut_map_tiles`` is the tiles alone, kept for a task queued before an
+upgrade. No map task waits in a slot for another's picture: one that finds
+the lock held gives its slot back and comes again (``one_map_at_a_time``).
+Writes a 256 px tile pyramid under the map's own private
 directory (``app.services.files_service.map_tile_dir``) — one level below
 the public media root, exactly where the original image already lives, so a
 tile is exactly as private as the map it was cut from and is served through
@@ -25,7 +31,10 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import json
 import logging
+import random
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -46,7 +55,7 @@ def failure_words(exc: BaseException) -> str:
     all)."""
     if type(exc).__name__ in {"UnidentifiedImageError", "DecompressionBombError"}:
         return "That picture couldn't be read as an image."
-    return "The server couldn't save the map's tiles."
+    return TILES_NOT_SAVED
 
 
 def cut_tiles(img) -> Iterator[tuple[int, int, bytes]]:
@@ -82,42 +91,118 @@ def cut_tiles(img) -> Iterator[tuple[int, int, bytes]]:
             yield x0 // TILE_SIZE, y0 // TILE_SIZE, out.getvalue()
 
 
+#: How long a map task waits in its slot for another's picture before it
+#: gives the slot back (#1077). Long enough to take the lock from a holder
+#: that is between two maps, short next to anything else the worker does.
+LOCK_WAIT_SECONDS = 3.0
+
+#: A map task that found the lock held comes again after this many seconds,
+#: half as long again each time, up to the cap, give or take a quarter (so
+#: two that gave way together do not come back together).
+BUSY_RETRY_FIRST_SECONDS = 5.0
+BUSY_RETRY_CAP_SECONDS = 30.0
+#: And this many times: about three hours of asking. 200 large maps of one
+#: import are under two hours, and one asker only needs the gap between two
+#: of them. Under the hourly sweep's eight hours, so the map says why here
+#: before the sweep has to.
+BUSY_MAX_RETRIES = 360
+
+
+class MapLockBusy(Exception):
+    """Another map's picture is in the worker, and still was after
+    ``LOCK_WAIT_SECONDS``. Raised before any work is done."""
+
+
+def busy_countdown(retries: int) -> float:
+    """Seconds until a map task that gave its slot back comes again."""
+    base = min(
+        BUSY_RETRY_CAP_SECONDS, BUSY_RETRY_FIRST_SECONDS * 1.5 ** min(retries, 10)
+    )
+    return round(base * random.uniform(0.75, 1.25), 1)
+
+
+def _take(handle, deadline: float) -> bool | None:
+    """Lock *handle* without sleeping in the kernel for it. ``True`` when it
+    is taken, ``False`` when another still held it at *deadline*, ``None``
+    where the volume cannot lock."""
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+        except OSError:
+            return None
+
+
 @contextmanager
-def one_map_at_a_time() -> Iterator[None]:
+def one_map_at_a_time(wait: float | None = None) -> Iterator[None]:
     """Hold the worker to one map's picture at a time, across its processes.
 
     Decoding a map takes memory by its pixels: checking a 49 MP picture
     peaked at 500 MB, and cutting its tiles decodes it again. The worker has
-    1 GB and runs two tasks at once, and an import queues one task per map.
-    Five 70 MB maps imported together, two at a time, took the worker to
-    806 MB (measured, #991 part 2); two 49 MP ones would not have fitted.
-    One at a time, and with what each frees handed back, the same five
-    peaked at 562 MB and four 49 MP ones at 702 MB.
+    1 GB and runs two tasks at once. Five 70 MB maps imported together, two
+    at a time, took the worker to 806 MB (measured, #991 part 2); two 49 MP
+    ones would not have fitted. One at a time, and with what each frees
+    handed back, the same five peaked at 562 MB and four 49 MP ones at
+    702 MB.
 
     A lock on a file in the media volume, which every worker process shares.
     The kernel lets it go when the process that holds it dies, so a killed
     check does not hold the next one up. Where the volume cannot lock (some
     network filesystems) the work goes ahead unlocked, as it did before.
+
+    **It does not wait for long** (#1077). A task waiting here is a slot of
+    the worker's two doing nothing, and with one slot decoding that is the
+    whole worker: nothing else ran until the maps were done. So the lock is
+    asked for *wait* seconds (``LOCK_WAIT_SECONDS``) and then
+    :class:`MapLockBusy` is raised, before anything was done, for the task
+    to give its slot back and come again.
+
+    **Two files, so that a waiter gets a turn.** One process taking map
+    after map lets the lock go and takes it again at once, and a waiter that
+    only looks now and then would never find it free. Everyone takes the
+    gate first and lets it go once they have the lock. A waiter holds the
+    gate while it waits; the process that has just finished a map has to
+    come through the gate for its next, finds it held, and the waiter takes
+    the lock in between.
     """
     from app.config import settings
 
     try:
         directory = Path(settings.media_root) / "private"
         directory.mkdir(parents=True, exist_ok=True)
-        lock = open(directory / ".map-pictures.lock", "w")  # noqa: SIM115
+        gate = open(directory / ".map-pictures.gate", "w")  # noqa: SIM115
     except OSError:
         yield
         return
     try:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        except OSError:
-            logger.warning("map pictures: the media volume cannot lock; going on")
+        lock = open(directory / ".map-pictures.lock", "w")  # noqa: SIM115
+    except OSError:
+        gate.close()
         yield
+        return
+    try:
+        deadline = time.monotonic() + (LOCK_WAIT_SECONDS if wait is None else wait)
+        try:
+            taken = _take(gate, deadline)
+            if taken is not False:
+                taken = _take(lock, deadline)
+        finally:
+            gate.close()
+        if taken is False:
+            raise MapLockBusy()
+        if taken is None:
+            logger.warning("map pictures: the media volume cannot lock; going on")
+        try:
+            yield
+        finally:
+            # Before the next process takes the lock: what this one freed is
+            # the room the next one needs.
+            _give_back_memory()
     finally:
-        # Before the next process takes the lock: what this one freed is
-        # the room the next one needs.
-        _give_back_memory()
         lock.close()
 
 
@@ -141,10 +226,31 @@ def _give_back_memory() -> None:
         pass
 
 
-@celery_app.task(name="app.tasks.map_tiles.cut_map_tiles")
-def cut_map_tiles(map_id: str) -> dict:
-    with one_map_at_a_time():
-        return asyncio.run(_cut_map_tiles_async(map_id))
+def _one_map(task, map_id: str, work) -> dict:
+    """Run *work* for one map under the lock, or give the slot back.
+
+    A task that finds another map's picture in the worker does not wait in
+    its slot for it (#1077): it asks Celery to deliver it again later
+    (``busy_countdown``), which frees the slot at once. After
+    ``BUSY_MAX_RETRIES`` of those the map says, in words, that its picture
+    was not checked; it is never left "cutting".
+    """
+    try:
+        with one_map_at_a_time():
+            return asyncio.run(work(map_id))
+    except MapLockBusy:
+        pass
+    retries = task.request.retries or 0
+    if retries >= BUSY_MAX_RETRIES:
+        return asyncio.run(_fail_busy_map_async(map_id))
+    raise task.retry(countdown=busy_countdown(retries), max_retries=BUSY_MAX_RETRIES)
+
+
+@celery_app.task(
+    name="app.tasks.map_tiles.cut_map_tiles", bind=True, max_retries=BUSY_MAX_RETRIES
+)
+def cut_map_tiles(self, map_id: str) -> dict:
+    return _one_map(self, map_id, _cut_map_tiles_async)
 
 
 async def _cut_map_tiles_async(map_id: str) -> dict:
@@ -209,12 +315,65 @@ IMPORTED_TOO_LARGE = (
 )
 
 
-@celery_app.task(name="app.tasks.map_tiles.restore_imported_map")
-def restore_imported_map(map_id: str) -> dict:
-    # An import queues one of these per map. One at a time, the check and
-    # the tiles both: see ``one_map_at_a_time``.
-    with one_map_at_a_time():
-        return asyncio.run(_restore_imported_map_async(map_id))
+IMPORTED_BUSY = (
+    "This map's picture came in an import and the server was busy with other "
+    "maps for too long to check it, so the map has no picture. Add its "
+    "picture again."
+)
+#: The same for a GM's upload; followed by what became of the map
+#: (:func:`uploaded_words`).
+UPLOADED_BUSY = (
+    "The server was busy with other maps for too long to check that picture."
+)
+TILES_NOT_SAVED = "The server couldn't save the map's tiles."
+
+
+@celery_app.task(
+    name="app.tasks.map_tiles.restore_imported_map",
+    bind=True,
+    max_retries=BUSY_MAX_RETRIES,
+)
+def restore_imported_map(self, map_id: str) -> dict:
+    # One of these per upload (and per map of an import queued before
+    # #1077). One at a time, the check and the tiles both, and never waiting
+    # in a slot for the lock: see ``_one_map``.
+    return _one_map(self, map_id, _restore_imported_map_async)
+
+
+async def _fail_busy_map_async(map_id: str) -> dict:
+    """The lock was held every time this map's task asked, for hours: say
+    so on the map and remove the file that was waiting. Does nothing to a
+    map that is no longer waiting (another delivery got to it)."""
+    from app.models.map import Map
+    from app.services import files_service
+
+    async with task_session() as db:
+        m = await db.get(Map, uuid.UUID(map_id))
+        if m is None:
+            return {"status": "gone", "map_id": map_id}
+        if m.tiles_status != "cutting":
+            return {"status": "nothing", "map_id": map_id}
+        uploads = (
+            files_service.uploaded_map_path(m.campaign_id, m.id),
+            files_service.uploaded_map_checking_path(m.campaign_id, m.id),
+        )
+        imports = (
+            files_service.imported_map_path(m.campaign_id, m.id),
+            files_service.imported_map_checking_path(m.campaign_id, m.id),
+        )
+        if any(path.exists() for path in uploads):
+            words = uploaded_words(UPLOADED_BUSY, had_picture=m.image_path is not None)
+        elif m.image_path:
+            words = TILES_NOT_SAVED
+        else:
+            words = IMPORTED_BUSY
+        for path in (*uploads, *imports):
+            path.unlink(missing_ok=True)
+        m.tiles_status = "failed"
+        m.tiles_failure_reason = words
+        await db.commit()
+        logger.warning("map %s: gave up waiting for the worker's map lock", map_id)
+        return {"status": "failed", "map_id": map_id, "error": "busy"}
 
 
 async def _restore_imported_map_async(map_id: str) -> dict:
@@ -331,6 +490,336 @@ async def _check_imported_picture(db, m, checking, failed) -> dict | None:
     return None
 
 
+# ── All the maps of one import, in turn (#1077) ─────────────────────────────
+
+#: After this long the walk hands itself back to the queue between two maps
+#: and is delivered again behind whatever was waiting there. A task that ran
+#: for the whole of a 200-map import would hold one of the worker's two
+#: slots for all of it; with a transcription in the other, a reminder would
+#: wait for the maps.
+WALK_SLICE_SECONDS = 30.0
+#: A map the walk was on when its process died is tried once more, then
+#: failed. (A picture's *check* is never tried twice: ``.checking`` is found
+#: and the map failed on the second go. This is what bounds a death while
+#: the tiles were cut, where no file says so.)
+WALK_MAX_TRIES = 2
+#: Deliveries in a row that ended without a word and without finishing a
+#: map. Past it the maps still waiting are failed, in words: a walk that
+#: cannot run is not redelivered for ever.
+WALK_MAX_DEATHS = 5
+#: A delivery that raised (the database is away, say) comes again after
+#: this long, and counts as a death: five minutes of that and the walk gives
+#: up.
+WALK_ERROR_RETRY_SECONDS = 60.0
+
+
+def _walk_dir() -> Path:
+    from app.config import settings
+
+    return Path(settings.media_root) / "private" / ".map-imports"
+
+
+def import_walk_state_path(campaign_id: uuid.UUID) -> Path:
+    """Where the walk of one import's maps keeps its place: which map it is
+    on, and how many times it has given way or died. Written at every step,
+    so its age is also how the hourly sweep knows a walk is alive. No
+    campaign's file: nothing an export carries or a failed import removes."""
+    return _walk_dir() / f"{campaign_id}.json"
+
+
+def import_walk_alive(campaign_id: uuid.UUID, since) -> bool:
+    """Whether a walk of this campaign's imported maps has taken a step
+    after *since* (a datetime). It writes its state before and after every
+    map and each time it gives way, and no one map takes hours."""
+    try:
+        return import_walk_state_path(campaign_id).stat().st_mtime > since.timestamp()
+    except OSError:
+        return False
+
+
+#: A walk writes its state at every map and each time it gives way, so one
+#: that has said nothing for this long is not running: it is waiting in the
+#: queue behind long work, or its task was lost (a worker killed outright
+#: keeps what it held until the broker's visibility timeout, days). The
+#: hourly sweep queues it again; a walk too many does nothing.
+WALK_STALLED_SECONDS = 15 * 60.0
+
+
+def stalled_import_walks(since) -> list[str]:
+    """The campaigns whose walk last took a step after *since* (so the sweep
+    has not given it up) and more than ``WALK_STALLED_SECONDS`` ago."""
+    try:
+        found = sorted(_walk_dir().glob("*.json"))
+    except OSError:
+        return []
+    stalled = []
+    quiet_since = time.time() - WALK_STALLED_SECONDS
+    for path in found:
+        try:
+            last = path.stat().st_mtime
+            uuid.UUID(path.stem)
+        except (OSError, ValueError):
+            continue
+        if since.timestamp() < last <= quiet_since:
+            stalled.append(path.stem)
+    return stalled
+
+
+def drop_stale_import_walks(since) -> int:
+    """Remove the state of walks that have not taken a step after *since*:
+    their task was lost. For the hourly sweep, after it has failed their
+    maps. How many were removed."""
+    dropped = 0
+    try:
+        found = list(_walk_dir().iterdir())
+    except OSError:
+        return 0
+    for path in found:
+        try:
+            if path.stat().st_mtime > since.timestamp():
+                continue
+            if path.suffix == ".json":
+                # Its lock with it, whatever the lock's age: a second
+                # delivery that found nothing to do opened it since.
+                path.unlink()
+                path.with_suffix(".lock").unlink(missing_ok=True)
+                dropped += 1
+            elif not path.with_suffix(".json").exists():
+                path.unlink(missing_ok=True)
+        except OSError:
+            continue
+    return dropped
+
+
+class _Walk:
+    """The place a walk has reached, on disk."""
+
+    def __init__(self, campaign_id: uuid.UUID) -> None:
+        self.path = import_walk_state_path(campaign_id)
+        self.lock_path = self.path.with_suffix(".lock")
+
+    def load(self) -> dict:
+        try:
+            state = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            state = {}
+        if not isinstance(state, dict):
+            state = {}
+        return {
+            "at": state.get("at"),
+            "tries": int(state.get("tries") or 0),
+            "deaths": int(state.get("deaths") or 0),
+            "yields": int(state.get("yields") or 0),
+            "running": bool(state.get("running")),
+        }
+
+    def save(self, state: dict) -> None:
+        # Whole or not at all: a process killed here leaves the last state.
+        partial = self.path.with_suffix(".partial")
+        partial.write_text(json.dumps(state))
+        partial.replace(self.path)
+
+    def clear(self) -> None:
+        self.path.unlink(missing_ok=True)
+        self.lock_path.unlink(missing_ok=True)
+
+
+@contextmanager
+def _one_walk_per_import(campaign_id: uuid.UUID) -> Iterator[_Walk | None]:
+    """The walk of this campaign's imported maps, or ``None`` if another
+    process is on it now. A lock of its own, per campaign, never waited for.
+    The kernel lets it go when its process dies, so a redelivery after a
+    kill takes the walk up."""
+    walk = _Walk(campaign_id)
+    try:
+        walk.path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(walk.lock_path, "w")  # noqa: SIM115
+    except OSError:
+        yield walk
+        return
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield None
+            return
+        except OSError:
+            pass  # a volume that cannot lock: go on, as the map lock does
+        yield walk
+    finally:
+        handle.close()
+
+
+@celery_app.task(
+    name="app.tasks.map_tiles.restore_imported_maps", bind=True, max_retries=None
+)
+def restore_imported_maps(self, campaign_id: str) -> dict:
+    """Check the pictures an import left for this campaign's maps and cut
+    their tiles, one map after another, in this one task (#1077).
+
+    An import used to queue a task per map. The worker has two slots and
+    maps are taken one at a time, so one slot decoded while the other held
+    the next map's task, waiting for the lock: both were the maps', and a
+    recording handed off then waited for all of them (200 small maps:
+    108 seconds; 200 large ones would be over an hour). One task per import
+    is one slot at most.
+
+    It gives that slot back too: when another map's picture is in the
+    worker (an upload's, or another import's walk) it does not wait for it,
+    and every ``WALK_SLICE_SECONDS`` it goes to the back of the queue
+    between two maps. Either way Celery delivers it again and it goes on
+    from the maps still waiting. ``max_retries=None``: those are not
+    failures, and what bounds the walk is in its state
+    (``WALK_MAX_DEATHS``, ``BUSY_MAX_RETRIES``).
+    """
+    try:
+        result = asyncio.run(_restore_imported_maps_async(campaign_id))
+    except Exception as exc:  # noqa: BLE001 — the database, say; come again
+        # Not a death (the task would not be redelivered) but counted as
+        # one: the state still says "running", so the next delivery adds it
+        # up and, past WALK_MAX_DEATHS, fails what is left in words.
+        logger.warning("restore_imported_maps %s: %r", campaign_id, exc)
+        raise self.retry(countdown=WALK_ERROR_RETRY_SECONDS) from exc
+    if result["status"] == "busy":
+        raise self.retry(countdown=result["retry_in"])
+    if result["status"] == "more":
+        # No countdown: to the back of the queue, behind what is waiting.
+        raise self.retry(countdown=0)
+    return result
+
+
+async def _maps_waiting(campaign_id: uuid.UUID, at: str | None) -> list[str]:
+    """The campaign's maps an import left a picture for that the worker has
+    not finished, in a stable order: as they were made, then by name. And
+    the map a dead walk was on, whose file may be gone (its picture saved,
+    its tiles not cut)."""
+    from sqlalchemy import select
+
+    from app.models.map import Map
+    from app.services import files_service
+
+    async with task_session() as db:
+        rows = (
+            await db.execute(
+                select(Map.id)
+                .where(Map.campaign_id == campaign_id, Map.tiles_status == "cutting")
+                .order_by(Map.created_at, Map.name, Map.id)
+            )
+        ).all()
+    return [
+        str(map_id)
+        for (map_id,) in rows
+        if str(map_id) == at
+        or files_service.imported_map_path(campaign_id, map_id).exists()
+        or files_service.imported_map_checking_path(campaign_id, map_id).exists()
+    ]
+
+
+async def _fail_unfinished_maps(map_ids: list[str]) -> int:
+    """Each of these maps that is still "cutting" says its picture was not
+    checked (or, if it has one, that its tiles were not saved), and the file
+    that was waiting is removed. How many."""
+    from app.models.map import Map
+
+    failed = 0
+    async with task_session() as db:
+        for map_id in map_ids:
+            m = await db.get(Map, uuid.UUID(map_id))
+            if m is None or m.tiles_status != "cutting":
+                continue
+            if m.image_path:
+                m.tiles_status = "failed"
+                m.tiles_failure_reason = TILES_NOT_SAVED
+            else:
+                fail_lost_imported_map(m)
+            failed += 1
+        await db.commit()
+    return failed
+
+
+async def _restore_imported_maps_async(campaign_id: str) -> dict:
+    """One delivery of the walk. Its answer's ``status``:
+
+    * ``done``: nothing is left waiting (the state file is removed);
+    * ``busy``: another map's picture is in the worker; come again in
+      ``retry_in`` seconds;
+    * ``more``: ``WALK_SLICE_SECONDS`` are up and maps are left; come again
+      at once, behind whatever is queued;
+    * ``walking``: another process is on this campaign's walk (a second
+      delivery, a duplicate): nothing to do;
+    * ``gave-up``: the walk died or gave way too many times in a row; what
+      was left is failed, in words.
+
+    **A redelivery after a kill goes on, and does not loop.** The state
+    names the map the walk is on before it is opened. A delivery that finds
+    the last one never said it had stopped counts a death. The map it died
+    on is handed to the same per-map code, which fails a picture whose
+    check was begun (``imported.checking``) without opening it again; one
+    that died while its tiles were cut is tried once more
+    (``WALK_MAX_TRIES``) and then failed. So every death but one costs a
+    map, and the walk ends.
+    """
+    cid = uuid.UUID(campaign_id)
+    started = time.monotonic()
+    with _one_walk_per_import(cid) as walk:
+        if walk is None:
+            return {"status": "walking", "campaign_id": campaign_id}
+        state = walk.load()
+        if state["running"]:
+            state["deaths"] += 1
+        state["running"] = True
+        walk.save(state)
+
+        waiting = await _maps_waiting(cid, state["at"])
+        done: list[dict] = []
+
+        def answer(status: str, **more) -> dict:
+            return {"status": status, "campaign_id": campaign_id, "maps": done, **more}
+
+        if state["deaths"] > WALK_MAX_DEATHS or state["yields"] > BUSY_MAX_RETRIES:
+            failed = await _fail_unfinished_maps(waiting)
+            walk.clear()
+            logger.warning(
+                "restore_imported_maps %s: gave up with %d map(s) left (%s)",
+                campaign_id,
+                failed,
+                state,
+            )
+            return answer("gave-up", failed=failed)
+
+        for index, map_id in enumerate(waiting):
+            tries = state["tries"] + 1 if state["at"] == map_id else 1
+            if tries > WALK_MAX_TRIES:
+                await _fail_unfinished_maps([map_id])
+                done.append({"status": "failed", "map_id": map_id, "error": "died"})
+                state.update(at=None, tries=0, deaths=0)
+                walk.save(state)
+                continue
+            try:
+                # The lock for this map only: an upload's task gets its turn
+                # between two maps of an import.
+                with one_map_at_a_time():
+                    state.update(at=map_id, tries=tries)
+                    walk.save(state)
+                    result = await _restore_imported_map_async(map_id)
+            except MapLockBusy:
+                state["yields"] += 1
+                state["running"] = False
+                walk.save(state)
+                return answer("busy", retry_in=busy_countdown(state["yields"] - 1))
+            done.append(result)
+            state.update(at=None, tries=0, deaths=0, yields=0)
+            walk.save(state)
+            left = len(waiting) - index - 1
+            if left and time.monotonic() - started >= WALK_SLICE_SECONDS:
+                state["running"] = False
+                walk.save(state)
+                return answer("more", left=left)
+
+        walk.clear()
+        return answer("done")
+
+
 # ── A map's picture that a GM uploaded (#1074) ───────────────────────────────
 
 #: What the GM's map page says when an uploaded picture did not pass. Each is
@@ -438,9 +927,13 @@ async def _check_uploaded_picture(db, m, waiting, checking) -> dict | None:
 def picture_still_waiting(m, since) -> bool:
     """Whether a picture for this map was left for the worker after *since*
     (a datetime): it is waiting its turn, not lost. The sweep below goes by
-    when the map was made, and a GM may give an old map its picture today."""
+    when the map was made, and a GM may give an old map its picture today.
+    Or its import's maps are still being taken in turn (#1077): the task
+    that does that has said so since *since* (:func:`import_walk_alive`)."""
     from app.services import files_service
 
+    if import_walk_alive(m.campaign_id, since):
+        return True
     for path in (
         files_service.uploaded_map_path(m.campaign_id, m.id),
         files_service.uploaded_map_checking_path(m.campaign_id, m.id),

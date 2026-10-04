@@ -114,11 +114,12 @@ async def _attachments(db, new_id) -> list[LoreAttachment]:
 
 
 async def test_an_import_brings_a_picture_for_200_maps_and_lists_the_rest(
-    api, world, db, media_root, queued
+    api, world, db, media_root, queued, walks
 ):
-    """A file can name tens of thousands of maps. Each picture is a task for
-    the worker and hundreds of tiles: 200 come, and the maps past that come
-    without their picture, each listed."""
+    """A file can name tens of thousands of maps. Each picture is a check
+    for the worker and hundreds of tiles: 200 come, and the maps past that
+    come without their picture, each listed. And the 200 are **one** task
+    (#1077): a task each took both of the worker's slots until the last."""
     assert getattr(atlas_archive, "MAX_MAP_PICTURES", None) == 200
     picture = _png((8, 8))
     file = _file()
@@ -136,7 +137,7 @@ async def test_an_import_brings_a_picture_for_200_maps_and_lists_the_rest(
     new_id, answer = await _import(api, content)
     maps = (await _new_rows(db, new_id))["maps"]
     assert len(maps) == 205
-    assert len(queued) == 200
+    assert walks == [str(new_id)] and queued == []
     assert answer["files_left_out"] == [
         {"kind": "map", "name": f"Map {n}", "reason": "count", "size_bytes": None}
         for n in range(200, 205)
@@ -178,7 +179,7 @@ async def test_an_import_brings_so_many_attachments_and_lists_the_rest(
 
 @pytest.mark.parametrize("shared", ["two maps", "two attachments", "a map and a file"])
 async def test_an_entry_named_as_two_files_refuses_the_import(
-    api, world, db, media_root, queued, shared
+    api, world, db, media_root, queued, walks, shared
 ):
     """An export gives every file an entry of its own. One small entry named
     45,000 times is 45,000 files to store and check for the price of one,
@@ -203,12 +204,12 @@ async def test_an_entry_named_as_two_files_refuses_the_import(
             "A Quest Board export never does. Nothing was imported."
         )
     }
-    assert _campaign_dirs(media_root) == before and queued == []
+    assert _campaign_dirs(media_root) == before and queued == [] and walks == []
 
 
 @pytest.mark.parametrize("fmt", ["PNG", "GIF"])
 async def test_a_map_picture_with_more_than_one_frame_is_left_out(
-    api, world, db, media_root, queued, fmt
+    api, world, db, media_root, queued, walks, fmt
 ):
     """A map is one picture. An animated one is decoded a frame at a time,
     each the full size: its frames are counted from the header, and none of
@@ -219,7 +220,7 @@ async def test_a_map_picture_with_more_than_one_frame_is_left_out(
         {"kind": "map", "name": "A map", "reason": "pixels", "size_bytes": len(picture)}
     ]
     assert (m.image_path, m.tiles_status) == (None, "none")
-    assert queued == [] and _files_under(_private(media_root, new_id)) == []
+    assert walks == [] and _files_under(_private(media_root, new_id)) == []
 
 
 def test_a_maps_pixels_are_its_frames_times_its_size(tmp_path):
@@ -256,7 +257,7 @@ async def test_the_worker_asks_the_frames_again_before_it_decodes(
 
 
 async def test_a_stored_file_over_the_cap_is_left_out_and_listed_not_refused(
-    api, world, db, media_root, queued, monkeypatch, tiny_png_bytes
+    api, world, db, media_root, queued, walks, monkeypatch, tiny_png_bytes
 ):
     """What is stored is the upload re-encoded, and can be larger than the
     upload was: a 60 MB JPEG saved again at quality 90 came to more than the
@@ -320,7 +321,7 @@ async def test_a_stored_file_over_the_cap_is_left_out_and_listed_not_refused(
         },
     ]
     assert [a.kind for a in await _attachments(db, new_id)] == ["text"]
-    assert queued == []
+    assert queued == [] and walks == []
     assert (await _new_rows(db, new_id))["maps"][
         "The coast road"
     ].tiles_status == "none"
@@ -596,10 +597,10 @@ async def test_the_worker_does_not_write_over_a_picture_the_gm_uploaded(
 
 
 async def test_an_upload_removes_the_imports_waiting_picture(
-    api, world, db, media_root, queued, worker
+    api, world, db, media_root, queued, walks, worker, walker
 ):
-    """And the upload is the one the worker checks (#1074): the import's
-    task and the upload's both find the upload, and then the map's picture."""
+    """And the upload is the one the worker checks (#1074): the upload's
+    task finds it, and the import's walk finds nothing left of its own."""
     new_id, m, _answer = await _one_map(api, db, _png((40, 40)))
     waiting = files_service.imported_map_path(new_id, m.id)
     assert waiting.is_file()
@@ -612,10 +613,14 @@ async def test_an_upload_removes_the_imports_waiting_picture(
         )
     )
     assert not waiting.exists()
-    assert queued == [str(m.id), str(m.id)]
-    # One delivery checks the upload and cuts; the other finds nothing left.
-    results = [(await worker(str(m.id)))["status"] for _ in queued]
-    assert sorted(results) == ["nothing", "ready"]
+    assert walks == [str(new_id)] and queued == [str(m.id)]
+    # The walk has no map to take; the upload's task checks it and cuts.
+    walked = await walker(str(new_id))
+    assert (walked["status"], walked["maps"]) == ("done", [])
+    await db.refresh(m)
+    assert m.tiles_status == "cutting" and m.image_path is None
+    assert (await worker(str(m.id)))["status"] == "ready"
+    assert (await worker(str(m.id)))["status"] == "nothing"
     await db.refresh(m)
     assert (m.width, m.height) == (64, 48)
 
