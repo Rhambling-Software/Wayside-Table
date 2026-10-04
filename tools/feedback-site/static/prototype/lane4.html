@@ -461,7 +461,7 @@ function tmBar(o) {
     <button type="button" class="btn btn--sm">${ic('members')} Players&rsquo; view &nearr;</button>
     ${rec ? `<button type="button" class="btn btn--sm btn--stop">${ic('record')} Stop recording</button>`
           : `<button type="button" class="btn btn--sm">${ic('record')} Start recording</button>`}
-    <button type="button" class="btn btn--sm">${ic('prep')} End of session&hellip;</button>
+    <button type="button" class="btn btn--sm">${ic('prep')} Sweep the shelf&hellip;</button>
     <button type="button" class="btn btn--sm" aria-label="Keys">?</button>
     <button type="button" class="btn btn--sm">${ic('leave')} Leave</button>
   </div>`;
@@ -791,7 +791,7 @@ function tableGMPhone(o) {
           <span class="tag ${x.on || (o.up && i === SPOT) ? 'tag--on' : ''}">${x.on || (o.up && i === SPOT) ? 'Shown' : x.k}</span></li>`).join('')}</ul></div>
       <div class="phone-acts">
         <button type="button" class="btn btn--stop">${ic('record')} Stop recording</button>
-        <button type="button" class="btn">${ic('prep')} End of session&hellip;</button>
+        <button type="button" class="btn">${ic('prep')} Sweep the shelf&hellip;</button>
       </div>
     </div>
   </div>`;

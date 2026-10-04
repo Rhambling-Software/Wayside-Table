@@ -85,10 +85,10 @@ A = {
     'IS-450': (E, 'lane8.html ?only=unannounced, lane 10: the announcement nobody could post (D171)'),
   },
   'TABLE-5': {
-    'TB-009': (D, 'End of session…'), 'TB-057': (D, 'the sweep'), 'TB-058': (D, 'draft made; A row that could not be kept; the wiki could not be reached'),
+    'TB-009': (D, 'Sweep the shelf…'), 'TB-057': (D, 'the sweep'), 'TB-058': (D, 'draft made; A row that could not be kept; the wiki could not be reached'),
     'TB-059': (D, 'Carried'), 'TB-060': (D, 'Let go'), 'TB-061': (D, 'Writing the draft…'), 'TB-062': (D, 'Nothing on the shelf'), 'TB-063': (D, 'Done'),
     'IS-264': spec, 'IS-322': (D, 'on a phone'),
-    'IS-476': (C, '#1020: the bar’s and the phone foot’s “End of session…” is built as “Sweep the shelf…”, the session page’s name for it; the page still draws the old words'),
+    'IS-476': (C, '#1020: the bar’s and the phone foot’s “Sweep the shelf…” was drawn “End of session…” and is now drawn “Sweep the shelf…”, the session page’s name for it (D276: the drawing follows the build)'),
   },
 }
 n = collections.Counter(); unc = []; extra = []
