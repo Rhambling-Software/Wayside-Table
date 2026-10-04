@@ -1,6 +1,7 @@
 """Tests for campaign CRUD, membership management, lore, and milestones."""
 
 import io
+import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -573,6 +574,130 @@ async def test_list_members(
     assert len(members) == 2
     roles = {m["role"] for m in members}
     assert roles == {"gm", "player"}
+
+
+async def _third_member(db: AsyncSession, campaign: Campaign) -> User:
+    third = User(
+        oidc_sub=f"third-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name="Third Player",
+        email="third@test.example",
+        is_admin=False,
+    )
+    db.add(third)
+    await db.flush()
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=third.id, role=MemberRole.player
+        )
+    )
+    await db.flush()
+    return third
+
+
+async def test_a_players_member_list_has_only_their_own_email(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    """#677 (D275): another member's address is the GM's to read."""
+    third = await _third_member(db, campaign_with_player)
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/members")
+
+    assert resp.status_code == 200
+    by_id = {m["user_id"]: m for m in resp.json()}
+    assert by_id[str(player_user.id)]["email"] == "player@test.example"
+    assert by_id[str(gm_user.id)]["email"] is None
+    assert by_id[str(third.id)]["email"] is None
+    assert "@test.example" not in resp.text.replace("player@test.example", "")
+
+
+async def test_a_gms_member_list_has_every_email(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    third = await _third_member(db, campaign_with_player)
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign_with_player.id}/members")
+
+    assert resp.status_code == 200
+    by_id = {m["user_id"]: m["email"] for m in resp.json()}
+    assert by_id == {
+        str(gm_user.id): "gm@test.example",
+        str(player_user.id): "player@test.example",
+        str(third.id): "third@test.example",
+    }
+
+
+async def test_a_gms_page_of_members_still_has_every_email(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+):
+    """The GM check is its own query, not read off the page: a page that does
+    not contain the GM must not lose the addresses."""
+    await _third_member(db, campaign_with_player)
+
+    resp = await gm_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/members?limit=1&offset=1"
+    )
+
+    assert resp.status_code == 200
+    assert len(resp.json()) == 1
+    assert resp.json()[0]["email"]
+
+
+async def test_an_owner_who_only_plays_does_not_read_other_emails(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    """#677 / #644: "GM" is the GM role. An owner who is a player manages who
+    joins but is not owed their members' addresses."""
+    campaign_with_player.owner_id = player_user.id
+    await db.flush()
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/members")
+
+    by_id = {m["user_id"]: m["email"] for m in resp.json()}
+    assert by_id[str(player_user.id)] == "player@test.example"
+    assert by_id[str(gm_user.id)] is None
+
+
+async def test_a_players_own_record_update_returns_their_own_email_only(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+):
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}",
+        json={"character_name": "Vex"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["email"] == "player@test.example"
+
+
+async def test_adding_a_member_returns_their_email_to_the_gm(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    player_user: User,
+):
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/members", json={"user_id": str(player_user.id)}
+    )
+
+    assert resp.status_code == 201
+    assert resp.json()["email"] == "player@test.example"
 
 
 async def test_list_members_carries_the_persons_own_pronouns(

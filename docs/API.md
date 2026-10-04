@@ -1763,6 +1763,14 @@ The old campaign journal (D47 retired it), kept until the old campaign page stop
 
 Lists all members of a campaign. Requires campaign membership.
 
+`email` is a member's account address and is not every reader's to see (#677,
+D275): it is present for a campaign's **GMs** (the GM role; an owner who only
+plays does not count) and for each person's **own** row, and `null` for every
+other member when a player reads the list. The same rule applies to the member
+returned by `POST /members`, `PATCH /members/{user_id}`,
+`PUT /members/{user_id}/role` and `POST /unlinked-members/{id}/assign`. No
+other campaign or session response carries an address.
+
 **Response `200`:**
 ```json
 [
