@@ -2356,6 +2356,34 @@ photo's GPS above all), XMP, ICC profiles, JPEG and GIF comments and PNG text
 chunks, keeping only what a format needs to render. A player's photograph does
 not carry its location into the campaign.
 
+**And it is stripped before the picture is opened, not only before it is
+saved (#1087).** Opening a picture makes Pillow parse its metadata eagerly,
+and how much work that is is the file's to choose, not the picture's: a JPEG's
+EXIF is read in full to find the resolution, following every directory entry
+to the bytes it points at, and an APP2 MPF directory is followed to decide
+whether the file is an MPO. A 70 kB JPEG whose entries all point at the same
+six megabytes took the open **alone** to +171 MB, a six-megabyte one to
++390 MB, and an MPF directory took a 70 kB file to **+1.6 GB** — before the
+pixel check above, which only guards the decode, and outside the one-picture
+lock. So before any open of upload or import bytes, every metadata segment is
+removed from the bytes (`image_service._sanitise`, the one place that opens
+them): APP1/APP2/APPn and COM in a JPEG, every chunk but the image, palette,
+transparency, colour-space, resolution and animation chunks in a PNG, the
+EXIF/XMP/ICC chunks in a WebP, and the comment, plain-text and application
+extensions in a GIF. What Pillow never sees it cannot parse, whatever the file
+claims — it is a strip, not a size bound, because the MPF bomb is 70 kB and no
+size bound would stop it. The EXIF orientation (#1079) is read from the
+metadata as it is dropped, with the same bounded reader, so turning a photo
+upright still works. A file built from more than a few thousand segments,
+chunks or extensions (a megabyte of four-byte markers and nothing else) is
+refused as "built from far more pieces than any ordinary one", in a `422`,
+rather than walked to its end. Measured in `docker run -m 512m`, every bomb
+above now costs the header read **+0 MB** and a few hundredths of a second;
+the longest walk found is a JPEG whose scan is megabytes of stuffed `FF 00`
+(2.6 s for an 8 MB picture, 18 s for a 75 MB map in the 1 GB worker, no extra
+memory), which is the pre-existing scan walk (#1078), bounded by the file
+size, and the worker takes one map at a time.
+
 A request that is over the size cap is now refused by the size it arrived at,
 before it is read into memory: the proxy lets 110 MB through to every route
 for a map's sake, and a route that read all of it to find it was over 8 MB

@@ -452,12 +452,283 @@ def exif_orientation(exif) -> int:
     return 1
 
 
+# ── Nothing a picture carries but its pixels reaches Pillow (#1087) ─────────
+#
+# ``Image.open`` parses a file's metadata eagerly, and the cost of that is the
+# file's to choose, not the picture's. A JPEG's EXIF is read in full at open
+# (``JpegImagePlugin._read_dpi_from_exif`` → ``getexif``, which reads the data
+# every directory entry points at); a 70 KB JPEG whose EXIF directory has
+# entries that all point at the same bytes took ``Image.open`` alone to
+# +171 MB, a 6 MB one to +390 MB, and an APP2 **MPF** directory — followed
+# the same way to decide whether the file is an MPO — took a 70 KB file to
+# **+1.6 GB** (#1087). None of it is bounded by the pixel count the header
+# check (:func:`check_pixels`) guards, and it runs before that check and
+# outside the one-picture lock, for anyone who can upload a picture.
+#
+# The output keeps none of this — every re-encode strips the lot (#1078) — so
+# on the way in it is pure liability. So before any ``Image.open`` of upload
+# or import bytes, the metadata is **removed from the bytes** here
+# (:func:`_sanitise`), leaving the structure and the pixels, and Pillow is
+# handed that. What it never sees it cannot parse, whatever the file claims,
+# which is why this is a strip and not a set of size bounds: the MPF bomb is
+# 70 KB, so no size bound would have stopped it.
+#
+# The orientation (#1079) is read here, from the metadata as it is dropped,
+# with the bounded reader :func:`exif_orientation` — never from Pillow's
+# parse, which is the thing being removed — and carried on the opened image
+# under :data:`_ORIENTATION_KEY`.
+#
+# The walk is linear in the file and bounded in pieces: a file built from
+# more than :data:`_MAX_PIECES` segments or chunks (a megabyte of four-byte
+# markers is a slow walk and nothing else) is refused, not walked to the end.
+
+_ORIENTATION_KEY = "_qb_orientation"
+
+#: The most metadata segments (JPEG), chunks (PNG, WebP) or blocks (GIF) a
+#: file may be built from before it is refused. An ordinary picture has a few
+#: dozen; the cap is only ever met by a file made of millions of empty ones
+#: to make the walk itself slow. It bounds the time the walk takes, as
+#: :data:`_JPEG_MAX_SCANS` bounds the decode's.
+_MAX_PIECES = 4096
+
+_TOO_MANY_PIECES = (
+    "This picture is built from far more pieces than any ordinary one, which "
+    "would be slow to read. It was not read."
+)
+
+#: PNG chunks kept: the image itself, what it renders with (palette,
+#: transparency, colour space, resolution), and an animation's control
+#: chunks. Everything else — text, embedded ICC profiles, EXIF, and any
+#: private or unknown ancillary chunk — is dropped before Pillow sees it.
+_PNG_KEEP = frozenset(
+    {
+        b"IHDR",
+        b"PLTE",
+        b"tRNS",
+        b"IDAT",
+        b"IEND",
+        b"acTL",
+        b"fcTL",
+        b"fdAT",
+        b"gAMA",
+        b"cHRM",
+        b"sRGB",
+        b"bKGD",
+        b"pHYs",
+        b"sBIT",
+    }
+)
+
+#: WebP chunks dropped: EXIF, XMP and an embedded ICC profile. The image
+#: chunks (``VP8``/``VP8L``/``VP8X``) and animation and alpha chunks are kept.
+_WEBP_DROP = frozenset({b"EXIF", b"XMP ", b"ICCP"})
+
+#: The VP8X feature-flag bits for the three dropped chunks, cleared so Pillow
+#: does not look for a chunk that is no longer there (ICC 0x20, EXIF 0x08,
+#: XMP 0x04).
+_VP8X_METADATA_FLAGS = 0x20 | 0x08 | 0x04
+
+
+def _strip_jpeg(raw: bytes) -> tuple[bytes, int]:
+    """A JPEG with every ``APPn`` and ``COM`` segment removed, and the
+    orientation of the first EXIF ``APP1`` (``(bytes, orientation)``). The
+    quantisation and Huffman tables, the frame and the scan are kept; the
+    scan and everything after it is copied in one piece, so only the handful
+    of segments before the scan is walked."""
+    out = bytearray(raw[:2])  # SOI
+    at, end, pieces, orientation = 2, len(raw), 0, 1
+    while at + 1 < end:
+        if raw[at] != 0xFF:
+            nxt = raw.find(0xFF, at)
+            if nxt < 0:
+                break
+            at = nxt
+            continue
+        marker = raw[at + 1]
+        if marker == 0xFF:  # a fill byte
+            at += 1
+            continue
+        if marker == 0xD8 or 0xD0 <= marker <= 0xD7 or marker == 0x01:
+            out += raw[at : at + 2]  # a standalone marker: no length
+            at += 2
+            continue
+        if marker == 0xD9:  # end of image
+            out += raw[at : at + 2]
+            break
+        if at + 3 >= end:
+            break
+        length = (raw[at + 2] << 8) | raw[at + 3]
+        seg_end = at + 2 + length
+        if length < 2 or seg_end > end:
+            break  # malformed; stop and let Pillow refuse what we have
+        if marker == 0xDA:  # start of scan: the rest of the file is entropy
+            out += raw[at:]
+            break
+        pieces += 1
+        if pieces > _MAX_PIECES:
+            raise ImageTooLarge(_TOO_MANY_PIECES)
+        if 0xE0 <= marker <= 0xEF or marker == 0xFE:  # APPn or COM: drop it
+            if marker == 0xE1 and orientation == 1:
+                payload = raw[at + 4 : seg_end]
+                if payload[:6] == b"Exif\x00\x00":
+                    orientation = exif_orientation(bytes(payload))
+            at = seg_end
+            continue
+        out += raw[at:seg_end]  # DQT, DHT, SOF, DRI, …: keep
+        at = seg_end
+    return bytes(out), orientation
+
+
+def _strip_png(raw: bytes) -> tuple[bytes, int]:
+    """A PNG reduced to :data:`_PNG_KEEP`, with the orientation of its
+    ``eXIf`` chunk."""
+    out = bytearray(raw[:8])  # the signature
+    at, end, pieces, orientation = 8, len(raw), 0, 1
+    while at + 12 <= end:
+        length = int.from_bytes(raw[at : at + 4], "big")
+        kind = raw[at + 4 : at + 8]
+        chunk_end = at + 12 + length
+        if length < 0 or chunk_end > end:
+            # A chunk that runs past the end: the file is truncated. Hand
+            # Pillow the tail exactly as it is, rather than dropping it, so a
+            # cut-short upload reads its header (from the intact IHDR) and
+            # fails later in the decode, as it did before this strip — not
+            # earlier, at the open, which would move where it is refused. Only
+            # the bytes that are really there are copied.
+            out += raw[at:]
+            break
+        pieces += 1
+        if pieces > _MAX_PIECES:
+            raise ImageTooLarge(_TOO_MANY_PIECES)
+        if kind == b"eXIf" and orientation == 1:
+            orientation = exif_orientation(bytes(raw[at + 8 : at + 8 + length]))
+        if kind in _PNG_KEEP:
+            out += raw[at:chunk_end]
+        if kind == b"IEND":
+            break
+        at = chunk_end
+    return bytes(out), orientation
+
+
+def _strip_webp(raw: bytes) -> tuple[bytes, int]:
+    """A WebP with its EXIF, XMP and ICC chunks removed (and the VP8X flags
+    that name them cleared), with the orientation of its EXIF chunk."""
+    out = bytearray(raw[:12])  # RIFF header and the WEBP tag
+    at, end, pieces, orientation, vp8x = 12, len(raw), 0, 1, None
+    while at + 8 <= end:
+        kind = raw[at : at + 4]
+        size = int.from_bytes(raw[at + 4 : at + 8], "little")
+        chunk_end = at + 8 + size + (size & 1)
+        if chunk_end > end:
+            chunk_end = end  # the last chunk, possibly without its pad byte
+        pieces += 1
+        if pieces > _MAX_PIECES:
+            raise ImageTooLarge(_TOO_MANY_PIECES)
+        if kind == b"EXIF" and orientation == 1:
+            orientation = exif_orientation(bytes(raw[at + 8 : at + 8 + size]))
+        if kind not in _WEBP_DROP:
+            if kind == b"VP8X":
+                vp8x = len(out)
+            out += raw[at:chunk_end]
+        at = chunk_end
+    if vp8x is not None and vp8x + 8 < len(out):
+        out[vp8x + 8] &= ~_VP8X_METADATA_FLAGS & 0xFF
+    out[4:8] = (len(out) - 8).to_bytes(4, "little")
+    return bytes(out), orientation
+
+
+def _strip_gif(raw: bytes) -> tuple[bytes, int]:
+    """A GIF with its comment, plain-text and application extensions removed.
+    A GIF has no orientation, so 1. The graphic-control extensions (frame
+    timing and the transparent index) and the image data are kept."""
+    if len(raw) < 13:
+        return raw, 1
+    at = 13
+    if raw[10] & 0x80:  # a global colour table
+        at += 3 * (2 << (raw[10] & 7))
+    out = bytearray(raw[:at])
+    end, pieces = len(raw), 0
+
+    def copy_sub_blocks(src: bytes, pos: int, sink: bytearray | None) -> int:
+        while pos < end:
+            n = src[pos]
+            if sink is not None:
+                sink += src[pos : pos + 1 + n]
+            pos += 1 + n
+            if n == 0:
+                break
+        return pos
+
+    while at < end:
+        block = raw[at]
+        if block == 0x3B:  # trailer
+            out += raw[at : at + 1]
+            break
+        if block == 0x21:  # an extension
+            # Only the extensions are counted: a file made of a great many of
+            # them is the metadata spam this bounds. The image descriptors
+            # (the frames) are bounded instead by :func:`_gif_screen_and_frames`,
+            # which refuses too many of them in its own words, before this runs.
+            pieces += 1
+            if pieces > _MAX_PIECES:
+                raise ImageTooLarge(_TOO_MANY_PIECES)
+            if at + 2 > end:
+                break
+            label = raw[at + 1]
+            keep = label == 0xF9  # a graphic-control extension
+            sink = out if keep else None
+            if keep:
+                out += raw[at : at + 2]
+            at = copy_sub_blocks(raw, at + 2, sink)
+            continue
+        if block == 0x2C:  # an image descriptor
+            if at + 10 > end:
+                break
+            start = at
+            at += 10
+            if raw[start + 9] & 0x80:  # a local colour table
+                at += 3 * (2 << (raw[start + 9] & 7))
+            at += 1  # the LZW minimum-code-size byte
+            at = copy_sub_blocks(raw, at, None)
+            out += raw[start:at]
+            continue
+        break  # a malformed stream; stop and let Pillow refuse it
+    return bytes(out), 1
+
+
+def _sanitise(raw: bytes) -> tuple[bytes, int]:
+    """*raw* with every scrap of metadata removed, and the EXIF orientation
+    read from what is removed (``(clean_bytes, orientation)``). The bytes
+    handed to :func:`Image.open` for an upload or an import always pass
+    through here first (#1087), so nothing a file carries but its structure
+    and its pixels is ever parsed by Pillow. A kind not recognised here is
+    returned unchanged: Pillow refuses it, in :func:`read_header`."""
+    if raw[:2] == b"\xff\xd8":
+        return _strip_jpeg(raw)
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return _strip_png(raw)
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return _strip_webp(raw)
+    if raw[:6] in (b"GIF87a", b"GIF89a"):
+        return _strip_gif(raw)
+    return raw, 1
+
+
+def _open_sanitised(raw: bytes) -> "Image.Image":
+    """``Image.open`` of *raw* with its metadata stripped first
+    (:func:`_sanitise`), the one place in this module that opens upload or
+    import bytes (#1087). The orientation read while stripping is left on the
+    image under :data:`_ORIENTATION_KEY`."""
+    clean, orientation = _sanitise(raw)
+    img = Image.open(io.BytesIO(clean))
+    img.info[_ORIENTATION_KEY] = orientation
+    return img
+
+
 def _orientation(img) -> int:
-    """The orientation the opened picture *img* carries (1 to 8; 1 when it
-    carries none). A GIF has no EXIF and is always 1."""
-    if img.format == "GIF":
-        return 1
-    return exif_orientation(img.info.get("exif"))
+    """The orientation (1 to 8) read from the metadata while it was stripped
+    (:func:`_open_sanitised`), 1 if the image was not opened through there."""
+    return int(img.info.get(_ORIENTATION_KEY, 1))
 
 
 def _upright(img, orientation: int):
@@ -650,17 +921,30 @@ def read_header(source) -> tuple[int, int, int, str, str]:
     :class:`ImageError` for one whose header cannot be read.
     """
     try:
+        raw = _raw_bytes(source)
         with warnings.catch_warnings():
             # Pillow warns past 89 MP and refuses past 178 MP. The bounds
             # here are lower than both, so the warning says nothing new; and
             # where warnings are errors it would be a 500.
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-            with Image.open(source) as img:
+            # A GIF's frames are walked and bounded before anything is opened,
+            # as before (#1078): that walk is what refuses one with too many
+            # frames, in its own words, ahead of the metadata strip's own
+            # refusal for a file built from too many pieces.
+            gif_dims = (
+                _gif_screen_and_frames(raw)
+                if raw[:6] in (b"GIF87a", b"GIF89a")
+                else None
+            )
+            # Opened with its metadata stripped first (#1087): the header read
+            # is where a file's metadata would otherwise be parsed, before the
+            # pixel check and outside the lock.
+            with _open_sanitised(raw) as img:
                 width, height = img.size
                 fmt = img.format or ""
                 mode = img.mode
-                if fmt == "GIF":
-                    width, height, frames = _gif_screen_and_frames(_raw_bytes(source))
+                if gif_dims is not None:
+                    width, height, frames = gif_dims
                 else:
                     frames = int(getattr(img, "n_frames", 1) or 1)
                     if _orientation(img) >= 5:
@@ -1007,15 +1291,21 @@ def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
     half, and never to be called before its first. *limit* is the cap the
     upload had, which a GIF's output is held to a multiple of."""
     try:
-        img = Image.open(io.BytesIO(data))
+        # Opened with its metadata stripped first, through the one gateway
+        # (#1087), and the orientation it carried read from what was stripped
+        # (#1079, left on the image by :func:`_open_sanitised`).
+        img = _open_sanitised(data)
         img.verify()
         # Re-open after verify (verify() leaves file position at end).
-        img = Image.open(io.BytesIO(data))
+        img = _open_sanitised(data)
+        orientation = _orientation(img)
+    except ImageTooLarge:
+        raise
     except (UnidentifiedImageError, Exception) as exc:
         raise ImageError(f"Could not decode image: {exc}") from exc
 
-    # Strip EXIF by re-encoding without metadata, once the orientation it
-    # carries has been applied (#1079).
+    # Strip EXIF by re-encoding without metadata, once the orientation that
+    # was carried (read while stripping, above) has been applied (#1079).
     ext = _EXTENSION[mime]
     out = _Pieces()
     # The pixels are only decoded here: ``open`` and ``verify`` above read the
@@ -1031,10 +1321,6 @@ def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
         # has not loaded yet as read-only, and ``save`` loads a read-only
         # picture and then copies it, so that both are held at once.
         img.load()
-        # Which way up it is, read before the tag is dropped with the rest
-        # (#1079). After ``load``, so that a PNG whose EXIF chunk follows its
-        # image data is seen too.
-        orientation = _orientation(img)
         # Drop every scrap of metadata the save would otherwise carry over
         # from ``img.info`` (#1078). EXIF — a phone's GPS above all — XMP and
         # ICC are already gone on every path, but a JPEG's and a GIF's
