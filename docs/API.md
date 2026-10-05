@@ -5260,6 +5260,8 @@ The archive contains:
 - `members.md` — member roster: each member's name and role on one line, and their character under it (`  - Character: *Name* (the character's pronouns: …)`), then sheet URL and notes. The pronouns are the character's and say so; a player's own pronouns are never in the archive
 - `README.md` — campaign overview; it counts the live pages, says how many pages are in the bin, and under `## Files left out` lists each file the archive had no room for, with its page or its map (see "Files and the map", below)
 
+The Workbench's run history (the prompts, the provider, the model and the cost of each run) is not carried by an export (D283); what a GM kept from a run is.
+
 **Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"` and a `Content-Length`. The archive is built in a temporary file on the server and sent from it (#991 part 2), so it is the server's disk that an export needs room on, not its memory: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". Pictures, attachments and maps are stored in the archive as they are, copied from their files and never held in memory; the text is deflated. **The archive is made to fit this server's own import limit** (`GET /api/admin/settings/import-limit`): a file that would take it past the limit is left out and listed, so an export can always be imported where it was made. The web app follows a link to this route, so the browser makes the download itself.
 
 #### Importing: `POST /api/campaigns/import`
