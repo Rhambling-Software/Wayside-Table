@@ -2367,22 +2367,47 @@ six megabytes took the open **alone** to +171 MB, a six-megabyte one to
 pixel check above, which only guards the decode, and outside the one-picture
 lock. So before any open of upload or import bytes, every metadata segment is
 removed from the bytes (`image_service._sanitise`, the one place that opens
-them): APP1/APP2/APPn and COM in a JPEG, every chunk but the image, palette,
-transparency, colour-space, resolution and animation chunks in a PNG, the
-EXIF/XMP/ICC chunks in a WebP, and the comment, plain-text and application
-extensions in a GIF. What Pillow never sees it cannot parse, whatever the file
-claims — it is a strip, not a size bound, because the MPF bomb is 70 kB and no
-size bound would stop it. The EXIF orientation (#1079) is read from the
-metadata as it is dropped, with the same bounded reader, so turning a photo
-upright still works. A file built from more than a few thousand segments,
-chunks or extensions (a megabyte of four-byte markers and nothing else) is
-refused as "built from far more pieces than any ordinary one", in a `422`,
-rather than walked to its end. Measured in `docker run -m 512m`, every bomb
-above now costs the header read **+0 MB** and a few hundredths of a second;
-the longest walk found is a JPEG whose scan is megabytes of stuffed `FF 00`
-(2.6 s for an 8 MB picture, 18 s for a 75 MB map in the 1 GB worker, no extra
-memory), which is the pre-existing scan walk (#1078), bounded by the file
-size, and the worker takes one map at a time.
+them): APP1–APP15 (bar a 12-byte Adobe APP14) and COM in a JPEG, every chunk
+but the image, palette, transparency, colour-space, resolution and animation
+chunks in a PNG, the EXIF/XMP/ICC chunks in a WebP, and the comment,
+plain-text and application extensions in a GIF. What Pillow never sees it
+cannot parse, whatever the file claims — it is a strip, not a size bound,
+because the MPF bomb is 70 kB and no size bound would stop it.
+
+Two fixed, bounded JPEG segments are kept because the decoder, not the
+metadata parser, needs them: the JFIF **APP0**, and an Adobe **APP14** whose
+transform byte tells libjpeg YCCK from CMYK and RGB from YCbCr — drop it and a
+Photoshop CMYK photo is stored with the wrong colours. The JPEG markers are
+classified exactly as Pillow's `MARKER` table classifies them, so the walk,
+`_jpeg_profile` and the open that follows cannot disagree about where a
+segment ends; a marker Pillow would refuse (a `JPG`/`JPG0–13` or anything not
+in its table) is refused here too, because Pillow resumes scanning inside it
+and an APP segment hidden behind one would otherwise be parsed after all.
+
+The EXIF orientation (#1079) is read from the **first** EXIF block as it is
+dropped — the one every viewer honours — with the same bounded reader, so
+turning a photo upright still works. A file built from more than a few
+thousand metadata segments, chunks or extensions (a megabyte of four-byte
+markers and nothing else) is refused as "built from far more pieces than any
+ordinary one", in a `422`; a picture's own image data — a PNG's `IDAT`/`fdAT`,
+a WebP's image chunks — is **not** counted towards that limit, so an honest
+large picture written as thousands of small data chunks (as libpng and Java
+ImageIO do) is taken.
+
+Measured in `docker run -m 512m`, every bomb above now costs the header read
+**+0 MB** and a few hundredths of a second; the worst still at the picture
+bound costs **+61 MB** through the strip (the ~+58 MB envelope holds). The
+strip builds no copy when it removes nothing (the common map export, which
+carries only JFIF, is handed through untouched) and one copy, by a single
+`join`, when it does; `_reencode` sanitises once and opens twice on the one
+clean copy, releasing the first image before the second. A 65 MB 8K JPEG map
+at the bound peaks **+216 MB** in the 1 GB worker with no metadata to strip
+(cgroup peak 336 MB) and **+278 MB** when it carries a large EXIF to strip
+(cgroup peak 467 MB) — both comfortably within the gigabyte. The longest walk
+found is a JPEG whose scan is megabytes of stuffed `FF 00` (2.6 s for an 8 MB
+picture, ~18 s for a 75 MB map in the 1 GB worker, no extra memory), which is
+the pre-existing scan walk (#1078), bounded by the file size, and the worker
+takes one map at a time.
 
 A request that is over the size cap is now refused by the size it arrived at,
 before it is read into memory: the proxy lets 110 MB through to every route

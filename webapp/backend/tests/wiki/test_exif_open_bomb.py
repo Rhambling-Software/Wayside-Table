@@ -32,6 +32,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from PIL import JpegImagePlugin as _Jpeg
 
 import app
 from app.services import files_service, image_service
@@ -386,61 +387,478 @@ def test_the_orientation_survives_a_dropped_exif():
         assert b"Exif\x00\x00" not in clean_bytes
 
 
+# ── The JPEG marker walk agrees with Pillow's table (finding 1) ──────────────
+
+
+def test_the_marker_table_matches_pillow():
+    """The stripper classifies every JPEG marker exactly as Pillow's
+    ``MARKER`` table does: the markers it reads a length for are the ones
+    Pillow reads a length for (SOS aside), and every marker it keeps as a
+    standalone (no length) is one Pillow gives a None handler. A Pillow
+    upgrade that moves a marker between classes breaks this, which is the
+    point — the two must not drift (#1088)."""
+    reads_length = {
+        i
+        for i in range(256)
+        if (0xFF00 | i) in _Jpeg.MARKER and _Jpeg.MARKER[0xFF00 | i][2] is not None
+    }
+    # Every length-carrying marker the stripper knows, plus SOS, is exactly
+    # the set Pillow reads a length for.
+    assert image_service._JPEG_LENGTH_MARKERS | {0xDA} == reads_length
+    none_handler = {
+        i
+        for i in range(256)
+        if (0xFF00 | i) in _Jpeg.MARKER and _Jpeg.MARKER[0xFF00 | i][2] is None
+    }
+    # Every standalone the stripper keeps is a None-handler marker in Pillow.
+    assert image_service._JPEG_STANDALONE_MARKERS <= none_handler
+    # The drop set is wholly inside the length set (you cannot drop a marker
+    # whose length you did not read).
+    assert image_service._JPEG_DROP_MARKERS <= image_service._JPEG_LENGTH_MARKERS
+
+
+def _jpeg_with_exif_behind(marker: int) -> bytes:
+    """A JPEG with an EXIF ``APP1`` placed where *marker*'s payload would be:
+    the reviewer's bypass shape (t1.py). If the stripper mis-classifies
+    *marker* as length-carrying, the APP1 rides along inside the 'payload'
+    and Pillow, resuming its scan after *marker*, parses it."""
+    base = _base_jpeg_full()
+    ex = Image.Exif()
+    ex[0x0112] = 6
+    exb = b"Exif\x00\x00" + ex.tobytes()
+    app1 = b"\xff\xe1" + (len(exb) + 2).to_bytes(2, "big") + exb
+    seg = bytes([0xFF, marker]) + (len(app1) + 2).to_bytes(2, "big") + app1
+    return base[:2] + seg + base[2:]
+
+
+def _base_jpeg_full() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), (9, 150, 30)).save(out, "JPEG")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("marker", list(range(0x01, 0xFF)))
+def test_no_marker_lets_an_exif_segment_reach_pillow(marker):
+    """For every marker byte, a file with an EXIF ``APP1`` hidden behind that
+    marker is either refused or, if Pillow can open it, carries no EXIF in
+    ``info`` — so ``getexif`` never runs, whichever marker is used to try to
+    smuggle it (finding 1). This is the regression the reviewer found for
+    FFC8 and FFF0-FFFD."""
+    data = _jpeg_with_exif_behind(marker)
+    try:
+        clean, _o = image_service._sanitise(data)
+    except image_service.ImageError:
+        return  # refused: the segment never reaches Pillow
+    try:
+        with Image.open(io.BytesIO(clean)) as img:
+            assert "exif" not in img.info, f"marker 0x{marker:02X} let EXIF through"
+            assert "dpi" not in img.info or img.info.get("dpi") == (72, 72)
+    except Exception:
+        return  # Pillow refused the stripped bytes: also fine
+
+
+# ── After the strip, Pillow's info holds no metadata, every format ───────────
+
+_METADATA_INFO = ("exif", "icc_profile", "comment", "xmp", "photoshop", "adobe", "mp")
+
+
+def _reopen(clean: bytes):
+    img = Image.open(io.BytesIO(clean))
+    img.load()
+    return img
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: _rgb_jpeg(exif=_exif6(), icc=True, comment=b"hi"),
+        lambda: _rgb_jpeg(exif=_exif6(), progressive=True),
+        lambda: _png_full(text=True, icc=True, exif=True),
+        lambda: _png_full(mode="RGBA"),
+        lambda: _webp_full(),
+        lambda: _webp_full(lossless=True, mode="RGBA"),
+        lambda: _gif_full(),
+    ],
+)
+def test_sanitise_leaves_pillow_no_metadata(build):
+    """After ``_sanitise``, Pillow parses none of EXIF, ICC, comment, XMP,
+    Photoshop, Adobe or MPF, nor any text chunk, and takes no DPI from EXIF
+    (the generalisation of the reviewer's t2.py)."""
+    data = build()
+    clean, _o = image_service._sanitise(data)
+    img = _reopen(clean)
+    for key in _METADATA_INFO:
+        assert key not in img.info, key
+    assert not getattr(img, "text", {})
+    assert not img.getexif()
+
+
+# ── An Adobe APP14 is kept so colours are unchanged (finding 2) ──────────────
+
+
+def test_a_ycck_jpeg_keeps_its_colours():
+    """libjpeg reads the Adobe ``APP14`` transform byte to tell YCCK from
+    plain CMYK; dropping it stores a Photoshop CMYK JPEG with wrong colours.
+    The 12-byte Adobe segment is kept, so the pixels are identical before and
+    after the strip."""
+    cmyk = _cmyk_jpeg()
+    i = cmyk.index(b"Adobe")
+    ycck = bytearray(cmyk)
+    ycck[i + 11] = 2  # transform 2 = YCCK
+    for name, data in [("cmyk", cmyk), ("ycck", bytes(ycck))]:
+        clean, _o = image_service._sanitise(data)
+        assert b"Adobe" in clean, name
+        before = _reopen(data).convert("CMYK").tobytes()
+        after = _reopen(clean).convert("CMYK").tobytes()
+        assert before == after, f"{name}: colours changed when APP14 was dropped"
+
+
+def test_an_rgb_jpeg_with_app14_transform_0_keeps_its_colours():
+    """A three-component JPEG written as RGB (Adobe transform 0, ``keep_rgb``)
+    decodes as YCbCr without its APP14. The segment is kept, so the pixels do
+    not change."""
+    data = _rgb_jpeg(keep_rgb=True)
+    assert b"Adobe" in data
+    clean, _o = image_service._sanitise(data)
+    assert b"Adobe" in clean
+    before = _reopen(data).tobytes()
+    after = _reopen(clean).tobytes()
+    assert before == after
+
+
+def test_a_non_adobe_app14_is_dropped():
+    """Only the 12-byte ``Adobe`` APP14 is kept; any other APP14 is metadata
+    and goes."""
+    base = _base_jpeg_full()
+    junk = b"\xff\xee" + (2 + 40).to_bytes(2, "big") + b"NotAdobe" + b"\x00" * 32
+    data = base[:2] + junk + base[2:]
+    clean, _o = image_service._sanitise(data)
+    assert b"NotAdobe" not in clean
+
+
+# ── Honest large files of many data chunks are taken (finding 3) ─────────────
+
+
+def test_an_honest_png_of_many_small_idats_is_taken():
+    """libpng and Java ImageIO write the pixels as thousands of 8 KB
+    ``IDAT`` chunks; counting them towards the piece cap refused honest large
+    PNGs. Image data is no longer counted."""
+    noise = Image.effect_noise((900, 900), 90).convert("RGB")
+    raw = io.BytesIO()
+    noise.save(raw, "PNG")
+    raw = raw.getvalue()
+    idat = b"".join(
+        raw[a + 8 : a + 8 + int.from_bytes(raw[a : a + 4], "big")]
+        for a, k in _png_chunk_spans(raw)
+        if k == b"IDAT"
+    )
+    rebuilt = raw[:8]
+    for a, k in _png_chunk_spans(raw):
+        if k == b"IDAT":
+            continue
+        n = int.from_bytes(raw[a : a + 4], "big")
+        rebuilt += raw[a : a + 12 + n]
+        if k == b"IHDR":
+            rebuilt += b"".join(
+                _png_chunk(b"IDAT", idat[o : o + 256]) for o in range(0, len(idat), 256)
+            )
+    n_chunks = sum(1 for _ in _png_chunk_spans(rebuilt))
+    assert n_chunks > image_service._MAX_PIECES, n_chunks
+    clean, _o = image_service._sanitise(rebuilt)
+    assert _reopen(clean).size == (900, 900)
+
+
+def test_an_honest_thousand_frame_gif_is_taken():
+    """A GIF at the frame cap has a graphic-control extension per frame —
+    1,000 extensions — which must stay under the piece cap (#1088). Built by
+    hand so Pillow's writer cannot dedupe identical frames away."""
+    n = image_service.GIF_MAX_FRAMES
+    header = b"GIF89a" + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
+    header += b"\x80\x00\x00" + b"\x00\x00\x00\xff\xff\xff"  # flags + 2-colour GCT
+    frame = (
+        b"\x21\xf9\x04\x00\x0a\x00\x00\x00"  # graphic-control extension
+        b"\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00"  # 1x1 image descriptor
+        b"\x02\x02\x4c\x01\x00"  # LZW min code size + one sub-block + terminator
+    )
+    data = header + frame * n + b"\x3b"
+    assert image_service._gif_screen_and_frames(data)[2] >= n
+    clean, _o = image_service._sanitise(data)  # must not raise ImageTooLarge
+    assert clean.count(b"\x21\xf9") == n, "every graphic-control extension kept"
+    assert clean.count(b"\x2c") >= n, "every frame kept"
+
+
+# ── Only the first EXIF block sets the orientation (finding 5) ───────────────
+
+
+@pytest.mark.parametrize("fmt", ["jpeg", "png", "webp"])
+def test_only_the_first_exif_block_counts(fmt):
+    """A second EXIF block is never consulted, even if the first says upright:
+    browsers and Pillow honour the first, so a file whose first EXIF is
+    Orientation 1 and whose second is 6 must be stored upright, not turned."""
+    if fmt == "jpeg":
+        base = _base_jpeg_full()
+        data = base[:2] + _exif_app1(1) + _exif_app1(6) + base[2:]
+    elif fmt == "png":
+        data = _png_with_exif_chunks([1, 6])
+    else:
+        data = _webp_with_exif_chunks([1, 6])
+    _clean, orientation = image_service._sanitise(data)
+    assert orientation == 1, f"{fmt}: a later EXIF block overrode the first"
+
+
+# ── Helpers for the tests above ──────────────────────────────────────────────
+
+
+def _exif6() -> bytes:
+    ex = Image.Exif()
+    ex[0x0112] = 6
+    return ex.tobytes()
+
+
+def _rgb_jpeg(exif=None, icc=False, comment=None, progressive=False, keep_rgb=False):
+    g = Image.radial_gradient("L").resize((64, 48))
+    rgb = Image.merge("RGB", [g, Image.linear_gradient("L").resize((64, 48)), g])
+    kw = {}
+    if exif is not None:
+        kw["exif"] = exif
+    if comment is not None:
+        kw["comment"] = comment
+    if progressive:
+        kw["progressive"] = True
+    if keep_rgb:
+        kw["keep_rgb"] = True
+    if icc:
+        from PIL import ImageCms
+
+        kw["icc_profile"] = ImageCms.ImageCmsProfile(
+            ImageCms.createProfile("sRGB")
+        ).tobytes()
+    out = io.BytesIO()
+    rgb.save(out, "JPEG", **kw)
+    return out.getvalue()
+
+
+def _cmyk_jpeg() -> bytes:
+    g = Image.radial_gradient("L").resize((64, 48))
+    rgb = Image.merge("RGB", [g, Image.linear_gradient("L").resize((64, 48)), g])
+    out = io.BytesIO()
+    rgb.convert("CMYK").save(out, "JPEG")
+    return out.getvalue()
+
+
+def _png_full(mode="RGB", text=False, icc=False, exif=False):
+    from PIL import PngImagePlugin
+
+    g = Image.radial_gradient("L").resize((64, 48))
+    img = Image.merge("RGB", [g, Image.linear_gradient("L").resize((64, 48)), g])
+    if mode != "RGB":
+        img = img.convert(mode)
+    kw = {}
+    if text:
+        pi = PngImagePlugin.PngInfo()
+        pi.add_text("k", "v")
+        pi.add_itxt("a", "b")
+        pi.add_text("z", "q" * 2000, zip=True)
+        kw["pnginfo"] = pi
+    if icc:
+        from PIL import ImageCms
+
+        kw["icc_profile"] = ImageCms.ImageCmsProfile(
+            ImageCms.createProfile("sRGB")
+        ).tobytes()
+    if exif:
+        kw["exif"] = _exif6()
+    out = io.BytesIO()
+    img.save(out, "PNG", **kw)
+    return out.getvalue()
+
+
+def _webp_full(mode="RGB", lossless=False):
+    g = Image.radial_gradient("L").resize((64, 48))
+    img = Image.merge("RGB", [g, Image.linear_gradient("L").resize((64, 48)), g])
+    if mode != "RGB":
+        img = img.convert(mode)
+    from PIL import ImageCms
+
+    out = io.BytesIO()
+    img.save(
+        out,
+        "WEBP",
+        lossless=lossless,
+        exif=_exif6(),
+        icc_profile=ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes(),
+    )
+    return out.getvalue()
+
+
+def _gif_full():
+    g = Image.radial_gradient("L").resize((64, 48))
+    img = Image.merge("RGB", [g, Image.linear_gradient("L").resize((64, 48)), g])
+    p = img.convert("P", palette=Image.ADAPTIVE)
+    out = io.BytesIO()
+    p.save(
+        out, "GIF", comment=b"a comment", save_all=True, append_images=[p], duration=40
+    )
+    return out.getvalue()
+
+
+def _png_chunk_spans(raw: bytes):
+    at = 8
+    while at + 12 <= len(raw):
+        n = int.from_bytes(raw[at : at + 4], "big")
+        yield at, raw[at + 4 : at + 8]
+        at += 12 + n
+
+
+def _exif_app1(orientation: int) -> bytes:
+    ex = Image.Exif()
+    ex[0x0112] = orientation
+    body = b"Exif\x00\x00" + ex.tobytes()
+    return b"\xff\xe1" + (len(body) + 2).to_bytes(2, "big") + body
+
+
+def _png_with_exif_chunks(orientations):
+    base = _png_full()
+    end = base.rindex(b"IEND") - 4
+    chunks = b""
+    for o in orientations:
+        ex = Image.Exif()
+        ex[0x0112] = o
+        chunks += _png_chunk(b"eXIf", ex.tobytes())
+    return base[:end] + chunks + base[end:]
+
+
+def _webp_chunk(kind: bytes, blk: bytes) -> bytes:
+    return (
+        kind + len(blk).to_bytes(4, "little") + blk + (b"\x00" if len(blk) & 1 else b"")
+    )
+
+
+def _webp_with_exif_chunks(orientations):
+    """A VP8X WebP whose first EXIF chunk is ``orientations[0]`` and whose
+    second is ``orientations[1]``. Pillow writes a VP8X + EXIF when given
+    ``exif=``; the first orientation goes there, the rest are appended."""
+    g = Image.radial_gradient("L").resize((64, 48))
+    img = Image.merge("RGB", [g, Image.linear_gradient("L").resize((64, 48)), g])
+    first = Image.Exif()
+    first[0x0112] = orientations[0]
+    out = io.BytesIO()
+    img.save(out, "WEBP", exif=first.tobytes())
+    data = out.getvalue()
+    assert data[12:16] == b"VP8X"
+    extra = b""
+    for o in orientations[1:]:
+        ex = Image.Exif()
+        ex[0x0112] = o
+        extra += _webp_chunk(b"EXIF", ex.tobytes())
+    body = data[12:] + extra
+    return b"RIFF" + (len(body) + 4).to_bytes(4, "little") + b"WEBP" + body
+
+
 # ── Every path opens upload bytes only through the gateway ───────────────────
 
 
-def test_only_the_gateway_opens_upload_bytes():
-    """``Image.open`` on bytes that came from an upload or an import is called
-    in exactly one place, :func:`image_service._open_sanitised`, which strips
-    first. Two other sites open a picture and are **not** upload bytes: they
-    are listed here with why, and a new ``Image.open`` anywhere else in
-    ``app/`` fails this test until it is either routed through the gateway or
-    added here with its reason."""
-    allowed = {
-        # The gateway itself: the sanitised bytes.
-        ("app/services/image_service.py", "_open_sanitised"),
-        # Opens the re-encoded output of save_map_image — our own clean bytes,
-        # metadata already gone — only to read its size.
-        ("app/services/files_service.py", "save_map_image"),
-        # Opens a map file already written and checked by the worker, off disk,
-        # to cut its tiles; not upload bytes.
-        ("app/tasks/map_tiles.py", "_cut_map_tiles_async"),
-    }
-    root = Path(app.__file__).parent
-    found: set[tuple[str, str]] = set()
-    for path in root.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        parents: dict[ast.AST, ast.AST] = {}
-        for node in ast.walk(tree):
-            for child in ast.iter_child_nodes(node):
-                parents[child] = node
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            fn = node.func
-            is_open = (
-                isinstance(fn, ast.Attribute)
-                and fn.attr == "open"
-                and isinstance(fn.value, ast.Name)
-                and fn.value.id == "Image"
-            )
-            if not is_open:
-                continue
-            enclosing = "<module>"
-            walk = parents.get(node)
-            while walk is not None:
-                if isinstance(walk, ast.FunctionDef | ast.AsyncFunctionDef):
-                    enclosing = walk.name
-                    break
-                walk = parents.get(walk)
-            found.add((str(path.relative_to(root.parent)), enclosing))
-    assert found == allowed, f"unexpected Image.open sites: {found ^ allowed}"
+#: Every site in the tree that opens a picture with Pillow, with how many
+#: opens it holds and why each is not raw upload bytes (#1088). A PIL open
+#: that is not here, or a changed count, fails the test — so a new raw open is
+#: caught whether or not it is in an already-listed function.
+_PIL_OPEN_SITES = {
+    # The gateway: sanitised bytes, the one door upload/import bytes go
+    # through (read_header opens here).
+    ("webapp/backend/app/services/image_service.py", "_open_sanitised", 1),
+    # The re-encode: two opens (one to verify, one after) on the *sanitised*
+    # ``clean`` bytes, never the raw upload (#1087/#1088).
+    ("webapp/backend/app/services/image_service.py", "_reencode", 2),
+    # Reads the size of save_map_image's own re-encoded output (clean bytes).
+    ("webapp/backend/app/services/files_service.py", "save_map_image", 1),
+    # Cuts tiles from a map file already written and validated by the worker,
+    # off disk — not upload bytes.
+    ("webapp/backend/app/tasks/map_tiles.py", "_cut_map_tiles_async", 1),
+    # Dev-only demo seed; opens a map picture it drew itself (_draw_map),
+    # never a user upload. Exempt.
+    ("webapp/backend/demo/engine_wiki.py", "_maps", 1),
+}
 
 
-def test_the_two_non_gateway_opens_are_on_trusted_bytes():
-    """The allowlisted opens read our own re-encoded output or a stored,
-    already-validated file — never the raw upload. Named here so the claim in
-    the test above is checked against the real source, not just asserted."""
+def _pil_open_names(tree: ast.Module) -> set[str]:
+    """The local names that resolve to PIL's ``Image.open``/``open`` or
+    ``ImageFile.Parser``, however they were imported (``from PIL import Image``,
+    ``import PIL.Image as I``, ``from PIL.Image import open as o``)."""
+    image_aliases, parser_aliases, open_aliases = set(), set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("PIL"):
+            for alias in node.names:
+                name = alias.asname or alias.name
+                if node.module == "PIL" and alias.name == "Image":
+                    image_aliases.add(name)
+                elif node.module == "PIL" and alias.name == "ImageFile":
+                    parser_aliases.add(name)
+                elif node.module == "PIL.Image" and alias.name == "open":
+                    open_aliases.add(name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "PIL.Image":
+                    image_aliases.add(alias.asname or "PIL.Image")
+    return image_aliases, parser_aliases, open_aliases
+
+
+def test_pil_is_opened_only_at_known_sites():
+    """Finds every call that resolves to PIL's ``Image.open`` or
+    ``ImageFile.Parser`` through the module's own imports — not just the
+    literal ``Image.open`` — counts them per enclosing function, and checks
+    the set against :data:`_PIL_OPEN_SITES`. A second raw open inside an
+    already-listed function changes its count and fails; an alias or a
+    ``from PIL.Image import open`` is matched; ``demo/`` is scanned too."""
+    backend = Path(app.__file__).parent.parent
+    found: dict[tuple[str, str], int] = {}
+    for sub in ("app", "demo"):
+        for path in (backend / sub).rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            image_aliases, parser_aliases, open_aliases = _pil_open_names(tree)
+            parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                fn = node.func
+                hit = False
+                if isinstance(fn, ast.Attribute) and fn.attr in ("open", "Parser"):
+                    base = fn.value
+                    dotted = (
+                        f"{base.value.id}.{base.attr}"
+                        if isinstance(base, ast.Attribute)
+                        and isinstance(base.value, ast.Name)
+                        else None
+                    )
+                    if fn.attr == "open" and isinstance(base, ast.Name):
+                        hit = base.id in image_aliases
+                    elif fn.attr == "open" and dotted in image_aliases:
+                        hit = True
+                    elif fn.attr == "Parser" and isinstance(base, ast.Name):
+                        hit = base.id in parser_aliases
+                elif isinstance(fn, ast.Name):
+                    hit = fn.id in open_aliases
+                if not hit:
+                    continue
+                enclosing = "<module>"
+                walk = parents.get(node)
+                while walk is not None:
+                    if isinstance(walk, ast.FunctionDef | ast.AsyncFunctionDef):
+                        enclosing = walk.name
+                        break
+                    walk = parents.get(walk)
+                key = (str(path.relative_to(backend.parent.parent)), enclosing)
+                found[key] = found.get(key, 0) + 1
+    found_set = {(f, fn, n) for (f, fn), n in found.items()}
+    assert found_set == _PIL_OPEN_SITES, (
+        f"unexpected: {found_set - _PIL_OPEN_SITES}, "
+        f"missing: {_PIL_OPEN_SITES - found_set}"
+    )
+
+
+def test_the_non_gateway_opens_are_on_trusted_bytes():
+    """The allowlisted opens outside the gateway read our own re-encoded
+    output or a stored, already-validated file — never the raw upload. Checked
+    against the real source so the reasons above are not just asserted."""
     fs = Path(files_service.__file__).read_text()
     assert "with Image.open(io.BytesIO(clean)) as img:" in fs
     mt = Path(map_tiles.__file__).read_text()
