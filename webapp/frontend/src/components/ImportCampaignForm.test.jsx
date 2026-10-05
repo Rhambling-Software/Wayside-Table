@@ -253,6 +253,19 @@ describe("ImportFailedBanner (#991 part 2)", () => {
     expect(screen.queryByText(OURS)).toBeNull();
   });
 
+  it("names the kind, the count and the bound of a file that holds too much (#1105)", () => {
+    // As it comes from the import's job (`useCampaignImport`'s `jobError`):
+    // the job's own sentence, never "holds more than this server can read"
+    // and never the line for something going wrong on our side.
+    const detail =
+      "This file has 80,000 sessions; the most taken in one import is 5,000. Nothing was imported.";
+    const error = Object.assign(new Error(detail), { status: 422, body: { detail }, fromJob: true });
+    render(<ImportFailedBanner error={error} />);
+    expect(screen.getByText("The file was not imported")).toBeInTheDocument();
+    expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.queryByText(OURS)).toBeNull();
+  });
+
   it("does not print a refusal that is not a sentence", () => {
     const detail = [{ loc: ["body", "file"], msg: "Field required" }];
     render(<ImportFailedBanner error={new ApiError("Import failed", 422, { detail })} />);

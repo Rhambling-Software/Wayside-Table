@@ -2789,26 +2789,32 @@ above that; each file is written to be the dearest of its shape):
 | 400,000 dicts, each under a key of its own, then one long string with an emoji | 24 MB | 264 MB | 293 MB | refused: not an export |
 | 480,000 dicts, nested in pairs, each under a key of its own, then the string | 24 MB | 280 MB | 309 MB | refused: not an export |
 | A genuine export: 92 sessions of transcript, with emoji | 24 MB | | 219 MB | imported, in 10 seconds |
-| 171,000 members and nothing else | 9.4 MB | | stopped at 440 MB | "holds more than this server can read", after 27 seconds |
-| 133,000 pages and nothing else | 8.7 MB | | stopped at 438 MB | the same, after 28 seconds |
-| 240,000 sessions of two fields and nothing else | 6.8 MB | | not run to its end | a session's number is allocated with a query of its own, so this one is slow before it is large: the 45-minute limit ends it, or the bound does |
+| 171,000 members and nothing else | 9.4 MB | | 66 MB | refused by the count: "This file has 171,000 members; the most taken in one import is 500." Before #1105: stopped at 440 MB, "holds more than this server can read", after 27 seconds |
+| 133,000 pages and nothing else | 8.7 MB | | 61 MB | refused by the count, the same way. Before #1105: stopped at 438 MB, after 28 seconds |
+| 240,000 sessions of two fields and nothing else | 6.8 MB | | 62 MB | refused by the count. Before #1105 it was not run to its end: a session's number was allocated with a query of its own, so it was slow before it was large |
 
-Four things keep that inside the worker's gigabyte:
+Five things keep that inside the worker's gigabyte:
 
 - **The bounds**, which cap what the parse can cost. A real campaign's
   `data.json` is a few megabytes.
 - **The lock.** A map's picture can take the worker to about 700 MB while it
   is checked. An import is never read beside one (they take the same lock),
   so the worker's peak is the larger of the two and not their sum.
-- **A bound on the import itself.** Neither cap bounds what an import then
-  builds: every row it makes is held until the commit, and a file of nothing
-  but tiny rows inside both caps makes hundreds of megabytes of them (the
-  last rows of the table). This was so before #1054 too: at the old caps
-  80,000 two-field sessions, 2.2 MB of `data.json`, took a 1 GB container to
-  946 MB, and would have ended a backend. So the process reading an import
-  is watched, and when it has **grown by 400 MB** the import is stopped and
-  undone, and the job ends with "This file holds more than this server can
-  read in one import." No campaign of the size a table plays comes near it.
+- **A count of what the file holds, before anything is built** (#1105,
+  D289). Neither cap bounds what an import then builds: every row it makes
+  is an object of a few kilobytes while the import holds it, and a file of
+  nothing but tiny rows inside both caps makes hundreds of megabytes of them
+  (the last rows of the table). So every kind of row is counted first and a
+  file over a bound is refused, naming the kind: see "How much one import
+  takes", below.
+- **A bound on the import itself**, the backstop. The process reading an
+  import is watched, and when it has **grown by 400 MB** the import is
+  stopped and undone, and the job ends with "This file holds more than this
+  server can read in one import." Until #1105 this was the only thing
+  between a file of tiny rows and the worker's limit: at the old caps 80,000
+  two-field sessions, 2.2 MB of `data.json`, took a 1 GB container to
+  946 MB. It is still there for what a count does not see, which is the size
+  of the text inside the rows, and a file at the bounds does not reach it.
   The stop is sent again every second for as long as the process is still
   over the mark and the import has not ended, so one that does not take is
   not the end of the bound.
@@ -2836,6 +2842,186 @@ A file that outgrows the bounds is refused in words. Raising the worker's
 `mem_limit` does not raise them; they are constants (`archive_zip.py`,
 `tasks/import_jobs.py`).
 See `docs/API.md`, "Importing", for every refusal and its wording.
+
+### How much one import takes (#1105, D289)
+
+An import counts what a file holds before it builds anything. Once
+`data.json` is parsed, and before the new campaign's own row exists or a
+statement has been sent, every list the import would make rows from is
+counted, and a file with more of any one kind than the table below is
+refused with a `422` that names the kind, the count and the bound:
+
+> This file has 80,000 sessions; the most taken in one import is 5,000.
+> Nothing was imported.
+
+The person importing reads that sentence on the import form. Nothing is
+stored for a file refused this way and its upload is removed, as for any
+refusal.
+
+The first four are the owner's decision (D289). The rest are of the same
+order: a round number far past real use (the largest campaign in production
+has 21 sessions and 62 pages). They are constants, in
+`app/services/import_bounds.py`, and not settings. Members are low on
+purpose: each one is a placeholder for an account.
+
+| What | The most in one import |
+|---|---|
+| Sessions | 5,000 |
+| Wiki pages | 50,000 |
+| Members | 500 |
+| Transcript lines | 500,000 |
+| Session notes | 50,000 |
+| Attendance records | 250,000 |
+| Prep sheets | 5,000 |
+| Prep items | 100,000 |
+| Shelf cards | 100,000 |
+| Pinned cards | 10,000 |
+| Handouts | 50,000 |
+| Scenes | 5,000 |
+| Wiki page aliases | 100,000 |
+| Mentions of a session on wiki pages | 250,000 |
+| Wiki page owners | 50,000 |
+| Links and footnotes in wiki pages | 250,000 |
+| Attached files | 20,000 |
+| Quests | 10,000 |
+| Quest objectives | 100,000 |
+| Sheets | 5,000 |
+| Relationships between wiki pages | 100,000 |
+| Chosen link targets | 10,000 |
+| Page templates | 100 |
+| Milestones | 5,000 |
+| NPCs | 10,000 |
+| Mentions of a session on NPCs | 100,000 |
+| Loot entries | 50,000 |
+| XP awards | 50,000 |
+| Gold entries | 50,000 |
+| Lines and veils | 1,000 |
+| Story arcs | 1,000 |
+| Discussions | 10,000 |
+| Discussion posts | 100,000 |
+| Parties | 500 |
+| Party members | 10,000 |
+| Atlases | 100 |
+| Maps | 2,000 |
+| Map markers | 50,000 |
+| Links between map markers | 50,000 |
+| Stops on a party's trail | 50,000 |
+
+What some of them count:
+
+- **Wiki pages** are the live pages and the pages in the wiki's bin
+  together.
+- **Transcript lines** are the lines of every session's transcript, added
+  up. A transcript is text on its session and makes no rows of its own, so
+  this bounds how much there is to read.
+- **Session notes** and **attendance records** are counted as the file lists
+  them, though an import folds a session's notes into its two shared notes
+  and its attendance into one placeholder.
+- **Links and footnotes in wiki pages** are counted from the pages' text:
+  each is a row once the page is saved.
+- **Attached files** are the files the pages list. An import still brings at
+  most 5,000 of them and leaves the rest out, listed; a map's picture
+  likewise past 200.
+- A row the import would skip (one that says it was deleted, one that names
+  a session the file does not hold) is counted if it is in a list the import
+  reads through. The count is of what is read, so it can never be less than
+  what is built.
+
+A quest keeps its own limit of 50 objectives and a sheet its 2,000 rows and
+200 rolls; one over those was refused before #1105 and still is.
+
+**What a file at the bounds costs.** Measured with the worker's own task
+(`read_import`) in a container of 1 GB against PostgreSQL 16, on a busy host.
+"Growth" is the peak of the reading process above where it stood when the
+import began, which is what the 400 MB stop watches; the process starts at
+about 170 MB.
+
+| The file | `data.json` | Growth | Time |
+|---|---|---|---|
+| **5,000 sessions** | 0.1 MB | 25 MB | 4 s |
+| 5,000 sessions, each with a summary and a note | 0.5 MB | 53 MB | 9 s |
+| **50,000 wiki pages** | 3.0 MB | 212 MB | 25 to 34 s |
+| **500 members** | 0.02 MB | 2 MB | under 1 s |
+| **500,000 transcript lines** of 40 characters, on one session | 20.0 MB | 64 MB | 3 s |
+| The same lines, across 5,000 sessions | 20.2 MB | 57 MB | 7 s |
+| **All four of the owner's bounds at once** | 23.2 MB | 230 MB | 34 s |
+| 50,000 pages with 250,000 mentions of sessions | 5.6 MB | 232 MB | 102 s |
+| 50,000 pages with 250,000 links in their text | 6.1 MB | 219 MB | 89 s |
+| 50,000 pages with 100,000 aliases | 5.2 MB | 263 MB | 191 s |
+| 50,000 pages with 100,000 relationships | 9.7 MB | 240 MB | 70 s |
+| 50,000 pages with 50,000 owners | 5.8 MB | 244 MB | 43 s |
+| 10,000 quests with 100,000 objectives | 2.9 MB | 105 MB | 48 s |
+| 5,000 sheets | 1.3 MB | 59 MB | 47 s |
+| 20,000 attached files listed, none of them in the archive | 0.4 MB | 18 MB | 1 s |
+| 10,000 chosen link targets, 100 page templates, 1,000 story arcs | 0.5 MB | 32 MB | 3 s |
+| 5,000 sessions with 250,000 attendance records and 50,000 notes | 7.3 MB | 106 MB | 8 s |
+| 5,000 sessions with 100,000 shelf cards | 8.7 MB | 108 MB | 39 s |
+| 5,000 sessions with 10,000 pinned cards, 50,000 handouts and 5,000 scenes | 6.4 MB | 75 MB | 53 s |
+| 5,000 sessions with 5,000 prep sheets and 100,000 prep items | 6.9 MB | 90 MB | 34 s |
+| 10,000 NPCs with 100,000 mentions of sessions | 1.1 MB | 14 MB | 29 s |
+| 10,000 NPCs, 5,000 milestones, 1,000 lines and veils | 0.5 MB | 23 MB | 5 s |
+| 50,000 loot entries, 50,000 XP awards and 50,000 gold entries | 2.2 MB | 43 MB | 40 s |
+| 10,000 discussions with 100,000 posts | 1.9 MB | 26 MB | 63 s |
+| 500 parties with 10,000 members | 0.5 MB | 52 MB | 4 s |
+| 100 atlases, 2,000 maps, 50,000 links between markers, 50,000 trail stops | 5.2 MB | 56 MB | 34 s |
+| 50,000 map markers | 4.1 MB | 47 MB | 24 s |
+| 5,000 sessions with summaries and notes, 50,000 pages, 500 members, 300,000 transcript lines, 250,000 mentions and 250,000 links | 15.6 MB | 281 MB | 225 s |
+| 50,000 pages, 100,000 relationships, 5,000 sessions with summaries and notes, 500 members (1,112,520 values) | 10.2 MB | 271 MB | 101 s |
+| 50,000 pages with 100,000 aliases and 50,000 owners, 5,000 sessions with summaries and notes, 500,000 transcript lines of 20 characters (1,170,023 values) | 19.1 MB | 342 MB | 252 s |
+| 80,000 sessions: one over a bound | 1.4 MB | 21 MB | refused in half a second |
+
+Every kind at its bound alone, and the owner's four together, leave 135 MB
+or more of the 400 MB an import may grow by, and the slowest takes a little
+over four minutes of the 45 an import may read for.
+
+**The bounds do not add up to a promise.** The last rows but one are files
+made to sit at several bounds at once and to fill `data.json`'s value limit
+as well, and the dearest of them reached 342 MB. What the parse costs is on
+top of what the rows cost: 50,000 pages beside 165,000 nested objects that
+nothing reads and 10 MB of emoji (23.3 MB, 1,175,024 values) reached
+324 MB. No file made for these measurements reached 400 MB from inside every
+bound, and nothing shows that none can. One that does is stopped there and
+told that it "holds more than this server can read": that is what the stop
+is kept for. An export of a real campaign is nowhere near either.
+
+`data.json`'s own limits decide which bounds can be met together. A shelf
+card is about eleven values, so 100,000 of them are 1.1 million and leave no
+room for 50,000 pages beside them (350,000 values at least). And a file that
+reaches 500,000 transcript lines has lines of under 50 bytes on average,
+since 24 MB is all the text there is: a transcript as it is spoken, at 80
+bytes a line, meets the 24 MB limit at about 300,000 lines.
+
+Three changes are why a file at the bounds fits (#1105):
+
+- **Rows are written as the import goes,** a few thousand at a time, and no
+  longer all at once at the end of each section. A row waiting to be written
+  costs its whole object and its place in one very large statement: 10,000
+  pages grew the process by 89 MB that way, and 50,000 grow it by 212 MB
+  this way. Pins, shelf cards and map markers are also remembered by their
+  ids alone once written, and no longer as whole rows.
+- **A page's links are not cleared before they are written.** The pages are
+  new, so there were none; clearing them was two statements a page, each
+  of which looked through every row the import held. 10,000 pages took 103
+  seconds, and 30,000 had not finished after a quarter of an hour.
+- **Sessions take their numbers in one statement,** not one each.
+
+And one is why a file of more than 32,767 pages imports at all: reading a
+campaign's page names (for the import, and for every save of a page) sent
+one statement with every page's id in it, and PostgreSQL's protocol takes
+32,767 arguments. About 44,000 pages was a 500. The names are read by
+campaign now.
+
+**In a real worker** (Celery with two processes, in a container of 1 GB,
+idle at 212 MB): the owner's four bounds at once were imported in 40
+seconds with the container at 507 MB at most, and the dearest file of the
+table in 213 seconds with it at 599 MB at most. Nothing was killed.
+
+**The worker's process is replaced after a large import, as before.** An
+import at the bounds takes its process past the 300 MB of
+`worker_max_memory_per_child`, so that process is replaced when the task
+has ended: after the first of those two the container was back at 175 MB,
+and the second ran in `ForkPoolWorker-3`. The task always finishes first:
+the setting is looked at between tasks, and nothing stops an import for it.
 
 ### Files of campaigns that no longer exist (#1075)
 
