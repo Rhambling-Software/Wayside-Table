@@ -1764,9 +1764,10 @@ The old campaign journal (D47 retired it), kept until the old campaign page stop
 Lists all members of a campaign. Requires campaign membership.
 
 `email` is a member's account address and is not every reader's to see (#677,
-D275): it is present for a campaign's **GMs** (the GM role; an owner who only
-plays does not count) and for each person's **own** row, and `null` for every
-other member when a player reads the list. The same rule applies to the member
+D275, amended by D285): it is present for a campaign's **GMs** (the GM role),
+for its **owner** (`campaigns.owner_id`, whatever their role; a former owner
+no longer) and for each person's **own** row, and `null` for every other
+member when any other player reads the list. The same rule applies to the member
 returned by `POST /members`, `PATCH /members/{user_id}`,
 `PUT /members/{user_id}/role` and `POST /unlinked-members/{id}/assign`. No
 other campaign or session response carries an address.
@@ -5258,6 +5259,8 @@ The archive contains:
 - `milestones.md` — all milestones in chronological order
 - `members.md` — member roster: each member's name and role on one line, and their character under it (`  - Character: *Name* (the character's pronouns: …)`), then sheet URL and notes. The pronouns are the character's and say so; a player's own pronouns are never in the archive
 - `README.md` — campaign overview; it counts the live pages, says how many pages are in the bin, and under `## Files left out` lists each file the archive had no room for, with its page or its map (see "Files and the map", below)
+
+The Workbench's run history (the prompts, the provider, the model and the cost of each run) is not carried by an export (D283); what a GM kept from a run is.
 
 **Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"` and a `Content-Length`. The archive is built in a temporary file on the server and sent from it (#991 part 2), so it is the server's disk that an export needs room on, not its memory: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". Pictures, attachments and maps are stored in the archive as they are, copied from their files and never held in memory; the text is deflated. **The archive is made to fit this server's own import limit** (`GET /api/admin/settings/import-limit`): a file that would take it past the limit is left out and listed, so an export can always be imported where it was made. The web app follows a link to this route, so the browser makes the download itself.
 

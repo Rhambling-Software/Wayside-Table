@@ -2044,6 +2044,9 @@ carries each page's picture and attachments and each map's original image
   before exporting again brings them. An import leaves a file out the same
   way when it would unpack to more than the limit, and says so on its result
   screen.
+- **The Workbench's run history is not carried.** An export holds what a GM
+  kept from a Workbench run, not the run itself: its prompts, provider, model
+  and cost stay on the server it was made on (D283).
 - **An import writes to the media volume as it reads.** Files land under
   `media/private/campaigns/<new campaign id>/`, so an import needs room on the
   media volume for the archive's files as well as room in the spool for the
