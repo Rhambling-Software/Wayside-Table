@@ -61,6 +61,13 @@ Design invariants:
   own server's limit, is left out and said so (``report["files_left_out"]``);
   a file that is not what it says it is refuses the import. See
   ``files_archive`` and ``atlas_archive``.
+- A rule finds its rules pack again (v19, #1070). A shelf card, a pin and a
+  prep item of a rule, and a page made from a pack's record, name the pack by
+  its key and the record by its kind and slug. Where this server has that
+  pack in use and the record in it, the link is made again; otherwise the row
+  comes in with its own copy and no link, as every rule did before 19. No id
+  from the file is used, a reference that is not one is ignored, and the
+  answer counts both (``report["rule_links"]``). See ``rules_archive``.
 - An import that fails leaves no file behind: the caller removes the new
   campaign's media (``report["campaign_id"]``,
   ``files_service.discard_campaign_media``).
@@ -137,6 +144,7 @@ SUPPORTED_SCHEMA_VERSIONS = {
     "16",
     "17",
     "18",
+    "19",
 }
 
 #: The first version whose ``wiki_bin`` an import reads (#1009). An older
@@ -152,6 +160,11 @@ QUESTS_AND_SHEETS_SINCE = 17
 #: has an ``atlas`` (#991 part 2), and the first in which a file may be left
 #: out and say so. In an older file none of them is read.
 FILES_SINCE = 18
+
+#: The first version whose rules name their rules pack (#1070): ``rule_ref``
+#: on a shelf card, a pin and a prep item, ``based_on_rule`` on a page. In an
+#: older file neither is read, and every rule stands alone as it always did.
+RULE_LINKS_SINCE = 19
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
 #: shared a note with others (migration ``e9a0b1c2d3f4``).
@@ -365,6 +378,8 @@ async def import_campaign(
     filled with what the import has to say beyond that: ``sheets_left_out``,
     the sheets whose definition this server does not have (#991);
     ``files_left_out``, the files that did not come (``files_archive``);
+    ``rule_links``, how many rules found their rules pack here
+    (``rules_archive``, #1070);
     ``maps_to_check``, the ids of the maps whose picture the worker is to
     check once the caller has committed; and ``campaign_id``, set as soon as
     the new campaign has an id, so a caller whose import fails knows whose
@@ -455,6 +470,7 @@ async def import_campaign(
         game_system_service,
         party_archive,
         quest_archive,
+        rules_archive,
         sheet_archive,
     )
 
@@ -462,6 +478,14 @@ async def import_campaign(
     # Attachments and the map (v18, #991 part 2), read and checked here like
     # the quests and sheets. In an older file neither is read.
     carries_files = int(schema_version) >= FILES_SINCE
+    # The rules-pack records the file names (v19, #1070), looked for once
+    # among what this server holds. An older file is read with links that
+    # find nothing. See ``rules_archive``.
+    rule_links = (
+        await rules_archive.resolve(db, rules_archive.refs_in_file(data))
+        if int(schema_version) >= RULE_LINKS_SINCE
+        else rules_archive.Links()
+    )
     # What the files have claimed, across the pages and the map: an archive
     # entry is one file's, and an import brings so many files and no more.
     tally = files_archive.Tally()
@@ -863,6 +887,11 @@ async def import_campaign(
             proposed_by_bot=False,
             created_by=importing_user.id,
         )
+        # "Based on Marsh viper" (v19, #1070): the pack's record the page was
+        # made from, if this server has it.
+        based_on = rule_links.link(e.get(rules_archive.PAGE_REF))
+        if based_on is not None:
+            entry.source_reference_entry_id = based_on.entry_id
         db.add(entry)
         written_pages.append(entry)
         if page_id_by_key[key] == page_id:
@@ -1411,7 +1440,9 @@ async def import_campaign(
         importing_user_id=importing_user.id,
         session_by_key=session_by_key,
         lore_by_key=lore_by_key,
+        rules=rule_links,
     )
+    report["rule_links"] = rule_links.report()
 
     # Quest details and sheets (v17, #991), each on the page it was read
     # from: a binned page's go into the bin with it. After the arcs, which a

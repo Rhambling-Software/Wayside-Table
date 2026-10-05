@@ -422,7 +422,7 @@ async def test_the_export_carries_each_file_once_and_the_map(
 ):
     seeded = await _seed(api, world, db, queued)
     _, archive, data = await _export(api, world)
-    assert data["schema_version"] == "18"
+    assert data["schema_version"] == "19"
 
     pages = {p["title"]: p for p in data["lore_entries"]}
     # Each attachment is on its page's own object, in upload order, and its

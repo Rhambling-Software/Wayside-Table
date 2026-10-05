@@ -2056,6 +2056,28 @@ carries each page's picture and attachments and each map's original image
   delete a directory under `media/private/campaigns/` whose id is not a
   campaign's.)
 
+**Rules and content packs in an import (export schema 19, #1070).** A campaign
+does not carry the content packs it used: Quest Board ships no game content,
+and each server's administrator loads its own. What the export carries is the
+name of each rule's pack and record (the pack's key, the record's kind and
+slug), and an import links each rule again where this server has that pack in
+use and the record in it. Three things follow for whoever runs the server.
+
+- **Load the packs first, then import.** A rule whose pack is not here comes
+  over with its own copy and no link, and the import's result screen says how
+  many did. Loading the pack afterwards does not link them: import the file
+  again. The pack must be an **instance** pack (Admin → Content packs) with
+  the **same key**, for the same game system. A pack's key comes from its
+  source (a Quest Board pack's manifest, otherwise the file's name), so load
+  the same file under the same name as the old server did.
+- **Another version of the pack still links**, record by record, wherever a
+  record of the same kind and slug is in it; the result screen says how many
+  rules found a pack that is not known to be the same version. A record the
+  new version dropped or renamed leaves its rule standing alone.
+- **A disabled pack is never linked to**, nor one named by a notice that is
+  received or being reviewed, nor a campaign's own pack. To the person
+  importing, each reads as a pack this server does not have.
+
 **Map images are checked in the worker, not the backend.** Checking a picture
 means decoding it, and decoding goes by pixels. Measured on the upload's own
 check in a bare interpreter (70 MB before it starts), in a container held to
