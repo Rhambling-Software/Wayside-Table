@@ -8219,6 +8219,24 @@ async def _sweep_orphan_campaign_media_async(
                 .scalars()
                 .all()
             )
+            # "No row" is only evidence when the table can be believed. An
+            # empty one is what a database that is being restored, was just
+            # replaced, or is the wrong one looks like, and from there every
+            # campaign's files would read as nobody's. Nothing is removed
+            # then: an orphan kept another day costs disk, and files removed
+            # ahead of a restore cannot be had back.
+            any_campaign = (
+                await db.execute(select(Campaign.id).limit(1))
+            ).first() is not None
+
+        if not any_campaign:
+            logger.warning(
+                "sweep_orphan_campaign_media: there are %d campaign media "
+                "directories and no campaign rows at all; nothing was removed. "
+                "If this server really has no campaigns, remove them by hand.",
+                sum(len(d) for d in candidates.values()),
+            )
+            return totals
 
         for campaign_id, directories in candidates.items():
             if campaign_id in existing:

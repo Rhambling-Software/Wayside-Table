@@ -59,8 +59,28 @@ def _walk_state(media_root, campaign_id, *, old: bool = True):
 
 
 @pytest.fixture
-def run(db, media_root, same_task_session):
+def run(db, media_root, same_task_session, campaign: Campaign):
+    """The sweep, on a server that has a campaign: with none at all it removes
+    nothing (see the test of that below)."""
     return sweep
+
+
+async def test_with_no_campaign_rows_at_all_nothing_is_removed(
+    db, media_root, same_task_session, caplog
+):
+    """An empty table is what a database mid-restore, or the wrong database,
+    looks like. Every campaign's files would read as nobody's."""
+    one = _make(media_root, uuid.uuid4())
+    two = _make(media_root, uuid.uuid4(), public=True)
+    state = _walk_state(media_root, one.name)
+
+    with caplog.at_level(logging.WARNING):
+        totals = await sweep()
+
+    assert one.exists() and two.exists()
+    assert all(p.exists() for p in state)
+    assert totals == {"removed": 0, "bytes": 0, "files": 0, "failed": 0}
+    assert "no campaign rows at all" in caplog.text
 
 
 async def test_an_old_orphan_goes_with_its_walk_state(run, media_root):

@@ -2479,6 +2479,16 @@ docker compose exec worker celery -A app.tasks.celery_app call \
 The result is in the worker's log (`docker compose logs worker | grep
 sweep_orphan_campaign_media`).
 
+**Restoring a database.** The sweep judges a folder by whether the database
+has its campaign, so the two must agree:
+
+- With **no campaigns at all** in the database, the sweep removes nothing and
+  logs a warning. That is what a database being restored looks like.
+- After restoring a database backup **older than the media volume**, campaigns
+  made since that backup have files and no row. The sweep removes those files
+  once they are 24 hours unchanged. If you mean to restore a newer backup
+  afterwards, do it within the day, or stop `beat` until you have.
+
 ---
 
 ## Redis Persistence (AOF)
