@@ -91,6 +91,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from pydantic import ValidationError
 from sqlalchemy import or_, select
@@ -116,7 +117,13 @@ from app.models.shelf_reveal import (
 )
 from app.schemas.prep import WANT_MAX, PrepPlanIn
 from app.schemas.scene import SCENE_NAME_MAX, clean_scene_name
-from app.services import archive_bin, rules_archive, scene_service, shelf_service
+from app.services import (
+    archive_bin,
+    import_bounds,
+    rules_archive,
+    scene_service,
+    shelf_service,
+)
 
 #: How each section says whose it is.
 GM_ONLY = {"kind": AUDIENCE_GM}
@@ -605,6 +612,41 @@ def _resources(value) -> dict | None:
     return value
 
 
+class _Made(NamedTuple):
+    """A pin or a card this import made, as what points at it needs it: its
+    id, and a card's session. Kept in place of the row itself, which is then
+    let go once it is written (#1105): a hundred thousand cards held whole
+    is what the count is for."""
+
+    id: uuid.UUID
+    session_id: uuid.UUID | None = None
+
+
+def _sections_in(data: dict) -> dict[str, list[dict]]:
+    """The file's rows of each kind, as :func:`import_sections` loops over
+    them: the one place they are read, for the import and for its count."""
+    shelf = _dict(data.get("shelf"))
+    prep = _dict(data.get("prep"))
+    return {
+        "story_arcs": _live_rows(_dict(data.get("story_arcs")).get("arcs")),
+        "scenes": _live_rows(shelf.get("scenes")),
+        "shelf_pins": _live_rows(shelf.get("pins")),
+        # ``removed_at`` is not a deletion here: a card taken off its shelf
+        # comes in, taken off. ``deleted_at`` is.
+        "shelf_cards": _live_rows(shelf.get("cards")),
+        "reveals": _live_rows(shelf.get("reveals")),
+        "prep_sheets": _live_rows(prep.get("sheets")),
+        "prep_items": _live_rows(prep.get("items"), archive_bin.REMOVED_MARKS),
+    }
+
+
+def count(data: dict) -> dict[str, int]:
+    """How many rows of each kind :func:`import_sections` would loop over,
+    for the count an import takes before it builds anything
+    (``import_bounds``, #1105)."""
+    return {kind: len(rows) for kind, rows in _sections_in(data).items()}
+
+
 async def import_sections(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -629,6 +671,9 @@ async def import_sections(
     older than 19) every rule stands alone, as it always did."""
     now = datetime.now(timezone.utc)
     rules = rules if rules is not None else rules_archive.Links()
+    sections = _sections_in(data)
+    # Rows are written as they come, a few thousand at a time (#1105).
+    written = import_bounds.Written(db)
 
     def rule_of(raw: dict, kind, *, unless=None) -> tuple:
         """A rule row's record here, and its snapshot. The snapshot is the
@@ -659,9 +704,7 @@ async def import_sections(
 
     # ── Story arcs ────────────────────────────────────────────────────────
     arc_by_key: dict[str, CampaignArc] = {}
-    for position, raw in enumerate(
-        _live_rows(_dict(data.get("story_arcs")).get("arcs"))
-    ):
+    for position, raw in enumerate(sections["story_arcs"]):
         title = _text(raw.get("title"))
         if title is None:
             continue
@@ -686,14 +729,12 @@ async def import_sections(
         if arc_key is not None:
             arc_by_key.setdefault(arc_key, arc)
 
-    shelf = _dict(data.get("shelf"))
-
     # ── Scenes ────────────────────────────────────────────────────────────
     # Two live scenes can't share a name (D114). The index is the judge of
     # "the same name", so a second one is found by asking it, and files its
     # cards in the first.
     scene_by_key: dict[str, Scene] = {}
-    for position, raw in enumerate(_live_rows(shelf.get("scenes"))):
+    for position, raw in enumerate(sections["scenes"]):
         key = _key(raw.get("key"))
         name = clean_scene_name(raw["name"]) if isinstance(raw.get("name"), str) else ""
         if key is None or not name or len(name) > SCENE_NAME_MAX:
@@ -722,8 +763,8 @@ async def import_sections(
         scene_by_key[key] = scene
 
     # ── Pins ──────────────────────────────────────────────────────────────
-    pin_by_key: dict[str, ShelfPin] = {}
-    for position, raw in enumerate(_live_rows(shelf.get("pins"))):
+    pin_by_key: dict[str, _Made] = {}
+    for position, raw in enumerate(sections["shelf_pins"]):
         key = _key(raw.get("key"))
         start = session_for(raw.get("start_session_key"))
         if key is None or start is None or raw.get("card_kind") not in SHELF_CARD_KINDS:
@@ -751,21 +792,20 @@ async def import_sections(
             created_at=made(raw, position),
         )
         db.add(pin)
-        pin_by_key[key] = pin
+        pin_by_key[key] = _Made(pin.id)
+        await written.more()
     await db.flush()
 
     # ── Cards ─────────────────────────────────────────────────────────────
-    card_by_key: dict[str, ShelfCard] = {}
+    card_by_key: dict[str, _Made] = {}
     # A shelf has one card of a page (``uq_shelf_cards_session_lore``); a
     # second in the file stands for the first.
-    page_cards: dict[tuple[uuid.UUID, uuid.UUID], ShelfCard] = {}
+    page_cards: dict[tuple[uuid.UUID, uuid.UUID], _Made] = {}
     # And one card of a pack's record (``uq_shelf_cards_session_reference``).
     # A second in the file keeps its own notes and its own copy, so it comes
     # in as a card of its own, standing alone.
     rule_cards: set[tuple[uuid.UUID, uuid.UUID]] = set()
-    # ``removed_at`` is not a deletion here: a card taken off its shelf comes
-    # in, taken off. ``deleted_at`` is.
-    for position, raw in enumerate(_live_rows(shelf.get("cards"))):
+    for position, raw in enumerate(sections["shelf_cards"]):
         key = _key(raw.get("key"))
         session = session_for(raw.get("session_key"))
         if (
@@ -810,13 +850,14 @@ async def import_sections(
             created_at=made(raw, position),
         )
         db.add(card)
-        card_by_key[key] = card
+        card_by_key[key] = _Made(card.id, card.session_id)
         if page is not None:
-            page_cards[(session.id, page.id)] = card
+            page_cards[(session.id, page.id)] = card_by_key[key]
+        await written.more()
     await db.flush()
 
     # ── Reveals ───────────────────────────────────────────────────────────
-    for raw in _live_rows(shelf.get("reveals")):
+    for raw in sections["reveals"]:
         kind = raw.get("kind") or REVEAL_KIND_HANDOUT
         if kind not in REVEAL_KINDS:
             continue
@@ -861,11 +902,11 @@ async def import_sections(
         # Touched, as ``handout_service.create_reveal`` does: nobody is named.
         reveal.audience_people = []
         db.add(reveal)
+        await written.more()
 
     # ── Prep ──────────────────────────────────────────────────────────────
-    prep = _dict(data.get("prep"))
     seen_sheets: set[uuid.UUID] = set()
-    for raw in _live_rows(prep.get("sheets")):
+    for raw in sections["prep_sheets"]:
         session = session_for(raw.get("session_key"))
         if session is None or session.id in seen_sheets:
             continue
@@ -893,9 +934,7 @@ async def import_sections(
             )
         )
 
-    for position, raw in enumerate(
-        _live_rows(prep.get("items"), archive_bin.REMOVED_MARKS)
-    ):
+    for position, raw in enumerate(sections["prep_items"]):
         if (
             raw.get("kind") not in PREP_ITEM_KINDS
             or raw.get("section") not in PREP_ITEM_SECTIONS
@@ -927,5 +966,6 @@ async def import_sections(
                 created_at=made(raw, position),
             )
         )
+        await written.more()
     await db.flush()
     return arc_by_key

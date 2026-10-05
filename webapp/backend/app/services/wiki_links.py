@@ -141,23 +141,47 @@ def parse_target(raw: str) -> tuple[str, str | None, uuid.UUID | None, int | Non
     return "note", None, None, None
 
 
-def parse(text: str | None) -> tuple[list[ParsedLink], list[ParsedReference]]:
-    """Every link and footnote in *text*, in order, each with its block.
+def _scan(text: str | None):
+    """Each footnote and link in *text*, in order, as ``(line index,
+    footnote match, link match)`` with one of the two matches None.
 
-    Marker lines hold neither. Lines in a fenced code block, and inline code,
-    are text: ``[[`` there is not a link.
+    The one reading of "what is a link here", for :func:`parse` and for
+    :func:`count`. Marker lines hold neither. Lines in a fenced code block,
+    and inline code, are text: ``[[`` there is not a link.
     """
     lines = wiki_text.normalise(text).split("\n")
-    blocks = wiki_text.line_blocks(text)
     fenced = wiki_text._fenced(lines)
-    links: list[ParsedLink] = []
-    refs: list[ParsedReference] = []
-    position = 0
     for i, line in enumerate(lines):
         if fenced[i] or wiki_text.is_marker(line) or "[" not in line:
             continue
-        block = "\n".join(blocks[i]) if blocks[i] else None
         f = FOOTNOTE.match(line)
+        if f:
+            yield i, f, None
+            continue
+        for m in LINK.finditer(INLINE_CODE.sub(lambda c: " " * len(c.group(0)), line)):
+            target, _, _shown = m.group(2).partition("|")
+            if target.partition("#")[0].strip():
+                yield i, None, m
+
+
+def count(text: str | None) -> int:
+    """How many links and footnotes :func:`parse` finds in *text*, without
+    making them: the rows :func:`index_page` would write for a page with
+    this text. For the count an import takes before it builds anything
+    (``import_bounds``, #1105)."""
+    if not text or "[" not in text:
+        return 0
+    return sum(1 for _found in _scan(text))
+
+
+def parse(text: str | None) -> tuple[list[ParsedLink], list[ParsedReference]]:
+    """Every link and footnote in *text*, in order, each with its block."""
+    blocks = wiki_text.line_blocks(text)
+    links: list[ParsedLink] = []
+    refs: list[ParsedReference] = []
+    position = 0
+    for i, f, m in _scan(text):
+        block = "\n".join(blocks[i]) if blocks[i] else None
         if f:
             kind, url, target, at = parse_target(f.group(2))
             refs.append(
@@ -175,25 +199,20 @@ def parse(text: str | None) -> tuple[list[ParsedLink], list[ParsedReference]]:
             )
             position += 1
             continue
-        for m in LINK.finditer(INLINE_CODE.sub(lambda c: " " * len(c.group(0)), line)):
-            inner = m.group(2)
-            target, _, shown = inner.partition("|")
-            title, _, section = target.partition("#")
-            title = title.strip()
-            if not title:
-                continue
-            links.append(
-                ParsedLink(
-                    title=title,
-                    section=section.strip() or None,
-                    display=shown.strip() or None,
-                    embed=m.group(1) == "!",
-                    block=block,
-                    line=i + 1,
-                    position=position,
-                )
+        target, _, shown = m.group(2).partition("|")
+        title, _, section = target.partition("#")
+        links.append(
+            ParsedLink(
+                title=title.strip(),
+                section=section.strip() or None,
+                display=shown.strip() or None,
+                embed=m.group(1) == "!",
+                block=block,
+                line=i + 1,
+                position=position,
             )
-            position += 1
+        )
+        position += 1
     return links, refs
 
 
@@ -302,10 +321,18 @@ async def load_names(db: AsyncSession, campaign_id: uuid.UUID) -> NameIndex:
         if wiki_audience.is_unidentified(row):
             names.unidentified[row.id] = row.player_title
     if names.pages:
+        # By the campaign, through the pages, and not by a list of the pages'
+        # ids: a list is one argument a page, and a statement takes 32,767
+        # of them, so a wiki of more pages than that could be neither
+        # imported nor saved to (#1105). The same pages as above.
         for alias in (
             await db.execute(
-                select(LoreEntryAlias.lore_entry_id, LoreEntryAlias.alias).where(
-                    LoreEntryAlias.lore_entry_id.in_(list(names.pages))
+                select(LoreEntryAlias.lore_entry_id, LoreEntryAlias.alias)
+                .join(LoreEntry, LoreEntry.id == LoreEntryAlias.lore_entry_id)
+                .where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.deleted_at.is_(None),
+                    LoreEntry.proposed_by_bot.is_(False),
                 )
             )
         ).all():
@@ -325,15 +352,27 @@ async def load_names(db: AsyncSession, campaign_id: uuid.UUID) -> NameIndex:
 
 
 async def index_page(
-    db: AsyncSession, entry: LoreEntry, names: NameIndex | None = None
-) -> None:
+    db: AsyncSession,
+    entry: LoreEntry,
+    names: NameIndex | None = None,
+    *,
+    fresh: bool = False,
+) -> int:
     """Rewrite *entry*'s ``lore_links`` and ``lore_references`` from its
-    stored text. The caller commits (the save's own transaction)."""
+    stored text, and return how many rows that added. The caller commits
+    (the save's own transaction).
+
+    *fresh* is for a page made in this same transaction, which has none to
+    clear first (an import's pages, #1105): the two DELETEs are not sent.
+    Each one looks through every row the session holds for rows to forget,
+    so for an import of N pages they were 2N statements over N rows.
+    """
     links, refs = parse(entry.body)
-    await db.execute(delete(LoreLink).where(LoreLink.from_entry_id == entry.id))
-    await db.execute(
-        delete(LoreReference).where(LoreReference.lore_entry_id == entry.id)
-    )
+    if not fresh:
+        await db.execute(delete(LoreLink).where(LoreLink.from_entry_id == entry.id))
+        await db.execute(
+            delete(LoreReference).where(LoreReference.lore_entry_id == entry.id)
+        )
     if links and names is None:
         names = await load_names(db, entry.campaign_id)
     for link in links:
@@ -367,6 +406,7 @@ async def index_page(
                 position=ref.position,
             )
         )
+    return len(links) + len(refs)
 
 
 async def relink(db: AsyncSession, campaign_id: uuid.UUID) -> int:

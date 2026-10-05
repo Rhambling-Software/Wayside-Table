@@ -69,7 +69,7 @@ from app.models.map import (
     TrailStop,
 )
 from app.services import archive_json as J
-from app.services import archive_zip, files_archive, files_service
+from app.services import archive_zip, files_archive, files_service, import_bounds
 
 #: Audiences an import keeps as they are; any other becomes GMs only.
 KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
@@ -604,7 +604,11 @@ async def write(
     def map_for(key: str | None) -> Map | None:
         return map_by_key.get(key) if key is not None else None
 
-    marker_by_key: dict[str, MapMarker] = {}
+    # Rows are written as they come, a few thousand at a time (#1105), and a
+    # marker is kept here by its id alone: what points at it needs no more,
+    # and a hundred thousand of them held whole is what the count is for.
+    written = import_bounds.Written(db)
+    marker_by_key: dict[str, uuid.UUID] = {}
     for index, k in enumerate(wanted.markers):
         on = map_for(k.map_key)
         if on is None:
@@ -632,10 +636,12 @@ async def write(
             audience_people=[],
         )
         db.add(marker)
-        first(marker_by_key, k.key, marker)
+        first(marker_by_key, k.key, marker.id)
+        await written.more()
     await db.flush()
 
-    def marker_for(key: str | None) -> MapMarker | None:
+    def marker_for(key: str | None) -> uuid.UUID | None:
+        """The id of the marker the file calls *key*, if it was written."""
         return marker_by_key.get(key) if key is not None else None
 
     for atlas, a in atlas_rows:
@@ -646,7 +652,7 @@ async def write(
     for map_, m in map_rows:
         parent = marker_for(m.parent_marker_key)
         if parent is not None:
-            map_.parent_marker_id = parent.id
+            map_.parent_marker_id = parent
 
     for link in wanted.links:
         start = marker_for(link.from_marker_key)
@@ -656,12 +662,13 @@ async def write(
         db.add(
             MapLink(
                 id=uuid.uuid4(),
-                from_marker_id=start.id,
-                to_marker_id=end.id,
+                from_marker_id=start,
+                to_marker_id=end,
                 note=link.note,
                 audience_kind=link.audience_kind,
             )
         )
+        await written.more()
 
     for index, s in enumerate(wanted.trail):
         party = party_by_key.get(s.party_key) if s.party_key is not None else None
@@ -680,7 +687,7 @@ async def write(
                 id=uuid.uuid4(),
                 party_id=party.id,
                 session_id=session.id if session is not None else None,
-                marker_id=marker.id if marker is not None else None,
+                marker_id=marker,
                 map_id=on.id if on is not None else None,
                 x=s.x if placed else None,
                 y=s.y if placed else None,
@@ -689,6 +696,7 @@ async def write(
                 created_at=files_archive.made_at(s.created_at, now, index),
             )
         )
+        await written.more()
     await db.flush()
     return map_rows
 

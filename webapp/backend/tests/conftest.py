@@ -479,6 +479,12 @@ def import_read_at_once(request, monkeypatch):
                 logging.getLogger(__name__).exception("the import's task raised")
 
     monkeypatch.setattr(import_jobs, "queue", read_now)
+    # Every import any test runs is held to its own count (#1105): one that
+    # builds more rows of a model than ``import_bounds`` counted for it
+    # raises, where in production it is logged.
+    from app.services import import_service
+
+    monkeypatch.setattr(import_service, "HOLD_TO_THE_COUNT", True)
 
 
 # ── User fixtures ──────────────────────────────────────────────────────────────

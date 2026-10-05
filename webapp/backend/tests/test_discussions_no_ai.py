@@ -32,6 +32,9 @@ ALLOWED = {
     # Lane 8 PR 2b: a merge repoints threads onto the surviving page; it never
     # reads what they say.
     "services/wiki_merge.py",
+    # #1105: names the two models, as text, in the table of what an import
+    # builds and how many. It imports neither and reads no row.
+    "services/import_bounds.py",
 }
 
 #: Modules that build prompts or feed a model. None may ever be in ALLOWED.

@@ -227,6 +227,28 @@ def _narrowed(kind) -> str:
     return kind if kind in KEPT_ON_IMPORT else AUDIENCE_GM
 
 
+def _threads_of(threads) -> list:
+    """The file's threads, as :func:`import_threads` loops over them."""
+    return threads if isinstance(threads, list) else []
+
+
+def _posts_of(raw: dict) -> list:
+    """One thread's posts, as :func:`import_threads` loops over them."""
+    return raw.get("posts") if isinstance(raw.get("posts"), list) else []
+
+
+def count(threads) -> dict[str, int]:
+    """How many threads and posts :func:`import_threads` would loop over,
+    for the count an import takes before it builds anything
+    (``import_bounds``, #1105). The same two lists it reads, before its own
+    skipping: never fewer than it makes."""
+    rows = _threads_of(threads)
+    return {
+        "threads": len(rows),
+        "posts": sum(len(_posts_of(raw)) for raw in rows if isinstance(raw, dict)),
+    }
+
+
 async def import_threads(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -240,7 +262,7 @@ async def import_threads(
     the rest of the import does."""
     now = datetime.now(timezone.utc)
     count = 0
-    for raw in threads if isinstance(threads, list) else []:
+    for raw in _threads_of(threads):
         if not isinstance(raw, dict) or raw.get("kind") not in THREAD_KINDS:
             continue
         # A thread that says it was deleted is not brought back live (#990):
@@ -250,7 +272,7 @@ async def import_threads(
         if archive_bin.marked_deleted(raw):
             continue
         title = raw.get("title")
-        raw_posts = raw.get("posts") if isinstance(raw.get("posts"), list) else []
+        raw_posts = _posts_of(raw)
         if raw_posts and archive_bin.marked_deleted(raw_posts[0]):
             continue
         # Each post with its place in the file, which is what ``answer_post``

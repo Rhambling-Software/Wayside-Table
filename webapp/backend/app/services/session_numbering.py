@@ -20,7 +20,8 @@ one ``UPDATE … RETURNING`` in the creating transaction. Two things follow:
 
 **Every creation path allocates.** The three that exist — ``create_session``
 (which the one-shot uses), the import, and series materialisation — call
-:func:`allocate_session_number` themselves. Anything that adds a ``Session``
+:func:`allocate_session_number` themselves (the import takes all of its
+numbers in one statement, :func:`allocate_session_numbers`, #1105). Anything that adds a ``Session``
 through the ORM without a number is caught by :func:`_number_new_sessions`, a
 ``before_flush`` hook, so a fourth path added later (or a test fixture, or the
 eval seed) is numbered by the same counter instead of failing on ``NOT NULL``.
@@ -47,6 +48,14 @@ ALLOCATE_SQL = text(
 )
 
 
+#: The same for *count* numbers at once: the counter moves past all of them
+#: and the first is returned. The rest follow it, one by one.
+ALLOCATE_MANY_SQL = text(
+    "UPDATE campaigns SET next_session_number = next_session_number + :count "
+    "WHERE id = :campaign_id RETURNING next_session_number - :count"
+)
+
+
 class CampaignNotFoundError(LookupError):
     """There is no campaign row to take a number from."""
 
@@ -64,6 +73,29 @@ async def allocate_session_number(db: AsyncSession, campaign_id: uuid.UUID) -> i
     if number is None:
         raise CampaignNotFoundError(f"No campaign {campaign_id} to number a session in")
     return int(number)
+
+
+async def allocate_session_numbers(
+    db: AsyncSession, campaign_id: uuid.UUID, count: int
+) -> int:
+    """Claim the next *count* numbers in *campaign_id* in one statement, and
+    return the first: the numbers are it and the ``count - 1`` after it.
+
+    Exactly the numbers *count* calls of :func:`allocate_session_number`
+    would have given, in the same order, and the counter left where they
+    would have left it. For the import, which numbers thousands of sessions
+    at once (#1105).
+    """
+    if count < 1:
+        raise ValueError("There is no claiming fewer than one number")
+    first = (
+        await db.execute(
+            ALLOCATE_MANY_SQL, {"campaign_id": campaign_id, "count": count}
+        )
+    ).scalar_one_or_none()
+    if first is None:
+        raise CampaignNotFoundError(f"No campaign {campaign_id} to number a session in")
+    return int(first)
 
 
 def _campaign_of(session: Session) -> tuple[uuid.UUID | None, Campaign | None]:

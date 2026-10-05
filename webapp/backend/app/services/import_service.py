@@ -72,6 +72,18 @@ Design invariants:
   holds no id the file gave: each place that named a record has this
   server's ids or none. An older file's sheets carried the old server's ids,
   which are dropped. See ``sheet_archive``.
+- What a file holds is counted before anything is built (#1105, D289). Every
+  list the code below loops over to make rows is counted first, through the
+  accessor the loop itself uses, and a file with more of any kind than
+  ``import_bounds.BOUNDS`` takes is refused in words that name the kind: no
+  row is constructed and no statement sent. **A new list that makes rows
+  needs a count there**, and a new model a line in ``ROWS_BUILT``; every
+  import a test runs fails if it builds more of a model than it counted.
+  The large kinds (pages, links, markers, cards and the like) are written as
+  the import goes, a few thousand at a time. The smaller ones (notes,
+  milestones, sheets, party members, attachments, link targets) are still
+  added whole and written once, so what is waiting to be written is held by
+  those kinds' bounds, not by a fixed few thousand.
 - An import that fails leaves no file behind: the caller removes the new
   campaign's media (``report["campaign_id"]``,
   ``files_service.discard_campaign_media``).
@@ -79,6 +91,8 @@ Design invariants:
   not a request: ``data.json`` is parsed where there is memory for it.
 """
 
+import functools
+import logging
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -120,6 +134,7 @@ from app.services import (
     archive_zip,
     files_archive,
     files_service,
+    import_bounds,
     wiki_text,
 )
 from app.services.settings_service import get_trash_retention_days
@@ -130,7 +145,9 @@ from app.services.image_service import (
     restore_exported_image,
 )
 from app.services.session_note_service import combine
-from app.services.session_numbering import allocate_session_number
+from app.services.session_numbering import allocate_session_numbers
+
+logger = logging.getLogger(__name__)
 
 SUPPORTED_SCHEMA_VERSIONS = {
     "2",
@@ -226,6 +243,76 @@ def _live(
     return [row for row in rows if not archive_bin.marked_deleted(row, marks)]
 
 
+# ── The lists inside a row ───────────────────────────────────────────────────
+# Each is read here and nowhere else: by the count that is taken before
+# anything is built (``import_bounds``, #1105) and by the loop that builds.
+# One accessor for both is what makes the count the number of turns the loop
+# takes; a second way of reading the same key is how a bound is walked round.
+
+
+def _notes_of(s: dict):
+    """A session's notes, as the file has them."""
+    return s.get("notes", [])
+
+
+def _attendance_of(s: dict):
+    """A session's attendance records, as the file has them."""
+    return s.get("attendance", [])
+
+
+def _transcript_of(s: dict):
+    """A session's transcript, or None for one the file says was in the bin
+    (#680): there is no importing into the bin, and the exporter never
+    writes one. See ``archive_bin``."""
+    return None if archive_bin.transcript_binned(s) else s.get("transcript")
+
+
+def _appearances_of(row: dict):
+    """The sessions a page or an NPC appeared in, as the file has them."""
+    return row.get("session_appearances", [])
+
+
+def _aliases_of(e: dict):
+    return e.get("aliases", [])
+
+
+def _owners_of(e: dict):
+    return e.get("owners", [])
+
+
+def _page_body(e: dict, blocks_in_body: bool) -> str:
+    """A page's text as it is stored: what its links and footnotes are read
+    from.
+
+    Lane 8 (v14): an export from before carries the notes beside the body,
+    and its body's ":::" lines were plain text, so they are escaped; one from
+    v14 on carries its notes as blocks already. Private notes from an old
+    file go in as the GMs' own: the owners they were for are placeholders
+    until they join, and a name could match somebody else first.
+    """
+    body_text = str(e.get("body") or "")
+    if not blocks_in_body:
+        body_text = wiki_text.escape_markers(body_text)
+    return wiki_text.compose_legacy(
+        e.get("gm_notes"), body_text, e.get("player_private_notes"), ":::gm"
+    )
+
+
+def _templates_of(wiki: dict):
+    return wiki.get("templates") or []
+
+
+def _name_targets_of(wiki: dict):
+    return wiki.get("name_targets") or []
+
+
+def _in(row, accessor) -> int:
+    """How many turns the builder's loop over ``accessor(row)`` takes; none
+    for a row that is not an object, which the builder never gets as far as
+    looping over."""
+    return import_bounds.size(accessor(row)) if isinstance(row, dict) else 0
+
+
 def _plan_session_numbers(
     sessions_data: list[dict],
 ) -> tuple[dict[int, int], list[int]]:
@@ -296,7 +383,7 @@ def _plan_notes(s: dict, stub_by_key: dict) -> dict[str, str]:
     gm: list[tuple[str | None, str, bool]] = []
     if isinstance(s.get("session_notes"), str):
         table.append((SESSION_NOTES_LABEL, s["session_notes"], False))
-    for n in s.get("notes", []):
+    for n in _notes_of(s):
         if archive_bin.marked_deleted(n):
             continue
         audience = str(n.get("visibility") or "private")
@@ -378,17 +465,73 @@ def _stub_character_fields(m: dict) -> dict:
     }
 
 
+#: Whether an import that built more rows than it counted is failed for it.
+#: Off: the rows are built by then, the campaign is a whole one, and failing
+#: it would give the person nothing but a wasted import; it is logged as an
+#: error instead. The tests turn it on, so every import any test runs holds
+#: the builder to the count.
+HOLD_TO_THE_COUNT = False
+
+
+class BuiltMoreThanCounted(RuntimeError):
+    """An import built rows its count did not allow: a list the builder
+    iterates that ``import_bounds`` does not count (#1105)."""
+
+
+def _held_to_its_count(build):
+    """Run an import with the rows it writes counted by model, and hold them
+    to what it counted in the file before it built anything
+    (``import_bounds``, #1105). The count is the bound; this is the check
+    that the builder builds no more than was counted."""
+
+    @functools.wraps(build)
+    async def held(
+        archive: archive_zip.Archive,
+        importing_user: User,
+        db: AsyncSession,
+        report: dict | None = None,
+        campaign_id: uuid.UUID | None = None,
+    ) -> Campaign:
+        counts = import_bounds.Counts()
+        with import_bounds.watching(db) as built:
+            campaign = await build(
+                archive, importing_user, db, report, campaign_id, counts=counts
+            )
+            await db.flush()
+        wrong = import_bounds.over_allowance(built, counts)
+        if wrong:
+            logger.error(
+                "An import built more rows than it counted (#1105): %s",
+                "; ".join(wrong),
+            )
+            if HOLD_TO_THE_COUNT:
+                raise BuiltMoreThanCounted("; ".join(wrong))
+        return campaign
+
+    return held
+
+
+@_held_to_its_count
 async def import_campaign(
     archive: archive_zip.Archive,
     importing_user: User,
     db: AsyncSession,
     report: dict | None = None,
     campaign_id: uuid.UUID | None = None,
+    *,
+    counts: import_bounds.Counts | None = None,
 ) -> Campaign:
     """Read *archive*, validate, and write a new campaign to *db*.
 
     The caller is responsible for committing the transaction.  On validation
     failure an ImportError is raised before any writes occur.
+
+    **Counted before anything is built** (#1105, D289). Every list the code
+    below loops over to build rows is counted into *counts* first, through
+    the accessor the loop itself uses, and a file with more of any kind than
+    ``import_bounds.BOUNDS`` takes is refused there: before the campaign's
+    own row is constructed, and before a statement is sent. *counts* is the
+    caller's to read afterwards (:func:`_held_to_its_count`).
 
     *archive* is the export zip on disk, opened by the caller
     (``archive_zip.Archive``, #991 part 2). ``data.json`` and each page's
@@ -413,6 +556,8 @@ async def import_campaign(
     """
     if report is None:
         report = {}
+    if counts is None:
+        counts = import_bounds.Counts()
     files_left_out: list[dict] = report.setdefault("files_left_out", [])
     maps_to_check: list[uuid.UUID] = report.setdefault("maps_to_check", [])
     # ── Read data.json ───────────────────────────────────────────────────────
@@ -473,9 +618,47 @@ async def import_campaign(
     npcs_data: list[dict] = _live(data, "npcs")
     storyline_data: dict | None = data.get("storyline")
 
+    loot_data = _live(data, "loot_entries")
+    xp_data = _live(data, "xp_awards")
+    gold_data = _live(data, "gold_entries")
+    # A removed line is an undo, not a rule, so one marked removed stays out.
+    rules_data = _live(data, "table_rules", archive_bin.REMOVED_MARKS)
+    wiki_data = data.get("wiki")
+
     name = _require(campaign_data, "name", "campaign")
     if not isinstance(name, str) or not name.strip():
         raise ImportError("Campaign name must be a non-empty string.")
+
+    # ── How much the file holds (#1105, D289) ────────────────────────────────
+    # The lists that are the file's own, and what hangs off each session,
+    # before anything walks them: a file of eighty thousand sessions is
+    # refused here, not planned first. What hangs off the pages, and the
+    # sections that are read into plans, are counted below as they are read,
+    # and the whole count is looked at once more before the first row.
+    size = import_bounds.size
+    counts.add("members", size(members_data))
+    counts.add("sessions", size(sessions_data))
+    counts.add("milestones", size(milestones_data))
+    counts.add("pages", size(lore_data) + size(binned_lore_data))
+    counts.add("relationships", size(relationships_data))
+    counts.add("npcs", size(npcs_data))
+    counts.add("loot", size(loot_data))
+    counts.add("xp_awards", size(xp_data))
+    counts.add("gold", size(gold_data))
+    counts.add("table_rules", size(rules_data))
+    import_bounds.refuse_over(counts)
+    for s in sessions_data if isinstance(sessions_data, list) else []:
+        if not isinstance(s, dict):
+            continue
+        counts.add("session_notes", _in(s, _notes_of))
+        counts.add("attendance", _in(s, _attendance_of))
+        counts.add("transcript_lines", import_bounds.lines(_transcript_of(s)))
+    for n in npcs_data if isinstance(npcs_data, list) else []:
+        counts.add("npc_appearances", _in(n, _appearances_of))
+    if isinstance(wiki_data, dict):
+        counts.add("wiki_templates", size(_templates_of(wiki_data)))
+        counts.add("name_targets", size(_name_targets_of(wiki_data)))
+    import_bounds.refuse_over(counts)
 
     kept_numbers, to_number = _plan_session_numbers(sessions_data)
 
@@ -489,11 +672,14 @@ async def import_campaign(
     from app.models.game_system import GameSystem
     from app.services import (
         atlas_archive,
+        discussion_archive,
         game_system_service,
         party_archive,
+        prep_shelf_archive,
         quest_archive,
         rules_archive,
         sheet_archive,
+        wiki_links,
     )
 
     carries_sheets = int(schema_version) >= QUESTS_AND_SHEETS_SINCE
@@ -505,14 +691,9 @@ async def import_campaign(
     # find nothing. See ``rules_archive``.
     # A sheet's rows are among them since v20 (#1095): one look and one
     # bound for the whole file.
+    # (Looked for after the count, below: it is the first thing here that
+    # asks the database anything.)
     sheet_links = int(schema_version) >= SHEET_LINKS_SINCE
-    rule_links = (
-        await rules_archive.resolve(
-            db, rules_archive.refs_in_file(data, sheets=sheet_links)
-        )
-        if int(schema_version) >= RULE_LINKS_SINCE
-        else rules_archive.Links()
-    )
     # What the files have claimed, across the pages and the map: an archive
     # entry is one file's, and an import brings so many files and no more.
     tally = files_archive.Tally()
@@ -532,19 +713,58 @@ async def import_campaign(
     ]:
         if not isinstance(page, dict):
             continue
+        # What hangs off the page, counted as the loops below will read it.
+        counts.add("page_appearances", _in(page, _appearances_of))
+        counts.add("page_aliases", _in(page, _aliases_of))
+        counts.add("page_owners", _in(page, _owners_of))
+        # Its links and footnotes are rows too, and the file says how many
+        # only in the text itself: counted from the text as it will be
+        # stored, by the scan that will read them out of it.
+        counts.add("page_links", wiki_links.count(_page_body(page, blocks_in_body)))
         label = str(page.get("title") or page.get("key") or "with no title")
         # A page's ``stats`` is stored as it arrives, whatever the file's
         # version: one its readers could not read is refused here.
         sheet_archive.check_stats(page.get("stats"), label)
         if carries_sheets:
-            page_plans[id(page)] = (
-                quest_archive.plan(page.get("quest"), label),
-                sheet_archive.plan(page.get("sheet"), label),
-            )
+            quest_plan = quest_archive.plan(page.get("quest"), label)
+            sheet_plan = sheet_archive.plan(page.get("sheet"), label)
+            page_plans[id(page)] = (quest_plan, sheet_plan)
+            if quest_plan is not None:
+                counts.add("quests", 1)
+                counts.add("quest_objectives", len(quest_plan.objectives))
+            if sheet_plan is not None:
+                counts.add("sheets", 1)
         if carries_files:
             attachment_plans[id(page)] = files_archive.plan_attachments(
                 page.get("attachments"), label, tally
             )
+            counts.add("attachments", len(attachment_plans[id(page)]))
+
+    # The sections read into plans above, and the two that are read as they
+    # are written (each by the lists its own module's count reads).
+    counts.add("parties", len(party_plans))
+    counts.add("party_members", sum(len(p.spans) for p in party_plans))
+    counts.add("atlases", len(atlas_plan.atlases))
+    counts.add("maps", len(atlas_plan.maps))
+    counts.add("markers", len(atlas_plan.markers))
+    counts.add("map_links", len(atlas_plan.links))
+    counts.add("trail_stops", len(atlas_plan.trail))
+    for kind, how_many in discussion_archive.count(data.get("discussions", [])).items():
+        counts.add(kind, how_many)
+    for kind, how_many in prep_shelf_archive.count(data).items():
+        counts.add(kind, how_many)
+    # The whole count, before the first row is constructed and before the
+    # database is asked anything.
+    import_bounds.refuse_over(counts)
+    written = import_bounds.Written(db)
+
+    rule_links = (
+        await rules_archive.resolve(
+            db, rules_archive.refs_in_file(data, sheets=sheet_links)
+        )
+        if int(schema_version) >= RULE_LINKS_SINCE
+        else rules_archive.Links()
+    )
 
     # The registry system the old campaign was linked to (#133), if this
     # server has it and it is in use; else no link, and the name as text.
@@ -643,11 +863,15 @@ async def import_campaign(
     # Numbers first, from the campaign's counter and in date order rather than
     # in the loop's bundle order. The counter's row has to exist for that, so
     # the campaign is flushed here — still inside the import's one transaction.
+    # One statement for all of them (#1105): the counter is moved past the
+    # lot, and they take its numbers in order. One statement each was five
+    # thousand of them for a file at the bound, and gave the same numbers.
     numbers = dict(kept_numbers)
     if to_number:
         await db.flush()
-        for index in to_number:
-            numbers[index] = await allocate_session_number(db, campaign.id)
+        first = await allocate_session_numbers(db, campaign.id, len(to_number))
+        for place, index in enumerate(to_number):
+            numbers[index] = first + place
 
     session_by_key: dict[str, Session] = {}
     # A session's notes, as {audience: text}, written once the sessions exist.
@@ -681,12 +905,8 @@ async def import_campaign(
             end_time=_parse_dt(s.get("end_time")),
             created_by=importing_user.id,
             recording_url=s.get("recording_url"),
-            # A transcript the file says was in the bin does not come in
-            # live (#680); there is no importing into the bin. The
-            # exporter never writes one. See ``archive_bin``.
-            transcript=(
-                None if archive_bin.transcript_binned(s) else s.get("transcript")
-            ),
+            # Not one the file says was in the bin (#680).
+            transcript=_transcript_of(s),
             summary=s.get("summary"),
             canonical_names=s.get("canonical_names") or [],
             transcript_updated_at=_parse_dt(s.get("transcript_updated_at")),
@@ -708,7 +928,7 @@ async def import_campaign(
         # store one record per session until stubs are linked to real users.
         # We write a single record for the importing user reflecting whether
         # *any* member attended, as a placeholder.
-        attendance_records = s.get("attendance", [])
+        attendance_records = _attendance_of(s)
         if attendance_records:
             any_attended = any(
                 bool(a.get("attended", False)) for a in attendance_records
@@ -721,6 +941,7 @@ async def import_campaign(
                     attended=any_attended,
                 )
             )
+        await written.more(2)
 
     # ── Summary versions (IS-379) ───────────────────────────────────────────
     # An imported summary starts the session's history, as an ``import``
@@ -860,18 +1081,7 @@ async def import_campaign(
         # the owners they were for are placeholders until they join, and a
         # name could match somebody else first.
         audience_in = e.get("audience")
-        body_text = str(e.get("body") or "")
-        if blocks_in_body:
-            body_text = wiki_text.compose_legacy(
-                e.get("gm_notes"), body_text, e.get("player_private_notes"), ":::gm"
-            )
-        else:
-            body_text = wiki_text.compose_legacy(
-                e.get("gm_notes"),
-                wiki_text.escape_markers(body_text),
-                e.get("player_private_notes"),
-                ":::gm",
-            )
+        body_text = _page_body(e, blocks_in_body)
         page_kind = audience_in.get("kind") if isinstance(audience_in, dict) else None
         entry = LoreEntry(
             id=page_id,
@@ -1074,19 +1284,22 @@ async def import_campaign(
                 )
             )
 
-        for sk in e.get("session_appearances", []):
+        hung = 1
+        for sk in _appearances_of(e):
             linked_session = session_by_key.get(str(sk))
             if linked_session:
+                hung += 1
                 db.add(
                     LoreSessionAppearance(
                         lore_entry_id=entry.id,
                         session_id=linked_session.id,
                     )
                 )
-        for alias in e.get("aliases", []):
+        for alias in _aliases_of(e):
             alias_text = alias.get("alias")
             if not alias_text or archive_bin.marked_deleted(alias):
                 continue
+            hung += 1
             start_session = (
                 session_by_key.get(str(alias.get("start_session_key")))
                 if alias.get("start_session_key") is not None
@@ -1182,12 +1395,16 @@ async def import_campaign(
                     "end_session_id": str(end_session.id) if end_session else None,
                 }
             )
-        for owner in e.get("owners", []):
+        for owner in _owners_of(e):
             member_key = owner.get("member_key")
             owner_role = owner.get("owner_role")
             if member_key is None or owner_role is None:
                 continue
             imported_lore_owner_refs.append((entry, str(member_key), str(owner_role)))
+        # The page and what hangs off it are written as the loop goes, a few
+        # thousand rows at a time (#1105). Nothing below changes this page's
+        # own columns but ``stats``, which is an UPDATE either way.
+        await written.more(hung)
 
     for member_key, lore_key_ref in stub_character_lore_key.items():
         stub = stub_by_key.get(member_key)
@@ -1219,6 +1436,7 @@ async def import_campaign(
                 owner_role=owner_role,
             )
         )
+        await written.more()
 
     # Every page's row is written here, the binned ones with their stamp, so
     # that what names a page below (a relationship, a thread, a card, a name
@@ -1271,6 +1489,7 @@ async def import_campaign(
                 end_session_id=end.id if end else None,
             )
         )
+        await written.more()
 
     # ── NPCs ──────────────────────────────────────────────────────────────────
     for n in npcs_data:
@@ -1286,10 +1505,13 @@ async def import_campaign(
             created_by=importing_user.id,
         )
         db.add(npc)
-        for sk in n.get("session_appearances", []):
+        hung = 1
+        for sk in _appearances_of(n):
             linked_session = session_by_key.get(str(sk))
             if linked_session:
+                hung += 1
                 db.add(NPCAppearance(npc_id=npc.id, session_id=linked_session.id))
+        await written.more(hung)
 
     # ── Storyline ─────────────────────────────────────────────────────────────
     if storyline_data and storyline_data.get("body"):
@@ -1309,7 +1531,7 @@ async def import_campaign(
     # member references are dropped (NULL = party pool / party fund) and the
     # creator is set to the importing user. session_id is remapped via the
     # session key. v7-and-earlier zips simply omit these keys → empty ledgers.
-    for loot in _live(data, "loot_entries"):
+    for loot in loot_data:
         name = loot.get("name")
         if not name:
             continue
@@ -1332,11 +1554,12 @@ async def import_campaign(
                 created_by_id=importing_user.id,
             )
         )
+        await written.more()
 
     # The awards that were one character's, by the character's page: kept on
     # that page's sheet until the character is claimed (v17, below).
     awards_waiting: dict[uuid.UUID, list[uuid.UUID]] = {}
-    for award in _live(data, "xp_awards"):
+    for award in xp_data:
         try:
             amount = int(award.get("amount"))
         except (TypeError, ValueError):
@@ -1396,8 +1619,9 @@ async def import_campaign(
         if given is not None:
             xp_award.created_at = min(given, datetime.now(timezone.utc))
         db.add(xp_award)
+        await written.more()
 
-    for gold in _live(data, "gold_entries"):
+    for gold in gold_data:
         try:
             amount = Decimal(str(gold.get("amount")))
         except (TypeError, ValueError, InvalidOperation):
@@ -1415,14 +1639,12 @@ async def import_campaign(
                 created_by_id=importing_user.id,
             )
         )
+        await written.more()
 
     # The table's lines and veils (v12, #121), written by the importer, who is
     # the GM. A kind this version doesn't know, or an empty line, is skipped
     # rather than failing the whole import.
-    # A removed line is an undo, not a rule, so one marked removed stays out.
-    for position, rule in enumerate(
-        _live(data, "table_rules", archive_bin.REMOVED_MARKS)
-    ):
+    for position, rule in enumerate(rules_data):
         if not isinstance(rule, dict):
             continue
         kind = rule.get("kind")
@@ -1446,8 +1668,6 @@ async def import_campaign(
 
     # Discussions (v13, #654). A narrow audience comes back as the GMs', and
     # writers as their names: see ``discussion_archive``.
-    from app.services import discussion_archive
-
     await discussion_archive.import_threads(
         db,
         campaign.id,
@@ -1458,8 +1678,6 @@ async def import_campaign(
 
     # Story arcs, prep sheets and the shelf (v15, #830). An older archive has
     # none of them. See ``prep_shelf_archive``.
-    from app.services import prep_shelf_archive
-
     arc_by_key = await prep_shelf_archive.import_sections(
         db,
         campaign.id,
@@ -1485,6 +1703,7 @@ async def import_campaign(
                 session_by_key=session_by_key,
                 arc_by_key=arc_by_key,
             )
+            await written.more(1 + len(quest.objectives))
         if sheet is not None:
             sheets_in.append((entry, sheet))
     await db.flush()
@@ -1562,10 +1781,8 @@ async def import_campaign(
         maps_to_check.append(map_row.id)
     await db.flush()
 
-    await _import_wiki_settings(db, campaign, data.get("wiki"), lore_by_key)
+    await _import_wiki_settings(db, campaign, wiki_data, lore_by_key)
     # Every page's links and footnotes, read out of its text (lane 8 PR 2a).
-    from app.services import wiki_links
-
     # The names are the live pages' only (``load_names``), read after the
     # flush that wrote every page with its ``deleted_at``. So a link to a
     # binned page's name finds no page, and a binned page's own links are
@@ -1574,7 +1791,10 @@ async def import_campaign(
     await db.flush()
     names = await wiki_links.load_names(db, campaign.id)
     for entry in written_pages:
-        await wiki_links.index_page(db, entry, names)
+        # ``fresh``: the page was made by this import and has no links to
+        # clear first. Clearing them was two statements a page, each of
+        # which looked through every row the import holds (#1105).
+        await written.more(await wiki_links.index_page(db, entry, names, fresh=True))
 
     return campaign
 
@@ -1592,7 +1812,7 @@ async def _import_wiki_settings(
         return
     if wiki.get("edit_mode") in WIKI_EDIT_MODES:
         campaign.wiki_edit_mode = wiki["edit_mode"]
-    for template in wiki.get("templates") or []:
+    for template in _templates_of(wiki):
         kind = template.get("entry_type") if isinstance(template, dict) else None
         text = template.get("text") if isinstance(template, dict) else None
         if isinstance(text, str) and kind and wiki_settings_service.known_kind(kind):
@@ -1608,7 +1828,7 @@ async def _import_wiki_settings(
         if cleaned:
             await wiki_settings_service.set_reputation_levels(db, campaign.id, cleaned)
     seen: set[str] = set()
-    for target in wiki.get("name_targets") or []:
+    for target in _name_targets_of(wiki):
         if not isinstance(target, dict):
             continue
         entry = lore_by_key.get(str(target.get("entry_key", "")))
