@@ -31,7 +31,7 @@ slowapi==0.1.10
 python-json-logger==4.2.0
 
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
-cryptography==50.0.1
+cryptography==50.0.2
 
 # ── Content pack sanitisation (#553) ──────────────────────────────────────────
 # nh3 is the Rust `ammonia` HTML sanitiser: an allowlist cleaner that drops the
