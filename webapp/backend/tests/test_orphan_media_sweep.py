@@ -146,7 +146,9 @@ async def test_things_that_are_not_campaign_directories_are_ignored(run, media_r
     assert totals["removed"] == 0
 
 
-async def test_a_symlink_named_like_a_campaign_is_not_followed(run, media_root, tmp_path):
+async def test_a_symlink_named_like_a_campaign_is_not_followed(
+    run, media_root, tmp_path
+):
     outside = tmp_path / "outside"
     outside.mkdir()
     precious = outside / "keep.txt"
@@ -186,9 +188,7 @@ async def test_a_symlink_inside_an_orphan_is_removed_not_followed(
     assert totals["removed"] == 1
 
 
-async def test_one_failure_does_not_stop_the_rest(
-    run, media_root, monkeypatch, caplog
-):
+async def test_one_failure_does_not_stop_the_rest(run, media_root, monkeypatch, caplog):
     first, second = uuid.uuid4(), uuid.uuid4()
     a = _make(media_root, first)
     b = _make(media_root, second)
