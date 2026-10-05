@@ -2003,35 +2003,104 @@ service. To add a CPU limit, set `cpus: "1.5"` (or similar) alongside
 ## Campaign exports and imports: size, time and disk
 
 An export is built in a temporary file and sent from it, and an import is
-received into one and read from there (#991 part 2). Neither holds the archive
-or its pictures in memory, however large the file is. What they need instead
-is **disk**. The one part an import still reads into memory is `data.json`:
-see the end of this section.
+received into a file and read from there (#991 part 2). Neither holds the
+archive or its pictures in memory, however large the file is. What they need
+instead is **disk**. The one part an import reads into memory is `data.json`:
+see "`data.json` and the worker's memory", below.
 
-- **Where.** The backend container's temp directory (`/tmp`), which is the
-  container's own writable layer, on the Docker host's disk. To put the files
-  somewhere else, set `TRANSFER_SPOOL_DIR` in `.env` to a directory inside the
-  backend container that it can write to, and mount a volume there.
-- **How much.** Each import under way holds up to the import limit (1 GB unless
-  changed, at most 4 GB) while it uploads and is read. **Only two imports run
-  at once per worker process**, and the backend runs two workers
-  (`docker-compose.yml`), so the worst case is `workers × 2 ×` the import
-  limit — about 4 GB at the default, or four times whatever you raise it to.
-  A third import per worker is refused at once (`503`) without being spooled,
-  and a second from the same user (`429`). Each export under way holds its own
-  size: `data.json` plus the campaign's pictures, attachments and map images,
-  and never more than the import limit (below). So size the spool for
-  `(workers × 2 ×` import limit`)` plus a little, not for the rate limit (5 a
-  minute per client bounds how fast they start, not how many run).
-- **Nothing to clean up.** The files have no name: they are created anonymous
-  (`O_TMPFILE`) and the kernel frees them the moment they are closed, or the
-  process dies, or the container stops. A failed or abandoned import or export
-  leaves nothing behind, and there is no spool directory to sweep.
-- **A full disk** during an import is a `507` saying the server ran out of
-  room, with nothing imported.
-- **Time.** The frontend's nginx waits 30 minutes on the import route. An
-  import that would take longer than your proxies wait fails at the proxy;
-  there is no background import.
+**An import is read in the background, by the worker** (#1054, D281). The
+backend receives the upload, checks that it is a zip an export could have
+made, and answers at once with a job; the worker reads the file, makes the
+campaign and says how it went on the job, which the import form follows. The
+backend's memory does not move for an import. The worker has to be running
+for an import to finish.
+
+- **Where an export is built.** The backend container's temp directory
+  (`/tmp`), which is the container's own writable layer, on the Docker host's
+  disk. To put it somewhere else, set `TRANSFER_SPOOL_DIR` in `.env` to a
+  directory inside the backend container that it can write to, and mount a
+  volume there. Each export under way holds its own size: `data.json` plus
+  the campaign's pictures, attachments and map images, and never more than
+  the import limit (below). The file has no name (`O_TMPFILE`) and is gone
+  when it is closed.
+- **Where an import's upload waits: the media volume.** The worker cannot see
+  the backend's `/tmp`, so an upload is received into
+  `media/private/.imports/<job id>.part` and renamed to `<job id>.zip` when
+  it is whole, on the `media` volume the backend and the worker already
+  share. `TRANSFER_SPOOL_DIR` no longer applies to imports. Nothing serves
+  that directory: nginx answers `404` for everything under
+  `/media/private/`, the files are named by a server-made id and nothing
+  else, and they are readable by the server's own user only. They are **left
+  out of the media backup**: a pending upload is someone's whole campaign in
+  transit, not media.
+- **How much.** An import under way holds up to the import limit (1 GB unless
+  changed, at most 4 GB) on the media volume until it is read, and then what
+  it stores (below). **Two imports are under way on a server at most, and one
+  for any one person**, counted from the moment an upload begins until its
+  job ends: while the file arrives, while it waits for the worker, and while
+  it is read. A third is refused at once (`503`, with `Retry-After`) without
+  a byte being stored, and a person's second with a `429`. So the media
+  volume needs room for `2 ×` the import limit beside its media. (Until
+  #1054 the two were counted in each backend process, of uploads only: a
+  server with two processes took four at once, and one person could send
+  another the moment their upload had been received. The count is now the
+  server's, and it includes a file that is waiting.)
+- **An upload is removed on every outcome.** When the import is done, when it
+  is refused, when it fails, and when the request that was receiving it is
+  refused or goes away. What that misses, the hourly task
+  `unstick_lost_tasks` removes: it lists `media/private/.imports/`, and a
+  file goes if its job has ended, or if **no job has that id** and the file
+  is over an hour old (the job's row was removed, or never committed). A
+  file whose job is still arriving, waiting or being read is left. It only
+  ever removes a real file directly inside that directory: a link is never
+  followed, and if the directory itself is a link nothing in it is touched.
+  It is safe to delete a file there by hand once it is an hour old and no
+  import is under way.
+- **A full disk** while an upload is received is a `507` saying the server
+  ran out of room, with nothing imported; while the import's files are
+  stored it is the job's end, with the same words.
+- **Time, and what ends an import that cannot finish.** The upload is the only
+  part a proxy waits for now (the frontend's nginx waits 30 minutes on the
+  import route); the reading is not a request. An upload that sends nothing
+  for 2 minutes is ended (`408`), and so is one that, two minutes in, has
+  averaged under **64 KiB a second** (about half a megabit) since it began.
+  The second bound is there because the first is not enough: a client that
+  sends one byte every hundred seconds is never silent for two minutes, and
+  two accounts doing that held both of the server's places for as long as
+  they liked. With it a place is held for at most the import limit at that
+  rate, 4.6 hours for 1 GB, and only by really sending the gigabyte. An
+  honest slow line passes: 1 GB at 5 Mbit/s is 27 minutes, and at 1 Mbit/s
+  2.3 hours. After that:
+  - a job the worker has not got to is queued again every hour once it has
+    waited a quarter of an hour (its message may have been lost), and ended
+    as failed after 8 hours;
+  - the worker reads **one import at a time, and never while it is checking a
+    map's picture** (the two take the same lock). An import that finds the
+    lock held gives its slot in the worker back and asks again, for up to
+    about an hour, and then fails saying the server was busy. A map's check
+    waits for an import the same way;
+  - reading is stopped after 45 minutes, and the job says it took too
+    long whatever the import was in the middle of. If the import does not
+    hear that (Celery's "soft" limit), the worker kills the process two
+    minutes later (the "hard" limit). The task is then handed back to the
+    queue rather than dropped, and its next delivery ends the job within
+    seconds, with the same words, and removes what it stored. Seen on a
+    real worker: `Hard time limit (20s) exceeded for
+    app.tasks.import_jobs.read_import[…]`, the process `exited with 'signal
+    9 (SIGKILL)'`, the task `received` once more two seconds later, and the
+    job failed, with no campaign, no files and no upload left;
+  - **an import whose worker dies is not tried again.** A file that needed
+    more memory than the worker has would otherwise be handed to the next
+    process to kill that one too. The job says the server stopped while
+    reading the file, what the import had stored is removed, and the person
+    can try again. If no one ever says so (the whole container was killed and
+    its queue lost), the hourly task ends a job that has been "being read"
+    for an hour.
+
+  Each of these ends the job in words the person importing reads
+  (`docs/API.md`, "An import's job"), frees their place, and removes the
+  upload. Because the campaign and the job's "done" are written in one
+  database transaction, an import that did not finish has made no campaign.
 
 **Files in an archive, and the media volume (export schema 18).** An export
 carries each page's picture and attachments and each map's original image
@@ -2049,15 +2118,21 @@ carries each page's picture and attachments and each map's original image
   and cost stay on the server it was made on (D283).
 - **An import writes to the media volume as it reads.** Files land under
   `media/private/campaigns/<new campaign id>/`, so an import needs room on the
-  media volume for the archive's files as well as room in the spool for the
-  archive. A map's tiles are not in the archive: the worker cuts them again,
+  media volume for the archive's files as well as for the archive itself
+  while it waits. A map's tiles are not in the archive: the worker cuts them again,
   and they take about as much room again as the map's image.
 - **A failed import removes what it wrote.** If an import is refused or fails
   at any point, everything under the new campaign's media directory is
-  removed before the request ends. (If the backend process is killed
-  mid-import, that directory is left with no campaign row; it is safe to
-  delete a directory under `media/private/campaigns/` whose id is not a
-  campaign's.)
+  removed when the job ends. That includes a worker killed mid-import: the id
+  the campaign was to have is written on the job before any file is stored,
+  so the next delivery of the task, or the hourly task, removes the directory
+  when it ends the job. The files go only once whatever was still reading
+  the archive has finished (a read that outlives the import cannot write a
+  file after them), and only if no campaign has that id. The daily sweep of
+  directories with no campaign (#1075, below) is still the backstop.
+- **An account with an import under way cannot be deleted** until the import
+  ends (`409`, "This account has a campaign import in progress…"): the
+  import is making a campaign that account will own.
 
 **Rules and content packs in an import (export schema 19, #1070).** A campaign
 does not carry the content packs it used: Quest Board ships no game content,
@@ -2693,21 +2768,73 @@ cgroup total did reach 511 MB of 512 while a 73 MB upload was written to
 disk, all but 388 MB of it page cache, which the kernel takes back; nothing
 was killed.
 
-**`data.json` and the backend's memory.** Whatever the limit is set to, an
-import parses `data.json` in the backend's memory, and two fixed bounds apply
-to it: it may unpack to at most **8 MB** and hold at most **400,000 values**
-(every value and every key; text inside strings is not counted). They are that
-low because parsing costs many times the file's size: text with one emoji in
-it is held at four bytes a character, twice over, and every object is a few
-hundred bytes. The backend has 512 MB and runs at 340 to 380 MB once warm. With
-these bounds the dearest file found inside both took about 117 MB while it was
-parsed, measured in a 512 MB container; 8 MB of ordinary session text with
-emoji took about 60 MB. So a file written to be expensive is refused or
-parsed, not the end of the backend, at the default `mem_limit`. A real
-campaign's `data.json` is a few megabytes. One that outgrows the bounds is
-refused in words and cannot be imported until the parse moves to the worker,
-which has the room (#1054); raising the backend's `mem_limit` does not raise
-the bounds.
+**`data.json` and the worker's memory.** `data.json` is the one part of an
+archive that is read into memory, and since #1054 it is read in the worker,
+which has 1 GB where the backend has 512 MB. Two fixed bounds apply to it: it
+may unpack to at most **24 MB** and hold at most **1,200,000 values**
+(every value and every key; text inside strings is not counted). Until #1054
+they were 8 MB and 400,000, set against a backend with about 120 MB to spare.
+They are still far below the import limit because parsing costs many times
+the file's size: text with one emoji in it is held at four bytes a character,
+twice over, and every object is a few hundred bytes.
+
+What a file at the bounds costs, measured in a container of 1 GB running the
+worker's own code (the process starts at about 100 MB; "cost" is its peak
+above that; each file is written to be the dearest of its shape):
+
+| The file | `data.json` | Parsing it | The whole import | How it ends |
+|---|---|---|---|---|
+| 600,000 empty lists | 1.7 MB | 45 MB | 75 MB | refused: not an export |
+| One string with an emoji in it | 24 MB | 192 MB | 222 MB | refused: not an export |
+| 400,000 dicts, each under a key of its own, then one long string with an emoji | 24 MB | 264 MB | 293 MB | refused: not an export |
+| 480,000 dicts, nested in pairs, each under a key of its own, then the string | 24 MB | 280 MB | 309 MB | refused: not an export |
+| A genuine export: 92 sessions of transcript, with emoji | 24 MB | | 219 MB | imported, in 10 seconds |
+| 171,000 members and nothing else | 9.4 MB | | stopped at 440 MB | "holds more than this server can read", after 27 seconds |
+| 133,000 pages and nothing else | 8.7 MB | | stopped at 438 MB | the same, after 28 seconds |
+| 240,000 sessions of two fields and nothing else | 6.8 MB | | not run to its end | a session's number is allocated with a query of its own, so this one is slow before it is large: the 45-minute limit ends it, or the bound does |
+
+Four things keep that inside the worker's gigabyte:
+
+- **The bounds**, which cap what the parse can cost. A real campaign's
+  `data.json` is a few megabytes.
+- **The lock.** A map's picture can take the worker to about 700 MB while it
+  is checked. An import is never read beside one (they take the same lock),
+  so the worker's peak is the larger of the two and not their sum.
+- **A bound on the import itself.** Neither cap bounds what an import then
+  builds: every row it makes is held until the commit, and a file of nothing
+  but tiny rows inside both caps makes hundreds of megabytes of them (the
+  last rows of the table). This was so before #1054 too: at the old caps
+  80,000 two-field sessions, 2.2 MB of `data.json`, took a 1 GB container to
+  946 MB, and would have ended a backend. So the process reading an import
+  is watched, and when it has **grown by 400 MB** the import is stopped and
+  undone, and the job ends with "This file holds more than this server can
+  read in one import." No campaign of the size a table plays comes near it.
+  The stop is sent again every second for as long as the process is still
+  over the mark and the import has not ended, so one that does not take is
+  not the end of the bound.
+- **A fresh process afterwards.** Python gives little of a large task's
+  memory back: after two imports stopped for their size an idle worker stood
+  at 365 MB where it had started at 208 MB. A worker process whose peak has
+  passed 300 MB is therefore replaced when its task ends
+  (`worker_max_memory_per_child` in `tasks/celery_app.py`). This applies to
+  every task, and a map's check is the other one it catches. You will see
+  `ForkPoolWorker-N` count upwards in the worker's log: that is this, and it
+  costs a fork. Nothing is lost or run twice by it: on a worker of one
+  process, three quick tasks queued behind a 48-megapixel map's check, and
+  three behind a 24 MB import, were each received once and run once, by
+  `ForkPoolWorker-2`, as soon as the task before them ended (the first of
+  them waited 0.4 to 2.8 seconds for the new process).
+
+Through nginx on a seeded stack, with the worker idle at 166 to 208 MB: the
+dearest files to parse took the worker to 499 MB at most, 24 MB of session
+text to 448 MB (imported in 10 seconds), and the files of nothing but rows
+were stopped with the worker at 655 MB at most, three in a row, with no
+process killed and the worker back at 166 MB after each. The backend did not
+move (346 to 358 MB throughout).
+
+A file that outgrows the bounds is refused in words. Raising the worker's
+`mem_limit` does not raise them; they are constants (`archive_zip.py`,
+`tasks/import_jobs.py`).
 See `docs/API.md`, "Importing", for every refusal and its wording.
 
 ### Files of campaigns that no longer exist (#1075)

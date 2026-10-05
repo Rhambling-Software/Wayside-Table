@@ -286,8 +286,8 @@ async def delete_my_account(
 
     Personal data is removed and authored/historical contributions are
     anonymized to the reserved "Deleted user". Refused with 409 while the caller
-    owns any campaign (#644), is the only administrator (#835), or is the
-    server's owner (D68). On success returns 204 — the session cookie is now
+    owns any campaign (#644), is the only administrator (#835), is the
+    server's owner (D68), or has a campaign import in progress (#1054). On success returns 204 — the session cookie is now
     invalid because the user no longer exists.
     """
     try:
@@ -299,6 +299,7 @@ async def delete_my_account(
     except (
         account_deletion_service.LastAdminError,
         account_deletion_service.ServerOwnerError,
+        account_deletion_service.ImportUnderWayError,
     ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
@@ -635,6 +636,7 @@ async def admin_delete_user(
     except (
         account_deletion_service.LastAdminError,
         account_deletion_service.ServerOwnerError,
+        account_deletion_service.ImportUnderWayError,
     ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)

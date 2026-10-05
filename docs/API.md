@@ -276,6 +276,8 @@ campaign's *only GM*; that no longer blocks, and the campaign is simply left
 with no GM. Also refused while the user is the only administrator (#835), or
 is the server's owner (D68) — the owner has to hand the server on first (see
 "The server's own owner" below), whether or not another administrator exists.
+And refused while a campaign import the user started is waiting or being read
+(#1054): it is making a campaign they will own, and it ends within the hour.
 
 **Response `204 No Content`**
 
@@ -287,7 +289,9 @@ is the server's owner (D68) — the owner has to hand the server on first (see
     "campaigns": [{ "id": "uuid", "name": "string" }]
   }
   ```
-- `409` — The user is the only administrator, or is the server's owner. Body:
+- `409` — The user is the only administrator, is the server's owner, or has
+  an import in progress (`"This account has a campaign import in progress.
+  Wait for it to finish before deleting the account."`). Body:
   `{ "detail": "string" }`
 
 ---
@@ -5289,21 +5293,30 @@ The Workbench's run history (the prompts, the provider, the model and the cost o
 
 Any signed-in user. `multipart/form-data` with one field, `file`: the export's `.zip`. It always makes a new campaign, owned and run by whoever imports it. Rate limit: 5 a minute.
 
-**Response `201`:** `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }], "files_left_out": [{ "kind": "picture|attachment|map", "name": "string", "reason": "export|limit|pixels|too_large|count", "size_bytes": 0 }], "rule_links": { "relinked": 0, "other_version": 0, "left_alone": 0, "no_pack": 0, "no_entry": 0 } }`. `files_left_out` (schema 18) is each file that did not come, with the page or the map it belongs to: see "Files and the map", below. Both lists are `[]` when everything came. `rule_links` (schema 19) counts the rules that found their content pack on this server and the ones that did not: see "Rules and their content packs", below. Every count is `0` for a file with no rules and for a file older than schema 19.
+**The server takes the file and its worker reads it** (#1054, D281). The request receives the upload, checks what can be checked without reading it (it is a zip an export could have made: the first eight rows of the table below), stores it where the worker can read it, and answers at once. Everything else an import does (reading `data.json`, storing files, making the campaign) happens in the background, as one database transaction: an import either makes its whole campaign or nothing.
+
+**Response `202`:** the import's job, `{ "id": "uuid", "status": "waiting", "created_at": "datetime", "result": null, "status_code": null, "detail": null }`. Follow it with `GET /api/campaigns/import/jobs/{id}`, below. (`status` is `waiting` unless the worker has already got to it by the time the answer is written.)
+
+**What the import answers, once it is done** (the job's `result`; before #1054 this was the body of a `201`): `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }], "files_left_out": [{ "kind": "picture|attachment|map", "name": "string", "reason": "export|limit|pixels|too_large|count", "size_bytes": 0 }], "rule_links": { "relinked": 0, "other_version": 0, "left_alone": 0, "no_pack": 0, "no_entry": 0 } }`. `files_left_out` (schema 18) is each file that did not come, with the page or the map it belongs to: see "Files and the map", below. Both lists are `[]` when everything came. `rule_links` (schema 19) counts the rules that found their content pack on this server and the ones that did not: see "Rules and their content packs", below. Every count is `0` for a file with no rules and for a file older than schema 19.
 
 **The file's size.** The largest file an import takes is an instance setting, **1 GB unless an administrator has changed it** (`GET|PUT /api/admin/settings/import-limit`, 100 MB to 4 GB). The limit is the file's own size, and the same number bounds what the archive may unpack to.
 
 - `413` `{"detail": "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign."}`: the file is over the limit. A request with a `Content-Length` over it is refused before any of the file is read; one without (a chunked upload) is refused the moment the bytes received pass it. Nothing over the limit is written to disk. The server may answer while the client is still sending.
 - `507` `{"detail": "This server ran out of room while receiving the file. Nothing was imported."}`: the disk the upload is held on filled up.
-- `507` `{"detail": "This server ran out of room while storing the campaign's files. Nothing was imported."}`: the media volume filled up as a picture, an attachment or a map was stored (schema 18). What the import had stored is removed.
+- A job that ends `failed` with `status_code` `507` and `"This server ran out of room while storing the campaign's files. Nothing was imported."`: the media volume filled up as a picture, an attachment or a map was stored (schema 18). What the import had stored is removed.
 
 **When the import is refused before its body is read** (#991 part 2, so that a slow or many-at-once upload cannot exhaust the server's disk or memory):
 
-- `503` `{"detail": "Another import is in progress on this server. Try again in a few minutes."}`, with a `Retry-After` header: the server is already running as many imports at once as it allows (two per worker process). Retry shortly.
-- `429` `{"detail": "You already have an import in progress. Wait for it to finish before starting another."}`: this user already has an import under way; only one per user runs at a time.
-- `408` `{"detail": "The upload stopped partway and was not received in time. Nothing was imported. Try again."}`: no bytes of the body arrived for 120 seconds while it was being received.
+- `503` `{"detail": "Another import is in progress on this server. Try again in a few minutes."}`, with a `Retry-After` header: two imports are already under way on this server. Retry shortly.
+- `429` `{"detail": "You already have an import in progress. Wait for it to finish before starting another."}`: this user already has an import under way; one person has one at a time.
 
-**What is refused, each with a `422` `{"detail": "…"}` in words and nothing imported** (#1054). The file is held on disk and read one named entry at a time; an entry's declared size is checked before it is read, and the bytes it really unpacks to are counted as they are read, so a file that lies about a size is refused without being unpacked.
+An import is **under way** from the moment its upload begins until its job ends: while the file arrives, while it waits for the worker, and while it is read. The two limits are counted from the jobs themselves, so they hold for the whole server however many backend processes it runs (before #1054 they were counted in each process, of uploads only). An upload that has sent nothing for five minutes no longer counts.
+
+- `503` `{"detail": "This server could not start reading the file. Nothing was imported. Try again in a few minutes."}`: the file was received and the worker could not be asked to read it (its queue is unreachable). The file is removed.
+- `408` `{"detail": "The upload stopped partway and was not received in time. Nothing was imported. Try again."}`: no bytes of the body arrived for 120 seconds while it was being received.
+- `408` `{"detail": "The upload was arriving too slowly to finish and was stopped. Nothing was imported. Try again on a faster connection."}`: more than 120 seconds in, the upload had averaged under 64 KiB a second (about 0.5 Mbit/s) since it began. A floor on progress, not only on silence, so that a client sending a byte now and then cannot hold one of the server's two places.
+
+**What is refused, each in words and with nothing imported** (#1054). The file is held on disk and read one named entry at a time; an entry's declared size is checked before it is read, and the bytes it really unpacks to are counted as they are read, so a file that lies about a size is refused without being unpacked. The first eight rows are refused by the request itself, as a `422` `{"detail": "…"}`. The rest need the file read, so they are the job's end: `status` `failed`, `status_code` `422`, and the sentence in `detail`.
 
 | The file | `detail` |
 |----------|----------|
@@ -5315,8 +5328,9 @@ Any signed-in user. `multipart/form-data` with one field, `file`: the export's `
 | Two entries share a name | `This archive holds two files named '<name>'. A Quest Board export never does. Nothing was imported.` |
 | An entry is encrypted | `This archive is password-protected, and an import cannot read it. Import the export as Quest Board made it.` |
 | An entry is compressed with anything but store or deflate (e.g. bzip2 or LZMA) | `'<name>' in this archive is compressed in a way a Quest Board export never uses. Nothing was imported.` |
-| `data.json` unpacks to more than 8 MB | `'data.json' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
-| `data.json` holds more than 400,000 values (its commas, colons and opening brackets outside strings: every value and every key) | `data.json holds more than an import reads (400,000 values). Nothing was imported.` |
+| `data.json` unpacks to more than 24 MB | `'data.json' in this archive is larger than an import takes (24 MB). Nothing was imported.` |
+| `data.json` holds more than 1,200,000 values (its commas, colons and opening brackets outside strings: every value and every key) | `data.json holds more than an import reads (1,200,000 values). Nothing was imported.` |
+| Reading it grows the worker's process by more than 400 MB: a file inside both bounds that is nothing but rows, a hundred thousand of them and more | `This file holds more than this server can read in one import. Nothing was imported.` |
 | `data.json` is not JSON, or is nested too deeply to parse | `data.json is not valid JSON: …` / `data.json is nested too deeply to read.` |
 | `data.json` is JSON but not an object | `data.json is not a Quest Board export: it must hold one object.` |
 | In a file older than schema 18, a page's picture unpacks to more than the picture limit (`MEDIA_MAX_UPLOAD_BYTES`, 8 MB). In a schema 18 file it is left out and listed instead (`too_large`) | `Lore entry '<title>' has an invalid bundled image: '<path>' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
@@ -5327,9 +5341,42 @@ Any signed-in user. `multipart/form-data` with one field, `file`: the export's `
 | An entry is larger than its header says, or does not match its checksum | `'<name>' in this archive is damaged and could not be read. Nothing was imported.` (or `… is not the size the archive says it is.`) |
 | Everything read from it, together, is over the import limit | `This archive unpacks to more than the 1,024 MB this server takes in an import. Nothing was imported.` In a schema 18 file this is `data.json` alone going over: a picture, an attachment or a map that would go over is **left out and listed** instead (`files_left_out`), and the import goes on |
 
-The fixed bounds (`data.json`'s 8 MB and 400,000 values, 20,000 entries) are not settings. `data.json` is the one part of the archive that is read into memory, and parsing it costs many times its size, so its bounds are set by the backend's 512 MB and not by how large an export might be: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". They would rise if the parse moved to the worker (#1054, still open for that).
+The fixed bounds (`data.json`'s 24 MB and 1,200,000 values, 20,000 entries, and the 400 MB an import may grow the worker by while it is read) are not settings. `data.json` is the one part of the archive that is read into memory, and parsing it costs many times its size, so its bounds are set by the worker's 1 GB and not by how large an export might be: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". They were 8 MB and 400,000 values until the worker took over the reading from the backend, which has half the memory (#1054).
 
 An import of a file whose `schema_version` is newer than this server reads is refused with a `422` that says so: `This archive was made by a newer Quest Board (export schema version N); this one reads up to version M. Update this Quest Board, then import it again.` (A server older than #1009 words it `Unsupported export schema version 'N'. Supported versions: …`.)
+
+#### An import's job: `GET /api/campaigns/import/jobs/{id}`
+
+Where an import has got to (#1054). **The person who started it, and an instance administrator.** To anyone else it is the same `404` as a job that does not exist (a refusal's sentence can name what is in the file), and so is a job whose file is still arriving.
+
+**Response `200`:** `{ "id": "uuid", "status": "waiting|working|done|failed", "created_at": "datetime", "result": {…}|null, "status_code": 422|null, "detail": "string"|null }`.
+
+| `status` | Means | Carries |
+|----------|-------|---------|
+| `waiting` | The file is on the server and the worker has not started on it. The worker reads one import at a time, and not while it is checking a map's picture | |
+| `working` | The worker is reading it | |
+| `done` | The campaign exists | `result`: what the import answers, above |
+| `failed` | Nothing was imported | `detail`, the sentence for the person importing, and `status_code`, the HTTP status the import would have been refused with when it was one request |
+
+A job that fails, beyond the `422`s and the `507` above:
+
+| `status_code` | `detail` | When |
+|---|---|---|
+| `500` | `The server stopped while it was reading this file. Nothing was imported. Try again; if it stops again, the file holds more than this server can read.` | The worker process died while reading (out of memory, a restart). **The file is not read a second time**; what it had stored is removed |
+| `500` | `Reading this file took longer than this server allows an import. Nothing was imported.` | 45 minutes of reading, whatever the import was in the middle of |
+| `500` | `Something went wrong on this server while it was reading the file. Nothing was imported. Try again.` | An error of the server's own |
+| `500` | `The uploaded file was no longer on this server when it came to be read. Nothing was imported. Try again.` | The upload was removed from under the job |
+| `503` | `This server was busy for too long to read the file. Nothing was imported. Try again.` | About an hour of asking for the worker's turn |
+| `503` | `This server did not get to the file in time. Nothing was imported. Try again.` | Eight hours waiting with no worker taking it |
+| `503` | `This server could not start reading the file. Nothing was imported. Try again in a few minutes.` | The job could not be queued (also the request's own `503`, above) |
+
+A job's row is kept for seven days after it ends, then removed. The uploaded file is removed as soon as the job ends, however it ends.
+
+`422` for an `id` that is not a UUID.
+
+#### My latest import: `GET /api/campaigns/import/jobs/latest`
+
+The signed-in person's own newest import (#1054): one that is `waiting` or `working`, or one that ended in the last 24 hours. **Response `200`:** the job, as above, or `null` when there is none. Only ever the caller's own, an administrator's included. It is how the import form finds an import again when the page was left while it was read.
 
 #### A wiki page in the bin travels, into the bin (schema 16, #1009)
 

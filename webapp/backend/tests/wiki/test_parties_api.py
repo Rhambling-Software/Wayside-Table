@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 
 from app.services import party_service
+from tests.import_answer import import_answer
 
 
 def _url(world, path: str = "") -> str:
@@ -663,11 +664,13 @@ async def test_an_export_never_widens_what_it_carries(api, world, db):
     assert ring_out["identified_at"] is None
     assert data["xp_awards"] == []
 
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", response.content, "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", response.content, "application/zip")},
+        )
     )
     assert response.status_code == 201, response.text
     new_id = uuid.UUID(response.json()["id"])

@@ -323,6 +323,58 @@ def test_the_audio_volume_is_captured_because_the_dump_cannot_contain_it(tmp_pat
         assert "./session-1/111.wav" in tar.getnames()
 
 
+def test_uploads_waiting_to_be_imported_are_not_in_the_media_snapshot(tmp_path):
+    """#1054: a pending import is someone's whole campaign in transit, on the
+    media volume because the worker reads it there. It is not media."""
+    media = tmp_path / "media"
+    pending = media / "private" / ".imports"
+    pending.mkdir(parents=True)
+    (pending / "7f3c1d1e-0000-4000-8000-000000000001.zip").write_bytes(b"PK-an-export")
+    kept = media / "private" / "campaigns" / "c1" / "files"
+    kept.mkdir(parents=True)
+    (kept / "handout.txt").write_bytes(b"a handout")
+    # A campaign's own file of a similar name is still a campaign's file.
+    (kept / ".imports").write_bytes(b"not the pending directory")
+    # And the exclusion is of that one directory, exactly: a sibling whose
+    # name only starts the same way, a file of the same name one level up,
+    # and a directory of the same name elsewhere are all kept.
+    sibling = media / "private" / ".importsX"
+    sibling.mkdir()
+    (sibling / "kept.zip").write_bytes(b"PK-kept")
+    (media / ".imports").write_bytes(b"a file, at the top")
+    elsewhere = media / "campaigns" / "private" / ".imports"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "kept.txt").write_bytes(b"kept")
+    dest = tmp_path / "out" / "media.tar.gz"
+
+    assert snapshot_directory(media, dest, leave_out=("private/.imports",)) > 0
+
+    with tarfile.open(dest) as tar:
+        names = set(tar.getnames())
+    assert "./private/campaigns/c1/files/handout.txt" in names
+    assert "./private/campaigns/c1/files/.imports" in names
+    assert {"./private/.importsX", "./private/.importsX/kept.zip"} <= names
+    assert "./.imports" in names
+    assert "./campaigns/private/.imports/kept.txt" in names
+    assert "./private" in names
+    left_out = {name for name in names if name.startswith("./private/.imports")}
+    assert left_out == {"./private/.importsX", "./private/.importsX/kept.zip"}
+
+
+def test_a_file_named_like_the_pending_directory_is_not_left_out(tmp_path):
+    """Where ``private/.imports`` is a file and not the directory, it is
+    still exactly that name that is left out, and nothing beside it."""
+    media = tmp_path / "media"
+    (media / "private").mkdir(parents=True)
+    (media / "private" / ".imports.bak").write_bytes(b"kept")
+    (media / "private" / "x.imports").write_bytes(b"kept")
+    dest = tmp_path / "out" / "media.tar.gz"
+    snapshot_directory(media, dest, leave_out=("private/.imports",))
+    with tarfile.open(dest) as tar:
+        names = set(tar.getnames())
+    assert {"./private/.imports.bak", "./private/x.imports"} <= names
+
+
 def test_a_missing_audio_volume_is_reported_as_nothing_not_as_a_failure(tmp_path):
     """A fresh install has no audio yet; that must not fail the DB backup."""
     assert snapshot_directory(tmp_path / "nope", tmp_path / "a.tar.gz") == 0

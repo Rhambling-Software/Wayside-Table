@@ -43,6 +43,7 @@ celery_app = Celery(
         "app.tasks.notifications",
         "app.tasks.map_tiles",
         "app.tasks.sheet_tasks",
+        "app.tasks.import_jobs",
     ],
 )
 
@@ -145,6 +146,18 @@ celery_app.conf.update(
     # and redelivers all of them when it dies. One at a time keeps the blast
     # radius of a worker loss to the job actually in flight.
     worker_prefetch_multiplier=1,
+    # A worker process that has been large is replaced when its task ends
+    # (#1054). Python gives little of a large task's memory back: after two
+    # imports that were stopped for their size, an idle worker stood at
+    # 365 MB where it had started at 208 MB (measured), and the next large
+    # task's peak is counted on top of that, inside a 1 GB limit that a
+    # map's picture or an import can take 700 MB of. The figure is the
+    # process's peak (``ru_maxrss``, in KiB), looked at after each task: a
+    # fresh process is about 100 MB and a reminder never takes one near
+    # 300 MB, so only a process that has read an import, checked a map or
+    # done something as large is replaced, and a fresh one costs a fork.
+    # The task itself always finishes first.
+    worker_max_memory_per_child=300_000,
     # Periodic tasks (requires celery beat worker)
     beat_schedule={
         "poll-session-reminders": {

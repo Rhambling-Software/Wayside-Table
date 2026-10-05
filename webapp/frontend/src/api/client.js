@@ -96,6 +96,17 @@ export function onApiWrite(listener) {
   };
 }
 
+/**
+ * Say that something a write started has now happened, for a write whose
+ * effect comes later than its answer: an import answers 202 and the campaign
+ * exists once the worker has read the file (#1054). Empties the cache first,
+ * as a write does, so the readers it wakes read afresh.
+ */
+export function announceApiWrite(method, path) {
+  clearApiCache();
+  announceWrite(method, path);
+}
+
 function announceWrite(method, path) {
   for (const listener of writeListeners) {
     try {

@@ -141,8 +141,16 @@ def snapshot_directory(
     dest_path: Path,
     *,
     timeout: int = DEFAULT_ARCHIVE_TIMEOUT_SECONDS,
+    leave_out: tuple[str, ...] = (),
 ) -> int:
     """Tar *source_dir* to *dest_path*. Returns the archive size in bytes.
+
+    *leave_out* names directories, relative to *source_dir*, that are not
+    part of what the volume is for and are not archived, nor anything under
+    them. The media snapshot leaves out the uploads waiting to be imported
+    (``private/.imports``, #1054): they are other servers' campaigns in
+    transit, up to the import limit each, gone within the hour, and no
+    restore would know what to do with one.
 
     Shared by the audio and media snapshots (#795, IS-396, A6) — same volume
     shape, same caveats, different directory. Originally written for audio
@@ -170,8 +178,17 @@ def snapshot_directory(
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     # tarfile rather than shelling out to tar: no extra binary to depend on,
     # and the errors come back as exceptions rather than a return code.
+    skipped = {f"./{name.strip('/')}" for name in leave_out}
+
+    def kept(member: tarfile.TarInfo) -> tarfile.TarInfo | None:
+        if member.name in skipped or any(
+            member.name.startswith(f"{name}/") for name in skipped
+        ):
+            return None
+        return member
+
     with tarfile.open(dest_path, "w:gz") as tar:
-        tar.add(source_dir, arcname=".")
+        tar.add(source_dir, arcname=".", filter=kept)
     return dest_path.stat().st_size
 
 

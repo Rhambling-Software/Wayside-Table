@@ -15,6 +15,12 @@
  * administrator can start matching unlinked players, AD-130) — so `actions`
  * is the one thing left to the caller.
  *
+ * Between the two, since #1054 (D281), the file is on the server and its
+ * worker is reading it: `ImportUnderWay` is the line that says so (IS-492),
+ * one sentence for a file that is waiting its turn and one for a file being
+ * read. No percentage: the server does not know one. The state itself, and
+ * finding an import again after leaving the page, is `useCampaignImport`.
+ *
  * Under the success state, when the import says so (`sheets_left_out`,
  * #991, IS-469): the sheets that did not come, each page with the rules it
  * needs. A sheet is only ever put under the rules it was made under, and an
@@ -40,7 +46,7 @@
  * either way, with its own copy. Nothing is said when the file had no rules.
  */
 
-import { Banner, Field, List, ListRow } from "../ui/index.js";
+import { Banner, Busy, Button, Field, List, ListRow } from "../ui/index.js";
 
 export function ImportFields({ onFile }) {
   return (
@@ -60,18 +66,63 @@ export function ImportFields({ onFile }) {
 }
 
 /**
+ * The file is on the server and the import is not over (IS-492, #1054):
+ * `phase` is `waiting` while it waits for the server to get to it, and
+ * `reading` while it is read. Leaving the page does not stop it, and that is
+ * the one thing the person cannot see for themselves, so the line says it.
+ *
+ * `lost`: the server has stopped answering for the job and the form has
+ * stopped asking (`useCampaignImport`). Then a warning in the form the app
+ * gives every fetch that failed: what could not be done, that nothing is
+ * lost, and "Try again" (`onRetry`).
+ */
+export function ImportUnderWay({ phase, lost = false, onRetry }) {
+  if (lost) {
+    // The server stopped answering when asked about the import, so the form
+    // has stopped asking. It does not know how the import is doing, and says
+    // only what it does know.
+    return (
+      <Banner
+        kind="warn"
+        title="The import could not be checked"
+        actions={
+          <Button size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        }
+      >
+        The server did not answer. The import carries on without this page.
+      </Banner>
+    );
+  }
+  return (
+    <Busy>
+      {phase === "waiting"
+        ? "The file is in, and waiting to be read. You can leave this page: the import carries on."
+        : "Reading the file. You can leave this page: the import carries on."}
+    </Busy>
+  );
+}
+
+/**
  * Why the file was not imported (IS-487). The server refuses a file in words written
  * for the person importing it: one over the import limit (a 413, #991 part 2)
  * and one it cannot read (a 422). Those are shown as they came. A 413 with no
  * words is a proxy in front of Quest Board refusing the upload before the
  * server saw it. Anything else is ours, and says so.
+ *
+ * Since #1054 the worker reads the file, and what it refuses arrives as the
+ * job's end rather than a response. `useCampaignImport` hands that over in
+ * the same shape (`status`, `body.detail`), marked `fromJob`: every sentence
+ * a job ends with was written for the person importing, whatever its status
+ * (the server stopped while reading, the disk filled), so it is shown.
  */
 export function ImportFailedBanner({ error }) {
   const said = typeof error?.body?.detail === "string" ? error.body.detail : null;
   let why = "Something went wrong on our side. Nothing was saved — try again.";
   if (error?.status === 413) {
     why = said ?? "The file is larger than this server accepts. Nothing was imported.";
-  } else if ([422, 408, 429, 503].includes(error?.status) && said) {
+  } else if (([422, 408, 429, 503].includes(error?.status) || error?.fromJob) && said) {
     // The server's own sentence: too large, unreadable, the server busy
     // (503), this user already importing (429), or the upload stalled (408).
     // #991 part 2 added the last three.

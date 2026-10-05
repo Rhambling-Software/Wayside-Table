@@ -14,6 +14,7 @@ from app.models.campaign import Campaign
 from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
 from app.models.session import Session
 from app.models.user import User
+from tests.import_answer import import_answer
 
 
 # ── Loot CRUD ──────────────────────────────────────────────────────────────────
@@ -407,9 +408,11 @@ async def test_export_import_round_trip_preserves_ledgers(
     assert len(data["xp_awards"]) == 1
     assert len(data["gold_entries"]) == 1
 
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_id = uuid.UUID(resp.json()["id"])
@@ -469,9 +472,11 @@ async def test_import_v7_zip_yields_empty_ledgers(
         )
     buf.seek(0)
 
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("v7.zip", buf.read(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("v7.zip", buf.read(), "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_id = uuid.UUID(resp.json()["id"])

@@ -74,6 +74,7 @@ from app.services import (
 from app.services.archive_zip import Archive
 from app.tasks import map_tiles
 from tests.export.test_export_bin import _export, _join, _ok, _rows
+from tests.import_answer import import_answer
 
 MB = 1024 * 1024
 
@@ -117,11 +118,13 @@ def _base(campaign_id) -> str:
 
 
 async def _post(api, content: bytes):
-    return await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", content, "application/zip")},
+    return import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", content, "application/zip")},
+        )
     )
 
 
@@ -1181,8 +1184,10 @@ async def test_an_error_after_files_are_written_leaves_none(
         raise RuntimeError("the database went away")
 
     monkeypatch.setattr(atlas_archive, "write", breaks)
-    with pytest.raises(RuntimeError):
-        await _post(api, content)
+    response = await _post(api, content)
+    # The job's end (#1054): in words of ours, never the exception's.
+    assert response.status_code == 500
+    assert "went away" not in response.text
     assert len(seen["files"]) >= 6
     assert _campaign_dirs(media_root) == {str(world.campaign.id)}
 

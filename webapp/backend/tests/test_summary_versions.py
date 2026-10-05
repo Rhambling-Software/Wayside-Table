@@ -38,6 +38,7 @@ from tests.test_summary_recompose import (
     _seed,
     _three_events,
 )
+from tests.import_answer import import_answer
 
 ORIGINAL = "The model's own summary."
 EDITED = (
@@ -247,9 +248,11 @@ async def test_an_import_records_an_import_version_for_each_summary(
     exported = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     assert exported.status_code == 200
 
-    r = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", exported.content, "application/zip")},
+    r = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", exported.content, "application/zip")},
+        )
     )
 
     assert r.status_code == 201, r.text

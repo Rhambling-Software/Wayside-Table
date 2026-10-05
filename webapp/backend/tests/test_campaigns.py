@@ -26,6 +26,7 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_note import NOTE_GM, NOTE_MINE, NOTE_TABLE, SessionNote
 from app.models.user import User
 from app.services import wiki_text
+from tests.import_answer import import_answer
 
 
 # ── List campaigns ─────────────────────────────────────────────────────────────
@@ -2554,9 +2555,11 @@ async def test_export_and_import_preserve_lore_aliases(
     await db.flush()
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_campaign_id = resp.json()["id"]
@@ -2619,9 +2622,11 @@ async def test_export_and_import_preserve_structured_character_data(
     await db.flush()
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_campaign_id = resp.json()["id"]
@@ -2649,9 +2654,11 @@ async def test_export_and_import_preserve_structured_character_data(
 
 
 async def _import_zip(client: AsyncClient, zip_bytes: bytes) -> str:
-    resp = await client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201, resp.text
     return resp.json()["id"]
@@ -2979,9 +2986,11 @@ async def test_an_export_whose_aliases_break_the_rules_refuses_with_a_message(
         )
     buf.seek(0)
 
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("broken.zip", buf.read(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("broken.zip", buf.read(), "application/zip")},
+        )
     )
 
     assert resp.status_code == 422, resp.text
@@ -3070,9 +3079,11 @@ async def test_export_and_import_preserve_lore_stats_envelope(
 
     # ...and survive re-import unchanged. The destination campaign is unlinked, so
     # a re-validation against its system would have dropped/altered the envelope.
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_campaign_id = resp.json()["id"]
@@ -3120,9 +3131,11 @@ async def test_import_lore_without_stats_key_yields_none(
         )
     buf.seek(0)
 
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("nostats.zip", buf.read(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("nostats.zip", buf.read(), "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_campaign_id = resp.json()["id"]
@@ -3307,9 +3320,11 @@ async def test_import_creates_new_campaign(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201
     data = resp.json()
@@ -3363,9 +3378,11 @@ async def test_import_maps_legacy_milestone_session_ids(
         )
     buf.seek(0)
 
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("legacy.zip", buf.read(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("legacy.zip", buf.read(), "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_campaign_id = resp.json()["id"]
@@ -3387,9 +3404,11 @@ async def test_import_original_campaign_unchanged(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
     zip_bytes = await _export_zip(gm_client, campaign)
-    await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     original = await db.get(Campaign, campaign.id)
     assert original is not None
@@ -3403,9 +3422,11 @@ async def test_import_restores_sessions(
     db: AsyncSession,
 ):
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     new_campaign_id = resp.json()["id"]
 
@@ -3433,9 +3454,11 @@ async def test_import_restores_lore_with_gm_notes(
     await db.flush()
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     new_campaign_id = resp.json()["id"]
 
@@ -3474,9 +3497,11 @@ async def test_import_of_an_old_export_moves_its_notes_into_the_text(
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("data.json", json.dumps(data))
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", buf.getvalue(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", buf.getvalue(), "application/zip")},
+        )
     )
     assert resp.status_code in (200, 201), resp.text
     entry = (
@@ -3501,9 +3526,11 @@ async def test_import_restores_lore_image_assets(
     entry = await lore_image_file(title="Illustrated Mira", pronouns="she/her")
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     new_campaign_id = resp.json()["id"]
 
@@ -3556,9 +3583,11 @@ async def test_import_restores_session_note_content(
     await db.flush()
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     new_campaign_id = resp.json()["id"]
 
@@ -3590,9 +3619,11 @@ async def test_import_creates_member_stubs(
     from app.models.unlinked_member import UnlinkedMember
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201
     data = resp.json()
@@ -3640,9 +3671,11 @@ async def test_import_preserves_member_stub_character_lore_link(
     await db.flush()
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_campaign_id = resp.json()["id"]
@@ -3727,9 +3760,11 @@ async def test_import_preserves_unlinked_lore_entry_owners(
     await db.flush()
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     assert resp.status_code == 201
     new_campaign_id = resp.json()["id"]
@@ -3918,9 +3953,11 @@ async def test_import_restores_npcs(
     await db.flush()
 
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     )
     new_campaign_id = resp.json()["id"]
 
@@ -3933,9 +3970,11 @@ async def test_import_restores_npcs(
 
 
 async def test_import_rejects_non_zip(gm_client: AsyncClient):
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.txt", b"not a zip", "text/plain")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.txt", b"not a zip", "text/plain")},
+        )
     )
     assert resp.status_code == 422
 
@@ -3945,9 +3984,11 @@ async def test_import_rejects_zip_without_data_json(gm_client: AsyncClient):
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("README.md", "# Old export")
     buf.seek(0)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("old.zip", buf.read(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("old.zip", buf.read(), "application/zip")},
+        )
     )
     assert resp.status_code == 422
     assert "data.json" in resp.json()["detail"]
@@ -3974,9 +4015,11 @@ async def test_import_rejects_invalid_schema_version(gm_client: AsyncClient):
             ),
         )
     buf.seek(0)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("future.zip", buf.read(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("future.zip", buf.read(), "application/zip")},
+        )
     )
     assert resp.status_code == 422
     assert "schema version" in resp.json()["detail"]
@@ -4003,9 +4046,11 @@ async def test_import_rejects_missing_campaign_name(gm_client: AsyncClient):
             ),
         )
     buf.seek(0)
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("bad.zip", buf.read(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("bad.zip", buf.read(), "application/zip")},
+        )
     )
     assert resp.status_code == 422
 
@@ -4024,9 +4069,11 @@ async def test_import_requires_auth(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as anon:
-        resp = await anon.post(
-            "/api/campaigns/import",
-            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        resp = import_answer(
+            await anon.post(
+                "/api/campaigns/import",
+                files={"file": ("export.zip", zip_bytes, "application/zip")},
+            )
         )
     assert resp.status_code == 401
 

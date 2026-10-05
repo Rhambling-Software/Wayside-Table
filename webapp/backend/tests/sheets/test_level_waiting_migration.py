@@ -43,14 +43,16 @@ def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (it moved here from
-    ``tests/test_transcript_bin_migration.py`` with ``c1007a1b2c3d``)."""
+def test_this_migration_sits_where_it_was_written():
+    """Its place in the chain. The "one head" pin follows the newest
+    migration: it came here from ``tests/test_transcript_bin_migration.py``
+    with ``c1007a1b2c3d``, and moved on to
+    ``tests/export/test_import_jobs_migration.py`` with ``d1054a2b3c4e``
+    (#1054)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["c1007a1b2c3d"]
     assert scripts.get_revision("c1007a1b2c3d").down_revision == "b680d1e2f3a4"
 
 

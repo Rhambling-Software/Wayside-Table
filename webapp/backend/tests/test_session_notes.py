@@ -36,6 +36,7 @@ from app.models.session_note import (
 )
 from app.models.user import User
 from app.services import session_note_service
+from tests.import_answer import import_answer
 
 
 async def _save(db, session, author: User, audience: str, content: str):
@@ -603,9 +604,11 @@ async def _import(client: AsyncClient, data: dict) -> uuid.UUID:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("data.json", json.dumps(data))
-    r = await client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", buf.getvalue(), "application/zip")},
+    r = import_answer(
+        await client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", buf.getvalue(), "application/zip")},
+        )
     )
     assert r.status_code in (200, 201), r.text
     return uuid.UUID(r.json()["id"])

@@ -192,13 +192,13 @@ class Settings(BaseSettings):
     # cap, separate from media_max_upload_bytes, which every other upload
     # (a page picture, a handout attachment) still uses.
     map_max_upload_bytes: int = 75 * 1024 * 1024
-    # Where a campaign's export and an uploaded import are held on disk while
-    # they are built and read (#991 part 2). Blank is the system temp
-    # directory, which in the container is its own writable layer. The files
-    # are anonymous and gone the moment they are closed, but they need room:
-    # up to the import limit (Admin → Import a campaign, 1 GB unless raised)
-    # for each import under way, and an export's size for each export. Point
-    # this at a volume when the container's layer is short of space.
+    # Where a campaign's export is held on disk while it is built and sent
+    # (#991 part 2). Blank is the system temp directory, which in the
+    # container is its own writable layer. The file is anonymous and gone the
+    # moment it is closed, but it needs room: an export's size for each
+    # export. Point this at a volume when the container's layer is short of
+    # space. An uploaded import is not held here since #1054: the worker
+    # reads it, so it waits under ``media_root`` (``services/import_jobs``).
     transfer_spool_dir: str = ""
 
     # ── Session ────────────────────────────────────────────────────────────────

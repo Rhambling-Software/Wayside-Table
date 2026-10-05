@@ -19,6 +19,7 @@ from app.models.discussion import (
 )
 from app.models.user import TOMBSTONE_USER_ID
 from app.services import account_deletion_service
+from tests.import_answer import import_answer
 
 
 # ── Account deletion ─────────────────────────────────────────────────────────
@@ -187,11 +188,13 @@ async def test_an_import_restores_threads_never_wider(api, db):
     response = await api(
         "dana", "GET", f"/api/campaigns/{api.world.campaign.id}/export"
     )
-    imported = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", response.content, "application/zip")},
+    imported = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", response.content, "application/zip")},
+        )
     )
     assert imported.status_code == 201, imported.text
     new_id = uuid.UUID(imported.json()["id"])

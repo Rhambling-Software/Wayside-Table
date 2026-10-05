@@ -63,6 +63,7 @@ A = {
     'IS-487': (X, '#991 part 2, built without a drawing: under “The file was not imported”, the server’s own sentence for a file over the limit or one it would not read; still to be drawn'),
     'IS-488': (X, '#991 part 2, built without a drawing: under “Imported …”, the files that did not come over, each with its page or map and why; still to be drawn'),
     'IS-491': (X, '#1070, built without a drawing: under “Imported …”, how many rules are linked to their content pack again and how many are not, and why; still to be drawn'),
+    'IS-492': (X, '#1054, built without a drawing: between the upload and its answer, one status line, “The file is in, and waiting to be read” then “Reading the file”, and the import found again on the way back; still to be drawn'),
     'IS-376': (D, 'Hosted, no free slot: ‘You have no free campaign slot’, Create waiting, Add a slot'),
   },
   'HOME-3': {

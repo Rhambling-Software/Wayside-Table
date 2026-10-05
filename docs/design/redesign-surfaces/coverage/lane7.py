@@ -115,6 +115,7 @@ A = {
     'IS-487': (X, '#991 part 2, built without a drawing: under “The file was not imported”, the server’s own sentence for a file over the limit or one it would not read (AD-132 draws one of them); still to be drawn'),
     'IS-488': (X, '#991 part 2, built without a drawing: under “In: …”, the files that did not come over, each with its page or map and why; still to be drawn'),
     'IS-491': (X, '#1070, built without a drawing: under “In: …”, how many rules are linked to their content pack again and how many are not, and why; still to be drawn'),
+    'IS-492': (X, '#1054, built without a drawing: between “Import it” and “In: …”, one status line, “The file is in, and waiting to be read” then “Reading the file”, and the import found again on the way back; still to be drawn'),
   },
   'ADMIN-10': {
     'AD-134': (C, 'filtered by name and date, not ids'), 'AD-135': (D, 'Show these'), 'AD-136': (D, 'Loading'),

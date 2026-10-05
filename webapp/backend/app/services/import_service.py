@@ -75,6 +75,8 @@ Design invariants:
 - An import that fails leaves no file behind: the caller removes the new
   campaign's media (``report["campaign_id"]``,
   ``files_service.discard_campaign_media``).
+- The caller is the worker's task (#1054, D281, ``app.tasks.import_jobs``),
+  not a request: ``data.json`` is parsed where there is memory for it.
 """
 
 import uuid
@@ -186,6 +188,14 @@ SESSION_NOTES_LABEL = "Session notes"
 #: file raise (``quest_archive``, ``sheet_archive``) and which cannot import
 #: this one: so their refusal is the import's ordinary one, a 422 at the route.
 ImportError = archive_json.Refused
+
+#: Said by the request that takes the upload as well as here (#1054): it
+#: needs no reading to know, so the person is told at once.
+NO_DATA_JSON = (
+    "This archive does not contain a data.json file. "
+    "Only Quest Board exports from schema version 2 or later can be imported. "
+    "Re-export the campaign using the current version of Quest Board."
+)
 
 
 def _parse_dt(value: str | None) -> datetime | None:
@@ -373,6 +383,7 @@ async def import_campaign(
     importing_user: User,
     db: AsyncSession,
     report: dict | None = None,
+    campaign_id: uuid.UUID | None = None,
 ) -> Campaign:
     """Read *archive*, validate, and write a new campaign to *db*.
 
@@ -394,6 +405,11 @@ async def import_campaign(
     check once the caller has committed; and ``campaign_id``, set as soon as
     the new campaign has an id, so a caller whose import fails knows whose
     media to remove.
+
+    *campaign_id*, when given, is the id the new campaign is to have. The
+    worker's task chooses it and writes it down before calling (#1054), so
+    that if its process dies here the files stored under that id can still
+    be found. It is the caller's own fresh id, never one from the file.
     """
     if report is None:
         report = {}
@@ -401,11 +417,7 @@ async def import_campaign(
     maps_to_check: list[uuid.UUID] = report.setdefault("maps_to_check", [])
     # ── Read data.json ───────────────────────────────────────────────────────
     if not archive.has("data.json"):
-        raise ImportError(
-            "This archive does not contain a data.json file. "
-            "Only Quest Board exports from schema version 2 or later can be imported. "
-            "Re-export the campaign using the current version of Quest Board."
-        )
+        raise ImportError(NO_DATA_JSON)
 
     data = await archive_zip.off_loop(
         archive.read_json, "data.json", archive_zip.DATA_JSON_MAX_BYTES
@@ -552,7 +564,7 @@ async def import_campaign(
 
     # ── Campaign ──────────────────────────────────────────────────────────────
     campaign = Campaign(
-        id=uuid.uuid4(),
+        id=campaign_id or uuid.uuid4(),
         name=name.strip(),
         # The importer owns the new campaign and is its GM (#644). Ownership is
         # never read from the bundle: the exporting instance's owner is an

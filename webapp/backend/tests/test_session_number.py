@@ -38,6 +38,7 @@ from app.models.user import User
 from app.schemas.series import SeriesCreate
 from app.services import series_service
 from app.services.session_numbering import allocate_session_number
+from tests.import_answer import import_answer
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "f3a4b5c6d7e8_session_number.py"
@@ -660,9 +661,11 @@ def _bundle(sessions: list[dict], name: str = "The Amberwake Accord") -> bytes:
 
 
 async def _import(client: AsyncClient, bundle: bytes) -> uuid.UUID:
-    resp = await client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", bundle, "application/zip")},
+    resp = import_answer(
+        await client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", bundle, "application/zip")},
+        )
     )
     assert resp.status_code == 201, resp.text
     return uuid.UUID(resp.json()["id"])

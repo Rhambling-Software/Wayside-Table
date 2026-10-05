@@ -45,6 +45,7 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.user import User
 from app.services import campaign_service, invite_service, ownership_service, wiki_text
+from tests.import_answer import import_answer
 
 
 # ── Helpers and fixtures ──────────────────────────────────────────────────────
@@ -321,9 +322,11 @@ async def test_importing_a_campaign_makes_the_importer_owner_and_gm(
             ),
         )
 
-    resp = await player_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", buf.getvalue(), "application/zip")},
+    resp = import_answer(
+        await player_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", buf.getvalue(), "application/zip")},
+        )
     )
 
     assert resp.status_code == 201
