@@ -79,8 +79,11 @@ Design invariants:
   row is constructed and no statement sent. **A new list that makes rows
   needs a count there**, and a new model a line in ``ROWS_BUILT``; every
   import a test runs fails if it builds more of a model than it counted.
-  Rows are written as the import goes, a few thousand at a time, so what is
-  waiting to be written never grows with the file.
+  The large kinds (pages, links, markers, cards and the like) are written as
+  the import goes, a few thousand at a time. The smaller ones (notes,
+  milestones, sheets, party members, attachments, link targets) are still
+  added whole and written once, so what is waiting to be written is held by
+  those kinds' bounds, not by a fixed few thousand.
 - An import that fails leaves no file behind: the caller removes the new
   campaign's media (``report["campaign_id"]``,
   ``files_service.discard_campaign_media``).
