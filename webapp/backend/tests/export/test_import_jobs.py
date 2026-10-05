@@ -27,7 +27,8 @@ from sqlalchemy import select, update
 from app.models.campaign import Campaign
 from app.models.import_job import ImportJob
 from app.models.lore_entry import LoreAttachment
-from app.services import archive_zip, import_jobs, import_service
+from app.models.user import User
+from app.services import archive_zip, files_service, import_jobs, import_service
 from app.tasks import import_jobs as import_tasks
 from app.tasks import map_tiles, reminder_tasks
 from app.tasks.map_tiles import MapLockBusy
@@ -707,12 +708,12 @@ def test_the_memory_bound_does_nothing_off_the_main_thread(monkeypatch):
     def elsewhere():
         with import_tasks._MemoryBound() as bound:
             seen["thread"] = bound._thread
-            seen["tripped"] = bound.tripped
+            seen["stopped_at"] = bound.stopped_at
 
     thread = threading.Thread(target=elsewhere)
     thread.start()
     thread.join()
-    assert seen == {"thread": None, "tripped": False}
+    assert seen == {"thread": None, "stopped_at": None}
     assert signal.getsignal(import_tasks._MEMORY_SIGNAL) == before
 
 
@@ -738,12 +739,12 @@ def test_a_delivery_stopped_for_memory_outside_the_import_ends_the_job(monkeypat
     def free():
         yield
 
-    async def stopped(job_id):
+    async def stopped(job_id, planned=None):
         raise import_tasks._TooMuch()
 
     ended = []
 
-    async def end(job_id, words):
+    async def end(job_id, words, planned=None):
         ended.append(words)
         return {"status": "failed"}
 
@@ -979,7 +980,9 @@ def test_an_import_that_finds_the_lock_held_gives_its_slot_back(monkeypatch):
 
     read_called = []
     monkeypatch.setattr(
-        import_tasks, "_read_import_async", lambda job_id: read_called.append(job_id)
+        import_tasks,
+        "_read_import_async",
+        lambda job_id, planned=None: read_called.append(job_id),
     )
     result, asked = _deliver(monkeypatch, retries=3, body=busy)
     assert result is None
@@ -998,7 +1001,7 @@ def test_an_import_that_never_gets_the_lock_is_failed_in_words(monkeypatch):
 
     ended = []
 
-    async def end(job_id, words):
+    async def end(job_id, words, planned=None):
         ended.append(words)
         return {"status": "failed"}
 
@@ -1018,10 +1021,10 @@ def test_a_delivery_that_raises_before_taking_the_job_up_comes_again(monkeypatch
     def free():
         yield
 
-    async def database_away(job_id):
+    async def database_away(job_id, planned=None):
         raise ConnectionError("the database is away")
 
-    async def still_waiting(job_id, words):
+    async def still_waiting(job_id, words, planned=None):
         return {"status": "waiting"}
 
     monkeypatch.setattr(import_tasks, "_read_import_async", database_away)
@@ -1038,12 +1041,12 @@ def test_a_delivery_that_raises_after_taking_the_job_up_ends_it(monkeypatch):
     def free():
         yield
 
-    async def breaks(job_id):
+    async def breaks(job_id, planned=None):
         raise RuntimeError("something else")
 
     ended = []
 
-    async def end(job_id, words):
+    async def end(job_id, words, planned=None):
         ended.append(words)
         return {"status": "failed"}
 
@@ -1275,3 +1278,548 @@ async def test_the_hourly_watchdog_runs_the_import_sweep(
     assert not upload.exists()
     [job] = await _jobs(db)
     assert job.status == "failed"
+
+
+# ── After review (PR 1104) ───────────────────────────────────────────────────
+#
+# What an independent review of the branch found, each with the test that
+# holds it.
+
+
+# 1. The memory stop is not lost where the signal lands outside the import.
+
+
+async def test_a_stop_that_lands_in_another_callback_of_the_loop_still_stops_the_import(
+    monkeypatch, caplog
+):
+    """The signal handler used to raise wherever the main thread was. In a
+    callback of the event loop's that is not the import's own step (the
+    transport handing the database's answer on, say), the loop catches
+    whatever a callback raises, logs "Exception in callback" and goes on:
+    the import carried on with no bound. The handler now asks the loop to
+    cancel the import instead, and the import hears it where it next waits."""
+    import asyncio
+    import time
+
+    landed_in = []
+    real = import_tasks._MemoryBound._stop
+
+    def spy(self, signum, frame):
+        try:
+            landed_in.append(asyncio.current_task())
+        except RuntimeError:
+            landed_in.append("no loop")
+        return real(self, signum, frame)
+
+    monkeypatch.setattr(import_tasks._MemoryBound, "_stop", spy)
+    _grow_after(monkeypatch, looks=1)
+
+    def someone_elses_callback():
+        until = time.monotonic() + 0.4
+        while time.monotonic() < until:  # the signal arrives in here
+            pass
+
+    async def the_import():
+        asyncio.get_running_loop().call_soon(someone_elses_callback)
+        await asyncio.sleep(20)
+        pytest.fail("the import carried on")
+
+    started = time.monotonic()
+    with caplog.at_level("ERROR", logger="asyncio"):
+        with pytest.raises(import_tasks._TooMuch):
+            await import_tasks._within_memory(the_import())
+    assert time.monotonic() - started < 5
+    assert landed_in and landed_in[0] is None  # not in any task's step
+    assert "Exception in callback" not in caplog.text
+
+
+async def test_a_refusal_after_a_stop_that_did_not_take_keeps_its_own_sentence(
+    monkeypatch,
+):
+    """A stop can be lost (its cancel caught and passed over). If the import
+    then goes on and refuses the file for a reason of its own, that reason
+    is the job's: it is not rewritten as "too much" because a stop was once
+    sent."""
+    import asyncio
+
+    over = {"now": True}
+    real = import_tasks._resident_bytes()
+    looks = {"n": 0}
+
+    def resident() -> int:
+        looks["n"] += 1
+        grown = looks["n"] > 1 and over["now"]
+        return real + (import_tasks.IMPORT_MEMORY_BYTES + 1 if grown else 0)
+
+    monkeypatch.setattr(import_tasks, "_resident_bytes", resident)
+    monkeypatch.setattr(import_tasks, "MEMORY_CHECK_SECONDS", 0.01)
+
+    async def the_import():
+        try:
+            await asyncio.sleep(20)
+        except asyncio.CancelledError:
+            pass  # lost
+        over["now"] = False  # and the memory is handed back
+        await asyncio.sleep(0.05)
+        raise import_service.ImportError("data.json is not a Quest Board export.")
+
+    with pytest.raises(import_service.ImportError, match="not a Quest Board export"):
+        await import_tasks._within_memory(the_import())
+
+
+async def test_a_stop_that_was_lost_is_sent_again_while_memory_is_still_over(
+    monkeypatch,
+):
+    import asyncio
+    import time
+
+    _grow_after(monkeypatch, looks=1)
+    monkeypatch.setattr(import_tasks, "MEMORY_RESEND_SECONDS", 0.2)
+    lost = []
+
+    async def the_import():
+        try:
+            await asyncio.sleep(20)
+        except asyncio.CancelledError:
+            lost.append(time.monotonic())  # the first is passed over
+        await asyncio.sleep(20)
+        pytest.fail("the import carried on unbounded")
+
+    started = time.monotonic()
+    with pytest.raises(import_tasks._TooMuch):
+        await import_tasks._within_memory(the_import())
+    assert len(lost) == 1
+    assert 0.15 < time.monotonic() - lost[0] < 5
+    assert time.monotonic() - started < 6
+
+
+async def test_something_else_raised_long_after_a_stop_is_not_called_too_much(
+    monkeypatch,
+):
+    import asyncio
+    import time
+
+    bound_seen = {}
+    real_enter = import_tasks._MemoryBound.__enter__
+
+    def enter(self):
+        bound_seen["bound"] = self
+        return real_enter(self)
+
+    monkeypatch.setattr(import_tasks._MemoryBound, "__enter__", enter)
+    monkeypatch.setattr(import_tasks, "STOP_UNWIND_SECONDS", 0.05)
+
+    async def the_import():
+        bound_seen["bound"].stopped_at = time.monotonic()  # a stop, once
+        await asyncio.sleep(0.2)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with pytest.raises(OSError):
+        await import_tasks._within_memory(the_import())
+
+
+# 2. The archive thread is done before files are discarded or the lock goes.
+
+
+async def test_a_read_still_running_when_the_import_stops_cannot_leave_a_file_behind(
+    api, world, db, media_root, left_waiting, read, discarded, monkeypatch
+):
+    """The import stopped waiting for a read (a limit fired, it was
+    cancelled); the read runs on to its end on the archive thread and writes
+    its file. The files are removed on that thread, behind it, so the file
+    it wrote goes with the rest."""
+    import threading
+
+    from app.services import archive_zip as zips
+
+    gate, wrote = threading.Event(), threading.Event()
+
+    async def stops_mid_read(archive, user, session, report, campaign_id=None):
+        report["campaign_id"] = campaign_id
+        late = media_root / "private" / "campaigns" / str(campaign_id) / "files"
+
+        def slow_write():
+            gate.wait(10)
+            late.mkdir(parents=True, exist_ok=True)
+            (late / "late.txt").write_bytes(b"written after the import stopped\n")
+            wrote.set()
+
+        zips.after_reads(slow_write)  # queued, and not waited for
+        threading.Timer(0.3, gate.set).start()
+        raise RuntimeError("stopped while it waited for a read")
+
+    monkeypatch.setattr(import_service, "import_campaign", stops_mid_read)
+    job_id = (await _post(api, _zip(_data()))).json()["id"]
+    assert (await read(job_id))["status"] == "failed"
+
+    assert wrote.is_set()  # the read did finish, and did write
+    assert discarded == [1]  # and the file was there when the files went
+    assert _stored(media_root) == []
+
+
+def test_the_lock_is_not_let_go_while_the_archive_thread_is_still_reading(monkeypatch):
+    """Up to a parse's memory is still held by that thread: a map's picture
+    let in beside it is the sum the lock exists to prevent."""
+    import time
+    from contextlib import contextmanager
+
+    from app.services import archive_zip as zips
+
+    order = []
+
+    @contextmanager
+    def lock():
+        try:
+            yield
+        finally:
+            order.append("lock released")
+
+    async def stops_mid_read(job_id, planned=None):
+        def still_reading():
+            time.sleep(0.3)
+            order.append("read ended")
+
+        zips.after_reads(still_reading)
+        raise RuntimeError("a limit fired while it waited")
+
+    async def end(job_id, words, planned=None):
+        order.append("files discarded")
+        return {"status": "failed"}
+
+    monkeypatch.setattr(import_tasks, "_read_import_async", stops_mid_read)
+    monkeypatch.setattr(import_tasks, "_end_unfinished", end)
+    result, _asked = _deliver(monkeypatch, retries=0, body=lock)
+    assert result == {"status": "failed"}
+    assert order == ["read ended", "lock released", "files discarded"]
+
+
+# 3. An account is not deleted from under its own import.
+
+
+@pytest.mark.parametrize("state", ["waiting", "working"])
+async def test_an_account_with_an_import_under_way_cannot_be_deleted(
+    api, world, db, state
+):
+    from app.services import account_deletion_service
+
+    kit = world.users["priya"]  # a player: owns nothing
+    await _make_job(db, kit.id, state)
+    with pytest.raises(account_deletion_service.ImportUnderWayError) as refused:
+        await account_deletion_service.delete_user_account(db, kit, actor_id=kit.id)
+    assert str(refused.value) == (
+        "This account has a campaign import in progress. Wait for it to "
+        "finish before deleting the account."
+    )
+    assert await db.get(User, kit.id) is not None
+
+    response = await api("priya", "DELETE", "/api/me")
+    assert response.status_code == 409
+    assert response.json() == {"detail": str(refused.value)}
+
+
+async def test_an_account_whose_imports_have_ended_can_be_deleted(api, world, db):
+    kit = world.users["priya"]  # a player: owns nothing
+    await _make_job(db, kit.id, "failed", finished_at=_ago(minutes=1))
+    await _make_job(db, kit.id, "receiving")
+    response = await api("priya", "DELETE", "/api/me")
+    assert response.status_code == 204, response.text
+    assert await _jobs(db) == []  # its jobs go with it
+
+
+async def test_files_are_removed_for_a_job_whose_row_is_gone(
+    db, world, media_root, same_task_session
+):
+    """The account that started the import was deleted as it began: the row
+    went with it, and the id the campaign was to have was only ever on the
+    row and in the delivery's own hand."""
+    planned = uuid.uuid4()
+    stored = media_root / "private" / "campaigns" / str(planned) / "files" / "a.txt"
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"a handout\n")
+    gone = uuid.uuid4()
+    _upload(gone)
+
+    ended = await import_tasks._end_unfinished(str(gone), import_jobs.OURS, planned)
+    assert ended["status"] == "gone"
+    assert _stored(media_root) == []
+    assert _pending(media_root) == []
+
+
+async def test_files_under_an_id_a_campaign_has_are_never_removed(
+    db, world, media_root, same_task_session
+):
+    theirs = (
+        media_root
+        / "private"
+        / "campaigns"
+        / str(world.campaign.id)
+        / "files"
+        / "m.txt"
+    )
+    theirs.parent.mkdir(parents=True)
+    theirs.write_bytes(b"a live campaign's handout\n")
+
+    assert await import_jobs.discard_unowned_media(db, world.campaign.id) is False
+    await import_tasks._end_unfinished(
+        str(uuid.uuid4()), import_jobs.OURS, world.campaign.id
+    )
+    assert theirs.read_bytes() == b"a live campaign's handout\n"
+    assert await import_jobs.discard_unowned_media(db, None) is False
+
+
+# 4. A failure in the import sweep does not cost the rest of the watchdog.
+
+
+async def test_the_watchdog_goes_on_when_the_import_sweep_fails(
+    db, world, media_root, same_task_session, monkeypatch, caplog
+):
+    from app.models.generation_result import GenerationResult
+
+    async def broken(db_):
+        raise ConnectionError("the database dropped the connection")
+
+    monkeypatch.setattr(import_jobs, "sweep", broken)
+    stuck = GenerationResult(
+        campaign_id=world.campaign.id,
+        tool_id="npc",
+        params={},
+        status="pending",
+        created_at=_ago(hours=30),
+    )
+    db.add(stuck)
+    await db.flush()
+
+    with caplog.at_level("ERROR"):
+        counts = await reminder_tasks._unstick_lost_tasks_async()
+    assert counts["import"] == 0
+    assert counts["workbench"] == 1  # the rest was still looked at
+    assert "the import sweep failed" in caplog.text
+    await db.refresh(stuck)
+    assert stuck.status == "failed"
+
+
+# 5. The sweep removes a lost job's files after its commit, and only unowned ones.
+
+
+async def test_the_sweep_removes_a_lost_jobs_files_only_after_it_has_committed(
+    db, world, media_root, requeued, monkeypatch
+):
+    order = []
+    real_commit = db.commit
+    real_discard = files_service.discard_campaign_media
+
+    async def commit():
+        await real_commit()
+        order.append("commit")
+
+    def discard(campaign_id):
+        order.append("discard")
+        return real_discard(campaign_id)
+
+    monkeypatch.setattr(db, "commit", commit)
+    monkeypatch.setattr(files_service, "discard_campaign_media", discard)
+    planned = uuid.uuid4()
+    await _make_job(
+        db,
+        world.id("dana"),
+        "working",
+        started_at=_ago(seconds=import_jobs.WORKING_DEAD_SECONDS + 60),
+        planned_campaign_id=planned,
+    )
+    stored = media_root / "private" / "campaigns" / str(planned) / "files" / "a.txt"
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"x")
+
+    assert (await import_jobs.sweep(db))["failed"] == 1
+    assert order.index("commit") < order.index("discard")
+    assert _stored(media_root) == []
+
+
+async def test_the_sweep_keeps_files_under_an_id_a_campaign_has(
+    db, world, media_root, requeued
+):
+    """It cannot happen (a job that reads "working" has no campaign), and
+    the look is made all the same, as the task makes it."""
+    await _make_job(
+        db,
+        world.id("dana"),
+        "working",
+        started_at=_ago(seconds=import_jobs.WORKING_DEAD_SECONDS + 60),
+        planned_campaign_id=world.campaign.id,
+    )
+    theirs = (
+        media_root
+        / "private"
+        / "campaigns"
+        / str(world.campaign.id)
+        / "files"
+        / "m.txt"
+    )
+    theirs.parent.mkdir(parents=True)
+    theirs.write_bytes(b"kept")
+    assert (await import_jobs.sweep(db))["failed"] == 1
+    assert theirs.read_bytes() == b"kept"
+
+
+# 7. Smaller things.
+
+
+async def test_the_soft_time_limit_keeps_its_words_through_a_broad_except(
+    api, world, db, media_root, left_waiting, read, monkeypatch
+):
+    """Celery raises ``SoftTimeLimitExceeded`` wherever the main thread is,
+    and it is an ``Exception``. Inside ``sheet_archive``'s read-back, which
+    turns whatever it trips on into "The sheet of page X could not be
+    read", the job ended with those words. The clock says what ended it."""
+
+    async def as_sheet_archive_does(*args, **kwargs):
+        try:
+            raise SoftTimeLimitExceeded()
+        except Exception as exc:  # noqa: BLE001
+            raise import_service.ImportError(
+                "The sheet of page 'Mira' could not be read."
+            ) from exc
+
+    monkeypatch.setattr(import_service, "import_campaign", as_sheet_archive_does)
+    # As if 45 minutes had gone by when it was raised.
+    monkeypatch.setattr(import_jobs, "WORKING_MAX_SECONDS", 5)
+    job_id = (await _post(api, _zip(_data()))).json()["id"]
+    await read(job_id)
+    [job] = await _jobs(db)
+    assert (job.status, job.status_code, job.detail) == (
+        "failed",
+        *import_jobs.TOOK_TOO_LONG,
+    )
+
+
+async def test_a_refusal_well_inside_the_time_limit_is_still_the_refusal(
+    api, world, db, media_root, left_waiting, read
+):
+    assert import_jobs.WORKING_MAX_SECONDS > 60 * import_tasks.SOFT_LIMIT_SLACK_SECONDS
+    job_id = (await _post(api, _zip(b'["a list"]'))).json()["id"]
+    await read(job_id)
+    [job] = await _jobs(db)
+    assert job.status_code == 422 and "must hold one object" in job.detail
+
+
+async def test_a_delivery_that_finds_its_job_done_asks_for_the_maps(
+    api, world, db, media_root, left_waiting, read, walks
+):
+    """The soft limit fired as the commit returned, somewhere the import
+    could not catch it: the job is done, the campaign is there, and nobody
+    had asked for its maps. Whoever finds the job done does."""
+    from tests.export.test_export_files_maps import _file, _png
+
+    data = _file()
+    data["atlas"]["maps"][0]["image_asset_path"] = "media/maps/m.png"
+    job_id = (await _post(api, _zip(data, **{"media/maps/m.png": _png()}))).json()["id"]
+    await read(job_id)
+    [job] = await _jobs(db)
+    assert walks == [str(job.campaign_id)]
+    walks.clear()
+
+    ended = await import_tasks._end_unfinished(job_id, import_jobs.TOOK_TOO_LONG)
+    assert ended["status"] == "done"
+    assert walks == [str(job.campaign_id)]  # asked again; a second finds nothing
+    [same] = await _jobs(db)
+    assert same.status == "done"
+
+
+async def test_a_done_job_with_no_maps_waiting_asks_for_none(
+    api, world, db, media_root, left_waiting, read, walks
+):
+    job_id = (await _post(api, _zip(_data()))).json()["id"]
+    await read(job_id)
+    await import_tasks._end_unfinished(job_id, import_jobs.OURS)
+    assert walks == []
+
+
+async def test_a_waiting_commit_that_landed_unanswered_keeps_the_file_and_goes_on(
+    api, world, db, media_root, left_waiting, same_task_session, monkeypatch
+):
+    """ "Waiting" was committed and the wait for it raised. The job is
+    waiting and holds the person's place: removing its file would leave it
+    for the sweep to fail, for an upload that was never missing."""
+    real = db.commit
+
+    async def lost_reply():
+        await real()
+        jobs = await _jobs(db)
+        if jobs and jobs[0].status == "waiting" and not left_waiting:
+            raise ConnectionError("the connection dropped as the commit returned")
+
+    monkeypatch.setattr(db, "commit", lost_reply)
+    response = await _post(api, _zip(_data()))
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+    assert left_waiting == [uuid.UUID(job_id)]
+    assert _pending(media_root) == [f"{job_id}.zip"]
+
+
+async def test_a_waiting_commit_that_did_not_land_removes_the_file(
+    api, world, db, media_root, left_waiting, monkeypatch
+):
+    real = db.commit
+    seen = []
+
+    async def failed_commit():
+        await real()
+        jobs = await _jobs(db)
+        if jobs and jobs[0].status == "waiting" and not seen:
+            seen.append(1)
+            raise ConnectionError("the commit did not go through")
+
+    async def not_waiting(job_id):
+        return False  # a fresh look finds it is not
+
+    monkeypatch.setattr(db, "commit", failed_commit)
+    monkeypatch.setattr(import_jobs, "is_waiting", not_waiting)
+    with pytest.raises(ConnectionError):
+        await _post(api, _zip(_data()))
+    assert left_waiting == []
+    assert _pending(media_root) == []
+
+
+# 8. What the hard time limit does to the task (seen on a real worker).
+
+
+def test_a_task_the_hard_limit_killed_is_handed_back_not_acknowledged():
+    """Celery acknowledges a task on a timeout unless told not to, and then
+    nothing delivers it again: the job said "working" until the sweep. With
+    this off it requeues a task the hard limit killed, as it does one whose
+    process died."""
+    task = import_tasks.read_import
+    assert task.acks_on_failure_or_timeout is False
+    assert task.acks_late is True and task.reject_on_worker_lost is True
+    assert task.time_limit == import_jobs.WORKING_MAX_SECONDS + 120
+
+
+async def test_a_job_found_working_long_after_it_began_says_it_took_too_long(
+    api, world, db, media_root, left_waiting, read
+):
+    """The delivery after a hard-limit kill: the job began more than the
+    limit ago, so it was time that ended it, not a death."""
+    job_id = uuid.UUID((await _post(api, _with_a_file())).json()["id"])
+    planned = uuid.uuid4()
+    await db.execute(
+        update(ImportJob)
+        .where(ImportJob.id == job_id)
+        .values(
+            status="working",
+            started_at=_ago(seconds=import_jobs.WORKING_MAX_SECONDS + 125),
+            planned_campaign_id=planned,
+        )
+    )
+    stored = media_root / "private" / "campaigns" / str(planned) / "files" / "a.txt"
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"stored before the limit\n")
+
+    assert (await read(job_id))["status"] == "failed"
+    [job] = await _jobs(db)
+    assert (job.status, job.status_code, job.detail) == (
+        "failed",
+        *import_jobs.TOOK_TOO_LONG,
+    )
+    assert _stored(media_root) == []
+    assert _pending(media_root) == []
+    assert (await read(job_id))["status"] == "nothing"  # and once only

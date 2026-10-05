@@ -39,6 +39,7 @@ import logging
 import os
 import signal
 import threading
+import time
 import uuid
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -105,6 +106,22 @@ IMPORT_MEMORY_BYTES = 400 * 1024 * 1024
 #: How often that is looked at.
 MEMORY_CHECK_SECONDS = 0.1
 
+#: How often the stop is sent again while the process is still over the mark
+#: and the import has not ended.
+MEMORY_RESEND_SECONDS = 1.0
+
+#: For this long after a stop took hold, something the import raises that is
+#: not a refusal is taken for the stop cutting it off (a statement, a
+#: rollback of a hundred thousand rows). A refusal never is.
+STOP_UNWIND_SECONDS = 60.0
+
+#: A failure this close to the soft time limit is the limit's. Celery raises
+#: ``SoftTimeLimitExceeded`` wherever the main thread is, and it is an
+#: ``Exception``: the import has places that turn any ``Exception`` into a
+#: refusal of their own (``sheet_archive``: "The sheet of page X could not
+#: be read"), so the job would end with those words. The clock says which.
+SOFT_LIMIT_SLACK_SECONDS = 10.0
+
 #: The signal the look stops the import with. Celery's own soft time limit
 #: is ``SIGUSR1``; this is its neighbour, and works the same way.
 _MEMORY_SIGNAL = signal.SIGUSR2
@@ -130,8 +147,9 @@ def _resident_bytes() -> int:
 
 
 class _MemoryBound:
-    """While entered, stops the main thread with :class:`_TooMuch` if the
-    process grows by more than ``IMPORT_MEMORY_BYTES``.
+    """While entered, stops the import with :class:`_TooMuch` if the process
+    grows by more than ``IMPORT_MEMORY_BYTES``. Entered inside the task
+    (the coroutine) that is the import.
 
     **A thread looks, and a signal stops.** Most of an import is loops that
     build rows without once waiting, so nothing that needs the event loop,
@@ -142,35 +160,84 @@ class _MemoryBound:
     can, between any two bytecodes. This is how Celery stops a task at its
     soft time limit, with the signal next to this one.
 
+    **Where the signal lands decides what it does.** Raising is only heard
+    where the import itself is running. If the handler raised while the main
+    thread was in some other callback of the event loop (the transport
+    handing the database's answer to its protocol, say), the loop would
+    catch it, log "Exception in callback" and carry on, and the import with
+    it (reviewed and reproduced, #1054). So the handler looks first:
+
+    * in the import's own step (its loops, its flushes): it raises
+      :class:`_TooMuch` there, which nothing between it and
+      :func:`_within_memory` swallows;
+    * anywhere else (another callback, or the loop waiting): it asks the
+      loop to cancel the import's task, which the import hears where it
+      next waits.
+
+    **And it is sent again**, every ``MEMORY_RESEND_SECONDS`` while the
+    process is still over the mark and the import has not ended, unless it
+    was raised in the import's own step (which is certain). A cancel can be
+    lost; a stop that is lost must not leave the import unbounded.
+
     It cannot stop the parse, which runs to its end on the archive thread;
     that is what the caps are for. And it does nothing off the main thread,
     where a signal handler cannot be set: a Celery task is always on it.
 
-    ``tripped`` says whether it sent the signal: whatever the import then
-    raised while unwinding, that was why.
+    ``stopped_at`` is when the stop last took hold of the import (raised
+    into it, or asked for its cancel), by ``time.monotonic``; ``None`` if it
+    never did.
     """
 
     def __init__(self) -> None:
-        self.tripped = False
+        self.stopped_at: float | None = None
+        self._raised = False
         self._done = threading.Event()
         self._thread: threading.Thread | None = None
         self._previous = None
+        self._task: asyncio.Task | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
 
-    def _raise(self, signum, frame) -> None:
-        if not self._done.is_set():
+    def stopped_lately(self) -> bool:
+        """Whether a stop took hold within ``STOP_UNWIND_SECONDS``: what the
+        import raises now may be the stop's own doing."""
+        return (
+            self.stopped_at is not None
+            and time.monotonic() - self.stopped_at < STOP_UNWIND_SECONDS
+        )
+
+    def _stop(self, signum, frame) -> None:
+        if self._done.is_set():
+            return
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:  # no loop is running: nothing here to hear it
+            current = None
+        self.stopped_at = time.monotonic()
+        if current is self._task:
+            self._raised = True
             raise _TooMuch()
+        # Not the import's own step. From the loop's own turn, and so that a
+        # loop that is waiting wakes for it.
+        self._loop.call_soon_threadsafe(self._task.cancel)
 
     def _watch(self, main_thread: int, ceiling: int) -> None:
+        sent_at: float | None = None
         while not self._done.wait(MEMORY_CHECK_SECONDS):
-            if _resident_bytes() > ceiling:
-                self.tripped = True
+            if self._raised:
+                return  # heard in the import's own step: it is on its way out
+            if _resident_bytes() <= ceiling:
+                continue
+            now = time.monotonic()
+            if sent_at is None or now - sent_at >= MEMORY_RESEND_SECONDS:
+                sent_at = now
                 signal.pthread_kill(main_thread, _MEMORY_SIGNAL)
-                return  # once: the import is on its way out
 
     def __enter__(self) -> "_MemoryBound":
         if threading.current_thread() is not threading.main_thread():
             return self
-        self._previous = signal.signal(_MEMORY_SIGNAL, self._raise)
+        self._loop = asyncio.get_running_loop()
+        self._task = asyncio.current_task()
+        self._previous = signal.signal(_MEMORY_SIGNAL, self._stop)
         self._thread = threading.Thread(
             target=self._watch,
             args=(threading.get_ident(), _resident_bytes() + IMPORT_MEMORY_BYTES),
@@ -197,14 +264,28 @@ class _MemoryBound:
 
 async def _within_memory(work):
     """Await *work* (the import) under :class:`_MemoryBound`: if the process
-    outgrows the bound, :class:`_TooMuch`, once *work* has unwound."""
+    outgrows the bound, :class:`_TooMuch`, once *work* has unwound.
+
+    Only when the stop is what ended it. A refusal is always itself: it is a
+    sentence the import chose, and unwinding from a stop does not write one,
+    so a file refused after a stop that did not take (memory fell back, the
+    import went on) keeps its own words. Anything else *work* raises within
+    ``STOP_UNWIND_SECONDS`` of a stop is the stop cutting something off
+    mid-flight (a statement, a rollback), and the reason is still the stop.
+    """
+    from app.services.import_service import ImportError as Refusal
+
     with _MemoryBound() as bound:
         try:
             return await work
+        except asyncio.CancelledError:
+            if bound.stopped_at is not None:
+                raise _TooMuch() from None
+            raise
+        except Refusal:
+            raise
         except Exception:
-            if bound.tripped:
-                # Unwinding raised something of its own (a statement cut
-                # off mid-flight): the reason is still this.
+            if bound.stopped_lately():
                 raise _TooMuch() from None
             raise
 
@@ -215,6 +296,17 @@ async def _within_memory(work):
     max_retries=None,
     soft_time_limit=import_jobs.WORKING_MAX_SECONDS,
     time_limit=import_jobs.WORKING_MAX_SECONDS + 120,
+    # What the hard limit does. With the default (acknowledge on a failure or
+    # a timeout) a task whose process the hard limit kills is acknowledged
+    # and gone: nothing is delivered again, the job says "working" with its
+    # upload and its files in place, and only the hourly sweep ends it, up
+    # to an hour after that (seen on a real worker, #1054: "Hard time limit
+    # (20s) exceeded", and one delivery). With this off, Celery hands a task
+    # the hard limit killed back to the queue, exactly as it does one whose
+    # process died (``task_reject_on_worker_lost``), and the delivery that
+    # follows finds the job "working" and ends it there and then. A task
+    # that merely raises is not delivered again either way.
+    acks_on_failure_or_timeout=False,
 )
 def read_import(self, job_id: str) -> dict:
     """Read the upload of import job *job_id* and make its campaign.
@@ -222,21 +314,33 @@ def read_import(self, job_id: str) -> dict:
     ``max_retries=None``: giving the slot back is not a failure, and what
     bounds it is :data:`BUSY_MAX_RETRIES`, counted here.
     """
+    from app.services import archive_zip
+
     retries = self.request.retries or 0
+    # The id the campaign is to have, chosen here so that every way out of
+    # this function knows whose files to remove, whatever became of the job.
+    planned = uuid.uuid4()
     try:
         with one_map_at_a_time():
-            return asyncio.run(_read_import_async(job_id))
+            try:
+                return asyncio.run(_read_import_async(job_id, planned))
+            finally:
+                # Before the lock goes, and before anything below discards:
+                # a read the import stopped waiting for (it was cancelled,
+                # or a limit fired) runs on to its end on the archive
+                # thread, with up to the parse's memory and perhaps a file
+                # still to write. Nothing follows until it has.
+                archive_zip.wait_for_reads()
     except MapLockBusy:
         countdown = busy_countdown(retries)
     except _TooMuch:
-        # The bound stopped it somewhere the import could not catch it (the
-        # event loop itself was what the main thread was in).
-        return asyncio.run(_end_unfinished(job_id, import_jobs.TOO_MUCH))
+        # The bound stopped it somewhere the import could not catch it.
+        return asyncio.run(_end_unfinished(job_id, import_jobs.TOO_MUCH, planned))
     except SoftTimeLimitExceeded:
-        return asyncio.run(_end_unfinished(job_id, import_jobs.TOOK_TOO_LONG))
+        return asyncio.run(_end_unfinished(job_id, import_jobs.TOOK_TOO_LONG, planned))
     except Exception as exc:  # noqa: BLE001 — told on the job, the log has it
         logger.exception("read_import %s: %r", job_id, exc)
-        ended = asyncio.run(_end_unfinished(job_id, import_jobs.OURS))
+        ended = asyncio.run(_end_unfinished(job_id, import_jobs.OURS, planned))
         if ended["status"] != IMPORT_WAITING:
             return ended
         # It raised before the job was taken up: nothing was read. Come again.
@@ -256,10 +360,11 @@ def _open_upload(job_id: uuid.UUID):
     return os.fdopen(handle, "rb")
 
 
-async def _read_import_async(job_id: str) -> dict:
+async def _read_import_async(job_id: str, planned: uuid.UUID | None = None) -> dict:
     """One delivery. Its answer's ``status``: ``done``; ``failed`` (the job
     says why); ``nothing`` (the job had already ended, or is not one to
-    read); ``gone`` (no such job)."""
+    read); ``gone`` (no such job). *planned* is the id the campaign is to
+    have (the Celery task chooses it; a fresh one otherwise)."""
     from app.models.unlinked_member import UnlinkedMember
     from app.models.user import User
     from app.schemas.campaign_import import ImportResponse
@@ -267,10 +372,18 @@ async def _read_import_async(job_id: str) -> dict:
     from app.services.import_service import ImportError as ImportErr, import_campaign
 
     jid = uuid.UUID(job_id)
-    planned = uuid.uuid4()
+    planned = planned or uuid.uuid4()
+    began = time.monotonic()
 
     def answer(status: str, **more) -> dict:
         return {"status": status, "job_id": job_id, **more}
+
+    def its_own(found: tuple[int, str]) -> tuple[int, str]:
+        """*found*, unless the soft time limit is what really ended it."""
+        ran = time.monotonic() - began
+        if ran >= import_jobs.WORKING_MAX_SECONDS - SOFT_LIMIT_SLACK_SECONDS:
+            return import_jobs.TOOK_TOO_LONG
+        return found
 
     report: dict = {}
     words: tuple[int, str] | None = None
@@ -298,8 +411,11 @@ async def _read_import_async(job_id: str) -> dict:
                     import_jobs.remove_upload(jid)
                     return answer("gone")
                 if job.status == IMPORT_WORKING:
-                    # An earlier delivery took it up and never said how it ended.
-                    return await _end_unfinished(job_id, import_jobs.DIED)
+                    # An earlier delivery took it up and never said how it
+                    # ended: its process died, or the hard time limit ended
+                    # it (the soft one was not heard). How long ago it began
+                    # says which.
+                    return await _end_unfinished(job_id, _what_ended(job))
                 if job.status in (IMPORT_DONE, IMPORT_FAILED):
                     import_jobs.remove_upload(jid)
                 return answer("nothing", job=job.status)
@@ -367,7 +483,7 @@ async def _read_import_async(job_id: str) -> dict:
                 try:
                     await _within_memory(make())
                 except ImportErr as exc:
-                    words = (422, str(exc))
+                    words = its_own((422, str(exc)))
                 except _TooMuch:
                     words = import_jobs.TOO_MUCH
                 except _Overtaken:
@@ -387,7 +503,7 @@ async def _read_import_async(job_id: str) -> dict:
                     words = import_jobs.TOOK_TOO_LONG
                 except Exception:  # noqa: BLE001 — told on the job, the log has it
                     logger.exception("read_import %s failed", job_id)
-                    words = import_jobs.OURS
+                    words = its_own(import_jobs.OURS)
                 else:
                     # The one case that is not known to have failed: the commit
                     # was sent and the wait for it raised. It may have landed,
@@ -419,19 +535,27 @@ async def _read_import_async(job_id: str) -> dict:
             return answer("done", campaign_id=str(planned))
 
     if landed is None:
+        # If it landed after all, ``_end_unfinished`` asks for its maps.
         logger.warning("read_import %s: its commit did not answer", job_id)
-        ended = await _end_unfinished(job_id, import_jobs.OURS)
-        if ended["status"] == IMPORT_DONE:
-            # It landed after all: its maps are still to be asked for.
-            async with database.task_session() as db:
-                await _check_imported_maps(
-                    db, report.get("campaign_id"), report.get("maps_to_check") or []
-                )
-        return ended
-    return await _end_unfinished(job_id, words or import_jobs.OURS)
+        return await _end_unfinished(job_id, import_jobs.OURS, planned)
+    return await _end_unfinished(job_id, words or import_jobs.OURS, planned)
 
 
-async def _end_unfinished(job_id: str, words: tuple[int, str]) -> dict:
+def _what_ended(job: ImportJob) -> tuple[int, str]:
+    """The words for a job found "working" by a later delivery."""
+    from datetime import datetime, timezone
+
+    began = job.started_at
+    if began is not None:
+        ran = (datetime.now(timezone.utc) - began).total_seconds()
+        if ran >= import_jobs.WORKING_MAX_SECONDS:
+            return import_jobs.TOOK_TOO_LONG
+    return import_jobs.DIED
+
+
+async def _end_unfinished(
+    job_id: str, words: tuple[int, str], planned: uuid.UUID | None = None
+) -> dict:
     """End a job that was taken up and did not finish: fail it with *words*,
     remove the files it stored and its upload. In a session of its own, so
     it works whatever became of the one the import ran in.
@@ -439,14 +563,22 @@ async def _end_unfinished(job_id: str, words: tuple[int, str]) -> dict:
     Only a job that reads "working" is touched, and for the same reason its
     files can go: "done" and the campaign are one commit, so "working" means
     no campaign. A job that reads "done" landed after all (a commit whose
-    answer was lost) and is left alone, its files with it. If the look
-    cannot be had this raises, nothing is removed, and the sweep comes to
-    the job later. (Files left with no campaign are a waste of disk. Files
-    removed from under a campaign are its handouts and maps.)
-    """
-    from app.models.campaign import Campaign
-    from app.services import files_service
+    answer was lost, or a limit that fired as it returned) and is left
+    alone, its files with it, **and its maps are asked for**: whichever way
+    a delivery finds the job done, the walk is queued (a second one finds
+    nothing to do). If the look cannot be had this raises, nothing is
+    removed, and the sweep comes to the job later. (Files left with no
+    campaign are a waste of disk. Files removed from under a campaign are
+    its handouts and maps.)
 
+    *planned* is the id this delivery chose for the campaign. The job's row
+    has it too, but the row can be gone (the account that started the import
+    was deleted): then this is the only place the id still is, and what was
+    stored under it goes all the same.
+
+    The files are removed on the archive thread, behind whatever it is still
+    doing (``import_jobs.discard_unowned_media``).
+    """
     jid = uuid.UUID(job_id)
     async with database.task_session() as db:
         job = await _job(db, jid)
@@ -456,19 +588,39 @@ async def _end_unfinished(job_id: str, words: tuple[int, str]) -> dict:
             await db.commit()
             job = await _job(db, jid)
         if job is None:
+            await import_jobs.discard_unowned_media(db, planned)
             import_jobs.remove_upload(jid)
             return {"status": "gone", "job_id": job_id}
         if job.status == IMPORT_FAILED:
             # Failed here, or by the sweep while this delivery was still
             # storing files: either way there is no campaign to own them.
-            planned = job.planned_campaign_id
-            if planned is not None and not await db.scalar(
-                select(Campaign.id).where(Campaign.id == planned)
-            ):
-                files_service.discard_campaign_media(planned)
+            for campaign_id in {job.planned_campaign_id, planned} - {None}:
+                await import_jobs.discard_unowned_media(db, campaign_id)
         if job.status in (IMPORT_DONE, IMPORT_FAILED):
             import_jobs.remove_upload(jid)
+        if job.status == IMPORT_DONE:
+            await _ask_for_maps(db, job.campaign_id)
         return {"status": job.status, "job_id": job_id, "error": job.detail}
+
+
+async def _ask_for_maps(db, campaign_id) -> None:
+    """Queue the walk of a campaign's imported maps from what the database
+    says is waiting: for a delivery that finds its job done without having
+    the import's own report in hand."""
+    if campaign_id is None:
+        return
+    from app.models.map import Map
+
+    waiting = (
+        await db.execute(
+            select(Map.id).where(
+                Map.campaign_id == campaign_id,
+                Map.tiles_status == "cutting",
+                Map.image_path.is_(None),
+            )
+        )
+    ).scalars()
+    await _check_imported_maps(db, campaign_id, list(waiting))
 
 
 async def _end_waiting(job_id: str, words: tuple[int, str]) -> dict:

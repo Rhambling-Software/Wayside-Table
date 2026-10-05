@@ -562,11 +562,11 @@ async def test_a_commit_that_did_not_return_is_looked_up_before_files_are_remove
                 await db.execute(delete(Campaign).where(Campaign.id == made))
             raise ConnectionError("the connection dropped as the commit returned")
 
-    async def end(job_id, words):
+    async def end(job_id, words, planned=None):
         if landed is None:
             # The look itself cannot be had: nothing is assumed, nothing removed.
             raise ConnectionError("the database is not answering")
-        return await real_end(job_id, words)
+        return await real_end(job_id, words, planned)
 
     monkeypatch.setattr(db, "commit", lost_reply)
     monkeypatch.setattr(import_tasks, "_end_unfinished", end)

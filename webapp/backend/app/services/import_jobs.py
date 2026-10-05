@@ -378,6 +378,65 @@ async def fail(
     return result.rowcount == 1
 
 
+async def discard_unowned_media(
+    db: AsyncSession, campaign_id: uuid.UUID | None
+) -> bool:
+    """Remove what an import stored under the id its campaign was to have,
+    **if no campaign has that id**. ``True`` if it was removed.
+
+    The one place an import's files are removed after it has ended, for the
+    task and the sweep alike. A job that did not reach "done" has no
+    campaign (they are one commit), so the look should always find none; it
+    is made all the same, because the other mistake is a live campaign's
+    handouts and maps.
+
+    The removal runs on the archive thread, behind whatever that thread is
+    still doing: a read the import stopped waiting for may yet write a file,
+    and one written after the removal would be left with no owner.
+    """
+    from app.models.campaign import Campaign
+    from app.services import files_service
+
+    if campaign_id is None:
+        return False
+    if await db.scalar(select(Campaign.id).where(Campaign.id == campaign_id)):
+        logger.warning("import: campaign %s exists; its files are kept", campaign_id)
+        return False
+    await archive_zip.off_loop(files_service.discard_campaign_media, campaign_id)
+    return True
+
+
+async def is_waiting(job_id: uuid.UUID) -> bool:
+    """Whether the job is known to be waiting for the worker: asked in a
+    session of its own, after a commit that did not return. True only for a
+    look that worked and found it so."""
+    from app.database import task_session
+
+    try:
+        # The only session helper allowed outside database.py (#814).
+        async with task_session() as fresh:
+            job = await get_job(fresh, job_id)
+    except Exception:  # noqa: BLE001 — not known, so not assumed
+        logger.warning("import %s: could not tell whether it is waiting", job_id)
+        return False
+    return job is not None and job.status == IMPORT_WAITING
+
+
+async def live_job_of(db: AsyncSession, user_id: uuid.UUID) -> ImportJob | None:
+    """An import of this person's that the worker has yet to finish
+    (waiting or being read), or ``None``."""
+    return (
+        await db.execute(
+            select(ImportJob)
+            .where(
+                ImportJob.user_id == user_id,
+                ImportJob.status.in_((IMPORT_WAITING, IMPORT_WORKING)),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
 async def queue(job_id: uuid.UUID) -> None:
     """Ask the worker to read a job's upload. Raises what the publish
     raises; the caller says so on the job."""
@@ -466,16 +525,16 @@ async def sweep(db: AsyncSession, *, now: datetime | None = None) -> dict[str, i
     * A job waiting for :data:`WAITING_MAX_SECONDS`: failed, in words.
     * A job waiting for :data:`WAITING_REQUEUE_SECONDS`: queued again.
     * A job being read for :data:`WORKING_DEAD_SECONDS`: failed, in words,
-      and the files it had stored removed. It did not commit: the campaign
-      and "done" are written in one transaction, so a job that reads
-      "working" has no campaign.
+      and the files it had stored removed, once that is committed and only
+      if no campaign has the id (:func:`discard_unowned_media`). It did not
+      commit: the campaign and "done" are written in one transaction, so a
+      job that reads "working" has no campaign.
     * Rows ended more than :data:`KEEP_ENDED_DAYS` ago: removed.
     * Then the files (:func:`sweep_pending_files`).
 
     Returns ``failed``, ``requeued``, ``files`` and ``rows``.
     """
     from app.enqueue import enqueue
-    from app.services import files_service
     from app.tasks.import_jobs import read_import
 
     now = now or datetime.now(timezone.utc)
@@ -511,6 +570,7 @@ async def sweep(db: AsyncSession, *, now: datetime | None = None) -> dict[str, i
         .all()
     )
     requeue: list[uuid.UUID] = []
+    lost: list[uuid.UUID] = []
     for job in jobs:
         if job.status == IMPORT_WAITING:
             # ``heartbeat_at`` is when the upload was whole: when the wait began.
@@ -524,7 +584,7 @@ async def sweep(db: AsyncSession, *, now: datetime | None = None) -> dict[str, i
             if await fail(db, job.id, DIED, only_from=(IMPORT_WORKING,)):
                 counts["failed"] += 1
                 if job.planned_campaign_id is not None:
-                    files_service.discard_campaign_media(job.planned_campaign_id)
+                    lost.append(job.planned_campaign_id)
                 logger.warning("import %s: its worker was lost; failed", job.id)
 
     pruned = await db.execute(
@@ -537,6 +597,10 @@ async def sweep(db: AsyncSession, *, now: datetime | None = None) -> dict[str, i
     await db.commit()
     for job_id in dead:
         remove_upload(job_id)
+    # After the commit: the jobs are failed for good before a file of theirs
+    # goes.
+    for campaign_id in lost:
+        await discard_unowned_media(db, campaign_id)
 
     for job_id in requeue:
         try:

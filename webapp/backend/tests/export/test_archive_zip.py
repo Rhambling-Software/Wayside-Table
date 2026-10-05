@@ -1150,6 +1150,71 @@ class _StallBody:
         return {"type": "http.request", "body": b"", "more_body": False}
 
 
+class _TimedBody(_Body):
+    """A body whose every piece takes *seconds* to arrive, by a clock the
+    test owns."""
+
+    def __init__(self, body: bytes, piece: int, seconds: float, clock: list):
+        super().__init__(body, piece)
+        self.seconds = seconds
+        self.clock = clock
+
+    async def receive(self):
+        self.clock[0] += self.seconds
+        return await super().receive()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(archive_zip, "_now", lambda: now[0])
+    return now
+
+
+async def test_an_upload_that_trickles_is_ended_though_it_never_stalls(spools, clock):
+    """A byte now and then is never a two-minute silence, and held a place
+    for as long as it liked. Past the grace an upload has to have kept up."""
+    assert archive_zip.UPLOAD_GRACE_SECONDS == 120
+    assert archive_zip.UPLOAD_MIN_BYTES_PER_SECOND == 64 * 1024
+    body = _TimedBody(_multipart(b"z" * 50_000), piece=100, seconds=100, clock=clock)
+    with pytest.raises(HTTPException) as refused:
+        await archive_zip.spool_upload(_request(body, length=None), 1024 * MB)
+    assert refused.value.status_code == 408
+    assert "too slowly" in refused.value.detail
+    assert "Nothing was imported" in refused.value.detail
+    # Ended at the second piece (200 seconds in), not when it had all come.
+    assert body.taken == 200
+    assert spools.gone()
+
+
+async def test_a_slow_but_honest_upload_is_not_ended(spools, clock):
+    """Just over the floor for ten minutes: about what a 1 GB file needs of
+    a line a tenth as fast as a home uplink. And a small file that arrives
+    in one slow breath inside the grace is nobody's trickle."""
+    piece = 70 * 1024  # a second's worth, a little over the floor
+    content = os.urandom(piece * 600)
+    body = _TimedBody(_multipart(content), piece=piece, seconds=1.0, clock=clock)
+    upload = await archive_zip.spool_upload(_request(body, length=None), 1024 * MB)
+    assert upload.size == len(content)
+    assert clock[0] - 1000.0 > 5 * archive_zip.UPLOAD_GRACE_SECONDS
+    upload.file.close()
+
+    small = _TimedBody(_multipart(b"z" * 2000), piece=1000, seconds=30, clock=clock)
+    upload = await archive_zip.spool_upload(_request(small, length=None), MB)
+    assert upload.size == 2000
+    upload.file.close()
+    assert spools.gone()
+
+
+def test_the_floor_lets_a_gigabyte_through_on_a_home_uplink():
+    """5 Mbit/s sends 1 GB in about 27 minutes; 1 Mbit/s in 2.3 hours. Both
+    are above the floor, which bounds a place at the limit over the floor."""
+    floor = archive_zip.UPLOAD_MIN_BYTES_PER_SECOND
+    assert 5_000_000 / 8 > 9 * floor
+    assert 1_000_000 / 8 > floor
+    assert (1024 * MB) / floor / 3600 < 5
+
+
 async def test_a_stalled_upload_is_refused_and_leaves_no_spool(monkeypatch, spools):
     monkeypatch.setattr(archive_zip, "UPLOAD_STALL_SECONDS", 0.2)
     head = _multipart(b"z" * 1000)[:500]  # a partial body, then silence

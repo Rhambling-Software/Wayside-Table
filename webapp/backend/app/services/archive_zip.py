@@ -41,6 +41,7 @@ import re
 import struct
 import tempfile
 import threading
+import time
 import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -158,6 +159,35 @@ MAX_CONCURRENT_IMPORTS = 2
 UPLOAD_STALL_SECONDS = 120
 
 
+#: An upload has to keep up, once it has had this long to get going.
+UPLOAD_GRACE_SECONDS = 120
+
+#: The slowest an upload may arrive, averaged from its start: 64 KiB a
+#: second, about half a megabit. The stall bound alone ends an upload that
+#: goes quiet for two minutes, and a client that sends one byte every
+#: hundred seconds never does: two accounts doing that held both of the
+#: server's places for as long as they liked (#1054, reviewed). With a floor
+#: a place is held for at most the import limit at this rate: 4.6 hours for
+#: 1 GB, and only by really sending the gigabyte. It is set a tenth of an
+#: ordinary home uplink down: 1 GB at 5 Mbit/s takes 27 minutes and at
+#: 1 Mbit/s 2.3 hours, and both pass.
+UPLOAD_MIN_BYTES_PER_SECOND = 64 * 1024
+
+#: The clock an upload's progress is measured by. A name, so a test can
+#: stand in for it.
+_now = time.monotonic
+
+
+def too_slow_upload() -> HTTPException:
+    return HTTPException(
+        status_code=408,
+        detail=(
+            "The upload was arriving too slowly to finish and was stopped. "
+            "Nothing was imported. Try again on a faster connection."
+        ),
+    )
+
+
 def too_many_in_flight() -> HTTPException:
     return HTTPException(
         status_code=503,
@@ -264,6 +294,18 @@ def after_reads(fn: Callable[..., T], /, *args: Any) -> asyncio.Future[T]:
     return asyncio.wrap_future(_the_reader().submit(fn, *args))
 
 
+def wait_for_reads() -> None:
+    """Block until the archive thread has finished what it was given.
+
+    For the worker's task, on its way out (#1054): a read the import stopped
+    waiting for (it was cancelled, or a limit fired while it waited) runs on
+    to its end on the archive thread, holding what a parse holds and perhaps
+    with a file still to write. The task lets go of nothing (its lock, the
+    files it stored) until that has ended. Not for the event loop.
+    """
+    _the_reader().submit(lambda: None).result()
+
+
 def new_spool() -> IO[bytes]:
     """An anonymous temp file, in the spool directory if one is set."""
     return tempfile.TemporaryFile(dir=settings.transfer_spool_dir or None)
@@ -340,7 +382,8 @@ async def spool_upload(
     headers arrive, before its contents. Other parts of the form are ignored,
     and their bytes count only against the body's allowance.
 
-    Raises ``HTTPException`` (408, 413, 422, 507). On any failure the temp
+    Raises ``HTTPException`` (408 for one that stalls or is too slow, 413,
+    422, 507). On any failure the temp
     file is closed, and so gone, before the exception leaves.
     """
     declared = request.headers.get("content-length")
@@ -421,6 +464,7 @@ async def spool_upload(
     spool = new_spool() if spool is None else spool()
     try:
         received = 0
+        started = _now()
         # Iterated by hand so each receive can be bounded: a client that sends
         # the first byte and then nothing holds the connection, request
         # buffering is off, and uvicorn sets no body timeout. A gap longer
@@ -437,6 +481,14 @@ async def spool_upload(
             received += len(chunk)
             if received > limit_bytes + MULTIPART_OVERHEAD_BYTES:
                 raise too_large(limit_bytes)
+            # A floor on progress, not only on silence: see
+            # ``UPLOAD_MIN_BYTES_PER_SECOND``.
+            elapsed = _now() - started
+            if (
+                elapsed > UPLOAD_GRACE_SECONDS
+                and received < elapsed * UPLOAD_MIN_BYTES_PER_SECOND
+            ):
+                raise too_slow_upload()
             parser.write(chunk)
             if state["size"] > limit_bytes:
                 raise too_large(limit_bytes)

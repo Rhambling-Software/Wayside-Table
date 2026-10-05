@@ -1425,6 +1425,7 @@ async def import_campaign_endpoint(
     # 5/minute limiter above still applies; this bounds what one burst can
     # hold open and queue, which that does not.
     job_id = (await import_jobs.open_job(db, current_user.id)).id
+    waiting_sent = False
     try:
         limit = await settings_service.get_campaign_import_limit_bytes(db)
         # Reading the limit opened a transaction. An upload can take many
@@ -1454,17 +1455,26 @@ async def import_campaign_endpoint(
         if not await import_jobs.set_waiting(db, job_id, limit):
             # The job was taken for dead while its file arrived.
             raise archive_zip.stalled_upload()
+        waiting_sent = True
         await db.commit()
     except Exception:
-        # Refused, or failed: the answer is this request's, so there is no
-        # job to follow and no file to keep.
-        import_jobs.remove_upload(job_id)
-        try:
-            await import_jobs.drop_job(db, job_id)
-            await db.commit()
-        except Exception:  # noqa: BLE001 — the sweep removes a row left behind
-            logger.warning("import %s: could not forget its job", job_id)
-        raise
+        # One case is not known to have failed: "waiting" was committed and
+        # the wait for it raised. If it landed, the job holds the person's
+        # place and the worker will be asked for a file: removing the file
+        # here would leave it waiting for the sweep and then fail it for an
+        # upload that was never missing. So the job is looked up afresh, and
+        # if it is waiting the import goes on from here.
+        if not (waiting_sent and await import_jobs.is_waiting(job_id)):
+            # Refused, or failed: the answer is this request's, so there is
+            # no job to follow and no file to keep.
+            import_jobs.remove_upload(job_id)
+            try:
+                await import_jobs.drop_job(db, job_id)
+                await db.commit()
+            except Exception:  # noqa: BLE001 — the sweep removes a row left behind
+                logger.warning("import %s: could not forget its job", job_id)
+            raise
+        logger.warning("import %s: its commit landed unanswered; going on", job_id)
     except BaseException:
         # The client went away, or the request was cancelled. The row is
         # forgotten in a session of its own, which this request's teardown

@@ -97,6 +97,17 @@ class LastAdminError(Exception):
     """Raised when deleting ``user`` would leave zero administrators (#835)."""
 
 
+class ImportUnderWayError(Exception):
+    """Raised when ``user`` has a campaign import the worker has not finished
+    (#1054).
+
+    The import is one transaction that makes a campaign this account owns.
+    Deleting the account under it either fails the import on the owner it
+    names, or waits for the import and then fails on the campaign it made.
+    It ends within the hour either way: the remedy is to wait.
+    """
+
+
 class ServerOwnerError(Exception):
     """Raised when ``user`` is the server's owner (D68).
 
@@ -263,6 +274,7 @@ async def delete_user_account(
         SystemUserDeletionError: if ``user`` is the reserved tombstone/system user.
         LastAdminError: if the user is the only administrator (#835).
         CampaignOwnerError: if the user owns any campaign (nothing mutated).
+        ImportUnderWayError: if an import of theirs is waiting or being read.
     """
     from app.services import user_service
     from app.services.ownership_service import get_owned_campaigns
@@ -294,6 +306,15 @@ async def delete_user_account(
     blocking = await get_owned_campaigns(db, uid)
     if blocking:
         raise CampaignOwnerError(blocking)
+
+    # ── Import gate (#1054) — still before any mutation. ───────────────────────
+    from app.services import import_jobs
+
+    if await import_jobs.live_job_of(db, uid) is not None:
+        raise ImportUnderWayError(
+            "This account has a campaign import in progress. Wait for it to "
+            "finish before deleting the account."
+        )
 
     tombstone = await _ensure_tombstone(db)
     tid = tombstone.id

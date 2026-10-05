@@ -7989,8 +7989,14 @@ async def _unstick_lost_tasks_async(
     # removes a file (``app.services.import_jobs.sweep``).
     from app.services import import_jobs
 
-    async with task_session() as import_db:
-        counts["import"] = (await import_jobs.sweep(import_db))["failed"]
+    # And on its own account: whatever goes wrong in it (the database, a
+    # file) is logged, and the audio, lore, drafts, Workbench runs and maps
+    # below are still looked at this hour.
+    try:
+        async with task_session() as import_db:
+            counts["import"] = (await import_jobs.sweep(import_db))["failed"]
+    except Exception:  # noqa: BLE001 — the next hour's sweep comes to it
+        logger.exception("unstick_lost_tasks: the import sweep failed")
 
     async with task_session() as db:
         # ── Audio ─────────────────────────────────────────────────────────────
