@@ -7,7 +7,13 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { onApiWrite } from "../api/client.js";
-import { IMPORT_POLL_MS, useCampaignImport } from "./useCampaignImport.js";
+import {
+  IMPORT_POLL_GIVE_UP,
+  IMPORT_POLL_MAX_MS,
+  IMPORT_POLL_MS,
+  pollDelay,
+  useCampaignImport,
+} from "./useCampaignImport.js";
 
 const api = vi.hoisted(() => ({
   importCampaign: vi.fn(),
@@ -268,5 +274,88 @@ describe("useCampaignImport — coming back to the page", () => {
     expect(result.current.phase).toBe("waiting");
     expect(result.current.found).toBe(false);
     expect(result.current.imported).toBeNull();
+  });
+});
+
+describe("useCampaignImport — when the server stops answering for the job", () => {
+  it("waits 2, 4, 8, 16 seconds and then 30, never longer", () => {
+    expect([1, 2, 3, 4, 5, 6, 20].map(pollDelay)).toEqual([
+      2000, 4000, 8000, 16000, 30000, 30000, 30000,
+    ]);
+    expect(IMPORT_POLL_MAX_MS).toBe(30000);
+  });
+
+  it("asks more slowly each time it fails, and at the usual pace again once answered", async () => {
+    api.importCampaign.mockResolvedValue(job("waiting"));
+    api.fetchImportJob
+      .mockRejectedValueOnce(Object.assign(new Error("bad gateway"), { status: 502 }))
+      .mockRejectedValueOnce(Object.assign(new Error("bad gateway"), { status: 502 }))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(job("working"));
+    const { result } = renderHook(() => useCampaignImport());
+    await act(async () => result.current.run(file));
+
+    await tick(IMPORT_POLL_MS); // the first ask, which fails
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(1);
+    await tick(1999);
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(1);
+    await tick(1); // 2 s after the first failure
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(2);
+    await tick(3999);
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(2);
+    await tick(1); // 4 s after the second
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(3);
+    await tick(8000); // 8 s after the third: answered
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(4);
+    expect(result.current.phase).toBe("reading");
+    expect(result.current.lost).toBe(false);
+    // Answered, so the count starts again: two seconds, not sixteen.
+    await tick(IMPORT_POLL_MS);
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(5);
+  });
+
+  it("stops asking after enough failures in a row, says so, and asks again when told to", async () => {
+    api.importCampaign.mockResolvedValue(job("working"));
+    api.fetchImportJob.mockRejectedValue(Object.assign(new Error("unavailable"), { status: 503 }));
+    const { result } = renderHook(() => useCampaignImport());
+    await act(async () => result.current.run(file));
+
+    await tick(IMPORT_POLL_MS + 2000 + 4000 + 8000 + 16000 + 30000);
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(IMPORT_POLL_GIVE_UP);
+    expect(result.current.lost).toBe(true);
+    // Still the import it was: not failed, and not asked after any more.
+    expect(result.current.phase).toBe("reading");
+    expect(result.current.failed).toBe(false);
+    await tick(10 * 60 * 1000);
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(IMPORT_POLL_GIVE_UP);
+    // Nor when the tab comes back to the front.
+    act(() => setVisibility("hidden"));
+    act(() => setVisibility("visible"));
+    await tick(5000);
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(IMPORT_POLL_GIVE_UP);
+
+    api.fetchImportJob.mockResolvedValue(job("done", { result: RESULT }));
+    act(() => result.current.retry());
+    expect(result.current.lost).toBe(false);
+    await tick(0); // at once
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(IMPORT_POLL_GIVE_UP + 1);
+    expect(result.current.imported).toEqual(RESULT);
+  });
+
+  it("starts counting afresh when asked again and the server is still down", async () => {
+    api.importCampaign.mockResolvedValue(job("waiting"));
+    api.fetchImportJob.mockRejectedValue(new Error("offline"));
+    const { result } = renderHook(() => useCampaignImport());
+    await act(async () => result.current.run(file));
+    await tick(IMPORT_POLL_MS + 2000 + 4000 + 8000 + 16000 + 30000);
+    expect(result.current.lost).toBe(true);
+
+    act(() => result.current.retry());
+    await tick(0);
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(IMPORT_POLL_GIVE_UP + 1);
+    expect(result.current.lost).toBe(false);
+    await tick(2000 + 4000 + 8000 + 16000 + 30000);
+    expect(api.fetchImportJob).toHaveBeenCalledTimes(2 * IMPORT_POLL_GIVE_UP);
+    expect(result.current.lost).toBe(true);
   });
 });

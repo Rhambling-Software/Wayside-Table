@@ -389,7 +389,9 @@ export default function NewCampaign() {
         )}
 
         {start === "import" && !imported && !reading && <ImportFields onFile={setFile} />}
-        {reading && <ImportUnderWay phase={runImport.phase} />}
+        {reading && (
+          <ImportUnderWay phase={runImport.phase} lost={runImport.lost} onRetry={runImport.retry} />
+        )}
 
         {imported && (
           <ImportedBanner

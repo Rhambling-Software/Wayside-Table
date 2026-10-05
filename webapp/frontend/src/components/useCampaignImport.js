@@ -13,6 +13,14 @@
  * asking stops while the tab is hidden and starts again when it is shown, and
  * stops for good when the form goes away; the import does not.
  *
+ * **When the asking fails.** A server that does not answer is asked again more
+ * slowly each time (2, 4, 8, 16 seconds, then every 30), and at once again
+ * when it does answer. After `IMPORT_POLL_GIVE_UP` failures in a row the form
+ * stops asking and says so (`lost`), with a way to try again (`retry`): the
+ * import carries on either way, and a page that hammers a server which is
+ * down is no help to it. A job that is gone (404) has no answer to wait for
+ * and ends as failed.
+ *
  * **Coming back.** The form asks for the person's latest import when it
  * opens. One still under way is picked up where it is. One that ended while
  * they were away is shown once: the answer is the only place that says which
@@ -31,6 +39,14 @@ import { fetchImportJob, fetchLatestImportJob, importCampaign } from "../api/cam
 
 /** How often a job under way is asked after. */
 export const IMPORT_POLL_MS = 2000;
+/** The longest wait between two asks when the server is not answering. */
+export const IMPORT_POLL_MAX_MS = 30000;
+/** How many asks in a row may fail before the form stops asking and says so. */
+export const IMPORT_POLL_GIVE_UP = 6;
+
+/** How long to wait after the nth failure in a row: 2 s, 4 s, 8 s … 30 s. */
+export const pollDelay = (failures) =>
+  Math.min(IMPORT_POLL_MAX_MS, IMPORT_POLL_MS * 2 ** Math.max(0, failures - 1));
 
 const SEEN_KEY = "qb.import.seen";
 
@@ -81,6 +97,10 @@ export function useCampaignImport() {
   const [state, setState] = useState(IDLE);
   // Whether the import on screen was found on the way in, not started here.
   const [found, setFound] = useState(false);
+  // The server stopped answering for the job: the form has stopped asking.
+  const [lost, setLost] = useState(false);
+  // Counts the times the person asked again, to start the asking afresh.
+  const [attempt, setAttempt] = useState(0);
   const live = useRef(true);
   // The phase as of the last change, for the answers that arrive later and
   // must not write over something newer.
@@ -136,6 +156,7 @@ export function useCampaignImport() {
     let stopped = false;
     let timer = null;
     let asking = false;
+    let failures = 0;
 
     const later = (ms) => {
       clearTimeout(timer);
@@ -157,6 +178,18 @@ export function useCampaignImport() {
       }
       asking = false;
       if (stopped) return;
+      if (!job && !gone) {
+        // Not answered. More slowly each time, and after enough of them not
+        // at all until the person asks.
+        failures += 1;
+        if (failures >= IMPORT_POLL_GIVE_UP) {
+          setLost(true);
+          return;
+        }
+        later(pollDelay(failures));
+        return;
+      }
+      failures = 0;
       if (gone) {
         show({
           phase: "failed",
@@ -166,26 +199,29 @@ export function useCampaignImport() {
         });
         return;
       }
-      if (job) settle(job);
-      if (!job || !ended(job)) later(IMPORT_POLL_MS);
+      settle(job);
+      if (!ended(job)) later(IMPORT_POLL_MS);
     }
 
     const onVisibility = () => {
       if (document.visibilityState === "hidden") clearTimeout(timer);
-      else later(0);
+      else if (failures < IMPORT_POLL_GIVE_UP) later(0);
     };
     document.addEventListener("visibilitychange", onVisibility);
-    later(IMPORT_POLL_MS);
+    // At once when the person has just asked again; otherwise in its turn.
+    later(attempt > 0 ? 0 : IMPORT_POLL_MS);
     return () => {
       stopped = true;
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [jobId, settle, show]);
+  }, [jobId, settle, show, attempt]);
 
   const run = useCallback(
     async (file) => {
       setFound(false);
+      setLost(false);
+      setAttempt(0);
       show({ phase: "sending", jobId: null, result: null, error: null });
       try {
         const job = await importCampaign(file);
@@ -196,6 +232,11 @@ export function useCampaignImport() {
     },
     [settle, show],
   );
+
+  const retry = useCallback(() => {
+    setLost(false);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const { phase } = state;
   return {
@@ -209,6 +250,10 @@ export function useCampaignImport() {
     failed: phase === "failed",
     error: state.error,
     found,
+    /** The server is not answering for the job; the form has stopped asking. */
+    lost: lost && (phase === "waiting" || phase === "reading"),
+    /** Ask again, now. */
+    retry,
     run,
   };
 }

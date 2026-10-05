@@ -46,7 +46,7 @@
  * either way, with its own copy. Nothing is said when the file had no rules.
  */
 
-import { Banner, Busy, Field, List, ListRow } from "../ui/index.js";
+import { Banner, Busy, Button, Field, List, ListRow } from "../ui/index.js";
 
 export function ImportFields({ onFile }) {
   return (
@@ -70,8 +70,31 @@ export function ImportFields({ onFile }) {
  * `phase` is `waiting` while it waits for the server to get to it, and
  * `reading` while it is read. Leaving the page does not stop it, and that is
  * the one thing the person cannot see for themselves, so the line says it.
+ *
+ * `lost`: the server has stopped answering for the job and the form has
+ * stopped asking (`useCampaignImport`). Then a warning in the form the app
+ * gives every fetch that failed: what could not be done, that nothing is
+ * lost, and "Try again" (`onRetry`).
  */
-export function ImportUnderWay({ phase }) {
+export function ImportUnderWay({ phase, lost = false, onRetry }) {
+  if (lost) {
+    // The server stopped answering when asked about the import, so the form
+    // has stopped asking. It does not know how the import is doing, and says
+    // only what it does know.
+    return (
+      <Banner
+        kind="warn"
+        title="The import could not be checked"
+        actions={
+          <Button size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        }
+      >
+        The server did not answer. The import carries on without this page.
+      </Banner>
+    );
+  }
   return (
     <Busy>
       {phase === "waiting"

@@ -397,6 +397,22 @@ describe("ImportUnderWay (IS-492, #1054)", () => {
   });
 });
 
+describe("ImportUnderWay — the server stopped answering (#1054)", () => {
+  it("says the import could not be checked, that it carries on, and offers to try again", async () => {
+    const onRetry = vi.fn();
+    render(<ImportUnderWay phase="reading" lost onRetry={onRetry} />);
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("The import could not be checked")).toBeInTheDocument();
+    expect(
+      within(alert).getByText("The server did not answer. The import carries on without this page."),
+    ).toBeInTheDocument();
+    // Not the line that says it is being read: the form does not know that.
+    expect(screen.queryByText(/Reading the file/)).toBeNull();
+    within(alert).getByRole("button", { name: "Try again" }).click();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("ImportFailedBanner — what the worker said (#1054)", () => {
   const fromJob = (status, detail) =>
     Object.assign(new Error(detail), { status, body: { detail }, fromJob: true });

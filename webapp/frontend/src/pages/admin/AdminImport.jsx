@@ -109,7 +109,7 @@ export default function AdminImport() {
               }
             />
           ) : runImport.underWay ? (
-            <ImportUnderWay phase={runImport.phase} />
+            <ImportUnderWay phase={runImport.phase} lost={runImport.lost} onRetry={runImport.retry} />
           ) : (
             <>
               <ImportFields onFile={setFile} />
