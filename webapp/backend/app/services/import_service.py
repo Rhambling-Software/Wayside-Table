@@ -68,6 +68,10 @@ Design invariants:
   comes in with its own copy and no link, as every rule did before 19. No id
   from the file is used, a reference that is not one is ignored, and the
   answer counts both (``report["rule_links"]``). See ``rules_archive``.
+- A sheet's rows find their record the same way (v20, #1095), and a sheet
+  holds no id the file gave: each place that named a record has this
+  server's ids or none. An older file's sheets carried the old server's ids,
+  which are dropped. See ``sheet_archive``.
 - An import that fails leaves no file behind: the caller removes the new
   campaign's media (``report["campaign_id"]``,
   ``files_service.discard_campaign_media``).
@@ -145,6 +149,7 @@ SUPPORTED_SCHEMA_VERSIONS = {
     "17",
     "18",
     "19",
+    "20",
 }
 
 #: The first version whose ``wiki_bin`` an import reads (#1009). An older
@@ -165,6 +170,11 @@ FILES_SINCE = 18
 #: on a shelf card, a pin and a prep item, ``based_on_rule`` on a page. In an
 #: older file neither is read, and every rule stands alone as it always did.
 RULE_LINKS_SINCE = 19
+
+#: The first version whose sheets name their records the same way (#1095),
+#: and hold no id of a pack or a record. An older file's sheets hold the old
+#: server's ids, which are dropped, and a ``rule_ref`` in one is not read.
+SHEET_LINKS_SINCE = 20
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
 #: shared a note with others (migration ``e9a0b1c2d3f4``).
@@ -481,8 +491,13 @@ async def import_campaign(
     # The rules-pack records the file names (v19, #1070), looked for once
     # among what this server holds. An older file is read with links that
     # find nothing. See ``rules_archive``.
+    # A sheet's rows are among them since v20 (#1095): one look and one
+    # bound for the whole file.
+    sheet_links = int(schema_version) >= SHEET_LINKS_SINCE
     rule_links = (
-        await rules_archive.resolve(db, rules_archive.refs_in_file(data))
+        await rules_archive.resolve(
+            db, rules_archive.refs_in_file(data, sheets=sheet_links)
+        )
         if int(schema_version) >= RULE_LINKS_SINCE
         else rules_archive.Links()
     )
@@ -1442,7 +1457,6 @@ async def import_campaign(
         lore_by_key=lore_by_key,
         rules=rule_links,
     )
-    report["rule_links"] = rule_links.report()
 
     # Quest details and sheets (v17, #991), each on the page it was read
     # from: a binned page's go into the bin with it. After the arcs, which a
@@ -1469,8 +1483,13 @@ async def import_campaign(
         sheets_in,
         page_id_by_key=page_id_by_key,
         awards_waiting=awards_waiting,
+        # A v19 file's sheets hold the old server's ids: read with links
+        # that find nothing, they come in with none.
+        rules=rule_links if sheet_links else None,
     )
     report["sheets_left_out"] = left_out
+    # After the sheets, whose rows are counted with the shelf's rules.
+    report["rule_links"] = rule_links.report()
 
     # The map (v18, #991 part 2): atlases, maps, markers, links and the
     # trail, then each map's picture. After the pages, the sessions and the

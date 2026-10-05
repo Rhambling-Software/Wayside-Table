@@ -653,16 +653,61 @@ async def test_a_gms_page_of_members_still_has_every_email(
     assert resp.json()[0]["email"]
 
 
-async def test_an_owner_who_only_plays_does_not_read_other_emails(
+async def test_an_owner_who_only_plays_reads_every_email(
     player_client: AsyncClient,
     db: AsyncSession,
     campaign_with_player: Campaign,
     gm_user: User,
     player_user: User,
 ):
-    """#677 / #644: "GM" is the GM role. An owner who is a player manages who
-    joins but is not owed their members' addresses."""
+    """#677 (D285, amending D275): the owner manages who is in the campaign,
+    so the owner reads the addresses too, whatever their role."""
+    third = await _third_member(db, campaign_with_player)
     campaign_with_player.owner_id = player_user.id
+    await db.flush()
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/members")
+
+    assert resp.status_code == 200
+    by_id = {m["user_id"]: m["email"] for m in resp.json()}
+    assert by_id == {
+        str(gm_user.id): "gm@test.example",
+        str(player_user.id): "player@test.example",
+        str(third.id): "third@test.example",
+    }
+
+
+async def test_a_player_who_is_not_the_owner_reads_only_their_own_email(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    third = await _third_member(db, campaign_with_player)
+    # Someone else owns it (the GM), not the reader.
+    assert campaign_with_player.owner_id == gm_user.id
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/members")
+
+    by_id = {m["user_id"]: m["email"] for m in resp.json()}
+    assert by_id[str(player_user.id)] == "player@test.example"
+    assert by_id[str(gm_user.id)] is None
+    assert by_id[str(third.id)] is None
+
+
+async def test_a_former_owner_who_plays_no_longer_reads_other_emails(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    """Ownership is read at the time of the request: once it is transferred
+    away, the address goes with it."""
+    campaign_with_player.owner_id = player_user.id
+    await db.flush()
+    campaign_with_player.owner_id = gm_user.id
     await db.flush()
 
     resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/members")
@@ -2331,7 +2376,7 @@ async def test_export_data_json_schema_version(
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "19"
+    assert data["schema_version"] == "20"
     assert "exported_at" in data
 
 

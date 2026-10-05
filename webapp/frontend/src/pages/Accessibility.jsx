@@ -7,9 +7,11 @@
  *
  * **The gaps are the point.** A statement claiming nothing is wrong is worth
  * nothing, and it is worse than nothing to the reader it is written for, who
- * has already met the thing it does not mention. The three listed are the ones
- * the prototype already knows are hard: dragging on the board at the table,
- * panning the map, and moving through a long transcript. They are named with
+ * has already met the thing it does not mention. The ones listed are the ones
+ * known to be hard: dragging on the board at the table, two map markers drawn
+ * close together, status messages, and moving through a long transcript.
+ * (Panning the map was listed too until D287 took it out: it no longer
+ * described a gap worth listing.) They are named with
  * what is true about each — there *is* a keyboard way onto the board, and it
  * is slower — because "partially accessible" tells nobody whether they can do
  * the thing today.
@@ -41,10 +43,6 @@ const GAPS = [
   [
     "The board at the table",
     "cards are moved by dragging; there is a keyboard way, and it is slower.",
-  ],
-  [
-    "The map",
-    "the arrow keys pan and + and − zoom only while the map itself has focus, not one of its markers; the zoom buttons work anywhere.",
   ],
   [
     "Map markers",

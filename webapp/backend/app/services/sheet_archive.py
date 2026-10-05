@@ -99,11 +99,43 @@ document for exactly that: so that a copy kept for years still says what its
 sheets mean.
 
 **Rows from content** (a feat, a longsword) keep their ``ref`` and their
-``snapshot``. On a server without the pack the ids find nothing, and the row
-reads from its snapshot and its name with "removed" beside it, which is what
-a row does when its pack is taken away (D250, IS-411). On the server the
-file came from they find the record again, if the new campaign may use that
-pack.
+``snapshot``. A ``ref`` held the pack's id and the record's, which mean
+nothing on another server; until schema 20 they were written to the file and
+stored by the import as the file gave them (#1095).
+
+Since schema 20 no id of a pack or a record is in a sheet. Wherever one was,
+the file has ``rule_ref`` in its place: the pack by its key and the record by
+its kind and slug (``rules_archive``, #1070). That is in four places, and all
+four are treated alike:
+
+* a row's ``ref`` (``entries[].ref``), which is the one a sheet is worked out
+  from: the evaluator reads a row's live record by its ``ref.entry_id``;
+* a condition's ``ref`` (``resources.conditions.<slug>.ref``);
+* a choice made from content among the values (``data``:
+  ``{"name", "entry_id", "pack_id", "slug"}``);
+* what creation and each level-up kept (``source_ref.creation.picked``,
+  ``source_ref.levels.<n>.choices``).
+
+On the way in each ``rule_ref`` is looked for among what this server holds,
+by the one look the shelf's rules have, under the same rule (an instance pack
+in use, of the same key and game system; never a disabled pack, one under an
+undecided notice, or a campaign's own). Where the record is here the place
+gets **this server's** ids; where it is not it gets none. ``rule_ref`` itself
+is never stored. A row with no ids keeps its ``ref`` (its name, kind, slug and
+pack's name) and its snapshot, and reads from them with "removed" beside it,
+which is what a row does when its pack is taken away (D250, IS-411). Only
+rows are counted in the import's answer (``rule_links``): the other three
+name records a row already does.
+
+**A file older than 20 carries the old server's ids, and they are dropped**:
+every ``entry_id`` and ``pack_id`` that is an id, in any of the four places,
+and a ``rule_ref`` in one is not read. Its rows come in standing alone. That
+is how they have always read on another server. On the server the file came
+from they used to find their record again by the id; they no longer do, and
+exporting the campaign again (schema 20) brings the links.
+
+**The one version an imported sheet arrives with** is written from the sheet
+as it is stored, so it holds what the sheet holds: this server's ids or none.
 
 **Checked before it is written, and read once after.** A sheet's values go
 into the database as they arrive, so their shape is checked first
@@ -144,6 +176,7 @@ from app.models.sheet import (
 )
 from app.models.user import User
 from app.services import archive_json as J
+from app.services import rules_archive
 from app.services import sheet_definitions_service as defs
 from app.services import sheet_projection
 from app.services import sheet_service as S
@@ -160,6 +193,17 @@ IMPORT_SUMMARY = "Imported with the campaign"
 
 #: The keys of a content row's ``ref`` (contract 3.3).
 REF_KEYS = ("pack_id", "entry_id", "slug", "name", "kind", "pack_name", "licence_id")
+
+#: The two of them that are ids of this server's rows. Never in a file
+#: since schema 20, and never stored from one (#1095).
+ID_KEYS = ("pack_id", "entry_id")
+
+#: Where a file names the record instead (``rules_archive``).
+RULE_REF = rules_archive.CARD_REF
+
+#: Deeper than anything a sheet holds (``archive_json.MAX_DEPTH``); past it a
+#: value is left as it is, and nothing under it is looked at.
+_DEPTH = 80
 
 GM_ONLY = {"kind": AUDIENCE_GM}
 
@@ -180,6 +224,112 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return uuid.UUID(str(value)) if value else None
     except ValueError:
         return None
+
+
+# ── Pack and record ids (#1095) ──────────────────────────────────────────────
+
+
+def _an_id(value: Any) -> uuid.UUID | None:
+    """*value* if it is a row's id as a sheet stores one: text that is one."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
+def _names_a_record(node: dict) -> bool:
+    return any(_an_id(node.get(key)) is not None for key in ID_KEYS)
+
+
+def _ids_in(value: Any, entry_ids: set, pack_ids: set) -> None:
+    """Collect the record and pack ids anywhere inside *value*."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            entry_id, pack_id = (
+                _an_id(item.get("entry_id")),
+                _an_id(item.get("pack_id")),
+            )
+            if entry_id is not None:
+                entry_ids.add(entry_id)
+            if pack_id is not None:
+                pack_ids.add(pack_id)
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+
+
+def _ids_out(value: Any, by_entry: dict, by_pack: dict, depth: int = 0) -> Any:
+    """*value* as the file writes it: wherever it held a record's or a pack's
+    id, the ids are gone and ``rule_ref`` says which record it was, if this
+    server still knows. A copy; *value* is not changed."""
+    if depth > _DEPTH:
+        return value
+    if isinstance(value, list):
+        return [_ids_out(item, by_entry, by_pack, depth + 1) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out = {
+        key: _ids_out(inner, by_entry, by_pack, depth + 1)
+        for key, inner in value.items()
+        if not (key in ID_KEYS and _an_id(inner) is not None) and key != RULE_REF
+    }
+    if _names_a_record(value):
+        named = by_entry.get(_an_id(value.get("entry_id")))
+        if named is None:
+            # The record's id is stale (its pack was loaded again); the pack,
+            # kind and slug kept beside it still say which one it is.
+            pack = by_pack.get(_an_id(value.get("pack_id")))
+            kind, slug = value.get("kind"), value.get("slug")
+            if pack and isinstance(kind, str) and isinstance(slug, str) and slug:
+                named = {"pack": pack, "kind": kind, "slug": slug}
+        if named is not None:
+            out[RULE_REF] = named
+    return out
+
+
+def _ids_here(value: Any, links: rules_archive.Links, depth: int = 0) -> Any:
+    """*value* as this server stores it: no id the file gave, no
+    ``rule_ref``, and this server's ids wherever a ``rule_ref`` names a
+    record it holds. Nothing is counted. A copy."""
+    if depth > _DEPTH:
+        return value
+    if isinstance(value, list):
+        return [_ids_here(item, links, depth + 1) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out = {
+        key: _ids_here(inner, links, depth + 1)
+        for key, inner in value.items()
+        if not (key in ID_KEYS and _an_id(inner) is not None) and key != RULE_REF
+    }
+    found = links.find(value.get(RULE_REF))
+    if found is not None:
+        out["entry_id"] = str(found.entry_id)
+        out["pack_id"] = str(found.pack_id)
+    return out
+
+
+def _row_here(row: dict, links: rules_archive.Links) -> dict:
+    """A row as this server stores it. Its ``ref`` is the one place that is
+    counted: the row is linked to its record again, or stands alone."""
+    row = {
+        key: _ids_here(inner, links) if key not in ("ref", RULE_REF) else inner
+        for key, inner in row.items()
+        if key != RULE_REF
+    }
+    ref = row.get("ref")
+    if isinstance(ref, dict):
+        found = links.link(ref.get(RULE_REF))
+        row["ref"] = {
+            **{key: inner for key, inner in ref.items() if key != RULE_REF},
+            "pack_id": str(found.pack_id) if found else None,
+            "entry_id": str(found.entry_id) if found else None,
+        }
+    return row
 
 
 # ── Audiences ────────────────────────────────────────────────────────────────
@@ -390,6 +540,19 @@ async def export_sheets(
             "digest": definition.digest,
         }
 
+    # The records and packs the sheets name by id (#1095), each as the file
+    # names one: looked up once for all of them.
+    entry_ids: set[uuid.UUID] = set()
+    pack_ids: set[uuid.UUID] = set()
+    for sheet in sheets:
+        for part in (sheet.data, sheet.entries, sheet.resources, sheet.source_ref):
+            _ids_in(part, entry_ids, pack_ids)
+    by_entry = await rules_archive.refs_out(db, entry_ids, campaign_id=campaign_id)
+    by_pack = await rules_archive.packs_out(db, pack_ids, campaign_id=campaign_id)
+
+    def named(value: Any) -> Any:
+        return _ids_out(value, by_entry, by_pack)
+
     out: dict[uuid.UUID, dict] = {}
     for sheet in sheets:
         row = definitions.get(sheet.definition_id)
@@ -397,21 +560,23 @@ async def export_sheets(
             continue
         out[sheet.lore_entry_id] = {
             "definition": identity(row),
-            "data": sheet.data or {},
+            "data": named(sheet.data or {}),
             "entries": [
                 {
-                    **{k: v for k, v in entry.items() if k != "added_by"},
+                    **{k: named(v) for k, v in entry.items() if k != "added_by"},
                     "added_by_member_key": member_key.get(_uuid(entry.get("added_by"))),
                 }
                 for entry in sheet.entries or []
                 if isinstance(entry, dict)
             ],
             # The hot half, without the server's own bookkeeping.
-            "resources": {
-                k: v
-                for k, v in (sheet.resources or {}).items()
-                if not str(k).startswith("_")
-            },
+            "resources": named(
+                {
+                    k: v
+                    for k, v in (sheet.resources or {}).items()
+                    if not str(k).startswith("_")
+                }
+            ),
             "overrides": sheet.overrides or {},
             "field_visibility": {
                 str(key): audience_out(raw, **people)
@@ -431,7 +596,9 @@ async def export_sheets(
                 for roll in sheet.rolls_log or []
                 if isinstance(roll, dict)
             ],
-            "source_ref": _source_ref_out(sheet.source_ref, member_key, lore_key),
+            "source_ref": named(
+                _source_ref_out(sheet.source_ref, member_key, lore_key)
+            ),
             "version": sheet.version,
             "resources_rev": sheet.resources_rev,
             "created_at": _iso(sheet.created_at),
@@ -561,10 +728,13 @@ def _entry_in(row: dict, what: str, seen: set[str]) -> dict:
     ref = J.opt_obj(row.get("ref"), f"{what}: a row's ref")
     snapshot = J.opt_obj(row.get("snapshot"), f"{what}: a row's snapshot")
     if ref is not None:
+        named = ref.get(RULE_REF)
         ref = {
             name: J.opt_text(ref.get(name), f"{what}: a row's ref.{name}")
             for name in REF_KEYS
         }
+        # Read when the row is written, and never stored (``_row_here``).
+        ref[RULE_REF] = named
     if snapshot is not None:
         level = snapshot.get("level")
         traits = snapshot.get("traits")
@@ -809,6 +979,7 @@ async def import_sheets(
     *,
     page_id_by_key: dict[str, uuid.UUID],
     awards_waiting: dict[uuid.UUID, list[uuid.UUID]] | None = None,
+    rules: rules_archive.Links | None = None,
 ) -> list[dict]:
     """Add the archive's sheets to the new campaign, inside the caller's
     transaction. *pages* are the pages already written (a binned one with its
@@ -817,9 +988,15 @@ async def import_sheets(
     (:data:`AWARDS_WAITING`). Returns the sheets left out, as
     ``[{"page", "rules"}]``: those whose definition this server does not
     have. Raises :class:`~app.services.archive_json.Refused` for a sheet that
-    cannot be read once it is written."""
+    cannot be read once it is written.
+
+    *rules* is what this server holds of the records the file names (schema
+    20, #1095). Each place a sheet named a record gets this server's ids or
+    none through it, and a row is counted. Without it (a file older than 20)
+    every id the file gave is dropped and every row stands alone."""
     if not pages:
         return []
+    rules = rules if rules is not None else rules_archive.Links()
     await defs.ensure_builtin(db)
     now = datetime.now(timezone.utc)
 
@@ -853,14 +1030,16 @@ async def import_sheets(
             entity_kind=definition.entity_kind,
             definition_version=definition.version,
             status="active",
-            data=wanted.data,
-            entries=wanted.entries,
-            resources=wanted.resources,
+            # No id of a pack or a record that the file gave is stored: each
+            # is this server's, or gone (#1095).
+            data=_ids_here(wanted.data, rules),
+            entries=[_row_here(row, rules) for row in wanted.entries],
+            resources=_ids_here(wanted.resources, rules),
             overrides=wanted.overrides,
             field_visibility=wanted.field_visibility,
             locked_paths=wanted.locked_paths,
             rolls_log=wanted.rolls_log,
-            source_ref=wanted.source_ref,
+            source_ref=_ids_here(wanted.source_ref, rules),
             version=wanted.version,
             resources_rev=wanted.resources_rev,
             created_by=user.id,

@@ -1202,11 +1202,12 @@ async def list_members(
     """Return members of a campaign ordered by join date (oldest first).
 
     *viewer_id* is who is reading, and it is required so no caller can forget
-    it (#677). A member's email is readable by the campaign's GMs and by that
-    member; for everyone else it is ``None``. ``None`` as the viewer means
-    nobody: no address at all. "GM" is the GM role, not the owner: an owner who
-    only plays does not see their players' addresses (the Members page needs
-    none for managing who joins, and search by name never returned one).
+    it (#677). A member's email is readable by the campaign's GMs, by its owner
+    (D285: the owner manages who is in the campaign, whatever their role) and
+    by that member; for everyone else it is ``None``. ``None`` as the viewer
+    means nobody: no address at all. Ownership is ``campaigns.owner_id``, a
+    campaign property and not a role (#644); an instance admin who is neither
+    GM nor owner gets nothing from being an admin.
 
     When *limit* is given the query is paginated; ``user_id`` is a stable
     tiebreaker so pages never overlap or shuffle.
@@ -1231,6 +1232,10 @@ async def list_members(
             )
         )
     )
+    viewer_is_owner = viewer_id is not None and (
+        await db.scalar(select(Campaign.owner_id).where(Campaign.id == campaign_id))
+        == viewer_id
+    )
     # CAMP-8 (lane 11 PR 14): each character whose page has a finished sheet
     # names it, in one query for the whole page of members.
     sheets = await sheet_ids_for_pages(
@@ -1254,7 +1259,9 @@ async def list_members(
             pronouns=row.User.pronouns,
             email=(
                 row.User.email
-                if viewer_is_gm or row.CampaignMember.user_id == viewer_id
+                if viewer_is_gm
+                or viewer_is_owner
+                or row.CampaignMember.user_id == viewer_id
                 else None
             ),
             avatar_url=row.User.avatar_url,

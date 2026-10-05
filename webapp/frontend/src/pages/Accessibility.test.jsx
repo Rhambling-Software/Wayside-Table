@@ -49,11 +49,12 @@ describe("Accessibility", () => {
 
     // The gaps are the drawing's own bordered list, not the bulleted one above.
     const listed = document.querySelector("ul.gapl");
-    expect(within(listed).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(listed).getAllByRole("listitem")).toHaveLength(4);
     expect(listed).toHaveTextContent("The board at the table");
     expect(listed).toHaveTextContent("there is a keyboard way, and it is slower");
-    expect(listed).toHaveTextContent("The map");
-    expect(listed).toHaveTextContent("the arrow keys pan and + and − zoom only while the map itself has focus, not one of its markers; the zoom buttons work anywhere");
+    // The line about panning and zooming the map was taken out (D287, Q159).
+    expect(listed).not.toHaveTextContent("The map");
+    expect(listed).not.toHaveTextContent("the arrow keys pan");
     expect(listed).toHaveTextContent("Long transcripts");
     // Not "they are small" any more (#367): what is left is two markers too
     // close together to have a full target each, and how to reach both.

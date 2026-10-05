@@ -2044,6 +2044,9 @@ carries each page's picture and attachments and each map's original image
   before exporting again brings them. An import leaves a file out the same
   way when it would unpack to more than the limit, and says so on its result
   screen.
+- **The Workbench's run history is not carried.** An export holds what a GM
+  kept from a Workbench run, not the run itself: its prompts, provider, model
+  and cost stay on the server it was made on (D283).
 - **An import writes to the media volume as it reads.** Files land under
   `media/private/campaigns/<new campaign id>/`, so an import needs room on the
   media volume for the archive's files as well as room in the spool for the
@@ -2077,6 +2080,13 @@ use and the record in it. Three things follow for whoever runs the server.
 - **A disabled pack is never linked to**, nor one named by a notice that is
   received or being reviewed, nor a campaign's own pack. To the person
   importing, each reads as a pack this server does not have.
+- **A character sheet's rows are linked the same way since schema 20**
+  (#1095): a feat or a weapon that came from a pack finds its record on this
+  server, and otherwise reads from its own copy, marked as removed. A sheet
+  never stores a pack's or a record's id from a file. **An export made before
+  schema 20 brings its sheets' rows in unlinked, even on the server it was
+  made on**, where they used to find their record by its id. To move a
+  campaign and keep those links, export it again after updating.
 
 **Map images are checked in the worker, not the backend.** Checking a picture
 means decoding it, and decoding goes by pixels. Measured on the upload's own
