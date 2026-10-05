@@ -318,4 +318,18 @@ describe("Search — the panel is the short list, the page the long one (#1033)"
       Element.prototype.scrollIntoView = was;
     }
   });
+
+  it("leaves the page where it is when it is drawn already open and the reader is elsewhere", () => {
+    const into = vi.fn();
+    const was = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = into;
+    try {
+      const { rerender } = render(<Demo start="tide" results={[]} loading />);
+      expect(panel()).toBeInTheDocument();
+      rerender(<Demo start="tide" results={HITS} />);
+      expect(into).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = was;
+    }
+  });
 });
