@@ -105,6 +105,7 @@ from app.models.game_system_schema import (
 from app.models.generation_result import (
     GenerationResult as GenerationResult,
 )  # noqa: F401
+from app.models.import_job import ImportJob as ImportJob  # noqa: F401
 from app.models.scene import Scene as Scene  # noqa: F401
 from app.models.recording_test import RecordingTest as RecordingTest  # noqa: F401
 from app.models.safety import (

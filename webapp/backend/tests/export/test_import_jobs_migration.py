@@ -1,0 +1,216 @@
+"""``d1054a2b3c4e``: campaign imports read by the worker, ``import_jobs`` (#1054).
+
+The harness builds its schema with ``create_all``, so these run the
+migration's real ``upgrade()`` and ``downgrade()`` in a scratch schema, as
+``tests/sheets/test_level_waiting_migration`` does. The table is new, so
+there is nothing to backfill: the things to prove are that what the
+migration makes is what the model says (or ``create_all`` and a real
+database would disagree unseen), that its CHECK and its foreign keys behave,
+and that the downgrade leaves nothing of it.
+"""
+
+from __future__ import annotations
+
+import uuid
+from importlib import util
+from pathlib import Path
+
+import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
+MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "d1054a2b3c4e_import_jobs.py"
+
+
+def _module():
+    spec = util.spec_from_file_location("d1054a2b3c4e", MIGRATION)
+    module = util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_this_migration_is_the_one_head():
+    """The "one head" pin follows the newest migration (it moved here from
+    ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``)."""
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    scripts = ScriptDirectory.from_config(config)
+
+    assert list(scripts.get_heads()) == ["d1054a2b3c4e"]
+    assert scripts.get_revision("d1054a2b3c4e").down_revision == "c1007a1b2c3d"
+
+
+def test_the_migration_follows_the_house_style():
+    source = MIGRATION.read_text(encoding="utf-8")
+    assert "op.create_table(" not in source
+    assert "sa.Enum(" not in source
+    assert "CREATE TYPE" not in source
+    assert "def downgrade" in source and "DROP TABLE IF EXISTS import_jobs" in source
+
+
+async def _run(engine, *steps) -> dict:
+    """Make the two tables the migration refers to, apply *steps*, and say
+    what is there. In a scratch schema, in a transaction always rolled back."""
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    module = _module()
+    schema = f"mig1054_{uuid.uuid4().hex[:8]}"
+    user, campaign = uuid.uuid4(), uuid.uuid4()
+    async with engine.connect() as conn:
+        transaction = await conn.begin()
+        try:
+            await conn.execute(text(f"CREATE SCHEMA {schema}"))
+            await conn.execute(text(f"SET LOCAL search_path TO {schema}"))
+            await conn.execute(text("CREATE TABLE users (id UUID PRIMARY KEY)"))
+            await conn.execute(text("CREATE TABLE campaigns (id UUID PRIMARY KEY)"))
+            await conn.execute(text("INSERT INTO users VALUES (:i)"), {"i": user})
+            await conn.execute(
+                text("INSERT INTO campaigns VALUES (:i)"), {"i": campaign}
+            )
+
+            seen: dict = {"user": user, "campaign": campaign}
+            for step in steps:
+                if callable(step) and getattr(step, "is_sql", False):
+                    await step(conn, seen)
+                    continue
+
+                def apply(sync_conn, step=step):
+                    context = MigrationContext.configure(sync_conn)
+                    with Operations.context(context):
+                        step(module)
+
+                await conn.run_sync(apply)
+
+            seen["exists"] = (
+                await conn.execute(
+                    text("SELECT to_regclass(:name) IS NOT NULL"),
+                    {"name": f"{schema}.import_jobs"},
+                )
+            ).scalar()
+            if seen["exists"]:
+                seen["columns"] = {
+                    name: (kind, nullable == "YES")
+                    for name, kind, nullable in (
+                        await conn.execute(
+                            text(
+                                "SELECT column_name, data_type, is_nullable"
+                                " FROM information_schema.columns"
+                                " WHERE table_schema = :s AND table_name = 'import_jobs'"
+                            ),
+                            {"s": schema},
+                        )
+                    ).all()
+                }
+                seen["indexes"] = set(
+                    (
+                        await conn.execute(
+                            text(
+                                "SELECT indexname FROM pg_indexes"
+                                " WHERE schemaname = :s AND tablename = 'import_jobs'"
+                            ),
+                            {"s": schema},
+                        )
+                    ).scalars()
+                )
+            return seen
+        finally:
+            await transaction.rollback()
+
+
+def _sql(fn):
+    fn.is_sql = True
+    return fn
+
+
+def _up(module):
+    module.upgrade()
+
+
+def _down(module):
+    module.downgrade()
+
+
+async def test_the_upgrade_makes_the_table_the_model_describes(engine):
+    from sqlalchemy.dialects import postgresql
+
+    from app.models.import_job import IMPORT_STATUSES, ImportJob
+
+    seen = await _run(engine, _up)
+    assert seen["exists"] is True
+    table = ImportJob.__table__
+    assert set(seen["columns"]) == set(table.c.keys())
+    for column in table.c:
+        kind, nullable = seen["columns"][column.name]
+        assert nullable is column.nullable, column.name
+        compiled = column.type.compile(dialect=postgresql.dialect()).lower()
+        assert kind.split()[0] in compiled or compiled.split()[0] in kind, column.name
+    assert seen["indexes"] == {
+        "import_jobs_pkey",
+        "ix_import_jobs_user_created",
+        "ix_import_jobs_status",
+    }
+    assert {index.name for index in table.indexes} == {
+        "ix_import_jobs_user_created",
+        "ix_import_jobs_status",
+    }
+    # The CHECK's list is the model's.
+    source = MIGRATION.read_text(encoding="utf-8")
+    for status in IMPORT_STATUSES:
+        assert f"'{status}'" in source
+    (check,) = [c for c in table.constraints if c.name == "ck_import_jobs_status"]
+    for status in IMPORT_STATUSES:
+        assert f"'{status}'" in str(check.sqltext)
+
+
+async def test_a_status_outside_the_list_is_refused_and_the_keys_hold(engine):
+    @_sql
+    async def rows(conn, seen):
+        job = uuid.uuid4()
+        await conn.execute(
+            text(
+                "INSERT INTO import_jobs (id, user_id, status, campaign_id)"
+                " VALUES (:i, :u, 'done', :c)"
+            ),
+            {"i": job, "u": seen["user"], "c": seen["campaign"]},
+        )
+        # The defaults the model leans on.
+        row = (
+            await conn.execute(
+                text("SELECT created_at, heartbeat_at, result FROM import_jobs")
+            )
+        ).one()
+        assert row.created_at is not None and row.heartbeat_at is not None
+        assert row.result is None
+        # A state that is not one.
+        savepoint = await conn.begin_nested()
+        with pytest.raises(IntegrityError):
+            await conn.execute(
+                text(
+                    "INSERT INTO import_jobs (id, user_id, status) VALUES (:i, :u, 'reading')"
+                ),
+                {"i": uuid.uuid4(), "u": seen["user"]},
+            )
+        await savepoint.rollback()
+        # The campaign goes: the job stays, without it.
+        await conn.execute(text("DELETE FROM campaigns"))
+        assert (
+            await conn.execute(text("SELECT campaign_id FROM import_jobs"))
+        ).scalar() is None
+        # The person goes: their jobs go with them.
+        await conn.execute(text("DELETE FROM users"))
+        assert (
+            await conn.execute(text("SELECT count(*) FROM import_jobs"))
+        ).scalar() == 0
+
+    await _run(engine, _up, rows)
+
+
+async def test_the_downgrade_leaves_nothing_and_the_upgrade_runs_again(engine):
+    assert (await _run(engine, _up, _down))["exists"] is False
+    again = await _run(engine, _up, _down, _up)
+    assert again["exists"] is True
+    assert "planned_campaign_id" in again["columns"]

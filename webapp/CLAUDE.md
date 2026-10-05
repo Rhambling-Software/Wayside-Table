@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `e4f5a6b7c8da`** (campaign ownership).
+> **Current head: `d1054a2b3c4e`** (campaign imports read by the worker, #1054).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
@@ -237,7 +237,11 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 105. `b1c2d3e4f5a6` — a character's "heard as" aliases on an import stub (#580), so moving a campaign between instances keeps how its names are transcribed.
 106. `c2d3e4f5a6b7` — `sessions.audio_processing_started_at` (#534): the "Processing…" timer counts from the hand-off instead of the session's last edit.
 107. `d3e4f5a6b7c8` — campaign invites (#643): `campaign_invites`, `invite_redemptions`, `campaign_join_requests`, `campaigns.join_requires_approval`; every old `campaigns.invite_code` becomes an invite expiring 7 days after upgrade, and the column is dropped.
-108. `e4f5a6b7c8da` — **(head)** campaign ownership (#644): `campaigns.owner_id` (NOT NULL, FK users ON DELETE RESTRICT) and `campaign_ownership_offers` (TEXT + CHECK `outcome`, partial unique index allowing one open offer per campaign). Backfilled from each campaign's earliest-joined GM (`joined_at`, then `user_id`); **the upgrade raises, naming the campaigns, if any has no GM** rather than leaving a NULL or inventing an owner. Not `e4f5a6b7c8d9`, which the naming pattern suggests: that id is already #21 in this chain, and a duplicate revision id gives Alembic two heads.
+108. `e4f5a6b7c8da` — campaign ownership (#644): `campaigns.owner_id` (NOT NULL, FK users ON DELETE RESTRICT) and `campaign_ownership_offers` (TEXT + CHECK `outcome`, partial unique index allowing one open offer per campaign). Backfilled from each campaign's earliest-joined GM (`joined_at`, then `user_id`); **the upgrade raises, naming the campaigns, if any has no GM** rather than leaving a NULL or inventing an owner. Not `e4f5a6b7c8d9`, which the naming pattern suggests: that id is already #21 in this chain, and a duplicate revision id gives Alembic two heads.
+
+    *(The migrations from here to `c1007a1b2c3d` are not written up in this list; `alembic history` has every one.)*
+
+157. `d1054a2b3c4e` — **(head)** campaign imports read by the worker (#1054, D281): `import_jobs`, one row per import (UUID PK; `user_id` FK users ON DELETE CASCADE, who started it and the only person besides an administrator who may read it; TEXT `status` + CHECK `receiving`/`waiting`/`working`/`done`/`failed`, not a PG enum; `created_at`, `heartbeat_at`, `started_at`, `finished_at`; `limit_bytes`; `planned_campaign_id`, the id the new campaign is to have, written before any file is stored under it and with no FK because until the commit there is no such campaign; `campaign_id` FK campaigns ON DELETE SET NULL; `result` JSONB, the body the import route answered before; `status_code` and `detail`, the refusal's status and sentence; indexes on `(user_id, created_at)` and `status`). Revises `c1007a1b2c3d`. The backend receives the upload and the worker reads it (`app/tasks/import_jobs.py`): the campaign and the job's `done` are **one commit**, which is why a job that reads `working` is known to have no campaign and its files can be removed. The import limits (two on a server, one a person) are counted from this table. Additive; the downgrade drops the table.
 
 Note: `i7j8k9l0m1n2` (18) is a branch point — `j1k2l3m4n5o6` (NPC tracker) and
 `j8k9l0m1n2o3` (campaign archive) both descend from it, and `f6g7h8i9j0k1` (22)
@@ -266,6 +270,7 @@ is the merge point. Single linear head thereafter.
 | `UserWeeklyAvailability` | `user_weekly_availability` | Standing weekly availability window (#104), in the **user's own** timezone. |
 | `UserAbsence` | `user_absences` | Date-range absence (#104), with optional note. |
 | `SessionAtRiskNotified` | `session_at_risk_notified` | Sent-marker (#104) keyed on `(session_id, confirmed_time)`; one at-risk warning per session, re-arms on reschedule. |
+| `ImportJob` | `import_jobs` | A campaign import from its upload to its answer (#1054). TEXT `status` + CHECK. Its states are moved by plain UPDATEs that say which state they move from, so read one with `import_jobs.get_job`, never `db.get`. The upload itself is a file in `media/private/.imports/<id>.zip`, removed on every outcome. |
 | `GenerationResult` | `generation_results` | GM Workbench output + async status (#138). TEXT `status` + CHECK, not a PG enum. Carries `session_id`, which is what let the shelf reference it. |
 | `ShelfCard` | `shelf_cards` | One card on a session's shelf (#239). Always holds a self-sufficient `snapshot`, so it stays renderable when its source is pruned. Source FKs are SET NULL, not CASCADE. `position` is the GM's placement and is **never** auto-reflowed. |
 | `ShelfPin` | `shelf_pins` | Campaign-level carry-forward interval over the session timeline (#254): `start_session_id` with optional `end_session_id`. Coverage is computed live by scheduled date, so rescheduling a boundary session moves the interval. |
@@ -341,7 +346,7 @@ must be declared **before** parameterised paths (`/{campaign_id}`).
 
 ## Celery tasks
 
-All tasks live in `backend/app/tasks/reminder_tasks.py`. Key tasks:
+Most tasks live in `backend/app/tasks/reminder_tasks.py`; a map's tiles are in `map_tiles.py` and a campaign import's reading in `import_jobs.py` (#1054: tried once, never retried after a worker's death, and under the lock a map's picture takes). Key tasks:
 
 | Task name | When fired |
 |---|---|
