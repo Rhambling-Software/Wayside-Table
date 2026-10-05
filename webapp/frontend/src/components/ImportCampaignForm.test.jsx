@@ -6,7 +6,12 @@
 
 import { render, screen, within } from "@testing-library/react";
 import { ApiError } from "../api/client.js";
-import { fileLeftOutLine, ImportedBanner, ImportFailedBanner } from "./ImportCampaignForm.jsx";
+import {
+  fileLeftOutLine,
+  ImportedBanner,
+  ImportFailedBanner,
+  ruleLinksNote,
+} from "./ImportCampaignForm.jsx";
 
 const imported = { id: "c7", name: "The Amberwake Accord", unlinked_member_count: 4 };
 
@@ -259,5 +264,116 @@ describe("ImportFailedBanner (#991 part 2)", () => {
     rerender(<ImportFailedBanner error={new ApiError("Internal Server Error", 500, { detail: "Internal Server Error" })} />);
     expect(screen.getByText(OURS)).toBeInTheDocument();
     expect(screen.queryByText("Internal Server Error")).toBeNull();
+  });
+});
+
+describe("what became of the rules (#1070, IS-491)", () => {
+  const none = { relinked: 0, other_version: 0, left_alone: 0, no_pack: 0, no_entry: 0 };
+
+  it("says nothing when the file had no rules, or the server is an older one", () => {
+    const { rerender } = render(<ImportedBanner imported={{ ...imported, rule_links: none }} />);
+    expect(screen.queryByText(/content pack/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    rerender(<ImportedBanner imported={imported} />);
+    expect(screen.queryByText(/content pack/)).toBeNull();
+    expect(ruleLinksNote(undefined)).toBeNull();
+    expect(ruleLinksNote(null)).toBeNull();
+  });
+
+  it("says how many rules found their pack, quietly, when all of them did", () => {
+    const { rerender } = render(
+      <ImportedBanner imported={{ ...imported, rule_links: { ...none, relinked: 3 } }} />,
+    );
+    expect(screen.getByText("3 rules are linked to their content packs again")).toBeInTheDocument();
+    expect(
+      screen.getByText("Each opens its entry in the pack, as it did before."),
+    ).toBeInTheDocument();
+    // Good news is not an alert.
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    rerender(<ImportedBanner imported={{ ...imported, rule_links: { ...none, relinked: 1 } }} />);
+    expect(screen.getByText("1 rule is linked to its content pack again")).toBeInTheDocument();
+    expect(screen.getByText("It opens its entry in the pack, as it did before.")).toBeInTheDocument();
+  });
+
+  it("says when a linked rule found another version of its pack", () => {
+    expect(ruleLinksNote({ ...none, relinked: 4, other_version: 1 }).lines).toEqual([
+      "Each opens its entry in the pack, as it did before.",
+      "1 linked rule found a pack that is not known to be the version this campaign used, so its entry may read differently.",
+    ]);
+    expect(ruleLinksNote({ ...none, relinked: 4, other_version: 4 }).lines[1]).toBe(
+      "4 linked rules found a pack that is not known to be the version this campaign used, so their entries may read differently.",
+    );
+  });
+
+  it("says a rule stands alone because this server has no such pack, and what to do", () => {
+    render(
+      <ImportedBanner
+        imported={{ ...imported, rule_links: { ...none, left_alone: 1, no_pack: 1 } }}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("1 rule is not linked to a content pack")).toBeInTheDocument();
+    expect(
+      within(alert).getByText(
+        "It came over with its own copy of the rule, and reads as it did. It cannot open the pack’s entry. This server does not have the content pack for it. Once an administrator has loaded it, import the file again and the rule is linked.",
+      ),
+    ).toBeInTheDocument();
+    // The import itself is still said to have worked.
+    expect(screen.getByText("Imported “The Amberwake Accord”")).toBeInTheDocument();
+  });
+
+  it("says a rule stands alone because the pack here has no such entry", () => {
+    expect(ruleLinksNote({ ...none, left_alone: 2, no_entry: 2 })).toEqual({
+      kind: "warn",
+      title: "2 rules are not linked to a content pack",
+      lines: [
+        "Each came over with its own copy of the rule, and reads as it did. They cannot open the pack’s entry.",
+        "The content pack here has no entry by the name of these rules.",
+      ],
+    });
+  });
+
+  it("counts each reason, and the rules that were linked, when there are both", () => {
+    render(
+      <ImportedBanner
+        imported={{
+          ...imported,
+          rule_links: { relinked: 5, other_version: 2, left_alone: 4, no_pack: 3, no_entry: 1 },
+        }}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("4 rules are not linked to a content pack")).toBeInTheDocument();
+    expect(
+      within(alert).getByText(
+        "Each came over with its own copy of the rule, and reads as it did. They cannot open the pack’s entry. This server does not have the content pack for 3 rules. Once an administrator has loaded it, import the file again and the rules are linked. The content pack here has no entry by the name of 1 rule. 5 other rules are linked to their content packs again. 2 linked rules found a pack that is not known to be the version this campaign used, so their entries may read differently.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("gives no reason for a rule left alone for neither (a second card of one rule on a shelf)", () => {
+    expect(ruleLinksNote({ ...none, relinked: 1, left_alone: 1 }).lines).toEqual([
+      "It came over with its own copy of the rule, and reads as it did. It cannot open the pack’s entry.",
+      "1 other rule is linked to its content pack again.",
+    ]);
+  });
+
+  it("stands beside the sheets and the files that did not come", () => {
+    render(
+      <ImportedBanner
+        imported={{
+          ...imported,
+          sheets_left_out: [{ page: "The harbour pilot", rules: "Saltmaw creature, version 2" }],
+          files_left_out: [{ kind: "attachment", name: "The harbour pilot", reason: "limit", size_bytes: 5000 }],
+          rule_links: { ...none, left_alone: 1, no_pack: 1 },
+        }}
+      />,
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(3);
+    expect(screen.getByText("1 sheet did not come over")).toBeInTheDocument();
+    expect(screen.getByText("1 file did not come over")).toBeInTheDocument();
+    expect(screen.getByText("1 rule is not linked to a content pack")).toBeInTheDocument();
   });
 });

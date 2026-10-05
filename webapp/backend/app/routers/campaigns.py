@@ -1389,6 +1389,23 @@ class ImportFileLeftOut(BaseModel):
     size_bytes: int | None = None
 
 
+class ImportRuleLinks(BaseModel):
+    """How many of the file's rules (shelf cards, pins and prep items of a
+    rule, and pages made from one) found their rules pack on this server."""
+
+    # Linked to the pack's record again.
+    relinked: int = 0
+    # Of those, the ones whose pack here is not known to be the version the
+    # file was made with: the record is found by name, and may read otherwise.
+    other_version: int = 0
+    # Brought in with their own copy and no link.
+    left_alone: int = 0
+    # Of those: this server has no such pack in use.
+    no_pack: int = 0
+    # Of those: the pack is here and has no record of that name.
+    no_entry: int = 0
+
+
 class ImportResponse(BaseModel):
     id: uuid.UUID
     name: str
@@ -1397,6 +1414,9 @@ class ImportResponse(BaseModel):
     # came in, with the block they printed; loading the rules and importing
     # again brings the sheets. See ``sheet_archive``.
     sheets_left_out: list[ImportLeftOut] = Field(default_factory=list)
+    # What became of the links to rules packs (#1070, export schema 19). All
+    # zero for a file that carries none. See ``rules_archive``.
+    rule_links: ImportRuleLinks = Field(default_factory=ImportRuleLinks)
     # The files that did not come (#991 part 2, export schema 18), each with
     # the page or the map it belongs to. See ``files_archive``.
     files_left_out: list[ImportFileLeftOut] = Field(default_factory=list)
@@ -1545,6 +1565,7 @@ async def import_campaign_endpoint(
         name=campaign.name,
         unlinked_member_count=stub_count,
         sheets_left_out=report.get("sheets_left_out") or [],
+        rule_links=report.get("rule_links") or {},
         files_left_out=report.get("files_left_out") or [],
     )
 
@@ -7836,7 +7857,16 @@ async def regenerate_session_title_suggestions(
 # pages in without their files and the campaign without its map and say
 # nothing, so the version says the file carries them and an older one refuses
 # it. See ``files_archive`` and ``atlas_archive``.
-EXPORT_SCHEMA_VERSION = "18"
+#
+# 19 (#1070): a rule keeps its link to its rules pack. A shelf card, a pin and
+# a prep item of a rule carry ``rule_ref``, and a page made from a pack's
+# record carries ``based_on_rule``: the pack by its key and the record by its
+# kind and slug, never an id. An import makes the link again where this
+# server has the pack and the record, and says how many it made. An older
+# Quest Board would bring every one of them in standing alone and say
+# nothing, so the version says the file carries them and an older one refuses
+# it. See ``rules_archive``.
+EXPORT_SCHEMA_VERSION = "19"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -7919,6 +7949,7 @@ async def export_campaign(
         files_archive,
         party_archive,
         prep_shelf_archive,
+        rules_archive,
         quest_archive,
         safety_service,
         sheet_archive,
@@ -8029,6 +8060,11 @@ async def export_campaign(
     # off a page (below, and in ``discussion_archive`` and
     # ``prep_shelf_archive``) is keyed on both, as it is in the campaign.
     all_pages = [*lore_entries, *binned_pages]
+    # The rules-pack record each page was made from (v19, #1070), named the
+    # way another server can find it. See ``rules_archive``.
+    page_rule_refs = await rules_archive.refs_out(
+        db, [e.source_reference_entry_id for e in all_pages]
+    )
     lore_key: dict[uuid.UUID, str] = {e.id: str(i) for i, e in enumerate(all_pages)}
     # What is in the bin and does not travel (a binned proposal), for the
     # rows that would otherwise carry a copy of one: a wiki card's snapshot
@@ -8487,6 +8523,9 @@ async def export_campaign(
                 # goes: into ``wiki_bin`` with a binned page.
                 "quest": quests_out.get(e.id),
                 "sheet": sheets_out.get(e.id),
+                # v19 (#1070): "Based on Marsh viper", for a page made from
+                # a rules pack's record. None for every other page.
+                rules_archive.PAGE_REF: page_rule_refs.get(e.source_reference_entry_id),
                 "owners": [
                     {
                         "member_key": member_key.get(owner["user_id"]),

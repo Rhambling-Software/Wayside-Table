@@ -22,10 +22,14 @@ table was shown, so each reveal carries the audience it was shown to.
 * A **session**, a **wiki page**, a **scene**, a **pin** and a **card** are
   named by the file's own keys, and come back as the new campaign's rows. A
   key that names nothing comes back as no link, never as a guess.
-* A **Workbench run** does not travel (the run history is the old server's),
-  and a **rule** is a record of a content pack the new server may not have. A
-  card, a pin or an item of either comes back with no live link and reads from
-  its snapshot, which is what it does already when a run is swept or a pack is
+* A **Workbench run** does not travel (the run history is the old server's).
+  A card, a pin or an item of one comes back with no live link and reads from
+  its snapshot, which is what it does already when a run is swept.
+* A **rule** is a record of a content pack the new server may not have. Since
+  schema 19 (#1070) the file names the pack and the record
+  (``rules_archive``), and the card, pin or item is linked again where this
+  server has both; otherwise, and in every older file, it comes back with no
+  live link and reads from its snapshot, as it does when a pack is
   re-imported.
 * A plan's parts name their cards and its NPCs their pages, by key.
 * **Members are not named anywhere**: whoever made a card or showed a reveal
@@ -78,8 +82,9 @@ session keys are all it needs. Where a pin covers a shelf that already has a
 card of the same source and nobody has opened that shelf since, the source
 campaign would make that card the pin's on the next read
 (``shelf_service.reconcile_pins``). The export writes that adoption into the
-file, because a generated or a rule card has no source id after the import for
-the new campaign to match it by.
+file, because a generated card, and a rule card whose pack the new server does
+not have, has no source id after the import for the new campaign to match it
+by.
 """
 
 from __future__ import annotations
@@ -100,7 +105,7 @@ from app.models.prep_item import PREP_ITEM_KINDS, PREP_ITEM_SECTIONS, PrepItem
 from app.models.prep_sheet import PrepSheet
 from app.models.scene import Scene
 from app.models.session import SessionStatus
-from app.models.shelf_card import SHELF_CARD_KINDS, ShelfCard
+from app.models.shelf_card import SHELF_CARD_KIND_RULE, SHELF_CARD_KINDS, ShelfCard
 from app.models.shelf_pin import ShelfPin
 from app.models.shelf_reveal import (
     REVEAL_KIND_HANDOUT,
@@ -111,7 +116,7 @@ from app.models.shelf_reveal import (
 )
 from app.schemas.prep import WANT_MAX, PrepPlanIn
 from app.schemas.scene import SCENE_NAME_MAX, clean_scene_name
-from app.services import archive_bin, scene_service, shelf_service
+from app.services import archive_bin, rules_archive, scene_service, shelf_service
 
 #: How each section says whose it is.
 GM_ONLY = {"kind": AUDIENCE_GM}
@@ -325,6 +330,12 @@ async def export_sections(
         and not of_a_binned_page(i)
     ]
 
+    # The rules-pack record behind each rule (v19, #1070), named the way
+    # another server can find it: never its id. See ``rules_archive``.
+    rule_refs = await rules_archive.refs_out(
+        db, [row.reference_entry_id for row in (*pins, *cards, *items)]
+    )
+
     return {
         "story_arcs": {
             "audience": GM_ONLY,
@@ -371,6 +382,7 @@ async def export_sections(
                     "section": i.section,
                     "kind": i.kind,
                     "lore_key": lore_key.get(i.lore_entry_id),
+                    rules_archive.CARD_REF: rule_refs.get(i.reference_entry_id),
                     "snapshot": i.snapshot or {},
                     "pin_key": pin_key.get(i.pin_id),
                     "sort": i.sort,
@@ -396,6 +408,7 @@ async def export_sections(
                     "key": pin_key[p.id],
                     "card_kind": p.card_kind,
                     "lore_key": lore_key.get(p.lore_entry_id),
+                    rules_archive.CARD_REF: rule_refs.get(p.reference_entry_id),
                     "snapshot": p.snapshot or {},
                     "scene_key": scene_key.get(p.scene_id),
                     "start_session_key": session_key[p.start_session_id],
@@ -413,6 +426,7 @@ async def export_sections(
                     "session_key": session_key[c.session_id],
                     "card_kind": c.card_kind,
                     "lore_key": lore_key.get(c.lore_entry_id),
+                    rules_archive.CARD_REF: rule_refs.get(c.reference_entry_id),
                     "snapshot": c.snapshot or {},
                     # A rules creature's own hit points and conditions (D207).
                     "resources": c.resources,
@@ -599,6 +613,7 @@ async def import_sections(
     importing_user_id: uuid.UUID,
     session_by_key: dict,
     lore_by_key: dict,
+    rules: rules_archive.Links | None = None,
 ) -> dict[str, CampaignArc]:
     """Add the archive's arcs, prep and shelf to the new campaign, inside the
     caller's transaction. An archive from before schema 15 has none of the
@@ -606,8 +621,29 @@ async def import_sections(
     import does.
 
     Returns the arcs it made by the file's keys (schema 17), for the quests
-    that name one; the first arc to claim a key keeps it."""
+    that name one; the first arc to claim a key keeps it.
+
+    *rules* is what this server holds of the rules-pack records the file
+    names (v19, #1070): a rule's card, pin or item is linked to its record
+    again through it, and stands alone when it finds none. Without it (a file
+    older than 19) every rule stands alone, as it always did."""
     now = datetime.now(timezone.utc)
+    rules = rules if rules is not None else rules_archive.Links()
+
+    def rule_of(raw: dict, kind, *, unless=None) -> tuple:
+        """A rule row's record here, and its snapshot. The snapshot is the
+        row's own copy and comes in as it is; where the link is made its
+        ``pack_id``, the old server's, is this server's pack."""
+        snapshot = _dict(raw.get("snapshot"))
+        if kind != SHELF_CARD_KIND_RULE:
+            return None, snapshot
+        found = rules.link(raw.get(rules_archive.CARD_REF), unless=unless)
+        if found is None:
+            return None, snapshot
+        if "pack_id" in snapshot:
+            snapshot = {**snapshot, "pack_id": str(found.pack_id)}
+        return found.entry_id, snapshot
+
     # The rows these point at (sessions, pages) must exist before they do.
     await db.flush()
 
@@ -699,12 +735,14 @@ async def import_sections(
         if raw.get("end_session_key") is not None and end is None:
             # An ended pin whose end can't be found would ride for ever.
             continue
+        rule_id, snapshot = rule_of(raw, raw["card_kind"])
         pin = ShelfPin(
             id=uuid.uuid4(),
             campaign_id=campaign_id,
             card_kind=raw["card_kind"],
             lore_entry_id=page.id if page else None,
-            snapshot=_dict(raw.get("snapshot")),
+            reference_entry_id=rule_id,
+            snapshot=snapshot,
             scene_id=scene.id if scene else None,
             start_session_id=start.id,
             shelf_start_session_id=shelf_start.id if shelf_start else None,
@@ -721,6 +759,10 @@ async def import_sections(
     # A shelf has one card of a page (``uq_shelf_cards_session_lore``); a
     # second in the file stands for the first.
     page_cards: dict[tuple[uuid.UUID, uuid.UUID], ShelfCard] = {}
+    # And one card of a pack's record (``uq_shelf_cards_session_reference``).
+    # A second in the file keeps its own notes and its own copy, so it comes
+    # in as a card of its own, standing alone.
+    rule_cards: set[tuple[uuid.UUID, uuid.UUID]] = set()
     # ``removed_at`` is not a deletion here: a card taken off its shelf comes
     # in, taken off. ``deleted_at`` is.
     for position, raw in enumerate(_live_rows(shelf.get("cards"))):
@@ -739,12 +781,21 @@ async def import_sections(
         scene = scene_by_key.get(_key(raw.get("scene_key")))
         pin = pin_by_key.get(_key(raw.get("pin_key")))
         removed = _parse(raw.get("removed_at"))
+        rule_id, snapshot = rule_of(
+            raw,
+            raw["card_kind"],
+            unless=lambda found, shelf_id=session.id: (shelf_id, found.entry_id)
+            in rule_cards,
+        )
+        if rule_id is not None:
+            rule_cards.add((session.id, rule_id))
         card = ShelfCard(
             id=uuid.uuid4(),
             session_id=session.id,
             card_kind=raw["card_kind"],
             lore_entry_id=page.id if page else None,
-            snapshot=_dict(raw.get("snapshot")),
+            reference_entry_id=rule_id,
+            snapshot=snapshot,
             resources=_resources(raw.get("resources")),
             position=_dict(raw.get("position")),
             tonight_notes=_text(raw.get("tonight_notes")),
@@ -857,6 +908,7 @@ async def import_sections(
         page = page_for(raw.get("lore_key"))
         pin = pin_by_key.get(_key(raw.get("pin_key")))
         sort = raw.get("sort")
+        rule_id, snapshot = rule_of(raw, raw["kind"])
         db.add(
             PrepItem(
                 id=uuid.uuid4(),
@@ -865,7 +917,8 @@ async def import_sections(
                 section=raw["section"],
                 kind=raw["kind"],
                 lore_entry_id=page.id if page else None,
-                snapshot=_dict(raw.get("snapshot")),
+                reference_entry_id=rule_id,
+                snapshot=snapshot,
                 pin_id=pin.id if pin else None,
                 sort=sort
                 if isinstance(sort, int) and not isinstance(sort, bool)

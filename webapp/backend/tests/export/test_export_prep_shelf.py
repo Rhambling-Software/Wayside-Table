@@ -348,7 +348,7 @@ async def _seed(api, world, db) -> dict:
     }
     sheet.plan_drafted_at = now
     await db.flush()
-    return {"later": later, "pack": pack}
+    return {"later": later, "pack": pack, "drowner": drowner}
 
 
 async def _export(api, world) -> tuple[bytes, dict]:
@@ -419,7 +419,7 @@ async def test_the_export_carries_prep_arcs_and_the_shelf_marked_as_the_gms(
     await _seed(api, world, db)
     content, data = await _export(api, world)
 
-    assert data["schema_version"] == "18"
+    assert data["schema_version"] == "19"
     for section in ("story_arcs", "prep", "shelf"):
         assert data[section]["audience"] == {"kind": "gm"}, section
 
@@ -491,7 +491,7 @@ async def test_the_export_carries_prep_arcs_and_the_shelf_marked_as_the_gms(
 
 
 async def test_an_import_puts_the_shelf_back_on_its_sessions(api, world, db):
-    await _seed(api, world, db)
+    seeded = await _seed(api, world, db)
     content, _ = await _export(api, world)
     new_id = await _import(api, content)
     sessions = await _sessions(db, new_id)
@@ -519,11 +519,13 @@ async def test_an_import_puts_the_shelf_back_on_its_sessions(api, world, db):
     assert cards["note"]["scene_id"] is None
     assert cards["note"]["revealed"] is True
     assert cards["note"]["player_text"] == "A toll board, freshly cut."
-    # A run and a rule have no live link here: they read from what they kept.
+    # A run has no live link here: it reads from what it kept.
     assert cards["generation"]["generation_result_id"] is None
     assert cards["generation"]["snapshot"]["output"]["read_aloud"].startswith("Lamps")
     assert cards["generation"]["revealed"] is False
-    assert cards["rule"]["reference_entry_id"] is None
+    # A rule is its pack's record again, since this server has the pack
+    # (#1070, schema 19; ``test_export_rule_links`` has the rest of it).
+    assert cards["rule"]["reference_entry_id"] == str(seeded["drowner"].id)
     assert cards["rule"]["snapshot"]["title"] == "Tide Drowner"
     assert cards["rule"]["resources"] == {
         "hp": {"current": 9, "temp": 0},
@@ -583,7 +585,7 @@ async def test_a_pin_still_takes_up_the_card_of_its_source(api, world, db):
 
 
 async def test_an_import_puts_prep_and_arcs_back(api, world, db):
-    await _seed(api, world, db)
+    seeded = await _seed(api, world, db)
     content, _ = await _export(api, world)
     new_id = await _import(api, content)
     sessions = await _sessions(db, new_id)
@@ -619,7 +621,7 @@ async def test_an_import_puts_prep_and_arcs_back(api, world, db):
     ]
     assert items["note"]["snapshot"]["title"] == "Remember"
     assert items["lore"]["lore_entry_id"] == str(pages["The Tidewatch Ledger"].id)
-    assert items["rule"]["reference_entry_id"] is None
+    assert items["rule"]["reference_entry_id"] == str(seeded["drowner"].id)
     assert items["rule"]["snapshot"]["title"] == "Tide Drowner"
     assert items["generation"]["generation_result_id"] is None
     assert items["generation"]["snapshot"]["output"] == {
@@ -717,7 +719,7 @@ async def test_a_player_of_the_new_campaign_reads_only_what_was_shown(api, world
 
 
 async def test_importing_twice_makes_two_campaigns_that_share_nothing(api, world, db):
-    await _seed(api, world, db)
+    seeded = await _seed(api, world, db)
     content, _ = await _export(api, world)
     first = await _import(api, content)
     second = await _import(api, content)
@@ -798,7 +800,9 @@ async def test_importing_twice_makes_two_campaigns_that_share_nothing(api, world
             assert card.pin_id is None or card.pin_id in own["pins"]
             assert card.scene_id is None or card.scene_id in own["scenes"]
             assert card.generation_result_id is None
-            assert card.reference_entry_id is None
+            # A rules pack is the server's, not a campaign's: the one thing
+            # two imports of a file may both point at (#1070).
+            assert card.reference_entry_id in (None, seeded["drowner"].id)
 
 
 # ── Older files, and files somebody edited ───────────────────────────────────

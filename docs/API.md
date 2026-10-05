@@ -5249,7 +5249,7 @@ The worker must be running for a map to get its picture (`docs/OPERATIONS.md`, "
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `data.json` — everything, for `POST /api/campaigns/import` (schema version 18: each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–17, including 2–10's `private`/`public` notes and `session_notes`)
+- `data.json` — everything, for `POST /api/campaigns/import` (schema version 19: a rule names its content pack and its record in it, as `rule_ref` on a shelf card, a pin and a prep item and `based_on_rule` on a page, described below (#1070); since 18, each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–17, including 2–10's `private`/`public` notes and `session_notes`)
 - `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
 - `wiki/<type>_<title>.md` — one file per approved lore entry that is not in the bin. A quest's file has a `## Quest` section (status, main or side, who gave it, the reward, the sessions it started and ended in, and its objectives), and a page with a sheet a `## Stat block` section (the block as the page prints it). Both are the GM's own view: an objective or a line the table does not read is there, followed by `  - Visibility: <kind>`, as a fact is
 - `media/lore/<key>.<ext>` — a live page's picture; `media/bin/lore/<key>.<ext>` — the picture of a page in the bin
@@ -5265,7 +5265,7 @@ The archive contains:
 
 Any signed-in user. `multipart/form-data` with one field, `file`: the export's `.zip`. It always makes a new campaign, owned and run by whoever imports it. Rate limit: 5 a minute.
 
-**Response `201`:** `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }], "files_left_out": [{ "kind": "picture|attachment|map", "name": "string", "reason": "export|limit|pixels|too_large|count", "size_bytes": 0 }] }`. `files_left_out` (schema 18) is each file that did not come, with the page or the map it belongs to: see "Files and the map", below. Both lists are `[]` when everything came.
+**Response `201`:** `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }], "files_left_out": [{ "kind": "picture|attachment|map", "name": "string", "reason": "export|limit|pixels|too_large|count", "size_bytes": 0 }], "rule_links": { "relinked": 0, "other_version": 0, "left_alone": 0, "no_pack": 0, "no_entry": 0 } }`. `files_left_out` (schema 18) is each file that did not come, with the page or the map it belongs to: see "Files and the map", below. Both lists are `[]` when everything came. `rule_links` (schema 19) counts the rules that found their content pack on this server and the ones that did not: see "Rules and their content packs", below. Every count is `0` for a file with no rules and for a file older than schema 19.
 
 **The file's size.** The largest file an import takes is an instance setting, **1 GB unless an administrator has changed it** (`GET|PUT /api/admin/settings/import-limit`, 100 MB to 4 GB). The limit is the file's own size, and the same number bounds what the archive may unpack to.
 
@@ -5494,6 +5494,56 @@ What an import does with it:
 
 **A refused or failed import leaves no file behind.** Files are written as the import reads them, under the new campaign's id. If the import does not commit, for any reason and at any point (a refusal on the last map as much as on the first page, an error, the client going away), everything stored under that id is removed. Before this a page's picture written by a failed import stayed in the private store, with no row to serve it by.
 
+#### Rules and their content packs (schema 19, #1070)
+
+Four of a campaign's rows point at a record of a content pack: a shelf card, a pin and a prep item of kind `rule`, and a wiki page made from a record with "Make it ours" (the page's "Based on …"). Each keeps its own copy of what it shows (a card's `snapshot`, a page's text), so it reads without the record. The link is what opens the record again, and what tells a pin that a shelf already has its rule. Before schema 19 no link travelled and every rule came back standing alone.
+
+A content pack is loaded per server by an administrator, so a record's id means nothing anywhere else. The file names the record the way a person would:
+
+```json
+"rule_ref": {
+  "pack": {"key": "amberwake-bestiary", "scope": "instance", "system_key": "dnd5e",
+           "version": "1.2", "sha256": "9f2c…"},
+  "kind": "creature",
+  "slug": "tide-drowner"
+}
+```
+
+| Part | Says | Length |
+|------|------|--------|
+| `pack.key` | The pack's key: one per server for an instance pack, and the same whenever the same source is loaded | 200 |
+| `pack.scope` | `instance` (an administrator's pack, which every campaign may search) or `campaign` (the campaign's own) | |
+| `pack.system_key` | The game system the pack is loaded for | 100 |
+| `pack.version` | What the pack calls its version; `null` when its format does not say | 100 |
+| `pack.sha256` | The hash of the file the pack was loaded from; `null` when it was not recorded | 64 |
+| `kind`, `slug` | The record in the pack: a kind (`creature`, `spell`, …) and a slug, unique together in a pack and unchanged when the pack is loaded again | slug 200 |
+
+A shelf card, a pin and a prep item carry it as `rule_ref`, and a page as `based_on_rule`; each is `null` on a row that is not a rule's. **No id is written, and none is read**: `entry_id`, `pack_id` or any other key beside these is ignored. (A rule card's `snapshot` still holds the old server's `pack_id`, as it did; nothing reads it, and an import that makes the link writes this server's over it.)
+
+What an import does with one, looking only among this server's instance packs that are in use:
+
+| This server has | The row |
+|-----------------|---------|
+| The pack, with a record of that kind and slug, and the same `sha256` (or, where either side has no hash, the same stated `version`) | Linked to that record. Counted in `relinked` |
+| The pack at another version, or one that does not say, with a record of that kind and slug | Linked to that record, which may read differently. Counted in `relinked` and in `other_version` |
+| The pack, without a record of that kind and slug | Stands alone. Counted in `left_alone` and `no_entry` |
+| No such pack | Stands alone. Counted in `left_alone` and `no_pack` |
+
+"No such pack" is also: a pack that is **disabled**, still loading or failed; a pack of that key loaded for another game system than the file names; a pack named by a rightsholder's notice that is **received or being reviewed** (one nobody has decided; a notice that was turned down, or one that has been acted on, leaves the pack's own status to say); and a **campaign's own pack** (`"scope": "campaign"`), which stays behind with the old campaign and is never matched to an instance pack of the same key. The answer does not say which of these it was, so it never says that a pack an administrator took down exists.
+
+- **A row that stands alone is whole.** It is what every imported rule was before schema 19: the card shows what it kept, and its hit points and conditions are its own.
+- **A reference that is not one is ignored**, and the row stands alone without being counted: a part missing, text where an object belongs, a name longer than the lengths above, a kind that is not a record's, text with a NUL or half a surrogate pair. It is never a reason to refuse the import. A reference on a card, a pin or an item that is not a `rule` is not read.
+- **Nothing of a reference is stored.** It is compared with what this server holds, and that is all.
+- **A shelf holds one card of a record.** If the file has two cards of one record on one session, the second comes in as a card of its own, standing alone (counted in `left_alone` with neither reason).
+- **An import looks for at most 5,000 different records.** Rules past that stand alone.
+- **A file older than schema 19 is read as it always was**: a `rule_ref` or `based_on_rule` in one is not read, and every rule stands alone.
+
+```json
+"rule_links": {"relinked": 6, "other_version": 2, "left_alone": 3, "no_pack": 2, "no_entry": 1}
+```
+
+`relinked` and `left_alone` count rows (a card, a pin, an item, a page), not records: one rule pinned across four sessions is five rows. Loading the pack on this server and importing the file again links what `no_pack` left alone. **A sheet's own rows** (a character's feats and spells, in `sheet.entries[].ref`) are not part of this: they are matched as they were before 19.
+
 #### What is in any other bin does not travel (#990)
 
 A soft-deleted row other than a wiki page is left out of the archive, `data.json` and the Markdown files alike, and so is everything in the file that hangs off it. An import cannot put those rows in a bin, so one in a file could only come back live.
@@ -5536,7 +5586,8 @@ What an import does with them:
 - **A reveal is never wider than it was shown.** `audience` is `{kind, member_keys, characters}`. `table` and `party` (the main party) come back as they were; `chosen`, `mine`, and a party other than the main one come back as `gm`, because nobody they name has an account in the new campaign. `taken_back: true` comes back taken back. A page's reveal is dropped when its page is not in the file (a reveal of a page in the bin comes back, beside its page in the bin: #1009), and a card's reveal marked for anybody but the table is dropped: a card's reveal is always read by the whole table.
 - **A card taken off a shelf travels, with `removed_at`.** It still stands for its pin on that session, so the pin does not put it back.
 - **A pin's three session keys are its whole span**, so it rides the later sheets and shelves as it did. Where a pin would have taken up a hand-added card of the same source on the next read of a shelf, that card's `pin_key` already says so.
-- **A Workbench run does not travel, nor does a content pack's record.** A `generation` or `rule` card, pin or item comes back with no live link and reads from its `snapshot`, as it does when a run is swept or a pack is re-imported. A rules creature's hit points and conditions (`resources`) are kept. The plan keeps its text, not the run that drafted it.
+- **A Workbench run does not travel.** A `generation` card, pin or item comes back with no live link and reads from its `snapshot`, as it does when a run is swept. The plan keeps its text, not the run that drafted it.
+- **A content pack's record does not travel either, but its name does (schema 19, #1070).** A `rule` card, pin or item carries `rule_ref`, and is linked to the record again where this server has the pack and the record: see "Rules and their content packs", above. Otherwise, and in every file older than 19, it comes back with no live link and reads from its `snapshot`, as it does when a pack is re-imported. A rules creature's hit points and conditions (`resources`) are kept either way.
 
 What is left out: Discord message and channel ids (a reveal comes back shown in Quest Board only, with `discord` dropped from `targets`), Workbench runs and History, removed prep items, deleted arcs and deleted scenes (a card filed in one comes back unfiled).
 

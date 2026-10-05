@@ -29,6 +29,14 @@
  * is larger than a server takes for one file; when a picture has more pixels
  * than this server checks; and when the file holds more maps or attachments
  * than one import brings. The page or the map itself always came.
+ *
+ * And what became of the rules (`rule_links`, #1070, IS-491). A rule on the
+ * shelf, a pinned rule, a rule in a prep sheet and a page made from a rule
+ * each point at an entry of a content pack, and an import finds that entry
+ * again on this server by the pack's name and the entry's. It says how many
+ * it found and how many it did not, and why: this server has no such pack in
+ * use, or the pack here has no entry of that name. Every rule came over
+ * either way, with its own copy. Nothing is said when the file had no rules.
  */
 
 import { Banner, Field, List, ListRow } from "../ui/index.js";
@@ -125,6 +133,77 @@ function FilesLeftOut({ files }) {
   );
 }
 
+function rules(n) {
+  return n === 1 ? "1 rule" : `${n.toLocaleString("en")} rules`;
+}
+
+/**
+ * What `rule_links` says, as a banner's kind, title and sentences; null when
+ * the import had no rule to link (and for an older server, which sends none).
+ */
+export function ruleLinksNote(links) {
+  const linked = links?.relinked ?? 0;
+  const alone = links?.left_alone ?? 0;
+  const otherVersion = links?.other_version ?? 0;
+  const noPack = links?.no_pack ?? 0;
+  const noEntry = links?.no_entry ?? 0;
+  if (linked + alone === 0) return null;
+
+  const differs =
+    otherVersion === 0
+      ? null
+      : otherVersion === 1
+        ? "1 linked rule found a pack that is not known to be the version this campaign used, so its entry may read differently."
+        : `${otherVersion.toLocaleString("en")} linked rules found a pack that is not known to be the version this campaign used, so their entries may read differently.`;
+
+  if (alone === 0) {
+    return {
+      kind: "quiet",
+      title:
+        linked === 1
+          ? "1 rule is linked to its content pack again"
+          : `${rules(linked)} are linked to their content packs again`,
+      lines: [
+        linked === 1
+          ? "It opens its entry in the pack, as it did before."
+          : "Each opens its entry in the pack, as it did before.",
+        differs,
+      ].filter(Boolean),
+    };
+  }
+  return {
+    kind: "warn",
+    title:
+      alone === 1
+        ? "1 rule is not linked to a content pack"
+        : `${rules(alone)} are not linked to a content pack`,
+    lines: [
+      alone === 1
+        ? "It came over with its own copy of the rule, and reads as it did. It cannot open the pack’s entry."
+        : "Each came over with its own copy of the rule, and reads as it did. They cannot open the pack’s entry.",
+      noPack > 0 &&
+        `This server does not have the content pack for ${noPack === alone ? (alone === 1 ? "it" : "them") : rules(noPack)}. Once an administrator has loaded it, import the file again and ${noPack === 1 ? "the rule is" : "the rules are"} linked.`,
+      noEntry > 0 &&
+        `The content pack here has no entry by the name of ${noEntry === alone ? (alone === 1 ? "this rule" : "these rules") : rules(noEntry)}.`,
+      linked > 0 &&
+        (linked === 1
+          ? "1 other rule is linked to its content pack again."
+          : `${linked.toLocaleString("en")} other rules are linked to their content packs again.`),
+      differs,
+    ].filter(Boolean),
+  };
+}
+
+function RuleLinks({ links }) {
+  const note = ruleLinksNote(links);
+  if (note === null) return null;
+  return (
+    <Banner kind={note.kind} title={note.title}>
+      {note.lines.join(" ")}
+    </Banner>
+  );
+}
+
 export function ImportedBanner({ imported, actions }) {
   const leftOut = imported.sheets_left_out ?? [];
   const filesLeftOut = imported.files_left_out ?? [];
@@ -157,6 +236,7 @@ export function ImportedBanner({ imported, actions }) {
         </>
       )}
       <FilesLeftOut files={filesLeftOut} />
+      <RuleLinks links={imported.rule_links} />
     </>
   );
 }

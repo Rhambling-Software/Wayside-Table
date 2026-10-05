@@ -668,7 +668,7 @@ async def test_the_export_carries_the_lists_and_never_the_queue(
 
     archive = zipfile.ZipFile(io.BytesIO(await _export(gm_client, campaign)))
     data = json.loads(archive.read("data.json"))
-    assert data["schema_version"] == "18"
+    assert data["schema_version"] == "19"
     assert data["table_rules"] == [
         {"kind": "line", "text": "Harm to children", "sort": 0},
         {"kind": "veil", "text": "Torture", "sort": 0},
