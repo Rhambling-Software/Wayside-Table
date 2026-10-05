@@ -462,9 +462,13 @@ def test_the_reader_agrees_with_pillows_on_what_pillow_writes(orientation):
     ex[0x0112] = orientation
     ex[0x0131] = "Software"
     for fmt in ("JPEG", "PNG", "WEBP"):
-        with Image.open(io.BytesIO(_file(_upright(), fmt, ex.tobytes()))) as img:
+        data = _file(_upright(), fmt, ex.tobytes())
+        with Image.open(io.BytesIO(data)) as img:
             assert img.getexif()[0x0112] == orientation
-            assert image_service._orientation(img) == orientation
+        # The reader agrees with Pillow, and the gateway carries the value it
+        # read while stripping onto the opened image (#1087).
+        with image_service._open_sanitised(data) as opened:
+            assert image_service._orientation(opened) == orientation
 
 
 @pytest.mark.parametrize("name", [n for n in NONSENSE if NONSENSE[n]])
